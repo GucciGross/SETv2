@@ -145,21 +145,20 @@ export async function allCheckpointsPassed(pageId: string, userId: string): Prom
  * every path that contains it (for this user). Returns the paths ticked.
  */
 export async function autoTickPathsForPage(spaceId: string, pageId: string, userId: string): Promise<string[]> {
-  const paths = await q<{ id: string; items: { pageId?: string }[] }>(
-    `SELECT id, items FROM learning_paths WHERE space_id = $1`,
-    [spaceId]
+  // Derive indices from the locked path, and await persistence before reporting success.
+  const rows = await q<{ path_id: string }>(
+    `WITH paths AS (
+       SELECT id, items FROM learning_paths
+       WHERE space_id = $1 AND items @> jsonb_build_array(jsonb_build_object('pageId', $2::text))
+       FOR SHARE
+     )
+     INSERT INTO path_progress (user_id, path_id, item_index, done)
+     SELECT $3, p.id, (step.n - 1)::int, true FROM paths p,
+       jsonb_array_elements(p.items) WITH ORDINALITY AS step(item, n)
+     WHERE step.item ->> 'pageId' = $2
+     ON CONFLICT (user_id, path_id, item_index) DO UPDATE SET done = true, updated_at = now()
+     RETURNING path_id`,
+    [spaceId, pageId, userId]
   );
-  const ticked: string[] = [];
-  for (const path of paths) {
-    (path.items ?? []).forEach((item, index) => {
-      if (item?.pageId !== pageId) return;
-      void q(
-        `INSERT INTO path_progress (user_id, path_id, item_index, done) VALUES ($1, $2, $3, true)
-         ON CONFLICT (user_id, path_id, item_index) DO UPDATE SET done = true, updated_at = now()`,
-        [userId, path.id, index]
-      );
-      ticked.push(path.id);
-    });
-  }
-  return ticked;
+  return [...new Set(rows.map(row => row.path_id))];
 }

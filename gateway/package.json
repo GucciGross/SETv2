@@ -1,6 +1,6 @@
 {
   "name": "set-gateway",
-  "version": "2.1.0",
+  "version": "2.2.0-rc.1",
   "description": "SET — LLM gateway: OpenAI-compatible proxy with per-space usage metering and spend caps (PLAN.md Phase 5)",
   "license": "AGPL-3.0-or-later",
   "type": "module",

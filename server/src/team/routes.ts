@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { requireResourceSpace, requireUser, rid } from '../lib/http.js';
+import { requireSurface } from '../surfaces.js';
 import { recordActivity } from './activity.js';
 import { notifyUser } from './push.js';
 
@@ -166,12 +167,13 @@ export async function commentRoutes(app: FastifyInstance) {
   });
 }
 
-/** Per-member progress roll-up for a path (owner view). */
+/** Per-member progress roll-up for a path (editor/owner view). */
 export async function pathProgressRoutes(app: FastifyInstance) {
   app.get('/paths/:id/progress/all', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'learning_paths', id);
+    const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor');
     if (!ctx) return;
+    if (!(await requireSurface(reply, ctx.spaceId, 'paths'))) return;
     const path = await one<any>(`SELECT assignees, items FROM learning_paths WHERE id = $1`, [id]);
     const total = (path?.items ?? []).length;
     const assignees: string[] = path?.assignees ?? [];

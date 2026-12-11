@@ -28,8 +28,8 @@ export async function buildGradebookCsv(spaceId: string): Promise<{ csv: string;
     `SELECT id, title FROM decks WHERE space_id = $1 AND kind = 'quiz' ORDER BY created_at`,
     [spaceId]
   );
-  const paths = await q<{ id: string; title: string; due_date: string; item_count: number }>(
-    `SELECT id, title, due_date, jsonb_array_length(items) AS item_count FROM learning_paths WHERE space_id = $1 ORDER BY created_at`,
+  const paths = await q<{ id: string; title: string; assignees: string[]; past_due: boolean; item_count: number }>(
+    `SELECT id, title, assignees, due_date < current_date AS past_due, jsonb_array_length(items) AS item_count FROM learning_paths WHERE space_id = $1 ORDER BY created_at`,
     [spaceId]
   );
   const attempts = await q(
@@ -71,7 +71,7 @@ export async function buildGradebookCsv(spaceId: string): Promise<{ csv: string;
     for (const p of paths as any[]) {
       const total = pathTotals.get(p.id) ?? 0;
       const done = doneFor.get(`${m.id}|${p.id}`) ?? 0;
-      const overdue = p.due_date && new Date(p.due_date) < new Date(new Date().toDateString()) && done < total;
+      const overdue = p.assignees.includes(m.id) && p.past_due && done < total;
       if (overdue) atRisk = true;
       cells.push(total ? `${done}/${total}` : '', overdue ? 'yes' : '');
     }
@@ -442,7 +442,7 @@ export async function studyRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
     const rows = await q<{ id: string; title: string; due_date: string }>(
-      `SELECT id, title, due_date FROM learning_paths
+      `SELECT id, title, due_date::text AS due_date FROM learning_paths
        WHERE space_id = $1 AND due_date IS NOT NULL AND assignees ? ($2::text)
        ORDER BY due_date`,
       [spaceId, req.user!.id]
@@ -451,7 +451,7 @@ export async function studyRoutes(app: FastifyInstance) {
       rows.map((r) => ({
         uid: `path-${r.id}`,
         title: r.title,
-        dueDate: new Date(r.due_date).toISOString().slice(0, 10),
+        dueDate: r.due_date,
         url: `${config.appUrl.replace(/\/+$/, '')}/app/space/${spaceId}/paths`,
       }))
     );

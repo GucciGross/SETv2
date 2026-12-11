@@ -14,8 +14,8 @@
 </div>
 
 ```bash
-$ git clone github.com/GucciGross/SETv2 set && cd set
-$ cp .env.example .env && docker compose up -d
+$ git clone https://github.com/GucciGross/SETv2.git set && cd set
+$ bash scripts/init-env.sh && docker compose up -d
 $ open http://localhost:8080        # that's it — Postgres, Redis, API, UI
 ```
 
@@ -130,12 +130,28 @@ rendered as rich UI, and write-tools behind human approval.
 ## ▜ Quick start (Docker)
 
 ```bash
-cp .env.example .env        # set JWT_SECRET for production
+bash scripts/init-env.sh   # fresh installs only; keeps an existing .env
 docker compose up -d        # server + web + Postgres(pgvector) + Redis
 open http://localhost:8080
 ```
 
-Register an account (first user), or seed a full demo workspace:
+The initializer creates a mode-600 `.env` with random secrets, binds to loopback,
+and disables telemetry. Create your first account and any pilot test accounts locally, then set
+`REGISTRATION_OPEN=0` in `.env` and run `docker compose up -d` again to close
+password sign-ups. Regular invites do not create accounts when password sign-ups are
+closed; recipients need an existing account. Only configure SSO if the identity provider restricts access
+to the intended users. For private team access, use a trusted TLS reverse proxy
+or VPN, set `APP_URL` and `WEB_ORIGIN` to the actual origin, and keep published
+ports off the public network. For a reverse proxy running on the Docker host,
+leave the bind on loopback. If your VPN needs a directly bound interface, set
+`SET_BIND_IP` to that interface's address, not all interfaces.
+
+Existing installs keep their `.env` and volumes. If still using sample credentials,
+coordinate database password rotation (editing `.env` alone won't change a
+password in an existing database), and replace the signing secret (signs users out).
+See [`.env.example`](.env.example) for optional settings.
+
+For a **local throwaway** installation only, seed a demo workspace:
 
 ```bash
 SEED_DEMO=1 docker compose up -d    # login: demo@set.local / demo-demo
@@ -182,7 +198,11 @@ BACKUP_DIR=/mnt/nas ./scripts/ops/backup.sh  # or write it elsewhere
 ./scripts/ops/restore.sh set-backup-…tar.gz  # put it all back (destructive, asks first)
 ```
 
-Schedule it with cron (`0 3 * * *  cd /srv/set && ./scripts/ops/backup.sh`) and move archives off the machine.
+The backup script creates an unencrypted archive that can include private content
+and stored credentials. Use a restricted directory and `umask 077`, encrypt the
+archive before moving it off the host, and rehearse recovery on an isolated
+instance before relying on it. The database dump and file archive are separate
+steps; pause writes when you need a consistent snapshot across both.
 
 ### Single sign-on (OIDC)
 

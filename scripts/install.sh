@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SET interactive installer — pick what runs on your system.
-#   curl -fsSL …/install.sh | bash        (interactive)
+#   bash scripts/install.sh                (interactive, from a clone)
 #   ./install.sh --profile research --port 8080   (non-interactive)
 set -euo pipefail
 
@@ -10,6 +10,9 @@ say() { echo "${CYAN}▸${RESET} $*"; }
 
 flag_profile=""; flag_port=""
 while [ $# -gt 0 ]; do
+  case "$1" in
+    --profile|--port) [ "$#" -ge 2 ] || { echo "$1 requires a value" >&2; exit 2; };;
+  esac
   case "$1" in
     --profile) flag_profile="$2"; shift 2 ;;
     --port) flag_port="$2"; shift 2 ;;
@@ -29,57 +32,40 @@ ask() { # ask <prompt> <default>
     read -r -p "$1 [$2]: " v && echo "${v:-$2}"
   else echo "$2"; fi
 }
-askyn() { # askyn <prompt> <default y/n>
-  local d="$2" v
-  if [ -n "$flag_profile" ] || [ ! -t 0 ]; then
-    case " $flag_profile " in *" $3 "*) echo "y";; *) echo "$d";; esac; return
+askyn() {
+  local v
+  if [ -n "$flag_profile" ]; then
+    [[ ",$flag_profile," == *",$2,"* ]]
+  elif [ -t 0 ]; then
+    read -r -p "$1 (y/n) [n]: " v && [[ "$v" == [Yy]* ]]
+  else
+    return 1
   fi
-  read -r -p "$1 (y/n) [$d]: " v && echo "${v:-$d}" | grep -qi '^y'
 }
 
-PORT="${flag_port:-$(ask 'SET port' 8080)}"
-say "choose services — everything self-hosted, nothing phones home"
-
-RESEARCH=$(askyn '  Deep research stack? (SearXNG search + real Chrome renderer + CrewAI worker; +~1.5 GB RAM)' y research && echo y || echo n)
-CHANNELS=$(askyn '  Slack channel listener?' n channels && echo y || echo n)
-OLLAMA=$(askyn '  Local Ollama LLM? (large download on first use)' n ollama && echo y || echo n)
-
-PROFILES=()
-[ "$RESEARCH" = "y" ] && PROFILES+=(research)
-[ "$CHANNELS" = "y" ] && PROFILES+=(channels)
-[ "$OLLAMA" = "y" ] && PROFILES+=(ollama)
-PROFILE_ARG=""
-[ ${#PROFILES[@]} -gt 0 ] && PROFILE_ARG="--profile ${PROFILES[*]}"
-
-# ---- .env ---------------------------------------------------------------
-if [ -f .env ] && [ "${FORCE_ENV:-0}" != "1" ]; then
-  say "keeping existing .env"
-else
-  say "writing .env"
-  PG_PASS=$(head -c24 /dev/urandom | base64 | tr -d '/+=' | head -c28)
-  JWT=$(head -c32 /dev/urandom | base64 | tr -d '/+=' | head -c40)
-  cat > .env <<EOF
-# written by scripts/install.sh $(date -I)
-SET_PORT=$PORT
-POSTGRES_PASSWORD=$PG_PASS
-JWT_SECRET=$JWT
-COMPOSE_PROFILES=${PROFILES[*]}
-# bootstrap LLM (optional — any OpenAI-compatible endpoint; or configure per-workspace in Settings → AI Providers)
-# LLM_BASE_URL=
-# LLM_API_KEY=
-# LLM_CHAT_MODEL=
-EOF
-  chmod 600 .env
+if [ "${FORCE_ENV:-0}" = "1" ]; then
+  echo 'The installer does not overwrite .env. Rotate database credentials separately before changing them there.' >&2
+  exit 2
 fi
+if [ -n "$flag_profile" ] && ! [[ "$flag_profile" =~ ^(research|channels|ollama)(,(research|channels|ollama))*$ ]]; then
+  echo 'Use --profile followed by research, channels, or ollama (comma-separated for multiple profiles).' >&2
+  exit 2
+fi
+PORT="${flag_port:-$(ask 'SET port' 8080)}"
+PROFILE_ARGS=()
+PROFILES=()
+for profile in research channels ollama; do
+  if askyn "Enable optional $profile service?" "$profile"; then
+    PROFILE_ARGS+=(--profile "$profile")
+    PROFILES+=("$profile")
+  fi
+done
+profiles="$(IFS=,; echo "${PROFILES[*]}")"
+SET_PORT="$PORT" COMPOSE_PROFILES="$profiles" bash scripts/init-env.sh
 
-# ---- up ------------------------------------------------------------------
 say "building + starting (first build takes a few minutes)"
-# shellcheck disable=SC2086
-docker compose $PROFILE_ARG up -d --build
-
-echo
-say "${BOLD}SET is up${RESET}"
-echo "  ${BOLD}http://$(hostname -I 2>/dev/null | awk '{print $1}'):${PORT}${RESET}  (or http://localhost:${PORT})"
-[ "$RESEARCH" = "y" ] && echo "  ${DIM}deep research: enabled — Settings → Deep Research to pick models${RESET}"
-[ "$RESEARCH" = "y" ] && echo "  ${DIM}teaching companion: Settings → Companion for setup${RESET}"
-echo "  ${DIM}data lives in docker volumes (db_data, server_data)${RESET}"
+docker compose "${PROFILE_ARGS[@]}" up -d --build
+say "${BOLD}SET containers started${RESET}"
+docker compose ps
+echo "Use the published port above. Existing installs retain their .env settings."
+echo "After creating the first account, set REGISTRATION_OPEN=0 and run docker compose up -d."

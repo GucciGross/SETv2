@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { one, q } from '../db.js';
+import { one, q, pool } from '../db.js';
 import { requireResourceSpace, requireSpace, rid } from '../lib/http.js';
 import { bus } from '../lib/events.js';
 import { requireSurface } from '../surfaces.js';
@@ -309,13 +309,22 @@ export async function databaseRoutes(app: FastifyInstance) {
   });
 }
 
+const pathItems = z.array(z.object({ pageId: z.string().uuid().toLowerCase(), note: z.string().optional() }));
+
+async function validPages(spaceId: string, items: z.infer<typeof pathItems>) {
+  const ids = [...new Set(items.map(item => item.pageId))];
+  if (!ids.length) return true;
+  const pages = await q('SELECT id FROM pages WHERE space_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL', [spaceId, ids]);
+  return pages.length === ids.length;
+}
+
 export async function pathRoutes(app: FastifyInstance) {
   app.get('/spaces/:spaceId/paths', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
     if (!(await requireSurface(reply, spaceId, 'paths'))) return;
     const rows = await q(
-      `SELECT lp.*, 
+      `SELECT lp.*, lp.due_date::text AS due_date,
         (SELECT count(*) FROM jsonb_array_elements(lp.items) items) AS item_count,
         (SELECT count(*) FROM path_progress pp WHERE pp.path_id = lp.id AND pp.user_id = $2 AND pp.done) AS done_count
        FROM learning_paths lp WHERE lp.space_id = $1 ORDER BY lp.created_at`,
@@ -329,8 +338,9 @@ export async function pathRoutes(app: FastifyInstance) {
     if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
     if (!(await requireSurface(reply, spaceId, 'paths'))) return;
     const body = z
-      .object({ title: z.string().min(1), description: z.string().optional(), items: z.array(z.object({ pageId: z.string(), note: z.string().optional() })).optional() })
+      .object({ title: z.string().min(1), description: z.string().optional(), items: pathItems.optional() })
       .parse(req.body);
+    if (!(await validPages(spaceId, body.items ?? []))) return reply.code(400).send({ error: 'Choose active pages from this space' });
     const path = await one<any>(
       `INSERT INTO learning_paths (space_id, title, description, items) VALUES ($1, $2, $3, $4) RETURNING *`,
       [spaceId, body.title, body.description ?? '', JSON.stringify(body.items ?? [])]
@@ -358,7 +368,8 @@ export async function pathRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'learning_paths', id);
     if (!ctx) return;
-    const path = await one<any>(`SELECT * FROM learning_paths WHERE id = $1`, [id]);
+    if (!(await requireSurface(reply, ctx.spaceId, 'paths'))) return;
+    const path = await one<any>(`SELECT *, due_date::text AS due_date FROM learning_paths WHERE id = $1`, [id]);
     const progress = await q(
       `SELECT item_index, done FROM path_progress WHERE path_id = $1 AND user_id = $2`,
       [id, req.user!.id]
@@ -370,12 +381,32 @@ export async function pathRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor');
     if (!ctx) return;
-    const body = z
-      .object({ title: z.string().optional(), description: z.string().optional(), items: z.array(z.object({ pageId: z.string(), note: z.string().optional() })).optional() })
-      .parse(req.body);
-    if (body.title !== undefined) await q(`UPDATE learning_paths SET title = $2 WHERE id = $1`, [id, body.title]);
-    if (body.description !== undefined) await q(`UPDATE learning_paths SET description = $2 WHERE id = $1`, [id, body.description]);
-    if (body.items !== undefined) await q(`UPDATE learning_paths SET items = $2 WHERE id = $1`, [id, JSON.stringify(body.items)]);
+    if (!(await requireSurface(reply, ctx.spaceId, 'paths'))) return;
+    const body = z.object({
+      title: z.string().min(1).optional(), description: z.string().optional(), items: pathItems.optional(),
+    }).parse(req.body);
+    if (body.items && !(await validPages(ctx.spaceId, body.items))) {
+      return reply.code(400).send({ error: 'Choose active pages from this space' });
+    }
+    // Progress is positional. Never transfer it to a different lesson.
+    // Lock first, then re-read progress after any concurrent ticks commit.
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT id FROM learning_paths WHERE id = $1 FOR UPDATE', [id]);
+      const updated = await client.query(
+        `UPDATE learning_paths SET title = COALESCE($2, title), description = COALESCE($3, description),
+           items = COALESCE($4::jsonb, items)
+         WHERE id = $1 AND ($4::jsonb IS NULL OR items = $4::jsonb OR
+           (assignees = '[]'::jsonb AND NOT EXISTS (SELECT 1 FROM path_progress WHERE path_id = $1)))`,
+        [id, body.title, body.description, body.items && JSON.stringify(body.items)]
+      );
+      await client.query('COMMIT');
+      if (!updated.rowCount) return reply.code(409).send({ error: 'Clone the path to change assigned or started steps' });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally { client.release(); }
     return { ok: true };
   });
 
@@ -394,7 +425,7 @@ export async function pathRoutes(app: FastifyInstance) {
     if (!(await requireSurface(reply, ctx.spaceId, 'paths'))) return;
     const body = z
       .object({
-        assignees: z.array(z.string().uuid()).max(100),
+        assignees: z.array(z.string().uuid().toLowerCase()).max(100),
         dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
       })
       .parse(req.body);
@@ -408,30 +439,36 @@ export async function pathRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: 'Assignees must be members of this space' });
       }
     }
-    const sets: string[] = ['assignees = $2'];
-    const vals: any[] = [id, JSON.stringify(body.assignees)];
-    if (body.dueDate !== undefined) {
-      vals.push(body.dueDate);
-      sets.push(`due_date = $${vals.length}`);
-    }
-    await q(`UPDATE learning_paths SET ${sets.join(', ')} WHERE id = $1`, vals);
-    // notify newly assigned members
-    const path = await one<any>(`SELECT title FROM learning_paths WHERE id = $1`, [id]);
-    const existing = new Set<string>();
-    for (const uid of body.assignees) {
-      if (uid === req.user!.id) continue;
-      await q(
-        `INSERT INTO notifications (user_id, space_id, type, payload) VALUES ($1, $2, 'assigned', $3)`,
-        [uid, ctx.spaceId, JSON.stringify({ pathId: id, title: path?.title, dueDate: body.dueDate ?? null, fromName: req.user!.name })]
-      );
+    // Persist assignment and inbox entries in one statement. A retry sees
+    // the locked current roster, so only newly added members are notified.
+    const path = await one<{ title: string; due: string | null; recipients: string[] }>(
+      `WITH previous AS (
+         SELECT id, assignees FROM learning_paths WHERE id = $1 FOR UPDATE
+       ), changed AS (
+         UPDATE learning_paths lp SET assignees = $2::jsonb,
+           due_date = CASE WHEN $3::boolean THEN $4::date ELSE lp.due_date END
+         FROM previous p WHERE lp.id = p.id
+         RETURNING lp.id, lp.space_id, lp.title, lp.due_date::text AS due, lp.assignees, p.assignees AS prior
+       ), inbox AS (
+         INSERT INTO notifications (user_id, space_id, type, payload)
+         SELECT uid::uuid, c.space_id, 'assigned',
+           jsonb_build_object('pathId', c.id, 'title', c.title, 'dueDate', c.due, 'fromName', $6::text)
+         FROM changed c, jsonb_array_elements_text(c.assignees) AS users(uid)
+         WHERE uid <> $5::text AND NOT (c.prior ? uid)
+         RETURNING user_id
+       )
+       SELECT title, due, ARRAY(SELECT user_id FROM inbox) AS recipients FROM changed`,
+      [id, JSON.stringify(body.assignees), body.dueDate !== undefined, body.dueDate, req.user!.id, req.user!.name]
+    );
+    if (!path) return reply.code(404).send({ error: 'Path not found' });
+    for (const uid of path.recipients) {
       void notifyUser(uid, {
         title: `${req.user!.name} assigned you a learning path`,
-        body: `${path?.title ?? 'Learning path'}${body.dueDate ? ` — due ${String(body.dueDate).slice(0, 10)}` : ''}`,
+        body: `${path?.title ?? 'Learning path'}${path.due ? ` — due ${path.due}` : ''}`,
         url: `/app/space/${ctx.spaceId}/paths`,
       });
     }
-    void existing;
-    void recordActivity(ctx.spaceId, req.user!.id, 'assigned', { pathId: id, title: path?.title, assignees: body.assignees.length, dueDate: body.dueDate ?? null });
+    void recordActivity(ctx.spaceId, req.user!.id, 'assigned', { pathId: id, title: path?.title, assignees: body.assignees.length, dueDate: path.due });
     return { ok: true };
   });
 
@@ -439,12 +476,21 @@ export async function pathRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'learning_paths', id);
     if (!ctx) return;
-    const body = z.object({ itemIndex: z.number().int().min(0), done: z.boolean() }).parse(req.body);
-    await q(
-      `INSERT INTO path_progress (user_id, path_id, item_index, done, updated_at) VALUES ($1, $2, $3, $4, now())
-       ON CONFLICT (user_id, path_id, item_index) DO UPDATE SET done = EXCLUDED.done, updated_at = now()`,
-      [req.user!.id, id, body.itemIndex, body.done]
+    if (!(await requireSurface(reply, ctx.spaceId, 'paths'))) return;
+    const body = z.object({
+      itemIndex: z.number().int().min(0).max(2147483647), done: z.boolean(), pageId: z.string().uuid().optional(),
+    }).parse(req.body);
+    const saved = await one(
+      `WITH current_path AS (SELECT * FROM learning_paths WHERE id = $2 FOR SHARE)
+       INSERT INTO path_progress (user_id, path_id, item_index, done, updated_at)
+       SELECT $1, lp.id, $3::int, $4, now() FROM current_path lp
+       JOIN pages p ON p.space_id = lp.space_id AND p.id::text = (lp.items -> $3::int ->> 'pageId')
+       WHERE p.deleted_at IS NULL AND ($5::uuid IS NULL OR p.id = $5)
+       ON CONFLICT (user_id, path_id, item_index) DO UPDATE SET done = EXCLUDED.done, updated_at = now()
+       RETURNING item_index`,
+      [req.user!.id, id, body.itemIndex, body.done, body.pageId]
     );
+    if (!saved) return reply.code(409).send({ error: 'Step unavailable or changed. Refresh the path before retrying.' });
     return { ok: true };
   });
 }

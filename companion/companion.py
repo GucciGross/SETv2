@@ -472,7 +472,7 @@ def cua_action(op: dict) -> dict:
 # never as agent-facing errors mid-task. `--doctor` is the one-command local
 # check; the heartbeat keeps Settings continuously informed while running.
 
-VERSION = "2.1.0"
+VERSION = "2.2.0-rc.1"
 HEARTBEAT_S = float(os.environ.get("COMPANION_HEARTBEAT_SECONDS", "45"))
 
 

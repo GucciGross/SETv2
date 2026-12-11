@@ -18,7 +18,7 @@ import {
  */
 
 const PROTOCOL_VERSION = '2025-11-25';
-const SERVER_INFO = { name: 'set', version: '2.1.0' };
+const SERVER_INFO = { name: 'set', version: '2.2.0-rc.1' };
 
 const rpcError = (id: any, code: number, message: string) => ({
   jsonrpc: '2.0',

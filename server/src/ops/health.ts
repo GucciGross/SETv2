@@ -11,7 +11,7 @@ export function installHealth(app: FastifyInstance, probe: () => Promise<boolean
   let draining = false;
   app.get('/health', async (_req, reply) => {
     reply.header('Cache-Control', 'no-store');
-    return { ok: true, name: 'SET', version: '2.1.0' };
+    return { ok: true, name: 'SET', version: '2.2.0-rc.1' };
   });
   const readiness = async (_req: any, reply: any) => {
     reply.header('Cache-Control', 'no-store');

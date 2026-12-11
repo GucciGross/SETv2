@@ -8,7 +8,8 @@ import { Plus, Check, Users, CalendarClock, Download, Copy, CalendarPlus } from 
 export default function PathsView() {
   const { spaceId } = useParams();
   const navigate = useNavigate();
-  const { pages, user } = useApp();
+  const { pages, user, spaces } = useApp();
+  const canManage = ['owner', 'editor'].includes(spaces.find(s => s.id === spaceId)?.role ?? '');
   const [paths, setPaths] = useState<any[]>([]);
   const [members, setMembers] = useState<any[]>([]);
   const [creating, setCreating] = useState(false);
@@ -82,14 +83,14 @@ export default function PathsView() {
               {mine.map((p) => {
                 const total = Number(p.item_count) || 1;
                 const pct = Math.min(100, Math.round(((Number(p.done_count) || 0) / total) * 100));
-                const overdue = p.due_date && new Date(p.due_date) < new Date(new Date().toDateString()) && pct < 100;
+                const overdue = p.due_date && new Date(p.due_date.slice(0, 10) + 'T00:00:00') < new Date(new Date().toDateString()) && pct < 100;
                 return (
                   <button key={p.id} className="set-card p-3 w-full text-left hover:border-set-accent/40" onClick={() => document.getElementById(`path-${p.id}`)?.scrollIntoView({ behavior: 'smooth' })}>
                     <div className="flex items-center justify-between text-sm">
                       <span className="text-white">{p.title}</span>
                       {p.due_date && (
                         <span className={`text-xs ${overdue ? 'text-red-400' : 'text-set-dim'}`}>
-                          due {new Date(p.due_date).toLocaleDateString()}
+                          due {new Date(p.due_date.slice(0, 10) + 'T00:00:00').toLocaleDateString()}
                         </span>
                       )}
                     </div>
@@ -110,15 +111,15 @@ export default function PathsView() {
           <h1 className="text-2xl font-bold text-white"> Learning Paths</h1>
           <p className="text-set-dim text-sm">Curricula with per-member readiness tracking.</p>
         </div>
-        <div className="flex gap-2">
+        {canManage && <div className="flex gap-2">
           <button className="set-btn flex items-center gap-1" onClick={exportGradebook} title="Members × quiz scores × path progress, CSV">
             <Download size={14} /> Gradebook
           </button>
           <button className="set-btn flex items-center gap-1" onClick={() => setCreating((c) => !c)}><Plus size={14} /> New path</button>
-        </div>
+        </div>}
       </div>
 
-      {creating && (
+      {canManage && creating && (
         <div className="set-card p-4 mb-4">
           <input className="set-input mb-3" placeholder="Path title (e.g. Robot Onboarding)" value={title} onChange={(e) => setTitle(e.target.value)} />
           <div className="text-xs text-set-dim mb-1">Select pages in order:</div>
@@ -142,7 +143,7 @@ export default function PathsView() {
 
       <div className="space-y-3">
         {paths.map((p) => (
-          <PathCard key={p.id} path={p} onChanged={load} />
+          <PathCard key={p.id} path={p} onChanged={load} canManage={canManage} />
         ))}
         {paths.length === 0 && !creating && <p className="text-sm text-set-dim">No learning paths yet.</p>}
       </div>
@@ -150,10 +151,12 @@ export default function PathsView() {
   );
 }
 
-function PathCard({ path, onChanged }: { path: any; onChanged: () => void }) {
+function PathCard({ path, onChanged, canManage }: { path: any; onChanged: () => void; canManage: boolean }) {
   const { spaceId } = useParams();
   const navigate = useNavigate();
-  const { user } = useApp();
+  const { user, pages } = useApp();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const [detail, setDetail] = useState<any>(null);
   const [progress, setProgress] = useState<Record<number, boolean>>({});
   const [assignOpen, setAssignOpen] = useState(false);
@@ -190,8 +193,17 @@ function PathCard({ path, onChanged }: { path: any; onChanged: () => void }) {
 
   const toggle = async (i: number) => {
     const next = !progress[i];
-    setProgress((p) => ({ ...p, [i]: next }));
-    await api.post(`/paths/${path.id}/progress`, { itemIndex: i, done: next });
+    setSaving(true);
+    setError('');
+    try {
+      await api.post(`/paths/${path.id}/progress`, { itemIndex: i, pageId: items[i].pageId, done: next });
+      setProgress((p) => ({ ...p, [i]: next }));
+      onChanged();
+    } catch {
+      setError('Could not confirm progress. Refresh the path and try again.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -204,7 +216,7 @@ function PathCard({ path, onChanged }: { path: any; onChanged: () => void }) {
         <div className="flex items-center gap-2">
           {path.due_date && (
             <span className="text-xs text-set-dim flex items-center gap-1">
-              <CalendarClock size={12} /> {new Date(path.due_date).toLocaleDateString()}
+              <CalendarClock size={12} /> {new Date(path.due_date.slice(0, 10) + 'T00:00:00').toLocaleDateString()}
             </span>
           )}
           {(path.assignees ?? []).length > 0 && (
@@ -212,6 +224,7 @@ function PathCard({ path, onChanged }: { path: any; onChanged: () => void }) {
               <Users size={11} /> {path.assignees.length}
             </span>
           )}
+          {canManage && <>
           <button className="set-btn-ghost text-xs flex items-center gap-1" onClick={() => setAssignOpen((o) => !o)}>
             <Users size={12} /> Assign
           </button>
@@ -226,13 +239,14 @@ function PathCard({ path, onChanged }: { path: any; onChanged: () => void }) {
           >
             <Copy size={12} /> Clone
           </button>
+          </>}
           <div className="w-28 h-2 bg-set-panel2 rounded-full overflow-hidden hidden sm:block">
             <div className="h-full bg-green-500/70 transition-all" style={{ width: items.length ? `${(done / items.length) * 100}%` : '0%' }} />
           </div>
         </div>
       </div>
 
-      {assignOpen && (
+      {canManage && assignOpen && (
         <div className="mt-3 set-card p-3 bg-set-panel2/50 fadein">
           <div className="text-xs uppercase text-set-dim font-semibold mb-2">Assign to members</div>
           <div className="grid sm:grid-cols-2 gap-1 mb-3">
@@ -270,17 +284,21 @@ function PathCard({ path, onChanged }: { path: any; onChanged: () => void }) {
         </div>
       )}
       <div className="mt-3 space-y-1">
+        {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
         {items.map((item: any, i: number) => (
           <div key={i} className="flex items-center gap-2 text-sm">
             <button
               className={`w-5 h-5 rounded border flex items-center justify-center ${progress[i] ? 'bg-green-500/30 border-green-500/50 text-green-300' : 'border-set-border text-transparent hover:border-set-accent/50'}`}
+              disabled={saving}
+              aria-label={`Step ${i + 1} complete`}
+              aria-pressed={!!progress[i]}
               onClick={() => toggle(i)}
             >
               <Check size={12} />
             </button>
             <span className={progress[i] ? 'line-through text-set-dim' : ''}>{item.note && <span className="text-[10px] text-set-dim mr-1 uppercase">{item.note}</span>}</span>
             <button className="text-blue-200 hover:underline truncate" onClick={() => navigate(`/app/space/${spaceId}/page/${item.pageId}`)}>
-              {item.title ?? 'Page'}
+              {pages.find(p => p.id === item.pageId)?.title ?? item.title ?? 'Page unavailable'}
             </button>
           </div>
         ))}

@@ -37,7 +37,7 @@ interface TelemetryPayload {
   };
 }
 
-const VERSION = '2.1.0';
+const VERSION = '2.2.0-rc.1';
 
 class Telemetry {
   private events = new Map<string, number>();

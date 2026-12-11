@@ -162,7 +162,7 @@ export async function wandgxRoutes(app: FastifyInstance) {
     if (auth !== `Bearer ${config.wandgx.token}` && auth !== `Bearer ${config.wandgx.webhookSecret}`) {
       return reply.code(401).send({ error: 'Unauthorized' });
     }
-    return { ok: true, service: 'set', version: '2.1.0' };
+    return { ok: true, service: 'set', version: '2.2.0-rc.1' };
   });
 
   app.post('/wandgx/events', async (req, reply) => {

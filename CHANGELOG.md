@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v2.2.0-rc.1 (2026-12-11)
+
+### Self-hosted training pilot
+- Start new installations with `bash scripts/init-env.sh` before Compose. It generates private local secrets, binds to loopback, and leaves existing settings untouched. Review legacy credentials and network bindings before enabling access.
+- Learning paths now protect started or assigned steps from replacement. Saving the same assignment no longer creates duplicate inbox entries. Team progress requires editor or owner access. The gradebook distinguishes overdue assignees from other members.
+- Added AGENTS.md and a fictional end-to-end assignment check. This candidate does not provide immutable SOP revision approval or completion evidence. Verify startup, restart and restore on an isolated deployment before considering operational use.
+
+
 ### Writing & review delight
 - Streak heatmap: Settings-free motivation on the dashboard — a 6-month contribution calendar painted in the dither engine's ordered texture (four lit density tiers over a quiet floor, Bayer-ordered materialize entrance, hover tooltips) with current + longest streak counted server-side from the activity trail (`GET /spaces/:id/activity/heatmap`, one GROUP BY over 372 days; UTC day buckets so the grid matches the server everywhere)
 - Focus mode in the editor: Ctrl/⌘+Shift+F (or the toolbar target button) dims every block but the one holding the cursor — a single ProseMirror node decoration drives the CSS, so it's cheap on huge pages. Esc steps back out; the choice is remembered per browser

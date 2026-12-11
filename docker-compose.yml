@@ -32,9 +32,12 @@ services:
       REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
       DATA_DIR: /app/data
-      WEB_ORIGIN: "*"
+      WEB_ORIGIN: ${WEB_ORIGIN:-*}
       SET_DEPLOYMENT_MODE: self-hosted
-      SET_CODEX_OAUTH_ENABLED: "1"
+      REGISTRATION_OPEN: ${REGISTRATION_OPEN:-1}
+      SET_PRIVATE_PREVIEW: ${SET_PRIVATE_PREVIEW:-0}
+      MCP_ENABLED: ${MCP_ENABLED:-1}
+      SET_CODEX_OAUTH_ENABLED: ${SET_CODEX_OAUTH_ENABLED:-1}
       # Experimental realtime Codex voice stays separately opt-in.
       SET_CODEX_VOICE_ENABLED: ${SET_CODEX_VOICE_ENABLED:-0}
       # Bootstrap LLM (BYOK) — any OpenAI-compatible endpoint (falls back to
@@ -44,21 +47,32 @@ services:
       LLM_CHAT_MODEL: ${LLM_CHAT_MODEL:-}
       LLM_EMBED_MODEL: ${LLM_EMBED_MODEL:-}
       # Voice input (any OpenAI-compatible /audio/transcriptions endpoint;
-      # falls back to LLM_BASE_URL, then to the browser's Web Speech API):
+      # falls back to the browser's Web Speech API):
       TRANSCRIBE_BASE_URL: ${TRANSCRIBE_BASE_URL:-}
       TRANSCRIBE_API_KEY: ${TRANSCRIBE_API_KEY:-}
       TRANSCRIBE_MODEL: ${TRANSCRIBE_MODEL:-whisper-1}
       # SET anonymous usage telemetry (opt-out with TELEMETRY_ENABLED=0):
+      COPILOTKIT_TELEMETRY_DISABLED: 'true'
       TELEMETRY_ENABLED: ${TELEMETRY_ENABLED:-1}
       TELEMETRY_URL: ${TELEMETRY_URL:-}
       # Optional RAGFlow retrieval integration:
-      # RAGFLOW_URL: http://host.docker.internal:9380
-      # RAGFLOW_API_KEY: ragflow-xxxx
+      RAGFLOW_URL: ${RAGFLOW_URL:-}
+      RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
       # Email (ForwardEmail API primary, SMTP fallback):
-      APP_URL: ${APP_URL:-}
+      APP_URL: ${APP_URL:-http://localhost:${SET_PORT:-8080}}
       FORWARDEMAIL_API_KEY: ${FORWARDEMAIL_API_KEY:-}
       FORWARDEMAIL_DOMAIN: ${FORWARDEMAIL_DOMAIN:-trainwithset.com}
       FORWARDEMAIL_FROM: ${FORWARDEMAIL_FROM:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: "${SMTP_FROM:-SET <noreply@set.local>}"
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_NAME: ${OIDC_NAME:-SSO}
       SEED_DEMO: ${SEED_DEMO:-0}
     volumes:
       - server_data:/app/data
@@ -114,11 +128,11 @@ services:
   web:
     build: ./web
     ports:
-      - "${SET_PORT:-8080}:80"
+      - "${SET_BIND_IP:-0.0.0.0}:${SET_PORT:-8080}:80"
       # HTTPS (SET_TLS=1) — required for voice input on phones (mic access is
       # blocked on insecure origins). Self-signed cert by default; mount your
       # own at ./web/certs → /etc/nginx/certs to avoid the browser warning.
-      - "${SET_TLS_PORT:-8443}:443"
+      - "${SET_BIND_IP:-0.0.0.0}:${SET_TLS_PORT:-8443}:443"
     environment:
       SET_TLS: ${SET_TLS:-0}
       SET_TLS_PORT: ${SET_TLS_PORT:-8443}
@@ -139,12 +153,12 @@ services:
       CHANNEL_CODE: ${CHANNEL_CODE:-}
       INTELLIGENCE_API_KEY: ${INTELLIGENCE_API_KEY:-}
       # Self-hosted Intelligence overrides (pass both together):
-      # INTELLIGENCE_API_URL: https://intelligence.example.com
-      # INTELLIGENCE_GATEWAY_WS_URL: wss://realtime.intelligence.example.com
+      INTELLIGENCE_API_URL: ${INTELLIGENCE_API_URL:-}
+      INTELLIGENCE_GATEWAY_WS_URL: ${INTELLIGENCE_GATEWAY_WS_URL:-}
       SET_API_URL: http://server:4000
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
       # Fallback SET space served when the Slack workspace isn't linked in the UI:
-      # CHANNEL_SPACE_ID: 00000000-0000-0000-0000-000000000000
+      CHANNEL_SPACE_ID: ${CHANNEL_SPACE_ID:-}
     depends_on:
       - server
     restart: unless-stopped
@@ -156,7 +170,7 @@ services:
     volumes:
       - ollama_data:/root/.ollama
     ports:
-      - "11434:11434"
+      - "${SET_BIND_IP:-0.0.0.0}:11434:11434"
     restart: unless-stopped
 
 volumes:

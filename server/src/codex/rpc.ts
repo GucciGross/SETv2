@@ -36,7 +36,7 @@ export class CodexRpc {
 
   async initialize() {
     await this.request('initialize', {
-      clientInfo: { name: 'setv2', title: 'SET', version: '2.1.0' },
+      clientInfo: { name: 'setv2', title: 'SET', version: '2.2.0-rc.1' },
       capabilities: { experimentalApi: true },
     });
     this.send({ method: 'initialized', params: {} });
