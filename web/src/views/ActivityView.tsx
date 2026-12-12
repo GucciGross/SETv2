@@ -45,6 +45,7 @@ const FILTERS: [string, string][] = [
 function describe(a: any): string {
   const p = a.payload ?? {};
   switch (a.type) {
+    case 'training_imported': return `imported a learning path with ${p.lessons} ${p.lessons === 1 ? 'lesson' : 'lessons'}`;
     case 'page_created': return `created the page "${p.title}"`;
     case 'page_updated': return `updated "${p.title}"`;
     case 'page_restored': return `restored an older version of "${p.title ?? 'a page'}"`;

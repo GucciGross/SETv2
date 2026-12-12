@@ -9,6 +9,9 @@ import { Observable } from 'rxjs';
 import { AppShellInner } from '../../src/components/AppShell';
 import SettingsView from '../../src/views/SettingsView';
 import DashboardView from '../../src/views/DashboardView';
+import PathsView from '../../src/views/PathsView';
+import MyTasksView from '../../src/views/MyTasksView';
+import { PagesList } from '../../src/views/ListsView';
 import { CopilotCoreBridge } from '../../src/lib/copilot';
 import { CopilotInteractionProvider } from '../../src/components/copilot/CopilotDock';
 import { DEFAULT_MASCOT } from '../../src/components/Mascot';
@@ -17,8 +20,12 @@ import '../../src/index.css';
 import styles from 'virtual:copilotkit-v2-styles';
 const style = document.createElement('style'); style.textContent = styles; document.head.append(style);
 const spaceId = '10000000-0000-4000-8000-000000000001';
+const params = new URLSearchParams(location.search);
+const training = params.has('paths') || params.has('tasks');
+const startAt = params.has('settings') ? '/settings' : params.has('paths') ? '/paths' : params.has('tasks') ? '/tasks' : '';
 const fixture = (window as any).controlsFixture = { calls: [] as any[], nextRun: '' as string, stoppedTracks: 0, permissionRequests: 0, deferPermission: false, denyPermission: false, grant: () => {}, hideMascot: () => {}, studio: () => {} };
-useApp.setState({ currentSpaceId: spaceId, user: { id: 'tester', name: 'Test author', email: 'tester@example.invalid', onboarding: { welcomed: true }, mascot: { ...DEFAULT_MASCOT, enabled: false } } as any, spaces: [{ id: spaceId, name: 'Robotics lab', kind: 'team', icon: '', role: 'owner' }], shellMode: 'simple' });
+useApp.setState({ currentSpaceId: spaceId, user: { id: 'tester', name: 'Test author', email: 'tester@example.invalid', onboarding: { welcomed: true }, mascot: { ...DEFAULT_MASCOT, enabled: false } } as any, spaces: [{ id: spaceId, name: 'Robotics lab', kind: 'team', icon: '', role: params.has('viewer') ? 'viewer' : training ? 'editor' : 'owner' }], shellMode: 'simple' });
+if (training) void useApp.getState().loadPages(spaceId);
 fixture.hideMascot = () => useApp.setState(s => ({ user: { ...s.user, mascot: { ...DEFAULT_MASCOT, enabled: false } } as any }));
 fixture.studio = () => useApp.getState().setShellMode('studio');
 class FixtureAgent extends AbstractAgent {
@@ -28,13 +35,33 @@ class FixtureAgent extends AbstractAgent {
       const messageId = crypto.randomUUID();
       const send = (type: string, rest = {}) => subscriber.next({ type, ...rest } as BaseEvent);
       send('RUN_STARTED', { threadId: input.threadId, runId: input.runId });
-      const failure = fixture.nextRun; fixture.nextRun = '';
-      if (failure === 'transport-error') { subscriber.error(new Error('Network request failed: PRIVATE-UPSTREAM-DETAIL')); return; }
-      if (failure === 'server-error' || failure === 'empty-error') {
-        send('RUN_ERROR', { message: failure === 'empty-error' ? 'The AI returned an empty response.' : 'Selected Codex account needs sign-in. PRIVATE-UPSTREAM-DETAIL' });
+      const scenario = fixture.nextRun; fixture.nextRun = '';
+      if (scenario === 'transport-error') { subscriber.error(new Error('Network request failed: PRIVATE-UPSTREAM-DETAIL')); return; }
+      if (scenario === 'server-error' || scenario === 'empty-error') {
+        send('RUN_ERROR', { message: scenario === 'empty-error' ? 'The AI returned an empty response.' : 'Selected Codex account needs sign-in. PRIVATE-UPSTREAM-DETAIL' });
         subscriber.complete(); return;
       }
       send('TEXT_MESSAGE_START', { messageId, role: 'assistant' });
+      if (scenario === 'workspace-search' || scenario === 'my-tasks') {
+        const toolCallId = crypto.randomUUID();
+        const search = scenario === 'workspace-search';
+        const pageId = '20000000-0000-4000-8000-000000000002';
+        const results = search ? {
+          pages: [], notebooks: [{ id: 'n1', title: 'Gear notes' }],
+          databases: [{ id: 'd1', name: 'Gear inventory' }],
+        } : {
+          paths: [{ id: '30000000-0000-4000-8000-000000000003', title: 'First week', due_date: null,
+            done: 1, total: 2, nextPageId: pageId, nextPageTitle: 'Lab notes', nextIndex: 1 }],
+          started: [{ id: '47777777-7777-4777-8777-777777777777', title: 'Library skills', due_date: null,
+            done: 2, total: 3, nextPageId: pageId, nextPageTitle: 'Catalog basics', nextIndex: 2 }],
+          tasks: [{ pageId, pageTitle: 'Lab notes', text: 'Restock supplies', index: 1 }],
+          totalTasks: 38, totalPaths: 1, truncated: true, route: '/app/tasks',
+        };
+        send('TOOL_CALL_START', { toolCallId, toolCallName: search ? 'search_workspace' : 'list_my_tasks' });
+        send('TOOL_CALL_ARGS', { toolCallId, delta: JSON.stringify(search ? { query: 'gear' } : {}) });
+        send('TOOL_CALL_END', { toolCallId });
+        send('TOOL_CALL_RESULT', { messageId, role: 'tool', toolCallId, content: JSON.stringify(results) });
+      }
       send('TEXT_MESSAGE_CONTENT', { messageId, delta: `Received in the same Copilot conversation: ${input.messages.filter((m: any) => m.role === 'user').at(-1)?.content}` });
       send('TEXT_MESSAGE_END', { messageId });
       send('RUN_FINISHED', { threadId: input.threadId, runId: input.runId });
@@ -43,6 +70,9 @@ class FixtureAgent extends AbstractAgent {
   }
 }
 const audio = () => ({ getTracks: () => [{ stop: () => { fixture.stoppedTracks++; } }] });
+// Some headless WebKit builds don't include the optional media APIs.
+if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', { value: {} });
+if (!window.speechSynthesis) Object.defineProperty(window, 'speechSynthesis', { value: {} });
 Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { configurable: true, value: async () => {
   fixture.permissionRequests++;
   if (fixture.denyPermission) throw new DOMException('Denied', 'NotAllowedError');
@@ -70,10 +100,13 @@ function Surface() {
 }
 const agent = new FixtureAgent({ agentId: 'set_guide' });
 createRoot(document.getElementById('root')!).render(
-  <MemoryRouter initialEntries={[`/app/space/${spaceId}${location.search.includes('settings') ? '/settings' : ''}`]}>
+  <MemoryRouter initialEntries={[`/app/space/${spaceId}${startAt}${location.hash}`]}>
     <CopilotKit selfManagedAgents={{ set_guide: agent }} enableInspector={false}>
       <CopilotCoreBridge /><CopilotInteractionProvider>
         <Routes><Route path="/app/space/:spaceId" element={<AppShellInner />}>
+          {training && <Route path="paths" element={<PathsView />} />}
+          {training && <Route path="tasks" element={<MyTasksView />} />}
+          {training && <Route path="pages" element={<PagesList />} />}
           <Route path="settings" element={<SettingsView />} /><Route path="*" element={<Surface />} /><Route index element={location.search.includes('dashboard') ? <DashboardView /> : <Surface />} />
         </Route></Routes>
       </CopilotInteractionProvider>

@@ -1,9 +1,11 @@
-/** Route shapes the app actually serves — anything else 40s as a full-page
+/** Route shapes the app actually serves — anything else 404s as a full-page
  * error, so the guide's navigate tool must only ever land on these. */
 const KNOWN_ROUTES = [
   /^\/app\/?$/,
   /^\/app\/space\/[^/]+\/?$/,
-  /^\/app\/space\/[^/]+\/(pages|databases|notebooks|research|graph|models|paths|library|coding|terminal|docs|tasks|activity|canvas|settings|h5p|captures)$/,
+  /^\/app\/space\/[^/]+\/(pages|databases|notebooks|research|graph|models|paths|practice|library|coding|terminal|docs|tasks|activity|canvas|settings|h5p|captures)$/,
+  /^\/app\/space\/[^/]+\/practice\?path=[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i,
+  /^\/app\/space\/[^/]+\/paths#[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i,
   /^\/app\/space\/[^/]+\/(page|db|notebook|model|h5p|research)\/[^/]+$/,
   /^\/app\/space\/[^/]+\/notebook\/[^/]+\/deck\/[^/]+$/,
 ];
@@ -15,7 +17,7 @@ export function resolveCopilotRoute(path: string, spaceId?: string | null): { to
   if (!path.startsWith('/app')) return { error: 'path must start with /app' };
   let to = path.replace(/\/+$/, '') || '/app';
   // shorthand without the space segment: /app/notebooks → /app/space/<id>/notebooks
-  const short = to.match(/^\/app\/(pages|databases|notebooks|research|graph|models|paths|library|coding|terminal|docs|tasks|activity|canvas|settings|h5p|captures)$/);
+  const short = to.match(/^\/app\/(pages|databases|notebooks|research|graph|models|paths|practice|library|coding|terminal|docs|tasks|activity|canvas|settings|h5p|captures)$/);
   if (short) {
     if (!spaceId) return { error: 'no current workspace to resolve the route against' };
     to = `/app/space/${spaceId}/${short[1]}`;

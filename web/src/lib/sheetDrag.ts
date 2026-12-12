@@ -1,45 +1,43 @@
-import { useRef, type TouchEvent } from 'react';
+import { useRef, type PointerEvent, type RefObject } from 'react';
 
-/**
- * Swipe-down-to-dismiss for mobile bottom sheets: the sheet follows the
- * finger while dragging, closes past ~80px or on a fast flick, and springs
- * back otherwise. Touches that start on interactive content (inputs,
- * buttons, scrollable lists) are ignored so the gesture never fights the
- * content.
- */
-export function useSheetDrag(onClose: () => void) {
-  const startY = useRef<number | null>(null);
-  const delta = useRef(0);
-  const lastDelta = useRef(0);
+export function shouldDismissSheet(distance: number, elapsedMs: number) {
+  // A short flick counts, but a tap or a slow adjustment never does.
+  return distance >= 80 || (distance >= 20 && distance / Math.max(1, elapsedMs) >= 0.4);
+}
 
-  const onTouchStart = (e: TouchEvent<HTMLElement>) => {
-    const target = e.target as HTMLElement;
-    if (target.closest('input, textarea, button, a, select, label')) {
-      startY.current = null;
-      return;
-    }
-    startY.current = e.touches[0].clientY;
-    delta.current = 0;
-    lastDelta.current = 0;
-  };
+/** Attach only to the touch-none grip. The sheet body owns its native scrolling. */
+export function useSheetDrag(sheet: RefObject<HTMLElement>, onClose: () => void) {
+  const drag = useRef<{ id: number; y: number; time: number; offset: number } | null>(null);
 
-  const onTouchMove = (e: TouchEvent<HTMLElement>) => {
-    if (startY.current == null) return;
-    delta.current = Math.max(0, e.touches[0].clientY - startY.current);
-    lastDelta.current = delta.current - lastDelta.current; // rough velocity signal
-    const el = e.currentTarget;
+  const onPointerDown = (e: PointerEvent<HTMLElement>) => {
+    const el = sheet.current;
+    if (!el || drag.current || !e.isPrimary || e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    // An interrupted return should pick up where the user grabbed it.
+    const transform = getComputedStyle(el).transform;
+    const offset = transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m42;
+    drag.current = { id: e.pointerId, y: e.clientY, time: e.timeStamp, offset };
+    el.getAnimations().forEach(animation => animation.cancel());
     el.style.transition = 'none';
-    el.style.transform = `translateY(${delta.current}px)`;
+    el.style.transform = `translateY(${offset}px)`;
   };
 
-  const onTouchEnd = (e: TouchEvent<HTMLElement>) => {
-    if (startY.current == null) return;
-    const el = e.currentTarget;
-    el.style.transition = 'transform 0.18s ease-out';
-    el.style.transform = '';
-    if (delta.current > 80 || lastDelta.current > 24) onClose();
-    startY.current = null;
+  const onPointerMove = (e: PointerEvent<HTMLElement>) => {
+    const start = drag.current;
+    if (!sheet.current || start?.id !== e.pointerId) return;
+    const dy = e.clientY - start.y + start.offset;
+    const offset = dy >= 0 ? dy : -Math.sqrt(-dy);
+    sheet.current.style.transform = `translateY(${offset}px)`;
   };
 
-  return { onTouchStart, onTouchMove, onTouchEnd };
+  const finish = (e: PointerEvent<HTMLElement>) => {
+    const start = drag.current;
+    if (!sheet.current || start?.id !== e.pointerId) return;
+    drag.current = null;
+    sheet.current.style.transition = '';
+    sheet.current.style.transform = '';
+    if (e.type === 'pointerup' && shouldDismissSheet(e.clientY - start.y, e.timeStamp - start.time)) onClose();
+  };
+
+  return { onPointerDown, onPointerMove, onPointerUp: finish, onPointerCancel: finish, onLostPointerCapture: finish };
 }

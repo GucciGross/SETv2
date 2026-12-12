@@ -1,0 +1,178 @@
+"""Run the real My Tasks screen with synthetic page revisions and assignments."""
+import os
+from urllib.parse import urlparse
+
+from playwright.sync_api import expect, sync_playwright
+
+base = os.environ.get('SET_WEB_TEST_BASE', 'http://127.0.0.1:5173')
+assert urlparse(base).hostname in {'localhost', '127.0.0.1'}, 'Disposable loopback only'
+fixture = base + '/scripts/fixtures/copilot-controls.html?tasks=1'
+space = '10000000-0000-4000-8000-000000000001'
+page_id = '20000000-0000-4000-8000-000000000002'
+workspace = f'/app/space/{space}'
+assignment = {'id': 'course', 'title': 'First week', 'due_date': None, 'done': 1, 'total': 2,
+              'nextPageId': page_id, 'nextPageTitle': 'Lab notes', 'nextIndex': 1}
+started = {'id': 'writing', 'title': 'Report writing', 'due_date': None, 'done': 2, 'total': 4,
+           'nextPageId': 'report', 'nextPageTitle': 'First report', 'nextIndex': 2}
+task = {'pageId': page_id, 'pageTitle': 'Lab notes', 'text': 'Check supplies', 'index': 1, 'revision': 'a' * 32}
+other = {**task, 'text': 'Log readings', 'index': 2}
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=os.environ.get('SET_BROWSER_EXECUTABLE'))
+    pending, writes, errors = {}, [], []
+
+    def transport(route):
+        path = urlparse(route.request.url).path
+        if path == f'/api/spaces/{space}/mytasks':
+            if 'list' not in pending:
+                pending['list'] = route
+                return
+            tasks = [task, other] if len(writes) < 3 else [{**task, 'text': 'Restock supplies', 'revision': 'c' * 32}]
+            route.fulfill(json={'paths': [assignment], 'tasks': tasks, 'completedToday': 1})
+        elif path == f'/api/spaces/{space}/mytasks/toggle' and route.request.method == 'POST':
+            writes.append(route.request.post_data_json)
+            if len(writes) == 1:
+                pending['toggle'] = route
+                return
+            if len(writes) == 2:
+                route.fulfill(json={'ok': True, 'revision': task['revision']})
+            else:
+                route.fulfill(status=409, json={'error': 'Page changed'})
+        elif path.endswith('/paths'):
+            route.fulfill(json={'paths': [{**assignment, 'space_id': space, 'items': [{'pageId': 'intro'}, {'pageId': page_id}],
+                                          'assignees': ['tester'], 'done_indices': [0], 'can_edit_steps': False}]})
+        else:
+            route.fulfill(json={'pages': [{'id': page_id, 'title': 'Lab notes'}], 'settings': {'surfaces': {'paths': True}},
+                                'activities': [], 'total': 0, 'notebooks': [], 'databases': [], 'subjects': [],
+                                'notifications': [], 'providers': [], 'presets': [], 'available': False})
+
+    def session(width):
+        page = browser.new_page(viewport={'width': width, 'height': 844}, reduced_motion='reduce')
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.route_web_socket('**/*', lambda socket: None)
+        page.route('**/*', lambda route: route.continue_() if urlparse(route.request.url).netloc == urlparse(base).netloc
+                   else route.abort())
+        page.route('**/api/**', transport)
+        return page
+
+    editor = session(1280)
+    with editor.expect_request('**/api/spaces/*/mytasks', timeout=60000):
+        editor.goto(fixture, wait_until='domcontentloaded')
+    expect(editor.get_by_text('Loading tasks…')).to_be_visible()
+    pending['list'].fulfill(status=503, json={'error': 'Unavailable'})
+    expect(editor.get_by_role('alert')).to_contain_text('Could not load tasks')
+    editor.get_by_role('button', name='Retry', exact=True).click()
+    tasks = editor.get_by_role('region', name='Page tasks')
+    search = tasks.get_by_role('searchbox', name='Filter by task or page')
+    search.fill('nothing matches')
+    expect(tasks.get_by_text('No tasks match this filter.')).to_be_visible()
+    expect(editor.get_by_role('region', name='Continue learning')).to_have_count(0)
+    search.fill(' SuPplies ')
+    expect(tasks.get_by_role('link')).to_have_count(1)
+    search.fill('lab notes')
+    expect(tasks.get_by_role('link')).to_have_count(2)
+
+    complete = tasks.get_by_role('button', name='Complete Check supplies on Lab notes')
+    undo = tasks.get_by_role('button', name='Undo')
+    with editor.expect_request('**/mytasks/toggle'):
+        complete.click()
+    expect(complete).to_be_disabled()
+    expect(undo).to_have_count(0)
+    expect(tasks.get_by_text('2 open · 1 completed')).to_be_visible()
+    pending['toggle'].fulfill(json={'ok': True, 'revision': 'b' * 32})
+    expect(undo).to_be_focused()
+    expect(tasks.get_by_text('1 open · 2 completed')).to_be_visible()
+    undo.click()
+    expect(complete).to_be_focused()
+    expect(tasks.get_by_text('2 open · 1 completed')).to_be_visible()
+    toggle = {'pageId': page_id, 'index': 1, 'checked': True, 'revision': task['revision']}
+    assert writes == [toggle, {**toggle, 'checked': False, 'revision': 'b' * 32}], writes
+    complete.click()
+    expect(tasks.get_by_role('alert')).to_contain_text('The page changed')
+    expect(complete).to_be_visible()
+    tasks.get_by_role('button', name='Refresh').click()
+    expect(tasks.get_by_role('link', name='Restock supplies')).to_be_visible()
+    expect(complete).to_have_count(0)
+    resume = editor.get_by_role('link', name='Resume Lab notes')
+    expect(resume).to_have_attribute('href', f'{workspace}/page/{page_id}?path=course&step=1')
+    resume.click()
+    expect(editor.locator('[data-fixture-route]')).to_contain_text(f'/page/{page_id}')
+    editor.evaluate("window.controlsFixture.nextRun = 'my-tasks'")
+    editor.evaluate("window.dispatchEvent(new CustomEvent('set:ask-copilot', {detail:'What should I do next?'}))")
+    preview = editor.locator('[data-copilot-popup]').get_by_role('region', name='My Tasks')
+    expect(preview).to_contain_text('1 assignment · 38 open tasks')
+    expect(preview.get_by_role('link', name='Resume Lab notes')).to_have_attribute(
+        'href', f'{workspace}/page/{page_id}?path=30000000-0000-4000-8000-000000000003&step=1')
+    expect(preview.get_by_role('heading', name='Continue learning')).to_be_visible()
+    expect(preview.get_by_role('link', name='Resume Catalog basics')).to_have_attribute(
+        'href', f'{workspace}/page/{page_id}?path=47777777-7777-4777-8777-777777777777&step=2')
+    expect(preview.get_by_role('link', name='Restock supplies')).to_have_attribute('href', f'{workspace}/page/{page_id}')
+    preview.get_by_role('link', name='Open My Tasks').click()
+    expect(tasks.get_by_role('link', name='Restock supplies')).to_be_visible()
+    editor.close()
+
+    viewer = session(320)
+    viewer.route('**/mytasks', lambda route: route.fulfill(json={
+        'paths': [{**assignment, 'due_date': '2026-01-12'}], 'started': [started],
+        'tasks': [{**task, 'text': 'Restock supplies'}], 'completedToday': 1,
+    }))
+    viewer.goto(fixture + '&viewer=1', wait_until='domcontentloaded')
+    readonly = viewer.get_by_role('region', name='Page tasks')
+    expect(readonly.get_by_role('link', name='Restock supplies')).to_have_attribute('href', f'{workspace}/page/{page_id}')
+    expect(readonly.get_by_role('button')).to_have_count(0)
+    assigned = viewer.get_by_role('region', name='Assignments')
+    expect(assigned.locator('time')).to_have_attribute('datetime', '2026-01-12')
+    expect(assigned.get_by_role('link', name='Report writing')).to_have_count(0)
+    learning = viewer.get_by_role('region', name='Continue learning')
+    expect(learning.get_by_role('link', name='Report writing')).to_have_attribute('href', f'{workspace}/paths#writing')
+    expect(learning.get_by_text('2/4 complete')).to_be_visible()
+    expect(learning.locator('time')).to_have_count(0)
+    expect(learning.get_by_role('link', name='Resume First report')).to_have_attribute(
+        'href', f'{workspace}/page/report?path=writing&step=2')
+    assert learning.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    outline = assigned.get_by_role('link', name='First week')
+    expect(outline).to_have_attribute('href', f'{workspace}/paths#course')
+    outline.click()
+    expect(viewer.get_by_role('region', name='First week')).to_be_focused()
+    viewer.close()
+
+    # An editor studying independently should land on the next lesson, without an empty-state import prompt.
+    personal = session(375)
+    personal.route('**/mytasks', lambda route: route.fulfill(json={
+        'paths': [], 'started': [started], 'tasks': [], 'completedToday': 0,
+    }))
+    personal.goto(fixture, wait_until='domcontentloaded')
+    resume = personal.get_by_role('link', name='Resume First report')
+    expect(resume).to_be_visible()
+    expect(personal.get_by_role('region', name='Assignments')).to_have_count(0)
+    expect(personal.get_by_role('link', name='Import SOP')).to_have_count(0)
+    resume.press('Enter')
+    expect(personal.locator('[data-fixture-route]')).to_have_text(f'{workspace}/page/report')
+    personal.close()
+
+    # A short dashboard preview retains direct lesson links and a route to the full list.
+    dashboard = session(390)
+    def assignments(route):
+        completed = [{**assignment, 'id': f'course-{i}', 'title': f'Workshop {i}', 'done': 2,
+                      'nextPageId': None, 'nextPageTitle': None, 'nextIndex': None} for i in range(4)]
+        route.fulfill(json={'paths': [assignment, *completed], 'tasks': [], 'completedToday': 0})
+    dashboard.route('**/mytasks', assignments)
+    dashboard.route('**/brief', lambda route: route.fulfill(json={'brief': {'reviews': {'dueNow': 0}, 'next': [
+        {'pageId': 'lesson', 'title': 'First step', 'pathId': 'path', 'index': 0, 'reason': 'next in path'},
+        {'pageId': 'page', 'title': 'Just a page', 'reason': 'backlog'},
+    ]}}))
+    dashboard.goto(fixture.replace('tasks=1', 'dashboard=1&viewer=1'), wait_until='domcontentloaded')
+    expect(dashboard.get_by_role('link', name='First step')).to_have_attribute(
+        'href', f'{workspace}/page/lesson?path=path&step=0')
+    expect(dashboard.get_by_role('link', name='Just a page')).to_have_attribute('href', f'{workspace}/page/page')
+    expect(dashboard.get_by_role('button', name='Write to today’s note')).to_have_count(0)
+    expect(dashboard.get_by_role('link', name='Resume Lab notes')).to_have_attribute(
+        'href', f'{workspace}/page/{page_id}?path=course&step=1')
+    expect(dashboard.get_by_role('link', name='Workshop 3')).to_have_count(0)
+    dashboard.get_by_role('button', name='View all 5 assignments').click()
+    expect(dashboard.locator('[data-fixture-route]')).to_have_text(workspace + '/tasks')
+    dashboard.close()
+    assert len(writes) == 3 and writes[-1] == toggle, writes
+    assert not errors, errors
+    browser.close()
+    print('PASS My Tasks filtering, updates, retries, permissions, assignments, independent learning and brief links')

@@ -94,11 +94,12 @@ function PageActionsSheet({ page, spaceId, onDone, reload }: { page: any; spaceI
 }
 
 /** Import a graphify codebase-graph vault as a page tree that mirrors the repo. */
-function CodeGraphModal({ onClose }: { onClose: () => void }) {
+function CodeGraphModal({ canEdit, onClose }: { canEdit: boolean; onClose: () => void }) {
   const navigate = useNavigate();
   const loadSpaces = useApp((s) => s.loadSpaces);
   const [name, setName] = useState('');
-  const [newSpace, setNewSpace] = useState(true);
+  const [createSpace, setCreateSpace] = useState(true);
+  const newSpace = !canEdit || createSpace;
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState<File | null>(null);
 
@@ -145,10 +146,12 @@ zip -r vault.zip vault`}</pre>
           maxLength={120}
           onChange={(e) => setName(e.target.value)}
         />
-        <label className="flex items-center gap-2 text-sm text-set-dim mb-4 cursor-pointer select-none">
-          <input type="checkbox" checked={newSpace} onChange={(e) => setNewSpace(e.target.checked)} />
-          Create a new workspace for it
-        </label>
+        {canEdit ? (
+          <label className="flex items-center gap-2 text-sm text-set-dim mb-4 cursor-pointer select-none">
+            <input type="checkbox" checked={newSpace} onChange={(e) => setCreateSpace(e.target.checked)} />
+            Create a new workspace for it
+          </label>
+        ) : <p className="mb-4 text-sm text-set-dim">The graph will open in a new workspace.</p>}
         <label
           className={`set-btn w-full flex items-center justify-center gap-1.5 mb-4 cursor-pointer ${file ? 'text-set-accent' : ''}`}
         >
@@ -170,7 +173,9 @@ zip -r vault.zip vault`}</pre>
 export function PagesList() {
   const { spaceId } = useParams();
   const navigate = useNavigate();
-  const { pages, createPage, loadPages } = useApp();
+  const { pages, createPage, loadPages, spaces } = useApp();
+  const role = spaces.find(s => s.id === spaceId)?.role;
+  const canEdit = role === 'owner' || role === 'editor';
   const [importing, setImporting] = useState(false);
   const [codegraphOpen, setCodegraphOpen] = useState(false);
   const [actionsFor, setActionsFor] = useState<any | null>(null);
@@ -204,65 +209,57 @@ export function PagesList() {
   return (
     <PullToRefresh onRefresh={() => loadPages(spaceId!)}>
     <div className="p-4 sm:p-6 max-w-3xl mx-auto">
-      <div className="flex items-center gap-2 mb-4">
+      <div className="flex flex-wrap items-center gap-2 mb-4 max-md:sticky max-md:top-0 max-md:z-10 max-md:bg-set-bg max-md:py-2">
         <h1 className="text-xl font-bold text-white">Pages</h1>
-        <span className="text-sm text-set-dim">{pages.length}</span>
-        <button
-          className="set-btn ml-auto text-xs flex items-center gap-1.5"
-          onClick={newPage}
-        >
-          <Plus size={13} /> New page
-        </button>
-        <label
-          className="set-btn text-xs flex items-center gap-1.5 cursor-pointer"
-          title="Import an Obsidian vault or Notion export (zip of .md files, images and CSVs)"
-        >
-          <Upload size={13} /> {importing ? 'Importing…' : 'Import ZIP'}
-          <input type="file" hidden accept=".zip" disabled={importing} onChange={(e) => e.target.files?.[0] && importZip(e.target.files[0])} />
-        </label>
-        <button
-          className="set-btn text-xs flex items-center gap-1.5"
-          title="Import a graphify codebase graph — the repo as a linked page tree"
-          onClick={() => setCodegraphOpen(true)}
-        >
-          <GitBranch size={13} /> Code graph
-        </button>
+        <span className="text-sm text-set-dim mr-auto">{pages.length}</span>
+        {canEdit && (
+          <button className="set-btn text-xs flex items-center gap-1.5 min-h-10 max-md:min-h-11" onClick={newPage}>
+            <Plus size={13} /> New page
+          </button>
+        )}
+        <div className={`flex flex-wrap gap-2 ${canEdit ? 'max-sm:w-full' : ''}`}>
+          {canEdit && <label
+            className="set-btn text-xs flex items-center gap-1.5 cursor-pointer min-h-10 max-md:min-h-11 focus-within:ring-2 focus-within:ring-set-accent"
+            title="Import an Obsidian vault or Notion export (zip of .md files, images and CSVs)"
+          >
+            <Upload size={13} /> {importing ? 'Importing…' : 'Import ZIP'}
+            <input type="file" className="sr-only" accept=".zip" disabled={importing} onChange={(e) => e.target.files?.[0] && importZip(e.target.files[0])} />
+          </label>}
+          <button
+            className="set-btn text-xs flex items-center gap-1.5 min-h-10 max-md:min-h-11"
+            title="Import a graphify codebase graph — the repo as a linked page tree"
+            onClick={() => setCodegraphOpen(true)}
+          >
+            <GitBranch size={13} /> Code graph
+          </button>
+        </div>
       </div>
-      {sorted.length === 0 && <p className="text-sm text-set-dim">No pages yet — create the first one.</p>}
+      {sorted.length === 0 && <p className="text-sm text-set-dim">No pages yet.</p>}
       <div className="set-card divide-y divide-set-border/40">
         {sorted.map((p) => (
-          <PageRow key={p.id} page={p} spaceId={spaceId!} onLongPress={openActions} />
+          <PageRow key={p.id} page={p} spaceId={spaceId!} onLongPress={canEdit ? openActions : undefined} />
         ))}
       </div>
     </div>
 
-      {/* mobile FAB — new page, one thumb-tap above the tab bar */}
-      <button
-        onClick={newPage}
-        aria-label="New page"
-        className="md:hidden fixed right-4 bottom-[calc(62px+env(safe-area-inset-bottom))] z-30 w-12 h-12 rounded-full bg-set-accent text-white flex items-center justify-center shadow-lg active:scale-90 transition-transform"
-      >
-        <Plus size={20} />
-      </button>
-
-      {actionsFor && (
+      {canEdit && actionsFor && (
         <PageActionsSheet page={actionsFor} spaceId={spaceId!} onDone={() => setActionsFor(null)} reload={() => loadPages(spaceId!)} />
       )}
 
-      {codegraphOpen && <CodeGraphModal onClose={() => setCodegraphOpen(false)} />}
+      {codegraphOpen && <CodeGraphModal canEdit={canEdit} onClose={() => setCodegraphOpen(false)} />}
     </PullToRefresh>
   );
 }
 
 /** A page row with native long-press (touch) / right-click (desktop) actions. */
-function PageRow({ page, spaceId, onLongPress }: { page: any; spaceId: string; onLongPress: (p: any) => void }) {
+function PageRow({ page, spaceId, onLongPress }: { page: any; spaceId: string; onLongPress?: (p: any) => void }) {
   const navigate = useNavigate();
-  const press = useLongPress(() => onLongPress(page));
+  const press = useLongPress(() => onLongPress?.(page));
   return (
     <button
       className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left hover:bg-set-panel2/40 active:bg-set-panel2/60 transition-colors"
       onClick={() => navigate(`/app/space/${spaceId}/page/${page.id}`)}
-      {...press}
+      {...(onLongPress && press)}
     >
       <FileText size={14} className="text-set-dim shrink-0" />
       <span className="text-sm text-white truncate flex-1">{page.icon ? `${page.icon} ` : ''}{page.title}</span>

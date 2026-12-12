@@ -173,6 +173,33 @@ check('learning path seeded', paths.length === 1 && Number(paths[0].item_count) 
 const prog = await call('POST', '/paths/' + paths[0].id + '/progress', { itemIndex: 0, done: true });
 check('path progress toggle', prog.status === 200);
 
+// Import and practice stay local and ungraded. The disposable learning-path
+// smoke separately exercises successful writes, assignment and rating retries.
+{
+  const origin = '/spaces/' + team.id;
+  const form = new FormData();
+  form.append('files', new Blob(['# Orientation\n## Supplies\nCollect the cards.']), 'orientation.md');
+  const response = await fetch(BASE + origin + '/training/preview', {
+    method: 'POST', headers: { authorization: 'Bearer ' + token }, body: form,
+  });
+  const preview = await response.json();
+  check('training preview splits Markdown', response.ok && preview.lessons[0]?.title === 'Supplies');
+  const invalid = await call('POST', origin + '/training/import', { requestId: crypto.randomUUID(), title: 'Empty', lessons: [] });
+  check('empty training import rejected', invalid.status === 400);
+  const drafts = origin + '/training/drafts', draftUrl = drafts + '/' + crypto.randomUUID();
+  const saved = await call('PUT', draftUrl, { title: '', lessons: [{ title: 'Introduction', markdown: '' }],
+    description: '', warnings: [], revision: false });
+  check('save unfinished personal training draft', saved.status === 200 && saved.json.draft.version === 1);
+  const draftList = (await call('GET', drafts)).json.drafts;
+  check('draft list omits contents', draftList.some(d => d.requestId === saved.json.draft.requestId && !d.lessons));
+  check('read saved training draft', (await call('GET', draftUrl)).json.draft.lessons[0].title === 'Introduction');
+  check('discard personal draft', (await call('DELETE', draftUrl + '?version=1')).status === 200);
+  const queue = await call('GET', origin + '/practice');
+  check('practice queue', queue.status === 200 && Array.isArray(queue.json.cards));
+  const rating = await call('POST', '/paths/' + paths[0].id + '/practice', { rating: 'good' });
+  check('practice requires matching lesson and version', rating.status === 400);
+}
+
 // 14b. mastery map: the toggled path item's page turns mastered; pages with
 // no signals stay absent (untested). Page-generate needs an LLM, so the
 // quiz/review signals are exercised only where a provider exists.
@@ -184,6 +211,13 @@ check('mastery: signal counts present', masteryBefore[pathItem0Page]?.signals?.p
 const freshPage = (await call('POST', '/pages', { spaceId: team.id, title: `Untested ${Date.now()}`, markdown: 'no signals here' })).json.page;
 const masteryAfter = (await call('GET', `/spaces/${team.id}/mastery`)).json.mastery ?? {};
 check('mastery: untested page omitted', !(freshPage.id in masteryAfter));
+{
+  const source = (await call('POST', '/spaces/' + team.id + '/paths',
+    { title: 'Example introduction', items: [{ pageId: freshPage.id }] })).json.path;
+  const preview = await call('GET', '/paths/' + source.id + '/revision-preview');
+  check('revision preview contains ordered text without page IDs',
+    preview.status === 200 && preview.json.lessons[0].markdown === freshPage.markdown && !preview.json.lessons[0].pageId);
+}
 const pageGen = await call('POST', `/pages/${freshPage.id}/generate`, { kind: 'quiz' });
 check('page quiz without LLM fails gracefully', pageGen.status === 502 && /provider/i.test(pageGen.json.error ?? ''), `${pageGen.status} ${String(pageGen.json.error ?? '').slice(0, 60)}`);
 

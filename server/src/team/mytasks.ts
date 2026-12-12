@@ -1,16 +1,13 @@
 import type { FastifyInstance } from 'fastify';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { requireSpace } from '../lib/http.js';
 import { savePageContent } from '../pages/routes.js';
+import { listMyTasks, parsePageTasks } from './tasks.js';
 
-interface PageTask {
-  pageId: string;
-  pageTitle: string;
-  index: number; // nth checkbox in the page markdown
-  text: string;
-  checked: boolean;
-}
+// Same content fingerprint as the list query. Used for edit conflicts only.
+const revisionOf = (markdown: string) => createHash('md5').update(markdown).digest('hex');
 
 /**
  * My Tasks: one view across everything assigned to or actionable by the user —
@@ -20,63 +17,39 @@ export async function myTasksRoutes(app: FastifyInstance) {
   app.get('/spaces/:spaceId/mytasks', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
-    const userId = req.user!.id;
-
-    // assigned paths with progress
-    const paths = await q(
-      `SELECT lp.id, lp.title, lp.due_date,
-        (SELECT count(*)::int FROM jsonb_array_elements(lp.items)) AS total,
-        (SELECT count(*)::int FROM path_progress pp WHERE pp.path_id = lp.id AND pp.user_id = $2 AND pp.done) AS done
-       FROM learning_paths lp
-       WHERE lp.space_id = $1 AND lp.assignees ? ($2::text)
-       ORDER BY lp.due_date NULLS LAST, lp.created_at`,
-      [spaceId, userId]
-    );
-
-    // checkbox tasks across all pages (markdown "- [ ]" / "- [x]")
-    const pages = await q<{ id: string; title: string; markdown: string }>(
-      `SELECT id, title, markdown FROM pages
-       WHERE space_id = $1 AND deleted_at IS NULL AND is_template = false AND markdown LIKE '%[ ]%' OR (space_id = $1 AND deleted_at IS NULL AND is_template = false AND markdown LIKE '%[x]%')`,
-      [spaceId]
-    );
-    const tasks: PageTask[] = [];
-    for (const p of pages) {
-      let idx = 0;
-      for (const m of p.markdown.matchAll(/^(\s*[-*]\s+\[)([ xX])(\])/gm)) {
-        const after = p.markdown.slice(m.index! + m[0].length, m.index! + m[0].length + 140).trim();
-        if (after) {
-          tasks.push({ pageId: p.id, pageTitle: p.title, index: idx, text: after, checked: m[2].toLowerCase() === 'x' });
-        }
-        idx++;
-      }
-    }
-
-    return { paths, tasks: tasks.filter((t) => !t.checked), completedToday: tasks.filter((t) => t.checked).length };
+    return listMyTasks(spaceId, req.user!.id, { includeRevision: true });
   });
 
   // toggle the nth checkbox of a page from the My Tasks view
   app.post('/spaces/:spaceId/mytasks/toggle', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
-    const body = z.object({ pageId: z.string(), index: z.number().int().min(0), checked: z.boolean() }).parse(req.body);
+    const body = z.object({
+      pageId: z.string().uuid(), index: z.number().int().min(0), checked: z.boolean(),
+      revision: z.string().length(32).optional(), // older clients omit this
+    }).parse(req.body);
     const page = await one<{ markdown: string }>(
-      `SELECT markdown FROM pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL`,
+      `SELECT markdown FROM pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL AND NOT is_template`,
       [body.pageId, spaceId]
     );
     if (!page) return reply.code(404).send({ error: 'Page not found' });
-    let idx = 0;
-    let updated = page.markdown;
-    let replaced = false;
-    updated = updated.replace(/^(\s*[-*]\s+\[)([ xX])(\])/gm, (full, pre, mark, post) => {
-      if (idx++ === body.index) {
-        replaced = true;
-        return pre + (body.checked ? 'x' : ' ') + post;
-      }
-      return full;
-    });
-    if (!replaced) return reply.code(409).send({ error: 'Task not found (page changed?)' });
-    await savePageContent(body.pageId, spaceId, { markdown: updated });
-    return { ok: true };
+    const conflict = () => reply.code(409).send({ error: 'Page changed. Refresh your tasks before trying again.' });
+    const { markdown } = page;
+    const task = parsePageTasks(markdown).find(task => task.index === body.index);
+    if (!task) return conflict();
+    const withMark = (mark: string) => markdown.slice(0, task.markerOffset) + mark + markdown.slice(task.markerOffset + 1);
+    const revision = revisionOf(markdown);
+    if (body.revision && body.revision !== revision) {
+      // A lost response may be retried. Only accept if the requested mark
+      // is the sole difference between the two documents.
+      const priorMarks = body.checked ? [' '] : ['x', 'X'];
+      if (task.checked !== body.checked || !priorMarks.some(m => revisionOf(withMark(m)) === body.revision)) return conflict();
+    }
+    if (task.checked === body.checked) return { ok: true, revision };
+    const updated = withMark(body.checked ? 'x' : ' ');
+    const saved = await savePageContent(body.pageId, spaceId, { markdown: updated, expectedMarkdown: markdown }, req.user!.id);
+    if (!saved) return conflict();
+    return { ok: true, revision: revisionOf(updated) };
   });
 }
 

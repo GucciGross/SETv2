@@ -61,6 +61,11 @@ const DEFAULT_SURFACES: Record<string, boolean> = {
   canvas: false,
 };
 
+// A workspace switch or a newer socket-triggered refresh can finish before
+// an earlier request. Keep only the latest response for each collection.
+let pageRequest = 0;
+let surfaceRequest = 0;
+
 export const useApp = create<AppState>((set, get) => ({
   user: null,
   spaces: [],
@@ -89,21 +94,28 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   loadSurfaces: async (spaceId) => {
+    if (get().currentSpaceId !== spaceId) return;
+    const request = ++surfaceRequest;
     try {
       const { settings } = await api.get(`/spaces/${spaceId}/settings`);
+      if (request !== surfaceRequest || get().currentSpaceId !== spaceId) return;
       set({ surfaces: { ...DEFAULT_SURFACES, ...(settings?.surfaces ?? {}) } });
     } catch {
+      if (request !== surfaceRequest || get().currentSpaceId !== spaceId) return;
       set({ surfaces: DEFAULT_SURFACES });
     }
   },
 
   loadPages: async (spaceId) => {
+    if (get().currentSpaceId !== spaceId) return;
+    const request = ++pageRequest;
     const { pages } = await api.get(`/spaces/${spaceId}/pages`);
+    if (request !== pageRequest || get().currentSpaceId !== spaceId) return;
     set({ pages: pages.filter((p: PageMeta) => !p.is_template) });
   },
 
   setCurrentSpace: (spaceId) => {
-    set({ currentSpaceId: spaceId, pages: [], presence: [] });
+    set({ currentSpaceId: spaceId, pages: [], presence: [], surfaces: DEFAULT_SURFACES });
     get().loadPages(spaceId);
     get().connectWs(spaceId);
   },

@@ -1,0 +1,86 @@
+"""Check the page controls in the real shell for viewers and editors, using only synthetic workspace data."""
+import os
+from urllib.parse import urlparse
+
+from playwright.sync_api import expect, sync_playwright
+
+base = os.environ.get('SET_WEB_TEST_BASE', 'http://127.0.0.1:5173')
+assert urlparse(base).hostname in {'localhost', '127.0.0.1'}, 'Disposable loopback only'
+fixture = base + '/scripts/fixtures/copilot-controls.html?tasks=1'
+
+
+def transport(route):
+    path = urlparse(route.request.url).path
+    if path.endswith('/trash'):
+        route.fulfill(json={'pages': [{'id': 'deleted', 'title': 'Archived notes'}]})
+    else:
+        route.fulfill(json={'pages': [{'id': 'intro', 'title': 'Orientation'}], 'settings': {}, 'paths': [],
+                            'tasks': [], 'completedToday': 0, 'notebooks': [], 'databases': [], 'subjects': [],
+                            'notifications': [], 'providers': [], 'presets': [], 'available': False})
+
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=os.environ.get('SET_BROWSER_EXECUTABLE'))
+    for viewer in (True, False):
+        editable = 0 if viewer else 1
+        errors = []
+        page = browser.new_page(viewport={'width': 1280, 'height': 900}, reduced_motion='reduce')
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.route('**/api/**', transport)
+        page.goto(fixture + ('&viewer=1' if viewer else ''), wait_until='domcontentloaded')
+        sidebar = page.locator('[data-tour-sidebar]')
+        expect(sidebar.get_by_role('button', name='Simple')).to_be_visible(timeout=60000)
+        for title in ['New page', "Today's daily note", 'Record audio']:
+            expect(sidebar.get_by_title(title)).to_have_count(editable)
+
+        page.keyboard.press('Control+Shift+n')
+        expect(page.get_by_text('Quick capture', exact=True)).to_have_count(editable)
+        if not viewer:
+            page.keyboard.press('Escape')
+        page.keyboard.press('Control+k')
+        palette = page.get_by_role('dialog', name='Command palette')
+        expect(palette.get_by_role('option', name='My Tasks')).to_be_visible()
+        expect(palette.get_by_role('option', name='Learning Paths')).to_have_count(0)
+        for command in ['New page', "Today's note", "Write today's brief"]:
+            expect(palette.get_by_role('option', name=command)).to_have_count(editable)
+        page.keyboard.press('Escape')
+
+        sidebar.get_by_role('button', name='Studio', exact=True).click()
+        expect(sidebar.get_by_text('Orientation')).to_be_visible()
+        for action in ['Add subpage', 'Delete']:
+            expect(sidebar.get_by_title(action, exact=True)).to_have_count(editable)
+        expect(sidebar.get_by_text('Import .md')).to_have_count(editable)
+        sidebar.get_by_role('button', name='Trash', exact=True).click()
+        expect(page.get_by_text('Archived notes')).to_be_visible()
+        expect(page.get_by_role('button', name='Restore')).to_have_count(editable)
+        page.mouse.click(8, 8)
+
+        sidebar.get_by_role('link', name='Pages', exact=True).click()
+        main = page.locator('[data-scroll-root]')
+        row = main.get_by_role('button', name='Orientation')
+        expect(row).to_be_visible()
+        expect(main.get_by_text('Import ZIP')).to_have_count(editable)
+        main.get_by_role('button', name='Code graph').click()
+        expect(main.get_by_role('checkbox', name='Create a new workspace for it')).to_have_count(editable)
+        if viewer:
+            expect(main.get_by_text('The graph will open in a new workspace.')).to_be_visible()
+        main.get_by_role('button', name='Cancel').click()
+
+        page.set_viewport_size({'width': 375, 'height': 844})
+        # Keep a single action above the list. The bottom dock must remain tappable.
+        expect(main.get_by_role('button', name='New page', exact=True)).to_have_count(editable)
+        assert main.evaluate('el => el.clientWidth >= el.scrollWidth - 1')
+        text_mode = page.get_by_role('button', name='Type to Copilot', exact=True)
+        assert text_mode.evaluate("""el => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.right - 28, r.top + r.height / 2));
+        }""")
+        row.click(button='right')
+        expect(main.get_by_role('button', name='Duplicate page')).to_have_count(editable)
+        if viewer:
+            row.press('Enter')
+            expect(page.locator('[data-fixture-route]')).to_contain_text('/page/intro')
+        assert not errors, errors
+        page.close()
+    browser.close()
+    print('PASS viewer and editor controls in Simple, Studio, command palette and mobile Pages')

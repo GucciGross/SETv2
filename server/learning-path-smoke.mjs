@@ -11,8 +11,8 @@ async function call(who, method, url, data, status = 200) {
     headers: { ...(who ? { authorization: 'Bearer ' + who.token } : {}), ...(data ? { 'content-type': 'application/json' } : {}) },
     body: data ? JSON.stringify(data) : undefined,
   });
-  assert.equal(res.status, status, method + ' ' + url + ' returned ' + res.status);
-  return url.endsWith('.csv') ? res.text() : res.json();
+  assert.ok([status].flat().includes(res.status), method + ' ' + url + ' returned ' + res.status);
+  return url.endsWith('.csv') || url.endsWith('.ics') ? res.text() : res.json();
 }
 async function register(name) {
   return call(null, 'POST', '/auth/register', { name, email: randomUUID() + '@example.test', password: randomUUID() });
@@ -21,36 +21,417 @@ const manager = await register('FixtureOwner');
 const learner = await register('FixtureLearner');
 const spaceId = (await call(manager, 'POST', '/spaces', { name: 'Synthetic training' })).space.id;
 const space = '/spaces/' + spaceId;
+async function checkPath(who, id, doneIndices, canEditSteps, hasActivities = false) {
+  const { paths } = await call(who, 'GET', space + '/paths');
+  const row = paths.find(p => p.id === id);
+  assert.ok(row, 'Expected path in workspace list');
+  assert.equal(Number(row.item_count), row.items.length);
+  assert.equal(Number(row.done_count), doneIndices.length);
+  assert.deepEqual(row.done_indices, doneIndices);
+  assert.equal(row.can_edit_steps, canEditSteps);
+  assert.equal(row.has_activities, hasActivities);
+}
+await call(manager, 'GET', space + '/paths', null, 403); // disabled by default
+await call(manager, 'GET', space + '/practice', null, 403);
+await call(manager, 'POST', space + '/training/import', {}, 403);
 await call(manager, 'PATCH', space + '/settings', { settings: { surfaces: { paths: true } } });
+await call(learner, 'GET', space + '/paths', null, 404); // not yet a member
 await call(manager, 'POST', space + '/invite', { email: learner.user.email, role: 'viewer' });
 const newPage = async (title, markdown) => (await call(manager, 'POST', '/pages', { spaceId, title, markdown })).page.id;
 // Manual publication convention, NOT an immutable approval record.
 const pageId = await newPage('Color cards v1', 'Label each card.');
 const v2 = await newPage('Color cards v2', 'Label and date each card.');
 const path = (await call(manager, 'POST', space + '/paths', { title: 'Onboarding v1', items: [{ pageId }] })).path;
+const pageLessons = async (who, id) => (await call(who, 'GET', '/pages/' + id)).page.lessons;
+assert.equal(await pageLessons(learner, v2), undefined);
 const url = '/paths/' + path.id;
+await checkPath(manager, path.id, [], true);
+await checkPath(learner, path.id, [], false);
+await call(learner, 'PATCH', url, { items: [] }, 403);
 const assign = () => call(manager, 'PATCH', url + '/assign', { assignees: [learner.user.id], dueDate: '2025-01-02' });
 await Promise.all([assign(), assign()]);
-const notices = (await call(learner, 'GET', '/notifications')).notifications;
-assert.equal(notices.filter(n => n.type === 'assigned' && n.payload.pathId === path.id).length, 1);
+await checkPath(manager, path.id, [], false);
+await call(manager, 'PATCH', url, { items: [] }, 409); // assignment alone locks steps
+const notices = async () => (await call(learner, 'GET', '/notifications')).notifications
+  .filter(n => n.type === 'assigned' && n.payload.pathId === path.id);
+assert.deepEqual((await notices()).map(n => n.payload.spaceId), [spaceId]);
+const calendar = await call(learner, 'GET', space + '/assignments.ics');
+assert.ok(calendar.includes(`/app/space/${spaceId}/paths#${path.id}\r\n`));
 const grades = await call(manager, 'GET', space + '/gradebook.csv');
 assert.match(grades, /FixtureOwner,.*0\/1,,$/);
 assert.match(grades, /FixtureLearner,.*0\/1,yes,yes/);
 assert.equal((await call(learner, 'GET', url)).path.due_date, '2025-01-02');
 await call(learner, 'GET', url + '/progress/all', null, 403);
-await call(learner, 'POST', url + '/progress', { itemIndex: 0, pageId, done: true });
+const myTasks = who => call(who, 'GET', space + '/mytasks');
+const briefSteps = async who => (await call(who, 'GET', space + '/brief')).brief.next
+  .filter(s => s.pathId).map(({ pathId, pageId, index }) => [pathId, pageId, index]);
+assert.deepEqual(await briefSteps(learner), [[path.id, pageId, 0]]);
+assert.deepEqual(await briefSteps(manager), []);
+await call(learner, 'POST', space + '/brief/to-daily', {}, 403);
+const [assigned] = (await myTasks(learner)).paths;
+const firstLesson = { pathId: path.id, title: path.title, index: 0, total: 1, assigned: true, done: false };
+assert.deepEqual(await pageLessons(learner, pageId), [firstLesson]);
+assert.deepEqual(await pageLessons(manager, pageId), [{ ...firstLesson, assigned: false }]);
+assert.deepEqual(assigned, {
+  id: path.id, title: path.title, due_date: '2025-01-02', total: 1, done: 0,
+  nextIndex: 0, nextPageId: pageId, nextPageTitle: 'Color cards v1',
+});
+const mark = done => call(learner, 'POST', url + '/progress', { itemIndex: 0, pageId, done });
+await Promise.all([mark(true), mark(true)]);
+await checkPath(learner, path.id, [0], false);
+await checkPath(manager, path.id, [], false);
 assert.equal((await call(manager, 'GET', url + '/progress/all')).members[0].done, 1);
-assert.equal((await call(learner, 'GET', space + '/mytasks')).paths[0].done, 1);
+assert.deepEqual((await myTasks(learner)).paths, [
+  { ...assigned, done: 1, nextIndex: null, nextPageId: null, nextPageTitle: null },
+]);
+await call(manager, 'PATCH', url + '/assign', { assignees: [] });
+assert.deepEqual((await myTasks(learner)).paths, []);
+await checkPath(learner, path.id, [0], false);
+await mark(false);
+await checkPath(learner, path.id, [], false);
+await checkPath(manager, path.id, [], false); // an unchecked step still has history
+assert.equal((await myTasks(learner)).started, undefined);
+assert.deepEqual(await briefSteps(learner), []);
 await call(manager, 'PATCH', url, { items: [{ pageId: v2 }] }, 409);
+await mark(true);
+await Promise.all([assign(), assign()]);
+assert.equal((await notices()).length, 2);
+await checkPath(learner, path.id, [0], false);
 const clone = (await call(manager, 'POST', url + '/clone')).path;
+await checkPath(manager, clone.id, [], true);
+await checkPath(learner, clone.id, [], false);
+await call(manager, 'PATCH', space + '/members/' + learner.user.id, { role: 'editor' });
+await checkPath(learner, clone.id, [], true);
+await checkPath(learner, path.id, [0], false);
+await call(manager, 'PATCH', space + '/members/' + learner.user.id, { role: 'viewer' });
 await call(manager, 'PATCH', '/paths/' + clone.id, { title: 'Onboarding v2', items: [{ pageId: v2 }] });
 const fresh = await call(learner, 'GET', '/paths/' + clone.id);
 assert.equal(fresh.progress.length, 0);
 assert.equal(fresh.path.items[0].pageId, v2);
 assert.equal((await call(learner, 'GET', url)).progress[0].done, true);
 const cp = await newPage('Synthetic sum', '```js\n// checkpoint: Sum | expect: 4\n2 + 2\n```');
-const auto = (await call(manager, 'POST', space + '/paths', { title: 'Auto', items: [{ pageId: cp }] })).path;
+const auto = (await call(manager, 'POST', space + '/paths', { title: 'Auto', items: [{ pageId: cp }, { pageId }, { pageId: cp }] })).path;
 const run = await call(manager, 'POST', '/pages/' + cp + '/checkpoints/0/run');
 assert.deepEqual(run.pathsTicked, [auto.id]);
 assert.equal((await call(manager, 'GET', '/paths/' + auto.id)).progress[0].done, true);
-console.log('PASS: synthetic assign/retry, dates, roles, gradebook, persistence, protected steps, fresh revision path and automatic checkpoint');
+await checkPath(manager, auto.id, [0, 2], false);
+await checkPath(learner, auto.id, [], false);
+for (const who of [manager, learner]) {
+  assert.deepEqual(await pageLessons(who, cp), [0, 2].map(index => ({
+    pathId: auto.id, title: auto.title, total: 3, index, assigned: false, done: who === manager,
+  })));
+}
+await call(manager, 'PATCH', space + '/settings', { settings: { surfaces: { paths: false } } });
+assert.equal(await pageLessons(learner, cp), undefined);
+await call(manager, 'PATCH', space + '/settings', { settings: { surfaces: { paths: true } } });
+// Completing a checkpoint in an unassigned course creates a personal next
+// step. Assignment moves the same progress into the required work list.
+assert.deepEqual((await myTasks(manager)).started, [{
+  id: auto.id, title: auto.title, due_date: null, done: 2, total: 3,
+  nextPageId: pageId, nextPageTitle: 'Color cards v1', nextIndex: 1,
+}]);
+assert.equal((await myTasks(learner)).started, undefined);
+assert.deepEqual(await briefSteps(manager), [[auto.id, pageId, 1]]);
+assert.deepEqual(await briefSteps(learner), []);
+const soon = new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10);
+await call(manager, 'PATCH', '/paths/' + auto.id + '/assign', { assignees: [manager.user.id], dueDate: soon });
+assert.equal((await myTasks(manager)).started, undefined);
+assert.deepEqual(await briefSteps(manager), [[auto.id, pageId, 1]]);
+const [partial] = (await myTasks(manager)).paths;
+assert.deepEqual([partial.done, partial.total, partial.nextIndex, partial.nextPageId], [2, 3, 1, pageId]);
+const reminders = async who => (await call(who, 'GET', '/notifications')).notifications
+  .filter(n => n.type === 'due_soon' && n.payload.pathId === auto.id);
+assert.deepEqual((await reminders(manager)).map(n => n.payload), [
+  { pathId: auto.id, title: auto.title, spaceId, dueDate: soon, done: 2, total: 3 },
+]);
+assert.deepEqual(await reminders(learner), []);
+await call(manager, 'POST', '/paths/' + auto.id + '/progress', { itemIndex: 1, pageId, done: true });
+assert.deepEqual(await reminders(manager), []);
+assert.deepEqual(await briefSteps(manager), []);
+console.log('PASS: personal continuation, role boundaries, brief lesson links and assignment handoff');
+// A finished path with an earlier due date must not crowd the next lesson out of a short preview.
+const practice = (await call(manager, 'POST', space + '/paths', { title: 'Practice', items: [{ pageId }] })).path;
+await call(manager, 'PATCH', '/paths/' + practice.id + '/assign', { assignees: [manager.user.id] });
+assert.deepEqual((await myTasks(manager)).paths.map(p => p.id), [practice.id, auto.id]);
+
+// The fenced example and empty checkbox retain their positions but aren't actionable.
+const markdown = '- [X] Filed\n\n```md\n- [ ] Example\n```\n\n- [ ]\n* [ ] Sort cards\nSeparate paragraph.';
+const checklist = await newPage('Card checklist', markdown);
+const personal = (await call(learner, 'GET', '/spaces')).spaces.find(s => s.kind === 'personal');
+const outside = (await call(learner, 'POST', '/pages', { spaceId: personal.id, title: 'Private fixture', markdown })).page.id;
+const list = await myTasks(learner);
+assert.equal(list.completedToday, 1);
+const { revision } = list.tasks[0];
+assert.match(revision, /^[0-9a-f]{32}$/);
+assert.deepEqual(list.tasks, [{ pageId: checklist, pageTitle: 'Card checklist', text: 'Sort cards', index: 3, checked: false, revision }]);
+const checklistUrl = '/pages/' + checklist;
+const readChecklist = async () => (await call(manager, 'GET', checklistUrl)).page;
+assert.equal((await readChecklist()).revision, revision);
+const edit = { revision, markdown: markdown.replace('Sort cards', 'Number cards') };
+await call(learner, 'PATCH', checklistUrl, edit, 403);
+await call(manager, 'PATCH', '/pages/' + outside, edit, 404);
+const toggle = (who, overrides = {}, status = 200) => call(who, 'POST', space + '/mytasks/toggle',
+  { pageId: checklist, index: 3, checked: true, revision, ...overrides }, status);
+await toggle(learner, {}, 403);
+await toggle(manager, { pageId: outside }, 404);
+await toggle(manager, { index: 1 }, 409);
+const saved = await toggle(manager);
+assert.deepEqual(await toggle(manager), saved); // retry after a lost response
+await call(manager, 'PATCH', checklistUrl, edit, 409); // delayed autosave after a checkbox change
+assert.equal((await readChecklist()).markdown, markdown.replace('* [ ]', '* [x]'));
+assert.deepEqual((await myTasks(learner)).tasks, []);
+const undone = await toggle(manager, { checked: false, revision: saved.revision });
+assert.equal(undone.revision, revision);
+assert.equal((await readChecklist()).markdown, markdown);
+const edited = (await call(manager, 'PATCH', checklistUrl, edit)).page;
+assert.equal(edited.markdown, edit.markdown);
+assert.equal(edited.revision, (await myTasks(manager)).tasks[0].revision);
+assert.deepEqual((await call(manager, 'PATCH', checklistUrl, edit)).page, edited); // lost autosave reply
+await toggle(manager, {}, 409);
+await call(manager, 'PATCH', checklistUrl, { markdown }); // older client
+await call(manager, 'PATCH', checklistUrl, { revision: edited.revision, markdown: edit.markdown }, 409);
+assert.equal((await readChecklist()).markdown, markdown);
+// A draft belongs in the editor's outline, never in the learner's summary.
+const { activity } = await call(manager, 'POST', space + '/h5p/activities', {
+  title: 'Draft color exercise', placement: { kind: 'path', id: clone.id },
+});
+await checkPath(manager, clone.id, [], true, true);
+await checkPath(learner, clone.id, [], false);
+await call(manager, 'PATCH', '/h5p/activities/' + activity.id, { archived: true });
+await checkPath(manager, clone.id, [], true);
+// Preview extracts text only. A replay returns the same unassigned path even
+// when requests overlap, and each learner controls their own practice times.
+{
+  const preview = async (who, status = 200) => {
+    const form = new FormData();
+    const content = '# Intake\n## Label\nLabel each card.\n## File\nFile by date.';
+    form.append('files', new Blob([content], { type: 'text/markdown' }), 'Intake.md');
+    const result = await fetch(base + space + '/training/preview', {
+      method: 'POST', headers: { authorization: 'Bearer ' + who.token }, body: form, redirect: 'error',
+    });
+    assert.equal(result.status, status);
+    return result.json();
+  };
+  const pages = async () => (await call(manager, 'GET', space + '/pages')).pages.length;
+  const count = await pages();
+  await preview(learner, 403);
+  const { title, lessons } = await preview(manager);
+  assert.equal(title, 'Intake');
+  assert.deepEqual(lessons.map(l => l.title), ['Label', 'File']);
+  assert.equal(await pages(), count);
+  lessons[0].note = 'Confirm the label before you file it.';
+  lessons[0].recall = { question: 'What needs a label?', answer: 'Every card.' };
+  const body = { requestId: randomUUID(), title, lessons };
+  const commit = (who, change = {}, status = 200) =>
+    call(who, 'POST', space + '/training/import', { ...body, ...change }, status);
+  await commit(learner, {}, 403);
+  const [{ path: imported }, copy] = await Promise.all([commit(manager), commit(manager)]);
+  assert.equal(copy.path.id, imported.id);
+  assert.deepEqual(imported.assignees, []);
+  await commit(manager, { title: 'Another intake' }, 409);
+  assert.equal(await pages(), count + 2);
+  const training = '/paths/' + imported.id;
+  await call(manager, 'PATCH', training + '/assign', { assignees: [learner.user.id] });
+  const pageId = imported.items[0].pageId;
+  const complete = done => call(learner, 'POST', training + '/progress', { itemIndex: 0, pageId, done });
+  const queue = who => call(who, 'GET', space + '/practice');
+  const scoped = (who, id, status = 200) => call(who, 'GET', space + '/practice?path=' + id, null, status);
+  assert.equal((await queue(learner)).due, 0);
+  await scoped(learner, 'not-a-path', 400);
+  await scoped(learner, imported.id + '&path=' + imported.id, 400);
+  await scoped(learner, randomUUID(), 404);
+  await call(learner, 'GET', '/spaces/' + personal.id + '/practice?path=' + imported.id, null, 403);
+  await call(learner, 'PATCH', '/spaces/' + personal.id + '/settings', { settings: { surfaces: { paths: true } } });
+  await call(learner, 'GET', '/spaces/' + personal.id + '/practice?path=' + imported.id, null, 404);
+  assert.deepEqual(await scoped(learner, imported.id), {
+    path: { id: imported.id, title }, otherDue: 0, cards: [], due: 0, upcoming: 0, nextDueAt: null,
+  });
+  await complete(true);
+  const { cards, due } = await queue(learner);
+  assert.equal(due, 1);
+  assert.equal(cards[0].question, lessons[0].recall.question);
+  assert.equal(cards[0].answer, lessons[0].recall.answer);
+  assert.deepEqual(cards[0].intervals, { again: 10, good: 1440, easy: 4320 });
+  assert.equal((await queue(manager)).due, 0);
+  assert.deepEqual((await scoped(learner, imported.id)).cards, cards);
+  assert.deepEqual((await scoped(manager, imported.id)).cards, []);
+  assert.deepEqual((await myTasks(learner)).practice, { due: 1, upcoming: 0, nextDueAt: null });
+  const rate = (who, rating, status = 200) => call(who, 'POST', training + '/practice',
+    { index: 0, pageId, version: cards[0].version, rating }, status);
+  await rate(manager, 'good', 409);
+  const [first, second] = await Promise.all([rate(learner, 'again'), rate(learner, 'again')]);
+  assert.deepEqual(first, second);
+  await rate(learner, 'good', 409);
+  await complete(true);
+  assert.deepEqual((await myTasks(learner)).practice, { due: 0, upcoming: 1, nextDueAt: first.dueAt });
+  // A shared clone keeps source IDs. Preparing a revision is read-only,
+  // and creating it changes neither original pages nor existing schedules.
+  const revisionUrl = training + '/revision-preview';
+  await call(learner, 'GET', revisionUrl, null, 403);
+  const template = await call(manager, 'GET', revisionUrl);
+  assert.deepEqual(template.lessons, lessons);
+  assert.deepEqual(template.warnings, []);
+  assert.equal(template.title, title + ' (revision)');
+  assert.equal(await pages(), count + 2);
+  const revisedBody = {
+    requestId: randomUUID(), title: template.title, description: template.description,
+    lessons: template.lessons.map((step, i) => i ? step : { ...step, markdown: 'Label and date each card.' }),
+  };
+  const createRevision = () => call(manager, 'POST', space + '/training/import', revisedBody);
+  const { path: revised } = await createRevision();
+  assert.equal((await createRevision()).path.id, revised.id);
+  assert.equal(await pages(), count + 4);
+  assert.notEqual(revised.id, imported.id);
+  assert.ok(revised.items.every(step => !imported.items.some(original => original.pageId === step.pageId)));
+  assert.deepEqual(revised.assignees, []);
+  assert.equal(revised.items[0].note, lessons[0].note);
+  assert.deepEqual(revised.items[0].recall, lessons[0].recall);
+  assert.equal((await call(manager, 'GET', revisionUrl)).title, title + ' (revision 2)');
+  assert.equal((await call(manager, 'GET', '/pages/' + pageId)).page.markdown, lessons[0].markdown);
+  assert.equal((await call(manager, 'GET', '/pages/' + revised.items[0].pageId)).page.markdown, revisedBody.lessons[0].markdown);
+  assert.equal((await call(learner, 'GET', '/notifications')).notifications.some(n => n.payload.pathId === revised.id), false);
+  await checkPath(learner, revised.id, [], false);
+  await checkPath(learner, imported.id, [0], false);
+  assert.deepEqual((await myTasks(learner)).practice, { due: 0, upcoming: 1, nextDueAt: first.dueAt });
+  assert.ok((await call(manager, 'GET', space + '/gradebook.csv')).includes(revised.title));
+  await call(manager, 'DELETE', '/pages/' + revised.items[1].pageId);
+  await call(manager, 'GET', '/paths/' + revised.id + '/revision-preview', null, 409);
+  console.log('PASS: independent revisions, copied questions, original progress, no automatic assignment');
+
+  const revisedStep = done => call(learner, 'POST', '/paths/' + revised.id + '/progress', {
+    pageId: revised.items[0].pageId, itemIndex: 0, done,
+  });
+  await revisedStep(true);
+  const original = await scoped(learner, imported.id);
+  assert.deepEqual(original, {
+    path: { id: imported.id, title }, otherDue: 1, due: 0, upcoming: 1, nextDueAt: first.dueAt, cards: [],
+  });
+  const separate = await scoped(learner, revised.id);
+  assert.equal(separate.due, 1);
+  assert.equal(separate.upcoming, 0);
+  assert.equal(separate.nextDueAt, null);
+  assert.equal(separate.otherDue, 0);
+  assert.deepEqual(separate.cards.map(c => c.pathId), [revised.id]);
+  assert.deepEqual((await queue(learner)).cards, separate.cards);
+  assert.deepEqual((await myTasks(learner)).practice, { due: 1, upcoming: 1, nextDueAt: first.dueAt });
+  await revisedStep(false);
+  assert.equal((await scoped(learner, imported.id)).otherDue, 0);
+  console.log('PASS: path practice, other due counts, unchanged workspace queue and undo');
+
+  // Opt in only for a disposable stack. Exercise the actual server clock
+  // without time travel, editing review timestamps, or a shortened interval.
+  if (process.env.SET_TEST_REAL_REVIEW === '1') {
+    const deadline = Date.parse(first.dueAt);
+    const remaining = deadline - Date.now();
+    assert.ok(remaining > 0 && remaining <= 615_000, 'Check the local and database clocks');
+    console.log('Waiting for one real ten-minute review, due ' + first.dueAt);
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, remaining - 10_000)));
+    assert.equal((await scoped(learner, imported.id)).due, 0, 'Review released early');
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, deadline - Date.now() + 1500)));
+    const next = await scoped(learner, imported.id);
+    assert.equal(next.due, 1);
+    assert.equal(next.cards.length, 1);
+    assert.notEqual(next.cards[0].version, cards[0].version);
+    assert.deepEqual(await rate(learner, 'again'), first);
+    await rate(learner, 'easy', 409);
+    assert.deepEqual((await queue(learner)).cards, next.cards);
+    assert.equal((await myTasks(learner)).practice.due, 1);
+    assert.equal((await queue(manager)).due, 0);
+    const fresh = { index: 0, pageId, version: next.cards[0].version, rating: 'good' };
+    const { dueAt } = await call(learner, 'POST', training + '/practice', fresh);
+    assert.ok(Math.abs(Date.parse(dueAt) - Date.now() - 86_400_000) < 15_000);
+    assert.deepEqual((await myTasks(learner)).practice, { due: 0, upcoming: 1, nextDueAt: dueAt });
+    console.log('PASS: real-time release, late retries, learner isolation and one-day rescheduling');
+  }
+  await complete(false);
+  assert.equal((await myTasks(learner)).practice, undefined);
+  assert.deepEqual((await queue(learner)).cards, []);
+  await complete(true);
+  await rate(learner, 'again', 409);
+  await complete(false);
+  console.log('PASS: document preview, atomic imports, role boundaries, private practice, concurrent retries and undo');
+}
+// Two tabs opened the same assignment. Only one edit can win, and a
+// retry of the winner must not insert another inbox entry or activity.
+{
+  const classPath = (await call(manager, 'POST', space + '/paths', { title: 'Class', items: [{ pageId }] })).path;
+  const endpoint = '/paths/' + classPath.id + '/assign';
+  const expected = { assignees: [], dueDate: null };
+  const edits = ['2031-03-10', '2031-03-11'].map(dueDate => ({
+    assignees: [learner.user.id, manager.user.id], dueDate, expected,
+  }));
+  await call(learner, 'PATCH', endpoint, edits[0], 403);
+  await call(manager, 'PATCH', endpoint, { ...edits[0], dueDate: '2031-02-29' }, 400);
+  await call(manager, 'PATCH', endpoint, { ...edits[0], assignees: [randomUUID()] }, 400);
+  const results = await Promise.all(edits.map(edit => call(manager, 'PATCH', endpoint, edit, [200, 409])));
+  assert.equal(results.filter(r => r.ok).length, 1);
+  const winner = edits[results.findIndex(r => r.ok)];
+  await call(manager, 'PATCH', endpoint, { ...winner, assignees: [...winner.assignees].reverse() });
+  await call(manager, 'PATCH', endpoint, { ...winner, assignees: [manager.user.id] }, 409);
+  const saved = (await call(manager, 'GET', '/paths/' + classPath.id)).path;
+  assert.equal(saved.due_date, winner.dueDate);
+  assert.deepEqual(saved.assignees, winner.assignees);
+  const inbox = (await call(learner, 'GET', '/notifications')).notifications;
+  const updates = (await call(manager, 'GET', space + '/activity')).activities;
+  for (const events of [inbox, updates]) {
+    assert.equal(events.filter(e => e.type === 'assigned' && e.payload.pathId === classPath.id).length, 1);
+  }
+  await call(manager, 'PATCH', endpoint, { assignees: [], dueDate: null,
+    expected: { assignees: [...winner.assignees].reverse(), dueDate: winner.dueDate } });
+  console.log('PASS: concurrent class assignments, stale edits and idempotent retries');
+}
+// A draft stays private even when a second editor belongs to the same team.
+{
+  const list = space + '/training/drafts';
+  const requestId = randomUUID(), item = list + '/' + requestId;
+  const unfinished = {
+    title: 'Shift notes', description: '', warnings: [], revision: false,
+    lessons: [{ title: 'Checklist', markdown: '  Keep the desk log.\n', recall: { question: 'Where?', answer: '' } }],
+  };
+  const pageCount = async () => (await call(manager, 'GET', space + '/pages')).pages.length;
+  const before = await pageCount();
+  await call(learner, 'PUT', item, unfinished, 403);
+  const save = () => call(manager, 'PUT', item, unfinished);
+  const [one, two] = await Promise.all([save(), save()]);
+  assert.deepEqual(one, two);
+  assert.equal(one.draft.version, 1);
+  assert.deepEqual((await call(manager, 'GET', item)).draft.lessons, unfinished.lessons);
+  const listing = (await call(manager, 'GET', list)).drafts;
+  assert.equal(listing.length, 1);
+  assert.equal(listing[0].lessonCount, 1);
+  assert.equal(listing[0].lessons, undefined);
+  await call(manager, 'PATCH', space + '/members/' + learner.user.id, { role: 'editor' });
+  assert.deepEqual((await call(learner, 'GET', list)).drafts, []);
+  await call(learner, 'GET', item, null, 404);
+  await call(manager, 'PATCH', space + '/members/' + learner.user.id, { role: 'viewer' });
+
+  const lessons = [{ title: 'Checklist', markdown: 'Keep the log by the desk.' }];
+  const changed = { ...unfinished, lessons, version: 1 };
+  const amend = () => call(manager, 'PUT', item, changed);
+  const updated = await amend();
+  assert.equal(updated.draft.version, 2);
+  assert.deepEqual(await amend(), updated);
+  await call(manager, 'PUT', item, { ...changed, title: 'Old tab' }, 409);
+  await call(manager, 'DELETE', item + '?version=1', null, 409);
+  const publish = (draftVersion, status = 200) => call(manager, 'POST', space + '/training/import',
+    { requestId, title: changed.title, lessons, draftVersion }, status);
+  await publish(undefined, 409);
+  await publish(1, 409);
+  assert.equal(await pageCount(), before);
+  const [live, retry] = await Promise.all([publish(2), publish(2)]);
+  assert.equal(live.path.id, retry.path.id);
+  assert.equal(await pageCount(), before + 1);
+  assert.deepEqual((await call(manager, 'GET', list)).drafts, []);
+  await call(manager, 'GET', item, null, 404);
+  await call(manager, 'PUT', item, unfinished, 409);
+  await call(manager, 'PUT', item, changed, 409);
+  await call(manager, 'DELETE', item + '?version=2', null, 409);
+  const remove = list + '/' + randomUUID();
+  await call(manager, 'PUT', remove, unfinished);
+  await call(manager, 'DELETE', remove + '?version=1');
+  await call(manager, 'DELETE', remove + '?version=1');
+  await call(manager, 'PUT', remove, unfinished, 409);
+  assert.deepEqual((await call(manager, 'GET', list)).drafts, []);
+  console.log('PASS: private drafts, resume, stale edits, discarded drafts, publish and retry');
+}
+console.log('PASS: synthetic assignments, calendar links, roles, progress, step locks, clones, checkpoints, task retries, conflicts, undo and activity visibility');

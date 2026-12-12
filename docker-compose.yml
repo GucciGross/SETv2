@@ -130,14 +130,14 @@ services:
     ports:
       - "${SET_BIND_IP:-0.0.0.0}:${SET_PORT:-8080}:80"
       # HTTPS (SET_TLS=1) — required for voice input on phones (mic access is
-      # blocked on insecure origins). Self-signed cert by default; mount your
-      # own at ./web/certs → /etc/nginx/certs to avoid the browser warning.
+      # blocked on insecure origins). Set SET_TLS_CERT_DIR for a custom pair.
       - "${SET_BIND_IP:-0.0.0.0}:${SET_TLS_PORT:-8443}:443"
     environment:
       SET_TLS: ${SET_TLS:-0}
       SET_TLS_PORT: ${SET_TLS_PORT:-8443}
     volumes:
-      - ${SET_TLS_CERT_DIR:-./web/certs-not-mounted}:/etc/nginx/certs
+      # Plain HTTP should not depend on Docker Desktop sharing a host folder.
+      - ${SET_TLS_CERT_DIR:-web_certs}:/etc/nginx/certs
     depends_on:
       - server
     restart: unless-stopped
@@ -177,3 +177,4 @@ volumes:
   db_data:
   server_data:
   ollama_data:
+  web_certs:

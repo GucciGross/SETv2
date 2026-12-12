@@ -1,0 +1,94 @@
+import { api } from './api';
+
+export interface Recall {
+  question: string;
+  answer: string;
+}
+
+export interface PracticeSummary {
+  due: number;
+  upcoming: number;
+  nextDueAt: string | null;
+}
+
+/** One occurrence of a page, scoped to the signed-in learner. */
+export interface PageLesson {
+  pathId: string;
+  title: string;
+  index: number;
+  total: number;
+  assigned: boolean;
+  done: boolean;
+}
+
+export interface PathStep {
+  pageId: string;
+  note?: string;
+  recall?: Recall;
+}
+
+export interface LearningPath {
+  id: string;
+  space_id: string;
+  title: string;
+  description: string | null;
+  items: PathStep[];
+  assignees: string[];
+  due_date: string | null;
+}
+
+export interface PathSummary extends LearningPath {
+  done_indices: number[];
+  can_edit_steps: boolean;
+  has_activities?: boolean;
+}
+
+export interface Assignment {
+  id: string;
+  title: string;
+  due_date: string | null;
+  done: number;
+  total: number;
+  nextPageId: string | null;
+  nextPageTitle: string | null;
+  nextIndex: number | null;
+}
+
+export function practiceTime(value: string) {
+  return new Date(value).toLocaleString(undefined, {
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
+}
+
+export function pathUrl(spaceId: string, pathId?: string) {
+  return `/app/space/${spaceId}/paths${pathId ? '#' + pathId : ''}`;
+}
+
+export function practiceUrl(spaceId: string, pathId?: string) {
+  const base = '/app/space/' + encodeURIComponent(spaceId) + '/practice';
+  return pathId ? base + '?path=' + encodeURIComponent(pathId) : base;
+}
+
+export function lessonUrl(spaceId: string, pathId: string, pageId: string, index: number) {
+  return `/app/space/${spaceId}/page/${pageId}?path=${pathId}&step=${index}`;
+}
+
+// A due date is a local calendar day. It stays current until midnight, even
+// west of UTC where new Date('YYYY-MM-DD') displays the previous day.
+export function dueInfo(value: string, outstanding: boolean, now = new Date()) {
+  const day = new Date(value.slice(0, 10) + 'T00:00:00');
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const overdue = outstanding && day < today;
+  const label = outstanding && day.getTime() === today.getTime()
+    ? 'Due today'
+    : `${overdue ? 'Overdue' : 'Due'} ${day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  return { label, overdue };
+}
+
+export function nextLesson(items: PathStep[], done: Set<number>, available: Map<string, string>) {
+  return items.findIndex((step, i) => !done.has(i) && available.has(step.pageId));
+}
+
+export async function saveStep(pathId: string, itemIndex: number, pageId: string, done: boolean) {
+  await api.post(`/paths/${pathId}/progress`, { itemIndex, pageId, done });
+}

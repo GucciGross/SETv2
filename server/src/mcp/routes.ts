@@ -94,7 +94,7 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         id,
         result: {
           resources: [
-            { uri: 'set://mytasks', name: 'My tasks', description: 'Assigned paths and open checkbox tasks', mimeType: 'application/json' },
+            { uri: 'set://mytasks', name: 'My tasks', description: 'My assignments, other courses in progress, practice and open workspace checkboxes', mimeType: 'application/json' },
             { uri: 'set://pages', name: 'Pages index', description: 'All workspace pages (id, title)', mimeType: 'application/json' },
           ],
         },
@@ -127,7 +127,7 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
             {
               name: 'set/daily-brief',
               title: 'Daily brief',
-              description: 'Summarize my tasks, due assignments and unread notifications into a morning brief.',
+              description: 'Summarize my tasks, due assignments, other courses I can resume and unread notifications.',
               arguments: [],
             },
             {

@@ -21,7 +21,9 @@ import Youtube from '@tiptap/extension-youtube';
 import { Youtube as YoutubeIcon } from 'lucide-react';
 import { mdToDoc, docToMd } from '../lib/markdown';
 import { uuid } from '../lib/utils';
-import { api, getToken } from '../lib/api';
+import { api } from '../lib/api';
+import EditorSuggestions from './EditorSuggestions';
+import EditorToolbar, { ToolbarButton as Btn } from './EditorToolbar';
 import {
   Bold, Italic, Code, Heading1, Heading2, Heading3, List, ListOrdered, ListTodo,
   Quote, Minus, Undo2, Redo2, Table as TableIcon, ImagePlus, Highlighter,
@@ -46,7 +48,10 @@ export const WikiLink = Mark.create({
   renderHTML({ HTMLAttributes }) {
     return [
       'span',
-      mergeAttributes({ 'data-wikilink': '', 'data-target': HTMLAttributes.target ?? '', class: 'wikilink' }),
+      mergeAttributes(
+        { 'data-wikilink': '', 'data-target': HTMLAttributes.target ?? '', class: 'wikilink' },
+        this.options.readOnly ? { role: 'link', tabindex: '0' } : {},
+      ),
       0,
     ];
   },
@@ -169,31 +174,85 @@ export interface EditorHandle {
 
 interface EditorProps {
   markdown: string;
+  readOnly?: boolean;
   onSave: (md: string) => void;
+  onTyping?: (flush: () => void) => void;
   onWikiClick?: (target: string) => void;
   debounceMs?: number;
   /** Called with the live TipTap instance (used by the guide agent's editor bridge). */
   onReady?: (editor: any | null) => void;
 }
 
-interface MenuItem {
-  title: string;
-  desc: string;
-  icon: string;
-  action: () => void;
+// The standard node view accepts a click and immediately reverts it in a
+// read-only editor. Readers need the checked state without an active control.
+const ReaderTaskItem = TaskItem.extend({
+  addNodeView: null,
+  renderHTML({ node, HTMLAttributes }) {
+    return ['li', HTMLAttributes,
+      ['label', ['input', { type: 'checkbox', disabled: '', checked: node.attrs.checked ? '' : null,
+        'aria-label': node.firstChild?.textContent || 'Task' }]],
+      ['div', 0]];
+  },
+});
+
+function pageExtensions(readOnly: boolean) {
+  return [
+    StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
+    Link.configure({ openOnClick: false }),
+    TaskList,
+    (readOnly ? ReaderTaskItem : TaskItem).configure({ nested: true }),
+    ...(readOnly ? [WikiLink.configure({ readOnly })] : [
+      Placeholder.configure({ placeholder: 'Start writing… type / for blocks, [[ to link pages' }),
+      WikiLink,
+      ActiveBlock,
+    ]),
+    BlockIdAttr,
+    BlockRef,
+    Table.configure({ resizable: false }),
+    TableRow,
+    TableHeader,
+    TableCell,
+    Underline,
+    HighlightExt,
+    ImageExt.configure({ inline: true, allowBase64: false }),
+    Youtube.configure({ controls: true, nocookie: true, width: 640, height: 360 }),
+  ] as Ext[];
 }
 
-export default function Editor({ markdown, onSave, onWikiClick, onReady, debounceMs = 700 }: EditorProps) {
+// Keep writer shortcuts, uploads, autosave and the editable agent bridge unmounted for readers.
+function PageReader({ markdown, onWikiClick }: Pick<EditorProps, 'markdown' | 'onWikiClick'>) {
+  const content = useMemo(() => mdToDoc(markdown), [markdown]);
+  const editor = useEditor({
+    editable: false,
+    shouldRerenderOnTransaction: false,
+    extensions: pageExtensions(true),
+    content,
+    editorProps: { attributes: { role: 'document', 'aria-label': 'Page content', tabindex: '0' } },
+  }, [content]);
+
+  const followWikiLink = (event: React.MouseEvent | React.KeyboardEvent) => {
+    const link = (event.target as Element).closest<HTMLElement>('[data-wikilink]');
+    if (!link) return;
+    event.preventDefault();
+    onWikiClick?.(link.dataset.target ?? '');
+  };
+  return (
+    <EditorContent editor={editor} className="prose-set max-w-none pt-2"
+      onClick={followWikiLink} onKeyDown={event => { if (event.key === 'Enter') followWikiLink(event); }} />
+  );
+}
+
+export default function Editor({ readOnly = false, ...props }: EditorProps) {
+  return readOnly ? <PageReader markdown={props.markdown} onWikiClick={props.onWikiClick} /> : <PageEditor {...props} />;
+}
+
+function PageEditor({ markdown, onSave, onTyping, onWikiClick, onReady, debounceMs = 700 }: EditorProps) {
   const skipNext = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   const clickRef = useRef(onWikiClick);
   clickRef.current = onWikiClick;
   const editorSelf = useRef<any>(null);
-  const evaluateTriggersRef = useRef<() => void>(() => {});
-
-  const [slash, setSlash] = useState<{ open: boolean; query: string; x: number; y: number }>({ open: false, query: '', x: 0, y: 0 });
-  const [wiki, setWiki] = useState<{ open: boolean; query: string; x: number; y: number }>({ open: false, query: '', x: 0, y: 0 });
-
   // focus mode + typewriter scrolling — writer comforts, remembered per browser
   const [focusMode, setFocusMode] = useState(() => localStorage.getItem('set_editor_focus') === '1');
   const [typewriter, setTypewriter] = useState(() => localStorage.getItem('set_editor_typewriter') === '1');
@@ -203,20 +262,6 @@ export default function Editor({ markdown, onSave, onWikiClick, onReady, debounc
   useEffect(() => {
     localStorage.setItem('set_editor_typewriter', typewriter ? '1' : '0');
   }, [typewriter]);
-
-  const slashRef = useRef(slash);
-  slashRef.current = slash;
-  const wikiRef = useRef(wiki);
-  wikiRef.current = wiki;
-  const slashIndexRef = useRef(0);
-  const wikiIndexRef = useRef(0);
-
-  // page titles for [[ autocomplete
-  const [pageTitles, setPageTitles] = useState<string[]>([]);
-  useEffect(() => {
-    const path = window.location.pathname.match(/space\/([0-9a-f-]{36})/);
-    if (path) api.get(`/spaces/${path[1]}/pages`).then((r) => setPageTitles(r.pages.map((p: any) => p.title))).catch(() => {});
-  }, []);
 
   const uploadImage = async (file: File): Promise<string | null> => {
     const path = window.location.pathname.match(/space\/([0-9a-f-]{36})/);
@@ -229,73 +274,11 @@ export default function Editor({ markdown, onSave, onWikiClick, onReady, debounc
     }
   };
 
-  const textBefore = () => {
-    const ed = editorSelf.current;
-    if (!ed) return '';
-    const { $from } = ed.state.selection;
-    const start = Math.max(0, $from.parentOffset - 64);
-    return $from.parent.textBetween(start, $from.parentOffset, undefined, '￼');
-  };
-
-  const evaluateTriggers = () => {
-    const before = textBefore();
-    const wm = before.match(/\[\[([^\][\n]*)$/);
-    const sm = !wm && before.match(/(?:^|\s|\n)\/([a-zA-Z]*)$/);
-    if (wm) {
-      const c = editorCoords();
-      wikiIndexRef.current = 0;
-      setWiki((st) => (st.open && st.query === wm[1] ? st : { open: true, query: wm[1], x: c.x, y: c.y }));
-    } else if (wikiRef.current.open) {
-      setWiki((st) => ({ ...st, open: false }));
-    }
-    if (sm) {
-      const c = editorCoords();
-      slashIndexRef.current = 0;
-      setSlash((st) => (st.open && st.query === sm[1] ? st : { open: true, query: sm[1], x: c.x, y: c.y }));
-    } else if (slashRef.current.open) {
-      setSlash((st) => ({ ...st, open: false }));
-    }
-  };
-  evaluateTriggersRef.current = evaluateTriggers;
-
-  const editorCoords = () => {
-    const ed = editorSelf.current;
-    if (!ed) return { x: 300, y: 200 };
-    try {
-      const c = (ed.view as any).coordsAtPos(ed.state.selection.from);
-      return { x: c.left, y: c.bottom + 6 };
-    } catch {
-      return { x: 300, y: 200 };
-    }
-  };
-
   const editor = useEditor({
-    extensions: [
-      StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
-      Link.configure({ openOnClick: false }),
-      TaskList,
-      TaskItem.configure({ nested: true }),
-      Placeholder.configure({ placeholder: 'Start writing… type / for blocks, [[ to link pages' }),
-      WikiLink,
-      ActiveBlock,
-      BlockIdAttr,
-      BlockRef,
-      Table.configure({ resizable: false }),
-      TableRow,
-      TableHeader,
-      TableCell,
-      Underline,
-      HighlightExt,
-      ImageExt.configure({ inline: true, allowBase64: false }),
-      Youtube.configure({ controls: true, nocookie: true, width: 640, height: 360 }),
-    ] as Ext[],
+    extensions: pageExtensions(false),
     content: markdown ? mdToDoc(markdown) : { type: 'doc', content: [{ type: 'paragraph' }] },
     editorProps: {
-      handleKeyDown: (_view, event) => {
-        // evaluate trigger menus shortly after any keypress (text will have landed)
-        setTimeout(evaluateTriggersRef.current, 20);
-        return false;
-      },
+      attributes: { role: 'textbox', 'aria-label': 'Page content', 'aria-multiline': 'true', 'aria-autocomplete': 'list' },
       handleClick: (_view, pos, event) => {
         const target = (event.target as HTMLElement).closest('.wikilink');
         if (target) {
@@ -333,11 +316,17 @@ export default function Editor({ markdown, onSave, onWikiClick, onReady, debounc
     onUpdate: ({ editor }) => {
       if (skipNext.current) return;
       if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => {
-        const md = docToMd(editor.getJSON() as any);
+      const doc = editor.state.doc;
+      const flush = () => {
+        if (!timer.current) return;
+        clearTimeout(timer.current);
+        timer.current = null;
+        const md = docToMd(doc.toJSON() as any);
         lastSavedRef.current = md;
         onSave(md);
-      }, debounceMs);
+      };
+      timer.current = setTimeout(flush, debounceMs);
+      onTyping?.(flush);
     },
   });
 
@@ -347,6 +336,7 @@ export default function Editor({ markdown, onSave, onWikiClick, onReady, debounc
     if (!editor) return;
     const current = docToMd(editor.getJSON() as any);
     if (markdown === lastSavedRef.current) return; // echo of our own save
+    lastSavedRef.current = markdown;
     if (markdown !== current) {
       skipNext.current = true;
       const sel = editor.state.selection;
@@ -356,51 +346,6 @@ export default function Editor({ markdown, onSave, onWikiClick, onReady, debounc
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markdown]);
-
-  useEffect(() => {
-    if (!editor) return;
-    const keyHandler = (e: KeyboardEvent) => {
-      const s = slashRef.current;
-      const w = wikiRef.current;
-      const inMenu = s.open || w.open;
-      if (!inMenu) return;
-      if (e.key === 'Escape') {
-        setSlash((st) => ({ ...st, open: false }));
-        setWiki((st) => ({ ...st, open: false }));
-        return;
-      }
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === 'Tab') {
-        e.preventDefault();
-        e.stopPropagation();
-        const openMenu = s.open ? 'slash' : 'wiki';
-        if (openMenu === 'slash') {
-          const items = slashItems.filter((i) => i.title.toLowerCase().includes(s.query.toLowerCase()));
-          const max = items.length - 1;
-          if (e.key === 'ArrowDown') slashIndexRef.current = Math.min(max, slashIndexRef.current + 1);
-          else if (e.key === 'ArrowUp') slashIndexRef.current = Math.max(0, slashIndexRef.current - 1);
-          else {
-            items[slashIndexRef.current]?.action();
-            setSlash((st) => ({ ...st, open: false }));
-            return;
-          }
-          setSlash((st) => ({ ...st })); // re-render with new index
-        } else {
-          const items = wikiMatches;
-          const max = items.length - 1;
-          if (e.key === 'ArrowDown') wikiIndexRef.current = Math.min(max, wikiIndexRef.current + 1);
-          else if (e.key === 'ArrowUp') wikiIndexRef.current = Math.max(0, wikiIndexRef.current - 1);
-          else {
-            insertWikiLink(items[wikiIndexRef.current]);
-            return;
-          }
-          setWiki((st) => ({ ...st }));
-        }
-      }
-    };
-    window.addEventListener('keydown', keyHandler, true);
-    return () => window.removeEventListener('keydown', keyHandler, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, slash.query, wiki.query, pageTitles]);
 
   // expose the live editor to the guide agent bridge
   const readyRef = useRef(onReady);
@@ -451,7 +396,7 @@ export default function Editor({ markdown, onSave, onWikiClick, onReady, debounc
         setFocusMode((v) => !v);
         return;
       }
-      if (e.key === 'Escape' && focusMode && !slashRef.current.open && !wikiRef.current.open) {
+      if (e.key === 'Escape' && focusMode) {
         setFocusMode(false);
       }
     };
@@ -463,91 +408,18 @@ export default function Editor({ markdown, onSave, onWikiClick, onReady, debounc
   if (!editor) return null;
   editorSelf.current = editor;
 
-  const closeOverlays = () => {
-    editor.commands.focus();
-    setSlash((st) => ({ ...st, open: false }));
-    setWiki((st) => ({ ...st, open: false }));
+  const pickImage = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const src = await uploadImage(file);
+      if (src && !editor.isDestroyed) editor.chain().focus().setImage({ src }).run();
+    };
+    input.click();
   };
-
-  const deleteTrigger = (len: number) => {
-    const { from } = editor.state.selection;
-    editor.chain().focus().deleteRange({ from: from - len, to: from }).run();
-  };
-
-  const insertWikiLink = (title: string) => {
-    const w = wikiRef.current;
-    const triggerLen = 2 + w.query.length;
-    const { from } = editor.state.selection;
-    editor
-      .chain()
-      .focus()
-      .deleteRange({ from: from - triggerLen, to: from })
-      .insertContentAt(from - triggerLen, [
-        { type: 'text', text: title, marks: [{ type: 'wikiLink', attrs: { target: title } }] },
-        { type: 'text', text: ' ' },
-      ])
-      .run();
-    setWiki((st) => ({ ...st, open: false }));
-  };
-
-  const slashItems: MenuItem[] = useMemo(
-    () => [
-      { title: 'Heading 1', desc: 'Big section heading', icon: 'H1', action: () => editor.chain().focus().setNode('heading', { level: 1 }).run() },
-      { title: 'Heading 2', desc: 'Medium heading', icon: 'H2', action: () => editor.chain().focus().setNode('heading', { level: 2 }).run() },
-      { title: 'Heading 3', desc: 'Small heading', icon: 'H3', action: () => editor.chain().focus().setNode('heading', { level: 3 }).run() },
-      { title: 'Bullet list', desc: 'Simple bulleted list', icon: '•', action: () => editor.chain().focus().toggleBulletList().run() },
-      { title: 'Numbered list', desc: 'Ordered list', icon: '1.', action: () => editor.chain().focus().toggleOrderedList().run() },
-      { title: 'Task list', desc: 'Track to-dos', icon: '', action: () => editor.chain().focus().toggleTaskList().run() },
-      { title: 'Table', desc: '3×3 markdown table', icon: '', action: () => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
-      { title: 'Code block', desc: 'Fenced code', icon: '{}', action: () => editor.chain().focus().setCodeBlock().run() },
-      { title: 'Quote', desc: 'Capture a quote', icon: '', action: () => editor.chain().focus().toggleBlockquote().run() },
-      { title: 'Divider', desc: 'Horizontal rule', icon: '—', action: () => editor.chain().focus().setHorizontalRule().run() },
-      { title: 'Image', desc: 'Upload an image file', icon: '', action: async () => {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = 'image/*';
-        input.onchange = async () => {
-          const f = input.files?.[0];
-          if (f) {
-            const src = await uploadImage(f);
-            if (src) editor.chain().focus().insertContent({ type: 'image', attrs: { src } }).run();
-          }
-        };
-        input.click();
-      } },
-      { title: 'Block reference', desc: 'Embed a block by its ID', icon: '', action: () => {
-        const blockId = prompt('Block ID to embed (get one via "Copy block id" in the toolbar):');
-        if (blockId) editor.chain().focus().insertContent({ type: 'blockRef', attrs: { blockId } }).run();
-      } },
-      { title: 'Wiki link', desc: 'Link to a page', icon: '[[', action: () => {
-        editor.chain().focus().insertContent('[[').run();
-        setTimeout(evaluateTriggersRef.current, 60);
-      } },
-    ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [editor]
-  );
-
-  const filteredSlash = slashItems.filter((i) => i.title.toLowerCase().includes(slash.query.toLowerCase()));
-
-  const wikiMatches = useMemo(() => {
-    const q = wiki.query.trim().toLowerCase();
-    const titles = q ? pageTitles.filter((t) => t.toLowerCase().includes(q)) : pageTitles;
-    return titles.slice(0, 8);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wiki.query, pageTitles]);
-
-  const Btn = ({ icon: Icon, action, title, active }: any) => (
-    <button
-      type="button"
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={action}
-      title={title}
-      className={`p-1.5 rounded hover:bg-set-panel2 ${active ? 'text-blue-300' : 'text-set-dim hover:text-set-text'}`}
-    >
-      <Icon size={15} />
-    </button>
-  );
 
   const copyBlockId = async () => {
     // assign (or reuse) a permanent id on the current block and copy it
@@ -565,7 +437,10 @@ export default function Editor({ markdown, onSave, onWikiClick, onReady, debounc
     if (!blockId) {
       blockId = uuid();
       editor.chain().focus().updateAttributes(target.type.name, { blockId }).setTextSelection({ from, to }).run();
-      onSave(docToMd(editor.getJSON() as any));
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      lastSavedRef.current = docToMd(editor.getJSON() as any);
+      onSave(lastSavedRef.current);
     }
     await navigator.clipboard.writeText(blockId);
     editor.chain().focus().setTextSelection({ from, to }).run();
@@ -579,7 +454,7 @@ export default function Editor({ markdown, onSave, onWikiClick, onReady, debounc
 
   return (
     <div>
-      <div className="sticky top-0 z-10 -mx-2 px-2 py-1 bg-set-bg/90 backdrop-blur border-b border-set-border/60 flex items-center gap-0.5 flex-wrap">
+      <EditorToolbar>
         <Btn icon={Bold} title="Bold" active={editor.isActive('bold')} action={() => editor.chain().focus().toggleBold().run()} />
         <Btn icon={Italic} title="Italic" active={editor.isActive('italic')} action={() => editor.chain().focus().toggleItalic().run()} />
         <Btn icon={UnderlineIcon} title="Underline" active={editor.isActive('underline')} action={() => editor.chain().focus().toggleUnderline().run()} />
@@ -597,19 +472,7 @@ export default function Editor({ markdown, onSave, onWikiClick, onReady, debounc
         <Btn icon={ListTodo} title="Task list" active={editor.isActive('taskList')} action={() => editor.chain().focus().toggleTaskList().run()} />
         <Btn icon={Quote} title="Quote" active={editor.isActive('blockquote')} action={() => editor.chain().focus().toggleBlockquote().run()} />
         <Btn icon={TableIcon} title="Insert table" action={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} />
-        <Btn icon={ImagePlus} title="Insert image" action={() => {
-          const input = document.createElement('input');
-          input.type = 'file';
-          input.accept = 'image/*';
-          input.onchange = async () => {
-            const f = input.files?.[0];
-            if (f) {
-              const src = await uploadImage(f);
-              if (src) editor.chain().focus().insertContent({ type: 'image', attrs: { src } }).run();
-            }
-          };
-          input.click();
-        }} />
+        <Btn icon={ImagePlus} title="Insert image" action={pickImage} />
         <Btn icon={YoutubeIcon} title="Embed YouTube video" active={editor.isActive('youtube')} action={() => {
           const url = prompt('YouTube video URL:');
           if (url) editor.chain().focus().setYoutubeVideo({ src: url }).run();
@@ -624,7 +487,7 @@ export default function Editor({ markdown, onSave, onWikiClick, onReady, debounc
           <Btn icon={Undo2} title="Undo" action={() => editor.chain().focus().undo().run()} />
           <Btn icon={Redo2} title="Redo" action={() => editor.chain().focus().redo().run()} />
         </span>
-      </div>
+      </EditorToolbar>
       <EditorContent editor={editor} className={`prose-set max-w-none pt-2 ${focusMode ? 'editor-focus' : ''}`} />
 
       {/* table context controls */}
@@ -645,67 +508,7 @@ export default function Editor({ markdown, onSave, onWikiClick, onReady, debounc
         </div>
       )}
 
-      {/* slash menu */}
-      {slash.open && filteredSlash.length > 0 && (
-        <div
-          className="fixed z-50 w-64 set-card p-1.5 max-h-72 overflow-auto fadein shadow-2xl"
-          style={{ left: Math.min(slash.x, window.innerWidth - 270), top: Math.min(slash.y, window.innerHeight - 290) }}
-        >
-          <div className="text-[10px] uppercase text-set-dim px-2 py-1">Blocks</div>
-          {filteredSlash.map((item, i) => (
-            <button
-              key={item.title}
-              className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-md text-left ${i === slashIndexRef.current ? 'bg-set-accent/25' : 'hover:bg-set-panel2'}`}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                deleteTrigger(1 + slash.query.length);
-                item.action();
-                setSlash((st) => ({ ...st, open: false }));
-              }}
-            >
-              <span className="w-7 h-7 rounded bg-set-panel2 flex items-center justify-center text-xs font-mono text-blue-200">{item.icon}</span>
-              <span className="flex-1">
-                <span className="block text-sm text-set-text">{item.title}</span>
-                <span className="block text-[10px] text-set-dim">{item.desc}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* wiki link autocomplete */}
-      {wiki.open && (
-        <div
-          className="fixed z-50 w-64 set-card p-1.5 max-h-64 overflow-auto fadein shadow-2xl"
-          style={{ left: Math.min(wiki.x, window.innerWidth - 270), top: Math.min(wiki.y, window.innerHeight - 260) }}
-        >
-          <div className="text-[10px] uppercase text-set-dim px-2 py-1">Link to page</div>
-          {wikiMatches.map((t, i) => (
-            <button
-              key={t}
-              className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left text-sm ${i === wikiIndexRef.current ? 'bg-set-accent/25' : 'hover:bg-set-panel2'}`}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                insertWikiLink(t);
-              }}
-            >
-              <span className="text-violet-300"></span> {t}
-            </button>
-          ))}
-          {wiki.query.trim() && (
-            <button
-              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left text-sm hover:bg-set-panel2 text-set-dim"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                insertWikiLink(wiki.query.trim());
-              }}
-            >
-              <span className="text-violet-300"></span> Create “{wiki.query.trim()}”
-            </button>
-          )}
-          {wikiMatches.length === 0 && !wiki.query.trim() && <div className="text-xs text-set-dim px-2 py-1">Type a page title…</div>}
-        </div>
-      )}
+      <EditorSuggestions editor={editor} pickImage={pickImage} />
     </div>
   );
 }

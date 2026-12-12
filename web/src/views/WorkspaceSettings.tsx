@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Cat, Dices, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, LayoutTemplate, MonitorSmartphone, Copy, Terminal, HeartPulse, Camera, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, CloudSun, RefreshCw, Sun } from 'lucide-react';
 import { useApp } from '../stores/app';
@@ -69,7 +69,7 @@ const SURFACES: { key: string; name: string; description: string; core?: boolean
   { key: 'core', name: 'Pages / Graph / Databases / Notebooks / Copilot', description: 'The SET knowledge core - always on.', core: true },
   { key: 'coding', name: 'Coding', description: 'Code files with an editor and a sandboxed JavaScript runner' },
   { key: 'terminal', name: 'Terminal', description: 'Workspace console: search pages, query notebooks, run snippets' },
-  { key: 'paths', name: 'Learning Paths', description: 'Ordered curricula with per-member progress tracking' },
+  { key: 'paths', name: 'Learning Paths', description: 'Import SOPs and documents, assign lessons and schedule recall practice' },
   { key: 'threeD', name: '3D & CAD', description: 'Interactive 3D learning: GLB/STL/OBJ models, URDF robotics, STEP import' },
   { key: 'library', name: 'Library', description: 'Browse and import open datasets from the HuggingFace Hub (CAD corpora, textbooks, 3D models)' },
   { key: 'canvas', name: 'Canvas', description: 'Experimental infinite-canvas spatial view over your pages' },
@@ -222,7 +222,7 @@ function MascotTab() {
           className={`w-10 h-6 rounded-full relative transition-colors shrink-0 ${cfg.enabled === false ? 'bg-set-panel2 border border-set-border' : 'bg-set-accent'}`}
           aria-label="Toggle mascot"
         >
-          <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform duration-150 ${cfg.enabled === false ? 'translate-x-0' : 'translate-x-[16px]'}`} />
+          <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white motion-safe:transition-transform duration-150 ${cfg.enabled === false ? 'translate-x-0' : 'translate-x-[16px]'}`} />
         </button>
         <div className="flex-1">
           <div className="text-sm text-white">Show mascot</div>
@@ -364,7 +364,7 @@ function SurfacesTab({ spaceId }: { spaceId: string }) {
   return (
     <div>
       <p className="text-sm text-set-dim mb-4">
-        SET ships a complete knowledge core; every other work surface is optional and toggleable per workspace.
+        Choose which tools your team can use in this workspace.
       </p>
       <div className="space-y-2">
         {SURFACES.map((s) => {
@@ -372,15 +372,18 @@ function SurfacesTab({ spaceId }: { spaceId: string }) {
           return (
             <div key={s.key} className="set-card p-3.5 flex flex-wrap items-center gap-3">
               <button
-                disabled={s.core || busy === s.key}
+                type="button" role="switch" aria-checked={on} aria-label={s.name}
+                disabled={s.core || busy !== null}
                 onClick={() => toggle(s.key)}
-                className={`w-10 h-6 rounded-full relative transition-colors shrink-0 ${on ? 'bg-set-accent' : 'bg-set-panel2 border border-set-border'} ${s.core ? 'opacity-60 cursor-default' : 'cursor-pointer'}`}
+                className={`w-10 h-6 rounded-full relative before:absolute before:-inset-y-2.5 before:-inset-x-0.5 motion-safe:transition-colors shrink-0 ${on ? 'bg-set-accent' : 'bg-set-panel2 border border-set-border'} ${s.core ? 'opacity-60 cursor-default' : 'cursor-pointer'}`}
               >
-                <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform duration-150 ${on ? 'translate-x-[16px]' : 'translate-x-0'}`} />
+                <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white motion-safe:transition-transform duration-150 ${on ? 'translate-x-[16px]' : 'translate-x-0'}`} />
               </button>
               <div className="flex-1 min-w-[55%]">
                 <div className="text-sm text-white">{s.name}</div>
                 <div className="text-xs text-set-dim">{s.description}</div>
+                {s.key === 'paths' && on && <Link className="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+                  to={`/app/space/${spaceId}/paths`}>Open Learning Paths</Link>}
               </div>
               <span className={`text-xs ${on ? 'text-green-400' : 'text-set-dim'}`}>{on ? 'enabled' : 'off'}</span>
             </div>

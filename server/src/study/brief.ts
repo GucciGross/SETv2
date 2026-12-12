@@ -1,4 +1,5 @@
 import { one, q } from '../db.js';
+import { listLearningWork } from '../team/tasks.js';
 import { computeMastery } from './mastery.js';
 
 /**
@@ -27,7 +28,7 @@ export interface Brief {
   date: string;
   reviews: { dueNow: number; total: number; decks: { id: string; notebookId: string | null; title: string; due: number }[] };
   decaying: (BriefItem & { overdue: number; total: number })[];
-  next: (BriefItem & { score: number })[];
+  next: (BriefItem & { score: number; pathId?: string; index?: number })[];
   builds: { id: string; title: string; status: string; liveUrl: string | null; repoUrl: string | null; pageId: string | null; createdAt: string }[];
   stale: { pageId: string; title: string; viaTitle: string }[];
   stats: { pagesTouched24h: number };
@@ -69,41 +70,18 @@ export async function computeBrief(spaceId: string, userId: string): Promise<Bri
     })
     .filter(Boolean) as Brief['decaying'];
 
-  // — suggestions: due-soon unfinished path items —
-  const next: (BriefItem & { score: number })[] = [];
-  const paths = await q<{ id: string; title: string; due_date: string | null; items: { pageId?: string }[]; done: number }>(
-    `SELECT lp.id, lp.title, lp.due_date, lp.items,
-       (SELECT count(*)::int FROM path_progress pp WHERE pp.path_id = lp.id AND pp.user_id = $2 AND pp.done) AS done
-     FROM learning_paths lp
-     WHERE lp.space_id = $1 AND (lp.assignees ? ($2::text)
-        OR EXISTS (SELECT 1 FROM path_progress pp WHERE pp.path_id = lp.id AND pp.user_id = $2))`,
-    [spaceId, userId]
-  );
-  const pathTitles = new Map<string, string>();
-  const pathPages = paths.length
-    ? await q<{ id: string; title: string }>(
-        `SELECT DISTINCT p.id, p.title FROM pages p
-         WHERE p.space_id = $1 AND p.id = ANY($2::uuid[])`,
-        [spaceId, paths.flatMap((p) => (p.items ?? []).map((i) => i.pageId).filter(Boolean)) as string[]]
-      )
-    : [];
-  for (const p of pathPages) pathTitles.set(p.id, p.title);
+  // — suggestions: the same resumable lessons as My Tasks —
+  const next: Brief['next'] = [];
+  const { paths, started } = await listLearningWork(spaceId, userId);
   const inDays = (iso: string | null) => (iso ? Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000) : null);
-  for (const path of paths) {
-    const total = (path.items ?? []).length;
-    if (!total || path.done >= total) continue;
-    const progress = await q<{ item_index: number; done: boolean }>(
-      `SELECT item_index, done FROM path_progress WHERE path_id = $1 AND user_id = $2`,
-      [path.id, userId]
-    );
-    const doneSet = new Set(progress.filter((r) => r.done).map((r) => r.item_index));
-    const idx = (path.items ?? []).findIndex((item, i) => item.pageId && !doneSet.has(i));
-    const pageId = idx >= 0 ? path.items[idx].pageId : null;
-    if (!pageId || !pathTitles.get(pageId)) continue;
+  for (const path of [...paths, ...started]) {
+    if (!path.nextPageId || path.nextIndex === null) continue;
     const days = inDays(path.due_date);
     next.push({
-      pageId,
-      title: pathTitles.get(pageId)!,
+      pageId: path.nextPageId,
+      title: path.nextPageTitle || 'Untitled',
+      pathId: path.id,
+      index: path.nextIndex,
       reason: days != null ? `path “${path.title}” · ${days < 0 ? 'overdue' : days === 0 ? 'due today' : `due in ${days}d`}` : `next in path “${path.title}”`,
       score: days != null && days <= 3 ? 5 : 3,
     });

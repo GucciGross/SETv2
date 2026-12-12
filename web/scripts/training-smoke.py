@@ -1,0 +1,512 @@
+"""Real app routes with synthetic editor imports, learner practice and intercepted sockets."""
+import os
+import re
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
+from uuid import UUID
+
+from playwright.sync_api import expect, sync_playwright
+
+base = os.environ.get('SET_WEB_TEST_BASE', 'http://127.0.0.1:5173').rstrip('/')
+if urlparse(base).hostname not in {'localhost', '127.0.0.1'}:
+    raise RuntimeError('Use a disposable loopback Vite server')
+space = '10000000-0000-4000-8000-000000000001'
+course = '20000000-0000-4000-8000-000000000001'
+lesson = '30000000-0000-4000-8000-000000000001'
+tour = '30000000-0000-4000-8000-000000000002'
+app = f'{base}/app/space/{space}'
+api = f'/api/spaces/{space}'
+source = '# First week\n## Arrival\nSign in.'
+recall = {'question': 'Where do you sign in?', 'answer': 'At the reception desk.'}
+materials = {'question': 'What should you bring?', 'answer': 'A notebook.'}
+card = {**recall, 'pathId': course, 'pathTitle': 'Workshop', 'pageId': lesson, 'pageTitle': 'Arrival',
+        'index': 0, 'version': 'a' * 32, 'intervals': {'again': 10, 'good': 1440, 'easy': 4320}}
+private_answer = 'My own local response'
+edition = '20000000-0000-4000-8000-000000000002'
+template = {
+    'title': 'Workshop (revision)', 'description': 'Reception desk', 'warnings': ['Check linked pages.'],
+    'lessons': [
+        {'title': 'Arrival', 'markdown': 'Sign in.', 'note': 'Show the desk log.', 'recall': recall},
+        {'title': 'Closing', 'markdown': '1. Count badges.\n2. File the log.'},
+        {'title': 'Cards', 'markdown': 'Q: Which color?\nA: Blue.'},
+        {'title': 'Introduction', 'markdown': 'This is a tour.'},
+    ],
+}
+next_review = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat(timespec='milliseconds')
+
+
+def combine_documents(page):
+    names, held = [], []
+
+    def preview(route):
+        files = re.findall(rb'filename="([^"]+)"', route.request.post_data_buffer)
+        assert len(files) == 1, 'Preview each source separately'
+        name = files[0].decode()
+        names.append(name)
+        if name == 'Badges.txt' and names.count(name) == 1:
+            return route.fulfill(status=503, json={'error': 'Temporary failure'})
+        title = name.split('.')[0]
+        result = {'title': title, 'lessons': [{'title': title, 'markdown': 'Read ' + title}], 'warnings': []}
+        if name == 'Pending.txt':
+            held.append((route, result))
+            return
+        route.fulfill(json=result)
+
+    page.route(f'**{api}/training/preview', preview)
+    start = page.get_by_role('button', name='Import SOP')
+    expect(start).to_be_enabled(timeout=60000)
+    start.press('Enter')
+    form = page.get_by_role('form', name='Import training')
+    path_title = form.get_by_role('textbox', name='Path title')
+    lesson_title = form.get_by_role('textbox', name='Lesson title')
+    body = form.get_by_role('textbox', name='Lesson text')
+    note = form.get_by_role('textbox', name='Lesson note')
+    question = form.get_by_role('textbox', name='Question', exact=True)
+    answer = form.get_by_role('textbox', name='Answer', exact=True)
+    read = form.get_by_role('button', name='Preview lessons')
+    add = form.get_by_role('button', name='Add documents')
+
+    def choose(*files):
+        form.get_by_label('Training document', exact=True).set_input_files([
+            {'name': name, 'mimeType': 'text/plain', 'buffer': name.encode()} for name in files
+        ])
+        expect(form).to_contain_text(re.compile('.*'.join(map(re.escape, files)), re.S))
+        expect(read).to_be_enabled()
+
+    choose('Welcome.md', 'Arrival.txt')
+    read.press('Enter')
+    expect(lesson_title).to_have_value('Welcome')
+    expect(form.get_by_role('button', name='2. Arrival')).to_be_visible()
+    assert names == ['Welcome.md', 'Arrival.txt']
+    path_title.fill('Team orientation')
+    body.fill('Sign in at reception.')
+    note.fill('Practice with a partner.')
+    form.get_by_role('checkbox', name='Add recall question').press('Space')
+    question.fill(recall['question'])
+    answer.fill(recall['answer'])
+
+    # Stop during the second document. Even a late successful response must not append the first.
+    add.tap()
+    expect(form.get_by_role('textbox', name='Paste text')).to_be_visible()
+    expect(form.get_by_role('button', name='Try an example')).to_have_count(0)
+    choose('Extra.md', 'Pending.txt')
+    with page.expect_request(lambda req: req.url.endswith('/training/preview') and b'Pending.txt' in req.post_data_buffer):
+        read.press('Enter')
+    form.get_by_role('button', name='Stop preview').tap()
+    assert names[-2:] == ['Extra.md', 'Pending.txt']
+    route, result = held.pop()
+    route.fulfill(json=result)
+    form.get_by_role('button', name='Back to lessons').press('Enter')
+    expect(form.get_by_role('heading', name='Lessons (2)')).to_be_visible()
+    expect(body).to_have_value('Sign in at reception.')
+
+    add.press('Enter')
+    choose('Review.md', 'Badges.txt')
+    read.press('Enter')
+    expect(form.get_by_role('alert')).to_contain_text('Badges.txt')
+    assert names[-2:] == ['Review.md', 'Badges.txt']
+    expect(read).to_be_enabled()
+    read.press('Enter')
+    expect(lesson_title).to_be_focused()
+    expect(lesson_title).to_have_value('Review')
+    expect(path_title).to_have_value('Team orientation')
+    expect(form.get_by_role('heading', name='Lessons (4)')).to_be_visible()
+    expect(form.get_by_role('button', name='3. Review')).to_have_attribute('aria-current', 'step')
+    expect(form.get_by_role('button', name='4. Badges')).to_be_visible()
+    form.get_by_role('button', name='1. Welcome').press('Enter')
+    expect(body).to_have_value('Sign in at reception.')
+    expect(note).to_have_value('Practice with a partner.')
+    expect(question).to_have_value(recall['question'])
+    expect(answer).to_have_value(recall['answer'])
+    assert form.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+
+
+def extra_practice(page, empty):
+    writes = []
+
+    def record_write(request):
+        if request.method not in ('GET', 'HEAD', 'OPTIONS'):
+            writes.append((request.method, urlparse(request.url).path))
+
+    page.on('request', record_write)
+    start = page.get_by_role('button', name=re.compile('^Extra practice'))
+    draft = page.get_by_role('textbox', name='Your answer')
+    reveal = page.get_by_role('button', name='Show answer')
+    done = page.get_by_role('button', name='Got it')
+    first = page.get_by_role('heading', name=recall['question'])
+    start.tap()
+    expect(page.get_by_role('heading', name='Extra practice', level=1)).to_be_visible()
+    expect(first).to_be_focused()
+    draft.fill(private_answer)
+    reveal.tap()
+    expect(page.get_by_text(recall['answer'])).to_be_visible()
+    page.get_by_role('button', name='Repeat later').tap()
+
+    # Skip the incomplete tour and keep both completed steps that use the same page.
+    expect(page.get_by_role('heading', name=materials['question'])).to_be_focused()
+    expect(draft).to_have_value('')
+    reveal.tap()
+    expect(page.get_by_text(materials['answer'])).to_be_visible()
+    expect(page.get_by_role('link', name='Review lesson')).to_have_attribute(
+        'href', f'/app/space/{space}/page/{lesson}?path={course}&step=2')
+    assert page.locator('[data-scroll-root]').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    done.tap()
+    expect(first).to_be_focused()
+    expect(draft).to_have_value('')
+    draft.fill(private_answer)
+    reveal.tap()
+    page.get_by_role('button', name='Try again').tap()
+    expect(first).to_be_focused()
+    expect(draft).to_have_value('')
+    reveal.tap()
+    done.tap()
+    expect(page).to_have_url(f'{app}/practice?path={course}')
+    expect(empty.locator('time')).to_have_attribute('datetime', next_review)
+
+    start.tap()
+    expect(first).to_be_visible()
+    page.get_by_role('button', name='End session').tap()
+    expect(empty.locator('time')).to_have_attribute('datetime', next_review)
+    page.remove_listener('request', record_write)
+    assert not writes, writes
+
+
+def exercise(browser, role, *, combine=False):
+    learner = role == 'viewer'
+    mobile = learner or combine
+    page = browser.new_page(viewport={'width': 320 if mobile else 1280, 'height': 844},
+                            has_touch=mobile, is_mobile=mobile, reduced_motion='reduce', service_workers='block')
+    errors, uploads, imports, ratings, pending = [], [], [], [], []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.add_init_script("localStorage.setItem('set_token', 'fixture-only')")
+    page.route_web_socket('**/*', lambda socket: None)
+
+    enabled = role != 'owner'
+    trying_example = False
+    revisions = []
+    drafts, saves = {}, []
+
+    def transport(route):
+        nonlocal enabled
+        request = route.request
+        url = urlparse(request.url)
+        if url.netloc != urlparse(base).netloc:
+            return route.abort()
+        if not url.path.startswith('/api/'):
+            return route.continue_()
+        if trying_example:
+            errors.append(f'Example triggered {request.method} {url.path} before preview')
+        if private_answer.encode() in (request.post_data_buffer or b''):
+            errors.append('Local answer sent to the API')
+        if request.method == 'PATCH' and url.path == api + '/settings':
+            assert role == 'owner' and request.post_data_json == {'settings': {'surfaces': {'paths': True}}}
+            enabled = True
+            return route.fulfill(json={'ok': True})
+        if url.path == api + '/training/drafts':
+            assert not learner
+            return route.fulfill(json={'drafts': [
+                {'requestId': key, 'title': d['title'], 'version': d['version'], 'updatedAt': d['updatedAt'],
+                 'lessonCount': len(d['lessons'])} for key, d in drafts.items()
+            ]})
+        if url.path.startswith(api + '/training/drafts/'):
+            key = url.path.rsplit('/', 1)[-1]
+            if request.method == 'DELETE':
+                assert url.query == 'version=1'
+                del drafts[key]
+                return route.fulfill(json={'ok': True})
+            if request.method == 'PUT':
+                body = request.post_data_json
+                saves.append((key, body))
+                version = body.get('version', 0)
+                if version == 2:
+                    return route.fulfill(status=409, json={'error': 'Changed'})
+                drafts[key] = {**body, 'requestId': key, 'version': version + 1, 'updatedAt': next_review}
+                if len(saves) == 1:
+                    return route.fulfill(status=503, json={'error': 'Lost reply'})
+            return route.fulfill(json={'draft': drafts[key]})
+        if url.path == api + '/training/preview' and request.method == 'POST':
+            uploads.append(request.post_data_buffer)
+            return route.fulfill(json={'title': 'First week', 'lessons': [{'title': 'Arrival', 'markdown': 'Sign in.'}],
+                                       'warnings': []})
+        if url.path == f'/api/paths/{course}/revision-preview':
+            revisions.append(request.method)
+            if len(revisions) == 1:
+                return route.fulfill(status=503, json={'error': 'Unavailable'})
+            return route.fulfill(json=template)
+        if url.path == api + '/training/import' and request.method == 'POST':
+            imports.append(request.post_data_json)
+            if len(imports) == 1:
+                return route.fulfill(status=503, json={'error': 'Temporary failure'})
+            return route.fulfill(json={'path': {'id': edition if len(imports) > 2 else course,
+                                  'space_id': space, 'title': imports[-1]['title'],
+                                  'description': '', 'items': [{'pageId': lesson, 'recall': recall}],
+                                  'assignees': [], 'due_date': None}})
+        if url.path.endswith('/assign'):
+            errors.append('Assignment must be a separate action')
+        if url.path == f'/api/paths/{course}/practice' and request.method == 'POST':
+            ratings.append(request.post_data_json)
+            if len(ratings) == 1:
+                pending.append(route)
+                return
+            return route.fulfill(json={'dueAt': next_review})
+        reviewed = len(ratings) >= 2
+        summary = {'due': int(not reviewed), 'upcoming': int(reviewed), 'nextDueAt': next_review if reviewed else None}
+        if url.path == f'/api/paths/{course}':
+            return route.fulfill(json={
+                'path': {'id': course, 'space_id': space, 'title': card['pathTitle'], 'items': [
+                    {'pageId': lesson, 'recall': recall},
+                    {'pageId': tour, 'recall': {'question': 'Where does the tour end?', 'answer': 'Outside.'}},
+                    {'pageId': lesson, 'recall': materials},
+                ]},
+                'progress': [{'item_index': 0, 'done': True}, {'item_index': 2, 'done': True}],
+            })
+        if url.path == api + '/practice':
+            if url.query == f'path={course}':
+                return route.fulfill(json={**summary, 'cards': [], 'otherDue': 2,
+                                           'path': {'id': course, 'title': card['pathTitle']}})
+            if url.query:
+                return route.fulfill(status=404, json={'error': 'Unknown path'})
+            return route.fulfill(json={**summary, 'cards': [] if reviewed else [card]})
+        route.fulfill(json={
+            'user': {'id': role, 'name': 'Tester', 'email': 'tester@example.invalid',
+                     'onboarding': {'welcomed': True}, 'mascot': {'enabled': False}},
+            'spaces': [{'id': space, 'name': 'Course', 'kind': 'team', 'role': role}],
+            'settings': {'surfaces': {'paths': enabled}}, 'paths': [], 'tasks': [], 'completedToday': 0,
+            'practice': summary if learner else None,
+            'pages': [{'id': lesson, 'title': 'Arrival'}, {'id': tour, 'title': 'Tour'}] if learner or len(imports) >= 2 else [],
+            'members': [{'id': 'viewer', 'name': 'Test learner', 'role': 'viewer'}],
+            'activities': [], 'total': 0, 'databases': [], 'notebooks': [], 'subjects': [], 'notifications': [],
+            'providers': [], 'presets': [], 'available': False, 'agents': {'set_guide': {'name': 'set_guide'}},
+        })
+
+    page.route('**/*', transport)
+    page.goto(app + ('/paths' if role == 'editor' else '/tasks'), wait_until='domcontentloaded', timeout=60000)
+    if combine:
+        combine_documents(page)
+        assert not imports and not saves and not revisions
+    elif role == 'owner':
+        setup = page.get_by_role('link', name='Work surfaces')
+        expect(setup).to_be_visible(timeout=60000)
+        setup.press('Enter')
+        switch = page.get_by_role('switch', name='Learning Paths', exact=True)
+        expect(switch).not_to_be_checked()
+        switch.press('Space')
+        expect(switch).to_be_checked()
+        page.get_by_role('link', name='Open Learning Paths').press('Enter')
+        expect(page.get_by_role('button', name='Import SOP')).to_be_enabled()
+        assert enabled and not uploads and not imports
+        page.get_by_role('button', name='Import SOP').press('Enter')
+        form = page.get_by_role('form', name='Import training')
+        form.get_by_role('textbox', name='Paste text').fill(source)
+        form.get_by_role('button', name='Preview lessons').press('Enter')
+        form.get_by_role('checkbox', name='Add recall question').check()
+        form.get_by_role('textbox', name='Question', exact=True).fill('Where should you sign in?')
+        save = form.get_by_role('button', name='Save draft')
+        save.press('Enter')
+        expect(form.get_by_role('alert')).to_contain_text('Could not confirm')
+        save.press('Enter')
+        resume = page.get_by_role('link', name='Resume First week')
+        expect(resume).to_be_focused()
+        assert saves[0] == saves[1] and not imports
+        page.reload(wait_until='domcontentloaded')
+        expect(resume).to_be_focused()
+        resume.press('Enter')
+        expect(form.get_by_role('textbox', name='Question', exact=True)).to_have_value('Where should you sign in?')
+        expect(form.get_by_role('textbox', name='Answer', exact=True)).to_have_value('')
+        answer = form.get_by_role('textbox', name='Answer', exact=True)
+        answer.fill('At reception.')
+        save.press('Enter')
+        expect(resume).to_be_focused()
+        resume.press('Enter')
+        expect(answer).to_have_value('At reception.')
+        form.get_by_role('textbox', name='Path title').fill('Second copy')
+        save.press('Enter')
+        expect(form.get_by_role('alert')).to_contain_text('This draft changed')
+        expect(form.get_by_role('button', name='Create path')).to_be_disabled()
+        form.get_by_role('button', name='Save as new draft').press('Enter')
+        expect(page.get_by_role('link', name='Resume Second copy')).to_be_focused()
+        assert len(drafts) == 2 and saves[2][1]['version'] == 1
+        assert saves[3][1]['version'] == 2 and 'version' not in saves[4][1]
+        page.get_by_role('button', name='Delete Second copy').press('Enter')
+        dialog = page.get_by_role('dialog')
+        dialog.get_by_role('button', name='Keep draft').press('Enter')
+        assert len(drafts) == 2
+        page.get_by_role('button', name='Delete Second copy').press('Enter')
+        dialog.get_by_role('button', name='Delete draft').press('Enter')
+        expect(resume).to_be_focused()
+        assert len(drafts) == 1 and not imports
+    elif not learner:
+        start = page.get_by_role('button', name='Import SOP')
+        expect(start).to_be_enabled(timeout=60000)
+        start.press('Enter')
+        form = page.get_by_role('form', name='Import training')
+        paste = form.get_by_role('textbox', name='Paste text')
+        example = form.get_by_role('button', name='Try an example')
+        expect(example).to_be_visible()
+        trying_example = True
+        example.press('Enter')
+        expect(paste).to_be_focused()
+        expect(paste).to_have_value(re.compile(r'^# Library desk handover\n.*\n(?:[-*]|\d+\.) .*\nQ: .+\nA: .+', re.S))
+        form.get_by_role('button', name='Clear example').press('Enter')
+        expect(paste).to_be_focused()
+        expect(paste).to_have_value('')
+        example.press('Enter')
+        paste.press('x')
+        expect(form.get_by_role('button', name=re.compile('example'))).to_have_count(0)
+        paste.fill(source)
+        trying_example = False
+        form.get_by_role('button', name='Preview lessons').press('Enter')
+        title = form.get_by_role('textbox', name='Path title')
+        expect(title).to_have_value('First week')
+        assert len(uploads) == 1 and b'name="files"; filename="Training.md"' in uploads[0]
+        # WebKit exposes the multipart headers but omits file bytes in intercepted requests.
+        if browser.browser_type.name == 'chromium':
+            assert source.encode() in uploads[0].replace(b'\r\n', b'\n')
+        assert not imports
+        title.fill('Workshop')
+        body = form.get_by_role('textbox', name='Lesson text')
+        body.fill('Sign in at the reception desk.')
+        form.get_by_role('checkbox', name='Add recall question').press('Space')
+        form.get_by_role('textbox', name='Question').fill(recall['question'])
+        form.get_by_role('textbox', name='Answer').fill(recall['answer'])
+        form.get_by_role('button', name='Create path').press('Enter')
+        expect(form.get_by_role('alert')).to_contain_text('Could not confirm')
+        expect(body).to_have_value('Sign in at the reception desk.')
+        assignment = page.get_by_role('form', name='Assign Workshop')
+        expect(assignment).to_have_count(0)
+        form.get_by_role('button', name='Retry import').press('Enter')
+        expect(assignment).to_be_focused()
+        member = assignment.get_by_role('checkbox', name='Test learner')
+        expect(member).to_be_visible()
+        expect(member).not_to_be_checked()
+        expect(page).to_have_url(app + '/paths#' + course)
+        assert UUID(imports[0]['requestId']).version == 4
+        assert imports == [{'requestId': imports[0]['requestId'], 'title': 'Workshop', 'description': '',
+                            'lessons': [{'title': 'Arrival', 'markdown': 'Sign in at the reception desk.',
+                                         'recall': recall}]}] * 2, imports
+        assignment.get_by_role('button', name='Cancel').click()
+        expect(page.get_by_role('button', name='Clone with shared pages')).to_be_visible()
+        page.get_by_role('link', name='New revision').press('Enter')
+        expect(page.get_by_role('alert')).to_contain_text('Could not prepare')
+        page.get_by_role('button', name='Retry').press('Enter')
+        revision = page.get_by_role('form', name='New revision')
+        expect(revision.get_by_label('Path title')).to_have_value(template['title'])
+        expect(revision.get_by_label('Lesson note')).to_have_value('Show the desk log.')
+        expect(revision.get_by_role('textbox', name='Answer', exact=True)).to_have_value(recall['answer'])
+        expect(revision.get_by_text('Check linked pages.')).to_be_visible()
+        revision.get_by_label('Lesson note').fill('Use the new log.')
+        revision.get_by_role('button', name='Suggest questions').press('Enter')
+        expect(page.get_by_role('heading', name='Review question 1 of 2')).to_be_focused()
+        expect(page.get_by_role('textbox', name='Answer', exact=True)).to_have_value(template['lessons'][1]['markdown'])
+        prompt = page.get_by_role('textbox', name='Question', exact=True)
+        prompt.fill('Eight kits come back. One lacks a cable and another lacks a light. How many are ready to lend?')
+        assert prompt.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), 'Review questions must wrap'
+        prompt.fill('What are the closing steps?')
+        page.get_by_role('button', name='Keep question').press('Enter')
+        expect(page.get_by_role('heading', name='Review question 2 of 2')).to_be_focused()
+        expect(page.get_by_role('textbox', name='Question', exact=True)).to_have_value('Which color?')
+        page.get_by_role('button', name='Skip').press('Enter')
+        expect(revision.get_by_text('2 of 4 lessons have a recall question')).to_be_focused()
+        assert len(imports) == 2 and revisions == ['GET', 'GET']
+        revision.get_by_role('button', name='Create revision').press('Enter')
+        expect(page.get_by_role('form', name='Assign Workshop (revision)')).to_be_visible()
+        assert imports[-1]['requestId'] != imports[0]['requestId']
+        assert imports[-1]['lessons'] == [
+            {**template['lessons'][0], 'note': 'Use the new log.'},
+            {**template['lessons'][1], 'recall': {'question': 'What are the closing steps?',
+                                                'answer': template['lessons'][1]['markdown']}},
+            *template['lessons'][2:],
+        ]
+        assert len(imports) == 3 and len(uploads) == 1
+    else:
+        link = page.get_by_role('link', name='Practice now')
+        expect(link).to_contain_text('1 question ready', timeout=60000)
+        expect(link).to_have_attribute('href', f'/app/space/{space}/practice')
+        expect(page.get_by_text('Import SOP')).to_have_count(0)
+        link.tap()
+        expect(page.get_by_role('heading', name=card['question'])).to_be_focused()
+        expect(page.get_by_text(card['answer'])).to_have_count(0)
+        page.get_by_role('textbox', name='Your answer').fill(private_answer)
+        page.get_by_role('button', name='Show answer').tap()
+        expect(page.get_by_text(card['answer'])).to_be_visible()
+        expect(page.get_by_role('link', name='Review lesson')).to_have_attribute(
+            'href', f'/app/space/{space}/page/{lesson}?path={course}&step=0')
+        assert not ratings
+        reminder = page.get_by_role('button', name='Download one-time calendar reminder')
+        easy = page.get_by_role('button', name=re.compile('easy 3 days', re.I))
+        with page.expect_request(f'**/api/paths/{course}/practice'):
+            easy.tap()
+        expect(page.get_by_text('Saving review…')).to_be_visible()
+        expect(reminder).to_have_count(0)
+        expect(easy).to_be_disabled()
+        pending.pop().fulfill(status=503, json={'error': 'Temporary failure'})
+        retry = page.get_by_role('button', name='Retry review')
+        expect(retry).to_be_focused()
+        expect(reminder).to_have_count(0)
+        expect(page.get_by_text(private_answer)).to_be_visible()
+        assert page.locator('[data-scroll-root]').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+        retry.tap()
+        expect(page.get_by_role('heading', name='You’re caught up')).to_be_visible()
+        expect(page.locator('time')).to_have_attribute('datetime', next_review)
+
+        def check_next_review(scope=''):
+            with page.expect_download() as download:
+                reminder.tap()
+            assert download.value.suggested_filename == 'set-practice.ics'
+            calendar = download.value.path().read_bytes().decode().replace('\r\n ', '')
+            assert f'URL:{app}/practice{scope}\r\n' in calendar
+            assert scope or course not in calendar
+            assert datetime.fromisoformat(next_review).strftime('DTSTART:%Y%m%dT%H%M%SZ\r\n') in calendar
+            assert 'TRIGGER:PT0S\r\n' in calendar and 'RRULE' not in calendar
+            assert all(value not in calendar for value in (
+                private_answer, card['question'], card['answer'], card['pathTitle'], card['pageTitle'],
+                'fixture-only', 'tester@example.invalid', lesson, tour,
+            ))
+            assert page.locator('[data-scroll-root]').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+            expect(page.get_by_role('link', name='Continue to Tour')).to_have_attribute(
+                'href', f'/app/space/{space}/page/{tour}?path={course}&step=1')
+
+        check_next_review()
+        expect(page.get_by_text(private_answer)).to_have_count(0)
+        assert ratings == [{'index': 0, 'pageId': lesson, 'version': card['version'], 'rating': 'easy'}] * 2, ratings
+        page.route(f'**{api}/practice', lambda route: route.fulfill(
+            json={'cards': [], 'due': 0, 'upcoming': 0, 'nextDueAt': None}))
+        page.reload(wait_until='domcontentloaded')
+        expect(page.get_by_text('No questions due', exact=True)).to_be_visible()
+        expect(reminder).to_have_count(0)
+
+        # A fresh course visit has no in-memory review history to infer its next lesson from.
+        scope = f'?path={course}'
+        page.goto(app + '/practice' + scope, wait_until='domcontentloaded')
+        queue = page.get_by_role('link', name=re.compile('^All practice'))
+        expect(queue).to_have_attribute('href', f'/app/space/{space}/practice')
+        expect(queue).to_contain_text('2 due elsewhere')
+        empty = page.get_by_role('region', name='No questions due')
+        expect(empty.get_by_text(card['pathTitle'], exact=True)).to_be_visible()
+        expect(page.get_by_role('button', name='Show answer')).to_have_count(0)
+        check_next_review(scope)
+        extra_practice(page, empty)
+        assert len(ratings) == 2
+
+        page.goto(f'{app}/practice?path={edition}', wait_until='domcontentloaded')
+        expect(page.get_by_role('alert')).to_contain_text('Practice is unavailable for this path.')
+        expect(reminder).to_have_count(0)
+        expect(queue).to_have_attribute('href', f'/app/space/{space}/practice')
+        queue.tap()
+        expect(page).to_have_url(app + '/practice')
+        expect(page.get_by_text('No questions due', exact=True)).to_be_visible()
+        expect(queue).to_have_count(0)
+    assert not errors, errors
+    page.close()
+
+
+with sync_playwright() as p:
+    for engine in [p.chromium, p.webkit]:
+        executable = os.environ.get('SET_BROWSER_EXECUTABLE') if engine.name == 'chromium' else None
+        browser = engine.launch(executable_path=executable)
+        exercise(browser, 'owner')
+        exercise(browser, 'editor')
+        exercise(browser, 'editor', combine=True)
+        exercise(browser, 'viewer')
+        browser.close()
+        print('PASS', engine.name, 'multi-document import, private drafts, revision, recall review, assignment, mobile and extra practice, calendar and retries')

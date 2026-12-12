@@ -1,111 +1,140 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Bell, Users, CalendarClock, MessageSquare, CheckCheck } from 'lucide-react';
 import { api } from '../lib/api';
+import { dueInfo, pathUrl } from '../lib/learningPaths';
+import { useApiResource } from '../lib/useApiResource';
 
-interface Notif {
+interface Notification {
   id: string;
   type: string;
-  payload: any;
+  payload: {
+    spaceId?: string;
+    pathId?: string;
+    pageId?: string;
+    fromName?: string;
+    pageTitle?: string;
+    title?: string;
+    dueDate?: string;
+    done?: number;
+    total?: number;
+  };
   spaceName: string;
   read: boolean;
-  createdAt: string;
-  synthesized: boolean;
 }
 
-const ICONS: Record<string, any> = {
+const icons: Record<string, typeof Bell> = {
   assigned: Users,
   due_soon: CalendarClock,
   comment: MessageSquare,
+  mention: MessageSquare,
 };
 
 export default function Notifications() {
   const { spaceId } = useParams();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<Notif[]>([]);
-  const [unread, setUnread] = useState(0);
+  const [marking, setMarking] = useState(false);
+  const [markFailed, setMarkFailed] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const { data, error, loading, reload, update } = useApiResource<{ notifications: Notification[]; unread: number }>('/notifications');
+  const unread = data?.unread ?? 0;
+  const items = data?.notifications ?? [];
 
   useEffect(() => {
-    const load = () =>
-      api.get('/notifications').then((r) => {
-        setItems(r.notifications ?? []);
-        setUnread(r.unread ?? 0);
-      }).catch(() => {});
-    load();
-    const t = setInterval(load, 30000);
-    return () => clearInterval(t);
-  }, []);
+    if (marking) return;
+    const timer = window.setInterval(reload, 30000);
+    return () => window.clearInterval(timer);
+  }, [marking, reload]);
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: Event) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+    };
+  }, [open]);
 
   const markAll = async () => {
-    await api.post('/notifications/read').catch(() => {});
-    setUnread(0);
-    setItems((xs) => xs.map((x) => ({ ...x, read: true })));
+    setMarking(true);
+    setMarkFailed(false);
+    try {
+      await api.post('/notifications/read');
+      update(current => ({ unread: 0, notifications: current.notifications.map(n => ({ ...n, read: true })) }));
+      trigger.current?.focus();
+    } catch {
+      setMarkFailed(true);
+    } finally { setMarking(false); }
   };
 
-  const openTarget = (n: Notif) => {
-    if (!spaceId) return;
-    if (n.type === 'assigned' || n.type === 'due_soon') navigate(`/app/space/${spaceId}/paths`);
-    else if (n.type === 'comment' && n.payload?.pageId) navigate(`/app/space/${spaceId}/page/${n.payload.pageId}`);
+  function openTarget(n: Notification) {
+    const target = n.payload.spaceId ?? spaceId;
+    if (!target) return;
+    if (n.type === 'assigned' || n.type === 'due_soon') navigate(pathUrl(target, n.payload.pathId));
+    else if (n.payload.pageId) navigate(`/app/space/${target}/page/${n.payload.pageId}`);
     setOpen(false);
-  };
+  }
 
   return (
-    <div className="relative">
-      <button
-        className="set-btn-ghost p-1.5 relative"
-        title="Notifications"
-        aria-label="Notifications"
-        onClick={() => setOpen((o) => !o)}
-      >
-        <Bell size={16} />
+    <div ref={root} className="relative" onKeyDown={e => {
+      if (open && e.key === 'Escape') { setOpen(false); trigger.current?.focus(); }
+    }}>
+      <button ref={trigger} type="button" className="set-btn-ghost p-1.5 relative" aria-label="Notifications"
+        aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(value => !value)}>
+        <Bell size={16} aria-hidden="true" />
         {unread > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 bg-red-500 text-white text-[9px] font-bold rounded-full min-w-[15px] h-[15px] flex items-center justify-center px-0.5">
+          <span className="absolute -top-0.5 -right-0.5 bg-red-500 text-white text-[9px] font-bold rounded-full min-w-[15px] h-[15px] flex items-center justify-center px-1 tabular-nums">
             {unread > 9 ? '9+' : unread}
           </span>
         )}
       </button>
       {open && (
-        <div className="set-card p-2 max-h-96 overflow-auto fadein shadow-2xl max-md:fixed max-md:left-3 max-md:right-3 max-md:top-14 max-md:z-[70] md:absolute md:right-0 md:top-9 md:z-[70] md:w-80">
-          <div className="flex items-center justify-between px-2 py-1">
-            <span className="text-xs font-semibold uppercase text-set-dim">Notifications</span>
+        <section id={panelId} aria-label="Notifications" className="set-card origin-top-right p-2 max-h-[min(24rem,75dvh)] overflow-auto overscroll-contain shadow-pop z-[70] max-md:fixed max-md:left-3 max-md:right-3 max-md:top-14 md:absolute md:right-0 md:top-9 md:w-80">
+          <div className="flex items-center justify-between px-2 min-h-10">
+            <h2 className="text-sm font-semibold">Notifications</h2>
             {unread > 0 && (
-              <button className="set-btn-ghost text-[10px] flex items-center gap-1" onClick={markAll}>
-                <CheckCheck size={11} /> mark read
+              <button className="set-btn-ghost text-xs inline-flex gap-1.5 items-center min-h-10" onClick={markAll} disabled={loading || marking}>
+                <CheckCheck size={14} /> {marking ? 'Saving…' : 'Mark all read'}
               </button>
             )}
           </div>
-          {items.length === 0 && <div className="text-xs text-set-dim p-3">Nothing yet — assignments and activity show up here.</div>}
-          {items.map((n) => {
-            const Icon = ICONS[n.type] ?? Bell;
-            const label =
-              n.type === 'assigned'
-                ? `${n.payload?.fromName ?? 'Someone'} assigned you "${n.payload?.title}"`
-                : n.type === 'due_soon'
-                  ? `Due soon: "${n.payload?.title}" (${n.payload?.done ?? 0}/${n.payload?.total ?? '?'} done)`
-                  : `${n.payload?.fromName ?? 'Someone'} commented on "${n.payload?.pageTitle ?? 'a page'}"`;
-            const sub =
-              n.type === 'due_soon'
-                ? `due ${n.payload?.dueDate ? new Date(n.payload.dueDate).toLocaleDateString() : ''}`
-                : n.payload?.dueDate && n.type === 'assigned'
-                  ? `due ${new Date(n.payload.dueDate).toLocaleDateString()}`
-                  : n.spaceName;
+          {markFailed && <p role="alert" className="p-2 text-sm">Could not mark notifications as read. Try again.</p>}
+          {loading && !data && <p role="status" className="p-2 text-sm text-set-dim">Loading notifications…</p>}
+          {error && <p role="alert" className="p-2 text-sm">Could not load notifications.
+            <button className="set-btn-ghost underline" disabled={loading} onClick={reload}>Retry</button>
+          </p>}
+          {data && !items.length && <p className="text-sm text-set-dim p-2">No notifications yet.</p>}
+          {items.map(n => {
+            const Icon = icons[n.type] ?? Bell;
+            const p = n.payload;
+            const label = n.type === 'assigned'
+              ? `${p.fromName ?? 'Someone'} assigned you “${p.title}”`
+              : n.type === 'due_soon'
+                ? `${p.title} · ${p.done}/${p.total} complete`
+                : `${p.fromName ?? 'Someone'} ${n.type === 'mention' ? 'mentioned you on' : 'commented on'} “${p.pageTitle ?? 'a page'}”`;
+            // Assignment events describe a past action. Only a live reminder
+            // knows whether this member still has lessons to finish.
+            const date = n.type === 'due_soon' && p.dueDate && dueInfo(p.dueDate, (p.done ?? 0) < (p.total ?? 0));
             return (
-              <button
-                key={n.id}
-                className={`w-full flex items-start gap-2 px-2 py-2 rounded-md text-left hover:bg-set-panel2 ${!n.read ? 'bg-set-accent/10' : ''}`}
-                onClick={() => openTarget(n)}
-              >
-                <Icon size={14} className="mt-0.5 shrink-0 text-set-dim" />
+              <button key={n.id} className={`w-full flex items-start gap-2 p-2 rounded-md text-left hover:bg-set-panel2 ${n.read ? '' : 'bg-set-accent/10'}`}
+                onClick={() => openTarget(n)}>
+                <Icon size={15} className="mt-0.5 shrink-0 text-set-dim" aria-hidden="true" />
                 <span className="flex-1 min-w-0">
-                  <span className="block text-xs text-set-text leading-snug">{label}</span>
-                  <span className="block text-[10px] text-set-dim">{sub}</span>
+                  <span className="block text-sm text-set-text break-words">{label}</span>
+                  <span className="block text-xs mt-1 text-set-dim break-words">{n.spaceName}{date && ` · ${date.label}`}</span>
                 </span>
-                {!n.read && <span className="w-1.5 h-1.5 rounded-full bg-set-accent mt-1 shrink-0" />}
+                {!n.read && <span className="size-1.5 mt-2 rounded-full bg-set-accent shrink-0"><span className="sr-only">Unread</span></span>}
               </button>
             );
           })}
-        </div>
+        </section>
       )}
     </div>
   );

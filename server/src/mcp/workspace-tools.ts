@@ -14,6 +14,9 @@ import { extractWebText } from '../rag/routes.js';
 import { buildGradebookCsv } from '../study/routes.js';
 import { gradeAttempt, normalizeQuizItems } from '../study/quiz.js';
 import { ingestSource } from '../rag/search.js';
+import { searchWorkspace } from '../spaces/search.js';
+import { listMyTasks } from '../team/tasks.js';
+import { notificationFeed } from '../team/notifications.js';
 
 /**
  * MCP tool catalog — feature parity with the SET API.
@@ -65,19 +68,13 @@ export const TOOLS: ToolDef[] = [
     description: 'Full-text search across pages, databases and notebooks in the connected SET workspace. Use this first when looking for existing content.',
     inputSchema: {
       type: 'object',
-      properties: { query: { type: 'string', description: 'Search keywords (min 2 characters)' }, limit: { type: 'number', description: 'Max results per type (default 10)' } },
+      properties: { query: { type: 'string', description: 'Search keywords (min 2 characters)' }, limit: { type: 'number', description: 'Max pages (default 10). Returns up to 5 notebooks and 5 databases.' } },
       required: ['query'],
     },
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(args, ctx) {
-      const like = `%${args.query}%`;
-      const [pages, notebooks, databases] = await Promise.all([
-        q(`SELECT id, title, icon FROM pages WHERE space_id = $1 AND deleted_at IS NULL AND (title ILIKE $2 OR markdown ILIKE $2) LIMIT $3`, [ctx.spaceId, like, args.limit ?? 10]),
-        q(`SELECT id, title FROM notebooks WHERE space_id = $1 AND title ILIKE $2 LIMIT 5`, [ctx.spaceId, like]),
-        q(`SELECT id, name FROM databases WHERE space_id = $1 AND name ILIKE $2 LIMIT 5`, [ctx.spaceId, like]),
-      ]);
-      return { pages, notebooks, databases };
+      return searchWorkspace(ctx.spaceId, args.query, { source: 'agent', pageLimit: args.limit });
     },
   },
   {
@@ -254,25 +251,18 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'list_my_tasks',
     title: 'List my tasks',
-    description: 'The calling user\u2019s open tasks: assigned learning paths (with due dates and progress) plus open checkbox tasks across workspace pages.',
+    description: 'Find what I can resume. The paths list contains assignments and their due dates. The optional started list contains other courses I began. Includes my progress, next lessons, practice counts, next review time and open workspace checkboxes.',
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(_a, ctx) {
-      const paths = await q(
-        `SELECT lp.id, lp.title, lp.due_date, (SELECT count(*) FROM jsonb_array_elements(lp.items)) AS total,
-          (SELECT count(*) FROM path_progress pp WHERE pp.path_id = lp.id AND pp.user_id = $2 AND pp.done) AS done
-         FROM learning_paths lp WHERE lp.space_id = $1 AND lp.assignees ? ($2::text)`,
-        [ctx.spaceId, ctx.userId]
-      );
-      const pages = await q(`SELECT id, title, markdown FROM pages WHERE space_id = $1 AND deleted_at IS NULL AND markdown LIKE '%[ ]%'`, [ctx.spaceId]);
-      const tasks: any[] = [];
-      for (const p of pages) {
-        for (const m of p.markdown.matchAll(/^(\s*[-*]\s+\[ \])(.+)$/gm)) {
-          tasks.push({ pageId: p.id, pageTitle: p.title, text: m[2].trim().slice(0, 160) });
-        }
-      }
-      return { paths, tasks };
+      const { paths, started, tasks, practice } = await listMyTasks(ctx.spaceId, ctx.userId);
+      // Preserve the original MCP representation of PostgreSQL count(*) values.
+      const counts = (p: typeof paths[number]) => ({ ...p, done: String(p.done), total: String(p.total) });
+      return {
+        paths: paths.map(counts), ...(started?.length ? { started: started.map(counts) } : {}),
+        tasks, ...(practice ? { practice } : {}),
+      };
     },
   },
   {
@@ -294,13 +284,14 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'list_notifications',
     title: 'List my notifications',
-    description: 'The calling user\u2019s notifications: assignments, due-soon reminders, @mentions and comments.',
+    description: 'List my assignments, upcoming deadlines, mentions and comments in this workspace.',
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(_a, ctx) {
+      const { notifications } = await notificationFeed(ctx.userId, { spaceId: ctx.spaceId });
       return {
-        notifications: await q(`SELECT type, payload, read, created_at FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 25`, [ctx.userId]),
+        notifications: notifications.map(({ type, payload, read, createdAt }) => ({ type, payload, read, created_at: createdAt })),
       };
     },
   },
@@ -757,11 +748,12 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'clone_learning_path',
     title: 'Clone learning path',
-    description: 'Duplicate a learning path (items and description) for a new cohort. Assignments and due dates are reset on the copy.',
+    description: 'Clone a learning path for a new cohort using the same pages. Edits to those pages affect both paths. Assignments, due dates and progress start empty. For independent SOP changes use New revision in Learning Paths.',
     inputSchema: { type: 'object', properties: { ref: { type: 'string', description: 'Path id or title' } }, required: ['ref'] },
     scope: 'mcp:write',
     async run(args, ctx) {
       if (!canWrite(ctx)) throw new Error('Viewer role cannot write');
+      if (!(await getSurfaces(ctx.spaceId)).paths) throw new Error('Learning Paths is disabled in this workspace');
       const src = (await one<any>(`SELECT * FROM learning_paths WHERE id::text = $2 AND space_id = $1`, [ctx.spaceId, args.ref])) ??
         (await one<any>(`SELECT * FROM learning_paths WHERE space_id = $1 AND lower(title) = lower($2) LIMIT 1`, [ctx.spaceId, args.ref]));
       if (!src) throw new Error(`Path not found: ${args.ref}`);

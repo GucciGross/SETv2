@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MessageSquarePlus, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import {
   CopilotPopup,
@@ -507,7 +507,15 @@ export default function GuideFab() {
   // beside the work and closing on any outside click would be maddening.
   const isMobile = useIsMobileViewport();
 
-
+  // Strict Mode replays the popup's effects. Its parent starts open by
+  // default and would otherwise reopen the popup and steal editor focus.
+  const setModalOpen = useCopilotChatConfiguration()?.setModalOpen;
+  const [popupReady, setPopupReady] = useState(!import.meta.env.DEV);
+  useLayoutEffect(() => {
+    if (popupReady) return;
+    setModalOpen?.(false);
+    setPopupReady(true);
+  }, [popupReady, setModalOpen]);
 
   // restore the desktop panel preference (docked vs floating)
   useEffect(() => {
@@ -546,7 +554,7 @@ export default function GuideFab() {
       <GuideTools />
       <SetToolRenderers />
       <SheetModeWatcher />
-      <CopilotPopup
+      {popupReady && <CopilotPopup
         agentId={GUIDE_AGENT}
         // CopilotPopup's defaultOpen defaults to TRUE — must start closed.
         defaultOpen={false}
@@ -565,7 +573,7 @@ export default function GuideFab() {
         children={voiceMode ? renderVoiceBody : undefined}
         messageView={{ assistantMessage: SetAssistantMessage as any }}
         toggleButton={{ openIcon: CopilotOpenIcon, closeIcon: CopilotCloseIcon }}
-      />
+      />}
     </ApprovalProvider>
   );
 }

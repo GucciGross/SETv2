@@ -452,7 +452,7 @@ export async function studyRoutes(app: FastifyInstance) {
         uid: `path-${r.id}`,
         title: r.title,
         dueDate: r.due_date,
-        url: `${config.appUrl.replace(/\/+$/, '')}/app/space/${spaceId}/paths`,
+        url: `${config.appUrl.replace(/\/+$/, '')}/app/space/${spaceId}/paths#${r.id}`,
       }))
     );
     reply.header('content-type', 'text/calendar; charset=utf-8');

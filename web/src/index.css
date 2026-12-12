@@ -416,6 +416,59 @@ h1, h2, h3, h4 {
 .set-input {
   @apply bg-set-panel2 border border-set-border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-set-accent focus:ring-1 focus:ring-set-accent/40 w-full transition-colors;
 }
+/* Keep key repeats instant. Only the pointer highlight has a short reveal. */
+.set-search-option[aria-selected="true"] {
+  @apply bg-set-accent/15;
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .set-search-option:hover {
+    position: relative;
+    isolation: isolate;
+    background: transparent;
+  }
+  .set-search-option:hover::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: rgb(var(--set-accent) / 0.15);
+    clip-path: inset(50% 0);
+  }
+  .set-search-option[aria-selected="true"]:hover::before {
+    clip-path: inset(0);
+    transition: clip-path 110ms cubic-bezier(0.23, 1, 0.32, 1);
+    @starting-style { clip-path: inset(50% 0); }
+  }
+}
+.set-format-button::before {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  background: rgb(var(--set-accent) / 0.22);
+  clip-path: inset(45% 50% round 5px);
+}
+.set-format-button[aria-pressed="true"]::before { clip-path: inset(0 round 5px); }
+.set-format-button svg { position: relative; pointer-events: none; }
+@media (hover: hover) and (pointer: fine) {
+  .set-format-button:hover { background-color: rgb(var(--set-panel2)); }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .set-format-button:hover::before { transition: clip-path 140ms cubic-bezier(.23, 1, .32, 1); }
+  .set-format-hint[data-animate] { animation: format-tip 125ms cubic-bezier(.23, 1, .32, 1); }
+}
+@keyframes format-tip { from { opacity: 0; transform: scale(.96); } }
+@media (max-width: 767px), (pointer: coarse) {
+  .set-format-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+  .set-format-bar > span { flex-shrink: 0; }
+  .set-format-button { width: 44px; height: 44px; }
+}
 /* Secondary action: quiet panel chip that finds its accent on hover. */
 .set-btn {
   @apply bg-set-panel2 text-set-text border border-set-border rounded-lg px-3 py-1.5 text-sm hover:border-set-accent/50 hover:text-white transition-all;

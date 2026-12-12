@@ -1,0 +1,3 @@
+# Bash and Linux containers need a single LF after the interpreter path.
+*.sh text eol=lf
+server/test/fixtures/codex-app-server.mjs text eol=lf

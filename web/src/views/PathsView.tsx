@@ -1,310 +1,358 @@
+import { useLayoutEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { ArrowRight, CalendarPlus, Check, Copy, Download, FileUp, Files, Pencil, Plus, Puzzle, Users } from 'lucide-react';
 import H5PCollection from '../components/h5p/H5PCollection';
-import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { api } from '../lib/api';
+import type { TrainingPreview } from '../lib/trainingImport';
+import TrainingDrafts from '../components/TrainingDrafts';
+import type { SavedTrainingDraft } from '../lib/trainingDrafts';
+import TrainingImport from '../components/TrainingImport';
+import PathAssignment from '../components/PathAssignment';
+import PathEditor, { type PathDraft } from '../components/PathEditor';
+import { toast } from '../components/Toast';
+import { api, ApiError } from '../lib/api';
+import { useApiResource } from '../lib/useApiResource';
+import { dueInfo, lessonUrl, nextLesson, pathUrl, practiceUrl, saveStep, type LearningPath, type PathSummary } from '../lib/learningPaths';
 import { useApp } from '../stores/app';
-import { Plus, Check, Users, CalendarClock, Download, Copy, CalendarPlus } from 'lucide-react';
+
+async function download(spaceId: string, file: 'gradebook.csv' | 'assignments.ics') {
+  try {
+    const result = await api.raw(`/spaces/${spaceId}/${file}`);
+    if (!result.ok) throw new Error();
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await result.blob());
+    link.download = file === 'gradebook.csv' ? file : 'set-assignments.ics';
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } catch {
+    toast('Could not download the file. Try again.', 'error');
+  }
+}
 
 export default function PathsView() {
   const { spaceId } = useParams();
+  const userId = useApp(s => s.user?.id);
+  return spaceId && userId ? <PathList key={spaceId + userId} spaceId={spaceId} userId={userId} /> : null;
+}
+
+function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
+  const location = useLocation();
   const navigate = useNavigate();
-  const { pages, user, spaces } = useApp();
-  const canManage = ['owner', 'editor'].includes(spaces.find(s => s.id === spaceId)?.role ?? '');
-  const [paths, setPaths] = useState<any[]>([]);
-  const [members, setMembers] = useState<any[]>([]);
-  const [creating, setCreating] = useState(false);
-  const [title, setTitle] = useState('');
-  const [selected, setSelected] = useState<string[]>([]);
+  const pages = useApp(s => s.pages);
+  const titles = useMemo(() => new Map(pages.map(p => [p.id, p.title || 'Untitled'])), [pages]);
+  const role = useApp(s => s.spaces.find(s => s.id === spaceId)?.role);
+  const canManage = role === 'owner' || role === 'editor';
+  const { data, loading, error, reload, update } = useApiResource<{ paths: PathSummary[] }>(`/spaces/${spaceId}/paths`);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [assigning, setAssigning] = useState<string | null>(null);
+  const [mineOnly, setMineOnly] = useState(false);
+  const [query, setQuery] = useState('');
+  const paths = data?.paths ?? [];
+  const mine = paths.filter(p => p.assignees.includes(userId));
+  const pool = mineOnly ? mine : paths;
+  const term = query.trim().toLowerCase();
+  const matches = (text?: string | null) => text?.toLowerCase().includes(term);
+  const visible = !term ? pool : pool.filter(p =>
+    matches(p.title) || matches(p.description) || p.items.some(item => matches(titles.get(item.pageId)) || matches(item.note)));
+  const targetId = location.hash.slice(1);
+  const hasTarget = !!targetId && paths.some(p => p.id === targetId);
+  const draft = paths.find(p => p.id === editing);
 
-  const load = async () => {
-    if (!spaceId) return;
-    setPaths((await api.get(`/spaces/${spaceId}/paths`)).paths);
-  };
-
-  const exportGradebook = async () => {
-    if (!spaceId) return;
-    const res = await api.raw(`/spaces/${spaceId}/gradebook.csv`);
-    if (!res.ok) {
-      alert('Gradebook export failed');
-      return;
-    }
-    const blob = await res.blob();
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'gradebook.csv';
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-  useEffect(() => {
-    load();
-    if (spaceId) api.get(`/spaces/${spaceId}/members`).then((r) => setMembers(r.members)).catch(() => {});
-  }, [spaceId]);
-
-  const create = async () => {
-    if (!title.trim() || !spaceId) return;
-    const { path } = await api.post(`/spaces/${spaceId}/paths`, {
-      title,
-      items: selected.map((pageId) => ({ pageId })),
+  // Wait for the anchor to exist, including after navigating here from a
+  // notification or creating a copy. Saving a step must not move focus.
+  useLayoutEffect(() => {
+    if (!hasTarget) return;
+    setMineOnly(false);
+    setQuery('');
+    const frame = requestAnimationFrame(() => {
+      const card = document.getElementById(`path-${targetId}`);
+      if (card?.contains(document.activeElement)) return;
+      card?.focus({ preventScroll: true });
+      card?.scrollIntoView({ block: 'start' });
     });
-    setCreating(false);
-    setTitle('');
-    setSelected([]);
-    load();
-    navigate(`/app/space/${spaceId}/paths#${path.id}`);
+    return () => cancelAnimationFrame(frame);
+  }, [targetId, hasTarget, location.key]);
+
+  const changePath = (id: string, patch: Partial<PathSummary>) => {
+    update(current => ({ paths: current.paths.map(p => p.id === id ? { ...p, ...patch } : p) }));
   };
+
+  const params = new URLSearchParams(location.search);
+  const draftId = canManage ? params.get('draft') : null;
+  const sourceId = canManage && draftId === null ? params.get('revision') : null;
+  const importing = canManage && (params.has('import') || sourceId !== null || draftId !== null);
+  // Only fetch a draft from a path the current workspace actually listed.
+  const source = sourceId && paths.find(path => path.id === sourceId);
+  const revision = useApiResource<TrainingPreview>(source ? '/paths/' + source.id + '/revision-preview' : null);
+  const saved = useApiResource<{ draft: SavedTrainingDraft }>(
+    draftId && data ? '/spaces/' + spaceId + '/training/drafts/' + encodeURIComponent(draftId) : null
+  );
+  const showCreated = (path: LearningPath) => {
+    update(current => current.paths.some(p => p.id === path.id) ? current :
+      { paths: [...current.paths, { ...path, done_indices: [], can_edit_steps: true }] });
+    setMineOnly(false);
+    navigate(pathUrl(spaceId, path.id), { replace: importing });
+  };
+
+  const save = async (values: PathDraft) => {
+    if (draft) {
+      await api.patch(`/paths/${draft.id}`, values);
+      changePath(draft.id, values);
+      navigate(pathUrl(spaceId, draft.id));
+    } else {
+      const { path } = await api.post<{ path: LearningPath }>(`/spaces/${spaceId}/paths`, values);
+      showCreated(path);
+    }
+    setEditing(null);
+  };
+
+  if (importing && data) {
+    const request = draftId !== null ? saved : revision;
+    const pending = draftId !== null ? !saved.data?.draft : sourceId !== null && !revision.data;
+    const available = draftId !== null ? !!draftId : !!source;
+    return <div className="mx-auto w-full max-w-4xl p-4 sm:p-6">
+      {pending ? <>
+        <Link to={pathUrl(spaceId, source ? source.id : undefined)} replace
+          className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">Back to Learning Paths</Link>
+        {request.loading && available ? <p role="status">Preparing lessons…</p> : <div role="alert" className="mt-4 text-sm">
+          {!available ? 'These lessons are unavailable in this workspace.'
+            : request.error instanceof ApiError && request.error.status < 500 ? request.error.message
+            : draftId ? 'Could not load the draft.' : 'Could not prepare the revision.'}
+          {available && <button type="button" className="ml-2 min-h-11 underline" onClick={request.reload}>Retry</button>}
+        </div>}
+      </> : <TrainingImport key={location.search} spaceId={spaceId} revision={revision.data} saved={saved.data?.draft}
+        onSaved={id => {
+          navigate(pathUrl(spaceId) + '?saved=' + id, { replace: true });
+          toast('Private draft saved.', 'ok');
+        }}
+        onCancel={() => navigate(pathUrl(spaceId, source ? source.id : undefined), { replace: true })}
+        onCreated={path => {
+          showCreated(path);
+          setAssigning(path.id);
+          toast('Path created. You can assign it now or later.', 'ok');
+          void useApp.getState().loadPages(spaceId).catch(() => toast('Refresh to load lesson titles.', 'error'));
+        }} />}
+    </div>;
+  }
 
   return (
-    <div className="p-6 max-w-3xl mx-auto">
-      {(() => {
-        const mine = paths.filter((p) => (p.assignees ?? []).includes(user?.id));
-        if (!mine.length) return null;
-        return (
-          <div className="mb-6">
-            <h2 className="text-sm font-semibold text-set-dim uppercase tracking-wide mb-2 flex items-center gap-1.5">
-              <CalendarClock size={14} /> My assignments
-              <button
-                className="set-btn-ghost text-xs normal-case ml-auto flex items-center gap-1"
-                title="Download your assignment due dates as a calendar file"
-                onClick={async () => {
-                  const res = await api.raw(`/spaces/${spaceId}/assignments.ics`);
-                  if (!res.ok) return alert('Calendar export failed');
-                  const blob = await res.blob();
-                  const a = document.createElement('a');
-                  a.href = URL.createObjectURL(blob);
-                  a.download = 'set-assignments.ics';
-                  a.click();
-                  URL.revokeObjectURL(a.href);
-                }}
-              >
-                <CalendarPlus size={12} /> .ics
-              </button>
-            </h2>
-            <div className="space-y-2">
-              {mine.map((p) => {
-                const total = Number(p.item_count) || 1;
-                const pct = Math.min(100, Math.round(((Number(p.done_count) || 0) / total) * 100));
-                const overdue = p.due_date && new Date(p.due_date.slice(0, 10) + 'T00:00:00') < new Date(new Date().toDateString()) && pct < 100;
-                return (
-                  <button key={p.id} className="set-card p-3 w-full text-left hover:border-set-accent/40" onClick={() => document.getElementById(`path-${p.id}`)?.scrollIntoView({ behavior: 'smooth' })}>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-white">{p.title}</span>
-                      {p.due_date && (
-                        <span className={`text-xs ${overdue ? 'text-red-400' : 'text-set-dim'}`}>
-                          due {new Date(p.due_date.slice(0, 10) + 'T00:00:00').toLocaleDateString()}
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-2 h-1.5 bg-set-panel2 rounded-full overflow-hidden">
-                      <div className={`h-full transition-all ${overdue ? 'bg-red-500/70' : 'bg-green-500/70'}`} style={{ width: `${pct}%` }} />
-                    </div>
-                    <div className="text-[10px] text-set-dim mt-1">{p.done_count ?? 0}/{total} complete</div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })()}
-
-      <div className="flex items-center justify-between mb-4">
-        <div>
-          <h1 className="text-2xl font-bold text-white"> Learning Paths</h1>
-          <p className="text-set-dim text-sm">Curricula with per-member readiness tracking.</p>
+    <div className="mx-auto w-full max-w-4xl p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <h1 className="text-2xl font-bold text-set-text">Learning Paths</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          {!!mine.length && <button className="set-btn-ghost inline-flex min-h-10 items-center gap-1.5 text-sm"
+            onClick={() => void download(spaceId, 'assignments.ics')} title="Download due dates as an .ics file">
+            <CalendarPlus size={15} /> Calendar
+          </button>}
+          {canManage && <>
+            <button className="set-btn inline-flex min-h-10 items-center gap-1.5" onClick={() => void download(spaceId, 'gradebook.csv')}>
+              <Download size={15} /> Gradebook
+            </button>
+            <button className="set-btn inline-flex min-h-11 items-center gap-1.5"
+              disabled={!data || !!editing || !!assigning} onClick={() => setEditing('new')}>
+              <Plus size={16} /> New path
+            </button>
+            <button id="import-training" className="set-btn-primary inline-flex min-h-11 items-center gap-1.5"
+              disabled={!data || !!editing || !!assigning} onClick={() => navigate(pathUrl(spaceId) + '?import')}>
+              <FileUp size={16} aria-hidden /> Import SOP
+            </button>
+          </>}
         </div>
-        {canManage && <div className="flex gap-2">
-          <button className="set-btn flex items-center gap-1" onClick={exportGradebook} title="Members × quiz scores × path progress, CSV">
-            <Download size={14} /> Gradebook
-          </button>
-          <button className="set-btn flex items-center gap-1" onClick={() => setCreating((c) => !c)}><Plus size={14} /> New path</button>
-        </div>}
       </div>
-
-      {canManage && creating && (
-        <div className="set-card p-4 mb-4">
-          <input className="set-input mb-3" placeholder="Path title (e.g. Robot Onboarding)" value={title} onChange={(e) => setTitle(e.target.value)} />
-          <div className="text-xs text-set-dim mb-1">Select pages in order:</div>
-          <div className="max-h-48 overflow-auto space-y-1 mb-3">
-            {pages.map((p) => (
-              <label key={p.id} className="flex items-center gap-2 text-sm px-2 py-1 rounded hover:bg-set-panel2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="accent-set-accent"
-                  checked={selected.includes(p.id)}
-                  onChange={(e) => setSelected((s) => (e.target.checked ? [...s, p.id] : s.filter((x) => x !== p.id)))}
-                />
-                {p.icon ?? ''} {p.title}
-                <span className="ml-auto text-xs text-set-dim">#{selected.indexOf(p.id) + 1 || '—'}</span>
-              </label>
-            ))}
-          </div>
-          <button className="set-btn-primary" onClick={create}>Create path ({selected.length} steps)</button>
-        </div>
-      )}
-
-      <div className="space-y-3">
-        {paths.map((p) => (
-          <PathCard key={p.id} path={p} onChanged={load} canManage={canManage} />
+      {loading && !data && <p role="status" className="text-sm text-set-dim">Loading learning paths…</p>}
+      {error && <p role="alert" className="mb-4 text-sm">
+        {error instanceof ApiError && [403, 404].includes(error.status) ? 'Learning paths are unavailable in this workspace.' : 'Could not load learning paths.'}
+        <button className="set-btn-ghost ml-2 underline" disabled={loading} onClick={reload}>Retry</button>
+      </p>}
+      {canManage && data && <TrainingDrafts spaceId={spaceId} disabled={!!editing || !!assigning || loading}
+        highlightId={params.get('saved') ?? undefined} />}
+      {canManage && editing && <PathEditor key={editing} pages={pages} initial={draft} onSave={save} onCancel={() => setEditing(null)} />}
+      {!!paths.length && <div role="group" aria-label="Filter paths" className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-set-border text-sm">
+        {(paths.length > 1 || query) && (
+          <input type="search" value={query} onChange={e => setQuery(e.target.value)} disabled={!!editing || !!assigning}
+            aria-label="Filter by path or lesson" placeholder="Filter by path or lesson"
+            className="set-input min-h-10 sm:order-1 sm:ml-auto sm:max-w-64 sm:mb-2" />
+        )}
+        {[false, true].map(mine => (
+          <button key={String(mine)} aria-pressed={mineOnly === mine}
+            className="min-h-11 border-b-2 border-transparent text-set-dim hover:text-set-text aria-pressed:border-set-accent aria-pressed:text-set-text"
+            onClick={() => setMineOnly(mine)} disabled={!!assigning || !!editing}>
+            {mine ? 'Assigned to me' : 'All paths'}
+          </button>
         ))}
-        {paths.length === 0 && !creating && <p className="text-sm text-set-dim">No learning paths yet.</p>}
+      </div>}
+      {data && targetId && !hasTarget && <p role="status" className="mb-3 text-set-dim text-sm">This path is no longer available.</p>}
+      {data && !visible.length && !editing && (
+        <p role="status" className="py-6 text-sm text-set-dim">
+          {term ? 'No paths match this filter.' : mineOnly ? 'No paths assigned to you.' : canManage
+            ? 'Import a Word document, PDF, Markdown or text file to make your first path. You can also start with existing pages.'
+            : 'No learning paths yet.'}
+        </p>
+      )}
+      <div className="space-y-4">
+        {visible.map(path => (
+          <PathCard key={path.id} path={path} titles={titles} assigned={path.assignees.includes(userId)}
+            canManage={canManage} busy={!!editing || !!assigning || loading} assigning={assigning === path.id}
+            onAssign={open => setAssigning(open ? path.id : null)} onEdit={() => setEditing(path.id)}
+            onChange={patch => changePath(path.id, patch)} onClone={showCreated} reload={reload} />
+        ))}
       </div>
     </div>
   );
 }
 
-function PathCard({ path, onChanged, canManage }: { path: any; onChanged: () => void; canManage: boolean }) {
-  const { spaceId } = useParams();
-  const navigate = useNavigate();
-  const { user, pages } = useApp();
-  const [saving, setSaving] = useState(false);
+interface CardProps {
+  path: PathSummary;
+  titles: Map<string, string>;
+  assigned: boolean;
+  canManage: boolean;
+  busy: boolean;
+  assigning: boolean;
+  onAssign: (open: boolean) => void;
+  onEdit: () => void;
+  onChange: (patch: Partial<PathSummary>) => void;
+  onClone: (copy: LearningPath) => void;
+  reload: () => void;
+}
+
+function PathCard({ path, titles, assigned, canManage, busy, assigning, onAssign, onEdit, onChange, onClone, reload }: CardProps) {
+  const [saving, setSaving] = useState<number | 'clone' | null>(null);
+  const [activitiesOpen, setActivitiesOpen] = useState(false);
   const [error, setError] = useState('');
-  const [detail, setDetail] = useState<any>(null);
-  const [progress, setProgress] = useState<Record<number, boolean>>({});
-  const [assignOpen, setAssignOpen] = useState(false);
-  const [assignees, setAssignees] = useState<string[]>(path.assignees ?? []);
-  const [dueDate, setDueDate] = useState<string>(path.due_date ?? '');
-  const [roster, setRoster] = useState<{ userId: string; name: string; done: number; total: number }[]>([]);
-  const [members, setMembers] = useState<any[]>([]);
+  const { id, space_id: spaceId, items, due_date: due } = path;
+  const done = new Set(path.done_indices);
+  const next = nextLesson(items, done, titles);
+  const date = due && dueInfo(due, assigned && done.size < items.length);
+  const disabled = busy || saving !== null;
+  // A newly created path or an older API may have no visibility hint.
+  const showActivities = path.has_activities !== false || !items.length;
 
-  useEffect(() => {
-    api.get(`/spaces/${spaceId}/members`).then((r) => setMembers(r.members)).catch(() => {});
-  }, [spaceId]);
-
-  useEffect(() => {
-    if (assignOpen && assignees.length) {
-      api.get(`/paths/${path.id}/progress/all`).then((r) => setRoster(r.members)).catch(() => setRoster([]));
-    }
-  }, [assignOpen, assignees.length, path.id]);
-
-  const saveAssignment = async () => {
-    await api.patch(`/paths/${path.id}/assign`, { assignees, dueDate: dueDate || null });
-    setAssignOpen(false);
-    onChanged();
-  };
-
-  useEffect(() => {
-    api.get(`/paths/${path.id}`).then((r) => {
-      setDetail(r.path);
-      setProgress(Object.fromEntries(r.progress.map((p: any) => [p.item_index, p.done])));
-    });
-  }, [path.id]);
-
-  const items = detail?.items ?? [];
-  const done = Object.values(progress).filter(Boolean).length;
-
-  const toggle = async (i: number) => {
-    const next = !progress[i];
-    setSaving(true);
+  async function toggle(i: number) {
+    if (disabled) return;
+    const nextDone = !done.has(i);
+    setSaving(i);
     setError('');
     try {
-      await api.post(`/paths/${path.id}/progress`, { itemIndex: i, pageId: items[i].pageId, done: next });
-      setProgress((p) => ({ ...p, [i]: next }));
-      onChanged();
+      await saveStep(id, i, items[i].pageId, nextDone);
+      const confirmed = new Set(done);
+      if (nextDone) confirmed.add(i);
+      else confirmed.delete(i);
+      onChange({ done_indices: [...confirmed], can_edit_steps: false });
+    } catch (reason) {
+      setError(reason instanceof ApiError && reason.status === 409
+        ? 'This lesson changed. Refresh the path before marking it complete.'
+        : 'Could not confirm progress. Try again or refresh the path.');
+    } finally { setSaving(null); }
+  }
+
+  async function clone() {
+    if (disabled) return;
+    setSaving('clone');
+    setError('');
+    try {
+      const copy = await api.post<{ path: LearningPath }>(`/paths/${id}/clone`);
+      onClone(copy.path);
     } catch {
-      setError('Could not confirm progress. Refresh the path and try again.');
-    } finally {
-      setSaving(false);
-    }
-  };
+      setError('Could not confirm the copy. Refresh before trying again.');
+    } finally { setSaving(null); }
+  }
 
   return (
-    <div className="set-card p-4">
-      <div id={`path-${path.id}`} className="flex items-center justify-between gap-2">
-        <div>
-          <div className="font-semibold text-white">{path.title}</div>
-          <div className="text-xs text-set-dim">{path.description} · {done}/{items.length} complete</div>
+    <section id={`path-${id}`} aria-labelledby={`title-${id}`} tabIndex={-1}
+      className="set-card scroll-mt-4 p-4 sm:p-5 min-w-0">
+      <header className="flex flex-wrap gap-3 justify-between items-start">
+        <div className="flex-1 min-w-[min(100%,12rem)]">
+          <h2 id={`title-${id}`} className="font-semibold text-lg break-words">{path.title}</h2>
+          {path.description && <p className="mt-1 text-sm text-set-dim whitespace-pre-line break-words">{path.description}</p>}
+          {(assigned || date) && <div className="mt-1.5 flex gap-x-3 gap-y-1 flex-wrap text-xs text-set-dim">
+            {assigned && <span>Assigned to you</span>}
+            {date && <time dateTime={due || ''} className={date.overdue ? 'text-red-400' : ''}>{date.label}</time>}
+          </div>}
         </div>
-        <div className="flex items-center gap-2">
-          {path.due_date && (
-            <span className="text-xs text-set-dim flex items-center gap-1">
-              <CalendarClock size={12} /> {new Date(path.due_date.slice(0, 10) + 'T00:00:00').toLocaleDateString()}
-            </span>
-          )}
-          {(path.assignees ?? []).length > 0 && (
-            <span className="set-chip border-set-border bg-set-panel2 text-set-dim" title={`${path.assignees.length} assigned`}>
-              <Users size={11} /> {path.assignees.length}
-            </span>
-          )}
-          {canManage && <>
-          <button className="set-btn-ghost text-xs flex items-center gap-1" onClick={() => setAssignOpen((o) => !o)}>
-            <Users size={12} /> Assign
-          </button>
-          <button
-            className="set-btn-ghost text-xs flex items-center gap-1"
-            title="Duplicate this path for a new cohort — items copied, assignments and due date reset"
-            onClick={async () => {
-              const { path: clone } = await api.post(`/paths/${path.id}/clone`);
-              onChanged();
-              document.getElementById(`path-${clone.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }}
-          >
-            <Copy size={12} /> Clone
-          </button>
-          </>}
-          <div className="w-28 h-2 bg-set-panel2 rounded-full overflow-hidden hidden sm:block">
-            <div className="h-full bg-green-500/70 transition-all" style={{ width: items.length ? `${(done / items.length) * 100}%` : '0%' }} />
+        {next >= 0 && <Link className="set-btn inline-flex items-center gap-2 min-h-10 max-md:min-h-11"
+          aria-label={`${done.size ? 'Resume' : 'Start'} ${titles.get(items[next].pageId)}`}
+          to={lessonUrl(spaceId, id, items[next].pageId, next)}>
+          {done.size ? 'Resume' : 'Start'} <ArrowRight size={15} />
+        </Link>}
+      </header>
+      {items.length > 0 && (
+        <div className="my-3 flex gap-3 items-center">
+          <div role="progressbar" aria-label={path.title} aria-valuemin={0} aria-valuemax={items.length}
+            aria-valuenow={done.size} className="flex-1 h-1.5 bg-set-panel2 rounded-full overflow-hidden">
+            <div className="h-full bg-set-accent origin-left motion-safe:transition-transform motion-safe:duration-200"
+              style={{ transform: `scaleX(${done.size / items.length})` }} />
           </div>
-        </div>
-      </div>
-
-      {canManage && assignOpen && (
-        <div className="mt-3 set-card p-3 bg-set-panel2/50 fadein">
-          <div className="text-xs uppercase text-set-dim font-semibold mb-2">Assign to members</div>
-          <div className="grid sm:grid-cols-2 gap-1 mb-3">
-            {members.map((m) => (
-              <label key={m.id} className="flex items-center gap-2 text-sm px-2 py-1 rounded hover:bg-set-panel2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="accent-set-accent"
-                  checked={assignees.includes(m.id)}
-                  onChange={(e) => setAssignees((a) => (e.target.checked ? [...a, m.id] : a.filter((x) => x !== m.id)))}
-                />
-                {m.name} <span className="text-[10px] text-set-dim">{m.role}</span>
-              </label>
-            ))}
-          </div>
-          <label className="flex items-center gap-2 text-sm mb-3">
-            <span className="text-set-dim text-xs">Due date</span>
-            <input type="date" className="set-input w-44" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
-          </label>
-          {roster.length > 0 && (
-            <div className="mb-3 space-y-1">
-              <div className="text-xs uppercase text-set-dim font-semibold mb-1">Team progress</div>
-              {roster.map((r) => (
-                <div key={r.userId} className="flex items-center gap-2 text-sm">
-                  <span className="w-28 truncate">{r.name}{r.userId === user?.id ? ' (you)' : ''}</span>
-                  <div className="flex-1 h-1.5 bg-set-panel2 rounded-full overflow-hidden">
-                    <div className="h-full bg-set-accent/70" style={{ width: `${r.total ? (r.done / r.total) * 100 : 0}%` }} />
-                  </div>
-                  <span className="text-xs text-set-dim w-10 text-right">{r.done}/{r.total}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          <button className="set-btn-primary text-xs" onClick={saveAssignment}>Save assignment</button>
+          <span role="status" className="text-xs tabular-nums text-set-dim">{done.size}/{items.length} complete</span>
         </div>
       )}
-      <div className="mt-3 space-y-1">
-        {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
-        {items.map((item: any, i: number) => (
-          <div key={i} className="flex items-center gap-2 text-sm">
-            <button
-              className={`w-5 h-5 rounded border flex items-center justify-center ${progress[i] ? 'bg-green-500/30 border-green-500/50 text-green-300' : 'border-set-border text-transparent hover:border-set-accent/50'}`}
-              disabled={saving}
-              aria-label={`Step ${i + 1} complete`}
-              aria-pressed={!!progress[i]}
-              onClick={() => toggle(i)}
-            >
-              <Check size={12} />
-            </button>
-            <span className={progress[i] ? 'line-through text-set-dim' : ''}>{item.note && <span className="text-[10px] text-set-dim mr-1 uppercase">{item.note}</span>}</span>
-            <button className="text-blue-200 hover:underline truncate" onClick={() => navigate(`/app/space/${spaceId}/page/${item.pageId}`)}>
-              {pages.find(p => p.id === item.pageId)?.title ?? item.title ?? 'Page unavailable'}
-            </button>
-          </div>
-        ))}
-        {items.length === 0 && <div className="text-xs text-set-dim">Empty path</div>}
-        {spaceId && <H5PCollection spaceId={spaceId} placement={{ kind: 'path', id: path.id }} />}
-      </div>
-    </div>
+      {error && <p role="alert" className="text-sm mb-2">{error}
+        <button type="button" className="set-btn-ghost underline" disabled={disabled} onClick={() => { setError(''); reload(); }}>Refresh</button>
+      </p>}
+      <ol className="divide-y divide-set-border/60">
+        {items.map((item, i) => {
+          const title = titles.get(item.pageId);
+          const completed = done.has(i);
+          return (
+            <li key={i} className="flex items-center gap-1 min-h-11 text-sm">
+              <button type="button" className="-ml-2 grid size-11 shrink-0 place-items-center group"
+                disabled={disabled || !title} aria-busy={saving === i} aria-pressed={completed}
+                aria-label={`Step ${i + 1} complete, ${title ?? 'Page unavailable'}`} onClick={() => void toggle(i)}>
+                <span className={`grid size-5 place-items-center rounded-md border ${completed
+                  ? 'border-set-accent bg-set-accent/20 text-set-accent' : 'border-set-dim group-enabled:group-hover:border-set-accent'}`}>
+                  <Check size={14} aria-hidden className={`motion-safe:group-hover:transition-[clip-path] duration-150 ease-out ${completed ? '[clip-path:inset(0)]' : '[clip-path:inset(0_100%_0_0)]'}`} />
+                </span>
+              </button>
+              <div className="flex-1 min-w-0 py-2">
+                {title ? <Link className="block break-words hover:underline underline-offset-4"
+                  to={lessonUrl(spaceId, id, item.pageId, i)}>{title}</Link>
+                  : <span className="text-set-dim">Page unavailable</span>}
+                {item.note && <p className="mt-0.5 text-xs text-set-dim break-words">{item.note}</p>}
+              </div>
+              {saving === i && <span role="status" className="text-xs text-set-dim">Saving…</span>}
+            </li>
+          );
+        })}
+      </ol>
+      {items.some((step, index) => step.recall && done.has(index)) &&
+        <Link className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium hover:underline underline-offset-4"
+          to={practiceUrl(spaceId, id)}>Open practice <ArrowRight size={14} aria-hidden /></Link>}
+      {canManage && (
+        <div className="mt-3 flex flex-wrap items-center gap-1 text-sm border-t border-set-border pt-2">
+          <button className="set-btn-ghost flex items-center gap-1.5 min-h-10" disabled={disabled}
+            aria-expanded={assigning} onClick={() => onAssign(true)}>
+            <Users size={15} /> Assign{path.assignees.length ? ` (${path.assignees.length})` : ''}
+          </button>
+          {path.can_edit_steps && <button className="set-btn-ghost flex items-center gap-1.5 min-h-10" disabled={disabled} onClick={onEdit}>
+            <Pencil size={14} /> Edit steps
+          </button>}
+          <button className="set-btn-ghost flex items-center gap-1.5 min-h-10" disabled={disabled} onClick={() => void clone()}>
+            <Copy size={14} aria-hidden /> {saving === 'clone' ? 'Cloning…' : 'Clone with shared pages'}
+          </button>
+          {!!items.length && <Link
+            className="set-btn-ghost flex items-center gap-1.5 min-h-11 aria-disabled:opacity-50"
+            aria-disabled={disabled} tabIndex={disabled ? -1 : undefined}
+            onClick={e => { if (disabled) e.preventDefault(); }}
+            to={pathUrl(spaceId) + '?revision=' + id}>
+            <Files size={14} aria-hidden /> New revision
+          </Link>}
+          {!showActivities && <button type="button" className="set-btn-ghost flex items-center gap-1.5 min-h-10"
+            aria-expanded={activitiesOpen} onClick={() => setActivitiesOpen(value => !value)}>
+            <Puzzle size={14} /> Activities
+          </button>}
+        </div>
+      )}
+      {canManage && assigning && (
+        <PathAssignment path={path} onCancel={() => onAssign(false)} onReload={() => {
+          onAssign(false);
+          reload();
+          document.getElementById('path-' + id)?.focus();
+        }} onSaved={(assignees, due_date) => {
+          onChange({ assignees, due_date, can_edit_steps: false });
+          onAssign(false);
+          if (!assignees.length) reload();
+          toast('Assignment saved.', 'ok');
+        }} />
+      )}
+      {(showActivities || (canManage && activitiesOpen)) && <H5PCollection spaceId={spaceId} placement={{ kind: 'path', id }} />}
+    </section>
   );
 }

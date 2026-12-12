@@ -1,5 +1,6 @@
 import H5PCollection from '../components/h5p/H5PCollection';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import PathLessonBar from '../components/PathLessonBar';
+import { useEffect, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Link2, ArrowUpRight, Download, MailQuestion, History, RotateCcw, Share2, Copy, Check, ExternalLink, Ban, Rocket, GraduationCap, Flag, Play, Waypoints } from 'lucide-react';
@@ -9,21 +10,13 @@ import { useAgentContext } from '@copilotkit/react-core/v2';
 import { registerEditor } from '../lib/editorBridge';
 import { MessageSquare, Send } from 'lucide-react';
 import { api } from '../lib/api';
+import { usePageDraft } from '../lib/usePageDraft';
 import { useApp } from '../stores/app';
 import { collapseContext, diffLines } from '../lib/diff';
 import { toast } from '../components/Toast';
-import { useSheetDrag } from '../lib/sheetDrag';
+import PageActionMenu from '../components/PageActionMenu';
 import { PageSkeleton } from '../components/Skeleton';
 import { haptic } from '../lib/haptic';
-
-interface PageData {
-  id: string;
-  title: string;
-  icon: string | null;
-  markdown: string;
-  updated_at: string;
-  is_daily: boolean;
-}
 
 /** highlight @mentions inside comment bodies */
 function renderBody(body: string) {
@@ -37,7 +30,7 @@ function renderBody(body: string) {
   );
 }
 
-function Comments({ pageId }: { pageId: string }) {
+function Comments({ pageId, canEdit }: { pageId: string; canEdit: boolean }) {
   const [comments, setComments] = useState<any[]>([]);
   const [body, setBody] = useState('');
   const [open, setOpen] = useState(false);
@@ -49,7 +42,7 @@ function Comments({ pageId }: { pageId: string }) {
   }, [pageId]);
 
   const submit = async () => {
-    if (!body.trim()) return;
+    if (!canEdit || !body.trim()) return;
     await api.post(`/pages/${pageId}/comments`, { body });
     setBody('');
     load();
@@ -57,7 +50,7 @@ function Comments({ pageId }: { pageId: string }) {
 
   return (
     <div className="mt-8 border-t border-set-border pt-4">
-      <button className="flex items-center gap-1.5 text-sm text-set-dim hover:text-set-text mb-3" onClick={() => setOpen((o) => !o)}>
+      <button className="flex min-h-10 items-center gap-1.5 text-sm text-set-dim hover:text-set-text mb-3" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <MessageSquare size={14} /> Comments {comments.length > 0 && <span className="text-xs">({comments.length})</span>}
       </button>
       {open && (
@@ -89,9 +82,10 @@ function Comments({ pageId }: { pageId: string }) {
             ))}
             {comments.length === 0 && <p className="text-xs text-set-dim">No comments yet.</p>}
           </div>
-          <div className="flex gap-2">
+          {canEdit && <div className="flex gap-2">
             <textarea
               className="set-input resize-none"
+              aria-label="Add a comment"
               rows={2}
               placeholder="Add a comment…"
               value={body}
@@ -100,17 +94,17 @@ function Comments({ pageId }: { pageId: string }) {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit();
               }}
             />
-            <button className="set-btn-primary h-9 w-9 flex items-center justify-center shrink-0 self-end" onClick={submit} disabled={!body.trim()}>
+            <button aria-label="Post comment" className="set-btn-primary size-11 flex items-center justify-center shrink-0 self-end" onClick={submit} disabled={!body.trim()}>
               <Send size={14} />
             </button>
-          </div>
+          </div>}
         </>
       )}
     </div>
   );
 }
 
-function VersionHistory({ pageId, currentMarkdown, onRestored }: { pageId: string; currentMarkdown: string; onRestored: () => void }) {
+function VersionHistory({ pageId, currentMarkdown, onRestored }: { pageId: string; currentMarkdown: string; onRestored?: () => void }) {
   const [versions, setVersions] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
   const [preview, setPreview] = useState<{ title: string; markdown: string } | null>(null);
@@ -128,7 +122,7 @@ function VersionHistory({ pageId, currentMarkdown, onRestored }: { pageId: strin
   };
 
   const restore = async () => {
-    if (!selected || restoring) return;
+    if (!onRestored || !selected || restoring) return;
     if (!(await confirmDialog({ title: 'Restore this version?', body: 'The current content is saved to history first, so this is undoable.', confirmLabel: 'Restore' }))) return;
     setRestoring(true);
     try {
@@ -158,7 +152,7 @@ function VersionHistory({ pageId, currentMarkdown, onRestored }: { pageId: strin
           </div>
         </button>
       ))}
-      {selected && (
+      {selected && onRestored && (
         <div className="pt-2 mt-2 border-t border-set-border">
           <button className="set-btn-primary w-full text-xs flex items-center justify-center gap-1.5" onClick={restore} disabled={restoring}>
             <RotateCcw size={12} /> {restoring ? 'Restoring…' : 'Restore this version'}
@@ -198,7 +192,6 @@ function BuildMenu({ spaceId, pageId, pageTitle, onStarted }: { spaceId: string;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [customLang, setCustomLang] = useState('');
-  const sheetDrag = useSheetDrag(() => setOpen(false));
 
   // Cmd/Ctrl+B on the page opens this sheet (PageView dispatches)
   useEffect(() => {
@@ -244,12 +237,14 @@ function BuildMenu({ spaceId, pageId, pageTitle, onStarted }: { spaceId: string;
     }
   };
 
-  const body = (
-    <>
+  return (
+    <PageActionMenu title="Build an app" width="w-80" open={open} setOpen={setOpen}
+      trigger={<><Rocket size={12} aria-hidden /> build</>}>
       <div className="text-xs text-set-dim mb-2">
         Describe what to build — WandGx generates the app and the repo + live links land in this page's Build log.
       </div>
       <textarea
+        aria-label="Build description"
         className="set-input resize-none text-sm"
         rows={3}
         placeholder={`e.g. a starter for “${pageTitle}” with tests and a README`}
@@ -259,52 +254,34 @@ function BuildMenu({ spaceId, pageId, pageTitle, onStarted }: { spaceId: string;
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) start();
         }}
       />
-      {err && <div className="text-xs text-red-400 mt-1">{err}</div>}
-      <button className="set-btn-primary text-xs w-full mt-2 inline-flex items-center justify-center gap-1" onClick={start} disabled={busy || !prompt.trim()}>
+      {err && <div role="alert" className="text-xs text-set-err mt-1">{err}</div>}
+      <button className="set-btn-primary text-xs w-full mt-2 inline-flex items-center justify-center gap-1 max-md:min-h-11" onClick={start} disabled={busy || !prompt.trim()}>
         <Rocket size={12} /> {busy ? 'Starting…' : 'Start WandGx build'}
       </button>
       <div className="border-t border-set-border mt-2.5 pt-2.5">
         <div className="text-xs text-set-dim mb-1.5">Or rebuild this page's spec in another language:</div>
         <div className="flex flex-wrap gap-1">
           {['Rust', 'Go', 'Python', 'TypeScript'].map((lang) => (
-            <button key={lang} className="rounded-full bg-set-panel2 px-2.5 py-1 text-[11px] text-set-text active:scale-95 transition-transform hover:bg-set-accent/25 disabled:opacity-50" onClick={() => variant(lang)} disabled={busy}>
+            <button key={lang} className="rounded-full bg-set-panel2 px-2.5 py-1 text-[11px] text-set-text motion-safe:active:scale-95 motion-safe:transition-transform hover:bg-set-accent/25 disabled:opacity-50 max-md:min-h-11 max-md:min-w-11" onClick={() => variant(lang)} disabled={busy}>
               {lang}
             </button>
           ))}
         </div>
         <div className="flex gap-1 mt-1.5">
           <input
-            className="set-input flex-1 text-[11px] py-1"
+            aria-label="Variant language"
+            className="set-input min-w-0 flex-1 text-[11px] py-1"
             placeholder="any language — e.g. Elixir"
             value={customLang}
             onChange={(e) => setCustomLang(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && variant(customLang)}
           />
-          <button className="set-btn text-[11px] px-2" onClick={() => variant(customLang)} disabled={busy || !customLang.trim()}>
+          <button className="set-btn text-[11px] px-2 max-md:min-h-11" onClick={() => variant(customLang)} disabled={busy || !customLang.trim()}>
             variant
           </button>
         </div>
       </div>
-    </>
-  );
-
-  return (
-    <span className="relative inline-block">
-      <button className="set-btn-ghost inline-flex items-center gap-1 py-1.5" onClick={() => setOpen((o) => !o)}>
-        <Rocket size={12} /> build
-      </button>
-      {open && (
-        <>
-          {/* mobile: bottom sheet — never wider than the screen, dismiss on backdrop */}
-          <div className="fixed inset-0 z-40 bg-black/50 md:hidden" onClick={() => setOpen(false)} />
-          <div {...sheetDrag} className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+12px)] z-40 set-card p-3.5 pb-[calc(env(safe-area-inset-bottom)+14px)] rounded-2xl shadow-2xl sheet-in md:hidden max-h-[calc(100dvh-24px)] overflow-y-auto">
-            {body}
-          </div>
-          {/* desktop: anchored popover */}
-          <div className="hidden md:block absolute z-30 mt-1 left-0 w-80 set-card p-2.5 shadow-xl">{body}</div>
-        </>
-      )}
-    </span>
+    </PageActionMenu>
   );
 }
 
@@ -413,7 +390,6 @@ function CheckpointsPanel({ pageId, onPassed }: { pageId: string; onPassed: () =
 
 function ShareMenu({ pageId }: { pageId: string }) {
   const [open, setOpen] = useState(false);
-  const sheetDrag = useSheetDrag(() => setOpen(false));
   const [shares, setShares] = useState<any[]>([]);
   const [copied, setCopied] = useState<string | null>(null);
 
@@ -427,8 +403,9 @@ function ShareMenu({ pageId }: { pageId: string }) {
     load();
   };
 
-  const revoke = async (id: string) => {
-    if (!(await confirmDialog({ title: 'Revoke this link?', body: 'Anyone opening it will get a \"no longer available\" page.', confirmLabel: 'Revoke', danger: true }))) return;
+  const revoke = async (id: string, control: HTMLButtonElement) => {
+    control.focus({ preventScroll: true });
+    if (!(await confirmDialog({ title: 'Revoke this link?', body: 'Anyone opening it will get a "no longer available" page.', confirmLabel: 'Revoke', danger: true }))) return;
     await api.del(`/share-links/${id}`);
     load();
   };
@@ -441,63 +418,58 @@ function ShareMenu({ pageId }: { pageId: string }) {
 
   const active = shares.filter((s) => !s.revoked_at);
 
-  const body = (
-    <>
+  return (
+    <PageActionMenu title="Share page" width="w-72" open={open} setOpen={setOpen}
+      trigger={<><Share2 size={12} aria-hidden /> share {active.length > 0 && <span className="text-green-400">{active.length}</span>}</>}>
       <div className="text-xs text-set-dim mb-2">
         Publish this page to a read-only link anyone can open — no account needed.
       </div>
-      <button className="set-btn-primary text-xs w-full mb-2" onClick={create}>
+      <button className="set-btn-primary text-xs w-full mb-2 max-md:min-h-11" onClick={create}>
         {active.length > 0 ? 'New link' : 'Create public link'}
       </button>
-      <div className="space-y-1 max-h-52 overflow-auto">
+      <div className="space-y-1 max-h-52 overflow-auto overscroll-contain">
         {shares.map((s) => (
           <div key={s.id} className={`flex items-center gap-1.5 text-xs px-1.5 py-1 rounded ${s.revoked_at ? 'opacity-50' : 'hover:bg-set-panel2'}`}>
-            <button className="flex-1 text-left truncate font-mono" onClick={() => !s.revoked_at && copy(s.token)} title={s.revoked_at ? 'revoked' : 'click to copy'}>
+            <button className="flex-1 text-left truncate font-mono max-md:min-h-11" disabled={!!s.revoked_at} onClick={() => copy(s.token)} title={s.revoked_at ? 'revoked' : 'click to copy'}>
               /share/{s.token.slice(0, 10)}…
             </button>
             <span className="text-set-dim whitespace-nowrap" title="views">
               {s.view_count}
               <ExternalLink size={10} className="inline ml-0.5 -mt-0.5" />
             </span>
-            {copied === s.token ? (
-              <Check size={12} className="text-green-400" />
-            ) : (
-              !s.revoked_at && <Copy size={12} className="text-set-dim cursor-pointer hover:text-set-text" onClick={() => copy(s.token)} />
-            )}
-            {!s.revoked_at && <Ban size={12} className="text-set-dim cursor-pointer hover:text-red-400" onClick={() => revoke(s.id)} />}
+            {!s.revoked_at && <>
+              <button type="button" aria-label={`Copy link ${s.token.slice(0, 10)}`} onClick={() => copy(s.token)}
+                className="grid place-items-center text-set-dim hover:text-set-text max-md:size-11">
+                {copied === s.token ? <Check size={14} className="text-set-ok" aria-hidden /> : <Copy size={14} aria-hidden />}
+              </button>
+              <button type="button" aria-label={`Revoke link ${s.token.slice(0, 10)}`} onClick={e => revoke(s.id, e.currentTarget)}
+                className="grid place-items-center text-set-dim hover:text-set-err max-md:size-11">
+                <Ban size={14} aria-hidden />
+              </button>
+            </>}
           </div>
         ))}
         {shares.length === 0 && <div className="text-xs text-set-dim px-1.5 py-1">No links yet.</div>}
       </div>
-    </>
-  );
-
-  return (
-    <span className="relative inline-block">
-      <button className="set-btn-ghost inline-flex items-center gap-1 py-1.5" onClick={() => setOpen((o) => !o)}>
-        <Share2 size={12} /> share {active.length > 0 && <span className="text-green-400">{active.length}</span>}
-      </button>
-      {open && (
-        <>
-          {/* mobile: bottom sheet */}
-          <div className="fixed inset-0 z-40 bg-black/50 md:hidden" onClick={() => setOpen(false)} />
-          <div {...sheetDrag} className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+12px)] z-40 set-card p-3.5 pb-[calc(env(safe-area-inset-bottom)+14px)] rounded-2xl shadow-2xl sheet-in md:hidden max-h-[calc(100dvh-24px)] overflow-y-auto">
-            {body}
-          </div>
-          {/* desktop: anchored popover */}
-          <div className="hidden md:block absolute z-30 mt-1 left-0 w-72 set-card p-2.5 shadow-xl">{body}</div>
-        </>
-      )}
-    </span>
+    </PageActionMenu>
   );
 }
 
 export default function PageView() {
+  const { pageId, spaceId } = useParams();
+  const userId = useApp(s => s.user?.id);
+  return <PageContent key={`${userId}:${spaceId}:${pageId}`} />;
+}
+
+function PageContent() {
   const { spaceId, pageId } = useParams();
   const navigate = useNavigate();
-  const { pages, createPage, loadPages, surfaces } = useApp();
-  const [page, setPage] = useState<PageData | null>(null);
-  const [title, setTitle] = useState('');
+  const { pages, createPage, surfaces, spaces } = useApp();
+  const role = spaces.find(s => s.id === spaceId)?.role;
+  const canEdit = role === 'owner' || role === 'editor';
+  const [progressRevision, setProgressRevision] = useState(0);
+  const { page, title, load, loadFailed, changeTitle, saveTitle, onTyping, saveMarkdown,
+    status, retry, loadLatest, downloadDraft, updateLesson } = usePageDraft(pageId, spaceId);
   const [tab, setTab] = useState<'backlinks' | 'mentions' | 'history' | 'checkpoints' | 'map'>('backlinks');
   const [backlinks, setBacklinks] = useState<any[]>([]);
   const [outgoing, setOutgoing] = useState<any[]>([]);
@@ -510,12 +482,10 @@ export default function PageView() {
     value: page ? JSON.stringify({ title: page.title, markdown: page.markdown.slice(0, 3000) }) : '(no note open)',
   });
 
-  const load = useCallback(async () => {
-    if (!pageId) return;
-    const { page } = await api.get(`/pages/${pageId}`);
-    setPage(page);
-    setTitle(page.title);
-  }, [pageId]);
+  const onPassed = () => {
+    setProgressRevision(value => value + 1);
+    void load();
+  };
 
   useEffect(() => {
     load();
@@ -538,7 +508,7 @@ export default function PageView() {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
       const key = e.key.toLowerCase();
-      if (key === 'b' && surfaces.wandgx) {
+      if (key === 'b' && canEdit && surfaces.wandgx) {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent('set:open-build'));
       } else if (key === 'j') {
@@ -553,7 +523,7 @@ export default function PageView() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [surfaces.wandgx]);
+  }, [canEdit, surfaces.wandgx]);
 
   // live collab refresh
   useEffect(() => {
@@ -565,6 +535,10 @@ export default function PageView() {
     return () => window.removeEventListener('set:remote-page-update', handler);
   }, [pageId, load]);
 
+  if (!page && loadFailed) return <div role="alert" className="p-6 text-sm">
+    Could not open this page in this workspace.
+    <button className="set-btn-ghost underline ml-2" onClick={load}>Retry</button>
+  </div>;
   if (!page) return <PageSkeleton />;
 
   // word count + reading time — prose words (code blocks collapse to one word each)
@@ -572,21 +546,11 @@ export default function PageView() {
   const wordCount = prose.trim().split(/\s+/).filter(Boolean).length;
   const readMinutes = Math.max(1, Math.round(wordCount / 220));
 
-  const saveTitle = async () => {
-    if (!title.trim() || title === page.title) return;
-    await api.patch(`/pages/${page.id}`, { title: title.trim() });
-    if (spaceId) loadPages(spaceId);
-  };
-
-  const saveMarkdown = async (md: string) => {
-    setPage((p) => (p ? { ...p, markdown: md } : p));
-    await api.patch(`/pages/${page.id}`, { markdown: md });
-  };
-
   const openWikiLink = async (target: string) => {
     if (!spaceId || !target) return;
     const existing = pages.find((p) => p.title.toLowerCase() === target.trim().toLowerCase());
     if (existing) return navigate(`/app/space/${spaceId}/page/${existing.id}`);
+    if (!canEdit) return toast('That page is unavailable in this workspace.', 'info');
     const created = await createPage({ spaceId, title: target.trim() });
     navigate(`/app/space/${spaceId}/page/${created.id}`);
   };
@@ -597,21 +561,28 @@ export default function PageView() {
     <div className="flex h-full">
       <div className="flex-1 overflow-y-auto overflow-x-hidden">
         <div className="max-w-3xl mx-auto px-4 sm:px-8 py-6">
+          {spaceId && pageId === page.id && <PathLessonBar spaceId={spaceId} pageId={page.id}
+            progressRevision={progressRevision} lessons={surfaces.paths ? page.lessons : undefined} onProgress={updateLesson} />}
           <div className="flex items-start gap-3 group">
             <span className="text-4xl mt-1">{page.icon ?? ''}</span>
-            <div className="flex-1">
-              <input
+            <div className="flex-1 min-w-0">
+              {canEdit ? <input
+                aria-label="Page title"
                 className="text-3xl font-bold bg-transparent outline-none w-full text-white placeholder:text-set-dim"
                 value={title}
                 placeholder="Untitled"
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => changeTitle(e.target.value)}
                 onBlur={saveTitle}
                 onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-              />
+              /> : <h1 className="text-3xl font-bold break-words">{page.title || 'Untitled'}</h1>}
               <div className="text-xs text-set-dim mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                 {page.is_daily && <span className="text-amber-300">daily note</span>}
-                <span className="hidden sm:inline">updated {new Date(page.updated_at).toLocaleString()}</span>
-                <span className="sm:hidden">updated {new Date(page.updated_at).toLocaleDateString()}</span>
+                {status === 'idle' ? <>
+                  <span className="hidden sm:inline">updated {new Date(page.updated_at).toLocaleString()}</span>
+                  <span className="sm:hidden">updated {new Date(page.updated_at).toLocaleDateString()}</span>
+                </> : <span className="min-w-20 text-xs" role="status">
+                  {status === 'saved' ? 'Saved' : status === 'saving' ? 'Saving…' : 'Unsaved'}
+                </span>}
                 {wordCount > 0 && (
                   <span title="prose words · at a 220 wpm reading pace" className="whitespace-nowrap">
                     {wordCount.toLocaleString()} words · ~{readMinutes} min read
@@ -633,16 +604,29 @@ export default function PageView() {
                 >
                   <Download size={12} /> export .md
                 </button>
-                <ShareMenu pageId={page.id} />
-                <QuizButton pageId={page.id} onDeck={(deckId) => spaceId && navigate(`/app/space/${spaceId}/notebook/none/deck/${deckId}`)} />
-                {surfaces.wandgx && spaceId && (
+                {canEdit && <ShareMenu pageId={page.id} />}
+                {canEdit && <QuizButton pageId={page.id} onDeck={(deckId) => spaceId && navigate(`/app/space/${spaceId}/notebook/none/deck/${deckId}`)} />}
+                {canEdit && surfaces.wandgx && spaceId && (
                   <BuildMenu spaceId={spaceId} pageId={page.id} pageTitle={page.title} onStarted={load} />
                 )}
               </div>
             </div>
           </div>
+          {(status === 'failed' || status === 'conflict') && (
+            <div role="alert" className="sticky top-2 z-10 mt-3 rounded-lg border border-set-border bg-set-panel px-3 pt-2 text-sm shadow-card">
+              <p>{status === 'conflict'
+                ? 'Another edit changed this page. Download your draft before loading the latest version.'
+                : 'Could not save. Your changes are still in this tab.'}</p>
+              <div className="flex flex-wrap gap-x-3">
+                {status === 'failed' && <button className="min-h-11 font-medium underline underline-offset-4" onClick={retry}>Retry</button>}
+                <button className="min-h-11 underline underline-offset-4" onClick={downloadDraft}>Download draft</button>
+                {status === 'conflict' && <button className="min-h-11 underline underline-offset-4" onClick={loadLatest}>Load latest</button>}
+              </div>
+            </div>
+          )}
           <div className="mt-4">
-            <Editor markdown={page.markdown} onSave={saveMarkdown} onWikiClick={openWikiLink} onReady={registerEditor} />
+            <Editor key={canEdit ? 'editor' : 'reader'} readOnly={!canEdit} markdown={page.markdown}
+              onSave={saveMarkdown} onTyping={onTyping} onWikiClick={openWikiLink} onReady={canEdit ? registerEditor : undefined} />
           </div>
           {/* checkpoints on small screens: the side panel is xl-only, so stack
               the same panel under the editor where phones/tablets can reach it */}
@@ -652,12 +636,12 @@ export default function PageView() {
                 <Flag size={13} /> Checkpoints ({checkpoints.filter((c) => c.passed).length}/{checkpoints.length} passed)
               </summary>
               <div className="mt-3">
-                <CheckpointsPanel pageId={page.id} onPassed={load} />
+                <CheckpointsPanel pageId={page.id} onPassed={onPassed} />
               </div>
             </details>
           )}
           {spaceId && <H5PCollection spaceId={spaceId} placement={{ kind: 'page', id: page.id }} />}
-          <Comments pageId={page.id} />
+          <Comments pageId={page.id} canEdit={canEdit} />
         </div>
       </div>
 
@@ -711,8 +695,8 @@ export default function PageView() {
               {mentions.length === 0 && <p className="text-xs text-set-dim p-2">No unlinked mentions found.</p>}
             </>
           )}
-          {tab === 'history' && <VersionHistory pageId={page.id} currentMarkdown={page.markdown} onRestored={load} />}
-          {tab === 'checkpoints' && <CheckpointsPanel pageId={page.id} onPassed={load} />}
+          {tab === 'history' && <VersionHistory pageId={page.id} currentMarkdown={page.markdown} onRestored={canEdit ? load : undefined} />}
+          {tab === 'checkpoints' && <CheckpointsPanel pageId={page.id} onPassed={onPassed} />}
           {tab === 'map' && spaceId && <LocalGraph spaceId={spaceId} pageId={page.id} onOpen={(id) => navigate(`/app/space/${spaceId}/page/${id}`)} />}
         </div>
       </div>

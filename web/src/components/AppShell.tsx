@@ -2,7 +2,7 @@ import { Layers } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useNavigate, useParams, Link, useLocation } from 'react-router-dom';
 import {
-  FilePlus, CalendarDays, Network, Database, BookOpen, Boxes, Route, Settings, Search, Plus,
+  FilePlus, CalendarDays, Network, Database, BookOpen, Boxes, Route, Settings, Plus,
   LogOut, ChevronRight, ChevronDown, Trash2, Import, PenLine,
   Code2, SquareTerminal, LibraryBig, Database as DatabaseIcon, Menu, X, ListTodo, Activity as ActivityIcon,
   ChevronsLeft, ChevronsRight, FileText, LayoutDashboard, Telescope,
@@ -26,6 +26,7 @@ import { installViewport } from '../lib/viewport';
 import AIConnectionButton from './copilot/AIConnectionButton';
 import Notifications from './Notifications';
 import CommandPalette from './CommandPalette';
+import WorkspaceSearch from './WorkspaceSearch';
 import RecorderModal from './Recorder';
 
 function NavList({ title, defaultOpen, children }: { title: string; defaultOpen?: boolean; children: React.ReactNode }) {
@@ -98,7 +99,7 @@ function NavGroup({ label, items, surfaces, railMode, onNavigate }: { label: str
   );
 }
 
-function PageTree() {
+function PageTree({ canEdit }: { canEdit: boolean }) {
   const { spaceId: routeSpaceId, pageId } = useParams();
   const pages = useApp((s) => s.pages);
   const createPage = useApp((s) => s.createPage);
@@ -137,7 +138,7 @@ function PageTree() {
             <span>{p.icon ?? ''}</span>
             <span className={`truncate ${p.is_daily ? 'text-amber-200/80' : ''}`}>{p.title}</span>
           </span>
-          <button
+          {canEdit && <button
             className="opacity-0 group-hover:opacity-100 p-1 text-set-dim hover:text-blue-300"
             title="Add subpage"
             onClick={async (e) => {
@@ -148,8 +149,8 @@ function PageTree() {
             }}
           >
             <FilePlus size={13} />
-          </button>
-          <button
+          </button>}
+          {canEdit && <button
             className="opacity-0 group-hover:opacity-100 p-1 text-set-dim hover:text-red-400"
             title="Delete"
             onClick={async (e) => {
@@ -161,7 +162,7 @@ function PageTree() {
             }}
           >
             <Trash2 size={13} />
-          </button>
+          </button>}
         </div>
         {!isCollapsed && kids.map((k) => renderNode(k, depth + 1))}
       </div>
@@ -169,56 +170,6 @@ function PageTree() {
   };
 
   return <div className="space-y-0.5">{roots.map((r) => renderNode(r, 0))}</div>;
-}
-
-function SearchBox() {
-  const currentSpaceId = useApp((s) => s.currentSpaceId);
-  const [q, setQ] = useState('');
-  const [results, setResults] = useState<any | null>(null);
-  const navigate = useNavigate();
-  useEffect(() => {
-    if (q.trim().length < 2 || !currentSpaceId) return setResults(null);
-    const t = setTimeout(async () => {
-      setResults(await api.get(`/spaces/${currentSpaceId}/search?q=${encodeURIComponent(q)}`));
-    }, 250);
-    return () => clearTimeout(t);
-  }, [q, currentSpaceId]);
-
-  return (
-    <div className="relative">
-      <div className="flex items-center gap-2 bg-set-panel2 border border-set-border rounded-lg px-2.5 py-1.5">
-        <Search size={14} className="text-set-dim" />
-        <input
-          className="bg-transparent outline-none text-sm w-full"
-          placeholder="Search workspace…"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-      </div>
-      {results && (results.pages.length || results.notebooks.length || results.databases.length) && (
-        <div className="absolute z-50 mt-1 w-full set-card p-2 max-h-80 overflow-auto fadein shadow-xl">
-          {results.pages.map((p: any) => (
-            <button key={p.id} className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-set-panel2 text-sm text-left"
-              onClick={() => { setQ(''); navigate(`/app/space/${currentSpaceId}/page/${p.id}`); }}>
-              <span>{p.icon ?? ''}</span> {p.title}
-            </button>
-          ))}
-          {results.notebooks.map((n: any) => (
-            <button key={n.id} className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-set-panel2 text-sm text-left"
-              onClick={() => { setQ(''); navigate(`/app/space/${currentSpaceId}/notebook/${n.id}`); }}>
-              <BookOpen size={13} className="text-set-dim shrink-0" /> {n.title}
-            </button>
-          ))}
-          {results.databases.map((d: any) => (
-            <button key={d.id} className="flex w-full items-center gap-2 px-2 py-1.5 rounded hover:bg-set-panel2 text-sm text-left"
-              onClick={() => { setQ(''); navigate(`/app/space/${currentSpaceId}/db/${d.id}`); }}>
-              <DatabaseIcon size={13} className="text-set-dim shrink-0" /> {d.name}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
 }
 
 export default function AppShell() {
@@ -269,13 +220,16 @@ export function AppShellInner() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
   const onboarding = (user as any)?.onboarding;
+  const searchSpaceId = spaceId ?? currentSpaceId;
+  const role = spaces.find(s => s.id === searchSpaceId)?.role;
+  const canEdit = searchSpaceId === currentSpaceId && (role === 'editor' || role === 'owner');
   const simple = shellMode === 'simple';
 
   // "?" anywhere (outside a text field) opens the keyboard cheat sheet;
   // Ctrl/Cmd+Shift+N opens quick capture from anywhere in the app
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'n') {
+      if (canEdit && (e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         setCaptureOpen((o) => !o);
         return;
@@ -288,7 +242,7 @@ export function AppShellInner() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [canEdit]);
 
   useEffect(() => {
     if (spaceId && spaceId !== currentSpaceId) setCurrentSpace(spaceId);
@@ -406,7 +360,7 @@ export function AppShellInner() {
   const pageIdInPath = location.pathname.match(/\/page\/([0-9a-f-]{36})/)?.[1];
   const headerTitle =
     (pageIdInPath && pages.find((pg) => pg.id === pageIdInPath)?.title) ||
-    ({ '': spaces.find((sp) => sp.id === currentSpaceId)?.name ?? '', pages: 'Pages', graph: 'Graph', databases: 'Databases', notebooks: 'Notebooks', tasks: 'My Tasks', settings: 'Settings', coding: 'Coding', research: 'Research' } as Record<string, string>)[subPath.split('/')[0]] ||
+    ({ '': spaces.find((sp) => sp.id === currentSpaceId)?.name ?? '', pages: 'Pages', graph: 'Graph', databases: 'Databases', notebooks: 'Notebooks', tasks: 'My Tasks', paths: 'Learning Paths', practice: 'Practice', settings: 'Settings', coding: 'Coding', research: 'Research' } as Record<string, string>)[subPath.split('/')[0]] ||
     '';
 
   /**
@@ -577,9 +531,11 @@ export function AppShellInner() {
         </div>
 
         <div className={`${railMode ? 'px-1' : 'p-3'} space-y-3 overflow-y-auto flex-1`}>
-          {!railMode && <SearchBox />}
+          {!railMode && searchSpaceId && (
+            <WorkspaceSearch key={searchSpaceId} spaceId={searchSpaceId} onDismiss={() => setMobileNav(false)} />
+          )}
 
-          <div className="grid grid-cols-2 gap-1.5">
+          {canEdit && <div className="grid grid-cols-2 gap-1.5">
             <button className="set-btn flex items-center gap-1.5 justify-center" title="New page" data-tour="new-page"
               onClick={async () => {
                 const page = await createPage({ spaceId: currentSpaceId!, title: 'Untitled' });
@@ -595,14 +551,14 @@ export function AppShellInner() {
               }}>
               <CalendarDays size={14} /> {!railMode && 'Today'}
             </button>
-          </div>
-          <button
+          </div>}
+          {canEdit && <button
             className="set-btn w-full flex items-center gap-1.5 justify-center"
             title="Record audio — it becomes a transcript, notes and study material"
             onClick={() => setRecordOpen(true)}
           >
             <Mic size={14} className="text-set-accent" /> {!railMode && 'Record'}
-          </button>
+          </button>}
 
           {/* Simple shell: three task-shaped destinations. Studio shell: everything. */}
           {simple && (
@@ -620,6 +576,7 @@ export function AppShellInner() {
                 { icon: <BookOpen size={15} />, label: 'Notebooks', to: link('/notebooks'), surface: null },
                 { icon: <Layers size={15} />, label: 'H5P Studio', to: link('/h5p'), surface: null },
                 { icon: <ListTodo size={15} />, label: 'My Tasks', to: link('/tasks'), surface: null },
+                { icon: <Route size={15} />, label: 'Learning Paths', to: link('/paths'), surface: 'paths' },
               ] : [
                 { icon: <LayoutDashboard size={15} />, label: 'Home', to: link(''), surface: null, exact: true },
                 { icon: <FileText size={15} />, label: 'Pages', to: link('/pages'), surface: null },
@@ -701,16 +658,18 @@ export function AppShellInner() {
           )}
           {pagesOpen && !railMode && !simple && (
             <div onClick={() => mobileNav && setMobileNav(false)}>
-              <PageTree />
+              <PageTree canEdit={canEdit} />
             </div>
           )}
 
           {!simple && (
             <div className="flex items-center gap-2 pt-2 text-xs text-set-dim">
-              <button className="set-btn-ghost flex items-center gap-1" onClick={() => fileRef.current?.click()}>
-                <Import size={13} /> {!railMode && 'Import .md'}
-              </button>
-              <input ref={fileRef} type="file" accept=".md,.markdown" multiple hidden onChange={(e) => importMd(e.target.files)} />
+              {canEdit && <>
+                <button className="set-btn-ghost flex items-center gap-1" onClick={() => fileRef.current?.click()}>
+                  <Import size={13} /> {!railMode && 'Import .md'}
+                </button>
+                <input ref={fileRef} type="file" accept=".md,.markdown" multiple hidden onChange={(e) => importMd(e.target.files)} />
+              </>}
               <button className="set-btn-ghost flex items-center gap-1" onClick={openTrash}>
                 <Trash2 size={13} /> {!railMode && 'Trash'}
               </button>
@@ -751,11 +710,11 @@ export function AppShellInner() {
               <div key={p.id} className="flex items-center gap-2 py-1.5 text-sm">
                 <span>{p.icon ?? ''}</span>
                 <span className="flex-1 truncate">{p.title}</span>
-                <button className="set-btn-ghost" onClick={async () => {
+                {canEdit && <button className="set-btn-ghost" onClick={async () => {
                   await api.post(`/pages/${p.id}/restore`);
                   openTrash();
                   useApp.getState().loadPages(currentSpaceId!);
-                }}>Restore</button>
+                }}>Restore</button>}
               </div>
             ))}
           </div>
@@ -764,7 +723,7 @@ export function AppShellInner() {
 
       {/* Main */}
       <main className="flex-1 overflow-hidden flex flex-col min-w-0 min-h-0">
-        <div className="h-12 shrink-0 border-b border-set-border flex items-center px-3 gap-2 bg-set-panel/50 backdrop-blur-sm">
+        <div className="z-20 h-12 shrink-0 border-b border-set-border flex items-center px-3 gap-2 bg-set-panel/50 backdrop-blur-sm">
           <button className="md:hidden set-btn-ghost p-1.5" onClick={() => setMobileNav(true)} aria-label="Open navigation">
             <Menu size={18} />
           </button>
@@ -791,7 +750,7 @@ export function AppShellInner() {
             { icon: <LayoutDashboard size={19} />, label: 'Home', to: link(''), active: subPath === '' },
             ...(simple ? [
               { icon: <BookOpen size={19} />, label: 'Notebooks', to: link('/notebooks'), active: subPath.startsWith('notebook') },
-              { icon: <ListTodo size={19} />, label: 'Tasks', to: link('/tasks'), active: subPath.startsWith('tasks') },
+              { icon: <ListTodo size={19} />, label: 'Tasks', to: link('/tasks'), active: subPath.startsWith('tasks') || subPath === 'practice' },
             ] : [
               { icon: <FileText size={19} />, label: 'Pages', to: link('/pages'), active: subPath.startsWith('pages') || subPath.startsWith('page/') },
               { icon: <Network size={19} />, label: 'Graph', to: link('/graph'), active: subPath.startsWith('graph') },
@@ -820,11 +779,10 @@ export function AppShellInner() {
 
       {/* The copilot lives in the floating overlay (GuideFab) */}
 
-      {/* Copilot */}
-      <CommandPalette />
+      {searchSpaceId && <CommandPalette key={searchSpaceId} spaceId={searchSpaceId} />}
 
       {/* Quick capture (Ctrl/Cmd+Shift+N) — dump a thought into the Inbox page */}
-      {captureOpen && <QuickCapture onClose={() => setCaptureOpen(false)} spaceId={spaceId ?? currentSpaceId} />}
+      {canEdit && captureOpen && <QuickCapture onClose={() => setCaptureOpen(false)} spaceId={searchSpaceId} />}
 
       {/* Keyboard cheat sheet (press ?) */}
       {helpOpen && (
@@ -834,15 +792,17 @@ export function AppShellInner() {
             <div className="space-y-2 text-sm">
               {([
                 ['Ctrl / ⌘ K', 'Command palette — jump to any page, notebook or action'],
-                ['Ctrl / ⌘ ⇧ N', 'Quick capture — save a thought to the Inbox page'],
-                ['Ctrl / ⌘ ⇧ F', 'Focus mode in the editor — dim everything but the current block'],
-                ['Ctrl / ⌘ B', 'Start a WandGx build on the open page'],
                 ['Ctrl / ⌘ J', 'Jump to the page’s checkpoints'],
                 ['?', 'This cheat sheet'],
                 ['Esc', 'Close dialogs and overlays'],
-                ['Ctrl / ⌘ ⏎', 'Submit a comment'],
-                ['[[', 'Link a page inside the editor'],
-                ['/', 'Open the editor block menu'],
+                ...(canEdit ? [
+                  ['Ctrl / ⌘ ⇧ N', 'Quick capture — save a thought to the Inbox page'],
+                  ['Ctrl / ⌘ ⇧ F', 'Focus mode in the editor — dim everything but the current block'],
+                  ['Ctrl / ⌘ B', 'Start a WandGx build on the open page'],
+                  ['Ctrl / ⌘ ⏎', 'Submit a comment'],
+                  ['[[', 'Link a page inside the editor'],
+                  ['/', 'Open the editor block menu'],
+                ] : []),
               ] as const).map(([keys, what]) => (
                 <div key={keys} className="flex items-baseline gap-3">
                   <kbd className="set-mono text-xs bg-set-panel2 border border-set-border rounded px-1.5 py-0.5 whitespace-nowrap">{keys}</kbd>
@@ -850,7 +810,7 @@ export function AppShellInner() {
                 </div>
               ))}
             </div>
-            <p className="text-xs text-set-dim mt-4">Pages autosave as you type — no save shortcut needed.</p>
+            {canEdit && <p className="text-xs text-set-dim mt-4">Pages autosave as you type — no save shortcut needed.</p>}
           </div>
         </div>
       )}
@@ -886,7 +846,7 @@ export function AppShellInner() {
       )}
 
       {/* Recorder: mic → transcript → notes (also reachable from inside a notebook) */}
-      {recordOpen && currentSpaceId && (
+      {canEdit && recordOpen && currentSpaceId && (
         <RecorderModal
           spaceId={currentSpaceId}
           onClose={() => setRecordOpen(false)}

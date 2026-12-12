@@ -4,11 +4,13 @@ import { CopilotChatToolCallsView, type CopilotChatToolCallsViewProps, useAgent 
 import { api, ApiError } from '../../lib/api';
 import { GUIDE_AGENT } from '../../lib/copilot';
 import { useApp } from '../../stores/app';
-import { approvalKey, approvalReducer, isApprovalStatus, readApproval, type Approval, type ApprovalStatus } from '../../lib/approvals';
+import { approvalKey, approvalReducer, isApprovalStatus, readApproval, type Approval, type ApprovalDecision, type ApprovalStatus } from '../../lib/approvals';
+
+type Decide = (approval: Approval, decision: ApprovalDecision) => Promise<void>;
 
 const ApprovalContext = createContext<{
   approvals: Approval[];
-  decide: (approval: Approval, decision: 'approve' | 'reject') => Promise<void>;
+  decide: Decide;
 } | null>(null);
 
 /** Non-visual event bridge. Lives OUTSIDE the popup's open/close lifecycle,
@@ -31,7 +33,7 @@ export function ApprovalProvider({ children }: { children: React.ReactNode }) {
         } else if (event.name === 'approval_resolved') {
           const value = event.value as Partial<Approval> | undefined;
           if (!value || value.spaceId !== spaceId || !value.runId || !value.callId || !value.threadId || !isApprovalStatus(value.status)) return;
-          dispatch({ type: 'update', key: approvalKey(value as Approval), patch: { status: value.status, submitting: false, error: undefined } });
+          dispatch({ type: 'update', key: approvalKey(value as Approval), patch: { status: value.status } });
         }
       },
       onRunFinishedEvent: ({ event }) => dispatch({ type: 'end', threadId: event.threadId }),
@@ -53,17 +55,17 @@ export function ApprovalProvider({ children }: { children: React.ReactNode }) {
     return () => { window.clearInterval(timer); window.removeEventListener('focus', expire); };
   }, []);
 
-  const decide = async (a: Approval, decision: 'approve' | 'reject') => {
+  const decide: Decide = async (a, decision) => {
     const key = approvalKey(a);
     const live = current.current.find((v) => approvalKey(v) === key);
     if (!live || live.status !== 'pending' || live.spaceId !== spaceId || live.threadId !== agent.threadId || inFlight.current.has(key)) return;
     if (live.expiresAt <= Date.now()) { dispatch({ type: 'update', key, patch: { status: 'expired' } }); return; }
     inFlight.current.add(key);
-    dispatch({ type: 'update', key, patch: { submitting: true, error: undefined } });
+    dispatch({ type: 'submit', key, decision });
     try {
       const response = await api.post<{ callId: string; status: unknown }>(`/agent/runs/${a.runId}/approve`, { callId: a.callId, decision });
       if (response.callId !== a.callId || !isApprovalStatus(response.status) || response.status === 'pending') throw new Error('Approval was not acknowledged. Retry to check this action.');
-      dispatch({ type: 'update', key, patch: { status: response.status, submitting: false } });
+      dispatch({ type: 'update', key, patch: { status: response.status } });
     } catch (error) {
       // Do not optimistically say "Approved". A retry is safe and scoped to the same call.
       let status: ApprovalStatus = live.status;
@@ -77,7 +79,7 @@ export function ApprovalProvider({ children }: { children: React.ReactNode }) {
           message = '';
         }
       } catch { /* Keep the visible error and a safe retry of this exact call. */ }
-      dispatch({ type: 'update', key, patch: { status, submitting: false, error: message || undefined } });
+      dispatch({ type: 'update', key, patch: { status, error: message || undefined } });
     } finally { inFlight.current.delete(key); }
   };
   return <ApprovalContext.Provider value={{ approvals, decide }}>{children}</ApprovalContext.Provider>;
@@ -119,9 +121,12 @@ const labels: Record<string, string> = {
   update_page: 'Update this page', create_notebook: 'Create a notebook', screen_act: 'Operate your computer',
 };
 
-export function ApprovalCard({ approval: a, onDecision }: {
-  approval: Approval; onDecision: (approval: Approval, decision: 'approve' | 'reject') => Promise<void>;
-}) {
+const choices = [
+  { decision: 'approve', label: 'Approve', Icon: Check, feedback: 'Sending approval…' },
+  { decision: 'reject', label: 'Deny', Icon: X, feedback: 'Sending denial…' },
+] as const;
+
+export function ApprovalCard({ approval: a, onDecision }: { approval: Approval; onDecision: Decide }) {
   const ref = useRef<HTMLElement>(null);
   const [details, setDetails] = useState(false);
   useEffect(() => {
@@ -130,16 +135,17 @@ export function ApprovalCard({ approval: a, onDecision }: {
   const args = a.args && typeof a.args === 'object' ? a.args as Record<string, unknown> : {};
   const summary = [args.title, args.topic].find((v) => typeof v === 'string') as string | undefined;
   const statusText = {
-    pending: 'Review before Copilot makes this change.', approved: 'Approved — see the execution result below.',
+    pending: choices.find(choice => choice.decision === a.submitting)?.feedback ?? 'Review before Copilot makes this change.',
+    approved: 'Approved — see the execution result below.',
     rejected: 'Rejected. This action was not run.', expired: 'Expired without a decision. No approval was granted; ask Copilot again.',
     cancelled: 'This request ended before a decision. Ask Copilot again to continue.',
     unavailable: 'This approval is no longer available. Ask Copilot again; no new action was approved.',
   }[a.status];
   return <section ref={ref} data-set-approval data-status={a.status}
     aria-label={labels[a.tool] ?? a.tool.replace(/_/g, ' ')}
-    className="my-2 min-w-0 max-w-full rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
-    <div className="flex items-center gap-2 text-sm font-medium text-amber-200">
-      <ShieldQuestion size={16} className="shrink-0" aria-hidden />
+    className="my-2 min-w-0 max-w-full rounded-lg border border-set-warn/50 bg-set-panel p-3 text-set-text">
+    <div className="flex items-center gap-2 text-sm font-medium">
+      <ShieldQuestion size={16} className="shrink-0 text-set-warn" aria-hidden />
       {a.status === 'pending' ? 'Approve this action?' : 'Approval decision'}
     </div>
     <p className="mt-2 text-sm font-medium break-words">{labels[a.tool] ?? a.tool.replace(/_/g, ' ')}</p>
@@ -151,14 +157,20 @@ export function ApprovalCard({ approval: a, onDecision }: {
       <p className="font-mono break-all">{a.tool}</p>
       <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all text-[11px] text-set-dim">{JSON.stringify(a.args, null, 2)}</pre>
     </div>}
-    {a.error && <p role="alert" className="mt-1 text-xs text-red-300 break-words">{a.error}</p>}
+    {a.error && <p role="alert" className="mt-1 text-xs text-set-err break-words">{a.error}</p>}
     {a.status === 'pending' && <div className="mt-2 flex flex-wrap gap-2">
-      <button type="button" disabled={a.submitting} className="set-btn-primary min-h-[44px] text-sm inline-flex items-center gap-2 disabled:opacity-60"
-        onClick={() => void onDecision(a, 'approve')}>
-        {a.submitting ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Check size={16} aria-hidden />} {a.submitting ? 'Sending…' : 'Approve'}
-      </button>
-      <button type="button" disabled={a.submitting} className="set-btn min-h-[44px] text-sm inline-flex items-center gap-2 disabled:opacity-60"
-        onClick={() => void onDecision(a, 'reject')}><X size={16} aria-hidden /> Deny</button>
+      {choices.map(({ decision, label, Icon }) => {
+        const sending = a.submitting === decision;
+        const primary = a.submitting ? sending : decision === 'approve';
+        return <button key={decision} type="button" disabled={!!a.submitting} aria-busy={sending}
+          className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:cursor-wait ${primary
+            ? 'border-set-accent bg-set-accent text-slate-950 enabled:hover:brightness-110'
+            : 'border-set-border bg-set-panel2 text-set-text enabled:hover:border-set-accent'}`}
+          onClick={() => void onDecision(a, decision)}>
+          {sending ? <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden /> : <Icon size={16} aria-hidden />}
+          {label}
+        </button>;
+      })}
     </div>}
   </section>;
 }

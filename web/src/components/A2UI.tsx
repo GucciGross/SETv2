@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { marked } from 'marked';
 import { api, getToken } from '../lib/api';
+import { workspaceItemPath } from '../lib/workspaceSearch';
 
 /** A2UI-style declarative generative UI — agents emit component descriptors, this registry renders them. */
 
@@ -75,8 +76,9 @@ export function A2UIRenderer({ component, onFormSubmit }: { component: A2UICompo
               <button key={i}
                 className="flex w-full items-center gap-2 px-2 py-1.5 rounded-md hover:bg-set-panel2 text-sm text-left"
                 onClick={() => {
-                  if (item.kind === 'page') navigate(`/app/space/${spaceId}/page/${item.id}`);
-                  else if (item.kind === 'model') navigate(`/app/space/${spaceId}/model/${item.id}`);
+                  if (spaceId && ['page', 'notebook', 'database', 'model'].includes(item.kind)) {
+                    navigate(workspaceItemPath(spaceId, item.kind, item.id));
+                  }
                 }}>
                 <span>{item.icon}</span> <span className="flex-1 truncate">{item.title}</span>
                 <span className="text-set-dim text-xs">{item.kind}</span>

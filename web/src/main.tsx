@@ -29,20 +29,19 @@ import App from './App';
 import Login from './views/Login';
 import SelfHost from './views/SelfHost';
 import AppShell from './components/AppShell';
+import ErrorBoundary from './components/ErrorBoundary';
 import PageView from './views/PageView';
 import GraphView from './views/GraphView';
 import DatabaseView from './views/DatabaseView';
 import NotebookList from './views/NotebookList';
 import NotebookView from './views/NotebookView';
 import ModelsView from './views/ModelsView';
-import ModelView from './views/ModelView';
 import PathsView from './views/PathsView';
 import SettingsView from './views/SettingsView';
 import StudyView from './views/StudyView';
 import H5PStudioView from './views/H5PStudioView';
 import CanvasView from './views/CanvasView';
 import LibraryView from './views/LibraryView';
-import CodingView from './views/CodingView';
 import TerminalView from './views/TerminalView';
 import DocsView from './views/DocsView';
 import Landing from './views/Landing';
@@ -55,10 +54,30 @@ import ShareView from './views/ShareView';
 import ActivityView from './views/ActivityView';
 import CapturesView from './views/CapturesView';
 import MyTasksView from './views/MyTasksView';
+import PracticeView from './views/PracticeView';
 import { PagesList, DatabasesList } from './views/ListsView';
 import { ResearchList, ResearchRun } from './views/ResearchView';
 import PaperView from './views/PaperView';
 import { Compass, RefreshCw } from 'lucide-react';
+
+// Load Three.js and CodeMirror only on their own routes. Keep navigation
+// available if the connection drops or a deployment replaces a chunk.
+function optionalView(label: string, load: () => Promise<{ default: React.ComponentType }>) {
+  const View = React.lazy(load);
+  return (
+    <ErrorBoundary key={label} fallback={
+      <div className="p-6">
+        <p role="alert" className="text-sm text-set-text">Could not open the {label}. Check your connection and try again.</p>
+        {/* A fresh tab also clears failed module loads retained across reloads in WebKit. */}
+        <a className="set-btn inline-flex items-center min-h-11 mt-3" href="" target="_blank" rel="noopener noreferrer">Open in new tab</a>
+      </div>
+    }>
+      <React.Suspense fallback={<p role="status" className="p-6 text-sm text-set-dim">Loading {label}…</p>}>
+        <View />
+      </React.Suspense>
+    </ErrorBoundary>
+  );
+}
 
 const router = createBrowserRouter([
   { path: '/login', element: <Login /> },
@@ -94,15 +113,16 @@ const router = createBrowserRouter([
           { path: 'space/:spaceId/notebook/:nbId', element: <NotebookView /> },
           { path: 'space/:spaceId/notebook/:nbId/deck/:deckId', element: <StudyView /> },
           { path: 'space/:spaceId/models', element: <ModelsView /> },
-          { path: 'space/:spaceId/model/:modelId', element: <ModelView /> },
+          { path: 'space/:spaceId/model/:modelId', element: optionalView('3D viewer', () => import('./views/ModelView')) },
           { path: 'space/:spaceId/h5p', element: <H5PStudioView /> },
           { path: 'space/:spaceId/h5p/:activityId', element: <H5PStudioView /> },
           { path: 'space/:spaceId/paths', element: <PathsView /> },
           { path: 'space/:spaceId/library', element: <LibraryView /> },
-          { path: 'space/:spaceId/coding', element: <CodingView /> },
+          { path: 'space/:spaceId/coding', element: optionalView('code editor', () => import('./views/CodingView')) },
           { path: 'space/:spaceId/terminal', element: <TerminalView /> },
           { path: 'space/:spaceId/docs', element: <DocsView /> },
           { path: 'space/:spaceId/tasks', element: <MyTasksView /> },
+          { path: 'space/:spaceId/practice', element: <PracticeView /> },
           { path: 'space/:spaceId/activity', element: <ActivityView /> },
           { path: 'space/:spaceId/captures', element: <CapturesView /> },
           { path: 'space/:spaceId/canvas', element: <CanvasView /> },

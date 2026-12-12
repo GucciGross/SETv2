@@ -27,9 +27,11 @@ with sync_playwright() as playwright:
         ("voice-desktop-deny", {"width": 1440, "height": 1000}, "reject"),
         ("voice-mobile-stop", {"width": 390, "height": 844}, "cancelled"),
     ]:
-        page = browser.new_page(viewport=viewport)
+        reduced_motion = name.startswith("voice-")
+        page = browser.new_page(viewport=viewport, reduced_motion="reduce" if reduced_motion else "no-preference")
         errors = []
         decisions = []
+        waiting = []
         page.on("pageerror", lambda error: errors.append(str(error)))
 
         def transport(route):
@@ -42,7 +44,8 @@ with sync_playwright() as playwright:
                 if outcome == "retry" and len(decisions) == 1:
                     route.fulfill(status=503, json={"error": "Connection interrupted. Please retry this action."})
                 else:
-                    route.fulfill(json={"ok": True, "callId": data["callId"], "status": "approved" if data["decision"] == "approve" else "rejected"})
+                    # Hold the receipt until the UI has been inspected, without relying on network timing.
+                    waiting.append(route)
             elif "/approvals/" in path:
                 # Retry scenario: first submission was not accepted. Keep the card pending.
                 route.fulfill(json={"callId": path.rsplit("/", 1)[1], "status": "pending"})
@@ -76,10 +79,12 @@ with sync_playwright() as playwright:
                 expect(card).to_have_attribute('data-status', 'pending')
             assert page.locator("[data-set-approval]").count() == 1, "Duplicate/outside approval card"
             expect(card.get_by_text("Create an H5P draft", exact=True)).to_be_visible()
-            for label in ["Approve", "Deny"]:
-                button = card.get_by_role("button", name=label, exact=True)
+            buttons = {label: card.get_by_role("button", name=label, exact=True) for label in ["Approve", "Deny"]}
+            widths = {}
+            for label, button in buttons.items():
                 box = button.bounding_box()
                 assert box and box["height"] >= 44, "Touch target is smaller than 44px"
+                widths[label] = box["width"]
             page.evaluate("window.approvalFixture.repeat()")
             expect(page.locator("[data-set-approval]")).to_have_count(1)
             bounds = card.bounding_box()
@@ -110,19 +115,33 @@ with sync_playwright() as playwright:
                     expect(page.locator("[data-set-approval]:visible")).to_have_count(0)
                     page.locator("[data-slot='chat-toggle-button']").click()
                     expect(card).to_have_attribute("data-status", "pending")
-                button = card.get_by_role("button", name="Deny" if outcome == "reject" else "Approve", exact=True)
+                choice = "Deny" if outcome == "reject" else "Approve"
                 # A double tap before React re-renders must still submit only one decision.
-                button.evaluate("el => { el.click(); el.click(); }")
+                buttons[choice].evaluate("el => { el.click(); el.click(); }")
                 if outcome == "retry":
                     expect(card.get_by_role("alert")).to_contain_text("Connection interrupted")
                     expect(card).to_have_attribute("data-status", "pending")
-                    expect(card.get_by_role("button", name="Approve", exact=True)).to_be_enabled()
-                    card.get_by_role("button", name="Approve", exact=True).click()
+                    for button in buttons.values():
+                        expect(button).to_be_enabled()
+                        expect(button).to_have_attribute("aria-busy", "false")
+                    buttons[choice].click()
+                expect(card).to_have_attribute("data-status", "pending")
+                expect(card.get_by_role("status")).to_have_text("Sending denial…" if choice == "Deny" else "Sending approval…")
+                expect(card.get_by_role("alert")).to_have_count(0)
+                for label, button in buttons.items():
+                    expect(button).to_be_disabled()
+                    expect(button).to_have_attribute("aria-busy", "true" if label == choice else "false")
+                    assert button.bounding_box()["width"] == widths[label], "Button resized while sending"
+                    animation = "spin" if label == choice and not reduced_motion else "none"
+                    expect(button.locator("svg")).to_have_css("animation-name", animation)
+                page.screenshot(path=str(artifacts / f"{name}-sending.png"), full_page=True)
+                assert len(waiting) == 1 and decisions[-1]["decision"] == ("reject" if choice == "Deny" else "approve"), decisions
+                status = "rejected" if outcome == "reject" else "approved"
+                waiting.pop().fulfill(json={"ok": True, "callId": decisions[-1]["callId"], "status": status})
                 if name.startswith('voice-'):
                     expect(popup.get_by_role('region', name='Voice action approvals')).to_have_count(0)
                     expect(popup.locator('[data-set-voice-orb]')).to_be_visible()
                     popup.get_by_role('button', name='Type to Copilot', exact=True).click()
-                status = "rejected" if outcome == "reject" else "approved"
                 expect(card).to_have_attribute("data-status", status)
                 assert len(decisions) == (2 if outcome == "retry" else 1), decisions
                 if outcome == "retry":

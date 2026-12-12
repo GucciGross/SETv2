@@ -27,3 +27,22 @@ jobs:
           trap '"${compose[@]}" down -v' EXIT
           "${compose[@]}" up -d --wait --wait-timeout 120
           H5P_TEST_DATABASE=1 python3 server/ingress-smoke.py
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Start a fresh self-hosted workspace and exercise training through nginx
+        run: |
+          set -euo pipefail
+          bash scripts/init-env.sh
+          compose=(docker compose -p "set-training-test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}")
+          trap 'timeout 60 "${compose[@]}" stop' EXIT
+          "${compose[@]}" build
+          timeout 180 "${compose[@]}" up -d --no-build --wait --wait-timeout 120
+          test "$("${compose[@]}" port web 80)" = '127.0.0.1:8080'
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors \
+            http://127.0.0.1:8080/api/ready -o /dev/null
+          curl -fsS http://127.0.0.1:8080/ -o "$RUNNER_TEMP/set-index.html"
+          entry=$(grep -oE '/assets/index-[[:alnum:]_-]+\.js' "$RUNNER_TEMP/set-index.html" | head -1)
+          test -n "$entry"
+          curl -fsS "http://127.0.0.1:8080$entry" -o "$RUNNER_TEMP/set-entry.js"
+          test -s "$RUNNER_TEMP/set-entry.js"
+          SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 node server/learning-path-smoke.mjs

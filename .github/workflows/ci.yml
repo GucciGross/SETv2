@@ -92,7 +92,7 @@ jobs:
           python3 -m playwright install --with-deps chromium webkit
           sudo apt-get update
           sudo apt-get install -y xvfb mesa-vulkan-drivers libvulkan1
-      - name: Exercise approvals and input controls in the actual Copilot shell
+      - name: Test Copilot controls, learning paths and page editing in the workspace shell
         working-directory: web
         run: |
           set -euo pipefail
@@ -106,6 +106,18 @@ jobs:
           curl --fail --silent http://127.0.0.1:5173/ > /dev/null
           python3 scripts/copilot-approval-smoke.py
           python3 scripts/copilot-controls-smoke.py
+          python3 scripts/workspace-search-smoke.py
+          python3 scripts/learning-paths-smoke.py
+          python3 scripts/training-smoke.py
+          python3 scripts/path-lesson-smoke.py
+          python3 scripts/my-tasks-smoke.py
+          python3 scripts/notifications-smoke.py
+          python3 scripts/viewer-controls-smoke.py
+          python3 scripts/page-sheets-smoke.py
+          python3 scripts/page-autosave-smoke.py
+          python3 scripts/editor-toolbar-smoke.py
+          python3 scripts/editor-suggestions-smoke.py
+          python3 scripts/optional-views-smoke.py
           python3 scripts/viewport-layout-smoke.py
           xvfb-run -a env SET_BROWSER_HEADED=1 SET_BROWSER_CHANNEL=chromium python3 scripts/voice-orb-smoke.py
       - uses: actions/upload-artifact@v4

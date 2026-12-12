@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 import { ArrowRight, BookOpen, Camera, FileText, Search, Sparkles, Wrench } from 'lucide-react';
 import { useRenderTool, useDefaultRenderTool, useAgent } from '@copilotkit/react-core/v2';
@@ -8,6 +8,10 @@ import { getToken } from '../../lib/api';
 import { askAgent, GUIDE_AGENT } from '../../lib/copilot';
 import { useApp } from '../../stores/app';
 import { parseToolResult, toolFailure } from '../../lib/approvals';
+import { workspaceItemPath, workspaceResults } from '../../lib/workspaceSearch';
+import { ResultLabel } from '../WorkspaceSearch';
+import AssignmentLink from '../AssignmentLink';
+import type { Assignment } from '../../lib/learningPaths';
 
 /**
  * CopilotKit tool-call rendering for the SET agent: rich A2UI cards inline in
@@ -16,6 +20,57 @@ import { parseToolResult, toolFailure } from '../../lib/approvals';
  */
 
 const parseResult = parseToolResult;
+
+const assignment = z.object({
+  id: z.uuid(), title: z.string(), due_date: z.iso.date().nullable(),
+  done: z.int().nonnegative(), total: z.int().nonnegative(),
+  nextPageId: z.uuid().nullable(), nextPageTitle: z.string().nullable(), nextIndex: z.int().nonnegative().nullable(),
+}) satisfies z.ZodType<Assignment>;
+const taskPreview = z.object({
+  paths: z.array(assignment),
+  started: z.array(assignment).optional(),
+  totalStarted: z.int().nonnegative().optional(),
+  tasks: z.array(z.object({ pageId: z.uuid(), pageTitle: z.string(), index: z.int().nonnegative(), text: z.string() })),
+  practice: z.object({ due: z.int().nonnegative() }).optional(),
+  totalPaths: z.int().nonnegative().optional(),
+  totalTasks: z.int().nonnegative().optional(),
+});
+
+function MyTasksPreview({ spaceId, result }: { spaceId: string | null; result: unknown }) {
+  const preview = taskPreview.safeParse(parseResult(result)).data;
+  if (!spaceId) return null;
+  const paths = preview?.totalPaths ?? preview?.paths.length;
+  const tasks = preview?.totalTasks ?? preview?.tasks.length;
+  return (
+    <section aria-label="My Tasks" className="px-3 py-2">
+      {preview ? <>
+        <p className="text-xs text-set-dim tabular-nums">
+          {paths} {paths === 1 ? 'assignment' : 'assignments'} · {tasks} open {tasks === 1 ? 'task' : 'tasks'}
+        </p>
+        <div className="divide-y divide-set-border">
+          {!!preview.practice?.due && <Link to={`/app/space/${spaceId}/practice`}
+            className="flex items-center min-h-11 text-sm font-medium hover:underline underline-offset-4">
+            Practice {preview.practice.due} {preview.practice.due === 1 ? 'question' : 'questions'}
+          </Link>}
+          {preview.paths.slice(0, 2).map(path => <AssignmentLink key={path.id} spaceId={spaceId} path={path} />)}
+          {!!preview.started?.length && <div className="pt-3">
+            <h4 className="text-xs text-set-dim">Continue learning · {preview.totalStarted ?? preview.started.length}</h4>
+            <AssignmentLink spaceId={spaceId} path={preview.started[0]} />
+          </div>}
+          {preview.tasks.slice(0, 3).map(task => (
+            <Link key={`${task.pageId}-${task.index}`} to={`/app/space/${spaceId}/page/${task.pageId}`}
+              className="block py-2 text-sm break-words hover:underline underline-offset-4">
+              <span className="block line-clamp-2">{task.text}</span>
+              <span className="block text-xs text-set-dim truncate">{task.pageTitle || 'Untitled'}</span>
+            </Link>
+          ))}
+        </div>
+      </> : <p role="status" className="text-xs text-set-dim">Could not display this preview.</p>}
+      <Link className="inline-flex min-h-10 items-center gap-1.5 text-sm font-medium hover:underline underline-offset-4"
+        to={`/app/space/${spaceId}/tasks`}>Open My Tasks <ArrowRight size={14} aria-hidden="true" /></Link>
+    </section>
+  );
+}
 
 /** Never show success copy while the tool is pending, failed, or was not approved. */
 function RunState({ result, children }: { result?: unknown; children: React.ReactNode }) {
@@ -106,29 +161,39 @@ export function SetToolRenderers() {
     name: 'search_workspace',
     parameters: z.object({ query: z.string() }),
     render: ({ parameters, result }) => {
-      const res = parseResult(result);
+      const matches = workspaceResults.safeParse(parseResult(result)).data;
       return (
-      <RunState result={result}>
-        <div className="px-2.5 py-2">
-          <div className="flex items-center gap-1.5 text-[11px] text-set-dim mb-1.5">
-            <Search size={11} /> results for <span className="font-mono">{parameters?.query}</span>
+        <RunState result={result}>
+          <div className="px-2.5 py-2">
+            <div className="flex items-center gap-1.5 text-xs text-set-dim mb-1.5">
+              <Search size={13} aria-hidden="true" /> Results for <span className="truncate">{parameters?.query}</span>
+            </div>
+            <div className="max-h-64 overflow-y-auto overscroll-contain">
+              {matches?.map(item => (
+                <button type="button" key={`${item.kind}-${item.id}`} disabled={!spaceId}
+                  className="flex w-full min-h-10 items-center gap-2 px-1.5 rounded hover:bg-set-panel text-left text-sm"
+                  onClick={() => spaceId && navigate(workspaceItemPath(spaceId, item.kind, item.id))}>
+                  <ResultLabel item={item} />
+                </button>
+              ))}
+              {!matches?.length && <div role="status" className="text-xs text-set-dim px-1.5">
+                {matches ? 'No matches' : 'Could not display these results. Try a more specific search.'}
+              </div>}
+            </div>
           </div>
-          <div className="space-y-0.5">
-            {(res?.pages ?? []).slice(0, 8).map((p: any) => (
-              <button
-                key={p.id}
-                className="w-full flex items-center gap-1.5 px-1.5 py-1 rounded hover:bg-set-panel text-left text-sm"
-                onClick={() => spaceId && navigate(`/app/space/${spaceId}/page/${p.id}`)}
-              >
-                <FileText size={12} className="shrink-0" /> <span className="truncate">{p.title}</span>
-              </button>
-            ))}
-            {!res?.pages?.length && <div className="text-xs text-set-dim px-1.5">no pages matched</div>}
-          </div>
-        </div>
-      </RunState>
+        </RunState>
       );
     },
+  });
+
+  useRenderTool({
+    name: 'list_my_tasks',
+    parameters: z.object({}),
+    render: ({ result }) => (
+      <RunState result={result}>
+        <MyTasksPreview spaceId={spaceId} result={result} />
+      </RunState>
+    ),
   });
 
   // search_knowledge → grounded excerpt list

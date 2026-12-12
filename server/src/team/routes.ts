@@ -5,6 +5,7 @@ import { requireResourceSpace, requireUser, rid } from '../lib/http.js';
 import { requireSurface } from '../surfaces.js';
 import { recordActivity } from './activity.js';
 import { notifyUser } from './push.js';
+import { notificationFeed } from './notifications.js';
 
 /**
  * Team layer v1: notifications feed, page comments, and per-member progress
@@ -17,50 +18,7 @@ export async function notificationRoutes(app: FastifyInstance) {
     const user = await requireUser(req, reply);
     if (!user) return;
 
-    const stored = await q(
-      `SELECT n.*, s.name AS space_name FROM notifications n
-       JOIN spaces s ON s.id = n.space_id
-       WHERE n.user_id = $1 ORDER BY n.created_at DESC LIMIT 50`,
-      [user.id]
-    );
-
-    // synthesized due-soon: paths assigned to me, not fully done, due within 7 days
-    const dueSoon = await q(
-      `SELECT lp.id AS path_id, lp.title, lp.due_date, lp.space_id, s.name AS space_name,
-        (SELECT count(*)::int FROM jsonb_array_elements(lp.items)) AS total,
-        (SELECT count(*)::int FROM path_progress pp WHERE pp.path_id = lp.id AND pp.user_id = $1 AND pp.done) AS done
-       FROM learning_paths lp
-       JOIN spaces s ON s.id = lp.space_id
-       JOIN memberships m ON m.space_id = lp.space_id AND m.user_id = $1
-       WHERE lp.assignees ? ($1::text)
-         AND lp.due_date IS NOT NULL
-         AND lp.due_date BETWEEN current_date AND current_date + 7`,
-      [user.id]
-    );
-
-    return {
-      notifications: [
-        ...stored.map((n: any) => ({
-          id: n.id,
-          type: n.type,
-          payload: n.payload,
-          spaceName: n.space_name,
-          read: n.read,
-          createdAt: n.created_at,
-          synthesized: false,
-        })),
-        ...dueSoon.map((d: any) => ({
-          id: `due-${d.path_id}`,
-          type: 'due_soon',
-          payload: { pathId: d.path_id, title: d.title, dueDate: d.due_date, done: d.done, total: d.total, spaceId: d.space_id },
-          spaceName: d.space_name,
-          read: true,
-          createdAt: d.due_date,
-          synthesized: true,
-        })),
-      ],
-      unread: stored.filter((n: any) => !n.read).length,
-    };
+    return notificationFeed(user.id, 'all');
   });
 
   app.post('/notifications/read', async (req, reply) => {

@@ -17,9 +17,10 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T = any>(method: string, path: string, body?: any, opts: { raw?: boolean } = {}): Promise<T> {
+async function request<T = any>(method: string, path: string, body?: any, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method,
+    signal,
     headers: {
       ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
       authorization: `Bearer ${getToken()}`,
@@ -39,19 +40,19 @@ async function request<T = any>(method: string, path: string, body?: any, opts: 
 }
 
 export const api = {
-  get: <T = any>(path: string) => request<T>('GET', path),
+  get: <T = any>(path: string, signal?: AbortSignal) => request<T>('GET', path, undefined, signal),
   post: <T = any>(path: string, body?: any) => request<T>('POST', path, body),
   patch: <T = any>(path: string, body?: any) => request<T>('PATCH', path, body),
   put: <T = any>(path: string, body?: any) => request<T>('PUT', path, body),
   del: <T = any>(path: string) => request<T>('DELETE', path),
-  upload: async <T = any>(path: string, files: File[], fields?: Record<string, string>) => {
+  upload: async <T = any>(path: string, files: File[], fields?: Record<string, string>, signal?: AbortSignal) => {
     const form = new FormData();
     for (const f of files) form.append('files', f);
     for (const [k, v] of Object.entries(fields ?? {})) form.append(k, v);
     const res = await fetch(`/api${path}`, {
       method: 'POST',
       headers: { authorization: `Bearer ${getToken()}` },
-      body: form,
+      body: form, signal,
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));

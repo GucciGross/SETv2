@@ -12,8 +12,11 @@ describe('Copilot approval state', () => {
     const result = approvalReducer([pending, ...others], { type: 'update', key: approvalKey(pending), patch: { status: 'rejected' } });
     expect(result.map((a) => a.status)).toEqual(['rejected', 'pending', 'pending']);
   });
-  it('never turns an approved receipt back into pending after a delayed network failure', () => {
-    expect(approvalReducer([{ ...pending, status: 'approved' }], { type: 'update', key: approvalKey(pending), patch: { status: 'pending', error: 'offline' } })[0].status).toBe('approved');
+  it('ignores late failures and submissions after receiving a decision', () => {
+    const approved = { ...pending, status: 'approved' as const };
+    const key = approvalKey(pending);
+    expect(approvalReducer([approved], { type: 'update', key, patch: { status: 'pending', error: 'offline' } })).toEqual([approved]);
+    expect(approvalReducer([approved], { type: 'submit', key, decision: 'reject' })).toEqual([approved]);
   });
   it('ends only pending cards in the matching thread', () => {
     expect(approvalReducer([pending, { ...pending, threadId: 'other' }, { ...pending, callId: 'done', status: 'approved' }], { type: 'end', threadId: 'thread' }).map((a) => a.status)).toEqual(['cancelled', 'pending', 'approved']);
@@ -24,8 +27,22 @@ describe('Copilot approval state', () => {
     expect(readApproval({ ...pending, expiresAt: NaN }, 'space')).toBeUndefined();
     expect(readApproval({ ...pending, callId: '' }, 'space')).toBeUndefined();
   });
-  it('keeps submitting separate from approval until the server acknowledges', () => {
-    expect(approvalReducer([pending], { type: 'update', key: approvalKey(pending), patch: { submitting: true } })[0]).toMatchObject({ status: 'pending', submitting: true });
+  it.each(['approve', 'reject'] as const)('tracks the %s choice only until receipt or cancellation', decision => {
+    const key = approvalKey(pending);
+    const sending = approvalReducer([pending], { type: 'submit', key, decision });
+    expect(sending[0]).toMatchObject({ status: 'pending', submitting: decision });
+    expect(approvalReducer(sending, { type: 'request', approval: pending })).toEqual(sending);
+    const status = decision === 'approve' ? 'approved' : 'rejected';
+    expect(approvalReducer(sending, { type: 'update', key, patch: { status } })[0]).toMatchObject({ status, submitting: undefined });
+    expect(approvalReducer(sending, { type: 'end', threadId: pending.threadId })[0]).toMatchObject({ status: 'cancelled', submitting: undefined });
+  });
+  it('keeps the original choice during a double tap and clears feedback for a retry', () => {
+    const key = approvalKey(pending);
+    const sending = approvalReducer([pending], { type: 'submit', key, decision: 'reject' });
+    expect(approvalReducer(sending, { type: 'submit', key, decision: 'approve' })).toEqual(sending);
+    const failed = approvalReducer(sending, { type: 'update', key, patch: { status: 'pending', error: 'offline' } });
+    expect(failed[0]).toMatchObject({ status: 'pending', error: 'offline', submitting: undefined });
+    expect(approvalReducer(failed, { type: 'submit', key, decision: 'reject' })).toEqual(sending);
   });
   it('distinguishes expiration, cancellation, denial and execution failure', () => {
     expect(toolFailure(JSON.stringify({ approval: { status: 'expired' } }))).toContain('without a decision');

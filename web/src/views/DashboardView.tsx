@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PullToRefresh } from '../components/PullToRefresh';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
+import { dueInfo, lessonUrl, type Assignment } from '../lib/learningPaths';
+import PracticeLink from '../components/PracticeLink';
+import AssignmentLink from '../components/AssignmentLink';
 import { useApp } from '../stores/app';
 import Mascot, { DEFAULT_MASCOT, type MascotConfig } from '../components/Mascot';
 // @ts-nocheck
@@ -12,8 +15,16 @@ import {
   FileText, BookOpen, Database, ListTodo, ArrowRight, Sparkles, TrendingUp, ChevronDown, CloudSun, Zap, NotebookPen, History, Square, Flame,
 } from 'lucide-react';
 
+interface Suggestion {
+  pageId: string;
+  title: string;
+  reason: string;
+  pathId?: string;
+  index?: number;
+}
+
 /** Today's brief strip: reviews due, amber pages, ranked next steps, recent builds. */
-function BriefCard({ spaceId }: { spaceId: string }) {
+function BriefCard({ spaceId, canWrite }: { spaceId: string; canWrite: boolean }) {
   const navigate = useNavigate();
   const [brief, setBrief] = useState<any>(null);
   const [writing, setWriting] = useState(false);
@@ -44,7 +55,7 @@ function BriefCard({ spaceId }: { spaceId: string }) {
     <div data-tour="brief" className="set-card p-4 mb-6">
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <CloudSun size={15} className="text-amber-300" />
-        <span className="text-sm text-white">Today’s brief</span>
+        <span className="text-sm font-medium text-set-text">Today’s brief</span>
         <div className="flex flex-wrap items-center gap-1.5 ml-1">
           {brief.reviews?.dueNow > 0 && (
             <button
@@ -68,22 +79,26 @@ function BriefCard({ spaceId }: { spaceId: string }) {
             </span>
           )}
         </div>
-        <button className="ml-auto set-btn text-[11px] flex items-center gap-1" onClick={write} disabled={writing}>
-          <NotebookPen size={12} /> {writing ? 'writing…' : 'write to today’s note'}
-        </button>
+        {canWrite && <button className="ml-auto set-btn min-h-10 text-xs flex items-center gap-1" onClick={write} disabled={writing}>
+          <NotebookPen size={13} aria-hidden /> {writing ? 'Writing…' : 'Write to today’s note'}
+        </button>}
       </div>
       {brief.next?.length > 0 && (
         <div className="space-y-1">
-          {brief.next.slice(0, 3).map((n: any) => (
-            <button
-              key={n.pageId}
-              className="w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-set-panel2 group"
-              onClick={() => navigate(`/app/space/${spaceId}/page/${n.pageId}`)}
+          {brief.next.slice(0, 3).map((n: Suggestion) => (
+            <Link
+              key={n.pathId ?? n.pageId}
+              className="group flex min-h-11 items-center gap-2 rounded-md px-2 py-1.5 hover:bg-set-panel2"
+              to={n.pathId && n.index != null
+                ? lessonUrl(spaceId, n.pathId, n.pageId, n.index)
+                : `/app/space/${spaceId}/page/${n.pageId}`}
             >
-              <ArrowRight size={12} className="text-set-dim group-hover:text-set-accent shrink-0" />
-              <span className="text-sm text-set-text truncate">{n.title}</span>
-              <span className="text-[11px] text-set-dim truncate ml-auto shrink-0 max-w-[55%]">{n.reason}</span>
-            </button>
+              <ArrowRight size={14} aria-hidden className="shrink-0 text-set-dim group-hover:text-set-accent" />
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                <span className="min-w-0 break-words text-sm text-set-text">{n.title}</span>
+                <span className="min-w-0 break-words text-xs text-set-dim sm:max-w-[55%]">{n.reason}</span>
+              </span>
+            </Link>
           ))}
         </div>
       )}
@@ -94,6 +109,11 @@ function BriefCard({ spaceId }: { spaceId: string }) {
 /** Space dashboard: the home view with dithered analytics, tasks, and quick actions. */
 export default function DashboardView() {
   const { spaceId } = useParams();
+  const userId = useApp(s => s.user?.id);
+  return spaceId && userId ? <Dashboard key={spaceId + userId} spaceId={spaceId} /> : null;
+}
+
+function Dashboard({ spaceId }: { spaceId: string }) {
   const navigate = useNavigate();
   const user = useApp((s) => s.user);
   const spaces = useApp((s) => s.spaces);
@@ -132,7 +152,7 @@ export default function DashboardView() {
   const taskItems: any[] = tasks?.tasks ?? [];
   const openTasks = taskItems.length;
   const assignedPaths = tasks?.paths?.length ?? 0;
-  const overdue = (tasks?.paths ?? []).filter((p: any) => p.due_date && new Date(p.due_date) < new Date() && p.done < p.total);
+  const overdue = (tasks?.paths ?? []).filter((p: Assignment) => p.due_date && dueInfo(p.due_date, p.done < p.total).overdue);
 
   // Jump back in: the pages you touched last, freshest first
   const recentPages = useMemo(() => {
@@ -191,7 +211,7 @@ export default function DashboardView() {
         </div>
       </details>
 
-      <BriefCard spaceId={spaceId!} />
+      <BriefCard spaceId={spaceId} canWrite={space?.role === 'owner' || space?.role === 'editor'} />
 
       {/* Hero greeting — the dither wash gives the canvas its brand texture */}
       <div className="relative overflow-hidden rounded-xl border border-set-border bg-set-panel mb-6 shadow-card">
@@ -208,6 +228,7 @@ export default function DashboardView() {
             <p className="text-sm text-set-dim">
               {overdue.length > 0
                 ? `${overdue.length} assignment${overdue.length > 1 ? 's' : ''} overdue — let's catch up.`
+                : tasks?.practice?.due ? 'You have practice ready from your completed lessons.'
                 : openTasks > 0
                   ? `${openTasks} open task${openTasks > 1 ? 's' : ''} across your workspace.`
                   : 'All clear. What would you like to work on?'}
@@ -221,6 +242,8 @@ export default function DashboardView() {
           </button>
         </div>
       </div>
+
+      {tasks?.practice && spaceId && <PracticeLink spaceId={spaceId} practice={tasks.practice} />}
 
       {/* Stat cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
@@ -376,30 +399,15 @@ export default function DashboardView() {
                 <ListTodo size={15} className="text-green-300" />
                 <h3 className="set-mono set-mono-dim">My assignments</h3>
               </div>
-              {(tasks?.paths ?? []).slice(0, 4).map((p: any) => {
-                const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
-                const isOverdue = p.due_date && new Date(p.due_date) < new Date() && pct < 100;
-                return (
-                  <button
-                    key={p.id}
-                    className="w-full text-left py-2 border-t border-set-border/40 first:border-t-0 hover:bg-set-panel2/30 px-1 rounded"
-                    onClick={() => navigate(`/app/space/${spaceId}/paths`)}
-                  >
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-white truncate">{p.title}</span>
-                      {p.due_date && (
-                        <span className={`text-xs ml-2 shrink-0 ${isOverdue ? 'text-red-400' : 'text-set-dim'}`}>
-                          {new Date(p.due_date).toLocaleDateString()}
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-1.5 h-1 bg-set-panel2 rounded-full overflow-hidden">
-                      <div className={`h-full ${isOverdue ? 'bg-red-500/70' : 'bg-green-500/70'}`} style={{ width: `${pct}%` }} />
-                    </div>
-                    <div className="text-[10px] text-set-dim mt-0.5">{p.done}/{p.total} complete</div>
-                  </button>
-                );
-              })}
+              <div className="divide-y divide-set-border">
+                {spaceId && tasks.paths.slice(0, 4).map((path: Assignment) => (
+                  <AssignmentLink key={path.id} spaceId={spaceId} path={path} />
+                ))}
+              </div>
+              {assignedPaths > 4 && <button className="set-btn-ghost text-xs w-full flex items-center justify-center gap-1 min-h-10"
+                onClick={() => navigate(`/app/space/${spaceId}/tasks`)}>
+                View all {assignedPaths} assignments <ArrowRight size={12} />
+              </button>}
             </div>,
           ] : []),
         ];

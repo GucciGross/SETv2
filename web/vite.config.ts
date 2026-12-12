@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve as pathResolve } from 'node:path';
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 
@@ -13,7 +13,7 @@ const nodeRequire = createRequire(import.meta.url);
 // injects it as a <style> tag at runtime.
 function copilotkitRawStyles() {
   const pkgDir = nodeRequire.resolve('@copilotkit/react-core/package.json').replace(/package\.json$/, '');
-  const pkgCss = `${pkgDir}dist/v2/index.css`;
+  const pkgCss = normalizePath(`${pkgDir}dist/v2/index.css`);
   return {
     name: 'copilotkit-raw-styles',
     enforce: 'pre' as const,
@@ -27,7 +27,7 @@ function copilotkitRawStyles() {
       const candidate = source.startsWith('.') && importer
         ? pathResolve(importer, '..', source)
         : source;
-      if (candidate === pkgCss) return '\0virtual:copilotkit-v2-styles';
+      if (normalizePath(candidate) === pkgCss) return '\0virtual:copilotkit-v2-styles';
       return null;
     },
     load(id: string) {

@@ -1,9 +1,10 @@
 /** Approval state is keyed by thread + server run + tool call, never a tool name. */
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'cancelled' | 'unavailable';
+export type ApprovalDecision = 'approve' | 'reject';
 export interface Approval {
   runId: string; callId: string; threadId: string; spaceId: string;
   tool: string; args: unknown; expiresAt: number; status: ApprovalStatus;
-  submitting?: boolean; error?: string;
+  submitting?: ApprovalDecision; error?: string;
 }
 export const approvalKey = (a: Pick<Approval, 'threadId' | 'runId' | 'callId'>) => JSON.stringify([a.threadId, a.runId, a.callId]);
 const statuses: ApprovalStatus[] = ['pending', 'approved', 'rejected', 'expired', 'cancelled', 'unavailable'];
@@ -13,11 +14,12 @@ export function readApproval(value: unknown, spaceId: string | null): Approval |
   const a = value as Record<string, unknown>;
   if (!['runId', 'callId', 'threadId', 'spaceId', 'tool'].every((key) => typeof a[key] === 'string' && (a[key] as string).length > 0)) return;
   if (a.spaceId !== spaceId || typeof a.expiresAt !== 'number' || !Number.isFinite(a.expiresAt)) return;
-  return { ...a, status: 'pending' } as unknown as Approval;
+  return { ...a, status: 'pending', submitting: undefined, error: undefined } as unknown as Approval;
 }
 export type ApprovalAction =
   | { type: 'request'; approval: Approval }
-  | { type: 'update'; key: string; patch: Partial<Pick<Approval, 'status' | 'submitting' | 'error'>> }
+  | { type: 'submit'; key: string; decision: ApprovalDecision }
+  | { type: 'update'; key: string; patch: Pick<Approval, 'status' | 'error'> }
   | { type: 'end'; threadId: string };
 export function approvalReducer(state: Approval[], action: ApprovalAction): Approval[] {
   if (action.type === 'request') {
@@ -25,12 +27,18 @@ export function approvalReducer(state: Approval[], action: ApprovalAction): Appr
     return state.some((a) => approvalKey(a) === approvalKey(action.approval)) ? state : [...state, action.approval];
   }
   if (action.type === 'end') return state.map((a) => a.threadId === action.threadId && a.status === 'pending'
-    ? { ...a, status: 'cancelled', submitting: false } : a);
-  return state.map((a) => approvalKey(a) === action.key ? {
-    ...a, ...action.patch,
-    // A delayed error/response can never resurrect an already settled card.
-    status: a.status !== 'pending' && (action.patch.status === 'pending' || action.patch.status === 'unavailable') ? a.status : action.patch.status ?? a.status,
-  } : a);
+    ? { ...a, status: 'cancelled', submitting: undefined, error: undefined } : a);
+  return state.map((a) => {
+    if (approvalKey(a) !== action.key) return a;
+    if (action.type === 'submit') {
+      if (a.status !== 'pending' || a.submitting) return a;
+      return { ...a, submitting: action.decision, error: undefined };
+    }
+    // A delayed failure must not undo a receipt or invite another submission.
+    const { status, error } = action.patch;
+    if (a.status !== 'pending' && (status === 'pending' || status === 'unavailable')) return a;
+    return { ...a, status, error, submitting: undefined };
+  });
 }
 export function parseToolResult(value: unknown): any {
   if (typeof value !== 'string') return value;

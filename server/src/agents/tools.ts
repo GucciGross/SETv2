@@ -12,6 +12,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config } from '../config.js';
+import { searchWorkspace } from '../spaces/search.js';
+import { listMyTasks } from '../team/tasks.js';
 
 /** Default capture retention (days). 0 = keep forever; overridable per space
  *  in Settings → Companion (settings.captures.retentionDays). */
@@ -89,6 +91,34 @@ async function findPageByTitleOrId(ctx: ToolContext, ref: string): Promise<{ id:
     [ctx.spaceId, ref]
   );
   return byTitle ?? null;
+}
+
+/** AG-UI clips JSON at 4,000 characters after the engine adds hasScreenshot. */
+function taskPreview({ paths, started, tasks, practice }: Awaited<ReturnType<typeof listMyTasks>>) {
+  const fits = (result: object) => JSON.stringify({ ...result, hasScreenshot: false }).length <= 4000;
+  const review = practice ? { practice } : {};
+  const full = { paths, ...(started?.length ? { started } : {}), tasks, ...review };
+  if (fits(full)) return full;
+
+  // Leave room for one row of each kind even if JSON escapes every character.
+  const labelLimit = started?.length && paths.length && tasks.length ? 64 : 96;
+  const label = (text: string) => text.length > labelLimit ? text.slice(0, labelLimit - 1) + '…' : text;
+  const courses = (rows: typeof paths) => rows.slice(0, 8).map(p => ({
+    ...p, title: label(p.title), nextPageTitle: p.nextPageTitle && label(p.nextPageTitle),
+  }));
+  const preview = {
+    ...review, truncated: true, totalPaths: paths.length, totalTasks: tasks.length, route: '/app/tasks',
+    paths: courses(paths),
+    ...(started?.length ? { started: courses(started), totalStarted: started.length } : {}),
+    tasks: tasks.slice(0, 8).map(t => ({ ...t, pageTitle: label(t.pageTitle) })),
+  };
+  // Trim tails from the largest group first. Assignments win ties.
+  const groups = [preview.tasks, preview.started ?? [], preview.paths];
+  while (!fits(preview)) {
+    const largest = groups.reduce((a, b) => a.length >= b.length ? a : b);
+    largest.pop();
+  }
+  return preview;
 }
 
 /**
@@ -255,19 +285,28 @@ export const TOOLS: ToolDef2[] = [
     parameters: { type: 'object', properties: { query: { type: 'string', description: 'Search keywords' } }, required: ['query'] },
     write: false,
     async run(args, ctx) {
-      const like = `%${args.query}%`;
-      const pages = await q(
-        `SELECT id, title, icon FROM pages WHERE space_id = $1 AND deleted_at IS NULL AND (title ILIKE $2 OR markdown ILIKE $2) LIMIT 10`,
-        [ctx.spaceId, like]
-      );
-      const notebooks = await q(`SELECT id, title FROM notebooks WHERE space_id = $1 AND title ILIKE $2 LIMIT 5`, [ctx.spaceId, like]);
+      const result = await searchWorkspace(ctx.spaceId, args.query, { source: 'agent' });
+      const items = [
+        ...result.pages.map(({ id, title, icon }) => ({ id, title, icon: icon ?? '', kind: 'page' })),
+        ...result.notebooks.map(({ id, title }) => ({ id, title, kind: 'notebook' })),
+        ...result.databases.map(({ id, name }) => ({ id, title: name, kind: 'database' })),
+      ];
       return {
         ok: true,
-        result: { pages, notebooks },
-        a2ui: pages.length
-          ? [{ type: 'list', props: { title: `Workspace results — "${args.query}"`, items: pages.map((p: any) => ({ id: p.id, icon: p.icon ?? '', title: p.title, kind: 'page' })) } }]
+        result,
+        a2ui: items.length
+          ? [{ type: 'list', props: { title: `Workspace results — "${args.query}"`, items } }]
           : undefined,
       };
+    },
+  },
+  {
+    name: 'list_my_tasks',
+    description: 'Find what I can resume. The paths list contains assignments and their due dates. The optional started list contains other courses I began. Includes my progress, next lessons, practice counts, next review time and open workspace checkboxes. Large lists return a preview with counts and a route to My Tasks.',
+    parameters: { type: 'object', properties: {} },
+    write: false,
+    async run(_args, ctx) {
+      return { ok: true, result: taskPreview(await listMyTasks(ctx.spaceId, ctx.userId)) };
     },
   },
   {

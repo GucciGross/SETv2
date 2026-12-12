@@ -7,17 +7,18 @@ import { docToMd, extractWikiTargets, mdToDoc, nodeToMd, type TNode } from '../l
 import { applySuggestion, findSuggestions } from './suggest.js';
 import { bus } from '../lib/events.js';
 import { recordActivity } from '../team/activity.js';
+import { searchWorkspace } from '../spaces/search.js';
 
 function normalizeTitle(t: string) {
   return t.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 /** Re-resolve [[wiki links]] in a page's markdown against space pages. */
-export async function syncLinks(pageId: string, spaceId: string, markdown: string) {
-  await q(`DELETE FROM links WHERE source_id = $1`, [pageId]);
+export async function syncLinks(pageId: string, spaceId: string, markdown: string, query = q) {
+  await query(`DELETE FROM links WHERE source_id = $1`, [pageId]);
   const targets = [...new Set(extractWikiTargets(markdown))];
   if (!targets.length) return;
-  const pages = await q<{ id: string; title: string }>(
+  const pages = await query<{ id: string; title: string }>(
     `SELECT id, title FROM pages WHERE space_id = $1 AND deleted_at IS NULL AND is_template = false`,
     [spaceId]
   );
@@ -25,7 +26,7 @@ export async function syncLinks(pageId: string, spaceId: string, markdown: strin
   for (const target of targets) {
     const targetId = byTitle.get(normalizeTitle(target));
     if (!targetId || targetId === pageId) continue;
-    await q(
+    await query(
       `INSERT INTO links (space_id, source_id, target_id, text) VALUES ($1, $2, $3, $4)
        ON CONFLICT (source_id, target_id, text) DO NOTHING`,
       [spaceId, pageId, targetId, target]
@@ -34,6 +35,8 @@ export async function syncLinks(pageId: string, spaceId: string, markdown: strin
 }
 
 const VERSIONS_KEPT = 50;
+// Same content fingerprint as My Tasks. Templates still use the original save flow.
+const pageFields = `*, CASE WHEN NOT is_template THEN md5(markdown) END AS revision`;
 
 /**
  * Snapshot the page's current content as a version before it gets overwritten.
@@ -64,7 +67,7 @@ async function snapshotVersion(pageId: string, spaceId: string, editedBy?: strin
 export async function savePageContent(
   pageId: string,
   spaceId: string,
-  patch: { content?: any; markdown?: string },
+  patch: { content?: any; markdown?: string; expectedMarkdown?: string },
   editedBy?: string
 ) {
   let markdown = patch.markdown;
@@ -72,15 +75,22 @@ export async function savePageContent(
   if (content !== undefined && markdown === undefined) markdown = docToMd(content as TNode);
   if (markdown !== undefined && content === undefined) content = mdToDoc(markdown);
   const prior = await one<{ markdown: string | null }>(`SELECT markdown FROM pages WHERE id = $1`, [pageId]);
+  if (patch.expectedMarkdown !== undefined && prior?.markdown !== patch.expectedMarkdown) return false;
   if (prior && prior.markdown !== (markdown ?? prior.markdown ?? '')) {
     await snapshotVersion(pageId, spaceId, editedBy);
   }
-  await q(
-    `UPDATE pages SET content = $2, markdown = $3, updated_at = now() WHERE id = $1`,
-    [pageId, JSON.stringify(content ?? null), markdown ?? '']
+  // Check the document again in the UPDATE, including edits made during version capture.
+  const saved = await one(
+    `UPDATE pages SET content = $2, markdown = $3, updated_at = now()
+     WHERE id = $1 AND space_id = $4
+       AND ($5::text IS NULL OR (deleted_at IS NULL AND NOT is_template AND markdown = $5))
+     RETURNING id`,
+    [pageId, JSON.stringify(content ?? null), markdown ?? '', spaceId, patch.expectedMarkdown ?? null]
   );
+  if (!saved) return false;
   await syncLinks(pageId, spaceId, markdown ?? '');
   bus.publish({ spaceId, type: 'page_updated', payload: { pageId } });
+  return true;
 }
 
 /**
@@ -161,7 +171,28 @@ export async function pageRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'pages', id);
     if (!ctx) return;
-    const page = await one<any>(`SELECT * FROM pages WHERE id = $1 AND deleted_at IS NULL`, [id]);
+    // Only authenticated reads include personal lesson positions. The same
+    // page can occur more than once, even within a single path.
+    const page = await one(
+      `SELECT ${pageFields}, CASE WHEN NOT p.is_template AND EXISTS (
+         SELECT 1 FROM settings s WHERE s.space_id = p.space_id AND s.data @> '{"surfaces":{"paths":true}}'
+       ) THEN (
+         SELECT json_agg(lesson ORDER BY lesson.done, lesson.assigned DESC, lesson.title, lesson."pathId", lesson."index")
+         FROM (
+           SELECT lp.id AS "pathId", lp.title, (step.pos - 1)::int AS "index", jsonb_array_length(lp.items) AS total,
+             lp.assignees ? m.user_id::text AS assigned, COALESCE(pp.done, false) AS done
+           FROM learning_paths lp
+           JOIN memberships m ON m.space_id = lp.space_id AND m.user_id = $3
+           CROSS JOIN LATERAL jsonb_array_elements(lp.items) WITH ORDINALITY AS step(item, pos)
+           LEFT JOIN path_progress pp ON pp.path_id = lp.id AND pp.user_id = m.user_id AND pp.item_index = step.pos - 1
+           WHERE lp.space_id = p.space_id AND lp.items @> jsonb_build_array(jsonb_build_object('pageId', p.id))
+             AND step.item ->> 'pageId' = p.id::text
+         ) lesson
+       ) END AS lessons
+       FROM pages p WHERE p.id = $1 AND p.space_id = $2 AND p.deleted_at IS NULL`,
+      [id, ctx.spaceId, req.user!.id]
+    );
+    if (page && !page.lessons?.length) delete page.lessons;
     return { page };
   });
 
@@ -169,16 +200,39 @@ export async function pageRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor');
     if (!ctx) return;
-    const body = z
+    const parsed = z
       .object({
         title: z.string().optional(),
         icon: z.string().nullable().optional(),
         content: z.any().optional(),
         markdown: z.string().optional(),
+        revision: z.string().regex(/^[0-9a-f]{32}$/).optional(),
         parentId: z.string().nullable().optional(),
         sortOrder: z.number().optional(),
       })
-      .parse(req.body);
+      .safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'Invalid page update.' });
+    const body = parsed.data;
+
+    if (body.revision !== undefined) {
+      if (body.markdown === undefined || Object.keys(body).length !== 2) {
+        return reply.code(400).send({ error: 'Send the revision with Markdown alone.' });
+      }
+      const activePage = `FROM pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL AND NOT is_template`;
+      const prior = await one(`SELECT markdown, md5(markdown) AS revision ${activePage}`, [id, ctx.spaceId]);
+      if (!prior) return reply.code(404).send({ error: 'Page not found' });
+      const conflict = () => reply.code(409).send({ error: 'Page changed. Review the latest version before saving.' });
+      // A retry after a lost response may already have been applied.
+      if (prior.markdown !== body.markdown) {
+        if (prior.revision !== body.revision) return conflict();
+        await savePageContent(id, ctx.spaceId, { markdown: body.markdown, expectedMarkdown: prior.markdown }, req.user!.id);
+      }
+      // A concurrent save can win the conditional UPDATE or arrive just after it.
+      // Only acknowledge the requested document, including an identical retry.
+      const page = await one(`SELECT ${pageFields} ${activePage}`, [id, ctx.spaceId]);
+      if (page?.markdown !== body.markdown) return conflict();
+      return { page };
+    }
 
     if (body.content !== undefined || body.markdown !== undefined) {
       await savePageContent(id, ctx.spaceId, { content: body.content, markdown: body.markdown }, req.user!.id);
@@ -203,7 +257,7 @@ export async function pageRoutes(app: FastifyInstance) {
       await relinkSpace(ctx.spaceId); // renames can create/destroy resolutions
     }
     bus.publish({ spaceId: ctx.spaceId, type: 'page_updated', payload: { pageId: id } });
-    const page = await one<any>(`SELECT * FROM pages WHERE id = $1`, [id]);
+    const page = await one(`SELECT ${pageFields} FROM pages WHERE id = $1`, [id]);
     return { page };
   });
 
@@ -467,17 +521,7 @@ export async function pageRoutes(app: FastifyInstance) {
     if (!(await requireSpace(req, reply, spaceId))) return;
     const term = String((req.query as any).q ?? '').trim();
     if (term.length < 2) return { pages: [], notebooks: [], databases: [] };
-    const like = `%${term}%`;
-    const [pages, notebooks, databases] = await Promise.all([
-      q(
-        `SELECT id, title, icon, updated_at FROM pages
-         WHERE space_id = $1 AND deleted_at IS NULL AND (title ILIKE $2 OR markdown ILIKE $2) LIMIT 20`,
-        [spaceId, like]
-      ),
-      q(`SELECT id, title FROM notebooks WHERE space_id = $1 AND title ILIKE $2 LIMIT 10`, [spaceId, like]),
-      q(`SELECT id, name FROM databases WHERE space_id = $1 AND name ILIKE $2 LIMIT 10`, [spaceId, like]),
-    ]);
-    return { pages, notebooks, databases };
+    return searchWorkspace(spaceId, term, { source: 'web' });
   });
 
   // Markdown import (front-matter aware)

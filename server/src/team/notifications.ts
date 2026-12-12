@@ -1,0 +1,63 @@
+import { q } from '../db.js';
+
+interface Notice {
+  id: string;
+  type: string;
+  payload: Record<string, unknown>;
+  read: boolean;
+  created_at: Date;
+  space_id: string;
+  space_name: string;
+}
+
+interface Reminder {
+  path_id: string;
+  title: string;
+  due_date: string;
+  done: number;
+  total: number;
+  space_id: string;
+  space_name: string;
+}
+
+/** Only the personal bell requests all spaces. A connected workspace scopes both queries. */
+export async function notificationFeed(userId: string, scope: 'all' | { spaceId: string }) {
+  const all = scope === 'all';
+  const params = all ? [userId] : [userId, scope.spaceId];
+  const [stored, dueSoon] = await Promise.all([
+    q<Notice>(
+      `SELECT n.*, s.name AS space_name FROM notifications n
+       JOIN spaces s ON s.id = n.space_id
+       WHERE n.user_id = $1::uuid ${all ? '' : 'AND n.space_id = $2::uuid'}
+       ORDER BY n.created_at DESC LIMIT ${all ? 50 : 25}`,
+      params
+    ),
+    q<Reminder>(
+      `SELECT lp.id AS path_id, lp.title, lp.due_date::text AS due_date, lp.space_id, s.name AS space_name,
+         jsonb_array_length(lp.items) AS total,
+         (SELECT count(*)::int FROM path_progress pp
+          WHERE pp.path_id = lp.id AND pp.user_id = $1::uuid AND pp.done) AS done
+       FROM learning_paths lp
+       JOIN spaces s ON s.id = lp.space_id
+       JOIN memberships m ON m.space_id = lp.space_id AND m.user_id = $1::uuid
+       WHERE lp.assignees ? ($1::uuid::text) ${all ? '' : 'AND lp.space_id = $2::uuid'}
+         AND lp.due_date BETWEEN current_date AND current_date + 7
+       ORDER BY lp.due_date, lp.id`,
+      params
+    ),
+  ]);
+  return {
+    notifications: [
+      ...stored.map(n => ({
+        id: n.id, type: n.type, payload: { ...n.payload, spaceId: n.space_id },
+        spaceName: n.space_name, read: n.read, createdAt: n.created_at, synthesized: false,
+      })),
+      ...dueSoon.filter(d => d.done < d.total).map(d => ({
+        id: `due-${d.path_id}`, type: 'due_soon',
+        payload: { pathId: d.path_id, title: d.title, dueDate: d.due_date, done: d.done, total: d.total, spaceId: d.space_id },
+        spaceName: d.space_name, read: true, createdAt: d.due_date, synthesized: true,
+      })),
+    ],
+    unread: stored.filter(n => !n.read).length,
+  };
+}

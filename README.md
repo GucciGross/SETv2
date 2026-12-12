@@ -151,6 +151,12 @@ coordinate database password rotation (editing `.env` alone won't change a
 password in an existing database), and replace the signing secret (signs users out).
 See [`.env.example`](.env.example) for optional settings.
 
+With `SET_TLS=1`, Compose stores generated certificates in the `web_certs`
+volume. To keep an existing certificate from the previous default directory,
+set `SET_TLS_CERT_DIR=./web/certs-not-mounted` in `.env` before upgrading.
+Otherwise the first HTTPS start generates a new self-signed certificate.
+An explicit `SET_TLS_CERT_DIR` continues to use the specified host directory.
+
 For a **local throwaway** installation only, seed a demo workspace:
 
 ```bash

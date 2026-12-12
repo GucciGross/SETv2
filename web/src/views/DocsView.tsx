@@ -77,21 +77,27 @@ cd web && npm install && npm run dev       # UI on :5173
     md: `
 Pages are hierarchical documents written in a rich block editor. Everything round-trips to **Markdown** — export any page (or the whole space) at any time.
 
+### Saving your work
+
+SET saves as you write. If a save fails, keep the tab open and choose **Retry**. **Download draft** saves a Markdown copy of your local edits. The regular page export reads the saved version on the server.
+
+If someone else changed the page, download your draft first. Choose **Load latest** to review their version and add your changes back. Unsaved drafts stay in memory only and can be lost if you reload or close the tab.
+
 ### Writing
 
-- **Formatting** — bold, italic, underline, ~~strikethrough~~, ==highlight==, inline code, links. All from the toolbar or shortcuts.
-- **Slash menu** — type \`/\` at the start of a line for headings, lists, task lists, tables, code blocks, quotes, dividers, images, YouTube videos, wiki links and block references.
+- **Formatting** — press Shift+Tab from the page text to reach the toolbar. Move with Left and Right, jump to the ends with Home and End, or press Tab to return to the page.
+- **Slash menu** — type \`/\` at the start of a line and filter by name. Use Up and Down to choose a block, Enter or Tab to insert it, and Escape to keep the text. For a checklist, type \`/task\` and press Enter.
 - **Tables** — insert via \`/table\`; use the floating control bar to add/remove rows and columns; column alignment survives Markdown round-trips.
 - **Images** — paste or drag a file straight into the page; it uploads automatically. \`/image\` opens a picker.
-- **Video** — \`/video\` or the YouTube button embeds tutorials and lectures directly in notes.
+- **Video** — use the YouTube button to embed a tutorial or lecture in a note.
 - **Code blocks** — with language tags.
 
 ### Linking your thinking
 
-- **Wiki links** — type \`[[\` for an autocomplete of page titles; pick an existing page or create a new one on the fly. Links work even before the target page exists (forward links resolve automatically).
+- **Wiki links** — type \`[[\` and a page title. Choose a match or use **Link to** to insert a link to a future page. Opening that link as an editor creates the page if it is still missing.
 - **Backlinks** — every page shows who links *to* it and what it links to, in the right panel.
 - **Unlinked mentions** — SET finds pages that *mention* the title in plain text but don't link yet. One click away from becoming links.
-- **Block references** — the toolbar's **Copy block id** stamps a permanent ID on any paragraph or heading. Embed it anywhere with \`((id))\` or \`/block reference\`; the embed shows the live source text and links back.
+- **Block references** — use **Copy block id** on a paragraph or heading. Type \`/block\`, choose **Block reference** and paste the ID. The embed shows the live source text and links back.
 
 ### Organization
 
@@ -195,7 +201,7 @@ SET ships a **complete knowledge core** (pages, graph, databases, notebooks, cop
 |---|---|
 | **Coding** (on by default) | Code files with an editor and a sandboxed JavaScript runner (no fs/network, 3s timeout) |
 | **Terminal** (on by default) | Workspace console: \`pages\`, \`open\`, \`find\` (grounded search), \`new\`, \`runjs\`, \`surfaces\` |
-| **Learning Paths** | Ordered curricula you assign to members with deadlines and progress bars |
+| **Learning Paths** | Turn documents or existing pages into lessons, assign them and schedule recall practice |
 | **3D & CAD** | GLB/GLTF viewer with explode + clickable parts, STL/OBJ meshes, URDF robots with animated joints, STEP import (OpenCascade WASM), part-to-page links |
 | **Library** | Browse curated open datasets (HuggingFace) and import files: meshes → 3D viewer, documents/parquet → notebooks, rest → files |
 | **Canvas** | Experimental infinite-canvas spatial view over your pages |
@@ -207,33 +213,70 @@ Surfaces are enforced server-side too — a disabled surface's API returns a fri
     id: 'teams',
     title: 'Teams & training',
     md: `
-SET is built for small teams learning together — two friends shipping a game, or a boss onboarding crew members.
-
 ### Spaces & roles
-Personal vaults + team spaces. Invite members by email as **editor** or **viewer**; owners manage everything.
+Invite members by email as **editors** or **viewers**. The workspace owner enables **Settings → Work surfaces → Learning Paths**. Open **Learning Paths** from the command palette (Ctrl / ⌘ K).
+
+### Turn a procedure into lessons
+Owners and editors can use **New path** to order existing pages and add notes. To start with a standard operating procedure (SOP) or guide, choose **Learning Paths → Import SOP**.
+
+Choose **Try an example** to load a short library handover into the empty text box. You can edit it or go straight to **Preview lessons** and **Suggest questions**. Nothing is shared until you create the path.
+
+1. Choose one or more DOCX, text-based PDF, Markdown or UTF-8 TXT files up to 10 MiB each, or paste text. For scanned PDFs, extract the text first. Move files up or down to set their order.
+2. Choose **Preview lessons**. Word documents keep simple numbered steps and bullets. Check complex lists, table rows and reading order against the original. Add any instructions that appear only in figures. The preview creates no pages.
+3. Check the path title, which starts with the first document's title. Use **Add documents** to append lessons to your draft. A failed or stopped preview leaves your existing lessons intact. Edit titles, reorder lessons or use **Split at cursor**. Use **Lesson note** for a tip or a workplace exercise. The whole path can have up to 40 lessons and 200,000 characters of lesson text.
+4. Use **Add recall question** to write a question and answer, or **Suggest questions** to find candidates in lessons without a question. Your browser looks for clear question-and-answer pairs, labeled fields and short lists. It uses the lesson text for answers and adds no advice. Check each suggestion against the source, edit it if needed, then choose **Keep question** or **Skip**.
+5. Choose **Create path**. Each lesson becomes a page visible to everyone in the workspace. If the connection drops, use **Retry import** in the same draft.
+
+### Save unfinished work
+After previewing a document or starting a revision, choose **Save draft** to save privately and close the editor. You can leave fields blank. Return to **Learning Paths → Your drafts → Resume**. If another tab changed, deleted or published the draft, choose **Save as new draft** to keep your edits separately.
+
+### Reuse or revise a path
+- **Clone with shared pages** creates a path for another group. Both paths use the same lesson pages. Editing a page changes what both groups see.
+- **New revision** starts with the current lesson text, notes and questions. Check the questions against your edits and review any warnings. Wiki links may open the original pages. Comments and H5P activities stay with the originals. Choose **Create revision** to create a separate path and new pages, leaving the original path and progress unchanged.
+
+Both start without assignments or progress. Lesson pages remain editable, so completion cannot certify which revision someone read.
 
 ### Assignments & deadlines
-On any Learning Path: **Assign** members, set a due date, save. Each member gets a **My assignments** section with progress bars and overdue highlighting; owners see per-member completion in the path's team progress panel.
+Assignment is optional. Choose **Assign**, select up to 100 members and set a due date if needed. To select a group, choose **Add by email** and paste one address per line or choose a UTF-8 CSV or TSV file with an **Email** column. Lists can contain up to 1,000 entries and 64 KiB.
+
+Choose **Review matches**. Check any missing addresses, then add matches to your selection. Only current workspace members can be added. Matching happens in your browser and sends no invitations. Choose **Save assignment** to confirm. If another editor already changed the roster or date, reload and check the latest selection.
+
+Open **Assign → Team progress** to see completed lessons for the saved roster. For groups, filter by completion status. A count of zero means no lessons have been marked complete. Learners can use **Calendar** in Learning Paths to download assignment deadlines.
+
+### Complete a lesson
+In **My Tasks**, choose **Start** or **Resume** on an assignment to open the first unfinished lesson you can access. You can also browse **Learning Paths → Assigned to me** or filter by path, lesson or note. Choose **Mark complete**, then **Next lesson** when you're ready.
+
+If you find a lesson through workspace search or a page link, choose **Open lesson** to see the completion controls. When a page is used more than once, use **Choose a lesson** to select the right course and step.
+
+If you start a course on your own, finish a lesson to add the course to **My Tasks → Continue learning**. You'll see the next available lesson there until you finish the course or it becomes an assignment. Learning path links in **Today’s brief** also keep the completion controls in view.
+
+### Practice from memory
+As soon as you complete a lesson with a recall question, choose **Open practice** to work on that path. **All practice** and **My Tasks → Practice now** include every path in the workspace. Try typing your answer from memory. Your response stays in this tab and clears when you move on. Choose **Show answer**, compare your response and rate your recall.
+
+- **Again** brings the question back in 10 minutes.
+- **Good** doubles the previous interval, with a minimum of one day.
+- **Easy** triples the previous interval, with a minimum of three days.
+
+Intervals stop growing at 90 days. **My Tasks** shows **Practice now** or your next practice time. **Undo completion** clears that lesson's schedule. Completing it again makes the question due immediately. Practice is ungraded and provides no certification.
+
+When you're caught up on a path, choose **Extra practice** to rehearse questions from completed lessons before a shift. Choose **Repeat later** to put a question at the end of this session or **Got it** to move on. With one question left, you can **Try again**. This session stays in your tab and leaves review times unchanged. **End session** checks for newly due reviews.
+
+When you're caught up and have a future review, choose **Download one-time calendar reminder**. Your browser creates an \`.ics\` file with the next review time and a link back to the same practice list. Import it into your calendar. Later schedule changes won't update that event.
 
 ### Notifications
 The bell shows assignments, synthesized **due-soon** reminders (within 7 days), and comment activity — with unread counts and mark-all-read.
 
 ### Comments & @mentions
-Every page has a collapsible comment thread (Ctrl/Cmd+Enter to post). Type @Name to mention a teammate — they get a mention notification (highlighted in the thread). Page owners and fellow commenters get notified about activity.
+Everyone in the workspace can read a page's comments. Owners and editors can write a comment and press Ctrl/Cmd+Enter to post. Type @Name to mention a teammate and notify them.
 
 ### My Tasks
-The **My Tasks** view (sidebar) gathers everything on your plate into one list: assigned learning paths with due dates and progress, plus every open checkbox task found across the space's pages. Checking a task off in My Tasks completes it in the source page instantly.
+**My Tasks** shows your assigned paths and open checkboxes from workspace pages. Filter by task or page title. Select the text to open the source page. Owners and editors can check off a task or **Undo** the last completion. If someone changed the page, refresh the list and check the updated line before trying again.
+
+Ask Copilot “What should I do next?” to see a preview. **Open My Tasks** takes you to the current list.
 
 ### Template kits
 Settings → Workspace → **Export kit** downloads all your templates as a shareable JSON file; **Import kit** clones them into any other space — perfect for rolling out a standard onboarding pack across teams.
 
-### A new-hire playbook
-1. Boss creates an "Onboarding" path from company pages/docs notebooks.
-2. Assigns it with a deadline; employee gets notified.
-3. Employee reads, comments, asks the grounded copilot about the SOPs.
-4. Boss watches the progress bar hit 100%.
-
-New tool at the company? Upload the manual as a source, generate a quiz, assign it. Done.
 `,
   },
   {
@@ -338,7 +381,7 @@ SET speaks the **Model Context Protocol** (Streamable HTTP, OAuth 2.1 + PKCE). P
 - **list_sources** *(notebookId: string)* — indexed sources with ingestion status.
 - **search_knowledge** *(query: string, notebookId?: string, limit?: number)* — hybrid semantic+keyword retrieval over a notebook's sources; returns cited excerpts with source name, page label and scores. Use before answering questions about your documents.
 - **list_study_decks** *()* / **get_deck** *(deckId: string)* — generated flashcards, quizzes, guides, audio scripts.
-- **list_my_tasks** *()* — assigned paths (due dates, progress) + open checkbox tasks across pages.
+- **list_my_tasks** *()* — assigned paths, due dates, courses you started on your own, progress, next lessons and open checkbox tasks. Includes personal practice counts and the next review time when available. Read-only.
 - **list_activity** *(limit?: number)* — the workspace activity feed.
 - **list_notifications** *()* — the user's assignments, due-soon, @mentions, comments.
 - **list_models_3d** *()* — 3D/CAD models (requires the 3D & CAD surface).

@@ -86,39 +86,32 @@ function markedInlineToNodes(raw: string): TNode[] {
   return out.filter((n) => n.text !== undefined && n.text !== '' || n.type === 'image');
 }
 
-function listToNodes(token: any, ordered: boolean): TNode {
-  const type = ordered ? 'orderedList' : 'bulletList';
-  const content: TNode[] = [];
+// Marked stores task flags on each list item. TipTap only accepts one item
+// type per list, so keep consecutive runs of tasks and bullets in order.
+function listToNodes(token: any): TNode[] {
+  const lists: TNode[] = [];
   for (const item of token.items ?? []) {
-    const children: TNode[] = [];
-    const flat = item.tokens ?? [];
-    let task: boolean | undefined;
-    let checked: boolean | undefined;
-    for (const t of flat) {
-      if (t.type === 'text' && typeof t.task === 'boolean') {
-        task = true;
-        checked = !!t.checked;
-        children.push({ type: 'paragraph', content: markedInlineToNodes(t.text ?? '') });
-      } else if (t.type === 'paragraph') {
-        children.push({ type: 'paragraph', content: markedInlineToNodes(t.raw?.replace(/\n$/, '') ?? '') });
-      } else if (t.type === 'text') {
-        children.push({ type: 'paragraph', content: markedInlineToNodes(t.text ?? '') });
-      } else {
-        const sub = blockToNode(t);
-        if (sub) children.push(sub);
-      }
-    }
-    if (task) {
-      content.push({
-        type: 'taskItem',
-        attrs: { checked },
-        content: children.length ? children : [{ type: 'paragraph' }],
-      });
-    } else {
-      content.push({ type: 'listItem', content: children.length ? children : [{ type: 'paragraph' }] });
+    const type = item.task ? 'taskList' : token.ordered ? 'orderedList' : 'bulletList';
+    if (lists[lists.length - 1]?.type !== type) lists.push({ type, content: [] });
+    const content = blocksToNodes(item.tokens ?? []);
+    if (content[0]?.type !== 'paragraph') content.unshift({ type: 'paragraph' });
+    lists[lists.length - 1].content!.push(item.task
+      ? { type: 'taskItem', attrs: { checked: !!item.checked }, content }
+      : { type: 'listItem', content });
+  }
+  return lists;
+}
+
+function blocksToNodes(tokens: any[]): TNode[] {
+  const content: TNode[] = [];
+  for (const token of tokens) {
+    if (token.type === 'list') content.push(...listToNodes(token));
+    else {
+      const node = blockToNode(token);
+      if (node) content.push(node);
     }
   }
-  return { type, content };
+  return content;
 }
 
 function tableToNode(token: any): TNode {
@@ -153,6 +146,8 @@ function blockToNode(token: any): TNode | null {
         attrs: { level: Math.min(6, Math.max(1, token.depth ?? 2)) },
         content: markedInlineToNodes(token.text ?? ''),
       };
+    case 'text':
+      return { type: 'paragraph', content: markedInlineToNodes(token.text ?? '') };
     case 'paragraph': {
       const raw = token.raw?.replace(/\n$/, '') ?? '';
       const br = raw.trim().match(BLOCKREF_RE);
@@ -173,13 +168,11 @@ function blockToNode(token: any): TNode | null {
         content: [{ type: 'text', text: token.text ?? '' }],
       };
     case 'blockquote': {
-      const content = (token.tokens ?? []).map(blockToNode).filter(Boolean) as TNode[];
+      const content = blocksToNodes(token.tokens ?? []);
       return { type: 'blockquote', content };
     }
     case 'hr':
       return { type: 'horizontalRule' };
-    case 'list':
-      return listToNodes(token, !!token.ordered);
     case 'table':
       return tableToNode(token);
     case 'space':
@@ -192,13 +185,7 @@ function blockToNode(token: any): TNode | null {
 
 /** Markdown  TipTap doc JSON. */
 export function mdToDoc(md: string): TNode {
-  const tokens = marked.lexer(md);
-  const content: TNode[] = [];
-  for (const t of tokens) {
-    const node = blockToNode(t);
-    if (node) content.push(node);
-  }
-  return { type: 'doc', content };
+  return { type: 'doc', content: blocksToNodes(marked.lexer(md)) };
 }
 
 function nodesToMd(nodes: TNode[] | undefined, listMarker = '- '): string {
@@ -275,24 +262,16 @@ export function nodeToMd(node: TNode, listMarker = '- ', indent = ''): string {
       return lines.join('\n');
     }
     case 'bulletList':
+    case 'taskList':
     case 'orderedList': {
       const marker = node.type === 'orderedList' ? '1. ' : listMarker;
-      return (node.content ?? [])
-        .map((item) => {
-          const kids = (item.content ?? []).map((c) => nodeToMd(c, node.type === 'orderedList' ? '1. ' : '- ', indent + '  ')).join('\n');
-          return `${indent}${marker}${kids.replace(/\n/g, `\n${indent}  `)}`;
-        })
-        .join('\n');
+      const continuation = indent + ' '.repeat(marker.length);
+      return (node.content ?? []).map(item => {
+        const box = node.type === 'taskList' ? (item.attrs?.checked ? '[x] ' : '[ ] ') : '';
+        const lines = (item.content ?? []).map(child => nodeToMd(child)).join('\n');
+        return indent + marker + box + lines.split('\n').join('\n' + continuation);
+      }).join('\n');
     }
-    case 'taskList':
-      return (node.content ?? [])
-        .map(
-          (item) =>
-            `${indent}- [${item.attrs?.checked ? 'x' : ' '}] ${(item.content ?? [])
-              .map((c) => nodeToMd(c, '- ', indent))
-              .join(' ')}`
-        )
-        .join('\n');
     case 'horizontalRule':
       return '---';
     default:
