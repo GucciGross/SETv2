@@ -134,6 +134,13 @@ body {
   line-height: 1.1;
   overflow-wrap: anywhere;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .set-onboarding[open] { transform-origin: center; animation: welcome-enter 180ms var(--set-ease); }
+  .set-onboarding-step { animation: welcome-step 140ms var(--set-ease); }
+  @keyframes welcome-enter { from { opacity: 0; transform: scale(.98); } }
+  @keyframes welcome-step { from { opacity: .4; transform: translateY(3px); } }
+}
+
 .set-kicker, .set-mono {
   font-family: var(--set-sans);
   font-size: .75rem;

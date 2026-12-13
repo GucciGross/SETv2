@@ -11,7 +11,6 @@ import {
 import { useApp, type PageMeta } from '../stores/app';
 import { api } from '../lib/api';
 import { isRunNotebook } from '../lib/utils';
-import { startTour } from '../lib/tour';
 import { Toasts } from './Toast';
 import { haptic } from '../lib/haptic';
 import { syncThemeFromAccount } from '../lib/theme';
@@ -223,7 +222,7 @@ export function AppShellInner() {
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
-  const onboarding = (user as any)?.onboarding;
+  const onboarding = user?.onboarding;
   const searchSpaceId = spaceId ?? currentSpaceId;
   const role = spaces.find(s => s.id === searchSpaceId)?.role;
   const canEdit = searchSpaceId === currentSpaceId && (role === 'editor' || role === 'owner');
@@ -290,7 +289,7 @@ export function AppShellInner() {
     return { bySubject, unfiled };
   }, [nbs, subjects]);
 
-  // first run: welcome + persona + tour (once per user, re-openable from the checklist)
+  // First run or an explicit restart from the dashboard. The tour stays optional.
   useEffect(() => {
     if (user && currentSpaceId && onboarding && !onboarding.welcomed) setWelcomeOpen(true);
   }, [user, currentSpaceId, onboarding]);
@@ -840,13 +839,9 @@ export function AppShellInner() {
       )}
 
       {/* First-run welcome */}
-      {welcomeOpen && (
-        <WelcomeModal
-          onDone={() => {
-            setWelcomeOpen(false);
-            setTimeout(() => startTour(), 350);
-          }}
-        />
+      {welcomeOpen && user && currentSpaceId && currentSpaceId === searchSpaceId && role && (
+        <WelcomeModal key={`${user.id}:${currentSpaceId}:${role}`} user={user} spaceId={currentSpaceId}
+          role={role} onDone={() => setWelcomeOpen(false)} />
       )}
     </div>
   );

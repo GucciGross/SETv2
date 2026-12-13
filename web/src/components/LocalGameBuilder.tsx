@@ -19,7 +19,7 @@ const action = 'set-btn inline-flex min-h-11 items-center justify-center gap-1.5
 const row = 'flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5';
 type Change = { model: string | null } | 'stop';
 
-export default function LocalGameBuilder({ spaceId }: { spaceId: string }) {
+export default function LocalGameBuilder({ spaceId, onboarding = false }: { spaceId: string; onboarding?: boolean }) {
   const title = useId();
   const url = '/spaces/' + spaceId + '/ai/game-builder';
   const { data, loading, error, reload } = useApiResource<Builder>(url);
@@ -60,7 +60,7 @@ export default function LocalGameBuilder({ spaceId }: { spaceId: string }) {
   const check = <button type="button" className={action} disabled={loading || sending}
     onClick={() => { setFailedChange(undefined); reload(); }}>{loading ? 'Checking…' : 'Check again'}</button>;
   const selected = data?.models.find(model => model.id === data.active);
-  return <section className="mt-7 min-w-0 text-sm text-set-text" aria-labelledby={title}>
+  return <section className={`min-w-0 text-sm text-set-text ${onboarding ? '' : 'mt-7'}`} aria-labelledby={title}>
     <h3 id={title} className="text-lg font-semibold tracking-tight">Local game builder</h3>
     {error ? <div className={row}>
       <p role="alert">Could not check the game builder. Check the connection and try again.</p>{check}
@@ -80,8 +80,11 @@ export default function LocalGameBuilder({ spaceId }: { spaceId: string }) {
         </details>
       </div> : <>
         <p className="mt-1 max-w-prose leading-relaxed text-set-dim">
-          Use a model on this server for new practice game drafts. Chat settings stay the same. Editors still choose when to publish.
+          {onboarding
+            ? 'Choose a model for new game drafts in this workspace. Chat settings stay the same.'
+            : 'Use a model on this server for new practice game drafts. Chat settings stay the same. Editors still choose when to publish.'}
         </p>
+        {onboarding && running && <p className="mt-1 text-set-dim">You can continue to SET while setup runs.</p>}
         <div className="mt-4 divide-y divide-set-border border-y border-set-border">
           <div className={row}>
             <p role="status" className="flex min-h-11 min-w-0 items-center gap-2 font-semibold">

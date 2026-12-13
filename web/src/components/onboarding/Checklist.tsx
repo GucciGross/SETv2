@@ -1,110 +1,106 @@
-import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Check, ChevronDown, Circle } from 'lucide-react';
 import { api } from '../../lib/api';
-import { useApp } from '../../stores/app';
-import { Check, Circle, Rocket, X, Sparkles } from 'lucide-react';
 import { startTour } from '../../lib/tour';
+import { useApiResource } from '../../lib/useApiResource';
+import { useApp } from '../../stores/app';
 
-const STEPS: { id: string; label: string; hint: string; to?: string }[] = [
-  { id: 'page', label: 'Create a page', hint: 'The Page button in the sidebar', to: 'page' },
-  { id: 'link', label: 'Link two pages', hint: 'Type [[Another Page]] — it builds the graph', to: 'graph' },
-  { id: 'provider', label: 'Connect an AI provider', hint: 'Bring your own key — chat and RAG turn on', to: 'settings' },
-  { id: 'copilot', label: 'Ask the copilot something', hint: 'It reads and writes your workspace', to: 'copilot' },
-  { id: 'invite', label: 'Invite a teammate', hint: 'Share the workspace with your team', to: 'settings' },
+const steps = [
+  { id: 'page', label: 'Create a page', hint: 'Choose New page in Pages.', to: 'pages' },
+  { id: 'link', label: 'Link two pages', hint: 'Open a page and type [[ to choose another.', to: 'pages' },
+  { id: 'invite', label: 'Invite a teammate', hint: 'Add people in Members.', to: 'settings?tab=members' },
 ];
 
-/**
- * Activation checklist for the dashboard. Completion comes from the server
- * (derived from real workspace data), so it can never drift from reality.
- */
-export default function Checklist({ onRevealWelcome }: { onRevealWelcome?: () => void }) {
-  const { spaceId } = useParams();
-  const navigate = useNavigate();
-  const { user } = useApp();
-  const [items, setItems] = useState<{ id: string; done: boolean }[]>([]);
-  const [hidden, setHidden] = useState((user as any)?.onboarding?.checklistHidden ?? false);
+interface Progress {
+  checklist?: { id: string; done: boolean }[];
+  onboarding?: { checklistHidden?: boolean };
+}
 
-  const load = async () => {
-    if (!spaceId) return;
-    const r = await api.get(`/users/onboarding?spaceId=${spaceId}`).catch(() => null);
-    if (r?.checklist) setItems(r.checklist);
-  };
+export default function Checklist({ spaceId, role }: { spaceId: string; role?: string }) {
+  const user = useApp(s => s.user);
+  const enabled = !!user && !user.onboarding?.checklistHidden && (role === 'owner' || role === 'editor');
+  const { data, loading, reload } = useApiResource<Progress>(enabled ? `/users/onboarding?spaceId=${spaceId}` : null);
+  // Match the Members tab. Private preview limits invitations to owners who are site admins.
+  const checkPreview = enabled && role === 'owner' && !user?.isSiteAdmin;
+  const meta = useApiResource<{ privatePreview?: boolean }>(checkPreview ? '/meta' : null);
+  const canInvite = role === 'owner' && (!checkPreview || (meta.data && !meta.data.privatePreview));
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const replay = useRef<HTMLButtonElement>(null);
+
+  const items = data?.onboarding?.checklistHidden ? [] : steps.flatMap(step => {
+    if (step.id === 'invite' && !canInvite) return [];
+    const done = data?.checklist?.find(item => item.id === step.id)?.done;
+    return typeof done === 'boolean' ? [{ ...step, done }] : [];
+  });
+  const done = items.filter(step => step.done).length;
   useEffect(() => {
-    load();
-    const t = setInterval(load, 15_000); // re-derive while the user works
-    return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spaceId]);
+    if (!items.length || loading) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) reload();
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [items.length, loading, reload]);
 
-  if (hidden || !items.length) return null;
-  const done = items.filter((i) => i.done).length;
-  const all = items.length;
-  const complete = done === all;
-
-  const dismiss = async () => {
-    setHidden(true);
-    await api.put('/users/onboarding', { checklistHidden: true });
-    useApp.setState({ user: { ...(user as any), onboarding: { ...(user as any)?.onboarding, checklistHidden: true } } });
-  };
-
-  const go = (to?: string) => {
-    if (to === 'copilot') {
-      // open the floating copilot overlay (CopilotKit's built-in toggle)
-      document.querySelector<HTMLButtonElement>("[data-slot='chat-toggle-button']")?.click();
-    } else if (to) {
-      navigate(`/app/space/${spaceId}/${to === 'page' ? '' : to}`.replace(/\/$/, ''));
+  async function dismiss() {
+    if (!user || saving) return;
+    setSaving(true);
+    setFailed(false);
+    try {
+      await api.put('/users/onboarding', { checklistHidden: true });
+      useApp.setState(s => s.user?.id === user.id
+        ? { user: { ...s.user, onboarding: { ...s.user.onboarding, checklistHidden: true } } }
+        : s);
+      requestAnimationFrame(() => replay.current?.focus());
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
     }
-  };
+  }
 
-  return (
-    <div className="set-card p-4 mb-6 relative">
-      <button className="absolute top-3 right-3 text-set-dim hover:text-set-text" onClick={dismiss} aria-label="Dismiss setup checklist">
-        <X size={14} />
+  const actions = <div className="flex flex-wrap items-center gap-x-4 text-xs text-set-dim">
+    <button type="button" ref={replay} onClick={() => startTour()} className="min-h-11 hover:text-set-text hover:underline">
+      Replay the tour
+    </button>
+    <button type="button" onClick={() => window.dispatchEvent(new Event('set:open-welcome'))}
+      className="min-h-11 hover:text-set-text hover:underline">
+      Review setup
+    </button>
+  </div>;
+
+  if ((!data && loading) || meta.loading) return null;
+  if (!items.length) return <div data-tour="checklist">{actions}</div>;
+
+  return <details data-tour="checklist" className="group">
+    <summary className="flex min-h-11 cursor-pointer list-none select-none items-center gap-2 text-sm">
+      <span className="font-medium">Getting started</span>
+      <span aria-hidden className="ml-auto h-1 w-16 overflow-hidden rounded-full bg-set-panel2">
+        <span className="block h-full bg-set-accent motion-safe:transition-[clip-path] motion-safe:duration-200"
+          style={{ clipPath: `inset(0 ${100 * (1 - done / items.length)}% 0 0 round 9px)` }} />
+      </span>
+      <span className="text-xs tabular-nums text-set-dim">{done} of {items.length}</span>
+      <ChevronDown size={14} aria-hidden className="text-set-dim motion-safe:transition-transform group-open:rotate-180" />
+    </summary>
+    <ul className="divide-y divide-set-border border-y border-set-border text-sm">
+      {items.map(item => <li key={item.id}>
+        {item.done ? <div className="flex min-h-11 items-center gap-2 text-set-dim">
+          <Check size={16} aria-hidden className="text-set-ok" />
+          {item.label}<span className="sr-only"> completed</span>
+        </div> : <Link to={`/app/space/${spaceId}/${item.to}`} className="flex min-h-11 items-start gap-2 py-2 hover:text-set-accent">
+          <Circle size={16} aria-hidden className="mt-0.5 shrink-0 text-set-dim" />
+          <span>{item.label}<span className="block text-xs text-set-dim">{item.hint}</span></span>
+        </Link>}
+      </li>)}
+    </ul>
+    <div className="flex flex-wrap items-center justify-between gap-x-4">
+      {actions}
+      <button type="button" aria-label="Dismiss setup checklist" onClick={dismiss} disabled={saving}
+        className="min-h-11 text-xs text-set-dim hover:text-set-text hover:underline disabled:opacity-60">
+        {saving ? 'Hiding…' : 'Dismiss'}
       </button>
-      <div className="flex items-center gap-2 mb-1">
-        <Rocket size={15} className="text-set-accent" />
-        <h3 className="text-sm font-semibold text-white">{complete ? 'Workspace ready' : 'Get this workspace ready'}</h3>
-        <span className="text-xs text-set-dim">{done} of {all}</span>
-      </div>
-      <div className="h-1 bg-set-panel2 rounded-full overflow-hidden mb-3 mt-2">
-        <div className="h-full bg-set-accent transition-all duration-500" style={{ width: `${(done / all) * 100}%` }} />
-      </div>
-      <div className="space-y-0.5">
-        {STEPS.map((s) => {
-          const state = items.find((i) => i.id === s.id);
-          const isDone = !!state?.done;
-          return (
-            <button
-              key={s.id}
-              onClick={() => !isDone && go(s.to)}
-              className={`w-full flex items-start gap-2.5 py-1.5 px-1 rounded text-left ${isDone ? 'opacity-60 cursor-default' : 'hover:bg-set-panel2/40'}`}
-            >
-              <span className={`mt-0.5 shrink-0 ${isDone ? 'text-set-ok' : 'text-set-dim'}`}>
-                {isDone ? <Check size={15} /> : <Circle size={15} />}
-              </span>
-              <span className="flex-1 min-w-0">
-                <span className={`block text-sm ${isDone ? 'text-set-dim line-through' : 'text-white'}`}>{s.label}</span>
-                {!isDone && <span className="block text-[11px] text-set-dim">{s.hint}</span>}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      {complete && (
-        <div className="mt-3 pt-3 border-t border-set-border/50 flex items-center gap-2 text-xs text-set-dim">
-          <Sparkles size={13} className="text-set-ok" /> All set — this workspace is fully activated.
-        </div>
-      )}
-      <div className="mt-3 pt-2 border-t border-set-border/40 flex gap-3 text-[11px]">
-        <button className="text-set-accent hover:underline" onClick={() => startTour()}>
-          Replay the tour
-        </button>
-        {onRevealWelcome && (
-          <button className="text-set-dim hover:text-set-text" onClick={onRevealWelcome}>
-            Change starter setup
-          </button>
-        )}
-      </div>
     </div>
-  );
+    {failed && <p role="alert" className="text-xs text-set-err">Couldn’t hide the checklist. Try again.</p>}
+  </details>;
 }

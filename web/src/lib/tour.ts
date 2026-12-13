@@ -50,7 +50,7 @@ export const TOUR_STEPS: (DriveStep & { mobile?: boolean })[] = [
     element: "[data-slot='chat-toggle-button']",
     popover: {
       title: 'The copilot',
-      description: 'Your on-screen guide and workspace agent in one — floating on every page. It explains what you are looking at, writes into your notes, runs the tour, and can search, create and study anything in the workspace. Bring your own LLM key in Settings → AI Providers.',
+      description: 'Copilot can search your workspace and help you write notes. You can connect it later in Settings → AI Providers.',
       side: 'top',
       align: 'end',
     },
@@ -59,7 +59,7 @@ export const TOUR_STEPS: (DriveStep & { mobile?: boolean })[] = [
     element: '[data-tour="checklist"]',
     popover: {
       title: 'You are in control',
-      description: 'Self-hosted, your Postgres, your keys. The dashboard checklist tracks the few steps to a fully-activated workspace.',
+      description: 'You can revisit setup or replay this tour from Getting started on your dashboard.',
       side: 'top',
       align: 'center',
     },

@@ -23,7 +23,7 @@ Thanks for helping build the open-source Knowledge + Learning OS.
 Run Vite on loopback from the web directory with `npm run dev -- --host 127.0.0.1 --strictPort`. In a separate shell with Python Playwright, Chromium and WebKit installed, run the relevant scripts from the repository root. The browser tests use synthetic HTTP responses and need no account, database or AI provider.
 
 ```sh
-for feature in workspace-design workspace-search reading-preferences notebook-citations \
+for feature in workspace-design onboarding workspace-search reading-preferences notebook-citations \
   learning-paths training training-sheet training-game sop-changes h5p-player local-games daily-challenge study-notes practice-plan \
   path-lesson my-tasks notifications viewer-controls \
   page-sheets page-autosave editor-toolbar editor-suggestions optional-views

@@ -5,6 +5,13 @@ export interface User {
   id: string;
   email: string;
   name: string;
+  onboarding?: {
+    welcomed?: boolean;
+    persona?: string;
+    seededSpaces?: string[];
+    checklistHidden?: boolean;
+    tourDone?: boolean;
+  };
   /** Server-computed from users.is_site_admin; never client-settable. */
   isSiteAdmin?: boolean;
 }

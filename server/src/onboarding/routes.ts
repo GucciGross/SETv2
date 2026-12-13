@@ -1,9 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import crypto from 'node:crypto';
-import { one, q } from '../db.js';
+import { one, pool, q } from '../db.js';
 import { requireUser, requireSpace } from '../lib/http.js';
-import { getProvider } from '../llm/router.js';
 import { ingestSource } from '../rag/search.js';
 import { syncLinks } from '../pages/routes.js';
 import { mdToDoc } from '../lib/markdown.js';
@@ -25,7 +24,6 @@ export type OnboardingState = {
 const patchSchema = z.object({
   persona: z.enum(['personal', 'team', 'study', 'builder']).optional(),
   welcomed: z.boolean().optional(),
-  seededSpaces: z.array(z.string().uuid()).optional(),
   checklistHidden: z.boolean().optional(),
   tourDone: z.boolean().optional(),
 });
@@ -35,10 +33,13 @@ async function getState(userId: string): Promise<OnboardingState> {
   return row?.onboarding ?? {};
 }
 
-async function patchState(userId: string, patch: OnboardingState): Promise<OnboardingState> {
-  const next = { ...(await getState(userId)), ...patch };
-  await q(`UPDATE users SET onboarding = $2 WHERE id = $1`, [userId, JSON.stringify(next)]);
-  return next;
+async function patchState(userId: string, patch: OnboardingState, query = q): Promise<OnboardingState> {
+  // Merge preferences without losing a seed receipt saved in another tab.
+  const [row] = await query<{ onboarding: OnboardingState }>(
+    `UPDATE users SET onboarding = COALESCE(onboarding, '{}'::jsonb) || $2::jsonb WHERE id = $1 RETURNING onboarding`,
+    [userId, JSON.stringify(patch)]
+  );
+  return row.onboarding;
 }
 
 /** Checklist completion derived from workspace data — the source of truth. */
@@ -67,6 +68,7 @@ export async function onboardingRoutes(app: FastifyInstance) {
     const user = await requireUser(req, reply);
     if (!user) return;
     const spaceId = (req.query as any).spaceId;
+    if (spaceId !== undefined && !(await requireSpace(req, reply, spaceId))) return;
     const state = await getState(user.id);
     const checklist = spaceId ? await deriveChecklist(user.id, spaceId) : [];
     return { onboarding: state, checklist };
@@ -81,16 +83,44 @@ export async function onboardingRoutes(app: FastifyInstance) {
   });
 
   /** Seed persona-shaped starter content into a space. Idempotent per user. */
-  app.post('/spaces/:spaceId/onboarding/seed', async (req, reply) => {
-    const user = await requireUser(req, reply);
-    if (!user) return;
-    const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId))) return;
+  app.post<{ Params: { spaceId: string } }>('/spaces/:spaceId/onboarding/seed', async (req, reply) => {
+    const spaceId = req.params.spaceId.toLowerCase();
+    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    const userId = req.user!.id;
     const { persona } = z.object({ persona: z.enum(['personal', 'team', 'study', 'builder']) }).parse(req.body);
 
-    const state = await getState(user.id);
-    if (state.seededSpaces?.includes(spaceId)) return { seeded: false, alreadySeeded: true };
+    // Serialize a retry with the first request. The content and receipt either
+    // commit together or both roll back before a second attempt can proceed.
+    const client = await pool.connect();
+    let sourceId: string | undefined;
+    try {
+      await client.query('BEGIN');
+      const query: typeof q = async (sql, params) => (await client.query(sql, params)).rows;
+      const [row] = await query<{ onboarding: OnboardingState | null }>(
+        'SELECT onboarding FROM users WHERE id = $1 FOR UPDATE', [userId]
+      );
+      const seeded = row.onboarding?.seededSpaces ?? [];
+      if (seeded.some(id => id.toLowerCase() === spaceId)) {
+        await client.query('COMMIT');
+        return { seeded: false, alreadySeeded: true };
+      }
+      sourceId = await writeStarter(spaceId, userId, persona, query);
+      await patchState(userId, { persona, seededSpaces: [...seeded, spaceId] }, query);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+    // The new source is visible to the indexer after commit. No model calls
+    // during onboarding, even when the workspace already has a provider.
+    if (sourceId) await ingestSource(sourceId, null, { skipAutoNotes: true });
+    return { seeded: true };
+  });
 
+  async function writeStarter(spaceId: string, userId: string, persona: string, query: typeof q) {
+    const first = async <T>(sql: string, params: unknown[]) => (await query<T>(sql, params))[0];
     const col = (name: string, type: string, options?: string[]) => ({
       id: crypto.randomUUID(),
       name,
@@ -99,53 +129,50 @@ export async function onboardingRoutes(app: FastifyInstance) {
     });
 
     const mkPage = async (title: string, markdown: string) => {
-      const p = await one<{ id: string }>(
-        `INSERT INTO pages (space_id, title, content, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
-        [spaceId, title, JSON.stringify(mdToDoc(markdown)), user.id]
+      const p = await first<{ id: string }>(
+        `INSERT INTO pages (space_id, title, content, created_by, markdown) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [spaceId, title, JSON.stringify(mdToDoc(markdown)), userId, markdown]
       );
-      await q(`UPDATE pages SET markdown = $2, updated_at = now() WHERE id = $1`, [p!.id, markdown]);
       // the seeded pages carry [[wiki links]] on purpose — without this the
       // graph (and the 'link' checklist item) stays empty on day one
-      await syncLinks(p!.id, spaceId, markdown);
-      return p!.id;
+      await syncLinks(p.id, spaceId, markdown, query);
+      return p.id;
     };
     const mkDb = async (name: string, schema: any[]) =>
-      (await one<{ id: string }>(`INSERT INTO databases (space_id, name, schema) VALUES ($1, $2, $3) RETURNING id`, [
+      (await first<{ id: string }>(`INSERT INTO databases (space_id, name, schema) VALUES ($1, $2, $3) RETURNING id`, [
         spaceId,
         name,
         JSON.stringify(schema),
-      ]))!.id;
+      ])).id;
     const mkRow = async (dbId: string, cells: Record<string, string>, sort: number) => {
-      const page = await one<{ id: string }>(
+      const page = await first<{ id: string }>(
         `INSERT INTO pages (space_id, title, created_by, sort_order) VALUES ($1, $2, $3, $4) RETURNING id`,
-        [spaceId, cells.Name ?? 'Item', user.id, sort]
+        [spaceId, cells.Name ?? 'Item', userId, sort]
       );
-      const db = await one<{ schema: any[] }>(`SELECT schema FROM databases WHERE id = $1`, [dbId]);
+      const db = await first<{ schema: any[] }>(`SELECT schema FROM databases WHERE id = $1`, [dbId]);
       const byName = new Map<string, string>((db?.schema ?? []).map((c: any) => [String(c.name).toLowerCase(), c.id]));
       const values: Record<string, any> = {};
       for (const [k, v] of Object.entries(cells)) {
         const c = byName.get(k.toLowerCase());
         if (c) values[c] = v;
       }
-      await q(`INSERT INTO db_rows (database_id, page_id, cells, sort_order) VALUES ($1, $2, $3, $4)`, [
+      await query(`INSERT INTO db_rows (database_id, page_id, cells, sort_order) VALUES ($1, $2, $3, $4)`, [
         dbId,
-        page!.id,
+        page.id,
         JSON.stringify(values),
         sort,
       ]);
     };
     const mkNotebookSource = async (title: string, text: string) => {
-      const nb = await one<{ id: string }>(
-        `INSERT INTO notebooks (space_id, title, created_by) VALUES ($1, $2, $3) RETURNING id`,
-        [spaceId, title, user.id]
+      const nb = await first<{ id: string }>(
+        `INSERT INTO notebooks (space_id, title) VALUES ($1, $2) RETURNING id`,
+        [spaceId, title]
       );
-      const src = await one<{ id: string }>(
+      const src = await first<{ id: string }>(
         `INSERT INTO sources (notebook_id, kind, name, size_bytes, text_content, status) VALUES ($1, 'text', $2, $3, $4, 'pending') RETURNING id`,
-        [nb!.id, title, text.length, text]
+        [nb.id, title, text.length, text]
       );
-      const provider = await getProvider(spaceId).catch(() => null);
-      void ingestSource(src!.id, provider).catch(() => {});
-      return nb!.id;
+      return src.id;
     };
 
     if (persona === 'personal') {
@@ -167,7 +194,7 @@ export async function onboardingRoutes(app: FastifyInstance) {
       await mkPage('Study Home', `# Study Home\n\n- Current subjects live in notebooks (sidebar)\n- Make flashcards from any notebook with one click\n- Daily plan: review due cards, then one new source\n\nNotes on method: [[How I Study]] · keep a [[Learning Log]]\n`);
       await mkPage('How I Study', `# How I Study\n\n1. Skim the source, note questions\n2. Read actively — summarize each section in one line\n3. Generate flashcards, review daily\n4. Teach it: write an explainer page from memory\n\nTrack it all from [[Study Home]], and log every session in the [[Learning Log]].\n`);
       await mkPage('Learning Log', `# Learning Log\n\nOne line per session. Small and honest beats long and rare.\n\n| Date | What I studied | One thing I learned |\n| --- | --- | --- |\n|  |  |  |\n\nMethod refresher: [[How I Study]] · overview: [[Study Home]]\n`);
-      await mkNotebookSource(
+      return mkNotebookSource(
         'Sample Notebook — Getting Started',
         'What is SET\n\nSET is a Knowledge and Learning OS. You upload sources to notebooks, ask grounded questions with citations, and turn any notebook into flashcards and quizzes. This sample source exists so you can try search and citations immediately. Ask the copilot: what is SET?\n\nWhy notebooks\n\nEvery answer the copilot gives in a notebook cites the exact chunk it came from, so you can verify anything in one click. Sources can be PDFs, markdown, plain text, web pages or transcripts.'
       );
@@ -180,8 +207,5 @@ export async function onboardingRoutes(app: FastifyInstance) {
       await mkRow(db, { Name: 'set-api', Tier: '1', Repo: 'SETv2/server' }, 0);
       await mkRow(db, { Name: 'set-web', Tier: '1', Repo: 'SETv2/web' }, 1);
     }
-
-    await patchState(user.id, { persona, seededSpaces: [...(state.seededSpaces ?? []), spaceId] });
-    return { seeded: true };
-  });
+  }
 }

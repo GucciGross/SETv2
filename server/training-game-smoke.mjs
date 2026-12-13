@@ -9,7 +9,9 @@ const origin = 'http://127.0.0.1:' + port;
 async function api(who, path, body, status = 200, method = body ? 'POST' : 'GET') {
   const response = await fetch(origin + '/api' + path, {
     method, redirect: 'error',
-    headers: { ...(who && { authorization: 'Bearer ' + who.token }), ...(body && { 'content-type': 'application/json' }) },
+    // The deployment fixture serves both HTTP and HTTPS and has no default
+    // APP_URL. Send the browser's origin so the player can bind its grant.
+    headers: { ...(who && { authorization: 'Bearer ' + who.token }), ...(body && { 'content-type': 'application/json', origin }) },
     body: body && JSON.stringify(body),
   });
   assert.equal(response.status, status, method + ' ' + path + ' returned ' + response.status);

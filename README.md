@@ -1,338 +1,208 @@
-<div align="center">
+# SET
 
-<img src="docs/assets/banner-dither.png" alt="SET — Knowledge + Learning OS" width="100%" />
+SET is an open-source, self-hosted workspace for team learning. Turn a standard operating procedure (SOP) into lessons, let employees practice a handover, and assign a short refresher when the procedure changes.
 
-[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-34D399?style=flat-square)](./LICENSE)
-[![Self-hosted](https://img.shields.io/badge/self--hosted-docker--compose-6C8CFF?style=flat-square&logo=docker&logoColor=white)](#-quick-start)
-[![BYOK](https://img.shields.io/badge/LLM-bring--your--own--key-8B5CF6?style=flat-square)](#connect-an-llm-byok)
-[![MCP](https://img.shields.io/badge/MCP-native-×40_tools-A78BFA?style=flat-square)](#-built-for-agents-not-just-humans)
+**You can import documents, build interactive games and schedule practice without an AI provider.** Connect a model when you want help writing scenarios, researching sources or working with Copilot.
 
-*Your notes. Your graph. Your research. Your models. Your machine.*
+[Quick start](#quick-start) · [First learning path](#create-your-first-learning-path) · [AI and subscriptions](#ai-and-subscriptions) · [Self-hosting](#operating-set) · [Contributing](#development)
 
-**Structured workspace · connected knowledge graph · grounded AI research with citations · an agent that can see your screen and use your apps**
+![A learner chooses what to tell a teammate who is taking over the library returns desk.](docs/assets/learning-handover.png)
 
-</div>
+## Quick start
 
-```bash
-$ git clone https://github.com/GucciGross/SETv2.git set && cd set
-$ bash scripts/init-env.sh && docker compose up -d
-$ open http://localhost:8080        # that's it — Postgres, Redis, API, UI
-```
-
----
-
-## ▚ Why SET exists
-
-Every team has the same problem: knowledge scattered across five tools, AI that
-hallucinates because it can't see your documents, and learning that happens once
-in an onboarding doc and is never revisited. SET is one self-hosted stack that
-treats **knowledge, research, and learning as a single system** — with an agent
-that is actually grounded in your content, and (optionally) can see and operate
-your desktop when you ask it to.
-
-| Layer | What you get |
-|---|---|
-| 📝 **Structured Workspace** | Rich block editor (TipTap) with tables, images, highlights, slash menu & `[[autocomplete]]`, page version history with diff + restore, relational databases with table/kanban/calendar/gallery views, spaces, roles & permissions |
-| 🕸 **Knowledge Graph** | Wiki links with bidirectional backlinks, unlinked mentions, block references with permanent IDs, live force-directed graph, full Markdown round-trip, daily notes, Obsidian & Notion import, revocable public share links |
-| 🔬 **Grounded Research** | Multi-source notebooks (PDF / web / transcripts / datasets, OCR for scanned PDFs via Firecrawl AnyDoc), web clipper bookmarklet, structure-aware chunking with human-in-the-loop correction, chat with inline `[1] [2]` citations, BibTeX export, deep-research runs with a formatted paper view, knowledge views (mind map / tree / timeline / index) |
-| 🎓 **Learning System** | Generated flashcards, quizzes (practice or assessed: timed, shuffled, attempt caps, bank draws, manually-graded open answers), study guides & two-host audio overviews, SM-2 spaced repetition, learning paths with deadlines and per-member progress, gradebook CSV export |
-| 🤖 **AI Copilot** | Streaming agent runtime with workspace tools, human-in-the-loop approvals, generative UI (cards, tables, forms, quizzes, flashcards, 3D viewers) rendered natively in chat |
-| 🤝 **Teams** | Spaces + roles with an audited activity trail (filterable, CSV-exportable), assignments with deadlines, roster CSV invite, course cloning, web push notifications, comments, My Tasks |
-| 🖥 **Computer Use** *(new)* | The agent sees real desktop apps — annotated captures (screenshot + numbered element index) — and can click, type and scroll **only** with your explicit opt-in, action-by-action approval |
-
-### Optional work surfaces — power features are opt-in
-
-Toggle per workspace in Settings. Not a CAD person? You'll never see the 3D surface.
-
-`Coding` (editor + sandboxed JS runner) · `Terminal` (workspace console with grounded search) · `3D & CAD` (GLB/STL/OBJ, URDF robotics with animated joints, STEP import) · `Library` (curated HuggingFace datasets importable into notebooks) · `Learning Paths` · `Canvas` (infinite-canvas spatial view) · `WandGx Builder` (start app builds from any page — the copilot or MCP can too; repo + live URL land in the page's Build log — see [WANDGX.md](WANDGX.md))
-
-Seed a learning workspace from the [project-based-learning](https://github.com/practical-tutorials/project-based-learning) catalog — 445 build-it-yourself tutorials across 22 languages as wiki-linked pages, a Projects tracker and a Project Brief template:
+For a fresh local installation, use Git, Bash and Docker with Compose v2. On Windows, run these commands in Git Bash or WSL with Docker available.
 
 ```bash
-cd server && npm run import:pbl -- --space=<spaceId>   # idempotent, re-run anytime
+git clone https://github.com/GucciGross/SETv2.git set
+cd set
+git rev-parse HEAD
+bash scripts/init-env.sh
+docker compose up -d --build
 ```
 
----
+The initializer creates a private `.env` with random secrets, loopback bindings and telemetry disabled. It preserves an existing file. Compose starts the web app, API, PostgreSQL with pgvector, and Redis. The first build prepares the H5P editor and player for interactive activities.
 
-## ▞ The interface speaks dither
-
-SET has a design language of its own — **dither** — not another glassmorphism
-clone. The whole UI runs on `dither-kit`, a small Bayer-ordered dither engine
-(`web/src/components/dither-kit/`): charts paint as ordered-dither fields with
-bloom, empty states get deterministic pixel avatars, hero panels carry dither
-gradient washes, and the app icon is the same algorithm — an Inter Black "S"
-quantized to a dither grid, solid at the floor and dissolving upward.
-
-| | |
-|---|---|
-| ![SET dashboard](docs/assets/dashboard-dither.png) | ![SET landing](docs/assets/landing-dither.png) |
-| *Dashboard — dithered hero, numbered stat cards, dither avatars* | *Landing — instrument layout, spec plate, terminal install* |
-
-And yes, it installs as a PWA with the dithered mark on your home screen:
-
-<p align="center"><img src="docs/assets/icon-dither.png" width="96" alt="SET dithered app icon" /></p>
-
----
-
-## ▙ The agent that uses your computer
-
-Phase 4 shipped a full computer-use loop for Linux desktops (macOS/Windows via
-the same driver), adapted from the [hermes-agent](https://github.com/NousResearch/hermes-agent)
-computer-use stack (MIT, Nous Research) onto SET's companion architecture:
-
-```
-You:     "Use screen_capture on the Calculator and tell me what the display shows."
-
-Copilot: [screen_capture → screenshot + 404-element index renders in chat]
-         "The display shows 77875, and you're in Scientific mode."
-
-You:     "Click the 7 button."
-
-Copilot: [screen_act → click element [202] → fresh capture]
-         "Done — display went 77875 → 778757."
-```
-
-![The copilot reading a native app](docs/assets/copilot-computer-use.png)
-
-**How it works.** Your local **teaching companion** (a small Python process on
-your machine) pairs with your SET instance via a revocable token and speaks to
-[cua-driver](https://github.com/trycua/cua-driver-rs). `screen_capture` returns
-a grounding pair: a downscaled screenshot *and* an AT-SPI element index —
-`[199] push button "5" (156,359 64x44)` — so **vision and non-vision models can
-both act** (vision routing decides, per model, whether the image rides along).
-Every action is followed by an automatic re-capture so the agent verifies its
-own effects instead of trusting them.
-
-**Safety is layered, and defaults to watching, not touching:**
-
-| Layer | Behavior |
-|---|---|
-| Observe-only default | Captures, element indexes and demos work with input actions **off** |
-| Machine opt-in | Clicks/typing require the companion started with `SET_ALLOW_INPUT=1` |
-| Action approval | Write actions can require per-call Approve/Reject in the chat |
-| Revocable pairing | Kill the companion's token in Settings anytime |
-| Honesty | Driver `effect: unverifiable` verdicts are surfaced so the model re-grounds instead of assuming success |
-
----
-
-## ▛ Built for agents, not just humans
-
-SET speaks the **Model Context Protocol** natively — 40 tools, grounded
-citations, OAuth 2.1 consent. Connect Claude, ChatGPT, Cursor or any MCP client
-in under a minute from `/agents`. The same engine backs the built-in copilot:
-`search_workspace`, `read_page`, `create_page`, `append_to_page`,
-`search_knowledge` (hybrid RRF), `generate_study_material`, `screen_capture`,
-`screen_act`, `render_ui`, and more — with streaming AG-UI events, tool results
-rendered as rich UI, and write-tools behind human approval.
-
----
-
-## ▜ Quick start (Docker)
+Check readiness after startup. If the check fails, inspect the service status and try again once the API has finished migrating.
 
 ```bash
-bash scripts/init-env.sh   # fresh installs only; keeps an existing .env
-docker compose up -d        # server + web + Postgres(pgvector) + Redis
-open http://localhost:8080
+docker compose ps
+curl -fsS http://127.0.0.1:8080/api/ready
 ```
 
-The initializer creates a mode-600 `.env` with random secrets, binds to loopback,
-and disables telemetry. Create your first account and any pilot test accounts locally, then set
-`REGISTRATION_OPEN=0` in `.env` and run `docker compose up -d` again to close
-password sign-ups. Regular invites do not create accounts when password sign-ups are
-closed; recipients need an existing account. Only configure SSO if the identity provider restricts access
-to the intended users. For private team access, use a trusted TLS reverse proxy
-or VPN, set `APP_URL` and `WEB_ORIGIN` to the actual origin, and keep published
-ports off the public network. For a reverse proxy running on the Docker host,
-leave the bind on loopback. If your VPN needs a directly bound interface, set
-`SET_BIND_IP` to that interface's address, not all interfaces.
+Open [localhost:8080](http://localhost:8080), create a SET account and open a workspace. Once the intended local accounts exist, set `REGISTRATION_OPEN=0` in `.env` and run `docker compose up -d` again. Standard invitations require an existing account when registration is closed.
 
-Existing installs keep their `.env` and volumes. If still using sample credentials,
-coordinate database password rotation (editing `.env` alone won't change a
-password in an existing database), and replace the signing secret (signs users out).
-See [`.env.example`](.env.example) for optional settings.
+This setup is for a trusted local machine. Read [Operating SET](#operating-set) before giving a team access. For a reproducible deployment, pin a reviewed revision and save its full SHA. The training features below were added after `v2.2.0-rc.1`.
 
-With `SET_TLS=1`, Compose stores generated certificates in the `web_certs`
-volume. To keep an existing certificate from the previous default directory,
-set `SET_TLS_CERT_DIR=./web/certs-not-mounted` in `.env` before upgrading.
-Otherwise the first HTTPS start generates a new self-signed certificate.
-An explicit `SET_TLS_CERT_DIR` continues to use the specified host directory.
+## Create your first learning path
 
-For a **local throwaway** installation only, seed a demo workspace:
+1. **Enable Learning Paths.** An owner turns this on under **Settings → Work surfaces**. New workspaces have it disabled by default.
+2. **Try the example.** As an editor or owner, open **Learning Paths → Import SOP → Try an example → Preview lessons**. The sample uses a library handover, so you can try the workflow without uploading company material.
+3. **Review the lessons.** Check the order, headings, and proposed recall questions. Edit the answer key and use **Preview as learner**. **Save draft** keeps the import private.
+4. **Choose a practice game.** Leave **Choose from the lessons** selected, choose a specific format, or skip the game. **Create path** makes the lesson pages visible to the workspace. The game stays in draft.
+5. **Play before publishing.** Select **Review game**, try a wrong answer, check the correction and use the phone preview. Choose **Publish saved draft** when ready. If game creation fails, the path is still saved. Retry from **Activities → Make a game**.
+6. **Assign the path.** Pick members and an optional due date. They find the assignment in **My Tasks**. Use **Team progress** to see completion by learner or by lesson.
 
-```bash
-SEED_DEMO=1 docker compose up -d    # login: demo@set.local / demo-demo
-```
+### Bring your own material
 
-The demo ships linked pages, an experiments database with all four views, an
-indexed research notebook (chat-ready with zero LLM setup), a learning path,
-and an animated URDF robot arm in the 3D viewer.
+| Source | How to prepare it |
+| --- | --- |
+| Word, PowerPoint or PDF | Use DOCX, PPTX or a PDF with selectable text. Run OCR on scans first. Check slide content, lists and tables in the preview. |
+| Pasted text, Markdown or TXT | Use `#` for the path title, `##` for each lesson and numbered steps for procedures. Add a `Q:` line followed by an `A:` line for a specific recall question. |
+| CSV or TSV | Export as UTF-8 with `Lesson title` and `Lesson text` columns. Optionally include `Lesson note` and a paired `Question` and `Answer`. The importer includes a sample CSV. |
 
-### Connect an LLM (BYOK)
+You can combine files. The limits are 10 MiB per file, 40 lessons per path and 200,000 characters of lesson text in total. Review the extracted text before sharing it. Embedded media and speaker notes do not become lessons.
 
-Everything except chat/generation works with no LLM at all (search and
-embeddings fall back to a deterministic built-in hash index). For the full
-experience add any OpenAI-compatible provider in **Settings → AI Providers**:
+### Choose an activity
 
-| Provider | Base URL | Notes |
-|---|---|---|
-| Ollama (local) | `http://host.docker.internal:11434/v1` | `ollama pull llama3.1` + `nomic-embed-text` |
-| LM Studio | `http://host.docker.internal:1234/v1` | start the local server |
-| vLLM | `http://your-host:8000/v1` | any hosted model |
-| OpenAI / OpenRouter / Groq / Z.AI | official URLs | API key |
+| Learning goal | H5P formats | Source material |
+| --- | --- | --- |
+| Remember a procedure in order | Rebuild the steps | A numbered list of 3–8 short, distinct steps |
+| Decide what comes next | Decision trail, Quick quiz | A numbered procedure or distinct questions and answers |
+| Coach a teammate or correct a bad handover | Role-play a handover, Find the mistake | A numbered procedure or at least two recall questions with different short answers |
+| Recall key details | Missing words, Recall cards | Short sentences, excerpts or question and answer pairs |
 
-Or run Ollama inside the stack: `docker compose --profile ollama up -d`.
+These are the seven formats SET can build from a path. [H5P Studio](docs/H5P_STUDIO.md) also supports manual authoring, package import and export, and publishing revisions. Editors and authorized agents can build games from existing paths.
 
-For optional local AI, the self-hosted operator starts Ollama and authorizes specific workspaces once. Owners can then open **Settings → AI Providers → Local game builder** and choose **Install & use**. Ollama downloads the selected model automatically. SET tests it before switching. Employees use the usual SOP import. See [local game setup](docs/H5P_STUDIO.md#local-game-builder) for requirements, privacy and fallback behavior.
+### Practice over time
 
-### Computer use setup (optional)
+Completing a lesson with a recall question puts it in the learner's practice queue. **Daily challenge** draws up to five due questions. Ratings schedule the next review. Typed practice answers stay in the browser.
 
-1. Install [cua-driver](https://github.com/trycua/cua-driver-rs) and start it: `cua-driver serve`
-2. SET → **Settings → Companion** → create a pairing token
-3. Run the companion on your desktop:
+- **Again** schedules a review in ten minutes and offers a cue on the next attempt. Repeated difficulty starts guided recall when a word can be hidden, then removes the cue for a fresh attempt.
+- Two consecutive **Good** or **Easy** ratings prompt the learner to apply the lesson to a workplace example.
+- **Review plan → Rehearse** and extra practice leave the schedule alone. Learners can keep private study notes alongside the lesson.
+
+Difficulty follows the learner’s own ratings. H5P results are practice feedback and do not affect assessed grades or mark lessons complete.
+
+### Update an SOP
+
+Open **Compare SOP** on the current path and supply the replacement. SET highlights changes side by side. Select the new or changed lessons, choose **Review refresher**, then **Create refresher**. The new path starts unassigned. The original pages, assignments and progress stay intact.
+
+![The editor compares a changed cart location and selects one lesson for a refresher.](docs/assets/learning-sop-comparison.png)
+
+Comparison runs when you supply a replacement. Check removals and order manually. If both a heading and its text change, the lesson can appear as a removal and an addition. Use **New revision** for a complete replacement. **Clone with shared pages** keeps links to the original editable pages. A completion record alone cannot certify which wording someone read.
+
+## AI and subscriptions
+
+On your first visit, pick a starter kit or select **Skip setup** to leave your pages alone. SET then offers the AI options available for your role and server.
+
+- **Sign in with ChatGPT** connects your own Copilot on an eligible self-hosted installation. Sign in on OpenAI’s page, then select **Use Codex for my Copilot**.
+- **Use a local model** lets owners set up the game builder in approved workspaces. Owners and editors can select **Find local models** to discover Ollama or LM Studio, then choose whether to enable chat for everyone. Installing a game model leaves chat settings alone.
+- **Continue without AI** skips new connections, model downloads and discovery. You can still import documents, make games and schedule practice. Existing connections stay as they are.
+
+Select **Review setup** on the dashboard to revisit the choices. Use **Settings → AI Providers** to change an existing connection. Each feature has separate permissions and usage limits.
+
+| What you want | Where to configure it | Who uses it |
+| --- | --- | --- |
+| Personal ChatGPT access for interactive Copilot | **Settings → AI Providers → Sign in with ChatGPT** | The connected SET user on an eligible installation |
+| Local help drafting training games | **Settings → AI Providers → Local game builder** | Editors and authorized agents in an approved workspace |
+| Chat, notebook generation or embeddings | **Settings → AI Providers → Workspace providers** | Workspace members, using the configured provider |
+| Access to SET tools from an external client | **Settings → MCP** | The client, within the user's granted workspace and permissions |
+
+### ChatGPT for personal Copilot
+
+The default self-hosted Compose build includes the official Codex CLI. On a trusted local installation, select **Sign in with ChatGPT**, complete the device-code flow on OpenAI's verification page, then enable **Use Codex for my Copilot**. Account eligibility, administrator policy and usage limits apply.
+
+This selection only affects your interactive Copilot sessions. The automatic game builder, background jobs, embeddings and transcription use separate settings. Codex stores each user's credentials on the SET server. Only connect to an operator you trust. **Disconnect Codex** removes the local credentials.
+
+OpenAI permits existing local or open-source integrations to continue using [Codex app-server authentication](https://learn.chatgpt.com/docs/app-server#auth-endpoints) and recommends migrating to [Sign in with ChatGPT for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source). SET currently uses Codex-managed sign-in. For setup and account limits, see [Personal Codex](docs/CODEX_SELF_HOSTED.md).
+
+**Hosted and commercial services** must keep this app-server login disabled. The public self-hosted overlay explicitly turns it on. Apply the [documented override](docs/DEPLOYMENT_MODES.md#personal-sign-in-on-hosted-services) before launch. The managed cloud overlay already disables it.
+
+### Claude subscriptions
+
+Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview). Its [authentication rules](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use) require prior approval to offer Claude.ai sign-in inside a third-party app. SET leaves Claude out of onboarding. Never paste a Claude session token into SET.
+
+### Connect agents with MCP
+
+With the Model Context Protocol (MCP), a client such as Claude can request permission to search or edit a SET workspace. The person authorizes that client in SET. Their subscription stays with the client.
+
+- Find the Streamable HTTP endpoint under **Settings → MCP**. The path is `/api/mcp`. See `/agents` for client instructions and `/api/mcp/docs.json` for the tool catalog.
+- Start with read-only access. Creating a training game requires write access and an editor or owner role. Ask the agent to return the draft for review. Publishing is a separate action.
+- Review or revoke grants under **Settings → MCP → Access**. Treat content returned to an external client as shared with that client.
+
+**Connector limitations.** The default stack advertises `/.well-known/` but serves OAuth metadata under `/api/.well-known/`. A fresh browser login can also lose the pending consent request. Test discovery and consent before relying on a connector. [Claude's remote connector](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) requires an HTTPS endpoint reachable from Anthropic's network on port 443. It cannot reach a loopback installation.
+
+### Local game builder
+
+The built-in builder uses the source text directly. To add model-written scenarios and hints, enable Ollama once per workspace.
+
+1. The owner opens **Local game builder → Set up local models** and copies the workspace ID.
+2. The operator adds that ID to `SET_LOCAL_GAME_SPACES` in the server's private `.env`. Use commas for multiple approved workspaces. For the included service, leave `SET_GAME_OLLAMA=compose` and run `docker compose --profile ollama up -d`. Keep port 11434 private.
+3. The owner chooses **Install & use** for Gemma 4 E2B, Inkling 2 Mini or Qwen 4. Ollama downloads the selected model to the server. SET tests it before switching. **Use model** reuses an installed model. Learners install nothing.
+
+Game drafts use selected lesson excerpts. SET derives the answer key from the source and asks the same local model to review proposed wording in a separate pass. If the output fails checks or the model is unavailable, SET can use the built-in builder. An editor still reviews and publishes the result. See [model sizes, privacy and fallback behavior](docs/H5P_STUDIO.md#local-game-builder).
+
+### Workspace providers
+
+Owners and editors can add an OpenAI-compatible Chat Completions endpoint under **Workspace providers**. Enter a base URL the API server can reach, a model ID and the provider's API key if required. The first provider becomes the default. Use **Test** to check the connection. Configure an embedding model separately or keep the built-in search index.
+
+For Ollama in the same Compose project use `http://ollama:11434/v1`. Inside the API container, `localhost` refers to that container. Other options include LM Studio, vLLM or a remote API. Check what content your provider receives before enabling it for private material. Selecting a game model does not change workspace chat.
+
+## The rest of the workspace
+
+Switch from **Simple** to **Studio** to see more of the workspace. Press **Ctrl+K** or **Cmd+K** to search and run commands.
+
+- **Pages and databases** support linked handbooks, backlinks, version history, comments, Markdown import and export, and table, board, calendar and gallery views.
+- **Notebooks** collect sources for research. Open citations to inspect a passage. With suitable providers, create flashcards, quizzes, study guides and audio overviews.
+- **Workspace settings** control roles and optional tools such as the canvas, dataset library and 3D viewer. Review [privileged actions](docs/PRIVILEGED_ACTIONS.md) before enabling code execution.
+- **Copilot** can work with workspace tools subject to role checks and [configured approvals](docs/COPILOT_APPROVALS.md). The optional [desktop companion](companion/) supports demonstrations and screen capture. Desktop input requires a separate machine opt-in. [Realtime voice](docs/CODEX_VOICE.md) is experimental.
+
+## Operating SET
+
+### Team access
+
+Use a trusted TLS reverse proxy or private network. Set `APP_URL` and `WEB_ORIGIN` to the actual origin. Restrict published ports and protect the database, data volume and backups. The default private mode assumes trusted users. Review [deployment modes](docs/DEPLOYMENT_MODES.md), [security guidance](SECURITY.md) and the [configuration reference](.env.example) before exposing the service.
+
+For organization sign-in, configure `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. Register `<SET origin>/api/auth/oidc/callback` with the identity provider and restrict who can join there. This signs people into SET. Personal Codex sign-in is a separate choice.
+
+### Backups and upgrades
+
+1. Record your current commit, Compose project name, profiles and overrides. Pause writes for a consistent snapshot.
+2. Create a restricted backup directory outside the checkout and run the backup from the project root.
+
    ```bash
-   cd companion
-   SET_URL=http://localhost:8080 COMPANION_TOKEN=<token> python3 companion.py
-   # add SET_ALLOW_INPUT=1 to permit clicks/typing (still approval-gated)
+   umask 077
+   mkdir -p "$HOME/set-backups"
+   BACKUP_DIR="$HOME/set-backups" bash scripts/ops/backup.sh
    ```
-4. Ask the copilot to look at (or operate) a desktop app.
 
-### Backups (self-host ops kit)
+3. The archive contains a PostgreSQL dump and `/app/data`, which can include credentials. Encrypt it before transfer. Preserve `.env`, TLS certificates, local overrides and any required model files separately. Test [restore](scripts/ops/restore.sh) on an isolated copy. Restoring overwrites data.
+4. Check out the reviewed revision, keep the same project and volumes, and rebuild the API and web app together with your existing Compose options. For the base installation, run `docker compose up -d --build`. The API applies migrations on startup.
+5. Verify `/api/ready`, sign in and check an existing path and an H5P activity. Avoid `docker compose down -v` during upgrades because it removes volumes.
 
-One command grabs everything — Postgres dump plus the data volume (uploads, captures, 3D models, push keys):
+With `SET_TLS=1`, generated certificates persist in the `web_certs` volume. If a previous installation used `./web/certs-not-mounted`, set `SET_TLS_CERT_DIR` to that directory before upgrading to retain the existing pair.
 
-```bash
-./scripts/ops/backup.sh                      # → set-backup-<timestamp>.tar.gz
-BACKUP_DIR=/mnt/nas ./scripts/ops/backup.sh  # or write it elsewhere
-./scripts/ops/restore.sh set-backup-…tar.gz  # put it all back (destructive, asks first)
-```
+## Development
 
-The backup script creates an unencrypted archive that can include private content
-and stored credentials. Use a restricted directory and `umask 077`, encrypt the
-archive before moving it off the host, and rehearse recovery on an isolated
-instance before relying on it. The database dump and file archive are separate
-steps; pause writes when you need a consistent snapshot across both.
-
-### Single sign-on (OIDC)
-
-Any OIDC provider works — Google Workspace, Keycloak, Authentik, Auth0, Zitadel. Set env vars on the server and a **Continue with …** button appears on the login page; users are matched by email and auto-provisioned with an SSO-only account:
-
-```yaml
-OIDC_ISSUER: https://auth.example.com/realms/set
-OIDC_CLIENT_ID: set
-OIDC_CLIENT_SECRET: …
-OIDC_NAME: Acme SSO        # button label (optional)
-```
-
-Redirect URI to register with the provider: `<your SET URL>/api/auth/oidc/callback`.
-
-### Local development
+Use Node.js 22.12 or newer in the 22.x series. Install from the committed lockfiles. The following checks run from the repository root.
 
 ```bash
-docker compose up -d db redis      # Postgres + Redis
-cd server && npm install && npm run dev    # API on :4000
-cd web && npm install && npm run dev       # UI on :5173, proxies /api
+(cd server && npm ci && npm run h5p:setup && npm run typecheck && npm test && npm run build)
+(cd web && npm ci && npm test && npm run build)
+python3 scripts/ops/check-credential-boundaries.py
+git diff --check
 ```
 
-`npm run migrate` (server) · `SEED_DEMO=1 npm run seed` · `npm test` ·
-`node smoke.mjs` (54-check API smoke suite)
+For native development, provide a disposable PostgreSQL database with pgvector, set `DATABASE_URL` and a private `JWT_SECRET` for the API, and optionally set `REDIS_URL`. The base Compose database and Redis ports are private to Docker. Run these commands in separate terminals.
 
----
-
-## ▟ Architecture
-
-```
-┌─ Web (React + Vite + Tailwind) ──────────────────────────────┐
-│  TipTap editor · Graph view · DB views · Notebooks · 3D      │
-│  Copilot panel (AG-UI client, A2UI + computer-use renderers) │
-└──────────────┬───────────────────────────────────────────────┘
-               │  /api (REST + SSE) · /ws (live sync + presence)
-┌─ SET Server (Node.js + TypeScript + Fastify) ────────────────┐
-│  Auth/JWT · Spaces & roles · Pages & wiki-links · Databases  │
-│  RAG engine (hybrid RRF search, grounded citations)          │
-│  Agent runtime + HITL approvals + vision routing             │
-│  Study generator + SM-2 SRS · 3D/URDF manager · MCP server   │
-│  LLM router (OpenAI-compatible, BYOK)                        │
-└──────┬───────────────┬───────────────┬───────────────────────┘
-       │               │               │
-  Postgres        Redis pub/sub    Your LLMs
-  (+pgvector)     (collab/WS)      Ollama · vLLM · OpenAI · …
-
-  Companion (user's machine) — pairs via revocable token,
-  executes teach demos + computer use through cua-driver:
-  capture (screenshot + AT-SPI index) · click · type · scroll
+```bash
+(cd server && HOST=127.0.0.1 npm run dev)
+(cd web && npm run dev -- --host 127.0.0.1)
 ```
 
-### How grounding works
+| Directory | Contents |
+| --- | --- |
+| [web/src](web/src/) | React views, shared controls, learning paths and H5P Studio |
+| [server/src/learning](server/src/learning/) | Document extraction, import drafts, revisions, practice and notes |
+| [server/src/h5p](server/src/h5p/) | Game generation, review, native libraries and publication |
+| [server/src/llm](server/src/llm/) and [server/src/codex](server/src/codex/) | Workspace providers, local game models and personal Codex sessions |
+| [server/src/agents](server/src/agents/) and [server/src/mcp](server/src/mcp/) | Copilot tools, approvals and external client access |
+| [server/sql](server/sql/) | Ordered PostgreSQL migrations |
 
-1. Sources are parsed (PDF text extraction, web fetch + boilerplate strip, raw text).
-2. A structure-aware chunker splits along headings/paragraphs with size budget + overlap.
-3. Chunks are embedded with your embedding model — or the built-in hash index (zero-LLM mode).
-4. Retrieval fuses Postgres full-text and vector cosine via Reciprocal Rank Fusion.
-5. Answers must cite inline `[1] [2]`; clicking a citation shows the exact chunk.
-6. Humans can inspect and correct any chunk, then re-embed it.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for browser checks and [AGENTS.md](AGENTS.md) for the disposable training test. Use synthetic fixtures. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
-Optional **RAGFlow** integration: point a notebook at a RAGFlow dataset and
-retrieval routes through its deep-document-understanding chunks, with graceful
-fallback to the built-in engine.
+## License and credits
 
-### Repository layout
+Copyright (C) 2026 SET contributors. SET is distributed under the [GNU Affero General Public License v3](LICENSE).
 
-```
-server/            Node.js + TypeScript backend (Fastify + Postgres)
-  src/agents/      AG-UI runtime, tools, vision routing, HITL approvals
-  src/copilotkit/  CopilotKit/AG-UI adapter (SSE events, protocol envelopes)
-  src/rag/         chunker, hybrid search (RRF), grounded chat
-  src/llm/         BYOK provider management + OpenAI-compatible router
-  src/study/       flashcards/quiz/study-guide/audio generation + SM-2
-  src/models3d/    GLB streaming + URDF kinematic parser
-  sql/             migrations
-companion/         local teaching + computer-use agent (pairs with your SET)
-web/               React + Vite + Tailwind frontend
-  components/      dither-kit — Bayer-ordered dither engine (charts, icons, washes)
-scripts/qa/        CDP browser harness for real-browser QA
-docker-compose.yml single-command self-host
-```
-
----
-
-## □ Roadmap
-
-- **Phase 0 — Foundation** ✅ Docker Compose, block editor, databases, bidirectional links + graph, BYOK LLM, grounded RAG chat, copilot runtime
-- **Phase 1 — Research strength** ✅ multi-source notebooks, chunk inspection + correction, high-precision citations, knowledge views, study materials, learning paths
-- **Phase 2 — Collaboration + agents** ✅ live sync + presence, A2UI generative UI, HITL agents, team spaces, MCP server
-- **Phase 3 — Interactive learning** ✅ 3D environments, URDF robotics with joint animation, native desktop teaching demos
-- **Phase 4 — Computer use** ✅ agent screen capture (annotated), clicks/typing/scroll with layered consent, vision routing for mixed model fleets
-- **Shipped follow-ups** ✅ capture history gallery, companion doctor + live health heartbeats, multi-window targeting notes, capture retention controls, LLM gateway (metered "SET Cloud" provider with per-workspace token/spend caps — `docker-compose.cloud.yml`)
-- **Next** — browser-route unification, hosted cloud + Stripe metered billing on top of the gateway
-
-## Monetization model
-
-Self-hosting is **free forever** (AGPL-3.0) — that's the promise. An optional
-hosted cloud runs the same core for teams that want zero ops, plus an optional
-bundled LLM API. Same export-anytime guarantee everywhere.
-
-**Credits are live (v1):** the metered gateway now sells prepaid credit via
-Stripe Checkout — Settings → Billing in any workspace. Owners buy $10/$20/$50
-packs; metered SET Cloud usage draws the balance down (exact token costs), and
-an exhausted balance cuts off model calls until topped up. Existing per-space
-caps still apply on top. Bring-your-own-key providers are untouched and always
-free of gateway billing.
-
-## License
-
-Copyright (C) 2026 SET contributors.
-
-SET is free software: you can redistribute it and/or modify it under the terms
-of the **GNU Affero General Public License v3.0** (see [LICENSE](./LICENSE)) —
-the license choice protects against closed commercial forks while keeping the
-project fully open. Dual/commercial licensing available for hosted/enterprise use.
-
-Computer-use concepts adapted from [hermes-agent](https://github.com/NousResearch/hermes-agent)
-(MIT © Nous Research). Desktop automation by [cua-driver](https://github.com/trycua/cua-driver-rs).
-Mascot concept inspired by the Apache-2.0 OpenMausBot project.
-
-## Interactive learning: H5P Studio
-
-In Learning Paths, **Import SOP** prepares editable lessons, recall prompts for structured material and an H5P game draft. Editors and authorized agents can also create games from existing paths, including a handover conversation and **Find the mistake**. Optional local AI drafts and checks wording. Choose **Review game** to try it before publishing.
-
-Use **Compare SOP** to review a replacement document and build a separate refresher from selected changes. Learners get guided recall after repeated misses and practice applying familiar material. See [H5P Studio](docs/H5P_STUDIO.md) for the formats and publishing workflow.
+Computer-use concepts were adapted from [hermes-agent](https://github.com/NousResearch/hermes-agent) by Nous Research under the MIT license. Desktop automation uses [Cua Driver](https://github.com/trycua/cua#cua-driver). The mascot concept was inspired by the Apache-2.0 OpenMausBot project.

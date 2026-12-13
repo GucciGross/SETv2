@@ -51,7 +51,7 @@ export function rrf(...lists: string[][]): Map<string, number> {
   return scores;
 }
 
-export async function ingestSource(sourceId: string, provider: Provider | null): Promise<void> {
+export async function ingestSource(sourceId: string, provider: Provider | null, options: { skipAutoNotes?: boolean } = {}): Promise<void> {
   const source = await one<any>(`SELECT * FROM sources WHERE id = $1`, [sourceId]);
   if (!source) return;
   const notebook = await one<any>(`SELECT * FROM notebooks WHERE id = $1`, [source.notebook_id]);
@@ -80,6 +80,7 @@ export async function ingestSource(sourceId: string, provider: Provider | null):
       );
     }
     await q(`UPDATE sources SET status = 'ready', error = NULL WHERE id = $1`, [sourceId]);
+    if (options.skipAutoNotes) return;
     // capture → notes loop: fire-and-forget, best-effort (see autonotes.ts)
     const { maybeAutoNotes } = await import('./autonotes.js');
     void maybeAutoNotes(sourceId);

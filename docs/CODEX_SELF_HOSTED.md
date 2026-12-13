@@ -1,35 +1,52 @@
 # Personal Codex for SET Copilot
 
-SET uses the official Codex app server's managed ChatGPT device-code sign-in.
-Being open source is not itself authorization to use subscription credentials.
-Account eligibility, workspace policy and subscription usage limits still apply.
-No copied OAuth client ID, external-token import or subscription-to-API proxy is implemented.
+SET uses the official Codex app server's managed ChatGPT device-code sign-in
+for personal Copilot sessions. Account eligibility, workspace policy and subscription
+usage limits apply. Keep passwords and session tokens out of SET provider fields.
+
+[OpenAI's app-server guidance](https://learn.chatgpt.com/docs/app-server#auth-endpoints)
+allows existing local or open-source integrations and excludes commercial or hosted
+services from this authentication method. OpenAI recommends migrating to
+[Sign in with ChatGPT for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source).
+That separate flow requires its own client registration, consent and Responses API permissions.
+SET currently uses the Codex-managed flow.
 
 ## Self-hosted setup
 
-Use the explicit optional Docker target (single SET server replica):
+The base `docker-compose.yml` builds the `codex-self-hosted` target with
+`@openai/codex@0.154.0` and enables personal sign-in by default. A local
+installation needs only the [standard setup](../README.md#quick-start) and
+one API replica. Rebuild an older installation with its existing Compose project
+and volumes. The base configuration uses the following command.
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.codex.yml up -d --build
+docker compose up -d --build
 ```
 
-The override installs official `@openai/codex@0.154.0` inside the server image and sets:
+To disable sign-in in base Compose, set `SET_CODEX_OAUTH_ENABLED=0` in the
+private `.env` and recreate the server. Both `docker-compose.codex.yml` and
+`docker-compose.hosted.yml` set this flag to `1` explicitly. For a hosted
+service, [override it in the last Compose file](DEPLOYMENT_MODES.md#personal-sign-in-on-hosted-services).
+The managed cloud overlay disables sign-in and uses the runtime image without the CLI.
+
+Building the server Dockerfile directly without a target also omits the CLI.
+For native Node, install the same official CLI on the API host and set both
+server environment variables.
 
 ```dotenv
 SET_DEPLOYMENT_MODE=self-hosted
 SET_CODEX_OAUTH_ENABLED=1
 ```
 
-For a native Node deployment, install the same official CLI in the server environment.
 `SET_CODEX_BIN` can specify its executable. Do not mount an operator's existing Codex home.
 SET creates dedicated per-user homes in `DATA_DIR/codex-users` and private temporary working directories.
-Both flags above must be explicit; missing values, unknown modes and `cloud` deny access.
-The standard Docker image does not include the CLI; `docker-compose.cloud.yml` pins cloud mode and disables sign-in.
-Never apply the self-hosted override to the hosted product.
+Missing flags, unknown modes and `cloud` deny access.
 
-Open **Settings**, find **Codex · Sign in with ChatGPT** beneath the workspace settings,
-choose **Sign in with ChatGPT**, then open the displayed official verification page and enter the code.
-Complete the account authorization there. SET polls status; it does not receive the account password.
+## Connect your account
+
+Open **Settings → AI Providers**, choose **Sign in with ChatGPT**, then open
+the displayed official verification page and enter the code. Complete the
+authorization there. SET polls the connection status.
 Device-code sign-in may need enabling in ChatGPT security settings or by the workspace administrator.
 After connecting, explicitly select **Use Codex for my Copilot**. Other members' providers are unchanged.
 Disconnect stops the active connection, disables the selection and deletes that user's local Codex credentials.
@@ -50,15 +67,15 @@ web tools are not an alternate route around SET permissions.
 
 ## Operator/security boundaries
 
-Credentials are private server files, not browser storage or workspace provider rows. The operator must
-be trusted; protect the data volume and backups as credentials. User homes are mode 0700 and preferences
+Codex keeps credentials in private server files. Connect only to a trusted operator.
+Protect the data volume and backups as credentials. User homes are mode 0700 and preferences
 0600. Child processes receive an allowlisted environment, never SET's database/JWT/provider secrets.
 Tool execution uses a read-only sandbox restricted to an empty private working directory. This is not a
 claim of independent OS-user/container isolation against a malicious server operator.
 
 The pool supports **one server replica**, at most eight active personal processes and one run per user.
-Do not run several replicas sharing these homes: in-memory leases/approval gates are not distributed.
-Idle processes close after five minutes; login and agent work have ten-minute bounds. RPC requests,
+Keep each user's home on one server because leases and approval gates live in memory.
+Idle processes close after five minutes. Login and agent work have ten-minute bounds. RPC requests,
 output, tools and argument sizes are bounded. No arbitrary RPC endpoint is exposed to the browser.
 
 ## Voice and interface
@@ -69,7 +86,7 @@ Text mode, closing chat, hiding the tab, changing workspace/user, and unmounting
 Microphone permission is requested only after a user action. HTTPS (or localhost) is required.
 
 Server voice uses the existing `TRANSCRIBE_*` service with a 60-second, 8 MB upload limit. Without that
-service, supported browsers can use speech recognition; browser recognition is **not guaranteed offline**.
+service, supported browsers can use speech recognition. Browser recognition may use a remote service.
 Spoken replies use browser speech synthesis and can be muted. Codex sign-in does not supply an audio API key.
 
 ## Validation and remaining manual checks
@@ -83,4 +100,4 @@ No live ChatGPT account or paid inference request is used in CI. Before deployme
 account's device-code authorization, refresh, usage-limit handling and a tool-producing turn. Physical
 iOS/Android microphone/keyboard behavior and speech quality require device checks.
 
-Primary protocol reference: https://developers.openai.com/codex/app-server/
+See the [Codex app-server protocol reference](https://learn.chatgpt.com/docs/app-server).

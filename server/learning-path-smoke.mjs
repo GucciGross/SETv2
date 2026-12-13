@@ -38,7 +38,14 @@ await call(manager, 'POST', space + '/training/import', {}, 403);
 await call(manager, 'PATCH', space + '/settings', { settings: { surfaces: { paths: true } } });
 await call(learner, 'GET', space + '/paths', null, 404); // not yet a member
 await call(learner, 'GET', space + '/mastery', null, 404);
+const onboardingChecklist = '/users/onboarding?spaceId=' + spaceId;
+const seedStudy = (status = 200) => call(learner, 'POST', space + '/onboarding/seed', { persona: 'study' }, status);
+await call(learner, 'GET', onboardingChecklist, null, 404);
+await seedStudy(404);
 await call(manager, 'POST', space + '/invite', { email: learner.user.email, role: 'viewer' });
+assert.ok((await call(learner, 'GET', onboardingChecklist)).checklist.length);
+await seedStudy(403);
+await call(learner, 'GET', space + '/ai/detect-local', null, 403);
 const newPage = async (title, markdown) => (await call(manager, 'POST', '/pages', { spaceId, title, markdown })).page.id;
 // Manual publication convention, NOT an immutable approval record.
 const pageId = await newPage('Color cards v1', 'Label each card.');
@@ -115,6 +122,25 @@ await checkPath(learner, clone.id, [], false);
 await call(manager, 'PATCH', space + '/members/' + learner.user.id, { role: 'editor' });
 await checkPath(learner, clone.id, [], true);
 await checkPath(learner, path.id, [0], false);
+// Two editor tabs starting at once get one set of pages and one locally
+// indexed source. An unrelated preference update cannot erase the receipt.
+{
+  const count = async () => (await call(learner, 'GET', space + '/pages')).pages.length;
+  const before = await count();
+  const runs = await Promise.all([seedStudy(), seedStudy()]);
+  assert.equal(runs.filter(r => r.seeded).length, 1);
+  assert.equal(runs.filter(r => r.alreadySeeded).length, 1);
+  await call(learner, 'PUT', '/users/onboarding', { welcomed: true, seededSpaces: [] });
+  assert.deepEqual(await seedStudy(), { seeded: false, alreadySeeded: true });
+  assert.equal(await count(), before + 3);
+  const { notebooks } = await call(learner, 'GET', space + '/notebooks');
+  assert.equal(notebooks.length, 1);
+  const { sources } = await call(learner, 'GET', '/notebooks/' + notebooks[0].id);
+  assert.equal(sources.length, 1);
+  assert.equal(sources[0].status, 'ready');
+  assert.ok(Number(sources[0].chunk_count) > 0);
+  console.log('PASS: checklist membership, viewer restriction, concurrent starter setup and indexed sample');
+}
 await call(manager, 'PATCH', space + '/members/' + learner.user.id, { role: 'viewer' });
 await call(manager, 'PATCH', '/paths/' + clone.id, { title: 'Onboarding v2', items: [{ pageId: v2 }] });
 const fresh = await call(learner, 'GET', '/paths/' + clone.id);

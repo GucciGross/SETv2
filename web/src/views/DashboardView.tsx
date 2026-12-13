@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -14,7 +14,7 @@ import LessonIllustration from '../components/LessonIllustration';
 import ErrorBoundary from '../components/ErrorBoundary';
 import Checklist from '../components/onboarding/Checklist';
 import {
-  FileText, BookOpen, Database, ArrowRight, TrendingUp, ChevronDown, Zap, NotebookPen, Square, Flame, Route, Wrench,
+  FileText, BookOpen, Database, ArrowRight, TrendingUp, Zap, NotebookPen, Square, Flame, Route, Wrench,
 } from 'lucide-react';
 
 interface Suggestion {
@@ -163,14 +163,20 @@ function Dashboard({ spaceId }: { spaceId: string }) {
   const space = spaces.find((s) => s.id === spaceId);
   const canWrite = space?.role === 'owner' || space?.role === 'editor';
   const base = '/app/space/' + spaceId;
+  const statsRequest = useRef(0);
   const loadStats = useCallback(async () => {
+    const request = ++statsRequest.current;
     const s = await api.post('/terminal/exec', { spaceId, command: 'stat' }).catch(() => null);
-    if (s?.output) {
+    if (request === statsRequest.current && s?.output) {
       const match = s.output.match(/pages: (\d+)\s+notebooks: (\d+)\s+databases: (\d+)/);
       if (match) setStats({ pages: +match[1], notebooks: +match[2], databases: +match[3] });
     }
   }, [spaceId]);
-  useEffect(() => { void loadStats(); }, [loadStats]);
+  useEffect(() => {
+    void loadStats();
+    window.addEventListener('set:space-meta-changed', loadStats);
+    return () => window.removeEventListener('set:space-meta-changed', loadStats);
+  }, [loadStats]);
   const refresh = () => {
     reload();
     brief.reload();
@@ -327,21 +333,7 @@ function Dashboard({ spaceId }: { spaceId: string }) {
                 Import SOP <ArrowRight size={15} aria-hidden />
               </Link>}
             </section>
-            <details data-tour="checklist" className="group">
-              <summary className="min-h-11 cursor-pointer list-none flex items-center gap-2 text-xs text-set-dim hover:text-set-text select-none">
-                <span className="w-24 h-1.5 rounded-full bg-set-panel2 overflow-hidden inline-flex">
-                  <ChecklistProgress className="h-full bg-set-accent/70" />
-                </span>
-                <span>Getting started</span>
-                <ChevronDown size={12} className="motion-safe:transition-transform group-open:rotate-180" />
-              </summary>
-              <div className="mt-2">
-                <Checklist onRevealWelcome={() => {
-                  useApp.setState({ user: { ...(user as any), onboarding: { ...(user as any)?.onboarding, welcomed: false } } });
-                  window.dispatchEvent(new CustomEvent('set:open-welcome'));
-                }} />
-              </div>
-            </details>
+            <Checklist spaceId={spaceId} role={space?.role} />
           </div>
         </div>
         {(heatmap?.days?.length || mcpData.length) ? (
@@ -418,12 +410,4 @@ function Dashboard({ spaceId }: { spaceId: string }) {
       </div>
     </PullToRefresh>
   );
-}
-
-/** Slim progress fill for the collapsed onboarding checklist. */
-function ChecklistProgress({ className }: { className?: string }) {
-  const onboarding = (useApp.getState() as any)?.user?.onboarding;
-  const steps = ['page', 'notebook', 'chat', 'surface'] as const;
-  const done = steps.filter((k) => (onboarding ?? {})[k]).length;
-  return <span className={className} style={{ width: `${(done / steps.length) * 100}%` }} />;
 }

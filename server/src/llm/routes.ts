@@ -40,7 +40,7 @@ export async function llmRoutes(app: FastifyInstance) {
 
   app.get('/spaces/:spaceId/ai/detect-local', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
     const found = await Promise.all(LOCAL_CANDIDATES.map((c) => probeLocal(c.kind, c.base)));
     const servers: { kind: string; baseUrl: string; models: string[] }[] = [];
     for (const s of found) {
