@@ -6,14 +6,14 @@ export default function NotebookList() {
   const { spaceId } = useParams();
   const [search] = useSearchParams();
   if (search.get('teach') === '1') return <SkillLabView key={spaceId} />;
-  return <>
-    <div className="max-w-3xl mx-auto px-6 pt-6">
-      <div className="set-card p-4 flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="font-semibold text-set-text">Teach your AI, too</h2>
-          <p className="text-sm text-set-dim">Turn notebook evidence into reviewed skills for Codex and MCP workflows.</p></div>
-        <Link className="set-btn-primary" to="?teach=1">Teach AI</Link>
-      </div>
-    </div>
+  return <div className="set-view !max-w-[64rem]">
     <NotebookCollection />
-  </>;
+    <section className="mt-8 flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0 flex-1 basis-80">
+        <h2 className="font-semibold">Teach your AI, too</h2>
+        <p className="mt-1 text-sm leading-relaxed text-set-dim">Turn notebook evidence into reviewed skills for Codex and MCP workflows.</p>
+      </div>
+      <Link className="set-btn inline-flex min-h-11 items-center" to="?teach=1">Teach AI</Link>
+    </section>
+  </div>;
 }

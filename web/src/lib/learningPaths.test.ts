@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dueInfo, lessonUrl, nextLesson, pathUrl, practiceUrl } from './learningPaths';
+import { dueInfo, lessonUrl, nextLesson, pathUrl, practiceUrl, reviewPlanUrl } from './learningPaths';
 import { resolveCopilotRoute } from './copilotRoutes';
 
 describe('learning path dates', () => {
@@ -38,5 +38,22 @@ describe('learning path navigation', () => {
     expect(resolveCopilotRoute(practiceUrl('lab', 'broken'), 'lab')).toHaveProperty('error');
     expect(resolveCopilotRoute('/app/space/lab/paths#broken', 'lab')).toHaveProperty('error');
     expect(resolveCopilotRoute('/app/tasks', 'lab')).toEqual({ to: '/app/space/lab/tasks' });
+  });
+
+  it('opens the review plan only with the supported scope and filter', () => {
+    const id = '10000000-0000-4000-8000-000000000001';
+    for (const path of [undefined, id]) {
+      for (const again of [false, true]) {
+        const to = reviewPlanUrl('lab', path, again);
+        expect(resolveCopilotRoute(to, 'lab')).toEqual({ to });
+        expect(resolveCopilotRoute(to, 'other')).toHaveProperty('error');
+        expect(resolveCopilotRoute(to.replace('/space/lab', ''), 'lab')).toEqual({ to });
+      }
+    }
+    expect(resolveCopilotRoute('/app/practice?view=plan')).toHaveProperty('error');
+    for (const query of ['path=broken&view=plan', `path=${id}&path=${id}&view=plan`, 'view=plan&view=plan',
+      'view=plan&filter=other', 'filter=again', 'view=plan&filter=again&filter=again', 'view=plan#other', 'view=plan/']) {
+      expect(resolveCopilotRoute('/app/space/lab/practice?' + query, 'lab')).toHaveProperty('error');
+    }
   });
 });

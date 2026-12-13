@@ -1,35 +1,60 @@
-/* This is the chat body, not an overlay over an interactive text composer. */
+/* The voice conversation occupies the body slot in both popup layouts. */
 .set-copilot-voice-surface {
   height: 100%; min-height: 0; display: flex; flex-direction: column;
   overflow: auto; overscroll-behavior: contain; outline: none;
-  background: radial-gradient(ellipse at 50% 45%, rgb(96 68 156 / 12%), transparent 68%), #050609;
-  color: #e3e6f0;
+  background: rgb(var(--set-panel));
+  color: rgb(var(--set-text));
 }
 .set-voice-stage {
   flex: 1 0 auto; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; padding: 8px 18px 20px; min-width: 0;
+  justify-content: center; padding: 12px 14px 20px; min-width: 0;
 }
 .set-voice-orb { position: relative; width: min(100%, 300px); aspect-ratio: 1; flex: 0 0 auto; }
 .set-voice-orb-canvas, .set-voice-orb-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .set-voice-orb-poster { mix-blend-mode: screen; }
-.set-voice-state { max-width: 310px; text-align: center; font-size: 13px; line-height: 1.6; color: #bbc4db; padding: 0 8px; }
-.set-copilot-voice-surface[data-state='error'] .set-voice-state { color: #ffc1cd; }
-.set-voice-actions { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
-.set-voice-actions button {
-  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
-  background: rgb(189 176 225 / 7%); border: 1px solid rgb(189 176 225 / 20%); color: #d7d9ee;
+/* Tint the animated canvas and its reduced-motion poster with the same ink. */
+.set-copilot-voice-surface .set-voice-orb {
+  width: min(100%, 240px, 36vh);
+  background: black;
+  mix-blend-mode: screen;
 }
-.set-voice-actions button:hover { background: rgb(189 176 225 / 16%); }
-.set-voice-actions button:focus-visible { outline: 2px solid #a6b8ff; outline-offset: 3px; }
-.set-voice-actions button:disabled { opacity: .4; cursor: not-allowed; }
+.set-copilot-voice-surface .set-voice-orb > * { filter: grayscale(1) contrast(1.1); }
+.set-copilot-voice-surface .set-voice-orb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgb(var(--set-accent));
+  mix-blend-mode: multiply;
+}
+html.light .set-copilot-voice-surface .set-voice-orb { background: white; mix-blend-mode: multiply; }
+html.light .set-copilot-voice-surface .set-voice-orb > * { mix-blend-mode: normal; filter: grayscale(1) contrast(1.1) invert(1); }
+html.light .set-copilot-voice-surface .set-voice-orb::after { mix-blend-mode: screen; }
+
+.set-voice-state { max-width: min(100%, 310px); text-align: center; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.set-copilot-voice-surface[data-state='error'] .set-voice-state { color: rgb(var(--set-err)); }
+.set-voice-actions { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 16px; }
+.set-voice-actions button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-width: 44px; min-height: 44px; border-radius: 10px; padding: 6px;
+  border: 1px solid rgb(var(--set-border)); color: rgb(var(--set-text));
+}
+.set-voice-actions svg { flex-shrink: 0; }
+.set-voice-actions button[aria-pressed='true'] { background: rgb(var(--set-panel2)); }
+.set-voice-actions .set-voice-action {
+  padding-inline: 12px; font-size: 13px; font-weight: 600; line-height: 1.3;
+  background: rgb(var(--set-accent)); border-color: transparent; color: rgb(var(--set-on-accent));
+}
+.set-voice-actions button:focus-visible { outline: 2px solid rgb(var(--set-accent)); outline-offset: 3px; }
+.set-voice-actions button:disabled { opacity: .55; cursor: not-allowed; }
+@media (hover: hover) and (pointer: fine) {
+  .set-voice-actions button:enabled:hover { border-color: rgb(var(--set-accent)); }
+  .set-voice-actions .set-voice-action:enabled:hover { box-shadow: inset 0 0 0 22px rgb(var(--set-on-accent) / 8%); }
+}
 .set-voice-approvals { flex: 0 0 auto; padding: 0 16px max(16px, env(safe-area-inset-bottom)); }
 .set-copilot-voice-surface:has(.set-voice-approvals) .set-voice-stage { flex: 0 0 auto; padding-bottom: 12px; }
-.set-copilot-voice-surface:has(.set-voice-approvals) .set-voice-orb { width: 148px; }
-/* Ensure flex shrinking remains possible in floating and full-height/docked chat. */
+.set-copilot-voice-surface:has(.set-voice-approvals) .set-voice-orb { width: min(148px, 22vh); }
 [data-popup-chat]:has(.set-copilot-voice-surface) { min-height: 0; }
 @media (max-height: 650px) { .set-voice-orb { width: min(100%, 210px); } }
 @media (forced-colors: active) {
-  .set-copilot-voice-surface { background: Canvas; color: CanvasText; }
-  .set-voice-state { color: CanvasText; }
   .set-voice-actions button { border-color: ButtonText; color: ButtonText; }
 }

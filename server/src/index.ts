@@ -20,6 +20,7 @@ import { trainingRoutes } from './learning/import.js';
 import { practiceRoutes } from './learning/practice.js';
 import { revisionRoutes } from './learning/revision.js';
 import { draftRoutes } from './learning/drafts.js';
+import { studyNoteRoutes } from './learning/notes.js';
 import { ragRoutes } from './rag/routes.js';
 import { subjectRoutes } from './subjects/routes.js';
 import { researchRoutes } from './research/routes.js';
@@ -107,6 +108,7 @@ async function main() {
     await practiceRoutes(api);
     await revisionRoutes(api);
     await draftRoutes(api);
+    await studyNoteRoutes(api);
     await ragRoutes(api);
     await subjectRoutes(api);
     await researchRoutes(api);

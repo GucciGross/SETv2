@@ -120,6 +120,9 @@ def exercise(browser, role, width):
     back.press('Tab')
     mark = bar.get_by_role('button', name='Mark complete')
     expect(mark).to_be_focused()
+    meter = bar.get_by_role('progressbar', name='First week')
+    expect(meter).to_have_attribute('aria-valuemax', '4')
+    expect(meter).to_have_attribute('aria-valuenow', '0')
 
     # Keep the POST open. No optimistic progress or automatic navigation.
     assert not writes and not errors, errors
@@ -131,8 +134,10 @@ def exercise(browser, role, width):
     expect(bar.get_by_role('status')).to_have_text('Saving progress…')
     next_link = bar.get_by_role('link', name='Next lesson Lab checklist')
     expect(next_link).to_have_count(0)
+    expect(meter).to_have_attribute('aria-valuenow', '0')
     waiting.pop().fulfill(status=503, json={'error': 'Offline'})
     expect(bar.get_by_role('alert')).to_contain_text('Could not confirm progress')
+    expect(meter).to_have_attribute('aria-valuenow', '0')
     assert retry.bounding_box() == before, 'Retry moved away from the original action'
     with page.expect_request('**/progress'):
         retry.click()
@@ -141,6 +146,8 @@ def exercise(browser, role, width):
     waiting.pop().fulfill(json={'ok': True})
     expect(bar.get_by_role('status')).to_have_text('Step complete')
     expect(page).to_have_url(start)
+    expect(meter).to_have_attribute('aria-valuenow', '1')
+    assert meter.evaluate("el => !el.getAnimations({subtree: true}).length")
     expect(next_link).to_have_attribute('href', f'/app/space/{space}/page/{lab}?path={course}&step=2')
 
     with page.expect_request('**/progress'):
@@ -175,6 +182,7 @@ def exercise(browser, role, width):
         page.locator('#page-checkpoints summary').click()
         page.locator('#page-checkpoints').get_by_role('button', name='run').click()
         expect(bar.get_by_role('status')).to_have_text('Path complete')
+        expect(meter).to_have_attribute('aria-valuenow', '4')
         assert len(writes) == 4, 'Checkpoint completion must not cause a second write'
     assert not errors, errors
     page.close()

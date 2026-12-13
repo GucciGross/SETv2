@@ -182,9 +182,32 @@ const CUA_TARGET_PROPS = {
   pid: { type: 'number', description: 'Target process id (optional)' },
 };
 
+// Native H5P semantics can exceed both the 4k AG-UI event and the model's
+// 12k tool result. Return addressable field names instead of sliced JSON.
+function h5pCatalog(result: any, field?: string) {
+  const fits = (value: object) => JSON.stringify({ ...value, hasScreenshot: false }).length <= 4000;
+  if (fits(result)) return result;
+  if (!result.library) {
+    const names = result.libraries.map((l: any) => `${l.machineName} ${l.majorVersion}.${l.minorVersion}`);
+    return { installed: names, hint: 'Use search for a specific library and its version fields.' };
+  }
+  const { machineName, majorVersion, minorVersion } = result.library;
+  const library = { machineName, majorVersion, minorVersion };
+  const compact = { library, semantics: result.semantics };
+  if (fits(compact)) return compact;
+  const root = result.semantics.length === 1 && result.semantics[0];
+  const children = root?.fields ?? root?.field?.fields;
+  const prefix = children ? (field || root.name) + '.' : '';
+  const fields = (children ?? result.semantics).map((f: any) => prefix + f.name);
+  return { library, fields, hint: 'Call h5p_content_types again with this library and one field name from fields.' };
+}
+
 export const TOOLS: ToolDef2[] = [
   ...H5P_TOOLS.map((tool): ToolDef2 => ({ ...tool, async run(args, ctx) {
-    try { return { ok: true, result: await tool.run(args, ctx) }; }
+    try {
+      const result = await tool.run(args, ctx);
+      return { ok: true, result: tool.name === 'h5p_content_types' ? h5pCatalog(result, args.field) : result };
+    }
     catch (error: any) { return { ok: false, result: { error: error.message } }; }
   } })),
   {
@@ -302,7 +325,7 @@ export const TOOLS: ToolDef2[] = [
   },
   {
     name: 'list_my_tasks',
-    description: 'Find what I can resume. The paths list contains assignments and their due dates. The optional started list contains other courses I began. Includes my progress, next lessons, practice counts, next review time and open workspace checkboxes. Large lists return a preview with counts and a route to My Tasks.',
+    description: 'Find what I can resume. The paths list contains assignments and their due dates. The optional started list contains other courses I began. Includes my progress, next lessons, practice counts, next review time and open workspace checkboxes. For early rehearsal, link to /app/space/<spaceId>/practice?view=plan in the current workspace. Large lists return a preview with counts and a route to My Tasks.',
     parameters: { type: 'object', properties: {} },
     write: false,
     async run(_args, ctx) {

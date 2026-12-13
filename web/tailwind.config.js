@@ -14,6 +14,7 @@ export default {
           text: 'rgb(var(--set-text) / <alpha-value>)',
           dim: 'rgb(var(--set-dim) / <alpha-value>)',
           accent: 'rgb(var(--set-accent) / <alpha-value>)',
+          'on-accent': 'rgb(var(--set-on-accent) / <alpha-value>)',
           accent2: 'rgb(var(--set-accent2) / <alpha-value>)',
           ok: 'rgb(var(--set-ok) / <alpha-value>)',
           warn: 'rgb(var(--set-warn) / <alpha-value>)',
@@ -22,10 +23,9 @@ export default {
         },
       },
       boxShadow: {
-        // Card: ink drop + a 1px top light catch so edges read machined.
-        card: 'inset 0 1px 0 0 rgb(255 255 255 / 0.03), 0 10px 28px -14px rgb(0 0 0 / 0.55)',
-        pop: '0 18px 50px -16px rgb(0 0 0 / 0.7), inset 0 1px 0 0 rgb(255 255 255 / 0.04)',
-        'glow-accent': '0 0 0 1px rgb(108 140 255 / 0.35), 0 0 28px -8px rgb(108 140 255 / 0.5)',
+        card: '0 1px 2px rgb(var(--set-shadow) / .06)',
+        pop: '0 3px 6px -3px rgb(var(--set-shadow) / .14), 0 16px 40px -12px rgb(var(--set-shadow) / .28)',
+        'glow-accent': '0 0 0 2px rgb(var(--set-accent) / .24)',
       },
       maxWidth: {
         shell: '72rem',

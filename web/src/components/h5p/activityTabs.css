@@ -1,0 +1,25 @@
+.set-activity-tabs button {
+  position: relative;
+  min-height: 44px;
+  padding: 0 2px;
+  font-size: .9rem;
+  font-weight: 500;
+  color: rgb(var(--set-dim));
+}
+.set-activity-tabs button:disabled { opacity: .55; }
+.set-activity-tabs button[aria-pressed="true"] { color: rgb(var(--set-text)); }
+.set-activity-tabs button::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: rgb(var(--set-accent));
+  clip-path: inset(0 50%);
+}
+.set-activity-tabs button[aria-pressed="true"]::after { clip-path: inset(0); }
+@media (hover:hover) and (pointer:fine) {
+  .set-activity-tabs button:enabled:hover { color: rgb(var(--set-accent)); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .set-activity-tabs button::after { transition: clip-path 170ms var(--set-ease); }
+}

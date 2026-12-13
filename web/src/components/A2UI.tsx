@@ -178,8 +178,8 @@ export function InlineQuiz({ props }: { props: any }) {
                   key={j}
                   disabled={revealed}
                   className={`text-left text-sm px-2.5 py-1.5 rounded-lg border transition-colors ${
-                    revealed && correct ? 'border-green-500/60 bg-green-500/10 text-green-300'
-                    : revealed && chosen ? 'border-red-500/60 bg-red-500/10 text-red-300'
+                    revealed && correct ? 'border-green-500/60 bg-green-500/10 text-set-ok'
+                    : revealed && chosen ? 'border-red-500/60 bg-red-500/10 text-set-err'
                     : 'border-set-border hover:border-set-accent/50 hover:bg-set-panel2'
                   }`}
                   onClick={() => setAnswers((a) => ({ ...a, [i]: j }))}
@@ -221,10 +221,10 @@ export function InlineFlashcards({ props }: { props: any }) {
       </button>
       {flipped ? (
         <div className="grid grid-cols-4 gap-1.5 mt-2">
-          <button className="set-btn text-xs text-red-300" onClick={() => grade(0)}>Again</button>
+          <button className="set-btn text-xs text-set-err" onClick={() => grade(0)}>Again</button>
           <button className="set-btn text-xs" onClick={() => grade(1)}>Hard</button>
           <button className="set-btn text-xs" onClick={() => grade(2)}>Good</button>
-          <button className="set-btn text-xs text-green-300" onClick={() => grade(3)}>Easy</button>
+          <button className="set-btn text-xs text-set-ok" onClick={() => grade(3)}>Easy</button>
         </div>
       ) : (
         <div className="text-center text-xs text-set-dim mt-2">Click card to flip</div>

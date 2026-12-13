@@ -219,18 +219,20 @@ export function CopilotModeControls({ compact = false }: { compact?: boolean }) 
   return (
     <div className={`set-copilot-mode${compact ? ' set-copilot-mode--compact' : ''}`}>
       <div className="set-copilot-rocker" role="group" aria-label="Copilot voice and text" data-listening={recording || i.state === 'live' || undefined}>
-        <button type="button" className="set-copilot-rocker-voice" aria-label={label} title={label}
+        <button type="button" className="set-copilot-rocker-voice" aria-label={label} title={compact ? label : undefined}
           aria-pressed={i.open && i.mode === 'voice'}
           onClick={e => i.voice(e.currentTarget)}>
-          {active ? <Square size={24} strokeWidth={1.65} aria-hidden /> : <Mic size={27} strokeWidth={1.65} aria-hidden />}
+          {active ? <Square size={16} aria-hidden /> : <Mic size={18} aria-hidden />}
+          {!compact && <span>Talk to Copilot</span>}
         </button>
         <span className="set-copilot-rocker-divider" aria-hidden />
-        <button type="button" className="set-copilot-rocker-text" aria-label="Type to Copilot" title="Type to Copilot"
+        <button type="button" className="set-copilot-rocker-text" aria-label="Type to Copilot" title={compact ? 'Type to Copilot' : undefined}
           aria-pressed={i.open && i.mode === 'text'} onClick={e => i.text(e.currentTarget)}>
-          <Keyboard size={28} strokeWidth={1.65} aria-hidden />
+          <Keyboard size={19} aria-hidden />
+          {!compact && <span>Type to Copilot</span>}
         </button>
       </div>
-      {i.error && i.mode === 'text' && <div className="set-copilot-voice-status" data-error>
+      {i.error && (compact ? i.mode === 'text' : !i.open) && <div className="set-copilot-voice-status">
         <span role="alert">{i.error}</span>
       </div>}
     </div>

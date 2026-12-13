@@ -62,15 +62,15 @@ function PageActionsSheet({ page, spaceId, onDone, reload }: { page: any; spaceI
 
   const body = (
     <>
-      <div className="text-sm text-white truncate mb-1 px-0.5">{page.icon ? `${page.icon} ` : ''}{page.title}</div>
+      <div className="mb-2 truncate px-0.5 text-sm font-semibold text-set-text">{page.icon ? `${page.icon} ` : ''}{page.title}</div>
       <div className="space-y-1">
         {items.map((it) => (
           <button
             key={it.label}
             disabled={busy}
             onClick={it.run}
-            className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm active:scale-[0.98] transition-transform ${
-              (it as any).danger ? 'text-red-300 hover:bg-red-500/10' : 'text-set-text hover:bg-set-panel2'
+            className={`flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm motion-safe:transition-transform motion-safe:active:scale-[0.98] ${
+              (it as any).danger ? 'text-set-err hover:bg-set-err/10' : 'text-set-text hover:bg-set-panel2'
             }`}
           >
             {it.icon} {it.label}
@@ -155,7 +155,7 @@ zip -r vault.zip vault`}</pre>
         <label
           className={`set-btn w-full flex items-center justify-center gap-1.5 mb-4 cursor-pointer ${file ? 'text-set-accent' : ''}`}
         >
-          <Upload size={13} /> {file ? file.name : 'Choose vault zip…'}
+          <Upload size={15} aria-hidden /> {file ? file.name : 'Choose vault zip…'}
           <input type="file" hidden accept=".zip" onChange={(e) => pick(e.target.files?.[0] ?? null)} />
         </label>
         <div className="flex gap-2">
@@ -208,34 +208,37 @@ export function PagesList() {
 
   return (
     <PullToRefresh onRefresh={() => loadPages(spaceId!)}>
-    <div className="p-4 sm:p-6 max-w-3xl mx-auto">
-      <div className="flex flex-wrap items-center gap-2 mb-4 max-md:sticky max-md:top-0 max-md:z-10 max-md:bg-set-bg max-md:py-2">
-        <h1 className="text-xl font-bold text-white">Pages</h1>
-        <span className="text-sm text-set-dim mr-auto">{pages.length}</span>
+    <div className="set-view !max-w-[64rem]">
+      <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 max-md:sticky max-md:top-0 max-md:z-10 max-md:bg-set-bg max-md:py-2">
+        <h1 className="set-display text-4xl sm:text-[2.625rem]">Pages</h1>
+        <span className="mr-auto text-sm tabular-nums text-set-dim">{pages.length}</span>
         {canEdit && (
-          <button className="set-btn text-xs flex items-center gap-1.5 min-h-10 max-md:min-h-11" onClick={newPage}>
-            <Plus size={13} /> New page
+          <button className="set-btn-primary inline-flex min-h-11 items-center gap-1.5" onClick={newPage}>
+            <Plus size={16} aria-hidden /> New page
           </button>
         )}
         <div className={`flex flex-wrap gap-2 ${canEdit ? 'max-sm:w-full' : ''}`}>
           {canEdit && <label
-            className="set-btn text-xs flex items-center gap-1.5 cursor-pointer min-h-10 max-md:min-h-11 focus-within:ring-2 focus-within:ring-set-accent"
+            className="set-btn inline-flex min-h-11 cursor-pointer items-center gap-1.5 focus-within:ring-2 focus-within:ring-set-accent"
             title="Import an Obsidian vault or Notion export (zip of .md files, images and CSVs)"
           >
-            <Upload size={13} /> {importing ? 'Importing…' : 'Import ZIP'}
+            <Upload size={15} aria-hidden /> {importing ? 'Importing…' : 'Import ZIP'}
             <input type="file" className="sr-only" accept=".zip" disabled={importing} onChange={(e) => e.target.files?.[0] && importZip(e.target.files[0])} />
           </label>}
           <button
-            className="set-btn text-xs flex items-center gap-1.5 min-h-10 max-md:min-h-11"
+            className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5"
             title="Import a graphify codebase graph — the repo as a linked page tree"
             onClick={() => setCodegraphOpen(true)}
           >
-            <GitBranch size={13} /> Code graph
+            <GitBranch size={15} aria-hidden /> Code graph
           </button>
         </div>
       </div>
-      {sorted.length === 0 && <p className="text-sm text-set-dim">No pages yet.</p>}
-      <div className="set-card divide-y divide-set-border/40">
+      {sorted.length === 0 && <div className="border-y border-set-border py-8">
+        <p className="text-lg font-medium">No pages yet.</p>
+        {canEdit && <p className="mt-2 text-sm text-set-dim">Create a page to start writing, or import an existing collection with Import ZIP.</p>}
+      </div>}
+      <div className="divide-y divide-set-border border-y border-set-border empty:hidden">
         {sorted.map((p) => (
           <PageRow key={p.id} page={p} spaceId={spaceId!} onLongPress={canEdit ? openActions : undefined} />
         ))}
@@ -257,14 +260,14 @@ function PageRow({ page, spaceId, onLongPress }: { page: any; spaceId: string; o
   const press = useLongPress(() => onLongPress?.(page));
   return (
     <button
-      className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left hover:bg-set-panel2/40 active:bg-set-panel2/60 transition-colors"
+      className="group flex min-h-14 w-full items-center gap-3 py-3 text-left hover:bg-set-panel2/60 active:bg-set-panel2 motion-safe:transition-colors sm:px-3"
       onClick={() => navigate(`/app/space/${spaceId}/page/${page.id}`)}
       {...(onLongPress && press)}
     >
-      <FileText size={14} className="text-set-dim shrink-0" />
-      <span className="text-sm text-white truncate flex-1">{page.icon ? `${page.icon} ` : ''}{page.title}</span>
+      <FileText size={17} className="shrink-0 text-set-dim group-hover:text-set-accent" aria-hidden />
+      <span className="min-w-0 flex-1 break-words text-[0.9375rem] font-medium">{page.icon ? `${page.icon} ` : ''}{page.title}</span>
       {page.updated_at && (
-        <span className="text-[11px] text-set-dim shrink-0">{new Date(page.updated_at).toLocaleDateString()}</span>
+        <span className="shrink-0 text-xs tabular-nums text-set-dim">{new Date(page.updated_at).toLocaleDateString()}</span>
       )}
     </button>
   );
@@ -285,22 +288,22 @@ export function DatabasesList() {
 
   return (
     <PullToRefresh onRefresh={load}>
-    <div className="p-4 sm:p-6 max-w-3xl mx-auto">
-      <div className="flex items-center gap-2 mb-4">
-        <h1 className="text-xl font-bold text-white">Databases</h1>
-        <span className="text-sm text-set-dim">{dbs.length}</span>
+    <div className="set-view !max-w-[64rem]">
+      <div className="mb-6 flex items-center gap-3">
+        <h1 className="set-display text-4xl sm:text-[2.625rem]">Databases</h1>
+        <span className="text-sm tabular-nums text-set-dim">{dbs.length}</span>
       </div>
-      {dbs.length === 0 && <p className="text-sm text-set-dim">No databases in this workspace yet.</p>}
-      <div className="set-card divide-y divide-set-border/40">
+      {dbs.length === 0 && <p className="border-y border-set-border py-8 text-set-dim">No databases in this workspace yet.</p>}
+      <div className="divide-y divide-set-border border-y border-set-border empty:hidden">
         {dbs.map((d) => (
           <button
             key={d.id}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left hover:bg-set-panel2/40"
+            className="group flex min-h-14 w-full items-center gap-3 py-3 text-left hover:bg-set-panel2/60 active:bg-set-panel2 motion-safe:transition-colors sm:px-3"
             onClick={() => navigate(`/app/space/${spaceId}/db/${d.id}`)}
           >
-            <Database size={14} className="text-set-dim shrink-0" />
-            <span className="text-sm text-white truncate flex-1">{d.name}</span>
-            <span className="text-[11px] text-set-dim shrink-0">{d.row_count ?? 0} rows</span>
+            <Database size={17} className="shrink-0 text-set-dim group-hover:text-set-accent" aria-hidden />
+            <span className="min-w-0 flex-1 break-words text-[0.9375rem] font-medium">{d.name}</span>
+            <span className="shrink-0 text-xs tabular-nums text-set-dim">{d.row_count ?? 0} rows</span>
           </button>
         ))}
       </div>

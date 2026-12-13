@@ -349,7 +349,7 @@ function BrainStep({
             </button>
           )}
 
-          {error && <p className="text-xs text-red-300">{error}</p>}
+          {error && <p className="text-xs text-set-err">{error}</p>}
 
           <button className="set-btn-ghost text-xs" onClick={onDone}>
             Later — I'll do it in Settings

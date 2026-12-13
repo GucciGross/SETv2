@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { isRunNotebook } from '../lib/utils';
-import { Plus, FolderPlus, Telescope } from 'lucide-react';
+import { BookOpen, Plus, FolderPlus, Telescope } from 'lucide-react';
 
 export default function NotebookList() {
   const { spaceId } = useParams();
@@ -37,26 +37,22 @@ export default function NotebookList() {
   const unfiled = mine.filter((n) => !n.subject_id || !subjects.some((s) => s.id === n.subject_id));
 
   const card = (n: any) => (
-    <div
-      key={n.id}
-      role="button"
-      tabIndex={0}
-      className="set-card p-4 text-left hover:border-set-accent/40 transition-colors cursor-pointer"
-      onClick={() => navigate(`/app/space/${spaceId}/notebook/${n.id}`)}
-      onKeyDown={(e) => { if (e.key === 'Enter') navigate(`/app/space/${spaceId}/notebook/${n.id}`); }}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-semibold text-white truncate">{n.title}</span>
-        <span className="text-xs text-set-dim shrink-0">{n.source_count} sources · {n.chunk_count} chunks</span>
-      </div>
-      {n.description && <p className="text-sm text-set-dim mt-1">{n.description}</p>}
+    <div key={n.id} className="flex flex-wrap items-center gap-x-6 py-2">
+      <button type="button" className="group flex min-h-14 min-w-0 flex-1 basis-64 items-start gap-3 rounded-lg py-3 text-left hover:bg-set-panel2/60 motion-safe:transition-colors sm:px-3"
+        onClick={() => navigate(`/app/space/${spaceId}/notebook/${n.id}`)}>
+        <BookOpen size={18} aria-hidden className="mt-1 shrink-0 text-set-dim group-hover:text-set-accent" />
+        <span className="min-w-0 flex-1 break-words">
+          <span className="block font-semibold">{n.title}</span>
+          <span className="mt-1 block text-xs tabular-nums text-set-dim">{n.source_count} sources · {n.chunk_count} chunks</span>
+          {n.description && <span className="mt-2 block max-w-prose text-sm leading-relaxed text-set-dim">{n.description}</span>}
+        </span>
+      </button>
       {subjects.length > 0 && (
         <select
-          className="set-input text-xs mt-2 w-40"
+          className="set-input min-h-11 max-w-full max-md:text-base sm:max-w-48"
+          aria-label={`Subject for ${n.title}`}
           value={n.subject_id ?? ''}
-          onClick={(e) => e.stopPropagation()}
           onChange={async (e) => {
-            e.stopPropagation();
             const sid = e.target.value || null;
             await api.patch(`/notebooks/${n.id}`, { subjectId: sid }).catch(() => {});
             load();
@@ -74,25 +70,25 @@ export default function NotebookList() {
   const subjectSection = (s: any) => {
     const list = bySubject(s.id);
     return (
-      <div key={s.id} className="mb-5">
-        <div className="flex items-center gap-2 mb-2">
-          <span className="w-2.5 h-2.5 rounded-full" style={{ background: s.color }} />
-          <h2 className="text-sm font-semibold text-white">{s.title}</h2>
+      <div key={s.id} className="mb-8">
+        <div className="mb-3 flex items-center gap-2.5">
+          <span className="size-2.5 shrink-0 rounded-full" style={{ background: s.color }} />
+          <h2 className="min-w-0 break-words text-lg font-semibold">{s.title}</h2>
           <span className="text-xs text-set-dim">{list.length}</span>
         </div>
-        <div className="grid gap-3">{list.map(card)}</div>
+        <div className="divide-y divide-set-border border-y border-set-border empty:hidden">{list.map(card)}</div>
       </div>
     );
   };
 
   return (
-    <div className="p-6 max-w-3xl mx-auto">
-      <h1 className="text-2xl font-bold text-white mb-1">Notebooks</h1>
-      <p className="text-set-dim text-sm mb-5">
-        A notebook holds sources — PDFs, Markdown, web pages or recordings — you can chat with using citations, then turn into flashcards and study material. Group them by subject to keep topics apart.
+    <>
+      <h1 className="set-display text-4xl sm:text-[2.625rem]">Notebooks</h1>
+      <p className="mb-6 mt-2 max-w-prose text-[0.9375rem] leading-relaxed text-set-dim">
+        Collect documents, web pages and recordings by subject. Ask questions with citations or turn your sources into flashcards.
       </p>
       <form
-        className="flex flex-wrap gap-2 mb-4"
+        className="mb-8 flex flex-wrap items-center gap-2"
         onSubmit={async (e) => {
           e.preventDefault();
           if (!title.trim() || !spaceId) return;
@@ -101,29 +97,29 @@ export default function NotebookList() {
           navigate(`/app/space/${spaceId}/notebook/${notebook.id}`);
         }}
       >
-        <input className="set-input flex-1 min-w-40" placeholder="New notebook title…" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input className="set-input min-h-11 min-w-0 flex-[1_1_15rem] max-md:text-base" aria-label="New notebook title" placeholder="New notebook title…" value={title} onChange={(e) => setTitle(e.target.value)} />
         {subjects.length > 0 && (
-          <select className="set-input w-44" value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
+          <select className="set-input min-h-11 max-md:text-base sm:max-w-44" aria-label="New notebook subject" value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
             <option value="">No subject</option>
             {subjects.map((s) => (
               <option key={s.id} value={s.id}>{s.title}</option>
             ))}
           </select>
         )}
-        <button className="set-btn-primary flex items-center gap-1"><Plus size={14} /> Create</button>
-        <button type="button" className="set-btn flex items-center gap-1" onClick={newSubject}>
+        <button className="set-btn-primary flex min-h-11 items-center gap-1.5"><Plus size={14} /> Create</button>
+        <button type="button" className="set-btn flex min-h-11 items-center gap-1.5" onClick={newSubject}>
           <FolderPlus size={14} /> New subject
         </button>
       </form>
       {subjects.map(subjectSection)}
       {(subjects.length > 0 && unfiled.length > 0) && (
-        <div className="mb-5">
-          <h2 className="text-xs set-mono text-set-dim/70 mb-2">UNFILED</h2>
-          <div className="grid gap-3">{unfiled.map(card)}</div>
+        <div className="mb-8">
+          <h2 className="set-kicker mb-3">UNFILED</h2>
+          <div className="divide-y divide-set-border border-y border-set-border empty:hidden">{unfiled.map(card)}</div>
         </div>
       )}
-      {subjects.length === 0 && <div className="grid gap-3">{unfiled.map(card)}</div>}
-      {mine.length === 0 && <p className="text-set-dim text-sm">No notebooks yet — create your first one above, or hit Record in the sidebar.</p>}
+      {subjects.length === 0 && <div className="divide-y divide-set-border border-y border-set-border empty:hidden">{unfiled.map(card)}</div>}
+      {mine.length === 0 && <p className="border-y border-set-border py-7 text-set-dim">No notebooks yet. Enter a title above to create your first notebook.</p>}
       {runNotebooks.length > 0 && (
         <p className="text-xs text-set-dim mt-5 flex items-center gap-1.5">
           <Telescope size={13} className="shrink-0" />
@@ -133,6 +129,6 @@ export default function NotebookList() {
           </span>
         </p>
       )}
-    </div>
+    </>
   );
 }

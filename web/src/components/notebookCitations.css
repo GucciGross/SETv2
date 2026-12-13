@@ -1,0 +1,55 @@
+.notebook-reference {
+  position: relative;
+  isolation: isolate;
+  max-width: 100%;
+  border-radius: 7px;
+  font-size: .8rem;
+  line-height: 1.4;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--set-accent));
+  background: rgb(var(--set-accent) / .08);
+  scroll-margin-block: 6px;
+}
+.notebook-reference.inline-marker {
+  display: inline-block;
+  min-width: 26px;
+  min-height: 25px;
+  margin-inline: 2px;
+  padding-inline: 4px;
+}
+.notebook-reference.source-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding-inline: 9px;
+  color: rgb(var(--set-text));
+  background: rgb(var(--set-panel));
+  box-shadow: inset 0 0 0 1px rgb(var(--set-border));
+}
+.notebook-reference::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: rgb(var(--set-accent) / .16);
+  clip-path: inset(0 50% round 6px);
+}
+.notebook-reference:is([aria-expanded=true], [data-highlight])::before { clip-path: inset(0 round 6px); }
+.notebook-reference[aria-expanded=true] { box-shadow: inset 0 0 0 1px rgb(var(--set-accent)); }
+.notebook-excerpt { scroll-margin-block: 8px; }
+.notebook-excerpt:focus { outline: none; }
+.notebook-answer .prose-set :is(h2, h3) { color: rgb(var(--set-text)); }
+@media (pointer: coarse), (max-width: 767px) {
+  .notebook-reference.source-name { min-height: 44px; }
+  .notebook-reference.inline-marker { min-width: 32px; min-height: 30px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notebook-reference::before { transition: clip-path 130ms var(--set-ease); }
+  .notebook-excerpt { animation: notebook-excerpt-in 145ms var(--set-ease); }
+}
+@keyframes notebook-excerpt-in {
+  from { opacity: 0; transform: scale(.98) translateY(-3px); }
+}

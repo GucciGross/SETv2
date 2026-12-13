@@ -2,6 +2,8 @@ import React from 'react';
 import './lib/theme';
 import ReactDOM from 'react-dom/client';
 import { createBrowserRouter, RouterProvider, Navigate, useRouteError } from 'react-router-dom';
+import '@fontsource-variable/dm-sans';
+import '@fontsource-variable/newsreader';
 import './index.css';
 // CopilotKit v2 styles are Tailwind v4 output; a virtual module (see
 // vite.config.ts) hands them over as a string, bypassing our Tailwind v3

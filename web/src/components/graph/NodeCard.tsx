@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { X, ArrowUpRight, Crosshair } from 'lucide-react';
 import { motion, useDragControls } from 'motion/react';
 import type { Clique } from '../../lib/graph/cliques';
 import type { GraphNode } from '../../lib/graph/types';
 
 interface NodeCardProps {
+  children?: ReactNode;
   node: GraphNode;
   neighbors: GraphNode[];
   /** The community this page belongs to, if any — shown as a colored badge. */
@@ -39,6 +40,7 @@ function useMinWidth(px: number) {
  * header only so the linked-pages list can still scroll.
  */
 export default function NodeCard({
+  children,
   node,
   neighbors,
   clique,
@@ -75,7 +77,7 @@ export default function NodeCard({
         className={
           isDesktop
             ? 'pointer-events-auto flex h-full w-80 flex-col overflow-y-auto rounded-l-2xl border border-set-border border-r-0 bg-set-panel shadow-pop'
-            : 'pointer-events-auto w-full overflow-hidden rounded-t-2xl border border-set-border border-b-0 bg-set-panel shadow-pop'
+            : 'pointer-events-auto max-h-[80dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl border border-set-border border-b-0 bg-set-panel shadow-pop'
         }
       >
         {!isDesktop && (
@@ -135,6 +137,7 @@ export default function NodeCard({
             </button>
           </div>
 
+          {children}
           <button className="set-btn-primary mt-3 w-full" onClick={() => onOpen(node.id)}>
             <span className="inline-flex items-center gap-1.5">
               Open page <ArrowUpRight size={13} />

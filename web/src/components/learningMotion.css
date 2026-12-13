@@ -1,0 +1,103 @@
+/* Anchor the line to the centre of each 44px control. Notes can wrap to any height. */
+.set-path-steps > li {
+  position: relative;
+  padding-block: .375rem;
+}
+.set-path-steps > li:not(:last-child)::before,
+.set-path-steps > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  top: 1.75rem;
+  left: calc(1.375rem - 1px);
+  width: 2px;
+  height: 100%;
+  background: rgb(var(--set-border));
+}
+.set-path-steps > li:not(:last-child)::after {
+  background: rgb(var(--set-accent));
+  transform: scaleY(0);
+  transform-origin: top;
+}
+.set-path-steps > li[data-connected="true"]:not(:last-child)::after {
+  transform: scaleY(1);
+}
+.set-step-marker {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 1.625rem;
+  height: 1.625rem;
+  border-radius: 50%;
+  border: 1px solid rgb(var(--set-field));
+  font-size: .75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: rgb(var(--set-panel));
+  color: rgb(var(--set-dim));
+}
+.set-step-marker > * { grid-area: 1 / 1; }
+.set-step-marker > svg { clip-path: inset(0 100% 0 0); }
+[data-next="true"] .set-step-marker {
+  color: rgb(var(--set-accent));
+  border-color: currentColor;
+  box-shadow: 0 0 0 4px rgb(var(--set-accent) / .12);
+}
+[aria-pressed="true"] > .set-step-marker {
+  color: rgb(var(--set-on-accent));
+  background: rgb(var(--set-accent));
+  border-color: transparent;
+}
+[aria-pressed="true"] > .set-step-marker > span { opacity: 0; }
+[aria-pressed="true"] > .set-step-marker > svg { clip-path: inset(0); }
+@media (hover: hover) and (pointer: fine) {
+  button:enabled:hover > .set-step-marker { box-shadow: 0 0 0 4px rgb(var(--set-accent) / .16); }
+}
+.set-lesson-answer::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: rgb(var(--set-accent));
+  transform-origin: top;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .set-lesson-answer[data-lesson-motion="true"]::before {
+    animation: set-lesson-rule 180ms var(--set-ease);
+  }
+  .set-lesson-answer[data-lesson-motion="true"] > p {
+    animation: set-lesson-next 150ms var(--set-ease);
+  }
+  [data-lesson-motion="true"] .set-step-marker {
+    transition: background-color 140ms ease-out, color 140ms ease-out, box-shadow 180ms ease-out;
+  }
+  [data-lesson-motion="true"] .set-step-marker > svg {
+    transition: clip-path 160ms var(--set-ease);
+  }
+  [data-lesson-motion="true"] .set-path-steps > li::after,
+  [data-lesson-motion="true"] .set-lesson-fill {
+    transition: transform 240ms var(--set-ease);
+  }
+  [data-lesson-motion="true"] .set-path-steps > li[data-connected="true"]::after {
+    transition-delay: 60ms;
+  }
+  [data-lesson-motion="true"] .set-lesson-check {
+    animation: set-lesson-check 180ms var(--set-ease);
+  }
+  [data-lesson-motion="true"] .set-lesson-next {
+    animation: set-lesson-next 210ms var(--set-ease);
+  }
+}
+@keyframes set-lesson-rule {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+@keyframes set-lesson-check {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
+}
+@keyframes set-lesson-next {
+  from { opacity: 0; transform: translateX(-4px); }
+  to { opacity: 1; transform: translateX(0); }
+}

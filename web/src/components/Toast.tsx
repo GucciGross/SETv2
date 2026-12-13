@@ -35,15 +35,16 @@ export function Toasts() {
   }, []);
 
   return (
-    <div className="fixed top-14 inset-x-3 z-[100] flex flex-col gap-1.5 pointer-events-none">
+    <div className="fixed top-16 inset-x-3 z-[100] mx-auto flex max-w-md flex-col gap-1.5 pointer-events-none">
       {items.map((t) => (
         <div
           key={t.id}
-          className={`set-card px-3 py-2 text-xs shadow-xl sheet-in pointer-events-auto ${
+          role={t.kind === 'error' ? 'alert' : 'status'}
+          className={`set-card px-4 py-3 text-sm shadow-md sheet-in pointer-events-auto ${
             t.kind === 'error'
-              ? 'border-red-400/40 text-red-200'
+              ? 'border-set-err/40 text-set-err'
               : t.kind === 'ok'
-                ? 'border-green-400/40 text-green-200'
+                ? 'border-set-ok/40 text-set-ok'
                 : 'text-set-text'
           }`}
         >

@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import AdmZip from 'adm-zip';
+import Fastify from 'fastify';
+import { getTool, TOOL_DEFS } from '../src/agents/tools.js';
+import { config } from '../src/config.js';
+import { pool } from '../src/db.js';
+import { issueTokenPair } from '../src/mcp/oauth.js';
+import { mcpRoutes } from '../src/mcp/routes.js';
+import { callTool, toolList, TOOLS } from '../src/mcp/tools.js';
+
+const spaceId = crypto.randomUUID(), userId = crypto.randomUUID(), pathId = crypto.randomUUID();
+const request = { pathId, requestId: crypto.randomUUID(), type: 'branching' };
+const agent = { spaceId, userId, provider: null }, client = { spaceId, userId, role: 'editor' };
+const find = 'h5p_list_training_paths', create = 'h5p_create_from_training', publish = 'h5p_publish_activity';
+
+function fixture(t: TestContext, query: (sql: string, args: unknown[]) => unknown[] = sql => assert.fail(sql)) {
+  const access = { role: 'editor', paths: true };
+  t.mock.method(pool, 'query', (async (sql: string, args: unknown[]) => {
+    if (sql.includes('FROM memberships')) {
+      assert.deepEqual(args, [userId, spaceId]);
+      return { rows: access.role ? [{ role: access.role }] : [] };
+    }
+    if (sql.includes('FROM settings')) {
+      assert.deepEqual(args, [spaceId]);
+      return { rows: [{ data: { surfaces: { paths: access.paths } } }] };
+    }
+    if (sql.includes('FROM users')) return { rows: [{ id: userId, name: 'Fixture', email: 'fixture@example.test' }] };
+    return { rows: query(sql, args) };
+  }) as any);
+  return access;
+}
+
+test('Copilot and MCP expose the same source and draft tools with separate publication', () => {
+  for (const name of [find, create, 'h5p_create_draft', 'h5p_save_draft', publish]) {
+    const tool = toolList().find(t => t.name === name)!;
+    assert.equal(getTool(name)!.write, name !== find);
+    assert.equal(tool.annotations.readOnlyHint, name === find);
+    assert.deepEqual(TOOL_DEFS.find(t => t.function.name === name)!.function.parameters, tool.inputSchema);
+  }
+  const draft = toolList().find(t => t.name === create)!;
+  assert.equal(draft.annotations.idempotentHint, true);
+  assert.deepEqual(draft.inputSchema.required, ['pathId', 'requestId', 'type']);
+  assert.deepEqual(draft.inputSchema.properties.type.enum, ['auto', 'branching', 'sequence', 'cards', 'blanks', 'quiz', 'roleplay', 'mistake']);
+  assert.equal(draft.inputSchema.additionalProperties, false);
+});
+
+test('source discovery is scoped, paginated and never reads draft documents, lesson text or learner records', async t => {
+  const paths = Array.from({ length: 9 }, (_, i) => ({ pathId: crypto.randomUUID(), title: 'Desk ' + i, lessonCount: 3, questionCount: 2 }));
+  const access = fixture(t, (sql, args) => {
+    assert.match(sql, /FROM learning_paths\s+WHERE space_id = \$1/);
+    assert.doesNotMatch(sql, /SELECT \*|markdown|training_drafts|JOIN|pages|progress/i);
+    assert.deepEqual(args, [spaceId, 'Desk', 8]);
+    return paths;
+  });
+  const args = { search: ' Desk ', offset: 8 }, result = { paths: paths.slice(0, 8), nextOffset: 16 };
+  assert.deepEqual(await getTool(find)!.run(args, agent), { ok: true, result });
+  assert.deepEqual(await callTool(find, args, client), { scope: 'mcp:read', result });
+  access.paths = false;
+  await assert.rejects(callTool(find, args, client), /Enable Learning Paths/);
+  await assert.rejects(callTool(create, request, client), /Enable Learning Paths/);
+});
+
+test('stale editor context, foreign destinations and smuggled publication cannot create a draft', async t => {
+  const access = fixture(t, (sql, args) => {
+    assert.match(sql, /SELECT id FROM learning_paths WHERE id=\$1 AND space_id=\$2/);
+    assert.deepEqual(args, [pathId, spaceId]);
+    return [];
+  });
+  const connect = t.mock.method(pool, 'connect', () => assert.fail('No write transaction should start'));
+  await assert.rejects(callTool(create, request, client), /not in this workspace/);
+  for (const extra of [{ publish: true }, { spaceId }, { userId }, { requestId: 'missing' }, { type: 'unknown' }]) {
+    assert.equal((await getTool(create)!.run({ ...request, ...extra }, agent)).ok, false);
+    await assert.rejects(callTool(create, { ...request, ...extra }, client), { name: 'ZodError' });
+  }
+  access.role = 'viewer';
+  await assert.rejects(callTool(find, {}, client), /editor access/);
+  await assert.rejects(callTool(create, request, client), /editor access/);
+  assert.match((await getTool(create)!.run(request, agent)).result.error, /editor access/);
+  access.role = '';
+  await assert.rejects(callTool(create, request, client), /Workspace not found/);
+  assert.equal(connect.mock.callCount(), 0);
+});
+
+test('the agent and MCP share the same training receipt and return the latest saved revision on retry', async t => {
+  const id = crypto.randomUUID();
+  fixture(t, sql => {
+    if (sql.includes('FROM learning_paths')) return [{ id: pathId }];
+    assert.match(sql, /FROM h5p_activities/);
+    return [{ id, space_id: spaceId, role: 'editor', title: 'Desk', draft_revision: 3, published_revision: null }];
+  });
+  let receipt: unknown;
+  t.mock.method(pool, 'connect', (async () => ({
+    release() {},
+    async query(sql: string, args: unknown[]) {
+      if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) return;
+      assert.deepEqual(args.slice(0, 3), [spaceId, userId, request.requestId]);
+      receipt ??= args[3];
+      if (sql.includes('INSERT INTO training_activities')) return { rowCount: 0 };
+      assert.match(sql, /FROM training_activities/);
+      return { rows: args[3] === receipt ? [{ activity_id: id, format: 'branching' }] : [] };
+    },
+  })) as any);
+  const { result } = await callTool(create, request, client);
+  assert.equal(result.reused, true);
+  assert.equal(result.activity.draftRevision, 3);
+  assert.equal(result.activity.publishedRevision, null);
+  assert.equal(result.studioUrl, `/app/space/${spaceId}/h5p/${id}?preview=1`);
+  assert.deepEqual(await getTool(create)!.run(request, agent), { ok: true, result });
+  await assert.rejects(callTool(create, { ...request, title: 'Changed' }, client), /already used/);
+});
+
+test('every MCP batch call checks the grant before dispatch, even for a current editor', async t => {
+  fixture(t, sql => sql.includes('SELECT status FROM mcp_tokens') ? [{ status: 'active' }] : []);
+  const app = Fastify();
+  const enabled = config.mcpEnabled;
+  config.mcpEnabled = true;
+  t.after(async () => { config.mcpEnabled = enabled; await app.close(); });
+  await mcpRoutes(app);
+  const calls: string[] = [];
+  const batch = [find, create, publish].map((name, id) => {
+    t.mock.method(TOOLS.find(tool => tool.name === name)!, 'run', async () => { calls.push(name); return {}; });
+    return { id, jsonrpc: '2.0', method: 'tools/call', params: { name, arguments: {} } };
+  });
+  async function send(scope: string) {
+    const { access_token } = await issueTokenPair(userId, spaceId, 'fixture', scope);
+    const response = await app.inject({
+      method: 'POST', url: '/mcp', headers: { authorization: 'Bearer ' + access_token }, payload: batch,
+    });
+    assert.equal(response.statusCode, 200);
+    return response.json();
+  }
+  const [read, draft, publication] = await send('mcp:read');
+  assert.equal(read.result.isError, false);
+  for (const { result } of [draft, publication]) {
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /mcp:write/);
+  }
+  assert.deepEqual(calls, [find]);
+  await send('mcp:read mcp:write');
+  assert.deepEqual(calls, [find, find, create, publish]);
+});
+
+test('large native Branching Scenario semantics can be explored without truncating a field', async t => {
+  fixture(t);
+  const dir = await mkdtemp(join(tmpdir(), 'set-h5p-tools-')), old = config.dataDir;
+  config.dataDir = dir;
+  t.after(async () => { config.dataDir = old; await rm(dir, { recursive: true, force: true }); });
+  const library = { machineName: 'H5P.BranchingScenario', majorVersion: 1, minorVersion: 8 };
+  const folder = 'H5P.BranchingScenario-1.8';
+  const path = join(dir, 'h5p', 'libraries', folder);
+  const zip = new AdmZip(fileURLToPath(new URL('../h5p/libraries.h5p', import.meta.url)));
+  await mkdir(path, { recursive: true });
+  await writeFile(join(path, 'library.json'), JSON.stringify({ ...library, title: 'Branching', patchVersion: 0, runnable: 1 }));
+  await writeFile(join(path, 'semantics.json'), zip.readAsText(folder + '/semantics.json'));
+  const types = getTool('h5p_content_types')!;
+  const list = await types.run({ search: 'branch' }, agent);
+  assert.equal(list.result.libraries[0].machineName, library.machineName);
+  const field = 'branchingScenario.content';
+  const index = await types.run({ library }, agent);
+  assert.ok(index.result.fields.includes(field));
+  const content = await types.run({ library, field }, agent);
+  assert.ok(JSON.stringify(content.result).length < 4000);
+  assert.equal(content.result.semantics[0].name, 'content');
+  const nested = await callTool(types.name, { library, field: field + '.type' }, client);
+  assert.equal(nested.result.semantics[0].type, 'library');
+  await assert.rejects(callTool(types.name, { library, field: '__proto__' }, client), /Unknown field/);
+});

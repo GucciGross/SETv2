@@ -5,8 +5,10 @@ import { one, q } from '../db.js';
 import { requireResourceSpace, requireSpace, rid } from '../lib/http.js';
 import { PROVIDER_PRESETS, testProvider } from './router.js';
 import { config } from '../config.js';
+import { gameBuilderRoutes } from './gameBuilder.js';
 
 export async function llmRoutes(app: FastifyInstance) {
+  await gameBuilderRoutes(app);
   app.get('/providers/presets', async () => ({ presets: PROVIDER_PRESETS }));
 
   // Zero-config brain: probe the usual suspects for LLM servers running on

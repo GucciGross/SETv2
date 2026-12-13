@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { themePlayer } from './playerTheme';
 import { api } from '../../lib/api';
 import { activityApi, type H5PActivity } from './api';
 
@@ -9,7 +10,9 @@ export default function H5PFrame({ activity, mode, onSaved, onDirty, onProgress 
   onSaved?: (activity: H5PActivity) => void; onDirty?: (dirty: boolean) => void; onProgress?: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const cleanupTheme = useRef<() => void>();
   const [launch, setLaunch] = useState<Launch | null>(null);
+  useLayoutEffect(() => () => { cleanupTheme.current?.(); cleanupTheme.current = undefined; }, [launch]);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -51,7 +54,11 @@ export default function H5PFrame({ activity, mode, onSaved, onDirty, onProgress 
     try {
       const document = frame.current?.contentDocument;
       if (!document || document.URL === 'about:blank') return;
-      if (document.documentElement.dataset.setH5p === 'true') return;
+      if (document.documentElement.dataset.setH5p === 'true') {
+        cleanupTheme.current?.();
+        if (mode !== 'edit' && frame.current) cleanupTheme.current = themePlayer(frame.current, document);
+        return;
+      }
       if (document.contentType.includes('json')) {
         const result = JSON.parse(document.body.textContent ?? '{}');
         setError(typeof result.error === 'string' ? result.error : 'The H5P server rejected this launch. Reopen the activity.');
@@ -71,7 +78,7 @@ export default function H5PFrame({ activity, mode, onSaved, onDirty, onProgress 
     </div>}
     {!ready && !error && <p role="status" className="p-4 text-sm text-set-dim">Loading {mode === 'edit' ? 'the H5P editor' : 'interactive content'}…</p>}
     {launch && <iframe ref={frame} src={launch.url} onLoad={inspectDocument} title={`${mode === 'edit' ? 'Edit' : 'Play'} ${activity.title}`}
-      className="w-full rounded-lg border border-set-border bg-white" style={{ height: mode === 'edit' ? 'min(80vh, 1000px)' : 'min(72vh, 850px)', minHeight: 420 }}
+      className="block w-full rounded-xl border border-set-border bg-set-panel" style={{ height: mode === 'edit' ? 'min(80vh, 1000px)' : 'min(72vh, 850px)', minHeight: 420 }}
       sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" allow="fullscreen" allowFullScreen referrerPolicy="no-referrer" />}
   </div>;
 }

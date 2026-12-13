@@ -66,8 +66,17 @@ with sync_playwright() as p:
     expect(tooltip).to_have_count(0)
     page.clock.run_for(100)
     expect(tooltip).to_contain_text('Bold')
+    # Crossing a narrow gap keeps the same hint alive without making keyboard
+    # users or people who request reduced motion wait through a transition.
+    first = tooltip.element_handle()
     italic.hover(force=True)
     expect(tooltip).to_contain_text('Italic')
+    assert tooltip.evaluate('(node, first) => node === first && !node.getAnimations().length', first)
+    page.emulate_media(reduced_motion='no-preference')
+    bold.hover(force=True)
+    expect(tooltip).to_contain_text('Bold')
+    assert tooltip.evaluate('(node, first) => node === first', first)
+    page.emulate_media(reduced_motion='reduce')
     page.mouse.move(0, 0)
     page.clock.run_for(1000)
     expect(tooltip).to_have_count(0)

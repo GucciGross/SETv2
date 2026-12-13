@@ -15,7 +15,7 @@ export function PullToRefresh({ onRefresh, children, stretch = false }: { onRefr
   const [busy, setBusy] = useState(false);
   const pullRef = useRef(0);
   const busyRef = useRef(false);
-  const start = useRef<number | null>(null);
+  const start = useRef<{ x: number; y: number; pulling: boolean } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -30,17 +30,33 @@ export function PullToRefresh({ onRefresh, children, stretch = false }: { onRefr
       setPull(v);
     };
 
-    // listeners live on window: real touch streams always reach it regardless
-    // of which inner element the gesture starts on, and the tagged scroller's
-    // scrollTop decides whether the pull applies to this view
+    const cancel = () => {
+      if (!start.current) return;
+      start.current = null;
+      setP(0);
+    };
+    // A graph pan belongs to the canvas for the entire gesture. Ignore
+    // overlays outside this view, even when the underlying list is at the top.
     const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1 || busyRef.current) return;
-      start.current = scroller.scrollTop <= 2 ? e.touches[0].clientY : null;
+      cancel();
+      if (e.touches.length !== 1 || busyRef.current || scroller.scrollTop > 2 ||
+          !(e.target instanceof Element) || !wrap?.contains(e.target) || e.target.closest('canvas')) return;
+      const { clientX: x, clientY: y } = e.touches[0];
+      start.current = { x, y, pulling: false };
     };
     const onTouchMove = (e: TouchEvent) => {
-      if (start.current == null) return;
-      const dy = e.touches[0].clientY - start.current;
-      setP(dy > 0 ? Math.min(dy * 0.45, 92) : 0);
+      const drag = start.current;
+      if (!drag) return;
+      if (e.touches.length !== 1 || scroller.scrollTop > 2) return cancel();
+      const dy = e.touches[0].clientY - drag.y;
+      if (!drag.pulling) {
+        const dx = Math.abs(e.touches[0].clientX - drag.x);
+        if (Math.max(dx, Math.abs(dy)) < 10) return;
+        // Match the shell's direction threshold so drawer swipes stay horizontal.
+        if (dy <= dx * 1.2) return cancel();
+        drag.pulling = true;
+      }
+      setP(Math.min(Math.max(dy, 0) * 0.45, 92));
     };
     const onTouchEnd = async () => {
       if (start.current == null) return;
@@ -64,10 +80,12 @@ export function PullToRefresh({ onRefresh, children, stretch = false }: { onRefr
     window.addEventListener('touchstart', onTouchStart, { passive: true });
     window.addEventListener('touchmove', onTouchMove, { passive: true });
     window.addEventListener('touchend', onTouchEnd);
+    window.addEventListener('touchcancel', cancel);
     return () => {
       window.removeEventListener('touchstart', onTouchStart);
       window.removeEventListener('touchmove', onTouchMove);
       window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', cancel);
     };
   }, [onRefresh]);
 
@@ -99,7 +117,7 @@ export function PullToRefresh({ onRefresh, children, stretch = false }: { onRefr
         </div>
       </div>
       <div
-        className={stretch ? 'h-full' : undefined}
+        className={`motion-reduce:!transform-none motion-reduce:!transition-none ${stretch ? 'h-full' : ''}`}
         style={{
           transform: pull > 0 ? `translateY(${pull * 0.4}px)` : undefined,
           transition: start.current == null ? 'transform 0.2s ease-out' : 'none',

@@ -519,6 +519,7 @@ export async function pathRoutes(app: FastifyInstance) {
          practice_due_at = CASE WHEN EXCLUDED.done THEN path_progress.practice_due_at END,
          practice_minutes = CASE WHEN EXCLUDED.done THEN path_progress.practice_minutes END,
          practice_last_version = CASE WHEN EXCLUDED.done THEN path_progress.practice_last_version END,
+         practice_repeated = EXCLUDED.done AND path_progress.practice_repeated,
          practice_last_rating = CASE WHEN EXCLUDED.done THEN path_progress.practice_last_rating END
        RETURNING item_index`,
       [req.user!.id, id, body.itemIndex, body.done, body.pageId]

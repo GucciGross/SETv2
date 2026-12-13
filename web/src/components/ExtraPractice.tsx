@@ -5,7 +5,7 @@ import type { PracticePrompt } from '../lib/extraPractice';
 
 interface Props {
   spaceId: string;
-  questions: PracticePrompt[];
+  questions: (PracticePrompt & { guided?: boolean })[];
   onEnd: () => void;
 }
 
@@ -33,7 +33,7 @@ export default function ExtraPractice({ spaceId, questions, onEnd }: Props) {
       </div>
       <p className="mt-2 text-sm text-set-dim">Your scheduled reviews stay the same.</p>
     </header>
-    <PracticeQuestion key={turn} card={card} spaceId={spaceId}>
+    <PracticeQuestion key={turn} card={card} spaceId={spaceId} mode={card.guided ? 'guided' : undefined}>
       <div className="mt-5 flex flex-wrap gap-2">
         <button type="button" className="set-btn min-h-11 flex-1" onClick={() => next(true)}>
           {rest.length ? 'Repeat later' : 'Try again'}

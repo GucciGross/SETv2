@@ -5,7 +5,7 @@ import {
   FilePlus, CalendarDays, Network, Database, BookOpen, Boxes, Route, Settings, Plus,
   LogOut, ChevronRight, ChevronDown, Trash2, Import, PenLine,
   Code2, SquareTerminal, LibraryBig, Database as DatabaseIcon, Menu, X, ListTodo, Activity as ActivityIcon,
-  ChevronsLeft, ChevronsRight, FileText, LayoutDashboard, Telescope,
+  PanelLeftOpen, PanelLeftClose, ChevronsUpDown, FileText, LayoutDashboard, Telescope,
   Mic, MessageCircle, Zap,
 } from 'lucide-react';
 import { useApp, type PageMeta } from '../stores/app';
@@ -17,7 +17,10 @@ import { haptic } from '../lib/haptic';
 import { syncThemeFromAccount } from '../lib/theme';
 import { ConfirmHost, confirmDialog } from './Confirm';
 import { SetCopilotProvider, useSetScreenContext } from '../lib/copilot';
-import { DitherAvatar } from './dither-kit';
+import SetMark from './SetMark';
+import { useControlHints } from './useControlHints';
+import { drawerWidth as DRAWER_W, drawerPosition, workspaceSection, workspaceTitle } from '../lib/workspaceNavigation';
+import './workspaceShell.css';
 import WelcomeModal from './onboarding/WelcomeModal';
 import GuideFab from './GuideFab';
 import CopilotDock from './copilot/CopilotDock';
@@ -34,7 +37,7 @@ function NavList({ title, defaultOpen, children }: { title: string; defaultOpen?
   return (
     <div>
       <button
-        className="set-mono set-mono-dim flex w-full items-center gap-1 px-1 pt-2 pb-1 hover:text-set-text"
+        aria-expanded={open} className="set-nav-section"
         onClick={() => setOpen((o) => !o)}
       >
         {open ? <ChevronDown size={11} /> : <ChevronRight size={11} />} {title}
@@ -70,7 +73,7 @@ function NavGroup({ label, items, surfaces, railMode, onNavigate }: { label: str
     <div>
       {label && !railMode && (
         <button
-          className="set-mono set-mono-dim flex w-full items-center gap-1 px-1 pt-1.5 pb-1 hover:text-set-text"
+          aria-expanded={expanded} className="set-nav-section"
           onClick={toggleGroup}
         >
           {expanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />} {label}
@@ -79,19 +82,18 @@ function NavGroup({ label, items, surfaces, railMode, onNavigate }: { label: str
       {(expanded || railMode || !label) && visible.map((item) => {
         const active = item.exact
           ? location.pathname === item.to
-          : location.pathname.startsWith(item.to);
+          : workspaceSection(location.pathname.replace(/^\/app\/space\/[^/]+\/?/, '')) === item.to.split('/').at(-1);
         return (
           <Link
             key={item.label}
             to={item.to}
             onClick={onNavigate}
-            className={`relative flex items-center gap-2 px-2 py-1.5 rounded-md text-set-text transition-colors ${active ? 'bg-set-panel2 text-white' : 'hover:bg-set-panel2/70'}`}
-            title={railMode ? item.label : undefined}
+            className="set-nav-link"
+            aria-current={active ? 'page' : undefined}
+            data-hint={railMode ? item.label : undefined} data-hint-side="right"
           >
-            {active && (
-              <span className="absolute -left-2 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-full bg-set-accent shadow-[0_0_8px_rgb(108_140_255/0.8)]" />
-            )}
-            <span className={active ? 'text-set-accent' : 'text-set-dim'}>{item.icon}</span> {item.label}
+            {item.icon}
+            <span className={railMode ? 'sr-only' : 'truncate'}>{item.label}</span>
           </Link>
         );
       })}
@@ -120,7 +122,7 @@ function PageTree({ canEdit }: { canEdit: boolean }) {
     return (
       <div key={p.id}>
         <div
-          className={`group flex items-center gap-1 rounded-md pr-1 cursor-pointer text-sm ${active ? 'bg-set-accent/15 text-blue-200' : 'hover:bg-set-panel2 text-set-text'}`}
+          className={`group flex items-center gap-1 rounded-md pr-1 cursor-pointer text-sm ${active ? 'bg-set-accent/15 text-set-accent' : 'hover:bg-set-panel2 text-set-text'}`}
           style={{ paddingLeft: depth * 14 + 4 }}
           onClick={() => navigate(`/app/space/${spaceId}/page/${p.id}`)}
         >
@@ -136,10 +138,10 @@ function PageTree({ canEdit }: { canEdit: boolean }) {
           )}
           <span className="truncate py-1 flex-1 flex items-center gap-1.5">
             <span>{p.icon ?? ''}</span>
-            <span className={`truncate ${p.is_daily ? 'text-amber-200/80' : ''}`}>{p.title}</span>
+            <span className={`truncate ${p.is_daily ? 'text-set-warn' : ''}`}>{p.title}</span>
           </span>
           {canEdit && <button
-            className="opacity-0 group-hover:opacity-100 p-1 text-set-dim hover:text-blue-300"
+            className="opacity-0 group-hover:opacity-100 p-1 text-set-dim hover:text-set-accent"
             title="Add subpage"
             onClick={async (e) => {
               e.stopPropagation();
@@ -151,7 +153,7 @@ function PageTree({ canEdit }: { canEdit: boolean }) {
             <FilePlus size={13} />
           </button>}
           {canEdit && <button
-            className="opacity-0 group-hover:opacity-100 p-1 text-set-dim hover:text-red-400"
+            className="opacity-0 group-hover:opacity-100 p-1 text-set-dim hover:text-set-err"
             title="Delete"
             onClick={async (e) => {
               e.stopPropagation();
@@ -211,7 +213,9 @@ export function AppShellInner() {
     void syncThemeFromAccount(); // the account's theme wins over this device's
   }, []);
   const [mobileNav, setMobileNav] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
+  const openNav = useRef<HTMLButtonElement>(null);
+  const closeNav = useRef<HTMLButtonElement>(null);
+  const { events, hint } = useControlHints();
   const [railMode, setRailMode] = useState(false);
   const [pagesOpen, setPagesOpen] = useState(true);
   const [newSpaceOpen, setNewSpaceOpen] = useState(false);
@@ -345,23 +349,34 @@ export function AppShellInner() {
   const link = (sub: string) => `/app/space/${currentSpaceId}${sub}`;
   const subPath = location.pathname.replace(/^\/app\/space\/[^/]+\/?/, '');
 
-  const openCopilot = () => { openSetCopilot(); };
+  const openCopilot = () => { setMobileNav(false); openSetCopilot(); };
 
-  /** Compact header: past ~72px of scroll the mobile top bar shows the
-   *  current page/view title (iOS large-title → small-title behavior). */
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const spaceName = spaces.find(s => s.id === currentSpaceId)?.name ?? 'Workspace';
+  const headerTitle = (subPath.startsWith('page/') && pages.find(pg => pg.id === subPath.split('/')[1])?.title)
+    || workspaceTitle(subPath, location.search);
+
   useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const onScroll = () => setScrolled(el.scrollTop > 72);
-    el.addEventListener('scroll', onScroll, { passive: true });
-    return () => el.removeEventListener('scroll', onScroll);
+    const phone = window.matchMedia('(max-width: 767px)');
+    const reset = () => {
+      if (phone.matches) setRailMode(false);
+      else setMobileNav(false);
+    };
+    phone.addEventListener('change', reset);
+    return () => phone.removeEventListener('change', reset);
   }, []);
-  const pageIdInPath = location.pathname.match(/\/page\/([0-9a-f-]{36})/)?.[1];
-  const headerTitle =
-    (pageIdInPath && pages.find((pg) => pg.id === pageIdInPath)?.title) ||
-    ({ '': spaces.find((sp) => sp.id === currentSpaceId)?.name ?? '', pages: 'Pages', graph: 'Graph', databases: 'Databases', notebooks: 'Notebooks', tasks: 'My Tasks', paths: 'Learning Paths', practice: 'Practice', settings: 'Settings', coding: 'Coding', research: 'Research' } as Record<string, string>)[subPath.split('/')[0]] ||
-    '';
+  useEffect(() => {
+    if (!mobileNav || !isPhone()) return;
+    const main = mainRef.current!;
+    closeNav.current?.focus({ preventScroll: true });
+    main.inert = true;
+    return () => {
+      main.inert = false;
+      if (document.activeElement?.closest('#workspace-sidebar')) {
+        openNav.current?.focus({ preventScroll: true });
+      }
+    };
+  }, [mobileNav]);
 
   /**
    * Edge-swipe drawer, native-style: the drawer follows the finger, and
@@ -369,7 +384,7 @@ export function AppShellInner() {
    * win — direction is judged by dominance, so a diagonal fling from the
    * left thumb zone scrolls instead of popping the drawer open.
    */
-  const DRAWER_W = 256;
+
   const drag = useRef<{
     startX: number; startY: number; lastX: number; startT: number;
     candidate: 'opening' | 'closing';
@@ -402,11 +417,8 @@ export function AppShellInner() {
       if (Math.abs(dy) > Math.abs(dx) * 1.2) { drag.current = null; return; }
       d.mode = 'horizontal';
     }
-    if (d.candidate === 'opening') {
-      setDragOffset(Math.min(0, Math.max(-DRAWER_W, -DRAWER_W + dx)));
-    } else {
-      setDragOffset(Math.min(0, Math.max(-DRAWER_W, dx)));
-    }
+    setDragOffset(drawerPosition(d.candidate === 'closing', dx,
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches));
   };
 
   const onTouchEnd = (e: React.TouchEvent) => {
@@ -455,149 +467,105 @@ export function AppShellInner() {
       {(mobileNav || dragOffset != null) && (
         <div
           className="fixed inset-0 z-40 bg-black/60 md:hidden"
-          style={dragOffset != null ? { opacity: Math.max(0, (drawerOpenPx + DRAWER_W) / DRAWER_W), transition: 'none' } : undefined}
+          style={dragOffset != null ? { opacity: Math.min(1, Math.max(0, (drawerOpenPx + DRAWER_W) / DRAWER_W)), transition: 'none' } : undefined}
           onClick={() => setMobileNav(false)}
         />
       )}
       <aside
-        data-tour-sidebar
-        className={`${railMode ? 'w-14' : 'w-64'} shrink-0 bg-set-panel border-r border-set-border flex flex-col transition-all max-md:w-64 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:transition-transform max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)] ${mobileNav ? 'max-md:translate-x-0' : 'max-md:-translate-x-full'}`}
+        id="workspace-sidebar" data-tour-sidebar data-rail={railMode} data-shown={mobileNav || dragOffset !== null}
+        {...events}
+        onKeyDown={e => {
+          events.onKeyDown?.(e);
+          if (mobileNav && e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            setMobileNav(false);
+          }
+        }}
+        className="set-sidebar shrink-0 bg-set-panel border-r border-set-border flex flex-col max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)]"
         style={dragOffset != null ? { transform: `translateX(${drawerOpenPx}px)`, transition: 'none' } : undefined}
       >
-        <div className="p-3 border-b border-set-border tex-dither" data-tour="space-switcher">
-          <div className="flex items-center gap-2 mb-2.5">
-            <DitherAvatar name="SET" hue={222} size={20} bloom="low" className="shrink-0 rounded" />
-            {!railMode && (
-              <span className="font-bold text-white text-sm tracking-tight leading-none">
-                SET
-                <span className="set-mono set-mono-dim ml-2 align-middle">OS</span>
-              </span>
-            )}
+        {hint}
+        <div className="set-sidebar-head" data-tour="space-switcher">
+          <div className="flex min-h-11 items-center justify-between gap-2">
+            {!railMode && <Link to={link('')} onClick={() => setMobileNav(false)}
+              aria-label="SET home" className="inline-flex min-h-11 items-center gap-2">
+              <SetMark size={26} />
+              <span className="text-xl font-bold tracking-[-.06em]">SET</span>
+            </Link>}
+            <button type="button" aria-label={railMode ? 'Expand' : 'Collapse'} aria-expanded={!railMode}
+              data-hint={railMode ? 'Expand navigation' : 'Collapse navigation'}
+              data-hint-side={railMode ? 'right' : undefined}
+              className="set-btn-ghost hidden size-9 place-items-center p-0 md:grid"
+              onClick={() => setRailMode(!railMode)}>
+              {railMode ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+            </button>
+            <button type="button" ref={closeNav} className="set-btn-ghost grid size-11 place-items-center md:hidden"
+              onClick={() => setMobileNav(false)} aria-label="Close navigation"><X size={19} /></button>
           </div>
-          <div className="flex gap-1.5">
-            <select
-              className="set-input font-medium flex-1 min-w-0"
-              value={currentSpaceId ?? ''}
-              onChange={(e) => navigate(`/app/space/${e.target.value}`)}
-            >
-              {spaces.map((s) => (
-                <option key={s.id} value={s.id}>{s.icon} {s.name}</option>
+          {!railMode && <>
+            <div className="mt-2 flex items-center gap-1.5">
+              <div className="relative min-w-0 flex-1">
+                <select aria-label="Current workspace" className="set-input h-10 appearance-none truncate pr-8 font-semibold max-md:h-11"
+                  value={currentSpaceId ?? ''}
+                  onChange={e => { navigate('/app/space/' + e.target.value); setMobileNav(false); }}>
+                  {spaces.map(s => <option key={s.id} value={s.id}>{s.icon} {s.name}</option>)}
+                </select>
+                <ChevronsUpDown size={15} aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-set-dim" />
+              </div>
+              <button type="button" className="set-btn-ghost grid size-9 shrink-0 place-items-center p-0 max-md:size-11"
+                aria-label="Create a new workspace" data-hint=""
+                onClick={() => { setMobileNav(false); setNewSpaceName(''); setNewSpaceOpen(true); }}>
+                <Plus size={17} />
+              </button>
+            </div>
+            <div role="group" aria-label="Interface mode" className="set-modes" data-mode={shellMode}>
+              {(['simple', 'studio'] as const).map(mode => (
+                <button type="button" key={mode} aria-pressed={shellMode === mode} onClick={() => setShellMode(mode)}
+                  data-hint={mode === 'simple' ? 'Show everyday tools' : 'Show all workspace tools'}>
+                  {mode === 'simple' ? 'Simple' : 'Studio'}
+                </button>
               ))}
-            </select>
-            {!railMode && (
-              <button
-                className="set-btn shrink-0 px-2.5"
-                title="Create a new workspace"
-                aria-label="Create a new workspace"
-                onClick={() => { setNewSpaceName(''); setNewSpaceOpen(true); }}
-              >
-                <Plus size={14} />
-              </button>
-            )}
-          </div>
-          {/* Interface mode: always one visible click away — Simple is the
-              calm default, Studio reveals every surface. */}
-          {!railMode && (
-            <div className="flex rounded-lg border border-set-border bg-set-panel2/40 p-0.5" role="group" aria-label="Interface mode">
-              <button
-                className={`flex-1 rounded-md px-2 py-1 text-[11px] transition-colors ${simple ? 'bg-set-panel text-set-text shadow-sm' : 'text-set-dim hover:text-set-text'}`}
-                onClick={() => setShellMode('simple')}
-                title="Just the essentials — Home, Notebooks, Tasks and Ask SET"
-              >
-                Simple
-              </button>
-              <button
-                className={`flex-1 rounded-md px-2 py-1 text-[11px] transition-colors ${!simple ? 'bg-set-panel text-set-text shadow-sm' : 'text-set-dim hover:text-set-text'}`}
-                onClick={() => setShellMode('studio')}
-                title="Every surface, tree and tool"
-              >
-                Studio
-              </button>
             </div>
-          )}
-          <button
-            className="hidden md:flex w-full items-center gap-2 text-xs text-set-dim hover:text-set-text mt-2"
-            onClick={() => setRailMode((r) => !r)}
-          >
-            {railMode ? <ChevronsRight size={14} /> : <ChevronsLeft size={14} />}
-            {!railMode && <span>Collapse</span>}
-          </button>
-          {presence.length > 1 && (
-            <div className="mt-2 flex items-center gap-1 text-xs text-set-dim">
-              <span className="w-2 h-2 rounded-full bg-green-400 inline-block" />
-              {presence.map((p) => p.name).join(', ')} online
-            </div>
-          )}
+            {presence.length > 1 && <p className="mt-2 flex items-center gap-2 text-xs text-set-dim">
+              <span className="size-2 shrink-0 rounded-full bg-set-ok" />
+              <span className="truncate">{presence.map(p => p.name).join(', ')} online</span>
+            </p>}
+          </>}
         </div>
-
-        <div className={`${railMode ? 'px-1' : 'p-3'} space-y-3 overflow-y-auto flex-1`}>
+        <div className="set-sidebar-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {!railMode && searchSpaceId && (
             <WorkspaceSearch key={searchSpaceId} spaceId={searchSpaceId} onDismiss={() => setMobileNav(false)} />
           )}
 
-          {canEdit && <div className="grid grid-cols-2 gap-1.5">
-            <button className="set-btn flex items-center gap-1.5 justify-center" title="New page" data-tour="new-page"
-              onClick={async () => {
-                const page = await createPage({ spaceId: currentSpaceId!, title: 'Untitled' });
-                navigate(`/app/space/${currentSpaceId}/page/${page.id}`);
-              }}>
-              <FilePlus size={14} /> {!railMode && 'Page'}
-            </button>
-            <button className="set-btn flex items-center gap-1.5 justify-center" title="Today's daily note"
-              onClick={async () => {
-                const { page } = await api.post(`/spaces/${currentSpaceId}/daily`);
-                useApp.getState().loadPages(currentSpaceId!);
-                navigate(`/app/space/${currentSpaceId}/page/${page.id}`);
-              }}>
-              <CalendarDays size={14} /> {!railMode && 'Today'}
-            </button>
-          </div>}
-          {canEdit && <button
-            className="set-btn w-full flex items-center gap-1.5 justify-center"
-            title="Record audio — it becomes a transcript, notes and study material"
-            onClick={() => setRecordOpen(true)}
-          >
-            <Mic size={14} className="text-set-accent" /> {!railMode && 'Record'}
-          </button>}
-
-          {/* Simple shell: three task-shaped destinations. Studio shell: everything. */}
-          {simple && (
-            <button
-              className="set-btn-primary w-full flex items-center gap-2 justify-center py-2.5"
-              onClick={openCopilot}
-            >
-              <MessageCircle size={15} /> Ask SET
-            </button>
-          )}
-          <nav className="space-y-0.5 text-sm" data-tour="nav">
+          <nav className="space-y-0.5 text-sm" data-tour="nav" aria-label="Workspace sections">
             {[
               { label: null, items: simple ? [
-                { icon: <LayoutDashboard size={15} />, label: 'Home', to: link(''), surface: null, exact: true },
-                { icon: <BookOpen size={15} />, label: 'Notebooks', to: link('/notebooks'), surface: null },
-                { icon: <Layers size={15} />, label: 'H5P Studio', to: link('/h5p'), surface: null },
-                { icon: <ListTodo size={15} />, label: 'My Tasks', to: link('/tasks'), surface: null },
-                { icon: <Route size={15} />, label: 'Learning Paths', to: link('/paths'), surface: 'paths' },
+                { icon: <LayoutDashboard size={17} />, label: 'Home', to: link(''), surface: null, exact: true },
+                { icon: <ListTodo size={17} />, label: 'My Tasks', to: link('/tasks'), surface: null },
+                { icon: <Route size={17} />, label: 'Learning Paths', to: link('/paths'), surface: 'paths' },
+                { icon: <BookOpen size={17} />, label: 'Notebooks', to: link('/notebooks'), surface: null },
+                { icon: <Layers size={17} />, label: 'H5P Studio', to: link('/h5p'), surface: null },
               ] : [
-                { icon: <LayoutDashboard size={15} />, label: 'Home', to: link(''), surface: null, exact: true },
-                { icon: <FileText size={15} />, label: 'Pages', to: link('/pages'), surface: null },
-                { icon: <BookOpen size={15} />, label: 'Notebooks', to: link('/notebooks'), surface: null },
-                { icon: <Layers size={15} />, label: 'H5P Studio', to: link('/h5p'), surface: null },
-                { icon: <Telescope size={15} />, label: 'Deep Research', to: link('/research'), surface: null },
+                { icon: <LayoutDashboard size={17} />, label: 'Home', to: link(''), surface: null, exact: true },
+                { icon: <FileText size={17} />, label: 'Pages', to: link('/pages'), surface: null },
+                { icon: <BookOpen size={17} />, label: 'Notebooks', to: link('/notebooks'), surface: null },
+                { icon: <Layers size={17} />, label: 'H5P Studio', to: link('/h5p'), surface: null },
+                { icon: <Telescope size={17} />, label: 'Deep Research', to: link('/research'), surface: null },
               ]},
               ...(!simple ? [
                 { label: 'Knowledge', items: [
-                  { icon: <Network size={15} />, label: 'Graph', to: link('/graph'), surface: null },
-                  { icon: <Database size={15} />, label: 'Databases', to: link('/databases'), surface: null },
-                  { icon: <ListTodo size={15} />, label: 'My Tasks', to: link('/tasks'), surface: null },
-                  { icon: <ActivityIcon size={15} />, label: 'Activity', to: link('/activity'), surface: null },
+                  { icon: <Network size={17} />, label: 'Graph', to: link('/graph'), surface: null },
+                  { icon: <Database size={17} />, label: 'Databases', to: link('/databases'), surface: null },
+                  { icon: <ListTodo size={17} />, label: 'My Tasks', to: link('/tasks'), surface: null },
+                  { icon: <ActivityIcon size={17} />, label: 'Activity', to: link('/activity'), surface: null },
                 ]},
                 { label: 'Surfaces', items: [
-                  { icon: <Code2 size={15} />, label: 'Coding', to: link('/coding'), surface: 'coding' },
-                  { icon: <SquareTerminal size={15} />, label: 'Terminal', to: link('/terminal'), surface: 'terminal' },
-                  { icon: <Route size={15} />, label: 'Learning Paths', to: link('/paths'), surface: 'paths' },
-                  { icon: <Boxes size={15} />, label: '3D & CAD', to: link('/models'), surface: 'threeD' },
-                  { icon: <LibraryBig size={15} />, label: 'Library', to: link('/library'), surface: 'library' },
-                  { icon: <PenLine size={15} />, label: 'Canvas', to: link('/canvas'), surface: 'canvas' },
+                  { icon: <Code2 size={17} />, label: 'Coding', to: link('/coding'), surface: 'coding' },
+                  { icon: <SquareTerminal size={17} />, label: 'Terminal', to: link('/terminal'), surface: 'terminal' },
+                  { icon: <Route size={17} />, label: 'Learning Paths', to: link('/paths'), surface: 'paths' },
+                  { icon: <Boxes size={17} />, label: '3D & CAD', to: link('/models'), surface: 'threeD' },
+                  { icon: <LibraryBig size={17} />, label: 'Library', to: link('/library'), surface: 'library' },
+                  { icon: <PenLine size={17} />, label: 'Canvas', to: link('/canvas'), surface: 'canvas' },
                 ]},
               ] : []),
             ].map((group: any) => (
@@ -612,6 +580,35 @@ export function AppShellInner() {
             ))}
           </nav>
 
+          {canEdit && <div className="set-quick-actions">
+            <button className="set-btn" title="New page" aria-label="New page" data-tour="new-page"
+              onClick={async () => {
+                const page = await createPage({ spaceId: currentSpaceId!, title: 'Untitled' });
+                setMobileNav(false);
+                navigate(`/app/space/${currentSpaceId}/page/${page.id}`);
+              }}>
+              <FilePlus size={15} /> {!railMode && 'Page'}
+            </button>
+            <button className="set-btn" title="Today's daily note" aria-label="Today's daily note"
+              onClick={async () => {
+                const { page } = await api.post(`/spaces/${currentSpaceId}/daily`);
+                useApp.getState().loadPages(currentSpaceId!);
+                setMobileNav(false);
+                navigate(`/app/space/${currentSpaceId}/page/${page.id}`);
+              }}>
+              <CalendarDays size={15} /> {!railMode && 'Today'}
+            </button>
+            <button className="set-btn" aria-label="Record audio" title="Record audio — it becomes a transcript, notes and study material"
+              onClick={() => { setMobileNav(false); setRecordOpen(true); }}>
+              <Mic size={15} /> {!railMode && 'Record'}
+            </button>
+          </div>}
+          {simple && (
+            <button className="set-nav-link w-full" aria-label="Ask SET" data-hint={railMode ? '' : undefined}
+              data-hint-side="right" onClick={openCopilot}>
+              <MessageCircle size={17} /> {!railMode && 'Ask SET'}
+            </button>
+          )}
           {/* database + notebook lists fold under compact headers (collapsed by default) */}
           {/* databases stay a studio-mode concept */}
           {!railMode && !simple && dbs.length > 0 && (
@@ -645,17 +642,13 @@ export function AppShellInner() {
           {/* the pages tree is a studio-mode power tool; simple mode goes through Subjects */}
           {!railMode && !simple && (
             <button
-              className="set-mono set-mono-dim flex w-full items-center gap-1 px-1 py-1 hover:text-set-text"
+              aria-expanded={pagesOpen} className="set-nav-section"
               onClick={() => setPagesOpen((o) => !o)}
             >
               {pagesOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Pages ({pages.length})
             </button>
           )}
-          {railMode && (
-            <div className="flex justify-center py-2 text-set-dim" title={`Pages (${pages.length})`}>
-              <FileText size={15} />
-            </div>
-          )}
+
           {pagesOpen && !railMode && !simple && (
             <div onClick={() => mobileNav && setMobileNav(false)}>
               <PageTree canEdit={canEdit} />
@@ -663,40 +656,35 @@ export function AppShellInner() {
           )}
 
           {!simple && (
-            <div className="flex items-center gap-2 pt-2 text-xs text-set-dim">
+            <div className={`flex items-center pt-2 text-xs text-set-dim ${railMode ? 'flex-col' : 'gap-1'}`}>
               {canEdit && <>
-                <button className="set-btn-ghost flex items-center gap-1" onClick={() => fileRef.current?.click()}>
+                <button aria-label="Import .md" data-hint={railMode ? '' : undefined} data-hint-side="right" className="set-btn-ghost flex items-center gap-1" onClick={() => fileRef.current?.click()}>
                   <Import size={13} /> {!railMode && 'Import .md'}
                 </button>
                 <input ref={fileRef} type="file" accept=".md,.markdown" multiple hidden onChange={(e) => importMd(e.target.files)} />
               </>}
-              <button className="set-btn-ghost flex items-center gap-1" onClick={openTrash}>
+              <button aria-label="Trash" data-hint={railMode ? '' : undefined} data-hint-side="right" className="set-btn-ghost flex items-center gap-1" onClick={openTrash}>
                 <Trash2 size={13} /> {!railMode && 'Trash'}
               </button>
             </div>
           )}
-
-          {/* reachable without a keyboard: on touch devices the command
-              palette (Cmd/Ctrl+K) doesn't exist, so Settings lives here too */}
         </div>
 
-        <div className="p-3 border-t border-set-border flex items-center justify-between text-sm">
-          {!railMode && <span className="truncate text-set-dim">{user?.name}</span>}
-          <div className="flex items-center gap-1">
-            <button
-              className="set-btn-ghost flex items-center gap-1"
-              title="Settings"
-              aria-label="Settings"
-              onClick={() => {
-                navigate(`/app/space/${currentSpaceId}/settings`);
-                setMobileNav(false);
-              }}
-            >
-              <Settings size={15} />
-            </button>
-            <button className="md:hidden set-btn-ghost" onClick={() => setMobileNav(false)} aria-label="Close navigation"><X size={15} /></button>
-            <button className="set-btn-ghost" title="Sign out" onClick={logout}><LogOut size={15} /></button>
-          </div>
+        <div className="set-account border-t border-set-border">
+          {!railMode && <>
+            <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-set-panel2 text-sm font-semibold">
+              {user?.name?.charAt(0).toUpperCase()}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium">{user?.name}</p>
+              <p className="text-xs capitalize text-set-dim">{role}</p>
+            </div>
+          </>}
+          <button className="set-btn-ghost" title="Settings" aria-label="Settings"
+            onClick={() => { navigate(link('/settings')); setMobileNav(false); }}>
+            <Settings size={17} />
+          </button>
+          <button className="set-btn-ghost" title="Sign out" aria-label="Sign out" onClick={logout}><LogOut size={16} /></button>
         </div>
       </aside>
 
@@ -722,24 +710,22 @@ export function AppShellInner() {
       )}
 
       {/* Main */}
-      <main className="flex-1 overflow-hidden flex flex-col min-w-0 min-h-0">
-        <div className="z-20 h-12 shrink-0 border-b border-set-border flex items-center px-3 gap-2 bg-set-panel/50 backdrop-blur-sm">
-          <button className="md:hidden set-btn-ghost p-1.5" onClick={() => setMobileNav(true)} aria-label="Open navigation">
-            <Menu size={18} />
-          </button>
-          {/* Instrument breadcrumb — where am I, in mono */}
-          <div className="set-mono set-mono-dim truncate hidden sm:flex items-center gap-1.5 select-none">
-            <span className="text-set-accent/90">SET://</span>
-            <span className="text-set-text/80">{spaces.find((s) => s.id === currentSpaceId)?.name ?? 'space'}</span>
-            <span className="text-set-border">/</span>
-            <span>{location.pathname.replace(/^\/app\/space\/[^/]+\/?/, '').replace(/-/g, ' ') || 'home'}</span>
+      <main ref={mainRef} className="flex-1 overflow-hidden flex flex-col min-w-0 min-h-0">
+        <header className="relative z-20 flex h-14 shrink-0 items-center gap-2 border-b border-set-border bg-set-bg px-2 md:gap-3 md:px-6">
+          <button type="button" ref={openNav} aria-expanded={mobileNav} aria-controls="workspace-sidebar"
+            className="set-btn-ghost grid size-11 shrink-0 place-items-center p-0 md:hidden"
+            onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu size={19} /></button>
+          <div className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+            <Link className="hidden max-w-[40%] truncate text-set-dim hover:text-set-text md:block" to={link('')}>
+              {spaceName}
+            </Link>
+            <ChevronRight className="hidden shrink-0 text-set-dim md:block" size={14} aria-hidden />
+            <span className="truncate font-medium">{headerTitle}</span>
           </div>
-          <span className={`md:hidden flex-1 text-center truncate text-sm text-set-text/90 min-w-0 transition-opacity ${scrolled && headerTitle ? 'opacity-100' : 'opacity-0'}`}>
-            {headerTitle}
-          </span>
-          <div className="ml-auto flex items-center gap-1"><AIConnectionButton /><Notifications /></div>
-        </div>
-        <div ref={scrollRef} data-scroll-root className="flex-1 min-h-0 overflow-y-auto">
+          {searchSpaceId && <CommandPalette key={searchSpaceId} spaceId={searchSpaceId} />}
+          <div className="flex items-center gap-0.5 md:gap-1"><AIConnectionButton /><Notifications /></div>
+        </header>
+        <div data-scroll-root className="flex-1 min-h-0 overflow-y-auto">
           <Outlet />
         </div>
 
@@ -776,10 +762,6 @@ export function AppShellInner() {
       {/* Non-blocking feedback (errors, confirmations) */}
       <Toasts />
       <ConfirmHost />
-
-      {/* The copilot lives in the floating overlay (GuideFab) */}
-
-      {searchSpaceId && <CommandPalette key={searchSpaceId} spaceId={searchSpaceId} />}
 
       {/* Quick capture (Ctrl/Cmd+Shift+N) — dump a thought into the Inbox page */}
       {canEdit && captureOpen && <QuickCapture onClose={() => setCaptureOpen(false)} spaceId={searchSpaceId} />}
@@ -908,7 +890,7 @@ function QuickCapture({ onClose, spaceId }: { onClose: () => void; spaceId: stri
           <span className="ml-auto text-[10px] text-set-dim">lands in the Inbox page · Esc to close</span>
         </div>
         {done ? (
-          <div className="text-sm text-green-400 py-2">Saved to Inbox ✓</div>
+          <div className="text-sm text-set-ok py-2">Saved to Inbox ✓</div>
         ) : (
           <>
             <textarea

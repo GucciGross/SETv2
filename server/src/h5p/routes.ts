@@ -10,6 +10,7 @@ import { activityFor, archiveActivity, attachActivity, authorizeGrant, copyRevis
 import { byteRange, finishedSchema, libraryName, placementSchema, prepareImport, readGrant, safeRelativePath, saveSchema, signGrant, StudioError } from './domain.js';
 import { coreRoot, exportContent, requireRuntimeAssets, runtime, runtimeReady } from './runtime.js';
 import { editorDocument, playerDocument } from './render.js';
+import { createTrainingActivity, trainingActivitySchema, trainingProvenance } from './training.js';
 import { createFromDeck } from './from-deck.js';
 import { h5pNativeAssetRoutes } from './native-assets.js';
 import { libraryInventory, requireUsableLibrary } from './libraries.js';
@@ -48,6 +49,8 @@ export async function h5pRoutes(app: FastifyInstance) {
   await app.register(async (studio) => {
     errors(studio);
     studio.addHook('preHandler', async (req, reply) => { await requireUser(req, reply); });
+    studio.post('/spaces/:spaceId/h5p/from-training', async req =>
+      createTrainingActivity(space(req), req.user!, trainingActivitySchema.parse(req.body)));
     studio.get('/spaces/:spaceId/h5p/status', async (req) => {
       const spaceId = space(req), role = await spaceRole(spaceId, req.user!.id);
       const rt = await runtime({ spaceId, user: req.user!, role, mode: 'preview', readable: [] });
@@ -90,7 +93,12 @@ export async function h5pRoutes(app: FastifyInstance) {
       return { activity: await importActivity(spaceId, req.user!, file.data, placement) };
     });
     studio.post('/decks/:id/h5p/activity', async (req) => ({ activity: await createFromDeck(id(req), req.user!) }));
-    studio.get('/h5p/activities/:id', async (req) => ({ activity: summary(await activityFor(id(req), req.user!.id)) }));
+    studio.get('/h5p/activities/:id', async (req) => {
+      const activity = summary(await activityFor(id(req), req.user!.id));
+      if (!activity.canEdit || activity.draftRevision !== 1) return { activity };
+      const provenance = await trainingProvenance(activity.spaceId, activity.id, req.user!.id);
+      return { activity: { ...activity, ...provenance } };
+    });
     studio.post('/h5p/activities/:id/draft', { bodyLimit: 8 * 1024 * 1024 }, async (req) => {
       const body = saveSchema.extend({ expectedRevision: z.number().int().min(0) }).parse(req.body);
       return { activity: await saveActivity(id(req), req.user!, body.expectedRevision, body) };

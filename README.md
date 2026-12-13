@@ -182,6 +182,8 @@ experience add any OpenAI-compatible provider in **Settings → AI Providers**:
 
 Or run Ollama inside the stack: `docker compose --profile ollama up -d`.
 
+For optional local AI, the self-hosted operator starts Ollama and authorizes specific workspaces once. Owners can then open **Settings → AI Providers → Local game builder** and choose **Install & use**. Ollama downloads the selected model automatically. SET tests it before switching. Employees use the usual SOP import. See [local game setup](docs/H5P_STUDIO.md#local-game-builder) for requirements, privacy and fallback behavior.
+
 ### Computer use setup (optional)
 
 1. Install [cua-driver](https://github.com/trycua/cua-driver-rs) and start it: `cua-driver serve`
@@ -331,4 +333,6 @@ Mascot concept inspired by the Apache-2.0 OpenMausBot project.
 
 ## Interactive learning: H5P Studio
 
-Native H5P authoring, reusable workspace activities, draft/publication revisions and private practice state are integrated into SET. See [H5P Studio setup, author workflow and trust boundaries](docs/H5P_STUDIO.md).
+In Learning Paths, **Import SOP** prepares editable lessons, recall prompts for structured material and an H5P game draft. Editors and authorized agents can also create games from existing paths, including a handover conversation and **Find the mistake**. Optional local AI drafts and checks wording. Choose **Review game** to try it before publishing.
+
+Use **Compare SOP** to review a replacement document and build a separate refresher from selected changes. Learners get guided recall after repeated misses and practice applying familiar material. See [H5P Studio](docs/H5P_STUDIO.md) for the formats and publishing workflow.

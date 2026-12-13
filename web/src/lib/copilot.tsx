@@ -34,6 +34,9 @@ export function SetCopilotProvider({ children }: { children: React.ReactNode }) 
       // forwardedProps on the AG-UI run: the server-side SetAgent reads these.
       properties={{ spaceId: currentSpaceId ?? undefined }}
       useSingleEndpoint={false}
+      // CopilotKit otherwise surfaces raw provider errors on loopback hosts,
+      // including production builds. SET supplies its own recovery message.
+      showDevConsole={false}
       // The dev Inspector overlay auto-enables on localhost and its element
       // covers the whole page — it ate every tap (dead guide button on mobile).
       // Dev tooling only: never in production builds, and only on localhost.

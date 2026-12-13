@@ -12,7 +12,7 @@ type Deck = { id?: string; space_id: string; notebook_id?: string | null; kind: 
 const paragraph = (text: unknown) => `<p>${escapeHtml(String(text ?? '')).replace(/\n/g, '<br>')}</p>`;
 
 /** Convert a COPY to practice content; never change the original assessment or answer policy. */
-export function deckParameters(deck: Deck, libraries: ILibraryName[]) {
+export function deckParameters(deck: Pick<Deck, 'kind' | 'title' | 'items'> & Partial<Deck>, libraries: ILibraryName[]) {
   const library = (name: string) => {
     const installed = libraries.filter((l) => l.machineName === name && l.majorVersion === 1).sort((a, b) => b.minorVersion - a.minorVersion)[0];
     if (!installed) throw new StudioError(422, `Install ${name} (version 1.x) from the H5P Studio content-type catalog first.`);

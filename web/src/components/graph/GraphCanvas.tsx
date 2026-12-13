@@ -21,6 +21,9 @@ export interface FlyToRequest {
 }
 
 export type MasteryState = 'mastered' | 'learning' | 'decaying';
+export const MASTERY_COLORS = {
+  mastered: '#34d399', learning: '#60a5fa', decaying: '#fbbf24', untested: '#8b93a5',
+};
 
 interface GraphCanvasProps {
   /** Full dataset — drives the simulation. */
@@ -185,20 +188,16 @@ export default function GraphCanvas({
     simRef.current = sim;
 
     const nodeFill = (n: GraphNode, hovered: boolean, selected: boolean): string => {
+      const mode = colorModeRef.current;
+      if (mode === 'mastery') return MASTERY_COLORS[masteryRef.current?.[n.id] ?? 'untested'];
       if (hovered || selected) return '#a5b8ff';
       if (n.is_daily) return '#f0c060';
-      const mode = colorModeRef.current;
       if (mode === 'clique') {
         const c = cliquesRef.current?.byNode.get(n.id);
         if (c) return `hsl(${c.hue} 70% 62%)`;
       } else if (mode === 'recency') {
         const fresh = recencyFill(n);
         if (fresh) return fresh;
-      } else if (mode === 'mastery') {
-        const state = masteryRef.current?.[n.id];
-        if (state === 'mastered') return '#34d399';
-        if (state === 'decaying') return '#fbbf24';
-        if (state === 'learning') return '#60a5fa';
       }
       return (n.deg ?? 0) > 0 ? '#6c8cff' : '#8b93a5';
     };

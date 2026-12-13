@@ -21,6 +21,16 @@ const spaces = (await call('GET', '/spaces')).json.spaces;
 check('spaces list', spaces.length >= 1, spaces.map(s => s.name).join(', '));
 const team = spaces.find(s => s.name === 'Robotics Lab');
 check('demo team space exists', !!team);
+const gameBuilder = '/spaces/' + team.id + '/ai/game-builder';
+const gameSetup = await call('GET', gameBuilder);
+check('training authors can read the builder selection', [200, 403].includes((await call('GET', gameBuilder + '/selection')).status));
+check('game builder requires a workspace owner and explicit operator access', gameSetup.status === 403 ||
+  (gameSetup.status === 200 && ['disabled', 'ready', 'offline'].includes(gameSetup.json.access)));
+check('game builder rejects arbitrary provider URLs', [400, 403].includes((await call('POST', gameBuilder,
+  { model: 'invalid', host: 'https://example.invalid' })).status));
+if (gameSetup.json.access === 'disabled') {
+  check('disabled game builder rejects cancellation', (await call('POST', gameBuilder + '/cancel', {})).status === 403);
+}
 
 // Approval endpoints fail closed for stale clients and unknown calls.
 const unknownRun = '00000000-0000-4000-8000-000000000999';
@@ -186,6 +196,10 @@ check('path progress toggle', prog.status === 200);
   check('training preview splits Markdown', response.ok && preview.lessons[0]?.title === 'Supplies');
   const invalid = await call('POST', origin + '/training/import', { requestId: crypto.randomUUID(), title: 'Empty', lessons: [] });
   check('empty training import rejected', invalid.status === 400);
+  const unsafeGame = await call('POST', origin + '/h5p/from-training', {
+    pathId: crypto.randomUUID(), requestId: crypto.randomUUID(), type: 'auto', publish: true,
+  });
+  check('training game generation rejects publication options', unsafeGame.status === 422);
   const drafts = origin + '/training/drafts', draftUrl = drafts + '/' + crypto.randomUUID();
   const saved = await call('PUT', draftUrl, { title: '', lessons: [{ title: 'Introduction', markdown: '' }],
     description: '', warnings: [], revision: false });
@@ -196,17 +210,23 @@ check('path progress toggle', prog.status === 200);
   check('discard personal draft', (await call('DELETE', draftUrl + '?version=1')).status === 200);
   const queue = await call('GET', origin + '/practice');
   check('practice queue', queue.status === 200 && Array.isArray(queue.json.cards));
+  const plan = await call('GET', origin + '/practice/plan?filter=again');
+  check('private review plan', plan.status === 200 && Array.isArray(plan.json.items));
+  const notes = await call('GET', origin + '/study-notes');
+  check('personal study notes', notes.status === 200 && Array.isArray(notes.json.notes));
+  const noStep = await call('PUT', origin + '/study-notes', { text: 'No lesson selected.' });
+  check('study notes require a matching lesson', noStep.status === 400);
   const rating = await call('POST', '/paths/' + paths[0].id + '/practice', { rating: 'good' });
   check('practice requires matching lesson and version', rating.status === 400);
 }
 
-// 14b. mastery map: the toggled path item's page turns mastered; pages with
+// 14b. Completion alone counts as learning. Pages with
 // no signals stay absent (untested). Page-generate needs an LLM, so the
 // quiz/review signals are exercised only where a provider exists.
 const masteryBefore = (await call('GET', `/spaces/${team.id}/mastery`)).json.mastery ?? {};
 const pathItems = (await call('GET', `/paths/${paths[0].id}`)).json.path?.items ?? [];
 const pathItem0Page = pathItems[0]?.pageId;
-check('mastery: path-done page is mastered', masteryBefore[pathItem0Page]?.state === 'mastered', JSON.stringify(masteryBefore[pathItem0Page] ?? null));
+check('mastery: completion alone stays learning', masteryBefore[pathItem0Page]?.state === 'learning', JSON.stringify(masteryBefore[pathItem0Page] ?? null));
 check('mastery: signal counts present', masteryBefore[pathItem0Page]?.signals?.paths?.done === 1);
 const freshPage = (await call('POST', '/pages', { spaceId: team.id, title: `Untested ${Date.now()}`, markdown: 'no signals here' })).json.page;
 const masteryAfter = (await call('GET', `/spaces/${team.id}/mastery`)).json.mastery ?? {};

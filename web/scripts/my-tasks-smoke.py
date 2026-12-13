@@ -101,6 +101,8 @@ with sync_playwright() as p:
     editor.evaluate("window.dispatchEvent(new CustomEvent('set:ask-copilot', {detail:'What should I do next?'}))")
     preview = editor.locator('[data-copilot-popup]').get_by_role('region', name='My Tasks')
     expect(preview).to_contain_text('1 assignment · 38 open tasks')
+    expect(preview.get_by_role('link', name='Practice 2 questions')).to_have_attribute('href', f'{workspace}/practice')
+    expect(preview.get_by_role('link', name='Review plan')).to_have_attribute('href', f'{workspace}/practice?view=plan')
     expect(preview.get_by_role('link', name='Resume Lab notes')).to_have_attribute(
         'href', f'{workspace}/page/{page_id}?path=30000000-0000-4000-8000-000000000003&step=1')
     expect(preview.get_by_role('heading', name='Continue learning')).to_be_visible()
@@ -134,6 +136,12 @@ with sync_playwright() as p:
     expect(outline).to_have_attribute('href', f'{workspace}/paths#course')
     outline.click()
     expect(viewer.get_by_role('region', name='First week')).to_be_focused()
+    viewer.evaluate("window.controlsFixture.nextRun = 'my-tasks-upcoming'")
+    viewer.evaluate("window.dispatchEvent(new CustomEvent('set:ask-copilot', {detail:'What is my review schedule?'}))")
+    preview = viewer.locator('[data-copilot-popup]').get_by_role('region', name='My Tasks')
+    expect(preview.get_by_role('link', name='Next practice')).to_have_attribute('href', f'{workspace}/practice')
+    expect(preview.get_by_role('link', name='Review plan')).to_have_attribute('href', f'{workspace}/practice?view=plan')
+    assert preview.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
     viewer.close()
 
     # An editor studying independently should land on the next lesson, without an empty-state import prompt.

@@ -1,0 +1,289 @@
+/* Loaded inside the player, after the tested H5P styles. Keep library
+   icons, radio semantics, authored media and the native feedback controls. */
+@import '@fontsource-variable/dm-sans/index.css';
+@import '@fontsource-variable/newsreader/index.css';
+
+html[data-set-game] {
+  font-size: 16px;
+  --ink: rgb(var(--set-text));
+  --muted: rgb(var(--set-dim));
+  --paper: rgb(var(--set-panel));
+  --wash: rgb(var(--set-bg));
+  --line: rgb(var(--set-border));
+  --brand: rgb(var(--set-accent));
+  --heading: 500 clamp(1.5rem, 3.6vw, 2rem)/1.15 var(--set-serif);
+  color-scheme: dark;
+}
+html.light { color-scheme: light; }
+html[data-set-game], html[data-set-game] body {
+  height: auto;
+  min-height: 0;
+  background: var(--paper);
+  color: var(--ink);
+}
+html[data-set-game] body {
+  padding: clamp(14px, 4.5vw, 44px);
+  font: 16px/1.5 var(--set-sans);
+}
+html[data-set-game] .h5p-content, html[data-set-game] .h5p-container {
+  background: transparent;
+  color: inherit;
+  font-family: var(--set-sans);
+}
+html:not([data-set-game="branching"]) .h5p-content { max-width: 46rem; margin-inline: auto; }
+html[data-set-game] .h5p-question .h5p-question-introduction,
+html[data-set-game] .h5p-branching-scenario .h5p-branching-question-title {
+  font: var(--heading);
+  letter-spacing: -.025em;
+  color: var(--ink);
+  margin: 0 0 .75em;
+}
+html[data-set-game] .h5p-question-introduction p,
+html[data-set-game] .h5p-branching-question-title p { margin: 0; line-height: inherit; }
+html[data-set-game] .h5p-question .h5p-question-content { margin: 0; color: var(--ink); }
+html[data-set-game] .h5p-question .h5p-question-buttons { margin: 1.25em 0 0; padding-bottom: 0; }
+
+html[data-set-game] .h5p-content :is(.h5p-joubelui-button, .h5p-start-button, .h5p-end-button) {
+  font: 600 .9375rem/1.25 var(--set-sans);
+  color: rgb(var(--set-on-accent));
+  background: var(--brand);
+  border: 0;
+  border-radius: 10px;
+  min-height: 44px;
+  padding: .8em 1.2em;
+  box-shadow: none;
+  text-shadow: none;
+}
+html[data-set-game] .h5p-content :is(.h5p-question-next, .h5p-question-prev, .h5p-dialogcards-footer-button) {
+  box-sizing: border-box;
+  min-width: 44px;
+  padding: .8em;
+  color: var(--ink);
+  background: rgb(var(--set-panel2));
+}
+html[data-set-game] .h5p-content .h5p-question-show-solution {
+  background: var(--paper);
+  color: var(--brand);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+html[data-set-game] .h5p-question-feedback-content-text,
+html[data-set-game] .h5p-dialogcards .h5p-dialogcards-progress { color: var(--muted); }
+html[data-set-game] .h5p-joubelui-score-bar {
+  background-color: var(--paper);
+  border-color: var(--line);
+}
+html[data-set-game] .h5p-joubelui-score-bar .h5p-joubelui-score-numeric span { color: var(--ink); }
+html[data-set-game] .h5p-joubelui-score-bar .h5p-joubelui-score-bar-progress { background: rgb(var(--set-ok)); }
+
+/* Step positions move with the native drag and keyboard controls. */
+[data-set-game] .h5p-sort-paragraphs-list { counter-reset: position; }
+[data-set-game] .h5p-sort-paragraphs .h5p-sort-paragraphs-paragraph,
+[data-set-game] .h5p-multichoice .h5p-answer .h5p-alternative-container,
+[data-set-game] .h5p-branching-scenario .h5p-branching-question .h5p-branching-question-alternative {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--wash);
+  box-shadow: 0 1px 2px rgb(var(--set-shadow) / .04);
+  font: 500 1rem/1.45 var(--set-sans);
+}
+[data-set-game] .h5p-sort-paragraphs .h5p-sort-paragraphs-paragraph {
+  align-items: center;
+  min-height: 62px;
+  counter-increment: position;
+}
+[data-set-game] .h5p-sort-paragraphs-paragraph::before {
+  content: counter(position, decimal-leading-zero);
+  flex: none;
+  white-space: nowrap;
+  font: 500 .8125rem var(--set-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  margin-left: 1em;
+}
+[data-set-game] .h5p-sort-paragraphs .h5p-sort-paragraphs-paragraph-container {
+  margin: .25em .625em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-set-game] .h5p-sort-paragraphs .h5p-sort-paragraphs-separator { margin-block: .14em; }
+[data-set-game] .h5p-sort-paragraphs .h5p-sort-paragraphs-button {
+  color: var(--ink);
+  background-color: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  min-width: 40px;
+  min-height: 44px;
+  box-shadow: none;
+}
+[data-set-game] .h5p-sort-paragraphs .h5p-sort-paragraphs-button.h5p-sort-paragraphs-disabled {
+  opacity: .38;
+  background: none;
+  color: var(--muted);
+  border-color: transparent;
+}
+[data-set-game] .h5p-sort-paragraphs .h5p-sort-paragraphs-paragraph.h5p-sort-paragraphs-over,
+[data-set-game] .h5p-multichoice .h5p-answer.h5p-selected .h5p-alternative-container {
+  border-color: var(--brand);
+  background: rgb(var(--set-accent) / .08);
+  color: var(--brand);
+}
+[data-set-game] .h5p-multichoice .h5p-answer .h5p-alternative-container {
+  padding-block: .9em;
+  margin-block: .65em;
+}
+[data-set-game] .questionset .h5p-multichoice { background: var(--paper); }
+[data-set-game] .h5p-multichoice .h5p-answer .h5p-alternative-container::before,
+[data-set-game] .h5p-multichoice .h5p-answer .h5p-answer-icon {
+  top: 50%;
+  transform: translateY(-50%);
+  line-height: 1;
+  color: currentColor;
+}
+[data-set-game] .h5p-multichoice .h5p-answer:not(:focus-visible) .h5p-alternative-container { outline: none; }
+[data-set-game] .h5p-multichoice .h5p-answer[aria-checked="true"]:not(.h5p-wrong):not(.h5p-correct):not([aria-disabled="true"]):hover .h5p-alternative-container {
+  background-color: rgb(var(--set-accent) / .1);
+}
+[data-set-game] .h5p-multichoice .h5p-answer .h5p-feedback-inner { color: var(--ink); background: var(--wash); }
+[data-set-game] .h5p-multichoice .h5p-answer .h5p-feedback-inner::before { background: var(--wash); }
+
+[data-set-game] .h5p-multichoice .h5p-answer.h5p-correct .h5p-alternative-container,
+[data-set-game] .h5p-sort-paragraphs .h5p-sort-paragraphs-paragraph.h5p-sort-paragraphs-correct {
+  color: rgb(var(--set-ok));
+  border-color: rgb(var(--set-ok) / .6);
+  background: rgb(var(--set-ok) / .09);
+}
+[data-set-game] .h5p-multichoice .h5p-answer.h5p-wrong .h5p-alternative-container,
+[data-set-game] .h5p-sort-paragraphs .h5p-sort-paragraphs-paragraph.h5p-sort-paragraphs-wrong {
+  color: rgb(var(--set-err));
+  border-color: rgb(var(--set-err) / .55);
+  background: rgb(var(--set-err) / .07);
+}
+[data-set-game] .questionset .qs-progress .progress-dot {
+  border: none;
+  width: 1.65em;
+  height: .35em;
+  border-radius: .3em;
+  background: var(--line);
+}
+[data-set-game] .questionset .qs-progress .progress-dot.answered { background: rgb(var(--set-ok)); }
+[data-set-game] .questionset .qs-progress .progress-dot.current { background: var(--brand); }
+[data-set-game] .questionset .qs-progress .progress-dot::before { height: 28px; top: calc(50% - 14px); }
+[data-set-game] .questionset .qs-progress .progress-dot.current::before { border: none; }
+
+[data-set-game] .h5p-blanks .h5p-question-content > div { padding-block: .4em; line-height: 1.8; }
+[data-set-game] .h5p-blanks .h5p-input-wrapper:not(.h5p-wrong, .h5p-correct) .h5p-text-input {
+  background: var(--wash);
+  color: var(--ink);
+  border: 1px solid rgb(var(--set-field));
+  border-radius: 7px;
+  box-shadow: none;
+}
+[data-set-game] .h5p-blanks .h5p-text-input {
+  min-height: 38px;
+  min-width: min(7em, 100%);
+  font: 500 1rem var(--set-sans);
+  text-align: center;
+}
+[data-set-game] .h5p-dialogcards .h5p-dialogcards-card-content {
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  box-shadow: 0 4px var(--paper), 0 5px var(--line), 0 12px 18px -12px rgb(var(--set-shadow) / .24);
+}
+/* The card height is computed by the library. Reserve the same 44px
+   for the button inside the flip surface as for the other controls. */
+[data-set-game] .h5p-dialogcards .h5p-dialogcards-card-footer { height: 44px; }
+[data-set-game] .h5p-dialogcards .h5p-dialogcards-card-text-inner { padding-bottom: 1.5em; }
+[data-set-game] .h5p-dialogcards .h5p-dialogcards-card-text-area { font: 500 1.45em/1.28 var(--set-serif); color: var(--ink); }
+[data-set-game] .h5p-dialogcards .h5p-dialogcards-title-inner { font: 500 .95rem var(--set-sans); color: var(--muted); text-align: center; }
+
+/* Give the default scenario a route illustration. Keep teacher-supplied
+   images, screen transitions, navigation and full-screen sizing intact. */
+html[data-set-game="branching"] body { padding: 0; }
+[data-set-game] .h5p-branching-scenario :is(.h5p-start-screen, .h5p-end-screen) {
+  background: var(--wash);
+  min-height: 31em;
+}
+[data-set-game] .h5p-branching-scenario .h5p-screen-background:has(img[src*="/dist/assets/start-screen-default.jpg"],img[src*="/dist/assets/end-screen-default.jpg"]) {
+  height: 9em;
+  margin-block: 2em;
+  background: url('./decision-route.svg') no-repeat center / contain;
+}
+[data-set-game] .h5p-branching-scenario .h5p-screen-banner,
+[data-set-game] .h5p-screen-background img:is([src*="/dist/assets/start-screen-default.jpg"],[src*="/dist/assets/end-screen-default.jpg"]),
+[data-set-game] .h5p-branching-question-icon { display: none; }
+[data-set-game] .h5p-branching-scenario .h5p-branching-scenario-title-text {
+  font: 500 clamp(1.75rem,4.5vw,2.5rem)/1.1 var(--set-serif);
+  color: var(--ink);
+  letter-spacing: -.03em;
+}
+[data-set-game] .h5p-branching-scenario .h5p-branching-scenario-subtitle-text {
+  font: 400 1rem/1.55 var(--set-sans);
+  color: var(--muted);
+  max-width: 34rem;
+  margin-inline: auto;
+}
+[data-set-game] .h5p-branching-scenario .h5p-branching-full-screen {
+  color: var(--ink);
+  background: var(--paper);
+  min-height: 40px;
+  min-width: 40px;
+  border: 1px solid var(--line);
+}
+[data-set-game] .h5p-branching-scenario .h5p-branching-scenario-overlay {
+  background-color: var(--wash);
+  background-image: radial-gradient(rgb(var(--set-field) / .35) .8px, transparent 1px);
+  background-size: 14px 14px;
+}
+[data-set-game] .h5p-branching-scenario .h5p-branching-question-container {
+  padding-block: 1em;
+  max-width: 42rem;
+}
+[data-set-game] .h5p-branching-scenario .h5p-branching-question {
+  background: var(--paper);
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  padding: clamp(12px, 3vw, 30px);
+}
+[data-set-game] .h5p-branching-question .h5p-multichoice-wrapper { margin-top: 0; padding: 4px; }
+[data-set-game] .h5p-branching-scenario .h5p-branching-question .h5p-branching-question-alternative {
+  width: 100%;
+  margin: .5em 0 0;
+  padding: .9em 2.45em .9em 1em;
+}
+[data-set-game] .h5p-branching-question .h5p-branching-question-alternative::after { color: var(--brand); }
+[data-set-game] .h5p-branching-question-alternative p { margin: 0; color: inherit; font: inherit; }
+
+@media (max-width: 420px) {
+  [data-set-game] .h5p-sort-paragraphs .h5p-sort-paragraphs-paragraph-button-container { width: 2.85em; }
+  [data-set-game] .h5p-sort-paragraphs .h5p-sort-paragraphs-buttons-container { padding-inline-end: .3em; }
+  [data-set-game] .h5p-sort-paragraphs-paragraph::before { display: none; }
+  [data-set-game] .h5p-sort-paragraphs .h5p-sort-paragraphs-paragraph-container { margin-inline: .375em; }
+}
+@media (hover:hover) and (pointer:fine) {
+  html[data-set-game] .h5p-content :is(.h5p-joubelui-button, .h5p-start-button, .h5p-end-button):hover { filter: brightness(.94); }
+  html[data-set-game] .h5p-content .h5p-branching-question .h5p-branching-question-alternative:hover,
+  html[data-set-game] .h5p-multichoice .h5p-answer:not([aria-disabled="true"]):hover .h5p-alternative-container,
+  html[data-set-game] .h5p-sort-paragraphs .h5p-sort-paragraphs-button:not(.h5p-sort-paragraphs-disabled):hover {
+    color: var(--brand);
+    border-color: var(--brand);
+    background-color: rgb(var(--set-accent) / .07);
+  }
+}
+html[data-set-game] .h5p-content :is(button,a,input,[tabindex]):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion:no-preference) {
+  html[data-set-game] .h5p-content :is(.h5p-alternative-container, .h5p-branching-question-alternative, .h5p-sort-paragraphs-button, .h5p-joubelui-button) {
+    transition: color 140ms, border-color 140ms, background-color 140ms, scale 150ms var(--set-ease);
+  }
+  html[data-set-game] .h5p-content :is(button:enabled, .h5p-joubelui-button):active { scale: .975; }
+}
+@media (prefers-reduced-motion:reduce) {
+  html[data-set-game] .h5p-content :is(.h5p-branching-question-container, .h5p-start-screen, .h5p-end-screen, .h5p-dialogcards-cardholder, .h5p-alternative-container, button) {
+    animation-duration: 1ms;
+    transition-duration: 1ms;
+  }
+}

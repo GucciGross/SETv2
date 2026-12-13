@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mail } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, getToken } from '../lib/api';
-import Mascot, { DEFAULT_MASCOT } from '../components/Mascot';
+import { AuthFrame } from './PublicEntry';
 
 /** Redeem an emailed workspace invite. Requires being signed in as the invited email. */
 export default function Join() {
@@ -49,35 +48,29 @@ export default function Join() {
     })();
   }, [token, navigate]);
 
+  const title = {
+    working: 'Accepting your invite…',
+    done: 'Welcome aboard!',
+    missing: 'Missing invite token',
+    error: 'Invite not accepted',
+  }[state];
+
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-gradient-to-br from-set-bg via-[#101422] to-[#141126]">
-      <div className="set-card p-8 max-w-md w-full text-center space-y-4">
-        {state === 'working' && (
-          <>
-            <Mail size={36} className="text-set-accent animate-pulse" strokeWidth={1.5} />
-            <h1 className="text-xl font-bold text-white">Accepting your invite…</h1>
-            <p className="text-sm text-set-dim">Checking the invite link.</p>
-          </>
-        )}
-        {state === 'done' && (
-          <>
-            <Mascot config={DEFAULT_MASCOT} mood="celebrating" size={90} />
-            <h1 className="text-xl font-bold text-white">Welcome aboard!</h1>
-            <p className="text-sm text-set-dim">
-              You've joined <b className="text-set-text">{spaceName}</b>. Taking you there…
-            </p>
-          </>
-        )}
-        {(state === 'error' || state === 'missing') && (
-          <>
-            <Mascot config={{ ...DEFAULT_MASCOT, species: 'ghost' }} mood="idle" size={90} />
-            <h1 className="text-xl font-bold text-white">{state === 'missing' ? 'Missing invite token' : 'Invite not accepted'}</h1>
-            <p className="text-sm text-red-400">{state === 'missing' ? 'Open the invite link from your email, or ask the workspace owner to resend it.' : error}</p>
-            <GoToSignIn />
-          </>
-        )}
+    <AuthFrame>
+      <div className="text-center" aria-live="polite">
+        <h1 className="set-display mb-4 text-balance text-[2.5rem]">{title}</h1>
+        {state === 'working' && <p className="text-set-dim">Checking the invite link.</p>}
+        {state === 'done' && <p className="break-words text-set-dim">
+          You’ve joined <strong className="text-set-text">{spaceName}</strong>. Opening your workspace…
+        </p>}
+        {(state === 'error' || state === 'missing') && <>
+          <p className="break-words leading-relaxed text-set-dim">
+            {state === 'missing' ? 'Open the invite link from your email, or ask the workspace owner to resend it.' : error}
+          </p>
+          <GoToSignIn />
+        </>}
       </div>
-    </div>
+    </AuthFrame>
   );
 }
 
@@ -86,5 +79,5 @@ function GoToSignIn() {
   useEffect(() => {
     api.get('/meta').then((r) => { if (r.privatePreview) setPath('/private/login'); }).catch(() => {});
   }, []);
-  return <a href={path} className="set-btn inline-block text-sm">Go to sign in</a>;
+  return <a href={path} className="set-btn mt-7 inline-flex min-h-11 items-center px-5">Go to sign in</a>;
 }

@@ -1,0 +1,172 @@
+"""Full workspace and learning dashboard. All network data is synthetic."""
+import os
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import urlparse
+
+from playwright.sync_api import expect, sync_playwright
+
+base = os.environ.get('SET_WEB_TEST_BASE', 'http://127.0.0.1:5173').rstrip('/')
+assert urlparse(base).hostname in {'localhost', '127.0.0.1'}
+space = '10000000-0000-4000-8000-000000000001'
+root = f'{base}/app/space/{space}'
+now = datetime.now(timezone.utc)
+pages = [{'id': f'page-{i}', 'space_id': space, 'title': title,
+          'updated_at': (now - timedelta(hours=2 + i * 4)).isoformat()}
+         for i, title in enumerate(['Shift handover', 'Returns policy', 'Opening checklist', 'Team directory'])]
+assignment = {'id': 'welcome', 'title': 'Your first week on the team',
+              'done': 2, 'total': 5, 'nextPageId': 'page-0', 'nextPageTitle': 'Shift handover',
+              'nextIndex': 2, 'due_date': (now + timedelta(days=2)).date().isoformat()}
+output = os.environ.get('SET_DESIGN_SCREENSHOTS')
+
+
+def capture(page, name):
+    if output:
+        page.evaluate('document.fonts.ready')
+        page.screenshot(path=str(Path(output) / f'SET-redesign-{name}.png'), animations='disabled')
+
+
+def transport(route):
+    url = urlparse(route.request.url)
+    if url.netloc != urlparse(base).netloc:
+        return route.abort()
+    if not url.path.startswith('/api/'):
+        return route.continue_()
+    if url.path.endswith('/mytasks') and fail:
+        return route.fulfill(status=503, json={'error': 'Unavailable'})
+    data = {
+        'user': {'id': 'demo', 'name': 'Alex Morgan', 'email': 'alex@example.invalid',
+                 'onboarding': {'welcomed': True}, 'mascot': {'enabled': False}},
+        'spaces': [{'id': space, 'name': 'Field Guide', 'kind': 'team', 'role': role}],
+        'settings': {'surfaces': {'paths': True}}, 'pages': pages, 'notifications': [],
+        'presets': [], 'providers': [], 'available': False, 'notebooks': [], 'databases': [], 'subjects': [],
+        'agents': {'set_guide': {'name': 'set_guide', 'description': 'Guide'}}, 'version': '1.0',
+        'output': 'pages: 16 notebooks: 3 databases: 2',
+    }
+    if url.path.endswith('/mytasks'):
+        data = {'paths': [assignment], 'started': [], 'completedToday': 1,
+                'tasks': [{'pageTitle': 'Opening checklist', 'index': 0, 'pageId': 'page-2', 'text': 'Review the shift schedule'},
+                          {'pageTitle': 'Team directory', 'index': 1, 'pageId': 'page-3', 'text': 'Find your training partner'}],
+                'practice': {'due': 3, 'upcoming': 5, 'nextDueAt': None}}
+    if url.path.endswith('/graph'):
+        data = {'nodes': pages, 'edges': [{'source': 'page-0', 'target': 'page-1'}]}
+    if url.path.endswith('/brief'):
+        data = {'brief': {'next': [{'pageId': 'page-1', 'title': 'Handling a return', 'reason': 'Customer care'},
+                                  {'pageId': 'page-2', 'title': 'Before opening', 'reason': 'Daily routine'}]}}
+    route.fulfill(json=data)
+
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=os.environ.get('SET_BROWSER_EXECUTABLE'))
+    for role, theme in [('viewer', 'light'), ('editor', 'dark')]:
+        errors = []
+        fail = role == 'viewer'
+        page = browser.new_page(viewport={'width': 1440, 'height': 960}, service_workers='block',
+                                reduced_motion='reduce' if fail else 'no-preference')
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.route_web_socket('**/*', lambda socket: None)
+        page.route('**/*', transport)
+        page.add_init_script(f"""localStorage.setItem('set_token','fixture-only');
+            localStorage.setItem('set_theme','{theme}');""")
+        page.goto(root, wait_until='domcontentloaded', timeout=60000)
+        main = page.locator('[data-scroll-root]')
+        sidebar = page.locator('#workspace-sidebar')
+        expect(main.get_by_role('heading', level=1)).to_be_visible(timeout=60000)
+        if fail:
+            retry = main.get_by_role('button', name='Retry', exact=True)
+            expect(retry).to_be_visible()
+            expect(main.get_by_text('Browse paths')).to_have_count(0)
+            fail = False
+            retry.click()
+        lesson = main.get_by_role('link', name='Resume Shift handover')
+        expect(lesson).to_have_attribute('href', f'/app/space/{space}/page/page-0?path=welcome&step=2')
+        expect(main.get_by_role('link', name='Import SOP')).to_have_count(int(role == 'editor'))
+        expect(sidebar.get_by_role('link', name='Home', exact=True)).to_have_attribute('aria-current', 'page')
+        expect(sidebar.get_by_role('link', name='Learning Paths')).to_be_visible()
+        expect(main.get_by_text('Before opening')).to_be_visible()
+        capture(page, theme)
+        sidebar.get_by_role('button', name='Collapse', exact=True).click()
+        tasks = sidebar.get_by_role('link', name='My Tasks')
+        sidebar.get_by_role('link', name='Home', exact=True).press('Tab')
+        expect(tasks).to_be_focused()
+        expect(page.get_by_role('tooltip')).to_have_text('My Tasks')
+        page.keyboard.press('Escape')
+        expect(page.get_by_role('tooltip')).to_have_count(0)
+        assert sidebar.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
+        sidebar.get_by_role('button', name='Expand', exact=True).click()
+        palette = page.get_by_role('button', name='Open command palette')
+        palette.click()
+        expect(page.get_by_role('dialog', name='Command palette')).to_be_visible()
+        page.keyboard.press('Escape')
+        expect(palette).to_be_focused()
+        main.get_by_role('heading', level=1).click()
+        for width in (1024, 768, 390, 320):
+            page.set_viewport_size({'width': width, 'height': 844})
+            assert main.evaluate('e => e.scrollWidth <= e.clientWidth + 1'), width
+            if width >= 768:
+                continue
+            expect(sidebar).to_be_hidden()
+            if width == 390:
+                capture(page, f'phone-{theme}')
+            menu = page.get_by_role('button', name='Open navigation')
+            menu.click()
+            expect(sidebar.get_by_role('button', name='Close navigation')).to_be_focused()
+            search = sidebar.get_by_label('Search workspace', exact=True)
+            search.fill('shift')
+            search.press('Escape')
+            expect(search).to_have_value('')
+            expect(sidebar).to_be_visible()
+            search.press('Escape')
+            expect(menu).to_be_focused()
+        page.route('**/api/spaces/*/mytasks', lambda r: r.fulfill(json={'tasks': [], 'paths': []}))
+        page.reload(wait_until='domcontentloaded')
+        action = 'Browse paths' if role == 'viewer' else 'Import SOP'
+        target = '/paths' if role == 'viewer' else '/paths?import'
+        expect(main.get_by_role('link', name=action).first).to_have_attribute(
+            'href', f'/app/space/{space}{target}', timeout=30000)
+        assert not errors, errors
+        page.close()
+    # Use browser touch input. A canvas pan must never pull the surrounding
+    # screen, and a cancelled pull must release it without reloading data.
+    role = 'viewer'
+    page = browser.new_page(viewport={'width': 390, 'height': 844}, is_mobile=True,
+                            has_touch=True, service_workers='block')
+    page.add_init_script("localStorage.setItem('set_token', 'fixture-only')")
+    page.route_web_socket('**/*', lambda socket: None)
+    page.route('**/*', transport)
+    session = page.context.new_cdp_session(page)
+
+    def pull(x, y, cancel=False):
+        for i in range(12):
+            session.send('Input.dispatchTouchEvent', {
+                'type': 'touchMove' if i else 'touchStart',
+                'touchPoints': [{'x': x, 'y': y + 16 * i}],
+            })
+        page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+        moved = target.bounding_box()['y'] - before
+        session.send('Input.dispatchTouchEvent', {'type': 'touchCancel' if cancel else 'touchEnd', 'touchPoints': []})
+        return moved
+
+    page.goto(root + '/graph', wait_until='domcontentloaded', timeout=60000)
+    target = page.locator('canvas.cursor-grab')
+    expect(target).to_be_visible(timeout=30000)
+    before = target.bounding_box()['y']
+    assert abs(pull(150, 310)) < 1, 'Graph pan moved the enclosing page'
+    page.goto(root, wait_until='domcontentloaded')
+    target = page.locator('[data-scroll-root]').get_by_role('heading', level=1)
+    expect(target).to_be_visible()
+    expect(page.get_by_role('link', name='Resume Shift handover')).to_be_visible()
+    page.evaluate('document.fonts.ready')
+    before = target.bounding_box()['y']
+    requests = []
+    page.on('request', lambda req: requests.append(req.url) if urlparse(req.url).path.endswith('/mytasks') else None)
+    assert 0 < pull(165, before + 10, cancel=True) < 50
+    page.wait_for_function('([el,y]) => Math.abs(el.getBoundingClientRect().top - y) < 1',
+                           arg=[target.element_handle(), before])
+    assert not requests, 'Cancelled pull refreshed the dashboard'
+    with page.expect_request('**/api/spaces/*/mytasks'):
+        pull(165, before + 10)
+    assert len(requests) == 1
+    page.close()
+    browser.close()
+    print('PASS workspace themes, assignment retry, roles, rail, palette, focus, phone layouts and touch gestures')

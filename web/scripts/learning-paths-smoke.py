@@ -21,6 +21,8 @@ members = [
     {'id': '20000000-0000-4000-8000-000000000001', 'name': 'Riley Learner', 'email': 'riley@example.test', 'role': 'viewer'},
     {'id': '20000000-0000-4000-8000-000000000002', 'name': 'Pat Learner', 'email': 'pat@example.test', 'role': 'viewer'},
 ]
+workshop = {**other, 'assignees': [members[1]['id']],
+            'items': [{'pageId': 'intro'}, {'pageId': 'gone'}, {'pageId': 'intro'}]}
 
 
 def check_width(page):
@@ -41,7 +43,7 @@ with sync_playwright() as p:
                 if reads.count(path) == 1:
                     pending['list'] = route
                     return
-                route.fulfill(json={'paths': [assigned, other]})
+                route.fulfill(json={'paths': [assigned, workshop]})
             elif path == f'/api/spaces/{space}/members':
                 if reads.count(path) == 1:
                     pending['members'] = route
@@ -49,10 +51,16 @@ with sync_playwright() as p:
                 route.fulfill(json={'members': members})
             elif path == '/api/paths/course/progress/all':
                 roster = assignments[-1]['assignees'] if len(assignments) >= 2 else assigned['assignees']
-                route.fulfill(json={'members': [
+                result = {'members': [
                     {'userId': m['id'], 'name': m['name'], 'done': 2 if m['name'].startswith('Pat') else int(m['id'] == 'tester'), 'total': 2}
                     for m in members if m['id'] in roster
-                ]})
+                ]}
+                if len(roster) == 2:  # The first response exercises older servers.
+                    result['lessonCompletions'] = [1, 1]
+                route.fulfill(json=result)
+            elif path == '/api/paths/other/progress/all':
+                route.fulfill(json={'members': [{'userId': members[1]['id'], 'name': members[1]['name'], 'done': 1, 'total': 3}],
+                                    'lessonCompletions': [1, 0] if reads.count(path) == 1 else [1, 0, 0]})
             else:
                 route.fulfill(json={'pages': pages, 'settings': {'surfaces': {'paths': True}}, 'activities': [], 'canEdit': True,
                                     'total': 0, 'databases': [], 'notebooks': [], 'subjects': [], 'notifications': [],
@@ -89,6 +97,7 @@ with sync_playwright() as p:
     def session(width):
         page = browser.new_page(viewport={'width': width, 'height': 844}, reduced_motion='reduce')
         page.on('pageerror', lambda error: errors.append(str(error)))
+        page.route_web_socket('**/*', lambda socket: None)
         page.route('**/api/**', transport)
         return page
 
@@ -121,9 +130,14 @@ with sync_playwright() as p:
 
     # A rejected write must leave the resume target and confirmed progress unchanged.
     step = course.get_by_role('button', name='Step 2 complete, Lab checklist')
+    current = course.locator('a[aria-current=step]')
+    expect(current).to_have_text('Lab checklist')
+    expect(course.get_by_role('listitem').first).to_have_attribute('data-connected', 'true')
     with learner.expect_request('**/paths/course/progress'):
         step.click()
     expect(step).to_be_disabled()
+    expect(course.get_by_role('progressbar')).to_have_attribute('aria-valuenow', '1')
+    expect(current).to_have_text('Lab checklist')
     expect(step).to_have_attribute('aria-pressed', 'false')
     pending['step'].fulfill(status=503, json={'error': 'Try again'})
     expect(course.get_by_role('alert')).to_contain_text('Could not confirm progress')
@@ -131,6 +145,8 @@ with sync_playwright() as p:
     expect(resume).to_have_attribute('href', f'/app/space/{space}/page/lab?path=course&step=1')
     step.click()
     expect(course.get_by_role('progressbar')).to_have_attribute('aria-valuenow', '2')
+    expect(current).to_have_count(0)
+    expect(step).to_have_attribute('aria-pressed', 'true')
     expect(course).not_to_contain_text('Overdue')
     expect(course.get_by_role('alert')).to_have_count(0)
     expect(resume).to_have_count(0)
@@ -253,6 +269,7 @@ with sync_playwright() as p:
     roster = panel.locator('details')
     expect(roster).to_contain_text('Test author')
     expect(roster).to_contain_text('1/2 complete')
+    expect(roster.get_by_role('button', name='By lesson')).to_have_count(0)
     with editor.expect_request('**/paths/course/assign'):
         save.click()
     expect(panel.get_by_role('button', name='Saving…')).to_be_disabled()
@@ -284,6 +301,20 @@ with sync_playwright() as p:
     expect(roster).not_to_contain_text('Pat Learner')
     check_width(editor)
     author.check()
+    # Even with a third learner selected and a filter active, the saved group has two assignees.
+    by_lesson = roster.get_by_role('button', name='By lesson')
+    by_lesson.press('Enter')
+    expect(by_lesson).to_have_attribute('aria-pressed', 'true')
+    expect(roster.get_by_role('group', name='Filter team progress')).to_have_count(0)
+    expect(roster).not_to_contain_text('Riley Learner')
+    lessons = roster.get_by_role('list', name='Lesson progress')
+    expect(lessons.get_by_role('listitem')).to_have_text(['Step 1 · Orientation 1 of 2', 'Step 2 · Lab checklist 1 of 2'],
+                                                       use_inner_text=True)
+    check_width(editor)
+    roster.get_by_role('button', name='By learner').press('Space')
+    expect(roster.get_by_role('button', name='No lessons completed (1)')).to_have_attribute('aria-pressed', 'true')
+    expect(roster).not_to_contain_text('Pat Learner')
+    assert len(assignments) == 2
     save.click()
     expect(panel.get_by_role('alert')).to_contain_text('This assignment changed')
     expect(save).to_be_disabled()
@@ -292,6 +323,26 @@ with sync_playwright() as p:
     panel.get_by_role('button', name='Discard and reload').click()
     expect(panel).to_have_count(0)
     expect(assign).to_be_visible()
+
+    # Positions, including repeats and missing pages, must stay aligned.
+    editor.set_viewport_size({'width': 1280, 'height': 844})
+    editor.get_by_role('searchbox', name='Filter by path or lesson').fill('')
+    tour = editor.get_by_role('region', name='Workshop')
+    open_tour = tour.get_by_role('button', name='Assign (1)')
+    open_tour.click()
+    tour.get_by_text('Team progress (1)').click()
+    expect(tour).to_contain_text('Lesson counts unavailable')
+    expect(tour.get_by_role('button', name='By lesson')).to_have_count(0)
+    expect(tour).to_contain_text('1/3 complete')
+    tour.get_by_role('button', name='Cancel').click()
+    open_tour.click()
+    tour.get_by_text('Team progress (1)').click()
+    tour.get_by_role('button', name='By lesson').click()
+    rows = tour.get_by_role('list', name='Lesson progress').get_by_role('listitem')
+    expect(rows).to_have_text(['Step 1 · Orientation 1 of 1', 'Step 2 · Page unavailable 0 of 1', 'Step 3 · Orientation 0 of 1'],
+                              use_inner_text=True)
+    check_width(editor)
+    assert len(assignments) == 3
     assert not errors, errors
     browser.close()
-    print('PASS learning path loading, roles, progress retry, navigation, ordered steps, conflicts and assignment retries')
+    print('PASS learning path loading, roles, progress retry, navigation, ordered steps, conflicts, assignment retries and lesson counts')

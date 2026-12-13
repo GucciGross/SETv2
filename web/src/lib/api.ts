@@ -27,7 +27,8 @@ async function request<T = any>(method: string, path: string, body?: any, signal
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  if (res.status === 401) {
+  // A rejected sign-in belongs to the form, including on /private/login.
+  if (res.status === 401 && !(method === 'POST' && path === '/auth/login')) {
     clearToken();
     window.location.href = '/login';
     throw new ApiError(401, 'Session expired');

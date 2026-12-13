@@ -115,6 +115,7 @@ export function VoiceApprovals() {
 }
 
 const labels: Record<string, string> = {
+  h5p_create_from_training: 'Create a private practice game and attach it to the learning path',
   h5p_create_draft: 'Create an H5P draft', h5p_save_draft: 'Save the H5P draft',
   h5p_publish_activity: 'Publish this learning activity', h5p_attach_activity: 'Attach this learning activity',
   generate_study_material: 'Generate study material', create_page: 'Create a page',
@@ -164,7 +165,7 @@ export function ApprovalCard({ approval: a, onDecision }: { approval: Approval; 
         const primary = a.submitting ? sending : decision === 'approve';
         return <button key={decision} type="button" disabled={!!a.submitting} aria-busy={sending}
           className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:cursor-wait ${primary
-            ? 'border-set-accent bg-set-accent text-slate-950 enabled:hover:brightness-110'
+            ? 'border-set-accent bg-set-accent text-set-on-accent enabled:hover:brightness-110'
             : 'border-set-border bg-set-panel2 text-set-text enabled:hover:border-set-accent'}`}
           onClick={() => void onDecision(a, decision)}>
           {sending ? <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden /> : <Icon size={16} aria-hidden />}

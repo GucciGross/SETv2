@@ -32,6 +32,69 @@ test('UTF-8 text uses the filename, accepts multiple top headings, and keeps con
   ]);
 });
 
+const sheetHeader = 'Lesson title,Lesson text,Lesson note,Question,Answer';
+test('CSV reads a BOM, CRLF and escaped quotes, keeping each nonempty row as one lesson', async () => {
+  const source = [
+    '\ufeff Lesson  TITLE ,lesson text, LESSON NOTE,Question,answer',
+    '"Sort, then file","  ## Red cards\r\nPlace in the ""Red"" tray.  ","Check, then file.",Which tray?,"The ""Red"" tray."',
+    '', ',,,,', 'Count,=SUM(A1:A3),,,',
+  ].join('\r\n');
+  assert.deepEqual(await preview('C:\\fakepath\\Card sorting.CSV', source), {
+    title: 'Card sorting', warnings: [],
+    lessons: [
+      { title: 'Sort, then file', markdown: '  ## Red cards\nPlace in the "Red" tray.  ', note: 'Check, then file.',
+        recall: { question: 'Which tray?', answer: 'The "Red" tray.' } },
+      { title: 'Count', markdown: '=SUM(A1:A3)' },
+    ],
+  });
+});
+
+test('TSV maps reordered columns and keeps tabs, links, leading zeroes and multiline text literal', async () => {
+  const source = 'Lesson text\tLesson title\n"Résumé, notes\tand [links](https://example.invalid)\nNext line"\t001\n';
+  assert.deepEqual((await preview('Guide.tsv', source)).lessons, [
+    { title: '001', markdown: 'Résumé, notes\tand [links](https://example.invalid)\nNext line' },
+  ]);
+});
+
+test('spreadsheets reject ambiguous headers, malformed cells and partial questions at their spreadsheet row', async () => {
+  const start = sheetHeader + '\nA,"First line\nsecond line",,,\n\n';
+  for (const [source, error] of [
+    ['Lesson title;Lesson text\nA;Text', /Row 1.*Lesson text/],
+    ['Lesson title,Lesson text,lesson  TEXT', /Row 1.*duplicate/],
+    ['Lesson title,Lesson text,Owner', /Row 1.*column 3/],
+    ['Lesson title,Lesson text,Answer', /Row 1.*Question/],
+    [sheetHeader + '\n,,,,', /at least one lesson/],
+    [start + 'B,Text', /Row 4.*5 header/],
+    [start + 'B,Unquoted, comma,,,', /Row 4.*five columns/],
+    [start + 'B,"Open,,,', /Row 4.*Close/],
+    [start + 'B,Stray"quote,,,', /Row 4.*Quote/],
+    [start + 'B,"closed"extra,,,', /Row 4.*closing quote/],
+    [start + ' ,Text,,,', /Row 4.*title/],
+    [start + 'B, ,,,', /Row 4.*text/],
+    [start + 'B,Text,,Why?,', /Row 4.*Answer/],
+    [start + 'B,Text,, ,Because', /Row 4.*Question/],
+    [start + 'B,Text,\0,,', /Row 4.*control/],
+    [start + 'B,<script>active</script>,,,', /Row 4.*HTML/],
+    [start + 'B,[Bad](javascript:stop),,,', /Row 4.*ordinary web links/],
+    [start + 'B,// checkpoint: Example,,,', /Row 4.*checkpoints/],
+  ] as const) await assert.rejects(preview('Guide.csv', source), error);
+  await assert.rejects(preview('Guide.tsv', Buffer.from([0xff])), /UTF-8/);
+});
+
+test('spreadsheet bounds match publication and reject the whole file if a later row exceeds them', async () => {
+  const start = sheetHeader + '\n';
+  for (const [row, error] of [
+    ['x'.repeat(161) + ',Text,,,', /Row 2.*160/],
+    ['A,Text,' + 'x'.repeat(2001) + ',,', /Row 2.*2,000/],
+    ['A,Text,,' + 'x'.repeat(401) + ',Answer', /Row 2.*400/],
+    ['A,Text,,Question,' + 'x'.repeat(1501), /Row 2.*1,500/],
+    ['A,Text,,,\n'.repeat(41), /Row 42.*40 lessons/],
+    ['A,' + 'x'.repeat(200_000) + ',,,\nB,More,,,', /Row 3.*200,000/],
+  ] as const) await assert.rejects(preview('Guide.csv', start + row), error);
+  const valid = await preview('Guide.csv', start + ('A,' + 'x'.repeat(5000) + ',,,\n').repeat(40));
+  assert.equal(valid.lessons.length, 40);
+});
+
 test('refuses empty, unsupported, malformed and over-limit files without partial output', async () => {
   for (const [name, source] of [
     ['a.doc', 'Legacy'], ['a.exe', 'Other'], ['a.txt', Buffer.from([0xff])], ['a.md', 'a\0b'],
@@ -153,6 +216,91 @@ test('DOCX refuses malformed XML, entity declarations and oversized compressed p
   await assert.rejects(preview('Bad.docx', word('<w:p>')), DocumentError);
   await assert.rejects(preview('Bad.docx', word('<!DOCTYPE doc>' + paragraph('Text'))), DocumentError);
   await assert.rejects(preview('Big.docx', word(paragraph('x'.repeat(8 * 1024 * 1024)))), /Split this large Word/);
+});
+
+const presentationXml = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+const drawingXml = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+const relationXml = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const slide = (body: string, attrs = '') =>
+  `<p:sld xmlns:p="${presentationXml}" xmlns:a="${drawingXml}" ${attrs}><p:cSld><p:spTree>${body}</p:spTree></p:cSld></p:sld>`;
+const run = (text: string) => `<a:r><a:t>${text}</a:t></a:r>`;
+const shape = (runs: string, placeholder = 'body', attrs = '') =>
+  `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Box" ${attrs}/><p:cNvSpPr/><p:nvPr><p:ph type="${placeholder}"/></p:nvPr></p:nvSpPr>` +
+  `<p:txBody><a:bodyPr/><a:lstStyle/><a:p>${runs}</a:p></p:txBody></p:sp>`;
+function deck(slides: string[], order = slides.map((_, i) => i + 1), override = '') {
+  const zip = new AdmZip();
+  const ids = order.map(n => `<p:sldId id="${255 + n}" ref:id="id${n}"/>`).join('');
+  zip.addFile('ppt/presentation.xml', Buffer.from(
+    `<p:presentation xmlns:p="${presentationXml}" xmlns:ref="${relationXml}"><p:sldIdLst>${ids}</p:sldIdLst></p:presentation>`));
+  const links = slides.map((xml, i) => {
+    const target = 'slides/slide' + (i + 1) + '.xml';
+    zip.addFile('ppt/' + target, Buffer.from(xml));
+    return `<Relationship Id="id${i + 1}" Type="${relationXml}/slide" ${override || 'Target="' + (i ? '/ppt/' : '') + target + '"'}/>`;
+  }).join('');
+  zip.addFile('ppt/_rels/presentation.xml.rels', Buffer.from(
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${links}` +
+    `<Relationship Id="web" Type="${relationXml}/hyperlink" TargetMode="External" Target="https://example.invalid"/></Relationships>`));
+  zip.addFile('ppt/notesSlides/notesSlide1.xml', Buffer.from(slide(shape(run('Private speaker notes')))));
+  zip.addFile('ppt/slides/_rels/slide1.xml.rels', Buffer.from('<!DOCTYPE ignored>'));
+  return zip.toBuffer();
+}
+
+test('PPTX follows presentation order, joins text runs and keeps title-only and untitled slides editable', async () => {
+  const first = shape(run('Sort &amp; ') + run('label'), 'title') +
+    shape(run('Read') + run(' carefully.') + '<a:br/>' + run('Then file.')) +
+    '<p:grpSp>' + shape(run('Check the tray.')) + '</p:grpSp>';
+  const source = deck([
+    slide(shape(run('No heading.'))),
+    slide(first),
+    slide(shape(run('Introduction'), 'ctrTitle')),
+    slide(shape(run('Unreferenced'))),
+  ], [3, 2, 1]);
+  const result = await preview('C:\\fakepath\\Card practice.PPTX', source);
+  assert.equal(result.title, 'Card practice');
+  assert.deepEqual(result.lessons, [
+    { title: 'Introduction', markdown: 'Introduction' },
+    { title: 'Sort & label', markdown: 'Read carefully.\nThen file.\n\nCheck the tray.' },
+    { title: 'Slide 3', markdown: 'No heading.' },
+  ]);
+  assert.match(result.warnings.join(' '), /Speaker notes/);
+});
+
+test('PPTX excludes hidden slides, shapes, groups and media while keeping visible table cells', async () => {
+  const hidden = shape(run('Secret'), 'title', 'hidden="true"') +
+    '<p:grpSp><p:nvGrpSpPr><p:cNvPr hidden="1"/></p:nvGrpSpPr>' + shape(run('Private')) + '</p:grpSp>';
+  const picture = '<p:pic><a:t>Image metadata</a:t></p:pic>';
+  const table = '<p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr><a:tc><a:txBody><a:p>' +
+    run('Visible cell') + '</a:p></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>';
+  const result = await preview('Test.pptx', deck([
+    slide(shape(run('Hidden slide')), 'show="0"'),
+    slide(picture),
+    slide(hidden + shape(run('Visible')) + table),
+  ]));
+  assert.deepEqual(result.lessons, [{ title: 'Slide 3', markdown: 'Visible\n\nVisible cell' }]);
+  assert.match(result.warnings.join(' '), /Hidden slides.*shapes/);
+  assert.match(result.warnings.join(' '), /without readable text/);
+  await assert.rejects(preview('Empty.pptx', deck([slide(hidden + picture)])), /No visible slides/);
+});
+
+test('PPTX refuses invalid or nonlocal slide references, hostile XML and unsafe Markdown', async () => {
+  const content = slide(shape(run('Instructions')));
+  await assert.rejects(preview('Old.ppt', 'old binary'), /\.pptx first/);
+  for (const attrs of [
+    'Target="../notesSlides/notesSlide1.xml"', 'Target="https://example.invalid/slide1.xml"',
+    'Target="slides/slide1.xml" TargetMode="External"',
+  ]) await assert.rejects(preview('Deck.pptx', deck([content], [1], attrs)), /slide links/);
+  await assert.rejects(preview('Bad.pptx', deck([content], [2])), DocumentError);
+  await assert.rejects(preview('Bad.pptx', deck([content.slice(0, -2)])), DocumentError);
+  await assert.rejects(preview('Bad.pptx', deck(['<!DOCTYPE test>' + content])), DocumentError);
+  await assert.rejects(preview('Bad.pptx', deck([slide(shape(run('&lt;script&gt;')))])), /HTML/);
+  await assert.rejects(preview('Bad.pptx', deck([slide(shape(run('[Open](javascript:stop)')))])), /ordinary web links/);
+});
+
+test('PPTX rejects excessive XML, text and lesson counts without a partial preview', async () => {
+  await assert.rejects(preview('Large.pptx', deck([slide(shape(run('x'.repeat(2 * 1024 * 1024))))])), /Split this large PowerPoint/);
+  const text = slide(shape(run('x'.repeat(100_001))));
+  await assert.rejects(preview('Long.pptx', deck([text, text])), /200,000/);
+  await assert.rejects(preview('Long.pptx', deck(Array(41).fill(slide(shape(run('Read.')))))), /40 readable slides/);
 });
 
 // A small valid PDF with one built-in font and a page per supplied text string.

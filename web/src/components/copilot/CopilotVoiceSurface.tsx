@@ -51,8 +51,9 @@ export default function CopilotVoiceSurface() {
           aria-pressed={!interaction.spoken} title={interaction.spoken ? 'Mute spoken replies' : 'Enable spoken replies'}>
           {interaction.spoken ? <Volume2 size={20} aria-hidden /> : <VolumeX size={20} aria-hidden />}
         </button>
-        <button type="button" onClick={e => interaction.voice(e.currentTarget)} disabled={!active && interaction.sending} aria-label={action} title={action}>
+        <button type="button" className="set-voice-action" onClick={e => interaction.voice(e.currentTarget)} disabled={!active && interaction.sending} aria-label={action}>
           {active ? <Square size={18} aria-hidden /> : <Mic size={20} aria-hidden />}
+          {action}
         </button>
         {interaction.sending && <button type="button" onClick={interaction.stopRun} aria-label="Stop Copilot work" title="Stop Copilot work"><Square size={18} aria-hidden /></button>}
       </div>

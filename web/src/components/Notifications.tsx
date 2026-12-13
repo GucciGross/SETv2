@@ -86,21 +86,21 @@ export default function Notifications() {
     <div ref={root} className="relative" onKeyDown={e => {
       if (open && e.key === 'Escape') { setOpen(false); trigger.current?.focus(); }
     }}>
-      <button ref={trigger} type="button" className="set-btn-ghost p-1.5 relative" aria-label="Notifications"
+      <button ref={trigger} type="button" className="set-btn-ghost grid size-11 place-items-center p-0 relative md:size-9" aria-label="Notifications"
         aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(value => !value)}>
         <Bell size={16} aria-hidden="true" />
         {unread > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 bg-red-500 text-white text-[9px] font-bold rounded-full min-w-[15px] h-[15px] flex items-center justify-center px-1 tabular-nums">
+          <span className="absolute top-0 right-0 bg-set-accent text-set-on-accent text-[10px] font-bold rounded-full min-w-4 h-4 flex items-center justify-center px-1 tabular-nums">
             {unread > 9 ? '9+' : unread}
           </span>
         )}
       </button>
       {open && (
-        <section id={panelId} aria-label="Notifications" className="set-card origin-top-right p-2 max-h-[min(24rem,75dvh)] overflow-auto overscroll-contain shadow-pop z-[70] max-md:fixed max-md:left-3 max-md:right-3 max-md:top-14 md:absolute md:right-0 md:top-9 md:w-80">
+        <section id={panelId} aria-label="Notifications" className="set-card set-notifications origin-top-right p-2 max-h-[min(24rem,75dvh)] overflow-auto overscroll-contain shadow-pop z-[70] max-md:fixed max-md:left-3 max-md:right-3 max-md:top-[calc(var(--set-safe-top)+3.75rem)] md:absolute md:right-0 md:top-12 md:w-80">
           <div className="flex items-center justify-between px-2 min-h-10">
             <h2 className="text-sm font-semibold">Notifications</h2>
             {unread > 0 && (
-              <button className="set-btn-ghost text-xs inline-flex gap-1.5 items-center min-h-10" onClick={markAll} disabled={loading || marking}>
+              <button className="set-btn-ghost text-xs inline-flex gap-1.5 items-center min-h-11" onClick={markAll} disabled={loading || marking}>
                 <CheckCheck size={14} /> {marking ? 'Saving…' : 'Mark all read'}
               </button>
             )}
@@ -108,7 +108,7 @@ export default function Notifications() {
           {markFailed && <p role="alert" className="p-2 text-sm">Could not mark notifications as read. Try again.</p>}
           {loading && !data && <p role="status" className="p-2 text-sm text-set-dim">Loading notifications…</p>}
           {error && <p role="alert" className="p-2 text-sm">Could not load notifications.
-            <button className="set-btn-ghost underline" disabled={loading} onClick={reload}>Retry</button>
+            <button className="set-btn-ghost min-h-11 underline" disabled={loading} onClick={reload}>Retry</button>
           </p>}
           {data && !items.length && <p className="text-sm text-set-dim p-2">No notifications yet.</p>}
           {items.map(n => {

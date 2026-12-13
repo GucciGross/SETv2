@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useBlocker, useNavigate, useParams } from 'react-router-dom';
+import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Archive, Copy, Download, History, Layers, Monitor, Play, Plus, Puzzle, Smartphone, Upload } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAgentContext } from '@copilotkit/react-core/v2';
+import '../components/h5p/activityTabs.css';
 import H5PFrame from '../components/h5p/H5PFrame';
+import AuthorReview from '../components/h5p/AuthorReview';
 import H5PNativeEditor from '../components/h5p/H5PNativeEditor';
 import { activityApi, downloadActivity, studioPath, type ActivityList, type H5PActivity, type StudioStatus } from '../components/h5p/api';
 
@@ -78,6 +80,8 @@ function StudioLibrary({ spaceId }: { spaceId: string }) {
   </main>;
 }
 function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
+  const [params] = useSearchParams();
+  const preview = params.get('preview') === '1';
   const navigate = useNavigate();
   const [activity, setActivity] = useState<H5PActivity | null>(null), [tab, setTab] = useState<'edit' | 'preview' | 'play' | 'history' | 'results'>('edit');
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false), [width, setWidth] = useState('full');
@@ -85,7 +89,7 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
   const blocker = useBlocker(dirty);
   useEffect(() => { if (blocker.state === 'blocked') { if (confirm('Leave the editor and discard unsaved changes?')) { setDirty(false); blocker.proceed(); } else blocker.reset(); } }, [blocker]);
   useEffect(() => { const warn = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = ''; } }; window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn); }, [dirty]);
-  useEffect(() => { let active = true; api.get(activityApi(id)).then((r) => { if (active) { setActivity(r.activity); setTab(r.activity.canEdit ? 'edit' : 'play'); } }).catch((e) => { if (active) setError(e.message); }); return () => { active = false; }; }, [id]);
+  useEffect(() => { let active = true; api.get(activityApi(id)).then((r) => { if (active) { setActivity(r.activity); setTab(!r.activity.canEdit ? 'play' : preview && r.activity.draftRevision ? 'preview' : 'edit'); } }).catch((e) => { if (active) setError(e.message); }); return () => { active = false; }; }, [id, preview]);
   useEffect(() => {
     if (tab === 'history') api.get(activityApi(id, '/revisions')).then((r) => setHistory(r.revisions)).catch((e) => setError(e.message));
     if (tab === 'results') api.get(activityApi(id, '/results')).then((r) => setResults(r.results)).catch((e) => setError(e.message));
@@ -98,7 +102,14 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
   return <main className="h-full overflow-y-auto p-4 md:p-6 min-w-0">
     <div className="max-w-6xl mx-auto">
       <Link className="text-xs text-set-dim inline-flex gap-1 items-center mb-4" to={studioPath(spaceId)}><ArrowLeft size={13} />H5P Studio</Link>
-      <header className="flex justify-between gap-4 flex-wrap mb-4"><div className="min-w-0"><h1 className="text-xl font-semibold break-words">{activity.title}</h1><p className="text-xs text-set-dim mt-1">{activity.library ?? 'New activity'} · {activity.archived ? 'Archived' : activity.publishedRevision ? `Published revision ${activity.publishedRevision}` : 'Private draft'}{dirty ? ' · Unsaved changes' : ` · Draft ${activity.draftRevision}`}</p></div>
+      <header className="flex justify-between gap-4 flex-wrap mb-4">
+        <div className="min-w-0">
+          <h1 className="set-display text-[1.875rem] sm:text-4xl break-words">{activity.title}</h1>
+          {activity.canEdit && <p className="text-xs text-set-dim mt-1">
+            {activity.library ?? 'New activity'} · {activity.archived ? 'Archived' : activity.publishedRevision ? `Published revision ${activity.publishedRevision}` : 'Private draft'}
+            {dirty ? ' · Unsaved changes' : ` · Draft ${activity.draftRevision}`}
+          </p>}
+        </div>
         {activity.canEdit && <div className="flex gap-2 flex-wrap items-start">
           {!activity.archived && <button className="set-btn-primary text-sm" disabled={busy || dirty || !activity.draftRevision || !activity.hasUnpublishedChanges} title={dirty ? 'Save the editor before publishing' : 'Make the saved draft available to learners'} onClick={() => publish(true)}>Publish saved draft</button>}
           {!!activity.publishedRevision && !activity.archived && <button className="set-btn text-sm" disabled={busy || dirty} onClick={() => { if (confirm('Unpublish this activity everywhere in this workspace?')) publish(false); }}>Unpublish</button>}
@@ -107,21 +118,22 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
           <button className="set-btn flex gap-1 items-center text-xs" disabled={busy || dirty} onClick={() => void act(async () => { if (!activity.archived && !confirm('Archive this activity everywhere? Learner access will stop. You can restore it later.')) return; const result = await api.patch(activityApi(id), { archived: !activity.archived }); setActivity(result.activity); })}><Archive size={14} />{activity.archived ? 'Restore activity' : 'Archive'}</button>
         </div>}
       </header>
+      {activity.canEdit && (tab === 'preview' || tab === 'edit') && <AuthorReview activity={activity} />}
       {error && <p role="alert" className="set-card p-3 border-red-500/40 text-sm mb-4">{error}</p>}
       {(notice || busy) && <p role="status" className="text-sm text-set-dim mb-3">{busy ? 'Applying changes…' : notice}</p>}
       {!activity.archived ? <>
-        <div className="flex flex-wrap justify-between gap-3 mb-4 border-b border-set-border pb-3">
-          <nav className="flex flex-wrap gap-1" aria-label="Activity workspace sections">
-            {activity.canEdit && <><button className={tab === 'edit' ? 'set-btn-primary' : 'set-btn-ghost'} aria-pressed={tab === 'edit'} onClick={() => switchTab('edit')}>Edit</button><button className={tab === 'preview' ? 'set-btn-primary' : 'set-btn-ghost'} aria-pressed={tab === 'preview'} disabled={!activity.draftRevision} onClick={() => switchTab('preview')}>Preview draft</button></>}
-            {!!activity.publishedRevision && <button className={tab === 'play' ? 'set-btn-primary' : 'set-btn-ghost'} aria-pressed={tab === 'play'} onClick={() => switchTab('play')}>Published activity</button>}
-            {activity.canEdit && <button className={tab === 'history' ? 'set-btn-primary' : 'set-btn-ghost'} aria-pressed={tab === 'history'} onClick={() => switchTab('history')}>Revisions</button>}
-            <button className={tab === 'results' ? 'set-btn-primary' : 'set-btn-ghost'} aria-pressed={tab === 'results'} onClick={() => switchTab('results')}>Practice results</button>
+        <div className="flex flex-wrap justify-between items-end gap-x-3 gap-y-1 mb-5 border-b border-set-border">
+          <nav className="set-activity-tabs flex flex-wrap gap-x-4 sm:gap-x-6" aria-label="Activity workspace sections">
+            {activity.canEdit && <><button aria-pressed={tab === 'edit'} onClick={() => switchTab('edit')}>Edit</button><button aria-pressed={tab === 'preview'} disabled={!activity.draftRevision} onClick={() => switchTab('preview')}>Preview draft</button></>}
+            {!!activity.publishedRevision && <button aria-pressed={tab === 'play'} onClick={() => switchTab('play')}>Published activity</button>}
+            {activity.canEdit && <button aria-pressed={tab === 'history'} onClick={() => switchTab('history')}>Revisions</button>}
+            <button aria-pressed={tab === 'results'} onClick={() => switchTab('results')}>Practice results</button>
           </nav>
-          {(tab === 'preview' || tab === 'play') && <div className="flex gap-1 items-center" aria-label="Preview width"><button className="set-btn" aria-pressed={width === 'full'} aria-label="Full-width preview" onClick={() => setWidth('full')}><Monitor size={15} /></button><button className="set-btn" aria-pressed={width === '375'} aria-label="Phone-width preview" onClick={() => setWidth('375')}><Smartphone size={15} /></button></div>}
+          {activity.canEdit && (tab === 'preview' || tab === 'play') && <div className="flex gap-1 items-center mb-1" aria-label="Preview width"><button className="set-btn" aria-pressed={width === 'full'} aria-label="Full-width preview" onClick={() => setWidth('full')}><Monitor size={15} /></button><button className="set-btn" aria-pressed={width === '375'} aria-label="Phone-width preview" onClick={() => setWidth('375')}><Smartphone size={15} /></button></div>}
         </div>
         {(['edit', 'preview', 'play'] as string[]).includes(tab) && <div className="mx-auto min-w-0" style={{ maxWidth: tab === 'edit' || width === 'full' ? '100%' : 375 }}>
           {tab === 'edit' ? <H5PNativeEditor activity={activity} onDirty={setDirty} onSaved={(saved) => { setActivity(saved); setDirty(false); setNotice('Draft saved. Preview it before publishing.'); }} /> : <H5PFrame activity={activity} mode={tab as 'preview' | 'play'} />}
-          <p className="text-xs text-set-dim mt-3">{tab === 'edit' ? 'Use Save draft above or below the authoring fields. Publishing is separate; learners keep using the last published revision.' : tab === 'preview' ? 'Author preview. Practice scores and learner state are not recorded here.' : 'Practice results are client-reported and do not replace assessed grades or path completion.'}</p>
+          <p className="text-xs text-set-dim mt-3">{tab === 'edit' ? 'Use Save draft above or below the authoring fields. Publishing is separate; learners keep using the last published revision.' : tab === 'preview' ? 'Author preview. Practice scores and learner state are not recorded here.' : 'Practice scores are separate from your grades and lesson progress.'}</p>
         </div>}
         {tab === 'history' && <section aria-label="Revision history"><p className="text-sm text-set-dim mb-4">Restoring creates a new draft. Previously published revisions remain intact.</p>{history.length === 0 && <p className="text-sm text-set-dim">Save a draft to create the first revision.</p>}<div className="space-y-2">{history.map((revision) => <div key={revision.revision} className="set-card p-4 flex justify-between gap-3 flex-wrap"><div className="min-w-0"><h2 className="text-sm font-medium break-words">Revision {revision.revision} · {revision.title}</h2><p className="text-xs text-set-dim mt-1">{revision.author ?? 'Former member'} · {new Date(revision.created_at).toLocaleString()}{revision.published_at ? ' · Published previously' : ''}</p></div><button className="set-btn text-xs" disabled={busy || revision.revision === activity.draftRevision} onClick={() => void act(async () => { const result = await api.post(activityApi(id, '/restore'), { revision: revision.revision, expectedRevision: activity.draftRevision }); setActivity(result.activity); setTab('edit'); })}>Restore as draft</button></div>)}</div></section>}
         {tab === 'results' && <section aria-label="Practice results"><h2 className="text-sm font-semibold mb-2">Latest practice results per learner and revision</h2><p className="text-sm text-set-dim mb-4">These scores are reported by the browser, not verified assessment grades. Not every H5P content type reports a score.</p>{results.length === 0 && <div className="set-card p-5 text-sm text-set-dim">No reported results yet. Play a published activity that supports score reporting.</div>}<div className="space-y-2">{results.map((result, index) => <div key={index} className="set-card p-4 flex gap-3 justify-between flex-wrap text-sm"><span>{result.learner} · revision {result.revision}</span><strong>{result.score} / {result.max_score}</strong><span className="text-xs text-set-dim">{new Date(result.updated_at).toLocaleString()}</span></div>)}</div><button className="set-btn text-xs mt-3" onClick={() => void act(async () => { setResults((await api.get(activityApi(id, '/results'))).results); })}>Refresh results</button></section>}

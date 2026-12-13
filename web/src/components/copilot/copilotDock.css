@@ -1,97 +1,151 @@
-/* Scoped to the new controls. The workspace and existing chat keep SET's design system. */
-
+/* This footer owns its height in the layout, including the phone safe area. */
 .set-copilot-command-dock {
   flex: 0 0 auto;
-  width: min(460px, calc(100% - 28px));
-  margin: 10px 14px 12px auto;
-  padding: 9px 10px 4px;
-  border: 1px solid rgb(150 165 200 / 12%);
-  border-radius: 24px;
-  background: #10121a;
-  box-shadow: 0 4px 18px rgb(0 0 0 / 12%);
-}
-.set-copilot-mode { position: relative; min-width: 0; }
-.set-copilot-rocker {
-  position: relative; display: grid; grid-template-columns: 1fr 1fr; align-items: stretch;
-  height: 64px; overflow: hidden; border-radius: 999px;
-  background: #141620; border: 1px solid rgb(154 165 200 / 16%);
-}
-.set-copilot-rocker > button {
-  display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px;
-  border: 0; background: transparent; cursor: pointer; padding: 0;
-  transition: background-color 140ms ease, color 140ms ease; -webkit-tap-highlight-color: transparent;
-}
-.set-copilot-rocker > button::before {
-  content: ''; position: absolute; top: 31%; height: 38%; width: 2px; border-radius: 8px;
-  background: currentColor; opacity: .65;
-}
-.set-copilot-rocker-voice { color: #a6b8ff; }
-.set-copilot-rocker-text { color: #d8a4ef; }
-.set-copilot-rocker-voice::before { left: 2px; }
-.set-copilot-rocker-text::before { right: 2px; }
-.set-copilot-rocker-voice:hover, .set-copilot-rocker-voice[aria-pressed='true'] { background: rgb(117 145 248 / 9%); }
-.set-copilot-rocker-text:hover, .set-copilot-rocker-text[aria-pressed='true'] { background: rgb(195 122 228 / 8%); }
-.set-copilot-rocker > button:focus-visible { outline: 2px solid currentColor; outline-offset: -5px; border-radius: 999px; }
-.set-copilot-rocker > button:disabled { cursor: wait; opacity: .55; }
-.set-copilot-rocker-divider {
-  position: absolute; pointer-events: none; left: 50%; top: 35%; height: 30%; width: 1px;
-  background: rgb(176 169 224 / 52%);
-}
-.set-copilot-rocker[data-listening] .set-copilot-rocker-voice { color: #cad6ff; background: rgb(117 145 248 / 17%); }
-.set-copilot-rocker[data-listening] .set-copilot-rocker-voice::before { opacity: 1; box-shadow: 0 0 10px 1px #799bff; }
-.set-copilot-taskbar { display: flex; align-items: center; gap: 3px; padding-top: 5px; }
-.set-copilot-taskbar > a, .set-copilot-taskbar > button {
-  flex: 1 1 0; min-width: 0; min-height: 44px; display: flex; flex-direction: row;
-  align-items: center; justify-content: center; gap: 6px; padding: 0 3px;
-  border-radius: 12px; font-size: 11px; white-space: nowrap;
-}
-.set-copilot-taskbar svg { width: 15px; height: 15px; flex-shrink: 0; }
-.set-copilot-taskbar > :hover { background: rgb(154 165 200 / 7%); }
-.set-copilot-taskbar > :focus-visible { outline: 2px solid #a6b8ff; outline-offset: -3px; }
-.set-copilot-voice-status {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  color: #bcc6da; font-size: 12px; line-height: 1.4; padding: 6px 7px 0;
-}
-.set-copilot-voice-status[data-error] { color: #ffb5b5; }
-.set-copilot-voice-status > button { display: grid; place-items: center; min-width: 44px; min-height: 44px; border-radius: 10px; }
-.set-copilot-mode--compact { margin-left: auto; flex-shrink: 0; width: 96px; }
-.set-copilot-mode--compact .set-copilot-rocker { height: 44px; }
-.set-copilot-mode--compact .set-copilot-rocker svg { width: 19px; height: 19px; }
-.set-copilot-mode--compact .set-copilot-voice-status {
-  position: absolute; right: 0; top: calc(100% + 10px); width: min(290px, 74vw); z-index: 5;
-  background: #161a25; border: 1px solid rgb(154 165 200 / 22%); border-radius: 12px;
-  padding: 8px 12px; box-shadow: 0 8px 20px rgb(0 0 0 / 18%);
+  width: min(306px, calc(100% - 24px));
+  margin: 4px 16px 10px auto;
 }
 body.set-command-dock [data-slot='chat-toggle-button'] { display: none !important; }
-@media (max-width: 767px) {
-  .set-copilot-command-dock {
-    /* Own the home-indicator inset in normal flow. A negative margin appeared
-       correct in geometry tests but main's overflow:hidden clipped its paint. */
-    margin: 4px auto 0;
-    width: 100%;
-    border: 0;
-    border-top: 1px solid rgb(150 165 200 / 12%);
-    border-radius: 0;
-    padding: 7px 12px var(--set-safe-bottom, 0px);
-    box-shadow: none;
-  }
-  .set-copilot-rocker { height: 52px; }
-  .set-copilot-taskbar { gap: 1px; padding-top: 3px; padding-bottom: 0; }
-  .set-copilot-taskbar > a, .set-copilot-taskbar > button {
-    min-height: 44px;
-    gap: 4px;
-    border-radius: 10px;
-    font-size: 10px;
-  }
-  .set-copilot-taskbar svg { width: 14px; height: 14px; }
+
+.set-copilot-rocker {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(44px, 1fr));
+  border-radius: 11px;
+  background: rgb(var(--set-panel));
+  box-shadow: inset 0 0 0 1px rgb(var(--set-border)), 0 1px 3px rgb(var(--set-shadow) / 8%);
 }
-@media (prefers-reduced-motion: reduce) { .set-copilot-rocker > button { transition: none; } }
-@media (forced-colors: active) {
-  .set-copilot-rocker, .set-copilot-command-dock { border: 1px solid ButtonText; }
-  .set-copilot-rocker > button { color: ButtonText; }
-  .set-copilot-rocker-divider { background: ButtonText; }
-  .set-copilot-rocker > button[aria-pressed='true'] { outline: 2px solid Highlight; outline-offset: -4px; }
+.set-copilot-rocker-divider {
+  pointer-events: none;
+  position: absolute;
+  inset: 30% auto 30% 50%;
+  width: 1px;
+  background: rgb(var(--set-border));
+}
+.set-copilot-rocker > button,
+.set-copilot-taskbar > a {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 4px;
+  min-width: 44px;
+  min-height: 44px;
+  color: rgb(var(--set-text));
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.3;
+  border-radius: 10px;
+  -webkit-tap-highlight-color: transparent;
+}
+.set-copilot-rocker svg { flex-shrink: 0; }
+.set-copilot-rocker > button::before,
+.set-copilot-taskbar > a::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  z-index: -1;
+  border-radius: 8px;
+  clip-path: inset(0 50% round 8px);
+  background: rgb(var(--set-panel2));
+}
+.set-copilot-rocker > .set-copilot-rocker-voice::before { clip-path: inset(0 0 0 100% round 8px); }
+.set-copilot-rocker > .set-copilot-rocker-text::before { clip-path: inset(0 100% 0 0 round 8px); }
+
+.set-copilot-taskbar { display: none; }
+.set-copilot-taskbar > a {
+  flex: 1 1 0;
+  flex-direction: row;
+  gap: 5px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: rgb(var(--set-dim));
+}
+.set-copilot-taskbar svg { width: 16px; height: 16px; flex-shrink: 0; }
+.set-copilot-taskbar > a[aria-current='page'] {
+  color: rgb(var(--set-accent));
+  font-weight: 650;
+}
+.set-copilot-taskbar > a[aria-current='page']::before {
+  background: rgb(var(--set-accent) / 9%);
+  clip-path: inset(0 round 8px);
 }
 
-/* Keep the compact navigation only on phones; desktop already has its sidebar. */
-@media (min-width: 768px) { .set-copilot-taskbar { display: none; } }
+.set-chat-header {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 3px;
+  padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid rgb(var(--set-border));
+}
+.set-chat-header > button {
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 6px;
+  color: rgb(var(--set-dim));
+  border-radius: 8px;
+}
+/* Keep a failed-send alert in the header's flow, clear of the conversation. */
+.set-copilot-mode--compact { display: contents; }
+.set-copilot-mode--compact .set-copilot-rocker {
+  flex: 0 0 88px;
+  background: rgb(var(--set-bg));
+  box-shadow: inset 0 0 0 1px rgb(var(--set-border));
+}
+.set-copilot-mode--compact .set-copilot-rocker > button[aria-pressed='true'] {
+  color: rgb(var(--set-on-accent));
+}
+.set-copilot-mode--compact .set-copilot-rocker > button[aria-pressed='true']::before {
+  background: rgb(var(--set-accent));
+  clip-path: inset(0 round 8px);
+}
+.set-chat-header:has(.set-copilot-voice-status) { flex-wrap: wrap; }
+.set-copilot-voice-status {
+  flex: 0 0 100%;
+  order: 1;
+  padding: 6px 4px;
+  overflow-wrap: anywhere;
+  color: rgb(var(--set-err));
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+@media (max-width: 767px) {
+  .set-copilot-command-dock {
+    width: 100%;
+    margin: 0;
+    background: rgb(var(--set-panel));
+    border-top: 1px solid rgb(var(--set-border));
+    padding: 0 6px var(--set-safe-bottom, 0px);
+  }
+  .set-copilot-command-dock .set-copilot-rocker { box-shadow: none; }
+  .set-copilot-taskbar { display: flex; box-shadow: inset 0 1px rgb(var(--set-border)); }
+  .set-chat-header { gap: 0; padding: 12px 4px 4px 12px; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .set-copilot-rocker > button:hover::before,
+  .set-copilot-taskbar > a:hover::before { clip-path: inset(0 round 8px); }
+  .set-chat-header > button:hover { background: rgb(var(--set-panel2)); color: rgb(var(--set-text)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .set-copilot-rocker > button::before,
+  .set-copilot-taskbar > a::before { transition: clip-path 150ms var(--set-ease); }
+  .set-copilot-rocker > button { transition: color 120ms ease-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .set-copilot-taskbar > a:active { transition: none; transform: none; }
+}
+.set-copilot-rocker > button:focus-visible,
+.set-copilot-taskbar > a:focus-visible,
+.set-chat-header > button:focus-visible { outline: 2px solid rgb(var(--set-accent)); outline-offset: -2px; }
+
+@media (forced-colors: active) {
+  .set-copilot-rocker-divider { background: ButtonText; }
+  .set-copilot-mode--compact .set-copilot-rocker > button[aria-pressed='true'],
+  .set-copilot-taskbar > a[aria-current='page'] { outline: 2px solid Highlight; outline-offset: -4px; }
+}

@@ -2,11 +2,75 @@
 
 # H5P Studio
 
-SET uses one native H5P editor/player integration for interactive learning, not embedded h5p.org demos or a replacement JSON form. Open **H5P Studio** in either shell mode. The editor supports installed content types from the live H5P Hub catalog rather than a fixed list of templates.
+Open **H5P Studio** in either shell mode. SET includes 53 reviewed content types and 145 library versions for offline use.
+
+## Training games
+
+1. Open **Learning Paths → Import SOP** and upload your documents. Check the extracted lessons and any prepared recall questions. Complete numbered procedures, checklists, labeled facts and explicit question-and-answer pairs can supply recall prompts. Edit or remove any you don't want.
+2. Under **Practice game**, leave **Choose from the lessons** selected, pick a format or choose **Skip the game**. Creating a path makes its lesson pages visible in the workspace. Assignments are separate. The game stays an editor-only draft.
+3. Select **Review game** to play through the draft, check the answer key and try the phone preview. Edit in Studio, save, and select **Publish saved draft** when ready. If game creation fails, the path still exists. Open **Activities → Make a game** to try another format on this or any existing path.
+
+| Game | What it uses |
+|---|---|
+| Rebuild the steps | One list with 3–8 distinct short steps numbered from 1. Learners drag or use the movement buttons. |
+| Decision trail | A numbered procedure or at least two distinct recall pairs. Correct choices advance. A missed choice shows the source answer and offers a replay. |
+| Role-play a handover | Choose a reply to a teammate. After a miss, read the original instruction together and try the reply again. The branching conversation follows a numbered procedure or at least two distinct recall pairs. |
+| Find the mistake | Spot an incorrect entry in a practice handover and compare it with the correction. Requires a numbered procedure or at least two distinct recall pairs. |
+| Quick quiz | Distinct recall pairs or steps from a procedure. Other answers become choices, so check for ambiguous alternatives. |
+| Missing words | Up to six short source sentences with one keyword hidden in each. |
+| Recall cards | Up to twelve questions with answers or a lesson title with a short excerpt. |
+
+The built-in builder favors a numbered sequence, then a quiz for three or more distinct short answers, then cards for existing recall, missing words for suitable prose or excerpt cards. The server reads up to 40 available lessons and the first 20,000 characters of each. A draft samples material. It can omit exceptions, substeps and long paragraphs. Review against the source before publishing and create a fresh draft after a procedure changes.
+
+Choose either handover format explicitly in **Practice game**. Both work offline with a scripted conversation and source answers. Learners do not need a model or a chat session.
+
+**Daily challenge** uses completed lessons with recall prompts. It prioritizes recent difficulties within the due batch and offers a private replay. Scheduled practice adapts to your own ratings. After **Again**, you can ask for a cue. Two consecutive **Again** ratings start the next review with a missing word when the answer is suitable, then hide the cue for recall. Two consecutive **Good** or **Easy** ratings prompt you to apply the lesson. Typed answers stay in your browser. A game score or page checkmark alone cannot earn mastery.
+
+### Updating a procedure
+
+An editor or owner can open **Compare SOP** on a learning path and upload or paste a replacement. Check the highlighted differences and the list of removed lessons. Select the lessons to include and use **Review refresher** to edit them, choose a game and create a separate, unassigned path. The existing pages, assignments and progress are preserved. Comparison runs on demand. If both the title and text change, a replacement may appear as a removal and an addition. Check the order and any omitted exceptions before assigning.
+
+### Local game builder
+
+The default builder works offline. For optional model assistance, use a current Ollama version with local-only model requests and [structured output](https://docs.ollama.com/capabilities/structured-outputs). Models run on the operator's machine. Each employee uses the normal browser app.
+
+1. On a self-hosted server, open **Settings → AI Providers → Local game builder → Set up local models** to find the workspace ID. In the server's private `.env`, set `SET_LOCAL_GAME_SPACES` to the approved workspace UUIDs separated by commas. Keep the list empty to disable access. Registration alone can create workspace owners, so approval is per workspace.
+2. For the included Ollama service, leave `SET_GAME_OLLAMA=compose` and run `docker compose --profile ollama up -d` on an updated installation. Keep port 11434 private. For a trusted host installation reachable from Docker, use `SET_GAME_OLLAMA=host` and recreate the API with `docker compose up -d server`. Use `loopback` if both processes run directly on the same machine. Direct API runs also need `SET_DEPLOYMENT_MODE=self-hosted`. Changing the location requires selecting a model there.
+3. A workspace owner chooses **Install & use**. SET asks Ollama to download just that model. If the model is present, **Use model** skips the download. SET tests it without lesson data before switching. A first load that times out after four minutes gets one more test of up to three minutes with the same files. The owner can close the page and return.
+4. **Stop** keeps the previous selection. **Use built-in** stops setup and turns off assistance for this workspace. Neither action deletes shared model files. After an interrupted setup, retry to reuse cached layers.
+
+The optional Docker profile supplies the Ollama service. SET ships no model weights or separate llama.cpp executable. Installation needs registry access, disk space and enough memory to load the chosen model.
+
+| Model | Local tag | Approximate download, varies by platform |
+|---|---|---|
+| [Gemma 4 E2B](https://ollama.com/library/gemma4/tags) | `gemma4:e2b` | 4.6–7.5 GB |
+| [Inkling 2 Mini](https://ollama.com/library/inkling-2-mini/tags) | `inkling-2-mini:26b-a5b` | 19–20 GB |
+| [Qwen 4](https://ollama.com/library/qwen4/tags) | `qwen4:35b-a3b` | 36–37 GB |
+
+**Choose from the lessons** can turn numbered procedures into decision trails and distinct statements into scenario quizzes. With a model selected, new game requests can send up to four sets of lesson excerpts, cues and source answers (4,800 bytes total) to that local runner. SET keeps the sequence, correct choices and scoring rules. Ordered decisions use fixed questions with model hints and reflection after a mistake. Check the meaning of each generated question, hint and alternative before publication. Exact quotes alone cannot verify the reasoning.
+
+SET checks the source answers and sends proposed wording to a fresh conversation with the same local model. This second request includes up to four items and 7,200 bytes of source cues, answers, relevant choices and suggested wording. The reviewer checks for contradictions, added rules, ambiguity and questions that reveal the answer. Both requests share a 90-second limit. A flagged or incomplete review, invalid output, a busy runner or a changed source can trigger a built-in draft. No failed request goes to a cloud provider. If the requested format needs more source material, the path is still saved.
+
+The editor's first draft shows whether model wording was used. Reopening that draft also checks the original path's generation inputs for changes while the activity is attached. This check covers only the sampled material. Review outcomes do not apply to later manual edits. An editor still checks and publishes the game. Switching models affects future games only and leaves workspace chat alone.
+
+### Player appearance
+
+In SET, the player and editor preview use the workspace fonts, colors and light or dark theme for Sort the Paragraphs 0.11, Branching Scenario 1.8, Question Set 1.20, Fill in the Blanks 1.14 and Dialog Cards 1.9. The styling also applies to imported activities using those versions. Authoring fields and exported packages retain their original H5P behavior.
+
+The adapter in `web/src/components/h5p/playerTheme.ts` checks the actual playing revision. Other versions and cross-origin frames keep their native appearance. When adding a library, check a real game with keyboard and touch, including feedback, solutions and retry in both themes. The synthetic browser suite checks isolation and theme changes. It does not load the library code.
+
+### Connected agents
+
+- Use `h5p_list_training_paths` to find the path by title. An editor receives IDs, titles, dates and counts. The discovery result omits lesson text, answers and learner history.
+- Call `h5p_create_from_training` with `pathId`, a fresh UUID `requestId`, `type` (`auto`, `sequence`, `branching`, `roleplay`, `mistake`, `quiz`, `blanks` or `cards`) and an optional title. Return the saved revision and `studioUrl` to the trainer. A retry must use identical arguments. Copilot and MCP share the implementation with `POST /api/spaces/:spaceId/h5p/from-training`.
+- If present, `builder.review.status` is `checked`, `flagged`, `discarded` or `unavailable`. A flagged item has a one-based index and reason. Keep the reviewed draft private until an editor approves it.
+- The connected account needs editor or owner access and Learning Paths enabled. MCP also needs write permission to create a game. Publishing requires a separate explicit request with the reviewed revision. For custom games, inspect `h5p_content_types` and its optional nested `field` before saving native parameters.
+- The import route accepts an optional `activity` format. A successful import returns the path even on generation failure. Inspect `game` or `gameError` before reporting success. `106_training_activities.sql` records request IDs and draft identities so concurrent retries share one result.
+- The same workspace selection applies to agent calls. Report model assistance only when `builder.assisted` is true. The receipt records the original selection and outcome on retry. Agents do not need model management permissions. Editors can read `GET /api/spaces/:spaceId/ai/game-builder/selection`. Only owners can read installation status or start and stop setup at `/api/spaces/:spaceId/ai/game-builder` and its `/cancel` route.
 
 ## Author workflow
 
-1. A workspace owner opens **Content types** and installs the needed libraries from the official H5P Hub. The server needs outbound HTTPS for this action. Editors can use installed types but cannot install executable libraries.
+1. Open **Content types** to check installed versions. Owners can repair bundled libraries. A maintainer reviews any new executable library before including it in a build.
 2. Create an activity or import a `.h5p` package. Use the native H5P editor and its **Save draft** button. Drafts are private to editors/owners. Reopen expired editor sessions before continuing; launches expire after 45 minutes.
 3. Preview the saved draft, including the phone-width preview, then **Publish saved draft**. Each save creates an immutable revision; editing never changes a learner's existing published content.
 4. Use **Interactive activities → Attach existing** on a page, the notebook **Interactive** tab, or an enabled learning path. These are reusable placements, not copies. An activity can be used in multiple places.
@@ -32,14 +96,14 @@ npm run migrate
 npm run build
 ```
 
-The Docker server build installs browser assets automatically. `H5P_ASSETS_DIR` overrides their runtime directory. The integration pins `@lumieducation/h5p-server` to **10.0.4** and downloads this official core/editor pair, matching Lumi's release installation script:
+The Docker server build installs browser assets automatically. `H5P_ASSETS_DIR` overrides their runtime directory. Use Node 22.12 or later in the Node 22 series. SET pins `@lumieducation/h5p-server` **11.0.10** and uses the [matching core 1.28 and editor revisions](https://github.com/Lumieducation/H5P-Nodejs-library/blob/6daaa6e4fe8f9dfcba20c20ed565ac4926aa492d/scripts/install.sh).
 
-- Core: `h5p/h5p-php-library` at `829524eaf81fe3f3a295d0e843812be4735f51fc`.
-- Editor: `h5p/h5p-editor-php-library` at `80b3b281ee9d064b563f242e8ee7a0026b5bf205`.
+- Core: `h5p/h5p-php-library` at `2aeb0b83fa603e331381b3a6b8bf42c3773ba140`.
+- Editor: `h5p/h5p-editor-php-library` at `ab2daa18bd61b19e7f8729e22eec88f3b637a868`.
 
-Sources: https://github.com/Lumieducation/H5P-Nodejs-library/blob/release/scripts/install.sh and https://h5p.org/creating-your-own-h5p-plugin . Preserve the upstream license files downloaded with the assets. The Node integration is GPL-3.0; SET remains under its existing license. Individual content libraries have their own licenses.
+Preserve the upstream license files downloaded with the assets. The Node integration is GPL-3.0; SET remains under its existing license. Individual content libraries have their own licenses.
 
-Content types are installed by owners in the Studio, not silently during startup. Content-type installation uses the official Hub, not user-selected URLs or arbitrary repository branches. Imported packages must reference versions already installed. The importer strips all uploaded library code; it never rewrites a library's advertised version. Active uploaded HTML/SVG/script files are rejected. Limits: 100 MB package, 64 MB per file, 256 MB expanded package, 8 MB parameter JSON, 8,192 ZIP entries, 1 MB learner state. Unsupported packages fail with an actionable error instead of producing an incomplete export.
+Startup verifies the repository bundle and provisions the pinned libraries. The existing bundle targets core 1.27 and runs with 1.28. The verifier also accepts reviewed 1.28 locks. Imported packages must reference versions already installed. The importer strips all uploaded library code; it never rewrites a library's advertised version. Active uploaded HTML/SVG/script files are rejected. Limits: 100 MB package, 64 MB per file, 256 MB expanded package, 8 MB parameter JSON, 8,192 ZIP entries, 1 MB learner state. Unsupported packages fail with an actionable error instead of producing an incomplete export.
 
 Persistence:
 

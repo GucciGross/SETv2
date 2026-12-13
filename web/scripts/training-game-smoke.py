@@ -1,0 +1,192 @@
+"""Exercise import, editor-only game receipts and retry against synthetic endpoints."""
+import os
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlparse
+from uuid import UUID
+
+from playwright.sync_api import expect, sync_playwright
+
+base = os.environ.get('SET_WEB_TEST_BASE', 'http://127.0.0.1:5173').rstrip('/')
+if urlparse(base).hostname not in {'localhost', '127.0.0.1'}:
+    raise RuntimeError('Use a disposable loopback Vite server')
+space = '10000000-0000-4000-8000-000000000001'
+course = '20000000-0000-4000-8000-000000000001'
+lesson = '30000000-0000-4000-8000-000000000001'
+game = '40000000-0000-4000-8000-000000000001'
+api = f'/api/spaces/{space}'
+root = f'/app/space/{space}'
+studio = f'{root}/h5p/{game}?preview=1'
+steps = '1. Count the loan kits.\n2. Check the previous shift log.\n3. Record any difference.'
+row = {'title': 'Open the desk', 'markdown': steps}
+path = {'id': course, 'space_id': space, 'title': 'Library handover', 'description': '',
+        'items': [{'pageId': lesson}], 'done_indices': [], 'assignees': [], 'due_date': None}
+
+
+def exercise(browser, case, mobile):
+    page = browser.new_page(viewport={'width': 320 if mobile else 1280, 'height': 844},
+                            has_touch=mobile, is_mobile=mobile, reduced_motion='reduce', service_workers='block')
+    page.add_init_script("localStorage.setItem('set_token', 'fixture-only')")
+    page.route_web_socket('**/*', lambda socket: None)
+    editor = case != 'viewer'
+    imports, builds, launches, errors = [], [], [], []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    activity = {'id': game, 'spaceId': space, 'title': 'Library handover game', 'canEdit': True,
+                'draftRevision': 1, 'publishedRevision': None, 'hasUnpublishedChanges': True,
+                'library': {'auto': 'H5P.SortParagraphs 0.11', 'mistake': 'H5P.QuestionSet 1.20'}.get(case, 'H5P.BranchingScenario 1.8')}
+
+    def transport(route):
+        req, url = route.request, urlparse(route.request.url)
+        if url.netloc != urlparse(base).netloc:
+            return route.abort()
+        if not url.path.startswith('/api/'):
+            return route.continue_()
+        if req.method == 'POST' and editor:
+            if url.path == api + '/training/preview':
+                # WebKit exposes multipart headers without the File bytes.
+                # Verify the actual numbered text in the import body below.
+                assert b'filename="Training.md"' in req.post_data_buffer
+                return route.fulfill(json={'title': path['title'], 'lessons': [row], 'warnings': []})
+            if url.path == api + '/training/import':
+                imports.append(req.post_data_json)
+                result = {'path': path}
+                if case in ('auto', 'roleplay', 'mistake'):
+                    result['game'] = {'type': 'sequence' if case == 'auto' else case, 'activity': activity,
+                                      'builder': {'name': 'Gemma 4 E2B', 'assisted': False}}
+                elif case == 'retry':
+                    result['gameError'] = 'A game library is unavailable.'
+                return route.fulfill(json=result)
+            if url.path == api + '/h5p/from-training':
+                builds.append(req.post_data_json)
+                if len(builds) == 1:
+                    return route.fulfill(status=503, json={'error': 'Lost reply'})
+                return route.fulfill(json={'type': 'branching', 'activity': activity, 'reused': True})
+            if url.path == f'/api/h5p/activities/{game}/launch':
+                launches.append(req.post_data_json)
+                return route.fulfill(json={'url': '/api/fixture-frame', 'nonce': 'fixture',
+                                           'expiresAt': (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()})
+        if req.method != 'GET':
+            errors.append((req.method, url.path))
+            return route.fulfill(status=403, json={'error': 'Unexpected write'})
+        if url.path == api + '/ai/game-builder/selection':
+            assert editor
+            return route.fulfill(json={'name': 'Gemma 4 E2B'})
+        if url.path == '/api/fixture-frame':
+            return route.fulfill(content_type='text/html', body='<html data-set-h5p="true"><body>Preview fixture</body></html>')
+        if url.path == f'/api/h5p/activities/{game}' and editor:
+            return route.fulfill(json={'activity': activity})
+        if url.path == api + '/h5p/activities':
+            assert parse_qs(url.query).get('parentId') == [course]
+            rows = [activity] if case in ('auto', 'roleplay', 'mistake') else []
+            return route.fulfill(json={'canEdit': editor, 'activities': rows, 'total': len(rows)})
+        if not editor and '/training/' in url.path:
+            errors.append('Viewer requested editor-only content')
+        route.fulfill(json={
+            'user': {'id': 'tester', 'name': 'Tester', 'email': 'tester@example.invalid',
+                     'onboarding': {'welcomed': True}, 'mascot': {'enabled': False}},
+            'spaces': [{'id': space, 'name': 'Library', 'kind': 'team', 'role': 'editor' if editor else 'viewer'}],
+            'settings': {'surfaces': {'paths': True}}, 'paths': [] if editor else [path],
+            'pages': [{'id': lesson, 'title': row['title']}], 'members': [], 'drafts': [], 'tasks': [],
+            'activities': [], 'databases': [], 'notebooks': [], 'subjects': [], 'notifications': [],
+            'providers': [], 'presets': [], 'available': False, 'agents': {'set_guide': {'name': 'set_guide'}},
+        })
+
+    page.route('**/*', transport)
+    page.goto(base + root + '/paths' + ('' if editor else '?import'), wait_until='domcontentloaded', timeout=60000)
+    start = page.get_by_role('button', name='Import SOP')
+    picker = page.get_by_role('combobox', name='Practice game')
+    make = page.get_by_role('button', name='Make a game')
+    review = page.get_by_role('link', name='Review game')
+    card = page.get_by_role('region', name=path['title'], exact=True)
+    if not editor:
+        expect(card.get_by_text('No published activities here yet.')).to_be_visible(timeout=60000)
+        for control in (start, picker, make, review, page.get_by_text(activity['title'])):
+            expect(control).to_have_count(0)
+        assert not errors, errors
+        page.close()
+        return
+
+    expect(start).to_be_enabled(timeout=60000)
+    start.press('Enter')
+    form = page.get_by_role('form', name='Import training')
+    form.get_by_role('textbox', name='Paste text').fill('# Library handover\n## Open the desk\n' + steps)
+    form.get_by_role('button', name='Preview lessons').press('Enter')
+    expect(picker).to_have_value('auto')
+    expect(form).to_contain_text('Local model Gemma 4 E2B')
+    expect(picker.get_by_role('option')).to_have_text([
+        'Choose from the lessons', 'Rebuild the steps', 'Decision trail', 'Role-play a handover', 'Find the mistake', 'Quick quiz',
+        'Missing words', 'Recall cards', 'Skip the game',
+    ])
+    expect(form).to_contain_text('Prepared 1 recall question')
+    question = form.get_by_role('textbox', name='Question', exact=True)
+    expect(question).to_have_value('For “Open the desk”, list the 3 steps in order.')
+    expect(form.get_by_role('textbox', name='Answer', exact=True)).to_have_value(steps)
+    edited = 'What are the three steps for opening the desk?'
+    question.fill(edited)
+    if case == 'skip':
+        picker.select_option(label='Skip the game')
+        form.get_by_role('checkbox', name='Add recall question').press('Space')
+        page.get_by_role('dialog').get_by_role('button', name='Remove question').press('Enter')
+        expect(question).to_have_count(0)
+    elif case == 'retry':
+        picker.select_option(label='Quick quiz')
+        expect(picker).to_have_value('quiz')
+    elif case in ('roleplay', 'mistake'):
+        label = 'Role-play a handover' if case == 'roleplay' else 'Find the mistake'
+        picker.select_option(label=label)
+        expect(picker).to_have_value(case)
+        expect(form).to_contain_text('3–8 numbered steps or at least two recall questions')
+    assert form.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    form.get_by_role('button', name='Create path').press('Enter')
+    expect(card.get_by_role('link', name='Start Open the desk')).to_be_visible()
+    expect(page).to_have_url(base + root + '/paths#' + course)
+    assert len(imports) == 1 and UUID(imports[0]['requestId']).version == 4
+    if case == 'skip':
+        assert 'activity' not in imports[0] and imports[0]['lessons'] == [row]
+        expect(review).to_have_count(0)
+        expect(make).to_be_enabled()
+    else:
+        assert imports[0]['activity'] == ('quiz' if case == 'retry' else case)
+        assert imports[0]['lessons'] == [{**row, 'recall': {'question': edited, 'answer': steps}}]
+        if case in ('auto', 'roleplay', 'mistake'):
+            expect(card.get_by_role('status').filter(has_text='Editor draft')).to_contain_text(
+                'Rebuild the steps' if case == 'auto' else label)
+            expect(card).to_contain_text('SET used the built-in builder')
+            expect(review).to_have_attribute('href', studio)
+            review.press('Enter')
+        else:
+            expect(card.get_by_role('alert')).to_contain_text('Your lessons are ready.')
+            expect(card.get_by_role('alert')).to_contain_text('A game library is unavailable.')
+            expect(review).to_have_count(0)
+            make.press('Enter')
+            expect(picker.get_by_role('option', name='Skip the game')).to_have_count(0)
+            for value in ('roleplay', 'mistake'):
+                picker.select_option(value=value)
+                expect(picker).to_have_value(value)
+                expect(card).to_contain_text('3–8 numbered steps or at least two recall questions')
+            picker.select_option(label='Decision trail')
+            card.get_by_role('button', name='Create and preview').press('Enter')
+            expect(card.get_by_text('Retry here to avoid a duplicate.', exact=False)).to_be_visible()
+            card.get_by_role('button', name='Retry game').press('Enter')
+        expect(page).to_have_url(base + studio)
+        expect(page.get_by_role('button', name='Preview draft')).to_have_attribute('aria-pressed', 'true')
+        expect(page.get_by_role('button', name='Publish saved draft')).to_be_enabled()
+        expect(page.frame_locator('iframe[title="Play Library handover game"]').get_by_text('Preview fixture')).to_be_visible()
+        assert launches and all(body == {'mode': 'preview'} for body in launches)
+    if case == 'retry':
+        assert len(builds) == 2 and builds[0] == builds[1]
+        assert UUID(builds[0]['requestId']).version == 4 and builds[0]['requestId'] != imports[0]['requestId']
+        assert builds[0] == {'requestId': builds[0]['requestId'], 'pathId': course, 'type': 'branching'}
+    else:
+        assert not builds
+    assert len(imports) == 1 and not errors, errors
+    page.close()
+
+
+with sync_playwright() as p:
+    for engine in [p.chromium, p.webkit]:
+        executable = os.environ.get('SET_BROWSER_EXECUTABLE') if engine.name == 'chromium' else None
+        browser = engine.launch(executable_path=executable)
+        for scenario in ('auto', 'roleplay', 'mistake', 'skip', 'retry', 'viewer'):
+            exercise(browser, scenario, engine.name == 'webkit')
+        browser.close()
+        print('PASS', engine.name, 'training game chooser, editable automatic recall, draft preview, opt-out, retry and roles')

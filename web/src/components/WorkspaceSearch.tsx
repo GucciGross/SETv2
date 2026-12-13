@@ -132,6 +132,7 @@ export default function WorkspaceSearch({ spaceId, commands, onDismiss }: Search
           onKeyDown={e => {
             if (e.nativeEvent.isComposing) return;
             if (e.key === 'Escape' && !palette) {
+              if (e.currentTarget.value) e.preventDefault();
               changeQuery('');
             } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault();

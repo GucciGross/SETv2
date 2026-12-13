@@ -1,0 +1,164 @@
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, Eye, X } from 'lucide-react';
+import { mdToDoc, type TNode } from '../lib/markdown';
+import type { TrainingDraft } from '../lib/trainingImport';
+import type { Recall } from '../lib/learningPaths';
+
+// Use the page parser, but never mount the reader's networked block references,
+// media or navigable links. Only text and known formatting reach the DOM.
+function renderNode(node: TNode): ReactNode {
+  const children = node.content?.map((child, i) => <Fragment key={i}>{renderNode(child)}</Fragment>);
+  switch (node.type) {
+    case 'text': {
+      let text: ReactNode = node.text;
+      for (const mark of node.marks ?? []) {
+        if (mark.type === 'bold') text = <strong>{text}</strong>;
+        if (mark.type === 'italic') text = <em>{text}</em>;
+        if (mark.type === 'strike') text = <s>{text}</s>;
+        if (mark.type === 'highlight') text = <mark>{text}</mark>;
+        if (mark.type === 'code') text = <code>{text}</code>;
+      }
+      return text;
+    }
+    case 'heading': return node.attrs?.level === 1 ? <h2>{children}</h2> : <h3>{children}</h3>;
+    case 'paragraph': return <p className="whitespace-pre-wrap">{children}</p>;
+    case 'blockquote': return <blockquote>{children}</blockquote>;
+    case 'horizontalRule': return <hr />;
+    case 'codeBlock': return <pre><code>{children}</code></pre>;
+    case 'bulletList': return <ul>{children}</ul>;
+    case 'orderedList': return <ol>{children}</ol>;
+    case 'listItem': return <li>{children}</li>;
+    case 'taskList': return <ul data-type="taskList">{children}</ul>;
+    case 'taskItem': return <li>
+      <input type="checkbox" disabled checked={!!node.attrs?.checked} className="mt-3"
+        aria-label={node.content?.[0]?.content?.map(item => item.text).join('') || 'Task'} />
+      <div>{children}</div>
+    </li>;
+    case 'table': return <div className="overflow-x-auto"><table><tbody>{children}</tbody></table></div>;
+    case 'tableRow': return <tr>{children}</tr>;
+    case 'tableHeader': return <th>{children}</th>;
+    case 'tableCell': return <td>{children}</td>;
+    case 'blockRef': return <p className="text-set-dim">Referenced content is hidden in preview.</p>;
+    case 'image': case 'youtube': return <span className="text-set-dim">[Media omitted]</span>;
+    default: return children;
+  }
+}
+
+function lessonBody(markdown: string) {
+  if (!markdown.trim()) return <p className="text-set-dim">No lesson text yet.</p>;
+  try {
+    return renderNode(mdToDoc(markdown));
+  } catch {
+    // A draft may contain unfinished Markdown. Keep the original readable.
+    return <p className="whitespace-pre-wrap">{markdown}</p>;
+  }
+}
+
+function RecallPreview({ recall }: { recall: Recall }) {
+  const [shown, setShown] = useState(false);
+  const answer = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (shown) answer.current?.focus();
+  }, [shown]);
+
+  if (!recall.question.trim() || !recall.answer.trim()) {
+    return <p className="text-set-dim">Finish the question and answer in your draft to try them here.</p>;
+  }
+  return <>
+    <h3 className="set-display whitespace-pre-wrap text-[1.625rem] sm:text-[1.875rem]">{recall.question.trim()}</h3>
+    <label className="mt-4 block">Your answer <span className="text-set-dim">(optional)</span>
+      <textarea className="set-input mt-2 block resize-y text-base leading-relaxed" rows={3} maxLength={4000} autoComplete="off"
+        placeholder="Try answering from memory." />
+    </label>
+    <button type="button" aria-expanded={shown} className="set-btn mt-4 min-h-11"
+      onClick={() => setShown(!shown)}>{shown ? 'Hide answer' : 'Show answer'}</button>
+    {shown && <div ref={answer} tabIndex={-1} className="mt-4 border-l-2 border-set-accent pl-4 focus:outline-none">
+      <h4 className="set-kicker">Lesson answer</h4>
+      <p className="mt-1 whitespace-pre-wrap text-base leading-relaxed">{recall.answer.trim()}</p>
+    </div>}
+  </>;
+}
+
+interface Props {
+  draft: TrainingDraft;
+  index: number;
+}
+
+export default function TrainingPreview({ draft, index }: Props) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" aria-haspopup="dialog" className="set-btn-ghost inline-flex min-h-11 items-center gap-2"
+      onClick={event => {
+        event.currentTarget.focus({ preventScroll: true });
+        setOpen(true);
+      }}>
+      <Eye size={16} aria-hidden />Preview as learner
+    </button>
+    {open && <PreviewDialog draft={draft} index={index} close={() => setOpen(false)} />}
+  </>;
+}
+
+function PreviewDialog({ draft, index, close }: Props & { close: () => void }) {
+  const [step, setStep] = useState(index);
+  const [pointerTurn, setPointerTurn] = useState(0);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const lesson = draft.lessons[step];
+  const last = step === draft.lessons.length - 1;
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  useLayoutEffect(() => {
+    body.current!.scrollTop = 0;
+    heading.current?.focus({ preventScroll: true });
+    if (!pointerTurn || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const animation = body.current!.animate([
+      { opacity: 0.6, transform: `translateX(${pointerTurn * 6}px)` },
+      { opacity: 1, transform: 'translateX(0)' },
+    ], { duration: 150, easing: 'cubic-bezier(.23, 1, .32, 1)' });
+    return () => animation.cancel();
+  }, [step, pointerTurn]);
+
+  function turn(direction: -1 | 1, detail: number) {
+    setPointerTurn(detail ? direction : 0);
+    setStep(step + direction);
+  }
+
+  return <dialog ref={dialog} aria-label="Learner preview" onKeyDown={event => event.stopPropagation()}
+    onCancel={event => { event.preventDefault(); close(); }}
+    className="fixed inset-x-0 mx-auto my-auto w-full max-w-3xl max-h-none overflow-hidden bg-set-panel p-0 text-sm text-set-text shadow-pop backdrop:bg-black/60 open:flex flex-col md:rounded-xl md:border md:border-set-border md:max-h-[min(52rem,calc(var(--set-viewport-height,100dvh)-2rem))]"
+    style={{ top: 'var(--set-viewport-top, 0px)', height: 'var(--set-viewport-height, 100dvh)' }}>
+    <header className="flex shrink-0 items-center gap-2 border-b border-set-border pl-4 pr-1 pt-[var(--set-safe-top)] sm:py-1 sm:pl-7 sm:pr-3">
+      <span className="mr-auto inline-flex items-center gap-2 font-semibold"><Eye size={16} aria-hidden className="hidden text-set-dim sm:block" />Learner preview</span>
+      <span id="preview-step" className="tabular-nums text-set-dim">Step {step + 1} of {draft.lessons.length}</span>
+      <button type="button" aria-label="Close preview" className="set-btn-ghost grid size-11 place-items-center"
+        onClick={close}><X size={18} aria-hidden /></button>
+    </header>
+    <div className="h-0.5 shrink-0 bg-set-border" aria-hidden>
+      <div className={`h-full origin-left bg-set-accent ${pointerTurn ? 'motion-safe:transition-transform ease-out' : ''}`}
+        style={{ transform: `scaleX(${(step + 1) / draft.lessons.length})` }} />
+    </div>
+    <article ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-6 [overflow-wrap:anywhere] sm:px-12 sm:py-9">
+      <p className="set-kicker">{draft.title.trim() || 'Untitled path'}</p>
+      <h2 ref={heading} aria-describedby="preview-step" tabIndex={-1} className="set-display mt-2 text-3xl focus:outline-none sm:text-4xl">
+        {lesson.title.trim() || 'Untitled lesson'}
+      </h2>
+      {lesson.note?.trim() && <p className="mt-5 whitespace-pre-wrap border-l-2 border-set-accent pl-4 leading-relaxed">{lesson.note.trim()}</p>}
+      <div className="prose-set mt-5 text-base leading-relaxed">{lessonBody(lesson.markdown)}</div>
+      {lesson.recall && <section key={step} className="mt-8 border-t border-set-border pt-6">
+        <RecallPreview recall={lesson.recall} />
+      </section>}
+    </article>
+    <footer className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-t border-set-border px-3 pt-2 sm:px-6 pb-[max(0.5rem,var(--set-safe-bottom))]">
+      {step > 0 && <button type="button" className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5"
+        onClick={event => turn(-1, event.detail)}><ArrowLeft size={16} aria-hidden />Previous</button>}
+      <button type="button" className="set-btn-primary ml-auto inline-flex min-h-11 items-center gap-1.5 motion-reduce:!transition-none motion-reduce:active:!transform-none"
+        onClick={event => last ? close() : turn(1, event.detail)}>
+        {last ? 'Back to draft' : 'Next lesson'}{!last && <ArrowRight size={16} aria-hidden />}
+      </button>
+    </footer>
+  </dialog>;
+}

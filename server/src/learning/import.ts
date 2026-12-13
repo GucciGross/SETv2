@@ -9,6 +9,8 @@ import { syncLinks } from '../pages/routes.js';
 import { requireSurface } from '../surfaces.js';
 import { recordActivity } from '../team/activity.js';
 import { assertTrainingMarkdown, DocumentError, previewDocument } from './documents.js';
+import { createTrainingActivity, trainingActivityTypes } from '../h5p/training.js';
+import { StudioError } from '../h5p/domain.js';
 import { recallSchema } from './practice.js';
 
 const title = z.string().trim().min(1).max(160);
@@ -24,7 +26,9 @@ export const trainingSchema = z.object({
   }).strict()).min(1).max(40),
 }).strict();
 
-type Training = z.infer<typeof trainingSchema>;
+// Activity generation is an import option, separate from the saved draft.
+const importSchema = trainingSchema.extend({ activity: z.enum(trainingActivityTypes).optional() });
+type Training = z.infer<typeof importSchema>;
 type Params = { spaceId: string };
 
 async function readUpload(req: FastifyRequest) {
@@ -145,7 +149,7 @@ export async function trainingRoutes(app: FastifyInstance) {
     const { spaceId } = req.params;
     if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
     if (!(await requireSurface(reply, spaceId, 'paths'))) return;
-    const parsed = trainingSchema.safeParse(req.body);
+    const parsed = importSchema.safeParse(req.body);
     if (!parsed.success || JSON.stringify(parsed.data).includes('\\u0000')) {
       return reply.code(400).send({ error: 'Check the path title, lessons and recall questions.' });
     }
@@ -164,6 +168,17 @@ export async function trainingRoutes(app: FastifyInstance) {
       bus.publish({ spaceId, type: 'page_created', payload: { pageId: path.items[0].pageId } });
       void recordActivity(spaceId, req.user!.id, 'training_imported', { pathId: path.id, lessons: path.items.length });
     }
-    return { path };
+    if (!parsed.data.activity) return { path };
+    // A missing library or unsuitable source must never lose a successful import.
+    try {
+      const game = await createTrainingActivity(spaceId, req.user!, {
+        requestId: parsed.data.requestId, pathId: path.id, type: parsed.data.activity,
+      });
+      return { path, game };
+    } catch (error) {
+      req.log.warn({ pathId: path.id, status: error instanceof StudioError ? error.statusCode : 500 }, 'Training game unavailable');
+      return { path, gameError: error instanceof StudioError && error.statusCode < 500
+        ? error.message : 'Could not prepare the game. Try again from the learning path.' };
+    }
   });
 }

@@ -42,7 +42,7 @@ class FixtureAgent extends AbstractAgent {
         subscriber.complete(); return;
       }
       send('TEXT_MESSAGE_START', { messageId, role: 'assistant' });
-      if (scenario === 'workspace-search' || scenario === 'my-tasks') {
+      if (scenario === 'workspace-search' || scenario === 'my-tasks' || scenario === 'my-tasks-upcoming') {
         const toolCallId = crypto.randomUUID();
         const search = scenario === 'workspace-search';
         const pageId = '20000000-0000-4000-8000-000000000002';
@@ -55,6 +55,7 @@ class FixtureAgent extends AbstractAgent {
           started: [{ id: '47777777-7777-4777-8777-777777777777', title: 'Library skills', due_date: null,
             done: 2, total: 3, nextPageId: pageId, nextPageTitle: 'Catalog basics', nextIndex: 2 }],
           tasks: [{ pageId, pageTitle: 'Lab notes', text: 'Restock supplies', index: 1 }],
+          practice: { due: scenario === 'my-tasks' ? 2 : 0, upcoming: 3, nextDueAt: '2099-01-12T12:00:00Z' },
           totalTasks: 38, totalPaths: 1, truncated: true, route: '/app/tasks',
         };
         send('TOOL_CALL_START', { toolCallId, toolCallName: search ? 'search_workspace' : 'list_my_tasks' });
@@ -101,7 +102,7 @@ function Surface() {
 const agent = new FixtureAgent({ agentId: 'set_guide' });
 createRoot(document.getElementById('root')!).render(
   <MemoryRouter initialEntries={[`/app/space/${spaceId}${startAt}${location.hash}`]}>
-    <CopilotKit selfManagedAgents={{ set_guide: agent }} enableInspector={false}>
+    <CopilotKit selfManagedAgents={{ set_guide: agent }} enableInspector={false} showDevConsole={false}>
       <CopilotCoreBridge /><CopilotInteractionProvider>
         <Routes><Route path="/app/space/:spaceId" element={<AppShellInner />}>
           {training && <Route path="paths" element={<PathsView />} />}

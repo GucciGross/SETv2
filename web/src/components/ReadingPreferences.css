@@ -1,0 +1,13 @@
+/* Only modify the lesson body when a preference differs from the default.
+   The 16px floor retains the editor's mobile focus protection. */
+[data-reading-size] [data-reading-body] .ProseMirror {
+  font-size: max(16px, var(--reading-size)) !important;
+}
+[data-reading-size] [data-reading-body] .ProseMirror h1 { font-size: 1.5em; line-height: 1.33; }
+[data-reading-size] [data-reading-body] .ProseMirror h2 { font-size: 1.25em; line-height: 1.4; }
+[data-reading-size] [data-reading-body] .ProseMirror h3 { font-size: 1.125em; line-height: 1.55; }
+[data-reading-size] [data-reading-body] .ProseMirror table { font-size: .875em; line-height: 1.43; }
+[data-reading-size] [data-reading-body] .ProseMirror :is(pre, code) { font-size: .8125em; }
+[data-reading-size] [data-reading-body] .ProseMirror pre code { font-size: inherit; }
+[data-reading-spacing] [data-reading-body] .ProseMirror,
+[data-reading-spacing] [data-reading-body] .ProseMirror table { line-height: var(--reading-spacing); }

@@ -47,7 +47,7 @@ const SUGGESTIONS = [
  * vendor's click handler while giving the button SET's identity). */
 function CopilotOpenIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden className="text-violet-300">
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden className="text-set-accent">
       {/* dithered compass needle: 2×2 pixel blocks instead of a smooth glyph */}
       {[
         [7, 1], [8, 1], [7, 2], [8, 2],
@@ -69,7 +69,7 @@ function CopilotOpenIcon() {
 }
 function CopilotCloseIcon() {
   return (
-    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden className="text-violet-200">
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden className="text-set-text">
       {[[2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 9], [10, 10], [10, 2], [9, 3], [3, 9], [2, 10], [4, 8], [8, 4], [5, 7], [7, 5], [6, 6]].map(([x, y], i) => (
         <rect key={i} x={x} y={y} width="1.4" height="1.4" fill="currentColor" />
       ))}
@@ -90,14 +90,13 @@ function SetWelcomeScreen({ input }: { input?: React.ReactNode; suggestionView?:
   const isMobile = useIsMobileViewport();
   return (
     <div className={`set-welcome${isMobile ? ' set-welcome-m' : ''}`}>
-      <div className="set-welcome-plate set-corners tex-dither rounded-lg">
+      <div className="set-welcome-plate">
         <Mascot config={mascot} mood="talking" size={isMobile ? 54 : 76} />
       </div>
       <div>
-        <div className="set-mono set-mono-dim">{isMobile ? 'guide // online' : 'GUIDE // ONLINE'}</div>
-        <div className="set-welcome-name text-base font-semibold text-white mt-1">{mascot.name}</div>
+        <div className="set-welcome-name text-base font-semibold text-set-text">{mascot.name}</div>
         <div className="set-welcome-blurb text-xs text-set-dim mt-1 max-w-[280px] mx-auto leading-relaxed">
-          Your on-screen guide — explains this screen, writes into your notes, and runs the workspace for you.
+          Ask about this screen, draft a note, or take a tour.
         </div>
       </div>
       <div className="set-welcome-starters">
@@ -120,7 +119,7 @@ export function setCopilotDocked(docked: boolean) {
   localStorage.setItem('set_copilot_docked', docked ? '1' : '0');
 }
 
-/** Chat header: SET mono identity + "new chat" via CopilotKit's own
+/** Chat header with "new chat" via CopilotKit's own
  * startNewThread (rotates the thread id and clears messages in one call).
  * The runtime value carries it in this release even though the public
  * interface doesn't declare it — hence the defensive access. */
@@ -129,19 +128,18 @@ function SetChatHeader({ titleContent, closeButton }: { titleContent?: React.Rea
   const startNewThread = (config as any)?.startNewThread as (() => void) | undefined;
   const [docked, setDocked] = useState(() => document.body.classList.contains('copilot-docked'));
   return (
-    <div className="flex w-full items-center gap-2 pr-1">
-      <span className="inline-block w-1.5 h-1.5 rounded-full bg-set-ok animate-pulse shrink-0" aria-hidden />
-      <div className="set-mono text-white/90">{titleContent}</div>
+    <div className="set-chat-header">
+      <div className="truncate font-semibold text-set-text">{titleContent}</div>
       <button
-        className="ml-auto p-1.5 rounded-md text-set-dim hover:text-set-text hover:bg-set-panel2 text-xs flex items-center gap-1 transition-colors"
-        title="Start a new chat"
+        className="ml-auto inline-flex gap-1 text-xs"
+        aria-label="Start a new chat" title="Start a new chat"
         onClick={() => { window.dispatchEvent(new Event('set:copilot-reset-input')); startNewThread?.(); }}
       >
-        <MessageSquarePlus size={14} />
+        <MessageSquarePlus size={17} aria-hidden />
         <span className="hidden sm:inline">New chat</span>
       </button>
       <button
-        className="hidden md:inline-flex p-1.5 rounded-md text-set-dim hover:text-set-text hover:bg-set-panel2 transition-colors"
+        className="hidden md:inline-flex"
         title={docked ? 'Undock — floating window' : 'Dock to right panel'}
         onClick={() => {
           const next = !docked;
@@ -149,7 +147,7 @@ function SetChatHeader({ titleContent, closeButton }: { titleContent?: React.Rea
           setCopilotDocked(next);
         }}
       >
-        {docked ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
+        {docked ? <PanelRightClose size={17} aria-hidden /> : <PanelRightOpen size={17} aria-hidden />}
       </button>
       <AIConnectionButton compact />
       <CopilotModeControls compact />
@@ -208,6 +206,7 @@ function SheetDragZone({ children }: { children: React.ReactNode }) {
     let dragging = false;
     let closeTimer: number | undefined;
     let settleTimer: number | undefined;
+    let clickTimer: number | undefined;
 
     // a completed drag must not synthesize a click on whatever header button
     // it started on (touch usually suppresses it; mouse pointers don't)
@@ -217,21 +216,23 @@ function SheetDragZone({ children }: { children: React.ReactNode }) {
     };
     const swallowNextClick = () => {
       window.addEventListener('click', swallowClick, { capture: true, once: true });
-      settleTimer = window.setTimeout(() => {
+      clickTimer = window.setTimeout(() => {
         window.removeEventListener('click', swallowClick, { capture: true });
       }, 400);
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (!isOpen || active) return;
+      if (!isOpen || active || e.button !== 0 || document.body.classList.contains('set-sheet-closing')) return;
       pointerId = e.pointerId;
       startY = prevY = lastY = e.clientY;
       startT = prevT = lastT = performance.now();
       dy = 0;
       active = true;
       dragging = false;
-      window.clearTimeout(closeTimer);
+      window.clearTimeout(clickTimer);
+      window.removeEventListener('click', swallowClick, { capture: true });
       window.clearTimeout(settleTimer);
+      document.body.classList.remove('set-sheet-release');
       // no setPointerCapture here: capturing on down would retarget the
       // synthesized click away from the header buttons (New chat / close).
       // Touch pointers are implicitly captured anyway; mouse gets captured
@@ -249,12 +250,15 @@ function SheetDragZone({ children }: { children: React.ReactNode }) {
       }
       if (!dragging) return;
       e.preventDefault();
-      root.style.setProperty('--set-dy', `${dy}px`);
-      root.style.setProperty('--set-drag-p', String(Math.min(1, dy / 260)));
+      // Add resistance progressively without moving the dismissal threshold.
+      const travel = dy / (1 + dy / (2 * window.innerHeight));
+      root.style.setProperty('--set-dy', `${travel}px`);
+      root.style.setProperty('--set-drag-p', String(Math.min(1, travel / 260)));
     };
-    const onPointerUp = () => {
-      if (!active) return;
+    const onPointerUp = (e: PointerEvent) => {
+      if (!active || e.pointerId !== pointerId) return;
       active = false;
+      if (!dragging) return;
       document.body.classList.remove('set-sheet-dragging');
       document.body.classList.add('set-sheet-release');
       // flick detection: velocity of the last gesture segment, falling back
@@ -264,13 +268,14 @@ function SheetDragZone({ children }: { children: React.ReactNode }) {
       const avgVel = dy / Math.max(1, lastT - startT);
       const vel = segDt < 120 ? segVel : avgVel;
       const sheetH = document.querySelector<HTMLElement>('[data-copilot-popup]')?.offsetHeight ?? 480;
-      const shouldClose = dragging && (dy > Math.max(120, sheetH * 0.32) || vel > 0.55);
+      const shouldClose = e.type !== 'pointercancel' && (dy > Math.max(120, sheetH * 0.32) || vel > 0.55);
       if (shouldClose) {
         document.body.classList.add('set-sheet-closing');
         root.style.setProperty('--set-dy', `${window.innerHeight + 160}px`);
         root.style.setProperty('--set-drag-p', '1');
         // let the slide-out finish before the vendor's unmount animation runs
-        closeTimer = window.setTimeout(() => closeRef.current(), 300);
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        closeTimer = window.setTimeout(() => closeRef.current(), reduce ? 0 : 300);
         settleTimer = window.setTimeout(resetSheetDragState, 640);
       } else {
         root.style.setProperty('--set-dy', '0px');
@@ -280,7 +285,7 @@ function SheetDragZone({ children }: { children: React.ReactNode }) {
           window.removeEventListener('click', swallowClick, { capture: true });
         }, 500);
       }
-      if (dragging) swallowNextClick();
+      if (e.type !== 'pointercancel') swallowNextClick();
     };
     el.addEventListener('pointerdown', onPointerDown);
     el.addEventListener('pointermove', onPointerMove, { passive: false });
@@ -293,6 +298,8 @@ function SheetDragZone({ children }: { children: React.ReactNode }) {
       el.removeEventListener('pointercancel', onPointerUp);
       window.clearTimeout(closeTimer);
       window.clearTimeout(settleTimer);
+      window.clearTimeout(clickTimer);
+      window.removeEventListener('click', swallowClick, { capture: true });
       if (dragging) resetSheetDragState();
     };
   }, [isOpen]);
@@ -463,12 +470,12 @@ function SetAssistantMessage({ children, message, messages, isRunning, ...props 
       {(slots: any) => (
         <div className="set-chat-assistant flex gap-2.5 fadein">
           <div className="shrink-0 flex flex-col items-center gap-1 pt-0.5">
-            <div className="tex-dither border border-set-border/70 rounded-md p-0.5 bg-set-panel/60">
+            <div className="rounded-md p-0.5">
               <Mascot config={mascot} mood={streaming ? 'thinking' : 'idle'} size={26} />
             </div>
           </div>
           <div className="min-w-0 flex-1">
-            <div className="set-mono set-mono-dim mb-1">{mascot.name}</div>
+            <div className="text-xs font-medium text-set-dim mb-1">{mascot.name}</div>
             {slots.markdownRenderer}
             {slots.toolCallsView}
             {slots.toolbarVisible !== false && slots.toolbar}
@@ -560,9 +567,9 @@ export default function GuideFab() {
         defaultOpen={false}
         clickOutsideToClose={isMobile}
         labels={{
-          modalHeaderTitle: 'SET COPILOT',
+          modalHeaderTitle: 'Copilot',
           welcomeMessageText: 'Your on-screen guide — ask anything, or pick a starter:',
-          chatInputPlaceholder: 'Ask anything, or “what am I looking at?”…',
+          chatInputPlaceholder: 'Ask Copilot…',
           chatDisclaimerText: '',
           chatToggleOpenLabel: 'Open the SET copilot',
           chatToggleCloseLabel: 'Close the SET copilot',

@@ -10,7 +10,7 @@ Thanks for helping build the open-source Knowledge + Learning OS.
 
 ## Before opening a PR
 
-- Use Node 22 and the committed lockfiles.
+- Use Node 22.12 or later in the Node 22 series and the committed lockfiles. Run `npm run h5p:setup` in `server` when the pinned core or editor changes.
 - `(cd server && npm ci && npm run typecheck && npm test && npm run build)`
 - `(cd web && npm ci && npm test && npm run build)`
 - `python3 scripts/ops/check-credential-boundaries.py` and `git diff --check`
@@ -23,7 +23,9 @@ Thanks for helping build the open-source Knowledge + Learning OS.
 Run Vite on loopback from the web directory with `npm run dev -- --host 127.0.0.1 --strictPort`. In a separate shell with Python Playwright, Chromium and WebKit installed, run the relevant scripts from the repository root. The browser tests use synthetic HTTP responses and need no account, database or AI provider.
 
 ```sh
-for feature in workspace-search learning-paths training path-lesson my-tasks notifications viewer-controls \
+for feature in workspace-design workspace-search reading-preferences notebook-citations \
+  learning-paths training training-sheet training-game sop-changes h5p-player local-games daily-challenge study-notes practice-plan \
+  path-lesson my-tasks notifications viewer-controls \
   page-sheets page-autosave editor-toolbar editor-suggestions optional-views
 do
   python3 "web/scripts/$feature-smoke.py" || exit 1
@@ -32,11 +34,19 @@ done
 
 The default URL is `http://127.0.0.1:5173`. For another local Vite port set `SET_WEB_TEST_BASE`. The web job in `.github/workflows/ci.yml` pins Playwright and also checks the Copilot controls and viewport.
 
+### Workspace UI conventions
+
+- Reuse `.set-view` for scrolling views, `.set-display` for page titles and `.set-btn`, `.set-btn-primary`, `.set-btn-ghost` and `.set-input` for controls. Pair `bg-set-accent` with `text-set-on-accent`. Both palettes and the font stacks live in `web/src/index.css`.
+- Keep route titles and active navigation in `web/src/lib/workspaceNavigation.ts`. Give icon buttons an accessible name. A parent can use `useControlHints` with `data-hint` on child controls to share hover timing, immediate keyboard hints and Escape dismissal.
+- Keep reading preferences outside the editor document. Only text size and spacing belong in local storage. Check that changing them preserves the reading position and sends no page edits.
+- In notebook chat, omit the session ID on the first request. Match numbered references to the final response's citations and the current notebook's sources. Render source text as plain text. Retrieval alone does not establish that the answer cites a passage.
+- Run `python3 web/scripts/workspace-design-smoke.py` against loopback Vite. It checks role-specific actions, retry after a failed request, focus restoration, search dismissal, both themes and phone widths down to 320px. Set `SET_DESIGN_SCREENSHOTS` to an output directory outside the checkout to capture four synthetic views. No sign-in or service credentials are needed.
+
 ## Training imports and practice
 
-Import and draft routes require editor or owner access and Learning Paths enabled. Treat source text as data. Keep suggestions in the browser until the editor accepts them. `GET /api/paths/:id/revision-preview` reads current lessons and warnings without changing the source. A revision creates independent pages only when published. The clone API and MCP tool `clone_learning_path` share the original pages.
+Import and draft routes require editor or owner access and Learning Paths enabled. Treat source text as data. Prepare recall for newly uploaded structured lessons in the browser. Show editable questions before saving. Preserve imported answers and never regenerate removed questions on resume. `GET /api/paths/:id/revision-preview` reads current lessons and warnings without changing the source. A revision creates independent pages only when published. The clone API and MCP tool `clone_learning_path` share the original pages.
 
-Use the following routes under `/api/spaces/:spaceId/training`. Generate one UUID `requestId` per draft. For a batch, call preview once per document in the chosen order. Apply the combined result only if every preview succeeds. Preserve the same ID and existing edits when appending to a draft. The 40-lesson and 200,000-character limits apply to the combined path.
+Use the following routes under `/api/spaces/:spaceId/training`. Generate one UUID `requestId` per draft. For a batch, call preview once per document in the chosen order. Apply the combined result only if every preview succeeds. Preserve the same ID and existing edits when appending to a draft. Keep the document labels in the open editor as lessons move or split. Exclude this mapping from saves and publication. The 40-lesson and 200,000-character limits apply to the combined path.
 
 | Request | Behavior |
 |---|---|
@@ -46,15 +56,37 @@ Use the following routes under `/api/spaces/:spaceId/training`. Generate one UUI
 | `DELETE /drafts/:requestId?version=N` | Discard the saved version. The request ID stays reserved so late saves cannot restore it. |
 | `POST /import` | Send `requestId`, title, description and reviewed lessons. For a saved draft include its `version` as `draftVersion`. Publication removes the draft content and creates the pages and unassigned path in one transaction. |
 
+The browser requests `activity: "auto"` by default when creating a path. Omitting this key skips game generation. The choice applies to creation and is separate from a saved draft. A successful import returns `path` plus either `game` or `gameError` when requested. Keep the path in both cases. See [training games](docs/H5P_STUDIO.md#training-games) for supported formats, agent calls and retries.
+
+Keep local game inference outside database transactions. The server checks the source again before review and before saving the game. Tests for `game-builder`, `game-ollama`, `game-coach` and `game-review` use synthetic inputs without pulling a model. Run `web/scripts/local-games-smoke.py` against Vite to exercise owner controls. Do not set `SET_LOCAL_GAME_SPACES` for general smoke tests.
+
+For **Compare SOP**, use the editor-only revision preview and compare the replacement locally. Pass only the selected lessons to a fresh import. Keep existing pages, assignments and learner records intact. Exercise the flow with `web/scripts/sop-changes-smoke.py`.
+
+Scheduled practice cards can include a `mode`. Use `retry` for an optional hint, `guided` for help before recall and `apply` for a workplace example. Default to ordinary recall. The server derives this from consecutive self-ratings and clears it on undo. Cues, typed responses and private replays never count as additional scheduled ratings.
+
+For PPTX, the isolated document reader uses the slide order in the presentation. It omits speaker notes, hidden slides and media. Review extracted text and any skipped content before assigning a course. For a mixed batch, use the same preview and append workflow as for DOCX and PDF.
+
+Each nonblank CSV or TSV row after the header creates one lesson. Save as UTF-8. Use `Lesson title` and `Lesson text` plus optional `Lesson note`. Include both `Question` and `Answer` columns together and fill both or neither for each row. Quoted cells can contain separators, line breaks and doubled quotes. The filename supplies the initial path title. Preview as learner renders the draft locally without loading media, following links, publishing pages or saving answers.
+
 After a lost response, retry the identical request under the same account and workspace. On HTTP 409, check the saved draft and Learning Paths. Preserve conflicting edits under a fresh UUID only if the author wants a separate copy. Never retry a stale delete with a newer version automatically.
 
-Read the learner's queue with `GET /api/spaces/:spaceId/practice`. Append `?path=<uuid>` for one path. Its counts, next review and cards cover only that path. `otherDue` counts questions due elsewhere in the same workspace. The same rating version works in both lists. Send `index`, `pageId`, `version` and `rating` to `POST /api/paths/:id/practice`. Retry a lost response unchanged. On HTTP 409, refresh the queue. Keep typed answers local. Extra practice uses completed steps from the authorized path detail response. It has no rating endpoint or review token. Recheck the scheduled queue when this local session ends. Copilot and MCP expose personal practice counts and the next review time through `list_my_tasks`. Keep assignments (`paths`) separate from voluntary courses (`started`, omitted when empty). For a lesson link use both the path ID and the zero-based step index. One page can appear in multiple paths or multiple times in one path.
+Read the learner's queue with `GET /api/spaces/:spaceId/practice`. Append `?path=<uuid>` for one path. Its counts, next review and cards cover only that path. `otherDue` counts questions due elsewhere in the same workspace. The same rating version works in both lists. Send `index`, `pageId`, `version` and `rating` to `POST /api/paths/:id/practice`. Retry a lost response unchanged. On HTTP 409, refresh the queue. Keep typed answers local. Show review times from the confirmed `dueAt` response. In the session recap, replace a previous rating for the same path and step when a question returns. Extra practice uses completed steps from the authorized path detail response. It has no rating endpoint or review token. Recheck the scheduled queue when this local session ends. Copilot and MCP expose personal practice counts and the next review time through `list_my_tasks`. Keep assignments (`paths`) separate from voluntary courses (`started`, omitted when empty). For a lesson link use both the path ID and the zero-based step index. One page can appear in multiple paths or multiple times in one path.
+
+The daily challenge at `/practice?view=challenge` takes up to five questions from the current batch of twenty due cards, favoring Again and shorter intervals. It accepts the same optional path filter. Only scheduled answers write ratings. Replays and reordering a 3–6 step answer are local practice. Completion alone stays Learning in the personal graph. Current review needs take priority over past results. See `server/src/study/mastery.ts` for the evidence rules.
+
+Use `GET /api/spaces/:spaceId/practice/plan` to read the learner's schedule. Add `path=<uuid>` to scope the plan, `filter=again` for the latest Again ratings and `page=N` for 20 items per page, starting at 1. The counts cover the full scope before filtering. Rehearsal on this screen has no write step. Keep answers, ratings and notes out of task previews and tool results.
+
+Use `GET /api/spaces/:spaceId/study-notes` for the signed-in member's 100 most recent notes. Add all three parameters `path=<uuid>&index=<zero-based step>&page=<uuid>` for one note. To save, `PUT` to the same route without query parameters. Send `pathId`, `index`, `pageId`, `text` (up to 4,000 characters) and `version` from `note?.version ?? emptyVersion ?? null`. Empty text deletes the contents. Retain the returned version even after deletion. Retry unchanged after a lost response. On HTTP 409, keep the local text and fetch the latest note for the user to compare before replacing either version.
 
 When Learning Paths is enabled, authenticated `GET /api/pages/:id` responses can include `page.lessons`. Each entry gives the path ID (`pathId`), title, zero-based `index`, step count (`total`) and the current member's `assigned` and `done` flags. Keep repeated positions separate. Opening a page does not mark any step complete.
 
 Roster matching uses the existing workspace member list in the browser. Send only IDs and dates to `PATCH /api/paths/:id/assign`. Include the last read `expected: { assignees, dueDate }` along with the new values. Retry the same payload after a lost response. If a different edit won, reload the roster on HTTP 409. Omitting `expected` is supported for older clients.
 
-The `web/scripts/training-smoke.py` check uses the synthetic Vite setup above. The separate `server/learning-path-smoke.mjs` covers imports, private drafts, revisions and practice. It writes fictional accounts, pages, assignments, progress, ratings and an activity. Follow the disposable instance instructions in `AGENTS.md` with local registration open, `SET_DISPOSABLE_TEST=1` and `SET_TEST_PORT` set to the isolated loopback port. Never run it against a shared server.
+For an owner or editor, `GET /api/paths/:id/progress/all` returns `members`, the step count `total`, and `lessonCompletions`. Each number is the completed count for that step among current members on the saved roster. Use `members.length` as the denominator. Do not apply a pending selection or the learner list filter.
+
+On the same disposable stack, `SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 node server/training-game-smoke.mjs` creates synthetic users and OAuth grants, tests read and write permissions, imports a procedure, retries draft generation and explicitly publishes one game. Adjust the port to your isolated loopback binding. It needs local registration and MCP, with no external provider.
+
+The browser checks for imports, previews, personal notes and the review plan use the synthetic Vite setup above. The separate `server/learning-path-smoke.mjs` covers imports, private drafts, revisions, study notes and practice. It writes fictional accounts, pages, assignments, progress, personal notes, ratings and an activity. Follow the disposable instance instructions in `AGENTS.md` with local registration open, `SET_DISPOSABLE_TEST=1` and `SET_TEST_PORT` set to the isolated loopback port. Never run it against a shared server.
 
 For a timing check, also set `SET_TEST_REAL_REVIEW=1` on that command and allow about ten minutes. Keep the local clock and database clock in sync. It checks that a real “Again” review stays hidden until due, appears once, survives a late retry and can be rescheduled for one day. This optional check runs outside the fast CI suite.
 

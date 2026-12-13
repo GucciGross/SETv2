@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import TeamProgress from './TeamProgress';
+import { Search } from 'lucide-react';
+import TeamProgress, { type TeamProgressData } from './TeamProgress';
 import AssignmentRoster from './AssignmentRoster';
 import { api, ApiError } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
 import type { LearningPath } from '../lib/learningPaths';
 
 interface Member { id: string; name: string; role: string; email?: string }
-interface Progress { userId: string; name: string; done: number; total: number }
 interface Props {
   path: LearningPath;
   onCancel: () => void;
@@ -23,7 +23,7 @@ export default function PathAssignment({ path, onCancel, onReload, onSaved }: Pr
     panel.current?.scrollIntoView({ block: 'nearest' });
   }, []);
   const people = useApiResource<{ members: Member[] }>(`/spaces/${path.space_id}/members`);
-  const team = useApiResource<{ members: Progress[] }>(path.assignees.length ? `/paths/${path.id}/progress/all` : null);
+  const team = useApiResource<TeamProgressData>(path.assignees.length ? `/paths/${path.id}/progress/all` : null);
   const [assignees, setAssignees] = useState(path.assignees);
   const [due, setDue] = useState(path.due_date ?? '');
   const [query, setQuery] = useState('');
@@ -54,10 +54,10 @@ export default function PathAssignment({ path, onCancel, onReload, onSaved }: Pr
   };
 
   return (
-    <form ref={panel} tabIndex={-1} className="mt-4 scroll-mb-4 border-t border-set-border pt-4 text-sm focus:outline-none" aria-label={`Assign ${path.title}`}
+    <form ref={panel} tabIndex={-1} className="mt-4 scroll-mb-4 border-t border-set-border pt-5 text-sm focus:outline-none" aria-label={`Assign ${path.title}`}
       onSubmit={e => { e.preventDefault(); void save(); }}>
-      <fieldset className="min-w-0 space-y-3" disabled={saving}>
-        <legend className="font-semibold max-w-full break-words">Assign to members<span className="font-normal text-set-dim"> · {path.title}</span></legend>
+      <fieldset className="min-w-0 space-y-4" disabled={saving}>
+        <legend className="max-w-full break-words text-base font-semibold">Assign to members<span className="font-normal text-set-dim"> · {path.title}</span></legend>
         {matching ? <AssignmentRoster members={members} selected={assignees} onClose={added => {
           if (added.length) {
             setAssignees(current => [...current, ...added]);
@@ -70,20 +70,23 @@ export default function PathAssignment({ path, onCancel, onReload, onSaved }: Pr
           {people.loading && <p role="status" className="text-set-dim">Loading members…</p>}
           {people.error && <p role="alert">Could not load members. <button type="button" className="underline" onClick={people.reload}>Retry</button></p>}
           {people.data && <>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <input type="search" aria-label="Find a member" placeholder="Find by name or email" className="set-input min-w-0 flex-[1_1_14rem]"
-                value={query} onChange={e => setQuery(e.target.value)} />
-              <span className="mr-auto text-xs tabular-nums text-set-dim" role="status">{assignees.length} selected</span>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <div className="relative min-w-0 flex-[1_1_14rem]">
+                <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-set-dim" aria-hidden />
+                <input type="search" aria-label="Find a member" placeholder="Find by name or email"
+                  className="set-input min-h-11 !pl-10 max-md:text-base" value={query} onChange={e => setQuery(e.target.value)} />
+              </div>
+              <span className="set-kicker mr-auto tabular-nums" role="status">{assignees.length} selected</span>
               <button type="button" ref={rosterButton} className="min-h-11 font-medium underline underline-offset-4"
                 disabled={conflict} onClick={() => setMatching(true)}>Add by email</button>
             </div>
-            <div className="max-h-56 overflow-y-auto overscroll-contain grid gap-x-3 sm:grid-cols-2">
+            <div className="grid max-h-56 grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-x-4 gap-y-1 overflow-y-auto overscroll-contain">
               {matches.map(m => (
-                <label key={m.id} className="min-w-0 min-h-11 px-1.5 flex items-center gap-2 rounded-md hover:bg-set-panel2 cursor-pointer">
+                <label key={m.id} className="flex min-h-12 min-w-0 cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-set-panel2 has-[:checked]:bg-set-accent/[.07]">
                   <input type="checkbox" className="size-4 shrink-0 accent-set-accent" checked={assignees.includes(m.id)}
                     onChange={e => setAssignees(e.target.checked ? [...assignees, m.id] : assignees.filter(id => id !== m.id))} />
-                  <span className="min-w-0 break-words">{m.name}
-                    {m.email && <span className="block text-xs text-set-dim">{m.email}</span>}
+                  <span className="min-w-0 break-words font-medium">{m.name}
+                    {m.email && <span className="mt-0.5 block text-xs font-normal text-set-dim">{m.email}</span>}
                   </span>
                   <span className="ml-auto text-xs text-set-dim">{m.role}</span>
                 </label>
@@ -97,21 +100,22 @@ export default function PathAssignment({ path, onCancel, onReload, onSaved }: Pr
               </button>
             </p>}
             {assignees.length > 100 && <p role="alert">Select up to 100 members.</p>}
-            <label className="flex flex-wrap items-center gap-2">Due date
-              <input className="set-input w-44" type="date" value={due} onChange={e => setDue(e.target.value)} />
+            <label className="flex flex-wrap items-center gap-x-4 gap-y-2 font-medium">Due date
+              <input className="set-input min-h-11 max-w-48 font-normal max-md:text-base" type="date" value={due} onChange={e => setDue(e.target.value)} />
             </label>
           </>}
           {team.loading && <p role="status" className="text-set-dim">Loading team progress…</p>}
           {team.error && <p role="alert">Could not load team progress. <button type="button" className="underline" onClick={team.reload}>Retry</button></p>}
-          {!!team.data?.members.length && <TeamProgress members={team.data.members} />}
+          {!!team.data?.members.length && <TeamProgress path={path} members={team.data.members}
+            lessonCompletions={conflict ? undefined : team.data.lessonCompletions} />}
           {conflict && <p role="alert">
             This assignment changed. Your edits haven’t been saved. Reload to discard these edits and see the current roster.{' '}
             <button type="button" className="min-h-11 underline" onClick={onReload}>Discard and reload</button>
           </p>}
           {error && <p role="alert" className="text-set-err">{error}</p>}
-          <div className="flex items-center flex-wrap justify-end gap-2">
-            <button type="button" className="set-btn-ghost min-h-10" onClick={onCancel}>Cancel</button>
-            <button type="submit" className="set-btn-primary min-h-10" disabled={conflict || !people.data || !!departed.length || assignees.length > 100 || saving}>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button type="button" className="set-btn-ghost min-h-11" onClick={onCancel}>Cancel</button>
+            <button type="submit" className="set-btn-primary min-h-11" disabled={conflict || !people.data || !!departed.length || assignees.length > 100 || saving}>
               {saving ? 'Saving…' : 'Save assignment'}
             </button>
           </div>

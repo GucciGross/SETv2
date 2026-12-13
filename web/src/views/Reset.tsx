@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
 import { api } from '../lib/api';
+import { AuthFrame, PasswordField } from './PublicEntry';
 
 /** Forgot / reset password flow (public). */
 export default function Reset() {
@@ -23,15 +25,17 @@ export default function Reset() {
 
   const requestReset = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setMsg('');
     await api.post('/auth/forgot', { email }).catch(() => {});
-    setMsg('If that account exists, a reset link has been sent (or check the server logs if email is not configured).');
+    setMsg('If that account exists, check your email for a reset link. If it doesn’t arrive, contact the server owner.');
     setBusy(false);
   };
 
   const doReset = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setMsg('');
     try {
@@ -39,7 +43,7 @@ export default function Reset() {
       // Navigation waits for the async meta probe: in private preview /login is
       // the public self-host page, so the sign-in route is /private/login.
       // Navigating before meta resolves lands fresh teammates on the wrong page.
-      api.get('/meta')
+      await api.get('/meta')
         .then((r) => (r.privatePreview ? '/private/login' : '/login'))
         .then((path) => navigate(path))
         .catch(() => navigate('/login'));
@@ -50,24 +54,30 @@ export default function Reset() {
     }
   };
 
+  const status = busy ? (token ? 'Saving password…' : 'Sending…') : (token ? 'Set password' : 'Send reset link');
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] overflow-y-auto bg-gradient-to-br from-set-bg via-[#101422] to-[#141126]">
-      <form onSubmit={token ? doReset : requestReset} className="w-full max-w-md set-card p-6 space-y-4">
-        <h1 className="text-xl font-bold text-white">{token ? 'Choose a new password' : 'Reset your password'}</h1>
+    <AuthFrame>
+      <h1 className="set-display mb-7 text-balance text-center text-[2.5rem]">{token ? 'Choose a new password' : 'Reset your password'}</h1>
+      <form onSubmit={token ? doReset : requestReset} className="space-y-5" aria-busy={busy}>
         {token ? (
-          <>
-            <input className="set-input" type="password" placeholder="New password (min 8 chars)" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
-            <button className="set-btn-primary w-full py-2" disabled={busy}>{busy ? '…' : 'Set password'}</button>
-          </>
+          <PasswordField reset value={password} onChange={setPassword} />
         ) : (
-          <>
-            <input className="set-input" type="email" placeholder="Your account email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-            <button className="set-btn-primary w-full py-2" disabled={busy}>{busy ? '…' : 'Send reset link'}</button>
-          </>
+          <div>
+            <label htmlFor="email" className="mb-2 block text-sm font-medium">Your account email</label>
+            <input id="email" name="email" className="set-input min-h-12 text-base" type="email" autoComplete="email"
+              value={email} onChange={e => setEmail(e.target.value)} required />
+          </div>
         )}
-        {msg && <div className="text-sm text-set-dim">{msg}</div>}
-        <Link to={loginPath} className="block text-center text-xs text-set-dim hover:text-set-text">&larr; back to sign in</Link>
+        {msg && <p role={token ? 'alert' : 'status'} className={'break-words text-sm leading-relaxed ' + (token ? 'text-set-err' : 'text-set-dim')}>{msg}</p>}
+        <button type="submit" className="set-btn-primary min-h-12 w-full text-[.9375rem]" disabled={busy}>
+          <span aria-live="polite">{status}</span>
+        </button>
       </form>
-    </div>
+      <div className="mt-6 flex justify-center">
+        <Link to={loginPath} className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-set-dim hover:text-set-text">
+          <ArrowLeft size={16} aria-hidden /> Back to sign in
+        </Link>
+      </div>
+    </AuthFrame>
   );
 }

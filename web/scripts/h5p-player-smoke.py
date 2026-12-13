@@ -1,0 +1,136 @@
+"""Check Studio player styling and access using a same-origin synthetic game."""
+import os
+import re
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
+
+from playwright.sync_api import expect, sync_playwright
+
+base = os.environ.get('SET_WEB_TEST_BASE', 'http://127.0.0.1:5173').rstrip('/')
+if urlparse(base).hostname not in {'localhost', '127.0.0.1'}:
+    raise RuntimeError('Use a disposable loopback Vite server')
+space = '10000000-0000-4000-8000-000000000001'
+game = '40000000-0000-4000-8000-000000000001'
+endpoint = f'/api/h5p/activities/{game}'
+sequence = 'H5P.SortParagraphs 0.11'
+fixture = """<!doctype html>
+<html data-set-h5p="true"><body><div class="h5p-content"><div class="h5p-container">
+<button class="h5p-question-check-answer h5p-question-button">Check</button>
+</div></div>
+<script>
+window.H5PIntegration = {contents: {'cid-1': {library: 'LIBRARY'}}};
+document.querySelector('button').onclick = event => event.target.dataset.checked = 'yes';
+window.addEventListener('load', () => {
+  parent.postMessage({source: 'set-h5p', nonce: 'fixture-only', type: 'ready'}, location.origin);
+});
+</script></body></html>"""
+
+
+def exercise(browser, mobile, role, library):
+    editor = role == 'editor'
+    page = browser.new_page(viewport={'width': 320 if mobile else 1280, 'height': 844},
+                            has_touch=mobile, is_mobile=mobile, reduced_motion='reduce', service_workers='block')
+    page.add_init_script("localStorage.setItem('set_token', 'fixture-only')")
+    page.route_web_socket('**/*', lambda socket: None)
+    launches, errors = [], []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+
+    def transport(route):
+        req, url = route.request, urlparse(route.request.url)
+        if url.netloc != urlparse(base).netloc:
+            return route.abort()
+        if not url.path.startswith('/api/'):
+            return route.continue_()
+        if url.path == endpoint + '/launch' and req.method == 'POST':
+            launches.append(req.post_data_json)
+            return route.fulfill(json={'url': '/api/fixture-frame', 'nonce': 'fixture-only',
+                                       'expiresAt': (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()})
+        if req.method != 'GET':
+            errors.append((req.method, url.path))
+            return route.fulfill(status=403, json={'error': 'Unexpected write'})
+        if url.path == '/api/fixture-frame':
+            return route.fulfill(content_type='text/html', body=fixture.replace('LIBRARY', library))
+        if url.path == endpoint:
+            return route.fulfill(json={'activity': {
+                'id': game, 'spaceId': space, 'title': 'Desk handover', 'library': library, 'canEdit': editor,
+                'draftRevision': 1, 'publishedRevision': None if editor else 1, 'hasUnpublishedChanges': editor,
+                'sourcePath': {'id': 'original-path', 'changed': True},
+                'builder': {'name': 'Fixture model', 'assisted': False,
+                            'review': {'status': 'flagged', 'reason': 'unsupported_rule', 'item': 2}},
+            }})
+        route.fulfill(json={
+            'user': {'id': 'tester', 'name': 'Tester', 'email': 'tester@example.invalid',
+                     'onboarding': {'welcomed': True}, 'mascot': {'enabled': False}},
+            'spaces': [{'id': space, 'name': 'Library', 'kind': 'team', 'role': role}],
+            'settings': {'surfaces': {'paths': True}}, 'paths': [], 'pages': [], 'members': [], 'tasks': [],
+            'activities': [], 'databases': [], 'notebooks': [], 'subjects': [], 'notifications': [],
+            'providers': [], 'presets': [], 'available': False, 'agents': {'set_guide': {'name': 'set_guide'}},
+        })
+
+    # A viewer following an editor's preview URL must still launch only the published revision.
+    page.route('**/*', transport)
+    page.goto(base + f'/app/space/{space}/h5p/{game}?preview=1', wait_until='domcontentloaded', timeout=60000)
+    heading = page.get_by_role('heading', name='Desk handover')
+    expect(heading).to_be_visible(timeout=60000)
+    studio = heading.locator('xpath=ancestor::main[1]')
+    preview = studio.get_by_role('button', name='Preview draft')
+    edit = studio.get_by_role('button', name='Edit', exact=True)
+    publish = studio.get_by_role('button', name='Publish saved draft')
+    if editor:
+        expect(preview).to_have_attribute('aria-pressed', 'true')
+        expect(edit).to_be_enabled()
+        expect(publish).to_be_enabled()
+        report = studio.get_by_role('complementary', name='Game review')
+        expect(report).to_contain_text('flagged item 2')
+        expect(report).to_contain_text('an unsupported rule')
+        expect(report).to_contain_text('source lessons have changed')
+        expect(report.get_by_role('link')).to_have_attribute('href', f'/app/space/{space}/paths#original-path')
+    else:
+        expect(studio).not_to_contain_text(re.compile(r'\bdraft\b', re.I))
+        expect(studio.get_by_role('complementary', name='Game review')).to_have_count(0)
+        expect(studio.get_by_role('button', name='Published activity')).to_have_attribute('aria-pressed', 'true')
+        for control in (preview, edit, publish):
+            expect(control).to_have_count(0)
+
+    frame = studio.locator('iframe[title="Play Desk handover"]')
+    player = frame.content_frame
+    check = player.get_by_role('button', name='Check')
+    expect(check).to_be_visible()
+    expect(studio.get_by_text('Loading interactive content…')).to_have_count(0)
+    assert launches and all(body == {'mode': 'preview' if editor else 'play'} for body in launches)
+    count = len(launches)
+    check.press('Enter')
+    expect(check).to_have_attribute('data-checked', 'yes')
+    if editor:
+        phone = studio.get_by_role('button', name='Phone-width preview')
+        phone.press('Enter')
+        expect(phone).to_have_attribute('aria-pressed', 'true')
+    if editor or mobile:
+        assert 0 < frame.bounding_box()['width'] <= 375
+    for document in (studio, player.locator('html')):
+        assert document.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+
+    for light in (True, False):
+        page.evaluate("value => document.documentElement.classList.toggle('light', value)", light)
+        if library == sequence:
+            expect(player.locator('html')).to_have_attribute('data-set-game', 'sequence')
+            page.wait_for_function("""() => {
+              const root = document.querySelector('iframe[title="Play Desk handover"]').contentDocument.documentElement;
+              const text = el => getComputedStyle(el).getPropertyValue('--set-text').trim();
+              return !!text(root) && text(root) === text(document.documentElement);
+            }""", timeout=5000)
+        else:
+            expect(player.locator('[data-set-game]')).to_have_count(0)
+        expect(check).to_have_attribute('data-checked', 'yes')
+    assert len(launches) == count and not errors, (launches, errors)
+    page.close()
+
+
+with sync_playwright() as p:
+    for engine in [p.chromium, p.webkit]:
+        executable = os.environ.get('SET_BROWSER_EXECUTABLE') if engine.name == 'chromium' else None
+        browser = engine.launch(executable_path=executable)
+        for role, library in [('editor', sequence), ('viewer', sequence), ('viewer', 'H5P.Unknown 1.0')]:
+            exercise(browser, engine.name == 'webkit', role, library)
+        browser.close()
+        print('PASS', engine.name, 'Studio preview, published player, theme changes, phone width and unknown libraries')

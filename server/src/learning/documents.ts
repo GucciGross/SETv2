@@ -6,7 +6,7 @@ import sax from 'sax';
 
 export class DocumentError extends Error {}
 
-type Lesson = { title: string; markdown: string };
+type Lesson = { title: string; markdown: string; note?: string; recall?: { question: string; answer: string } };
 type Preview = { title: string; lessons: Lesson[]; warnings: string[] };
 type Block = { text: string; heading?: number };
 const MAX_TEXT = 200_000;
@@ -94,6 +94,96 @@ function splitLessons(blocks: Block[], fallback: string, warnings: string[]): Pr
 function decode(data: Buffer): string {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(data); }
   catch { throw new DocumentError('Use a UTF-8 text document.'); }
+}
+
+const columns = ['lesson title', 'lesson text', 'lesson note', 'question', 'answer'];
+const rowError = (row: number, message: string) => new DocumentError('Row ' + row + ' — ' + message);
+
+// Parse one spreadsheet row at a time. A newline inside a quoted field belongs
+// to that cell and does not advance the row number shown in the spreadsheet.
+function* sheetRows(text: string, separator: string) {
+  let row = 1, start = 0, cells: string[] = [];
+  let quote: 'open' | 'closed' | undefined;
+  for (let i = 0; i <= text.length; i++) {
+    const ch = text[i];
+    if (quote === 'open') {
+      if (ch === undefined) throw rowError(row, 'Close the quoted cell.');
+      if (ch === '"') {
+        if (text[i + 1] === '"') i++;
+        else quote = 'closed';
+      }
+      continue;
+    }
+    if (ch === separator || ch === '\r' || ch === '\n' || ch === undefined) {
+      // Even the largest valid cell can at most double through quote and CRLF escaping.
+      if (i - start > 2 * MAX_TEXT + 2) throw rowError(row, tooLong);
+      if (cells.length || ch === separator || i > start) {
+        cells.push(quote === 'closed'
+          ? text.slice(start + 1, i - 1).replace(/""/g, '"').replace(/\r\n?/g, '\n')
+          : text.slice(start, i));
+      }
+      if (ch === separator) {
+        if (cells.length === columns.length) throw rowError(row, 'Use at most five columns. Quote cells containing separators.');
+      } else {
+        if (cells.some(cell => cell.trim())) yield { row, cells };
+        if (cells.length) cells = [];
+        if (ch === '\r' && text[i + 1] === '\n') i++;
+        row++;
+      }
+      start = i + 1;
+      quote = undefined;
+    } else if (quote === 'closed') {
+      throw rowError(row, 'Remove text after the closing quote or double quotes inside the cell.');
+    } else if (ch === '"') {
+      if (i !== start) throw rowError(row, 'Quote the entire cell and double any quotes inside it.');
+      quote = 'open';
+    }
+  }
+}
+
+function spreadsheet(text: string, separator: string, fallback: string): Preview {
+  const lessons: Lesson[] = [];
+  let header: string[] = [], size = 0;
+  for (const { row, cells } of sheetRows(text, separator)) {
+    if (cells.some(cell => /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(cell))) {
+      throw rowError(row, 'Remove control characters and save the spreadsheet as UTF-8.');
+    }
+    if (!header.length) {
+      header = cells.map(cell => cell.trim().toLowerCase().replace(/[\s_-]+/g, ' '));
+      if (!header.includes('lesson title') || !header.includes('lesson text')) {
+        throw rowError(row, 'Include Lesson title and Lesson text columns. Check the file delimiter.');
+      }
+      const unknown = header.findIndex(name => !columns.includes(name));
+      if (unknown >= 0) throw rowError(row, 'Check column ' + (unknown + 1) + '. Optional columns are Lesson note, Question and Answer.');
+      const duplicate = header.find((name, i) => header.indexOf(name) !== i);
+      if (duplicate) throw rowError(row, 'Remove the duplicate ' + duplicate + ' column.');
+      if (header.includes('question') !== header.includes('answer')) {
+        throw rowError(row, 'Include both Question and Answer columns or remove both.');
+      }
+      continue;
+    }
+    if (cells.length !== header.length) throw rowError(row, 'Match the ' + header.length + ' header columns. Quote cells containing separators.');
+    if (lessons.length === 40) throw rowError(row, 'Split the spreadsheet into files of at most 40 lessons.');
+    const cell = (name: string) => cells[header.indexOf(name)] ?? '';
+    const title = cell('lesson title').trim(), markdown = cell('lesson text');
+    const note = cell('lesson note').trim(), question = cell('question').trim(), answer = cell('answer').trim();
+    if (!title || title.length > 160) throw rowError(row, 'Use a lesson title of 1 to 160 characters.');
+    if (note.length > 2000) throw rowError(row, 'Shorten the lesson note to 2,000 characters.');
+    if (!!question !== !!answer) throw rowError(row, 'Fill in both Question and Answer or leave both blank.');
+    if (question.length > 400) throw rowError(row, 'Shorten the question to 400 characters.');
+    if (answer.length > 1500) throw rowError(row, 'Shorten the answer to 1,500 characters.');
+    size += markdown.length;
+    if (size > MAX_TEXT) throw rowError(row, tooLong);
+    try {
+      assertTrainingMarkdown(markdown);
+    } catch (error) {
+      if (error instanceof DocumentError) throw rowError(row, error.message);
+      throw error;
+    }
+    lessons.push({ title, markdown, ...(note ? { note } : {}), ...(question ? { recall: { question, answer } } : {}) });
+  }
+  if (!lessons.length) throw new DocumentError('Add at least one lesson below the Lesson title and Lesson text headers.');
+  return { title: titleOf(fallback), lessons, warnings: [] };
 }
 
 // The parser is also a standalone child process, run directly from .ts during
@@ -212,27 +302,25 @@ class WordLists {
   }
 }
 
-/** Only read the document and its local list formatting. Relationships,
- * attachments and external targets are never followed. */
-function readWord(data: Buffer, warnings: string[]): Block[] {
-  const zip = new AdmZip(data);
-  if (zip.getEntryCount() > 2048) throw new DocumentError('This Word document contains too many files.');
-  const entries = zip.getEntries();
-  const namespaces = new Set([
-    'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
-    'http://purl.oclc.org/ooxml/wordprocessingml/main',
-  ]);
-  const options = { xmlns: true, strictEntities: true };
+const officeOptions = { xmlns: true, strictEntities: true };
 
-  function read(part: 'styles' | 'numbering' | 'document', parser: sax.SAXParser) {
-    const matches = entries.filter(entry => entry.entryName === 'word/' + part + '.xml');
-    if (!matches.length && part !== 'document') return;
+/** Read only explicitly selected XML parts, bounded individually and in total. */
+function officeReader(data: Buffer, kind: string) {
+  const zip = new AdmZip(data);
+  if (zip.getEntryCount() > 2048) throw new DocumentError('This ' + kind + ' contains too many files.');
+  const entries = zip.getEntries();
+  let total = 0;
+  return (part: string, parser: sax.SAXParser, limitMiB = 2, optional = false) => {
+    const matches = entries.filter(entry => entry.entryName === part);
+    if (!matches.length && optional) return;
     const entry = matches[0];
     if (matches.length !== 1 || entry.isDirectory || (entry.header.flags & 1) || entry.header.size <= 0) {
       throw new DocumentError(unreadable);
     }
-    const limit = (part === 'document' ? 8 : 2) * 1024 * 1024;
-    if (entry.header.size > limit) throw new DocumentError('Split this large Word document before importing.');
+    total += entry.header.size;
+    if (entry.header.size > limitMiB * 1024 * 1024 || total > 12 * 1024 * 1024) {
+      throw new DocumentError('Split this large ' + kind + ' before importing.');
+    }
     const bytes = entry.getData();
     if (bytes.length !== entry.header.size) throw new DocumentError(unreadable);
     const xml = decode(bytes);
@@ -240,11 +328,21 @@ function readWord(data: Buffer, warnings: string[]): Block[] {
     parser.onerror = () => { throw new DocumentError(unreadable); };
     for (let i = 0; i < xml.length; i += 16384) parser.write(xml.slice(i, i + 16384));
     parser.close();
-  }
+  };
+}
+
+/** Only read the document and its local list formatting. Relationships,
+ * attachments and external targets are never followed. */
+function readWord(data: Buffer, warnings: string[]): Block[] {
+  const read = officeReader(data, 'Word document');
+  const namespaces = new Set([
+    'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
+    'http://purl.oclc.org/ooxml/wordprocessingml/main',
+  ]);
 
   const lists = new WordLists();
   for (const part of ['styles', 'numbering'] as const) {
-    const parser = sax.parser(true, options);
+    const parser = sax.parser(true, officeOptions);
     const path: string[] = [];
     parser.onopentag = node => {
       const tag = node as sax.QualifiedTag;
@@ -255,10 +353,10 @@ function readWord(data: Buffer, warnings: string[]): Block[] {
         Object.values(tag.attributes).find(a => namespaces.has(a.uri) && a.local === key)?.value);
     };
     parser.onclosetag = () => { path.pop(); };
-    read(part, parser);
+    read('word/' + part + '.xml', parser, 2, true);
   }
 
-  const parser = sax.parser(true, options);
+  const parser = sax.parser(true, officeOptions);
   const stack: string[] = [], blocks: Block[] = [];
   let paragraph = '', heading: number | undefined, list = false, size = 0, skip = 0;
   let style: string | undefined, numId: string | undefined, level: string | undefined;
@@ -313,12 +411,140 @@ function readWord(data: Buffer, warnings: string[]): Block[] {
     if (blocks.length) blocks.push({ text: '' });
     blocks.push({ text, heading: stack.includes('tbl') ? undefined : heading });
   };
-  read('document', parser);
+  read('word/document.xml', parser, 8);
   if (!hasBody) throw new DocumentError(unreadable);
   if (lists.needsReview) warnings.push('Some list numbering could not be preserved. Check the original order and any substeps.');
   if (embedded) warnings.push('Pictures and embedded objects were skipped. Add any instructions they contain.');
   if (tables) warnings.push('Table cells appear as text in reading order. Check the rows before importing.');
   return blocks;
+}
+
+// Canonical names for both strict and transitional Office XML. Prefixes in
+// the file are arbitrary, so a lookalike tag in an extension is never text.
+const pptNamespaces = new Map([
+  ['http://schemas.openxmlformats.org/presentationml/2006/main', 'p'],
+  ['http://purl.oclc.org/ooxml/presentationml/main', 'p'],
+  ['http://schemas.openxmlformats.org/drawingml/2006/main', 'a'],
+  ['http://purl.oclc.org/ooxml/drawingml/main', 'a'],
+  ['http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'r'],
+  ['http://purl.oclc.org/ooxml/officeDocument/relationships', 'r'],
+  ['http://schemas.openxmlformats.org/package/2006/relationships', 'rel'],
+]);
+
+function readPresentation(data: Buffer, fallback: string): Preview {
+  const read = officeReader(data, 'PowerPoint presentation');
+  function parse(part: string, root: string, events: {
+    open(path: string, tag: sax.QualifiedTag): void;
+    close?(path: string): void;
+    text?(path: string, value: string): void;
+  }) {
+    const parser = sax.parser(true, officeOptions);
+    const stack: string[] = [];
+    parser.onopentag = node => {
+      const tag = node as sax.QualifiedTag;
+      const name = pptNamespaces.get(tag.uri) + ':' + tag.local;
+      if (stack.length >= 96 || (!stack.length && name !== root)) throw new DocumentError(unreadable);
+      const path = stack.length ? stack.at(-1) + '/' + name : name;
+      stack.push(path);
+      events.open(path, tag);
+    };
+    parser.onclosetag = () => {
+      const path = stack.pop()!;
+      events.close?.(path);
+    };
+    parser.ontext = parser.oncdata = value => events.text?.(stack.at(-1)!, value);
+    read(part, parser);
+  }
+
+  const order = new Set<string>();
+  parse('ppt/presentation.xml', 'p:presentation', {
+    open(path, tag) {
+      if (path !== 'p:presentation/p:sldIdLst/p:sldId') return;
+      const id = Object.values(tag.attributes).find(a => pptNamespaces.get(a.uri) === 'r' && a.local === 'id')?.value;
+      if (!id || order.has(id)) throw new DocumentError(unreadable);
+      if (order.size === 500) throw new DocumentError('Split the presentation into files of at most 500 slides.');
+      order.add(id);
+    },
+  });
+  // Only the presentation's own local slide relationships are eligible.
+  // Never open a slide's relationships, notes, media, masters or layouts.
+  const targets = new Map<string, string>();
+  parse('ppt/_rels/presentation.xml.rels', 'rel:Relationships', {
+    open(path, tag) {
+      if (path !== 'rel:Relationships/rel:Relationship') return;
+      const { Id, Target, TargetMode, Type } = tag.attributes;
+      const id = Id?.value;
+      if (!order.has(id)) return;
+      const target = Target?.value.match(/^(?:\/ppt\/|\.\/)?(slides\/[\w-]+\.xml)$/);
+      if (!target || targets.has(id) || (TargetMode && TargetMode.value !== 'Internal') ||
+          !Type?.value.endsWith('/slide') || pptNamespaces.get(Type.value.slice(0, -6)) !== 'r') {
+        throw new DocumentError('Check the slide links. Save a copy with all slides inside the presentation.');
+      }
+      targets.set(id, 'ppt/' + target[1]);
+    },
+  });
+  if (targets.size !== order.size || new Set(targets.values()).size !== order.size) throw new DocumentError(unreadable);
+
+  const lessons: Lesson[] = [];
+  let hidden = false, empty = 0, size = 0;
+  for (const [i, id] of [...order].entries()) {
+    let skip = '', hiddenSlide = false, heading = '', paragraph = '';
+    const body: string[] = [];
+    let shape: { path: string; title: boolean; text: string } | undefined;
+    parse(targets.get(id)!, 'p:sld', {
+      open(path, tag) {
+        if (skip) return;
+        const attrs = tag.attributes;
+        if (path === 'p:sld' && attrs.show && !/^(1|true|on)$/i.test(attrs.show.value)) {
+          hiddenSlide = hidden = true;
+          skip = path;
+        } else if (attrs.hidden && !/^(0|false|off)$/i.test(attrs.hidden.value)) {
+          hidden = true;
+          // cNvPr describes its enclosing shape or group, including its children.
+          skip = path.endsWith('/p:cNvPr') ? path.slice(0, path.lastIndexOf('/p:nv')) : path;
+        } else if (/^p:sld\/p:cSld\/p:spTree(?:\/p:grpSp)*\/p:(sp|graphicFrame)$/.test(path)) {
+          shape = { path, title: false, text: '' };
+        } else if (shape) {
+          const local = path.slice(shape.path.length);
+          if (local === '/p:nvSpPr/p:nvPr/p:ph') shape.title = ['title', 'ctrTitle'].includes(attrs.type?.value);
+          if (local === '/p:txBody/a:p' || local === '/a:graphic/a:graphicData/a:tbl/a:tr/a:tc/a:txBody/a:p') {
+            paragraph = path;
+            if (shape.text) shape.text += '\n\n';
+          } else if (path === paragraph + '/a:br') shape.text += '\n';
+        }
+      },
+      text(path, value) {
+        if (shape && !skip && (path === paragraph + '/a:r/a:t' || path === paragraph + '/a:fld/a:t')) shape.text += value;
+      },
+      close(path) {
+        if (path === paragraph) paragraph = '';
+        if (shape && path === shape.path) {
+          const text = shape.text.trim();
+          if (!skip && text) {
+            if (shape.title && !heading && text.length <= 160) heading = titleOf(text);
+            else body.push(text);
+          }
+          shape = undefined;
+        }
+        if (path === skip) skip = '';
+      },
+    });
+    if (hiddenSlide) continue;
+    const markdown = body.join('\n\n') || heading;
+    if (!markdown) { empty++; continue; }
+    if (lessons.length === 40) throw new DocumentError('Split the presentation into files of at most 40 readable slides.');
+    size += markdown.length;
+    if (size > MAX_TEXT) throw new DocumentError(tooLong);
+    if (heading) assertTrainingMarkdown(heading);
+    assertTrainingMarkdown(markdown);
+    lessons.push({ title: heading || 'Slide ' + (i + 1), markdown });
+  }
+  if (!lessons.length) throw new DocumentError('No visible slides with readable text were found. Add slide text before importing.');
+  const warnings = ['Only slide text was imported. Check reading order, lists and tables. Speaker notes, images, charts and media were omitted.'];
+  if (hidden) warnings.push('Hidden slides and shapes were skipped.');
+  if (empty) warnings.push('Skipped ' + empty + (empty === 1 ? ' slide' : ' slides') +
+    ' without readable text. Check the original for missing instructions.');
+  return { title: titleOf(fallback), lessons, warnings };
 }
 
 async function readPdf(data: Buffer, warnings: string[]): Promise<Block[]> {
@@ -379,8 +605,10 @@ if (process.send && process.argv[2] === '--extract-training-document') {
   process.once('message', async ({ data, extension, fallback }) => {
     try {
       const warnings: string[] = [];
-      const blocks = extension === '.pdf' ? await readPdf(data, warnings) : readWord(data, warnings);
-      process.send!({ preview: splitLessons(blocks, fallback, warnings) });
+      const preview = extension === '.pptx'
+        ? readPresentation(data, fallback)
+        : splitLessons(extension === '.pdf' ? await readPdf(data, warnings) : readWord(data, warnings), fallback, warnings);
+      process.send!({ preview });
     } catch (error) {
       process.send!({ error: error instanceof DocumentError ? error.message : unreadable });
     }
@@ -396,7 +624,9 @@ export async function previewDocument(input: { filename: string; data: Buffer })
   const extension = extname(name).toLowerCase();
   const fallback = name.slice(0, -extension.length).trim();
   if (extension === '.doc') throw new DocumentError('Save the older Word document as .docx first.');
-  if (extension === '.docx' || extension === '.pdf') return readBinary(data, extension, fallback);
-  if (!['.md', '.markdown', '.txt'].includes(extension)) throw new DocumentError('Choose a .docx, PDF, Markdown or UTF-8 text file.');
+  if (extension === '.ppt') throw new DocumentError('Save the older PowerPoint presentation as .pptx first.');
+  if (['.docx', '.pdf', '.pptx'].includes(extension)) return readBinary(data, extension, fallback);
+  if (extension === '.csv' || extension === '.tsv') return spreadsheet(decode(data), extension === '.csv' ? ',' : '\t', fallback);
+  if (!['.md', '.markdown', '.txt'].includes(extension)) throw new DocumentError('Choose a DOCX, PPTX, PDF, Markdown, CSV, TSV or UTF-8 text file.');
   return splitLessons(textBlocks(decode(data)), fallback, []);
 }

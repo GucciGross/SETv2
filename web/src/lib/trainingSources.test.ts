@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { type TrainingDraft, type TrainingPreview, textLimit } from './trainingImport';
-import { previewSources } from './trainingSources';
+import { importPayload, type TrainingDraft, type TrainingPreview, textLimit } from './trainingImport';
+import { appendSourceLabels, previewSources, trainingSheetCsv, type SourceResult } from './trainingSources';
 
 const files = ['Arrival.docx', 'Filing.pdf', 'Closing.txt'].map(name => new File(['sample'], name));
 const preview = (title: string, markdown = 'Read the guide.'): TrainingPreview => ({
@@ -15,6 +15,65 @@ function unfinished() {
 }
 
 describe('previewing several training documents', () => {
+  it('reports only validated contributions, including multiple lessons under the same name', async () => {
+    const results: SourceResult[] = [];
+    const previous = unfinished();
+    const imported = await previewSources([files[0], files[0]], previous, async (_, index) => {
+      expect(results).toHaveLength(index);
+      const part = preview('Start');
+      if (!index) part.lessons.push({ title: 'Next', markdown: 'Read on.' });
+      return part;
+    }, source => results.push(source));
+    expect(results).toEqual([{ name: 'Arrival.docx', count: 2 }, { name: 'Arrival.docx', count: 1 }]);
+    const labels = appendSourceLabels([undefined], results);
+    expect(labels).toEqual([undefined, 'Arrival.docx', 'Arrival.docx', 'Arrival.docx (2)']);
+    expect(appendSourceLabels(labels, [results[1]]).at(-1)).toBe('Arrival.docx (3)');
+    expect(imported.draft.lessons).toHaveLength(labels.length);
+    expect(JSON.stringify(imported)).not.toContain('Arrival.docx');
+    expect(JSON.stringify(importPayload(imported.draft))).not.toContain('Arrival.docx');
+  });
+
+  it('does not mark a file ready after a transport failure or a combined-limit error', async () => {
+    for (const fail of [true, false]) {
+      const ready = vi.fn();
+      const read = vi.fn(async (_file: File, index: number) => {
+        if (!index) return preview('Start');
+        if (fail) throw new Error('Unavailable');
+        return preview('Overflow', 'x'.repeat(textLimit));
+      });
+      await expect(previewSources(files, undefined, read, ready)).rejects.toThrow(/Filing\.pdf/);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(ready.mock.calls).toEqual([[{ name: 'Arrival.docx', count: 1 }]]);
+    }
+  });
+
+  it('includes two example lessons under the five spreadsheet headers', () => {
+    const lines = trainingSheetCsv.trimEnd().split('\r\n');
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toBe('Lesson title,Lesson text,Lesson note,Question,Answer');
+    expect(lines[1]).toContain('Open the desk,');
+    expect(lines[2]).toContain('""Missing items""');
+  });
+
+  it('keeps spreadsheet notes and authored recall through preview, append and publish', async () => {
+    const csv = new File([trainingSheetCsv], 'Library desk handover.csv');
+    const tsv = new File(['Lesson title\tLesson text\nClose\tReturn the keys.'], 'Close.TSV');
+    const rows = [
+      { title: 'Open the desk', markdown: 'Count kits.', note: 'Check the log.',
+        recall: { question: 'Where do you record differences?', answer: 'In the shift log.' } },
+      { title: 'Check returned kits', markdown: 'Check for a case, a reading light and a cable.' },
+    ];
+    const first = await previewSources([csv], undefined, async () => ({
+      title: 'Library desk handover', warnings: [], lessons: rows,
+    }));
+    const extra = { title: 'Close', markdown: 'Return the keys.' };
+    const combined = await previewSources([tsv], first, async () => ({ title: 'Close', warnings: [], lessons: [extra] }));
+    expect(importPayload(combined.draft)).toStrictEqual({
+      requestId: first.draft.requestId, title: 'Library desk handover', description: '', lessons: [...rows, extra],
+    });
+    expect(first.draft.lessons).toHaveLength(2);
+  });
+
   it('reads one at a time, preserving file and lesson order and the first path title', async () => {
     const sequence: string[] = [];
     const result = await previewSources(files, undefined, async (file, index) => {

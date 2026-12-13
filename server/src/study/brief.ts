@@ -7,7 +7,7 @@ import { computeMastery } from './mastery.js';
  * from data the workspace already has:
  *
  * - reviews:   SM-2 cards due now, worst decks first
- * - decaying:  mastery-map pages going amber (overdue cards / failed quizzes)
+ * - decaying:  pages with enough overdue flashcards to need review
  * - next:      ranked suggestions — due-soon unfinished path items, decaying
  *              pages, and backlog rows from Status databases boosted when
  *              they sit next to freshly-edited pages in the link graph
@@ -53,8 +53,8 @@ export async function computeBrief(spaceId: string, userId: string): Promise<Bri
     decks: deckRows.map((d) => ({ id: d.id, notebookId: d.notebook_id, title: d.title, due: Number(d.due) })),
   };
 
-  // — decaying pages (from the mastery map) —
-  const mastery = await computeMastery(spaceId, userId);
+  // Briefs can become shared daily notes. Only due flashcards belong here.
+  const mastery = await computeMastery(spaceId, userId, 'brief');
   const decayingIds = Object.entries(mastery)
     .filter(([, m]) => m.state === 'decaying')
     .sort((a, b) => b[1].signals.reviews.overdue - a[1].signals.reviews.overdue)

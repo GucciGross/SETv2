@@ -16,7 +16,7 @@ const library = fullLibrary.extend({
 }).passthrough();
 const lockSchema = z.object({
   schema: z.literal(1), source: z.literal('https://api.h5p.org/v1/content-types/'),
-  coreApiVersion: z.object({ major: z.literal(1), minor: z.literal(27) }),
+  coreApiVersion: z.object({ major: z.literal(1), minor: z.union([z.literal(27), z.literal(28)]) }),
   bundle: z.object({ file: z.literal('libraries.h5p'), sha256: z.string().regex(/^[a-f0-9]{64}$/), bytes: z.number().int().positive().max(90 * 1048576) }),
   catalog: z.array(fullLibrary.extend({ title: z.string() }).passthrough()).min(1),
   libraries: z.array(library).min(1).max(1024),

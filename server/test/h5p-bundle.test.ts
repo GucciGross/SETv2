@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import AdmZip from 'adm-zip';
 import { fsImplementations } from '@lumieducation/h5p-server';
 import Fastify from 'fastify';
-import { provisionBundledLibraries, verifyBundle } from '../src/h5p/bundle.js';
+import { provisionBundledLibraries, readBundleLock, verifyBundle } from '../src/h5p/bundle.js';
 import { libraryInventory, requireUsableLibrary } from '../src/h5p/libraries.js';
 import { h5pNativeAssetRoutes } from '../src/h5p/native-assets.js';
 
@@ -30,6 +30,18 @@ test('repository H5P bundle contains the complete pinned catalog and all depende
   assert.equal(lock.libraries.length, 145);
   for (const name of ['H5P.GameMap', 'H5P.BranchingScenario', 'H5P.CoursePresentation', 'H5P.InteractiveVideo']) assert.ok(lock.catalog.some(l => l.machineName === name));
 });
+test('accept the existing bundle and new 1.28 locks while rejecting newer core requirements', async () => {
+  const { root, lock } = await fixture();
+  try {
+    for (const minor of [27, 28, 29]) {
+      lock.coreApiVersion.minor = minor;
+      await writeFile(join(root, 'catalog.lock.json'), JSON.stringify(lock));
+      if (minor === 29) await assert.rejects(readBundleLock(root));
+      else assert.equal((await readBundleLock(root)).coreApiVersion.minor, minor);
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('offline provisioning is idempotent, repairs corrupted files and preserves newer/older versions', async () => {
   const { root, target, meta } = await fixture();
   try {

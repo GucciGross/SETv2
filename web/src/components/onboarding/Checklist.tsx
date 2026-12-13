@@ -79,7 +79,7 @@ export default function Checklist({ onRevealWelcome }: { onRevealWelcome?: () =>
               onClick={() => !isDone && go(s.to)}
               className={`w-full flex items-start gap-2.5 py-1.5 px-1 rounded text-left ${isDone ? 'opacity-60 cursor-default' : 'hover:bg-set-panel2/40'}`}
             >
-              <span className={`mt-0.5 shrink-0 ${isDone ? 'text-green-400' : 'text-set-dim'}`}>
+              <span className={`mt-0.5 shrink-0 ${isDone ? 'text-set-ok' : 'text-set-dim'}`}>
                 {isDone ? <Check size={15} /> : <Circle size={15} />}
               </span>
               <span className="flex-1 min-w-0">
@@ -92,7 +92,7 @@ export default function Checklist({ onRevealWelcome }: { onRevealWelcome?: () =>
       </div>
       {complete && (
         <div className="mt-3 pt-3 border-t border-set-border/50 flex items-center gap-2 text-xs text-set-dim">
-          <Sparkles size={13} className="text-green-400" /> All set — this workspace is fully activated.
+          <Sparkles size={13} className="text-set-ok" /> All set — this workspace is fully activated.
         </div>
       )}
       <div className="mt-3 pt-2 border-t border-set-border/40 flex gap-3 text-[11px]">

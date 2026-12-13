@@ -1,7 +1,8 @@
 import { uuid } from './utils';
 import type { Recall } from './learningPaths';
 
-export const sourceTypes = '.docx,.pdf,.md,.markdown,.txt';
+export const sourceTypes = '.docx,.pptx,.pdf,.md,.markdown,.txt,.csv,.tsv';
+export const sourceFormats = 'DOCX, PPTX, text-based PDF, Markdown, TXT, CSV or TSV';
 export const lessonLimit = 40;
 export const textLimit = 200_000;
 
@@ -28,7 +29,8 @@ export interface TrainingDraft {
 
 export function sourceError(file: Pick<File, 'name' | 'size'>) {
   const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
-  if (!sourceTypes.split(',').includes(extension)) return 'Choose a DOCX, text-based PDF, Markdown or TXT file.';
+  if (extension === '.ppt') return 'Save the presentation as a PPTX file first.';
+  if (!sourceTypes.split(',').includes(extension)) return 'Choose a ' + sourceFormats + ' file.';
   if (!file.size) return 'This file is empty. Choose a document with text.';
   if (file.size > 10 * 1024 * 1024) return 'Choose a file of 10 MiB or less.';
 }

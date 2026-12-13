@@ -15,6 +15,7 @@ import { useApp } from '../stores/app';
 import { collapseContext, diffLines } from '../lib/diff';
 import { toast } from '../components/Toast';
 import PageActionMenu from '../components/PageActionMenu';
+import ReadingPreferences from '../components/ReadingPreferences';
 import { PageSkeleton } from '../components/Skeleton';
 import { haptic } from '../lib/haptic';
 
@@ -50,7 +51,7 @@ function Comments({ pageId, canEdit }: { pageId: string; canEdit: boolean }) {
 
   return (
     <div className="mt-8 border-t border-set-border pt-4">
-      <button className="flex min-h-10 items-center gap-1.5 text-sm text-set-dim hover:text-set-text mb-3" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button className="mb-3 flex min-h-11 items-center gap-2 text-sm font-medium text-set-dim hover:text-set-text" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <MessageSquare size={14} /> Comments {comments.length > 0 && <span className="text-xs">({comments.length})</span>}
       </button>
       {open && (
@@ -58,7 +59,7 @@ function Comments({ pageId, canEdit }: { pageId: string; canEdit: boolean }) {
           <div className="space-y-3 mb-3">
             {comments.map((c) => (
               <div key={c.id} className="flex gap-2.5">
-                <div className="w-7 h-7 rounded-full bg-set-accent/30 flex items-center justify-center text-xs font-bold text-blue-100 shrink-0">
+                <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-set-panel2 text-xs font-semibold text-set-text">
                   {c.author_name?.[0]?.toUpperCase()}
                 </div>
                 <div className="flex-1 min-w-0">
@@ -66,7 +67,7 @@ function Comments({ pageId, canEdit }: { pageId: string; canEdit: boolean }) {
                     {c.author_name} · {new Date(c.created_at).toLocaleString()}
                     {c.author_id === user?.id && (
                       <button
-                        className="ml-2 hover:text-red-400"
+                        className="ml-2 hover:text-set-err"
                         onClick={async () => {
                           await api.del(`/comments/${c.id}`);
                           load();
@@ -76,7 +77,7 @@ function Comments({ pageId, canEdit }: { pageId: string; canEdit: boolean }) {
                       </button>
                     )}
                   </div>
-                  <div className="text-sm text-set-text whitespace-pre-wrap">{renderBody(c.body)}</div>
+                  <div className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-set-text">{renderBody(c.body)}</div>
                 </div>
               </div>
             ))}
@@ -84,7 +85,7 @@ function Comments({ pageId, canEdit }: { pageId: string; canEdit: boolean }) {
           </div>
           {canEdit && <div className="flex gap-2">
             <textarea
-              className="set-input resize-none"
+              className="set-input min-w-0 resize-none max-md:text-base"
               aria-label="Add a comment"
               rows={2}
               placeholder="Add a comment…"
@@ -136,7 +137,7 @@ function VersionHistory({ pageId, currentMarkdown, onRestored }: { pageId: strin
   };
 
   if (versions.length === 0) {
-    return <p className="text-xs text-set-dim p-2">No history yet — it fills in as the page is edited.</p>;
+    return <p className="p-2 text-sm leading-relaxed text-set-dim">No history yet — it fills in as the page is edited.</p>;
   }
   return (
     <div className="p-2 space-y-1">
@@ -469,7 +470,7 @@ function PageContent() {
   const canEdit = role === 'owner' || role === 'editor';
   const [progressRevision, setProgressRevision] = useState(0);
   const { page, title, load, loadFailed, changeTitle, saveTitle, onTyping, saveMarkdown,
-    status, retry, loadLatest, downloadDraft, updateLesson } = usePageDraft(pageId, spaceId);
+    status, retry, loadLatest, downloadDraft, updateLesson, noteGuard } = usePageDraft(pageId, spaceId);
   const [tab, setTab] = useState<'backlinks' | 'mentions' | 'history' | 'checkpoints' | 'map'>('backlinks');
   const [backlinks, setBacklinks] = useState<any[]>([]);
   const [outgoing, setOutgoing] = useState<any[]>([]);
@@ -558,29 +559,31 @@ function PageContent() {
   const linkify = (pageId: string) => () => navigate(`/app/space/${spaceId}/page/${pageId}`);
 
   return (
-    <div className="flex h-full">
-      <div className="flex-1 overflow-y-auto overflow-x-hidden">
-        <div className="max-w-3xl mx-auto px-4 sm:px-8 py-6">
-          {spaceId && pageId === page.id && <PathLessonBar spaceId={spaceId} pageId={page.id}
+    <div className="relative flex h-full min-w-0">
+      <div data-reading-page className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+        <div className="set-view !max-w-[53rem] xl:!px-8">
+          {spaceId && pageId === page.id && <PathLessonBar spaceId={spaceId} pageId={page.id} noteGuard={noteGuard}
             progressRevision={progressRevision} lessons={surfaces.paths ? page.lessons : undefined} onProgress={updateLesson} />}
-          <div className="flex items-start gap-3 group">
-            <span className="text-4xl mt-1">{page.icon ?? ''}</span>
-            <div className="flex-1 min-w-0">
+          <header className="border-b border-set-border pb-3">
+            <div className="flex min-w-0 items-start gap-3">
+              {page.icon && <span className="mt-0.5 shrink-0 text-3xl">{page.icon}</span>}
               {canEdit ? <input
                 aria-label="Page title"
-                className="text-3xl font-bold bg-transparent outline-none w-full text-white placeholder:text-set-dim"
+                className="set-display min-w-0 flex-1 bg-transparent py-0.5 !text-[2rem] text-set-text outline-none placeholder:text-set-dim focus:shadow-[inset_0_-1px_rgb(var(--set-accent))] sm:!text-[2.625rem]"
                 value={title}
                 placeholder="Untitled"
                 onChange={(e) => changeTitle(e.target.value)}
                 onBlur={saveTitle}
                 onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-              /> : <h1 className="text-3xl font-bold break-words">{page.title || 'Untitled'}</h1>}
-              <div className="text-xs text-set-dim mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                {page.is_daily && <span className="text-amber-300">daily note</span>}
+              /> : <h1 className="set-display min-w-0 break-words text-[2rem] sm:text-[2.625rem]">{page.title || 'Untitled'}</h1>}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-set-dim">
+                {page.is_daily && <span className="font-medium text-set-warn">daily note</span>}
                 {status === 'idle' ? <>
                   <span className="hidden sm:inline">updated {new Date(page.updated_at).toLocaleString()}</span>
                   <span className="sm:hidden">updated {new Date(page.updated_at).toLocaleDateString()}</span>
-                </> : <span className="min-w-20 text-xs" role="status">
+                </> : <span className="min-w-20 font-medium text-set-text" role="status">
                   {status === 'saved' ? 'Saved' : status === 'saving' ? 'Saving…' : 'Unsaved'}
                 </span>}
                 {wordCount > 0 && (
@@ -588,8 +591,11 @@ function PageContent() {
                     {wordCount.toLocaleString()} words · ~{readMinutes} min read
                   </span>
                 )}
+              </div>
+              <div className="-mx-2 flex min-w-0 flex-wrap items-center text-sm [&>button]:min-h-11">
+                <ReadingPreferences />
                 <button
-                  className="set-btn-ghost inline-flex items-center gap-1"
+                  className="set-btn-ghost inline-flex items-center gap-1.5"
                   onClick={async () => {
                     // JS download keeps iOS standalone in-app (direct links can kick to Safari)
                     const res = await api.raw(`/pages/${page.id}/export.md`);
@@ -602,7 +608,7 @@ function PageContent() {
                     URL.revokeObjectURL(url);
                   }}
                 >
-                  <Download size={12} /> export .md
+                  <Download size={14} aria-hidden /> export .md
                 </button>
                 {canEdit && <ShareMenu pageId={page.id} />}
                 {canEdit && <QuizButton pageId={page.id} onDeck={(deckId) => spaceId && navigate(`/app/space/${spaceId}/notebook/none/deck/${deckId}`)} />}
@@ -611,9 +617,9 @@ function PageContent() {
                 )}
               </div>
             </div>
-          </div>
+          </header>
           {(status === 'failed' || status === 'conflict') && (
-            <div role="alert" className="sticky top-2 z-10 mt-3 rounded-lg border border-set-border bg-set-panel px-3 pt-2 text-sm shadow-card">
+            <div role="alert" className="sticky top-2 z-10 mt-3 rounded-lg border border-set-warn/60 bg-set-panel px-4 pt-3 text-sm leading-relaxed shadow-card">
               <p>{status === 'conflict'
                 ? 'Another edit changed this page. Download your draft before loading the latest version.'
                 : 'Could not save. Your changes are still in this tab.'}</p>
@@ -624,7 +630,7 @@ function PageContent() {
               </div>
             </div>
           )}
-          <div className="mt-4">
+          <div data-reading-body className="mt-3 sm:mt-5">
             <Editor key={canEdit ? 'editor' : 'reader'} readOnly={!canEdit} markdown={page.markdown}
               onSave={saveMarkdown} onTyping={onTyping} onWikiClick={openWikiLink} onReady={canEdit ? registerEditor : undefined} />
           </div>
@@ -632,7 +638,7 @@ function PageContent() {
               the same panel under the editor where phones/tablets can reach it */}
           {checkpoints.length > 0 && (
             <details id="page-checkpoints" className="mt-6 border-t border-set-border pt-3 xl:hidden">
-              <summary className="cursor-pointer select-none flex items-center gap-1.5 text-sm text-set-dim hover:text-set-text">
+              <summary className="flex min-h-11 cursor-pointer select-none items-center gap-2 text-sm font-medium text-set-dim hover:text-set-text">
                 <Flag size={13} /> Checkpoints ({checkpoints.filter((c) => c.passed).length}/{checkpoints.length} passed)
               </summary>
               <div className="mt-3">
@@ -646,35 +652,38 @@ function PageContent() {
       </div>
 
       {/* Linked mentions side panel */}
-      <div className="w-64 shrink-0 border-l border-set-border bg-set-panel/60 overflow-y-auto hidden xl:block">
-        <div className="flex border-b border-set-border text-sm">
+      <div className="hidden w-64 shrink-0 overflow-y-auto border-l border-set-border bg-set-panel/50 xl:block 2xl:w-72">
+        <div role="group" aria-label="Page details" className="grid grid-cols-5 border-b border-set-border px-2 pt-2 text-sm">
           {(['backlinks', 'mentions', 'map', 'history', 'checkpoints'] as const).map((t) => (
             <button
               key={t}
-              className={`flex-1 py-2.5 px-1 capitalize ${tab === t ? 'text-white border-b-2 border-set-accent' : 'text-set-dim hover:text-set-text'}`}
+              aria-pressed={tab === t}
+              className="group relative min-h-11 rounded-t-md text-set-dim hover:bg-set-panel2 hover:text-set-text aria-pressed:text-set-text"
               onClick={() => setTab(t)}
               title={t === 'map' ? 'Local graph — this page’s neighborhood' : t}
             >
-              {t === 'backlinks' ? <span className="flex items-center justify-center gap-1"><Link2 size={12} /> {backlinks.length}</span> : t === 'mentions' ? <span className="flex items-center justify-center gap-1"><MailQuestion size={12} /> {mentions.length}</span> : t === 'map' ? <span className="flex items-center justify-center"><Waypoints size={12} /></span> : t === 'history' ? <span className="flex items-center justify-center gap-1"><History size={12} /></span> : <span className="flex items-center justify-center gap-1"><Flag size={12} /> {checkpoints.length}</span>}
+              <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-set-accent [clip-path:inset(0_100%_0_0)] group-aria-pressed:[clip-path:inset(0)] motion-safe:group-hover:transition-[clip-path] ease-out" />
+              {t === 'backlinks' ? <span className="flex items-center justify-center gap-1"><Link2 size={15} /> {backlinks.length}</span> : t === 'mentions' ? <span className="flex items-center justify-center gap-1"><MailQuestion size={15} /> {mentions.length}</span> : t === 'map' ? <span className="flex items-center justify-center"><Waypoints size={15} /></span> : t === 'history' ? <span className="flex items-center justify-center gap-1"><History size={15} /></span> : <span className="flex items-center justify-center gap-1"><Flag size={15} /> {checkpoints.length}</span>}
             </button>
           ))}
         </div>
-        <div className="p-2 space-y-1">
+        <div className="space-y-1 p-3">
+          <p className="set-kicker px-2 pb-1 pt-2 capitalize">{tab}</p>
           {tab === 'backlinks' && (
             <>
               {backlinks.map((b) => (
-                <button key={b.id} onClick={linkify(b.id)} className="w-full text-left px-2 py-1.5 rounded hover:bg-set-panel2 text-sm flex items-center gap-1.5">
+                <button key={b.id} onClick={linkify(b.id)} className="flex min-h-10 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-set-panel2">
                   <span>{b.icon ?? ''}</span>
                   <span className="truncate flex-1">{b.title}</span>
                   <ArrowUpRight size={12} className="text-set-dim" />
                 </button>
               ))}
-              {backlinks.length === 0 && <p className="text-xs text-set-dim p-2">No backlinks yet. Add [[links]] in other pages.</p>}
+              {backlinks.length === 0 && <p className="p-2 text-sm leading-relaxed text-set-dim">No backlinks yet. Add [[links]] in other pages.</p>}
               {outgoing.length > 0 && (
                 <>
-                  <div className="text-[10px] uppercase text-set-dim px-2 pt-3 pb-1">Outgoing</div>
+                  <div className="set-kicker px-2 pb-1 pt-3">Outgoing</div>
                   {outgoing.map((b) => (
-                    <button key={b.id} onClick={linkify(b.id)} className="w-full text-left px-2 py-1.5 rounded hover:bg-set-panel2 text-sm flex items-center gap-1.5 opacity-70">
+                    <button key={b.id} onClick={linkify(b.id)} className="flex min-h-10 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-set-panel2 opacity-70">
                       <span>{b.icon ?? ''}</span>
                       <span className="truncate flex-1">{b.title}</span>
                     </button>
@@ -686,13 +695,13 @@ function PageContent() {
           {tab === 'mentions' && (
             <>
               {mentions.map((m) => (
-                <button key={m.id} onClick={linkify(m.id)} className="w-full text-left px-2 py-1.5 rounded hover:bg-set-panel2 text-sm flex items-center gap-1.5">
+                <button key={m.id} onClick={linkify(m.id)} className="flex min-h-10 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-set-panel2">
                   <span>{m.icon ?? ''}</span>
                   <span className="truncate flex-1">{m.title}</span>
                   <span className="text-[10px] text-set-dim">unlinked</span>
                 </button>
               ))}
-              {mentions.length === 0 && <p className="text-xs text-set-dim p-2">No unlinked mentions found.</p>}
+              {mentions.length === 0 && <p className="p-2 text-sm leading-relaxed text-set-dim">No unlinked mentions found.</p>}
             </>
           )}
           {tab === 'history' && <VersionHistory pageId={page.id} currentMarkdown={page.markdown} onRestored={canEdit ? load : undefined} />}

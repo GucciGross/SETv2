@@ -1,0 +1,112 @@
+.set-sidebar { width: 256px; }
+.set-sidebar-head { padding: 6px 14px 12px; }
+.set-sidebar-scroll { padding: 0 12px 18px; }
+.set-sidebar-scroll nav { margin-block: 14px; }
+.set-account { display: flex; align-items: center; gap: 6px; padding: 12px; }
+.set-account button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; }
+
+.set-nav-link,
+.set-nav-section {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 39px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  font-weight: 500;
+  font-size: 14px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.set-nav-section {
+  width: 100%;
+  gap: 6px;
+  padding-left: 6px;
+  color: rgb(var(--set-dim));
+  font-weight: 600;
+  font-size: 12px;
+}
+.set-nav-link svg { color: rgb(var(--set-dim)); flex-shrink: 0; }
+.set-nav-link[aria-current] { color: rgb(var(--set-accent)); font-weight: 650; }
+.set-nav-link[aria-current] svg { color: currentColor; }
+.set-nav-link::before, .set-modes::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  background: rgb(var(--set-accent) / .11);
+  clip-path: inset(0 100% 0 0 round 8px);
+  transition: clip-path 185ms var(--set-ease);
+}
+.set-nav-link[aria-current]::before { clip-path: inset(0 round 8px); }
+.set-modes {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 12px;
+  padding: 3px;
+  background: rgb(var(--set-panel2));
+  border-radius: 10px;
+}
+.set-modes::before {
+  inset: 3px;
+  background: rgb(var(--set-panel));
+  clip-path: inset(0 50% 0 0 round 7px);
+}
+.set-modes[data-mode="studio"]::before { clip-path: inset(0 0 0 50% round 7px); }
+.set-modes button {
+  min-height: 32px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgb(var(--set-dim));
+}
+.set-modes button[aria-pressed=true] { color: rgb(var(--set-text)); }
+.set-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid rgb(var(--set-border));
+  gap: 5px;
+  padding: 16px 0 8px;
+}
+.set-quick-actions .set-btn { display: flex; justify-content: center; align-items: center; padding: 6px 0; gap: 4px; font-size: 12px; }
+.set-quick-actions svg { color: rgb(var(--set-dim)); }
+.set-sidebar[data-rail=true] :is(.set-sidebar-head, .set-sidebar-scroll, .set-account) { padding-inline: 10px; }
+.set-sidebar[data-rail=true] :is(.set-sidebar-head > div, .set-nav-link) { justify-content: center; }
+.set-sidebar[data-rail=true] .set-quick-actions { grid-template-columns: 1fr; }
+.set-sidebar[data-rail=true] .set-account { flex-direction: column; }
+
+@media (hover: hover) and (pointer: fine) {
+  .set-nav-link:not([aria-current]):hover { background: rgb(var(--set-panel2) / .75); }
+  .set-nav-section:hover, .set-modes button:hover { color: rgb(var(--set-text)); }
+}
+@media (min-width: 768px) {
+  .set-sidebar[data-rail=true] { width: 66px; }
+}
+@media (max-width: 767px) {
+  .set-sidebar {
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition: transform 215ms var(--set-ease), visibility 0s 215ms;
+  }
+  .set-sidebar[data-shown=true] {
+    visibility: visible;
+    transform: translateX(0);
+    transition-delay: 0s;
+  }
+  .set-sidebar::before { content: ''; position: absolute; inset: 0 100% 0 -12px; background: inherit; }
+  .set-sidebar :is(.set-nav-link, .set-nav-section, .set-quick-actions button, .set-account button) { min-height: 44px; }
+  .set-account button { min-width: 44px; }
+  .set-modes button { min-height: 40px; }
+  .app-shell header [aria-label="AI connection settings"] span { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .set-notifications { animation: set-notifications-in 165ms var(--set-ease); }
+  @keyframes set-notifications-in { from { opacity: 0; transform: translateY(-3px) scale(.98); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .set-sidebar, .set-modes::before, .set-nav-link::before { transition: none; }
+}

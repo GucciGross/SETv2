@@ -9,10 +9,13 @@ const preview = {
 describe('training import', () => {
   it('checks extension and file size before uploading', () => {
     const size = 10 * 1024 * 1024;
-    for (const name of ['guide.DOCX', 'guide.pdf', 'guide.md', 'guide.markdown', 'guide.txt']) {
+    for (const name of ['guide.DOCX', 'deck.PPTX', 'guide.pdf', 'guide.md', 'guide.markdown', 'guide.txt', 'course.CSV', 'course.tsv']) {
       expect(sourceError({ name, size })).toBeUndefined();
     }
     expect(sourceError({ name: 'guide.pdf.exe', size })).toBeTruthy();
+    expect(sourceError({ name: 'deck.ppt', size })).toContain('Save the presentation as a PPTX');
+    expect(sourceError({ name: 'deck.pptm', size })).toBeTruthy();
+    expect(sourceError({ name: 'course.xlsx', size })).toContain('CSV or TSV');
     expect(sourceError({ name: 'guide.txt', size: 0 })).toBeTruthy();
     expect(sourceError({ name: 'guide.md', size: size + 1 })).toBeTruthy();
   });

@@ -10,21 +10,26 @@ import {
   type Lesson, type TrainingDraft, type TrainingPreview,
 } from '../lib/trainingImport';
 import { confirmDialog } from './Confirm';
+import LearnerPreview from './TrainingPreview';
 import TrainingSources from './TrainingSources';
+import SopChanges from './SopChanges';
 import RecallFields from './RecallFields';
 import RecallReview, { type Suggestion } from './RecallReview';
+import { GamePicker, type GameChoice, type GameResult } from './h5p/TrainingGame';
 import { suggestRecall } from '../lib/recallSuggestions';
+import { appendSourceLabels } from '../lib/trainingSources';
 
 interface Props {
   spaceId: string;
   revision?: TrainingPreview;
+  compare?: { name: string; title: string };
   saved?: SavedTrainingDraft;
   onSaved: (requestId: string) => void;
-  onCreated: (path: LearningPath) => void;
+  onCreated: (path: LearningPath, result: GameResult) => void;
   onCancel: () => void;
 }
 
-const field = 'set-input block mt-1 max-md:text-base';
+const field = 'set-input mt-1.5 block min-h-11 font-normal max-md:text-base';
 const action = 'set-btn-ghost inline-flex min-h-11 items-center justify-center gap-1.5 disabled:opacity-40 disabled:pointer-events-none';
 const discard = (saved: boolean) => confirmDialog({
   title: saved ? 'Discard unsaved changes?' : 'Discard this import?',
@@ -32,13 +37,16 @@ const discard = (saved: boolean) => confirmDialog({
   confirmLabel: saved ? 'Discard changes' : 'Discard import', cancelLabel: 'Keep editing', danger: true,
 });
 
-export default function TrainingImport({ spaceId, revision: source, saved, onSaved, onCreated, onCancel }: Props) {
-  const revision = !!source || !!saved?.revision;
+export default function TrainingImport({ spaceId, revision: source, compare, saved, onSaved, onCreated, onCancel }: Props) {
+  const revision = (!!source && !compare) || !!saved?.revision;
+  const [gameChoice, setGameChoice] = useState<GameChoice>('auto');
   const [adding, setAdding] = useState(false);
   const [selecting, setSelecting] = useState(false);
-  const [warnings, setWarnings] = useState<string[]>(saved?.warnings ?? source?.warnings ?? []);
-  const [initial] = useState(() => saved ? resumeDraft(saved) : source && startDraft(source));
+  const [warnings, setWarnings] = useState<string[]>(saved?.warnings ?? (compare ? [] : source?.warnings) ?? []);
+  const [initial] = useState(() => saved ? resumeDraft(saved) : source && !compare ? startDraft(source) : undefined);
   const [draft, setDraft] = useState<TrainingDraft | undefined>(initial);
+  const [sources, setSources] = useState<(string | undefined)[]>(() => initial?.lessons.map(() => undefined) ?? []);
+  const [highlight, setHighlight] = useState<string>();
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [notice, setNotice] = useState('');
   const [index, setIndex] = useState(0);
@@ -53,6 +61,8 @@ export default function TrainingImport({ spaceId, revision: source, saved, onSav
   const dirty = draft !== initial || selecting || !!suggestions.length;
   const coverage = draft?.lessons.filter(l => l.recall?.question.trim() && l.recall.answer.trim()).length ?? 0;
   const lesson = draft?.lessons[index];
+  const currentSource = sources[index];
+  const related = sources.filter(name => name === currentSource).length;
   const limit = draft?.lessons.length === lessonLimit;
   const endpoint = '/spaces/' + spaceId + '/training';
 
@@ -141,11 +151,12 @@ export default function TrainingImport({ spaceId, revision: source, saved, onSav
     setActionInFlight('import');
     setError('');
     try {
-      const { path } = await api.post<{ path: LearningPath }>(endpoint + '/import', {
+      const { path, game, gameError } = await api.post<{ path: LearningPath } & GameResult>(endpoint + '/import', {
+        activity: gameChoice === 'none' ? undefined : gameChoice,
         ...importPayload(draft), draftVersion: saved?.version,
       });
       finished.current = true;
-      onCreated(path);
+      onCreated(path, { game, gameError });
     } catch (reason) {
       setActionInFlight(undefined);
       if (reason instanceof ApiError && reason.status === 409 && saved) { conflict(); return; }
@@ -170,15 +181,24 @@ export default function TrainingImport({ spaceId, revision: source, saved, onSav
     if (draft) revise(draft.lessons.map((item, i) => i === index ? { ...item, ...change } : item), index);
   }
 
+  // Only structural edits move origins. Pair them with their lessons for
+  // the operation, then keep the saveable draft free of document metadata.
+  function changeOrder(change: (rows: { lesson: Lesson; source?: string }[]) => void, next: number, moveFocus = false) {
+    if (!draft) return;
+    const rows = draft.lessons.map((lesson, i) => ({ lesson, source: sources[i] }));
+    change(rows);
+    setHighlight(undefined);
+    setSources(rows.map(row => row.source));
+    revise(rows.map(row => row.lesson), next, moveFocus);
+  }
+
   function move(offset: -1 | 1) {
     if (!draft) return;
-    const lessons = [...draft.lessons];
     const next = index + offset;
-    [lessons[next], lessons[index]] = [lessons[index], lessons[next]];
-    revise(lessons, next);
+    changeOrder(rows => { [rows[next], rows[index]] = [rows[index], rows[next]]; }, next);
     // Moving to either end disables the button that had keyboard focus.
     if (next === 0) focus('moveDown');
-    if (next === lessons.length - 1) focus('moveUp');
+    if (next === draft.lessons.length - 1) focus('moveUp');
   }
 
   function split() {
@@ -189,9 +209,7 @@ export default function TrainingImport({ spaceId, revision: source, saved, onSav
       content.current.focus();
       return;
     }
-    const lessons = [...draft.lessons];
-    lessons.splice(index, 1, ...parts);
-    revise(lessons, index + 1, true);
+    changeOrder(rows => rows.splice(index, 1, ...parts.map(lesson => ({ lesson, source: currentSource }))), index + 1, true);
   }
 
   async function remove() {
@@ -200,8 +218,37 @@ export default function TrainingImport({ spaceId, revision: source, saved, onSav
       title: 'Remove lesson ' + (index + 1) + '?', body: 'This removes the lesson and any recall question from the draft.',
       confirmLabel: 'Remove lesson', cancelLabel: 'Keep lesson', danger: true,
     })) return;
-    const lessons = draft.lessons.filter((_, i) => i !== index);
-    revise(lessons, Math.min(index, lessons.length - 1), true);
+    changeOrder(rows => rows.splice(index, 1), Math.min(index, draft.lessons.length - 2), true);
+  }
+
+  function reviewUpload(next: TrainingDraft, warnings: string[], labels: (string | undefined)[], combined = false) {
+    const first = draft?.lessons.length ?? 0;
+    // Prepare new lessons only, after any comparison. Never add an old
+    // answer to a changed procedure or restore a deliberately removed one.
+    let prepared = 0;
+    const lessons = next.lessons.map((row, i) => {
+      const recall = i >= first && suggestRecall(row);
+      if (!recall) return row;
+      prepared++;
+      return { ...row, recall };
+    });
+    setDraft({ ...next, lessons });
+    setSources(labels);
+    setHighlight(undefined);
+    setWarnings(warnings);
+    setIndex(first);
+    setSelecting(false);
+    setAdding(false);
+    setError('');
+    setNotice([combined && 'Using the first document’s title. You can change it here.',
+      prepared > 0 && ('Prepared ' + prepared + (prepared === 1 ? ' recall question' : ' recall questions') + ' for daily practice. Review or remove them in each lesson.'),
+    ].filter(Boolean).join(' '));
+    focus(draft ? 'lessonTitle' : 'title');
+  }
+
+  if (compare && source && !draft) {
+    return <SopChanges endpoint={endpoint} original={source} {...compare} onChange={setSelecting} onCancel={cancel}
+      onReview={result => reviewUpload(result.draft, result.warnings, result.labels)} />;
   }
 
   if (draft && suggestions.length) {
@@ -219,10 +266,12 @@ export default function TrainingImport({ spaceId, revision: source, saved, onSav
   }
 
   return (
-    <form ref={form} aria-label={revision ? 'New revision' : 'Import training'} className="text-sm text-set-text" onSubmit={event => event.preventDefault()}>
-      <h1 className="text-2xl font-bold">{adding ? 'Add documents' : saved ? 'Resume draft' : revision ? 'New revision' : 'Import training'}</h1>
-      <p className="mt-1 text-set-dim">{adding
+    <form ref={form} aria-label={compare ? 'New refresher' : revision ? 'New revision' : 'Import training'} className={'text-sm text-set-text ' + (!draft || adding ? 'mx-auto max-w-3xl' : '')} onSubmit={event => event.preventDefault()}>
+      <h1 className="set-display text-4xl sm:text-[2.625rem]">{adding ? 'Add documents' : saved ? 'Resume draft' : compare ? 'New refresher' : revision ? 'New revision' : 'Import training'}</h1>
+      <p className="mt-2 max-w-prose text-[0.9375rem] leading-relaxed text-set-dim">{adding
         ? 'New lessons go after the current ones. Your edits and questions stay in the draft.'
+        : compare
+        ? 'Review the selected lessons and questions. This creates a separate path with new pages. The original assignments and progress stay unchanged.'
         : revision
         ? 'Create a separate path with new lesson pages. Check each copied question against your edits. The original path and progress stay unchanged.'
         : draft
@@ -231,62 +280,54 @@ export default function TrainingImport({ spaceId, revision: source, saved, onSav
       {!draft || !lesson || adding ? (
         <TrainingSources endpoint={endpoint} existing={draft && { draft, warnings }} onChange={setSelecting}
           onCancel={draft ? () => { setSelecting(false); setAdding(false); focus('addDocuments'); } : cancel}
-          onReady={(result, count) => {
-            const first = draft?.lessons.length ?? 0;
-            setDraft(result.draft);
-            setWarnings(result.warnings);
-            setIndex(first);
-            setSelecting(false);
-            setAdding(false);
-            setError('');
-            setNotice(!draft && count > 1 ? 'Using the first document’s title. You can change it here.' : '');
-            focus(draft ? 'lessonTitle' : 'title');
-          }} />
+          onReady={(result, added) => reviewUpload(result.draft, result.warnings, appendSourceLabels(sources, added), !draft && added.length > 1)} />
       ) : (
-        <fieldset disabled={busy} className="mt-5 min-w-0 space-y-4 pb-3">
-          {warnings.length > 0 && <ul className="list-disc pl-5 text-set-warn break-words">
+        <fieldset disabled={busy} className="mt-6 min-w-0 space-y-5 pb-3">
+          {warnings.length > 0 && <ul className="list-disc space-y-1 break-words border-l-2 border-set-warn pl-6 text-set-warn">
             {warnings.map((warning, i) => <li key={i}>{warning}</li>)}
           </ul>}
-          <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <div className="grid items-start gap-4 font-medium md:grid-cols-[minmax(13rem,1fr)_minmax(0,2fr)] md:gap-7">
             <label>Path title
               <input name="title" autoFocus={!!revision} required value={draft.title} maxLength={160} className={field}
                 onChange={e => { setDraft({ ...draft, title: e.target.value }); setError(''); }} />
             </label>
             <label>Description
-              <textarea name="description" rows={2} maxLength={2000} placeholder="Optional" className={field}
+              <textarea name="description" rows={1} maxLength={2000} placeholder="Optional" className={field + ' max-h-40 resize-y [field-sizing:content]'}
                 value={draft.description} onChange={e => { setDraft({ ...draft, description: e.target.value }); setError(''); }} />
             </label>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <span tabIndex={-1} id="recall-coverage" role="status" className="tabular-nums text-set-dim focus:outline-none">
-              {coverage} of {draft.lessons.length} {draft.lessons.length === 1 ? 'lesson has' : 'lessons have'} a recall question
-            </span>
-            {draft.lessons.some(item => !item.recall) && <button type="button" className="set-btn min-h-11" onClick={reviewQuestions}>
-              Suggest questions
-            </button>}
-          </div>
-          {notice && <p role="status" className="text-set-dim">{notice}</p>}
-          <div className="grid gap-4 border-y border-set-border py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <div className="grid gap-5 border-y border-set-border py-4 md:grid-cols-[minmax(13rem,1fr)_minmax(0,2fr)] md:gap-7 md:py-5">
             <div className="min-w-0">
               <div className="flex items-center justify-between">
-                <h3 className="font-medium tabular-nums">Lessons ({draft.lessons.length})</h3>
+                <h3 className="font-semibold tabular-nums">Lessons ({draft.lessons.length})</h3>
                 <button type="button" className={action} disabled={limit}
-                  onClick={() => revise([...draft.lessons, { title: '', markdown: '' }], draft.lessons.length, true)}>
+                  onClick={() => changeOrder(rows => rows.push({ lesson: { title: '', markdown: '' } }), draft.lessons.length, true)}>
                   <Plus size={16} />Add lesson
                 </button>
               </div>
-              <ol className="max-h-32 overflow-auto overscroll-contain p-1 md:max-h-96">
+              <ol aria-label="Lesson outline" className="my-1 max-h-44 space-y-1 overflow-auto overscroll-contain p-1 md:max-h-96">
                 {draft.lessons.map((item, i) => <li key={i}>
                   <button type="button" aria-current={i === index ? 'step' : undefined}
-                    className="group relative flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-set-panel2 aria-[current=step]:bg-set-accent/10"
+                    aria-describedby={sources[i] ? 'lesson-source-' + i : undefined}
+                    className="group relative flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2 text-left hover:bg-set-panel2 aria-[current=step]:bg-set-accent/10 aria-[current=step]:font-medium"
+                    onPointerEnter={event => { if (event.pointerType === 'mouse') setHighlight(sources[i]); }}
+                    onPointerLeave={() => setHighlight(undefined)}
+                    onFocus={() => setHighlight(sources[i])}
+                    onBlur={() => setHighlight(undefined)}
                     onClick={event => {
                       setIndex(i);
                       setError('');
                       if (event.detail === 0) focus('lessonTitle');
                     }}>
-                    <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 bg-set-accent [clip-path:inset(50%_0)] group-aria-[current=step]:[clip-path:inset(0)] motion-safe:group-hover:transition-[clip-path] duration-150 ease-out" />
+                    <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 bg-set-accent [clip-path:inset(50%_0)] group-aria-[current=step]:[clip-path:inset(0)] motion-safe:group-hover:transition-[clip-path] ease-out" />
                     <span className="tabular-nums text-set-dim">{i + 1}.</span>
-                    <span className="min-w-0 break-words">{item.title.trim() || 'Untitled lesson'}</span>
+                    <span className="min-w-0 break-words">
+                      {item.title.trim() || 'Untitled lesson'}
+                      {sources[i] && <span id={'lesson-source-' + i} aria-hidden
+                        className={`mt-0.5 block text-xs font-normal ${sources[i] === (highlight ?? currentSource) ? 'text-set-accent' : 'text-set-dim'}`}>
+                        {sources[i]}
+                      </span>}
+                    </span>
                     {item.recall?.question.trim() && item.recall.answer.trim() && <>
                       <CircleCheck size={15} className="ml-auto shrink-0 text-set-accent" aria-hidden />
                       <span className="sr-only">Has recall question</span>
@@ -298,22 +339,39 @@ export default function TrainingImport({ spaceId, revision: source, saved, onSav
                 : <button type="button" className={action + ' mt-1'} name="addDocuments" onClick={() => setAdding(true)}>
                     <FilePlus2 size={16} aria-hidden />Add documents
                   </button>}
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-set-border pt-4">
+                <span tabIndex={-1} id="recall-coverage" role="status" className="tabular-nums text-set-dim focus:outline-none">
+                  {coverage} of {draft.lessons.length} {draft.lessons.length === 1 ? 'lesson has' : 'lessons have'} a recall question
+                </span>
+                {draft.lessons.some(item => !item.recall) && <button type="button" className="set-btn min-h-11" onClick={reviewQuestions}>
+                  Suggest questions
+                </button>}
+                {notice && <p role="status" className="w-full text-set-dim">{notice}</p>}
+              </div>
+              <div className="mt-4 border-t border-set-border pt-4">
+                <GamePicker spaceId={spaceId} choice={gameChoice} onChange={setGameChoice} optional />
+              </div>
             </div>
-            <div className="min-w-0 space-y-3">
+            <div className="min-w-0 space-y-4 border-t border-set-border pt-3 md:border-l md:border-t-0 md:pl-7 md:pt-0">
               <div className="flex items-center">
-                <h3 className="mr-auto tabular-nums font-medium" aria-live="polite">Lesson {index + 1} of {draft.lessons.length}</h3>
+                <div className="mr-auto min-w-0">
+                  <h3 className="font-semibold tabular-nums" aria-live="polite">Lesson {index + 1} of {draft.lessons.length}</h3>
+                  {currentSource && <p className="mt-1 break-words text-xs text-set-dim">
+                    {currentSource} · {related} {related === 1 ? 'lesson' : 'lessons'}
+                  </p>}
+                </div>
                 <button type="button" name="moveUp" aria-label="Move lesson up" title="Move lesson up" className={action + ' w-11'} disabled={!index} onClick={() => move(-1)}><ArrowUp size={16} /></button>
                 <button type="button" name="moveDown" aria-label="Move lesson down" title="Move lesson down" className={action + ' w-11'} disabled={index === draft.lessons.length - 1} onClick={() => move(1)}><ArrowDown size={16} /></button>
                 <button type="button" aria-label="Remove lesson" title="Remove lesson" className={action + ' w-11'} disabled={draft.lessons.length === 1} onClick={remove}><Trash2 size={16} /></button>
               </div>
-              <label className="block">Lesson title
+              <label className="block font-medium">Lesson title
                 <input name="lessonTitle" required className={field} value={lesson.title} maxLength={160} onChange={e => edit({ title: e.target.value })} />
               </label>
-              <label className="block">Lesson text (Markdown)
-                <textarea key={index} ref={content} name="markdown" required className={field + ' leading-relaxed'} rows={6}
+              <label className="block font-medium">Lesson text (Markdown)
+                <textarea key={index} ref={content} name="markdown" required className={field + ' resize-y text-base leading-relaxed'} rows={7}
                   value={lesson.markdown} onChange={e => edit({ markdown: e.target.value })} />
               </label>
-              <label className="block">Lesson note
+              <label className="block font-medium">Lesson note
                 <textarea name="note" rows={2} maxLength={2000} className={field + ' min-h-16 max-h-52 resize-y [field-sizing:content]'}
                   placeholder="Optional tip or exercise for learners"
                   value={lesson.note ?? ''} onChange={e => edit({ note: e.target.value })} />
@@ -324,15 +382,16 @@ export default function TrainingImport({ spaceId, revision: source, saved, onSav
               </div>
             </div>
           </div>
-          <p className="text-set-dim">Creating this path adds {draft.lessons.length} {draft.lessons.length === 1 ? 'page' : 'pages'} visible to everyone in this workspace. Assign the path separately.</p>
+          <p className="leading-relaxed text-set-dim">Creating this path adds {draft.lessons.length} {draft.lessons.length === 1 ? 'page' : 'pages'} visible to everyone in this workspace. Assign the path separately.</p>
           {error && <p role="alert" className="break-words text-set-err">{error}</p>}
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
             <button type="button" className={action + ' mr-auto'} onClick={cancel}>Cancel</button>
+            <LearnerPreview draft={draft} index={index} />
             <button type="button" className="set-btn min-h-11" onClick={saveDraft}>
               {actionInFlight === 'save' ? 'Saving…' : copyId ? 'Save as new draft' : 'Save draft'}
             </button>
             <button type="button" aria-live="polite" className="set-btn-primary min-h-11" disabled={!!copyId} onClick={create}>
-              {actionInFlight === 'import' ? 'Creating path…' : retry ? 'Retry import' : revision ? 'Create revision' : 'Create path'}
+              {actionInFlight === 'import' ? (gameChoice === 'none' ? 'Creating path…' : 'Creating path and game…') : retry ? 'Retry import' : compare ? 'Create refresher' : revision ? 'Create revision' : 'Create path'}
             </button>
           </div>
         </fieldset>

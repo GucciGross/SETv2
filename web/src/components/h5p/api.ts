@@ -1,5 +1,11 @@
 import { api } from '../../lib/api';
+export type GameReview =
+  | { status: 'checked'; count: number }
+  | { status: 'flagged'; item: number; reason: 'wrong_answer' | 'unsupported_rule' | 'ambiguous' | 'gives_away_answer' }
+  | { status: 'unavailable' | 'discarded' };
 export interface H5PActivity {
+  builder?: { name: string; assisted: boolean; review?: GameReview };
+  sourcePath?: { id: string; changed: boolean };
   id: string; spaceId: string; title: string; library: string | null;
   draftRevision: number; publishedRevision: number | null; hasUnpublishedChanges: boolean;
   archived: boolean; canEdit: boolean; updatedAt: string;

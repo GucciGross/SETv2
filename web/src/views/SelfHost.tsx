@@ -1,20 +1,34 @@
+import { ArrowUpRight } from 'lucide-react';
+import { InstallCommands, PublicHeader, textLink } from './PublicEntry';
+
 export default function SelfHost() {
   return (
-    <main className="min-h-screen bg-set-bg text-set-text px-6 py-12">
-      <div className="mx-auto max-w-2xl space-y-6">
-        <a href="/" className="underline">Back to SET</a>
-        <h1 className="text-3xl font-semibold">Self-host SET</h1>
-        <p>This website does not offer public accounts. Run your own copy to use SET with your own data and AI connections.</p>
-        <h2 className="text-xl font-semibold">Start on your own computer</h2>
-        <p>Install Git and Docker with Docker Compose, then run:</p>
-        <pre className="overflow-x-auto border border-set-border p-4 text-sm"><code>{`git clone https://github.com/GucciGross/SETv2
-cd SETv2
-cp .env.example .env
-docker compose up -d`}</code></pre>
-        <p>Open <code>http://localhost:8080/login</code> and create your account on your own installation.</p>
-        <p>These are development defaults, not a safe public-internet setup. Before exposing it publicly, configure strong secrets, HTTPS, and the public self-hosted deployment settings in the documentation.</p>
-        <a className="inline-block underline" href="https://github.com/GucciGross/SETv2#readme" target="_blank" rel="noreferrer">Read the installation documentation</a>
-      </div>
-    </main>
+    <div className="min-h-screen bg-set-bg pt-[env(safe-area-inset-top)] text-set-text">
+      <PublicHeader installation />
+      <main className="mx-auto max-w-[43rem] px-5 pb-20 pt-10 sm:px-9 sm:pt-16">
+        <h1 className="set-display text-[clamp(2.8rem,8vw,4.5rem)]">Self-host SET</h1>
+        <p className="mt-4 text-lg leading-relaxed text-set-dim">
+          This website does not offer public accounts. Run SET on your own computer to use your data and connect your own AI providers.
+        </p>
+
+        <h2 className="set-display mb-3 mt-10 text-[2rem]">Start on your computer</h2>
+        <p className="mb-5 leading-relaxed text-set-dim">
+          Install Git, Bash and Docker with Docker Compose. Run these commands in a fresh directory. The setup script creates local secrets and keeps any existing <code>.env</code> file.
+        </p>
+        <InstallCommands />
+        <p className="mt-5 leading-relaxed text-set-dim">
+          Open <code className="break-words text-[.9em] text-set-text">http://localhost:8080/login</code> to create an account on your installation.
+          To close registration, set <code className="text-[.9em] text-set-text">REGISTRATION_OPEN=0</code> in <code>.env</code> and run <code className="text-[.9em] text-set-text">docker compose up -d</code> again.
+        </p>
+        <h2 className="set-display mb-3 mt-10 text-[2rem]">Before inviting a team</h2>
+        <p className="leading-relaxed text-set-dim">
+          The defaults are for local use. Follow the deployment guide to set up HTTPS, strong secrets and access controls before making the server public.
+        </p>
+        <a className={textLink + ' mt-3 inline-flex min-h-11 items-center gap-2'}
+          href="https://github.com/GucciGross/SETv2#readme" target="_blank" rel="noreferrer">
+          Read the installation documentation <ArrowUpRight size={16} aria-hidden className="shrink-0" />
+        </a>
+      </main>
+    </div>
   );
 }

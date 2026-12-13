@@ -125,29 +125,38 @@ export async function commentRoutes(app: FastifyInstance) {
   });
 }
 
-/** Per-member progress roll-up for a path (editor/owner view). */
+/** Assignment progress by member and lesson (editor/owner view). */
 export async function pathProgressRoutes(app: FastifyInstance) {
   app.get('/paths/:id/progress/all', async (req, reply) => {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor');
     if (!ctx) return;
     if (!(await requireSurface(reply, ctx.spaceId, 'paths'))) return;
-    const path = await one<any>(`SELECT assignees, items FROM learning_paths WHERE id = $1`, [id]);
-    const total = (path?.items ?? []).length;
-    const assignees: string[] = path?.assignees ?? [];
-    const members = await q<{ user_id: string; name: string }>(
-      `SELECT m.user_id, u.name FROM memberships m JOIN users u ON u.id = m.user_id
-       WHERE m.space_id = $1 AND m.user_id = ANY($2::uuid[])`,
-      [ctx.spaceId, assignees]
+    // One snapshot for both totals. Keep the path even if nobody is assigned.
+    const rows = await q<{ total: number; user_id: string | null; name: string; positions: number[] }>(
+      `SELECT jsonb_array_length(lp.items) AS total, m.user_id, u.name,
+         ARRAY(SELECT pp.item_index FROM path_progress pp
+               WHERE pp.path_id = lp.id AND pp.user_id = m.user_id AND pp.done) AS positions
+       FROM learning_paths lp
+       LEFT JOIN memberships m ON m.space_id = lp.space_id AND lp.assignees ? m.user_id::text
+       LEFT JOIN users u ON u.id = m.user_id
+       WHERE lp.id = $1 AND lp.space_id = $2
+       ORDER BY u.name, m.user_id`,
+      [id, ctx.spaceId]
     );
-    const progressRows = await q<{ user_id: string; done: number }>(
-      `SELECT user_id, count(*)::int AS done FROM path_progress WHERE path_id = $1 AND done GROUP BY user_id`,
-      [id]
-    );
-    const doneMap = new Map(progressRows.map((p) => [p.user_id, p.done]));
-    return {
-      total,
-      members: members.map((m) => ({ userId: m.user_id, name: m.name, done: doneMap.get(m.user_id) ?? 0, total })),
-    };
+    const total = rows[0]?.total ?? 0;
+    const lessonCompletions = Array<number>(total).fill(0);
+    const members = [];
+    for (const { user_id, name, positions } of rows) {
+      if (!user_id) continue;
+      let done = 0;
+      for (const index of positions) {
+        if (index < 0 || index >= total) continue;
+        lessonCompletions[index]++;
+        done++;
+      }
+      members.push({ userId: user_id, name, done, total });
+    }
+    return { total, members, lessonCompletions };
   });
 }

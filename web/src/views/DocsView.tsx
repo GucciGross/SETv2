@@ -221,11 +221,22 @@ Owners and editors can use **New path** to order existing pages and add notes. T
 
 Choose **Try an example** to load a short library handover into the empty text box. You can edit it or go straight to **Preview lessons** and **Suggest questions**. Nothing is shared until you create the path.
 
-1. Choose one or more DOCX, text-based PDF, Markdown or UTF-8 TXT files up to 10 MiB each, or paste text. For scanned PDFs, extract the text first. Move files up or down to set their order.
+1. Choose one or more DOCX, PPTX, text-based PDF, Markdown, TXT, CSV or TSV files up to 10 MiB each, or paste text. For scanned PDFs, extract the text first. Move files up or down to set their order.
 2. Choose **Preview lessons**. Word documents keep simple numbered steps and bullets. Check complex lists, table rows and reading order against the original. Add any instructions that appear only in figures. The preview creates no pages.
 3. Check the path title, which starts with the first document's title. Use **Add documents** to append lessons to your draft. A failed or stopped preview leaves your existing lessons intact. Edit titles, reorder lessons or use **Split at cursor**. Use **Lesson note** for a tip or a workplace exercise. The whole path can have up to 40 lessons and 200,000 characters of lesson text.
 4. Use **Add recall question** to write a question and answer, or **Suggest questions** to find candidates in lessons without a question. Your browser looks for clear question-and-answer pairs, labeled fields and short lists. It uses the lesson text for answers and adds no advice. Check each suggestion against the source, edit it if needed, then choose **Keep question** or **Skip**.
-5. Choose **Create path**. Each lesson becomes a page visible to everyone in the workspace. If the connection drops, use **Retry import** in the same draft.
+5. Choose **Preview as learner** to read through the draft and try answering the questions before you share it. Links are inactive and media are hidden. Choose **Back to draft** to continue editing. Previewing records no answers or progress.
+6. Choose **Create path**. Each lesson becomes a page visible to everyone in the workspace. If the connection drops, use **Retry import** in the same draft.
+
+### Teach from a PowerPoint presentation
+Save the presentation as **PPTX** and choose it in **Import SOP**. SET uses the filename as the path title and keeps the deck order. Each slide with readable text becomes a lesson. Hidden slides, speaker notes and images stay out of the lessons.
+
+Check the preview against the original. Add an explanation wherever a diagram, animation or demonstration carried the main point. Use **Preview as learner** to try the instructions without the presenter.
+
+### Import a spreadsheet
+In **Import SOP**, download the **CSV template** or prepare a spreadsheet with **Lesson title** and **Lesson text** columns. Each row becomes one lesson. Add **Lesson note** for a tip everyone on the path can see. To include recall questions, add both **Question** and **Answer** columns. Fill in both cells or leave both blank for each lesson.
+
+Save as UTF-8 CSV or TSV and choose the file in **Import SOP**. Check the order, line breaks and answers in the preview. If a row needs attention, fix it in the spreadsheet and choose the corrected file.
 
 ### Save unfinished work
 After previewing a document or starting a revision, choose **Save draft** to save privately and close the editor. You can leave fields blank. Return to **Learning Paths → Your drafts → Resume**. If another tab changed, deleted or published the draft, choose **Save as new draft** to keep your edits separately.
@@ -241,7 +252,7 @@ Assignment is optional. Choose **Assign**, select up to 100 members and set a du
 
 Choose **Review matches**. Check any missing addresses, then add matches to your selection. Only current workspace members can be added. Matching happens in your browser and sends no invitations. Choose **Save assignment** to confirm. If another editor already changed the roster or date, reload and check the latest selection.
 
-Open **Assign → Team progress** to see completed lessons for the saved roster. For groups, filter by completion status. A count of zero means no lessons have been marked complete. Learners can use **Calendar** in Learning Paths to download assignment deadlines.
+Open **Assign → Team progress** to see completed lessons for the saved roster. Choose **By learner** to filter a group by completion status or **By lesson** to see how many assigned members have completed each step. Unsaved changes to your selection do not affect these counts. A count of zero means no lessons have been marked complete. Learners can use **Calendar** in Learning Paths to download assignment deadlines.
 
 ### Complete a lesson
 In **My Tasks**, choose **Start** or **Resume** on an assignment to open the first unfinished lesson you can access. You can also browse **Learning Paths → Assigned to me** or filter by path, lesson or note. Choose **Mark complete**, then **Next lesson** when you're ready.
@@ -250,6 +261,11 @@ If you find a lesson through workspace search or a page link, choose **Open less
 
 If you start a course on your own, finish a lesson to add the course to **My Tasks → Continue learning**. You'll see the next available lesson there until you finish the course or it becomes an assignment. Learning path links in **Today’s brief** also keep the completion controls in view.
 
+### Keep personal study notes
+On a lesson, choose **Study note**, write what you want to remember and choose **Save note**. This note is private to your account. It stays with that step even if another course uses the same page. If another tab saved a change, compare both versions before choosing **Use latest** or **Save my version**.
+
+Open **My Tasks → Study notes** to search your 100 most recent notes by text, lesson or path. Select a title to return to the exact lesson. Open the lesson directly to find an older note.
+
 ### Practice from memory
 As soon as you complete a lesson with a recall question, choose **Open practice** to work on that path. **All practice** and **My Tasks → Practice now** include every path in the workspace. Try typing your answer from memory. Your response stays in this tab and clears when you move on. Choose **Show answer**, compare your response and rate your recall.
 
@@ -257,7 +273,9 @@ As soon as you complete a lesson with a recall question, choose **Open practice*
 - **Good** doubles the previous interval, with a minimum of one day.
 - **Easy** triples the previous interval, with a minimum of three days.
 
-Intervals stop growing at 90 days. **My Tasks** shows **Practice now** or your next practice time. **Undo completion** clears that lesson's schedule. Completing it again makes the question due immediately. Practice is ungraded and provides no certification.
+Intervals stop growing at 90 days. When you finish a session, the recap shows your latest rating for each question. If a question returns while you’re still on the practice screen, a new rating replaces the earlier one. **My Tasks** shows **Practice now** or your next practice time. **Undo completion** clears that lesson's schedule. Completing it again makes the question due immediately. Practice is ungraded and provides no certification.
+
+In **Review plan**, choose **Schedule** to see when questions come back or **Rated Again** for those you most recently marked Again. Select a lesson to check its source or **Rehearse** to practice the questions on this page. Rehearsing leaves the schedule unchanged. Choose **Practice now** for reviews that count toward your next practice time.
 
 When you're caught up on a path, choose **Extra practice** to rehearse questions from completed lessons before a shift. Choose **Repeat later** to put a question at the end of this session or **Got it** to move on. With one question left, you can **Try again**. This session stays in your tab and leaves review times unchanged. **End session** checks for newly due reviews.
 

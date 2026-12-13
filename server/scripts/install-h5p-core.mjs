@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'h5p-assets');
 const pins = {
-  core: { repository: 'h5p-php-library', commit: '829524eaf81fe3f3a295d0e843812be4735f51fc' },
-  editor: { repository: 'h5p-editor-php-library', commit: '80b3b281ee9d064b563f242e8ee7a0026b5bf205' },
+  core: { repository: 'h5p-php-library', commit: '2aeb0b83fa603e331381b3a6b8bf42c3773ba140' },
+  editor: { repository: 'h5p-editor-php-library', commit: 'ab2daa18bd61b19e7f8729e22eec88f3b637a868' },
 };
 await mkdir(root, { recursive: true });
 for (const [name, pin] of Object.entries(pins)) {

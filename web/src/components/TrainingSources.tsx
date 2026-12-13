@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Upload, X } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, Download, Upload, X } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
-import { lessonLimit, sourceError, sourceTypes, textLimit, type TrainingDraft, type TrainingPreview } from '../lib/trainingImport';
-import { previewSources } from '../lib/trainingSources';
+import { lessonLimit, sourceError, sourceFormats, sourceTypes, textLimit, type TrainingDraft, type TrainingPreview } from '../lib/trainingImport';
+import { previewSources, trainingSheetCsv, type SourceResult } from '../lib/trainingSources';
 
 interface Preview {
   draft: TrainingDraft;
@@ -12,11 +12,12 @@ interface Props {
   endpoint: string;
   existing?: Preview;
   onChange: (dirty: boolean) => void;
-  onReady: (preview: Preview, count: number) => void;
+  onReady: (preview: Preview, sources: SourceResult[]) => void;
   onCancel: () => void;
 }
 
 const control = 'set-btn-ghost grid size-11 shrink-0 place-items-center disabled:opacity-40';
+const templateUrl = 'data:text/csv;charset=utf-8,' + encodeURIComponent('\ufeff' + trainingSheetCsv);
 
 const example = `# Library desk handover
 
@@ -34,30 +35,44 @@ Q: A kit comes back without its cable. What should you do?
 A: Put the kit on the incomplete shelf and note the missing cable in the shift log.`;
 
 export default function TrainingSources({ endpoint, existing, onChange, onReady, onCancel }: Props) {
+  const formatId = useId();
+  const [showFormat, setShowFormat] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [text, setText] = useState('');
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
-  const [progress, setProgress] = useState('');
+  const [progress, setProgress] = useState<{ ready: SourceResult[]; failed: boolean }>();
   const request = useRef<AbortController>();
   const input = useRef<HTMLInputElement>(null);
   const paste = useRef<HTMLTextAreaElement>(null);
   const choose = useRef<HTMLButtonElement>(null);
   const submit = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLOListElement>(null);
-  const focus = useRef<number>();
+  const focus = useRef<number | 'submit'>();
   const remaining = lessonLimit - (existing?.draft.lessons.length ?? 0);
-  const busy = !!progress;
+  const busy = !!progress && !progress.failed;
+  const current = progress?.ready.length ?? 0;
   const dirty = !!files.length || !!text;
 
   useLayoutEffect(() => { onChange(dirty); }, [dirty, onChange]);
   useEffect(() => () => request.current?.abort(), []);
   useLayoutEffect(() => {
     if (focus.current == null) return;
-    const row = list.current?.children[focus.current] as HTMLElement | undefined;
-    (row ?? choose.current)?.focus();
+    const target = focus.current === 'submit' ? submit.current : list.current?.children[focus.current] as HTMLElement | undefined;
+    (target ?? choose.current)?.focus();
     focus.current = undefined;
-  }, [files]);
+  }, [files, progress]);
+  // Keep the active row in the list viewport without moving the page or
+  // taking keyboard focus from the stop button.
+  useLayoutEffect(() => {
+    const el = list.current;
+    const row = el?.children[current] as HTMLElement | undefined;
+    if (!progress || !el || !row) return;
+    if (row.offsetTop < el.scrollTop) el.scrollTop = row.offsetTop;
+    else if (row.offsetTop + row.offsetHeight > el.scrollTop + el.clientHeight) {
+      el.scrollTop = row.offsetTop + row.offsetHeight - el.clientHeight;
+    }
+  }, [progress, current]);
 
   function add(incoming: FileList | null) {
     if (!incoming?.length || busy) return;
@@ -72,6 +87,7 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
       if (issue) { setError(file.name + ' — ' + issue); return; }
     }
     setError('');
+    setProgress(undefined);
     setFiles(next);
   }
 
@@ -80,6 +96,7 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
     const [file] = next.splice(index, 1);
     if (offset) next.splice(index + offset, 0, file);
     focus.current = Math.min(index + offset, next.length - 1);
+    setProgress(undefined);
     setFiles(next);
     setError('');
   }
@@ -87,8 +104,8 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
   function stop() {
     request.current?.abort();
     request.current = undefined;
-    setProgress('');
-    requestAnimationFrame(() => submit.current?.focus());
+    focus.current = 'submit';
+    setProgress(undefined);
   }
 
   async function preview() {
@@ -98,91 +115,146 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
     request.current = controller;
     setError('');
     const batch = files.length ? files : [new File([text], 'Training.md', { type: 'text/markdown' })];
+    const ready: SourceResult[] = [];
+    setProgress({ ready: [], failed: false });
     try {
-      const result = await previewSources(batch, existing, async (file, index) => {
+      const result = await previewSources(batch, existing, async file => {
         controller.signal.throwIfAborted();
-        setProgress(batch.length > 1 ? 'Reading document ' + (index + 1) + ' of ' + batch.length + '…' : 'Reading document…');
         try {
           return await api.upload<TrainingPreview>(endpoint + '/preview', [file], undefined, controller.signal);
         } catch (e) {
           if (e instanceof ApiError && e.status < 500) throw e;
           throw new Error('Could not read this document. Try again or paste its text.');
         }
+      }, source => {
+        controller.signal.throwIfAborted();
+        ready.push(files.length ? source : { ...source, name: 'Pasted text' });
+        if (ready.length < batch.length) setProgress({ ready: [...ready], failed: false });
       });
-      if (!controller.signal.aborted) onReady(result, batch.length);
+      if (!controller.signal.aborted) onReady(result, ready);
     } catch (e) {
       if (controller.signal.aborted) return;
       setError(e instanceof Error ? e.message : 'Could not read this document.');
-      stop();
+      request.current = undefined;
+      focus.current = 'submit';
+      setProgress({ ready, failed: true });
     }
   }
 
-  return <div className="mt-5 space-y-4">
+  return <div className="mt-7 space-y-5">
     <fieldset disabled={busy} className="min-w-0 space-y-4">
-      <div className="contents">
+      <div>
         <input ref={input} type="file" multiple hidden aria-label="Training document" accept={sourceTypes}
           onChange={event => { add(event.target.files); event.target.value = ''; }} />
-        <div className={'flex flex-wrap items-center gap-3 rounded-xl border border-dashed p-4 sm:p-6 ' +
+        <div className={'flex flex-wrap items-center gap-4 rounded-xl border border-dashed p-5 sm:px-7 sm:py-8 motion-safe:transition-colors ' +
             (dragging ? 'bg-set-accent/10 border-set-accent' : 'bg-set-panel border-set-border')}
           onDragOver={e => { e.preventDefault(); if (!busy) setDragging(true); }}
           onDragLeave={e => {
             if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setDragging(false);
           }}
           onDrop={e => { e.preventDefault(); setDragging(false); add(e.dataTransfer.files); }}>
-          <Upload size={21} aria-hidden />
+          <Upload size={23} strokeWidth={1.7} aria-hidden className="shrink-0 text-set-accent" />
           <div className="min-w-0 flex-1 basis-44">
-            <p className="font-medium">Drop documents here</p>
-            <p className="mt-1 text-set-dim">DOCX, text-based PDF, Markdown or TXT · 10 MiB each</p>
+            <p className="text-base font-semibold">Drop documents here</p>
+            <p id={formatId + '-types'} className="mt-1 leading-relaxed text-set-dim">{sourceFormats} · 10 MiB each</p>
           </div>
-          <button ref={choose} autoFocus type="button" className="set-btn min-h-11" onClick={() => input.current?.click()}>
+          <button ref={choose} autoFocus type="button" aria-describedby={formatId + '-types'}
+            className="set-btn min-h-11 max-sm:w-full" onClick={() => input.current?.click()}>
             {files.length ? 'Add files' : 'Choose files'}
           </button>
         </div>
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2">
+          <button type="button" aria-expanded={showFormat} aria-controls={formatId}
+            className="group inline-flex min-h-11 items-center gap-1 rounded text-set-dim hover:text-set-text"
+            onClick={() => setShowFormat(!showFormat)}>
+            CSV and TSV format
+            <ChevronDown size={15} aria-hidden className="group-aria-expanded:rotate-180 motion-safe:group-hover:transition-transform" />
+          </button>
+          <a href={templateUrl} download="Library desk handover.csv"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded font-medium underline underline-offset-4 motion-safe:active:scale-[.97]">
+            <Download size={15} aria-hidden /><span><span className="sr-only">Download </span>CSV template</span>
+          </a>
+        </div>
+        <p id={formatId} hidden={!showFormat} className="border-l-2 border-set-accent pl-4 leading-relaxed text-set-dim">
+          Use one row per lesson with <strong className="text-set-text">Lesson title</strong> and{' '}
+          <strong className="text-set-text">Lesson text</strong>. <strong className="text-set-text">Lesson note</strong> is optional.
+          For practice, include both <strong className="text-set-text">Question</strong> and{' '}
+          <strong className="text-set-text">Answer</strong>. Save as UTF-8 CSV or TSV.
+        </p>
       </div>
       {files.length ? <>
         <p className="text-set-dim" role="status">
           {files.length === 1 ? '1 file selected.' : files.length + ' files selected. Lessons will appear in this order.'}
         </p>
-        <ol ref={list} className="max-h-64 divide-y divide-set-border overflow-y-auto overscroll-contain">
-          {files.map((file, i) => <li key={i} tabIndex={-1} className="flex items-center gap-1 px-1 py-1 focus-visible:outline-offset-[-2px]">
-            <span className="min-w-0 flex-1 break-words">{i + 1}. {file.name}</span>
-            {files.length > 1 && <>
-              <button type="button" aria-label={'Move ' + file.name + ' up'} className={control} disabled={!i}
-                onClick={() => arrange(i, -1)}><ArrowUp size={15} aria-hidden /></button>
-              <button type="button" aria-label={'Move ' + file.name + ' down'} className={control} disabled={i === files.length - 1}
-                onClick={() => arrange(i, 1)}><ArrowDown size={15} aria-hidden /></button>
-            </>}
-            <button type="button" aria-label={'Remove ' + file.name} className={control}
-              onClick={() => arrange(i, 0)}><X size={16} aria-hidden /></button>
-          </li>)}
+        {files.some(file => /\.pptx$/i.test(file.name)) && <p className="text-set-dim">
+          Each slide with readable text becomes a lesson. Hidden slides, speaker notes and images are skipped.
+        </p>}
+        <ol ref={list} aria-label="Training documents" className="relative max-h-64 overflow-y-auto overscroll-contain border-y border-set-border">
+          {files.map((file, i) => {
+            const count = progress?.ready[i]?.count;
+            const active = !!progress && current === i;
+            const failed = active && progress.failed;
+            return <li key={i} tabIndex={-1} aria-current={active ? 'step' : undefined}
+              className="relative flex min-h-16 items-center gap-1 pl-1 focus-visible:outline-offset-[-2px]">
+              {i < files.length - 1 && <span aria-hidden className="absolute left-[11px] top-1/2 h-full w-px bg-set-border">
+                <span className={`block h-full bg-set-accent motion-safe:transition-[clip-path] ease-out ${count
+                  ? '[clip-path:inset(0)]' : '[clip-path:inset(0_0_100%_0)]'}`} />
+              </span>}
+              <span aria-hidden className={`relative mr-1 grid size-4 shrink-0 place-items-center rounded-full border ${count
+                ? 'border-set-accent bg-set-accent set-ink-accent' : failed ? 'border-set-err bg-set-bg text-set-err'
+                : active ? 'border-set-accent bg-set-bg' : 'border-set-border bg-set-panel'}`}>
+                {count ? <Check size={11} strokeWidth={3} /> : failed ? <X size={11} /> : active &&
+                  <span className="size-2 rounded-full bg-set-accent" />}
+              </span>
+              <div className="min-w-0 flex-1 break-words py-2">
+                <p className="font-medium">{i + 1}. {file.name}</p>
+                <p className={`text-xs tabular-nums ${failed ? 'text-set-err' : active ? 'text-set-accent' : 'text-set-dim'}`}>
+                  {count ? `Ready · ${count} ${count === 1 ? 'lesson' : 'lessons'}`
+                    : failed ? 'Failed' : active ? 'Reading…' : progress?.failed ? 'Not read' : 'Queued'}
+                </p>
+              </div>
+              {files.length > 1 && <>
+                <button type="button" aria-label={'Move ' + file.name + ' up'} className={control} disabled={!i}
+                  onClick={() => arrange(i, -1)}><ArrowUp size={15} aria-hidden /></button>
+                <button type="button" aria-label={'Move ' + file.name + ' down'} className={control} disabled={i === files.length - 1}
+                  onClick={() => arrange(i, 1)}><ArrowDown size={15} aria-hidden /></button>
+              </>}
+              <button type="button" aria-label={'Remove ' + file.name} className={control}
+                onClick={() => arrange(i, 0)}><X size={16} aria-hidden /></button>
+            </li>;
+          })}
         </ol>
       </> : <>
         <div>
           <div className="flex min-h-11 items-center justify-between gap-2">
-            <label htmlFor="training-text">Paste text</label>
+            <label htmlFor="training-text" className="text-base font-semibold">Paste text</label>
             {!existing && (!text || text === example) && (
-              <button type="button" className="min-h-11 font-medium underline underline-offset-4" onClick={() => {
+              <button type="button" className="min-h-11 font-medium underline decoration-set-dim/60 underline-offset-4" onClick={() => {
                 setText(text ? '' : example);
                 setError('');
                 paste.current?.focus();
               }}>{text ? 'Clear example' : 'Try an example'}</button>
             )}
           </div>
-          <textarea id="training-text" ref={paste} value={text} rows={7} className="set-input block max-md:text-base"
+          <textarea id="training-text" ref={paste} value={text} rows={6} className="set-input mt-1 block resize-y px-4 py-3 text-base leading-relaxed"
             placeholder="Paste a procedure or Markdown here" aria-describedby="import-format"
             onChange={e => { setText(e.target.value); setError(''); }} />
         </div>
-        <p id="import-format" className="text-set-dim">
-          {text === example ? 'Preview both lessons, then choose Suggest questions to review two practice questions.'
+        <p id="import-format" className="!mt-2 text-sm leading-relaxed text-set-dim">
+          {text === example ? 'Preview both lessons to review two recall questions and choose a practice game.'
             : existing ? 'Use ## for each lesson. You can split the text in the preview.'
-            : 'Use # for the path title and ## for each lesson. You can split the text in the preview.'}
+            : 'Use # for the path title and ## for each lesson. SET can turn a numbered procedure into a game.'}
         </p>
       </>}
     </fieldset>
-    {error && <p role="alert" className="break-words text-set-err">{error}</p>}
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    {error && <p role="alert" className="break-words text-set-err">{error}
+      {progress?.failed && files.length > 1 && <span className="mt-1 block text-set-dim">No lessons were added. Preview again to read all files.</span>}
+    </p>}
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-set-border pt-4">
       {busy ? <>
-        <p role="status" className="text-set-dim tabular-nums">{progress}</p>
+        <p role="status" className="text-set-dim tabular-nums">
+          {files.length > 1 ? `Reading document ${current + 1} of ${files.length}…` : 'Reading document…'}
+        </p>
         <button type="button" className="set-btn min-h-11" onClick={stop}>Stop preview</button>
       </> : <>
         <button type="button" className="set-btn-ghost min-h-11" onClick={onCancel}>

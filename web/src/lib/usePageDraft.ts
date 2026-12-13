@@ -164,27 +164,39 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
     URL.revokeObjectURL(link.href);
   }
 
+  // The router supports a single blocker. A private note belongs to a step,
+  // so it must also guard changing the query on this same page.
+  const noteGuard = useRef<(() => Promise<boolean>) | null>(null);
   const blocker = useBlocker(useCallback<BlockerFunction>(({ currentLocation, nextLocation }) =>
-    currentLocation.pathname !== nextLocation.pathname && pending(draft.current), []));
+    !!noteGuard.current || (currentLocation.pathname !== nextLocation.pathname && pending(draft.current)), []));
   const asking = useRef(false);
   useEffect(() => {
     if (blocker.state !== 'blocked' || asking.current) return;
-    draft.current.flush?.();
-    saveTitle();
-    if (!pending(draft.current)) { blocker.proceed(); return; }
-    if (!draft.current.problem) return; // proceed once the pending write succeeds
+    const leavePage = () => {
+      draft.current.flush?.();
+      saveTitle();
+      if (!pending(draft.current)) { blocker.proceed(); return; }
+      if (!draft.current.problem) return; // proceed once the pending write succeeds
+      asking.current = true;
+      void confirmDialog({ title: 'Leave without saving?', body: 'Your unsaved changes will be lost.',
+        confirmLabel: 'Leave without saving', cancelLabel: 'Keep editing', danger: true }).then(leave => {
+        asking.current = false;
+        if (leave) blocker.proceed();
+        else blocker.reset();
+      });
+    };
+    if (!noteGuard.current) return leavePage();
     asking.current = true;
-    void confirmDialog({ title: 'Leave without saving?', body: 'Your unsaved changes will be lost.',
-      confirmLabel: 'Leave without saving', cancelLabel: 'Keep editing', danger: true }).then(leave => {
+    void noteGuard.current().then(leave => {
       asking.current = false;
-      if (leave) blocker.proceed();
+      if (leave) leavePage();
       else blocker.reset();
     });
   }, [blocker, status]);
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
-      if (!pending(draft.current)) return;
+      if (!pending(draft.current) && !noteGuard.current) return;
       event.preventDefault();
       event.returnValue = '';
     };
@@ -203,5 +215,5 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
   }
 
   return { page, title, load, loadFailed, changeTitle, saveTitle, onTyping, saveMarkdown, updateLesson,
-    status, retry, loadLatest, downloadDraft };
+    status, retry, loadLatest, downloadDraft, noteGuard };
 }

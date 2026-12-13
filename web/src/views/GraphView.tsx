@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence } from 'motion/react';
 import { Frame, Link2Off, Network, Pause, Play, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react';
-import GraphCanvas, { type FlyToRequest, type GraphColorMode, type MasteryState } from '../components/graph/GraphCanvas';
+import GraphCanvas, { MASTERY_COLORS, type FlyToRequest, type GraphColorMode, type MasteryState } from '../components/graph/GraphCanvas';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { GraphSkeleton } from '../components/Skeleton';
 import NodeCard from '../components/graph/NodeCard';
@@ -10,6 +10,8 @@ import { filterGraph } from '../lib/graph/filter';
 import { edgeIds } from '../lib/graph/types';
 import { useGraphData } from '../lib/graph/useGraphData';
 import { api } from '../lib/api';
+import { reviewPlanUrl } from '../lib/learningPaths';
+import { useApiResource } from '../lib/useApiResource';
 
 interface LinkSuggestion {
   sourceId: string;
@@ -26,11 +28,74 @@ const COLOR_MODES: { id: GraphColorMode; label: string }[] = [
   { id: 'off', label: 'Plain' },
 ];
 
-const MASTERY_LEGEND: { state: import('../components/graph/GraphCanvas').MasteryState; label: string; color: string }[] = [
-  { state: 'mastered', label: 'mastered', color: '#34d399' },
-  { state: 'learning', label: 'learning', color: '#60a5fa' },
-  { state: 'decaying', label: 'needs review', color: '#fbbf24' },
+const MASTERY_LEGEND: { state: MasteryState | 'untested'; label: string }[] = [
+  { state: 'mastered', label: 'Mastered' },
+  { state: 'learning', label: 'Learning' },
+  { state: 'decaying', label: 'Needs review' },
+  { state: 'untested', label: 'Untested' },
 ];
+
+interface PageMastery {
+  state: MasteryState;
+  source?: keyof PageMastery['signals'];
+  signals: {
+    paths: { done: number };
+    practice: { total: number; rated: number; again: number; due: number; retained: number };
+    quizzes: { graded: number; bestRatio: number; pending: number; late: number };
+    reviews: { cards: number; retained: number; again: number; overdue: number };
+    checkpoints: { passed: number; total: number };
+  };
+}
+
+function masteryReason(entry: PageMastery | undefined) {
+  if (!entry) return 'No study activity recorded for this page yet.';
+  if (!entry.source) return null;
+  const { paths, practice, quizzes, reviews, checkpoints } = entry.signals;
+  switch (entry.source) {
+    case 'paths':
+      return paths.done ? 'Lesson complete. Practice or an assessment can show what you remember.'
+        : 'This lesson is assigned to you. Open the page to get started.';
+    case 'practice':
+      if (practice.again) return `You chose Again on ${practice.again === 1 ? 'one question' : practice.again + ' questions'}.`;
+      if (practice.due) return `${practice.due === 1 ? 'One question is' : practice.due + ' questions are'} due for another review.`;
+      if (!practice.rated) return 'Lesson complete. Try recalling the answer before you reveal it.';
+      if (entry.state === 'mastered') return 'You rated every question Good or Easy on a longer review interval.';
+      if (practice.rated < practice.total) return `You’ve tried ${practice.rated} of ${practice.total} questions. Finish the rest in practice.`;
+      return 'Keep practicing when each question is due. A longer interval shows you remembered it over time.';
+    case 'quizzes':
+      if (!quizzes.graded) {
+        if (quizzes.pending) return 'Your quiz is waiting for a grade.';
+        if (quizzes.late) return 'Only quizzes submitted on time count toward mastery.';
+        return 'No graded score is available yet.';
+      }
+      return `Your best on-time quiz score is ${Math.floor(quizzes.bestRatio * 1000) / 10}%. Mastery starts at 80%.`;
+    case 'reviews':
+      if (reviews.again) return 'You marked a flashcard Again. Try it once more when it’s due.';
+      if (reviews.overdue) return `${reviews.overdue} of ${reviews.cards} flashcards due for review.`;
+      return `${reviews.retained} of ${reviews.cards} flashcards reviewed at least twice and last rated Good or Easy.`;
+    case 'checkpoints':
+      return `${checkpoints.passed} of ${checkpoints.total} checkpoints passed since the last page edit.`;
+  }
+}
+
+function MasteryNote({ entry, spaceId }: { entry?: PageMastery; spaceId: string }) {
+  const label = MASTERY_LEGEND.find(l => l.state === entry?.state);
+  return (
+    <div className="mt-3 border-t border-set-border pt-3 text-sm" role="status">
+      <div className="flex items-center gap-2 font-medium text-set-text">
+        <span className="size-2 rounded-full" style={{ backgroundColor: MASTERY_COLORS[entry?.state ?? 'untested'] }} aria-hidden />
+        {label?.label ?? 'Untested'}
+      </div>
+      <p className="mt-1 text-set-dim">{masteryReason(entry)}</p>
+      {entry?.source === 'practice' && (
+        <Link className="mt-1 inline-block py-1 font-medium text-set-accent underline-offset-4 hover:underline"
+          to={reviewPlanUrl(spaceId, undefined, !!entry.signals.practice.again)}>
+          {entry.signals.practice.again ? 'View questions marked Again' : 'View review plan'}
+        </Link>
+      )}
+    </div>
+  );
+}
 
 /** Knowledge graph: force-directed canvas with pan/zoom, hover, click-to-inspect. */
 export default function GraphView() {
@@ -39,7 +104,6 @@ export default function GraphView() {
   const { data, error, loading, refresh, cliques } = useGraphData(spaceId);
   const [filter, setFilter] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [mastery, setMastery] = useState<Record<string, MasteryState> | null>(null);
   const [colorMode, setColorMode] = useState<GraphColorMode>(
     () => (localStorage.getItem(COLOR_KEY) as GraphColorMode) || 'clique'
   );
@@ -186,30 +250,23 @@ export default function GraphView() {
     localStorage.setItem(COLOR_KEY, m);
   };
 
-  // mastery states for the Mastery color mode (paths + page quizzes + reviews)
-  const loadMastery = useCallback(() => {
-    if (!spaceId) return;
-    api
-      .get<{ mastery: Record<string, { state: MasteryState }> }>(`/spaces/${spaceId}/mastery`)
-      .then((r) => setMastery(Object.fromEntries(Object.entries(r.mastery ?? {}).map(([id, v]) => [id, v.state]))))
-      .catch(() => {});
-  }, [spaceId]);
-  useEffect(() => {
-    loadMastery();
-  }, [loadMastery]);
+  const { data: evidence, reload: loadMastery, error: masteryError } = useApiResource<{ mastery: Record<string, PageMastery> }>(
+    colorMode === 'mastery' && spaceId ? `/spaces/${spaceId}/mastery` : null
+  );
+  const mastery = useMemo(() => evidence
+    ? Object.fromEntries(Object.entries(evidence.mastery).map(([id, v]) => [id, v.state])) : null, [evidence]);
   const refreshAll = useCallback(() => {
     refresh();
     loadMastery();
   }, [refresh, loadMastery]);
 
-  const masteryCounts = useMemo(() => {
-    const counts: Record<MasteryState, number> = { mastered: 0, learning: 0, decaying: 0 };
-    for (const state of Object.values(mastery ?? {})) counts[state] += 1;
-    return counts;
-  }, [mastery]);
-
   const filtered = useMemo(() => (data ? filterGraph(data, filter) : null), [data, filter]);
   const visibleIds = useMemo(() => new Set(filtered?.nodes.map((n) => n.id) ?? []), [filtered]);
+  const masteryCounts = useMemo(() => {
+    const counts = { mastered: 0, learning: 0, decaying: 0, untested: 0 };
+    if (mastery) for (const id of visibleIds) counts[mastery[id] ?? 'untested']++;
+    return counts;
+  }, [mastery, visibleIds]);
 
   // search picks: pages whose title contains the query, best first
   const matches = useMemo(() => {
@@ -314,6 +371,7 @@ export default function GraphView() {
         <div ref={searchWrapRef} className="relative">
           <input
             className="set-input w-56"
+            aria-label="Search the map"
             placeholder="Search the map…"
             value={filter}
             autoComplete="off"
@@ -362,31 +420,36 @@ export default function GraphView() {
             </div>
           )}
         </div>
-        <div className="flex rounded-lg border border-set-border bg-set-panel p-0.5">
+        <div role="group" aria-label="Color pages by" className="flex rounded-lg border border-set-border bg-set-panel p-0.5">
           {COLOR_MODES.map((m) => (
             <button
               key={m.id}
               onClick={() => pickColorMode(m.id)}
-              className={`rounded-md px-2 py-1 text-[11px] transition-colors ${
-                colorMode === m.id ? 'bg-set-panel2 text-set-text' : 'text-set-dim hover:text-set-text'
-              }`}
+              aria-pressed={colorMode === m.id}
+              className="group relative min-h-8 rounded-md px-2.5 text-xs font-medium text-set-dim hover:text-set-text aria-pressed:text-set-text"
             >
-              {m.label}
+              <span aria-hidden className="absolute inset-0 rounded-md bg-set-panel2 [clip-path:inset(0_50%)] group-aria-pressed:[clip-path:inset(0)] motion-safe:transition-[clip-path] duration-150 ease-out" />
+              <span className="relative">{m.label}</span>
             </button>
           ))}
         </div>
-        {colorMode === 'mastery' && (
-          <div className="flex items-center gap-2.5 rounded-lg border border-set-border bg-set-panel px-2.5 py-1.5 text-[11px] text-set-dim">
+        {colorMode === 'mastery' && masteryError && (
+          <div className="flex items-center gap-2 rounded-lg border border-set-border bg-set-panel px-2 text-xs" role="alert">
+            {evidence ? 'Couldn’t refresh mastery.' : 'Couldn’t load mastery.'}
+            <button className="min-h-8 px-1 font-medium underline underline-offset-2" onClick={loadMastery}>Retry</button>
+          </div>
+        )}
+        {colorMode === 'mastery' && !masteryError && !evidence && (
+          <span role="status" className="rounded-lg border border-set-border bg-set-panel px-2 py-1.5 text-xs text-set-dim">Loading mastery…</span>
+        )}
+        {colorMode === 'mastery' && evidence && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-set-border bg-set-panel px-2.5 py-1.5 text-xs text-set-dim tabular-nums">
             {MASTERY_LEGEND.map((l) => (
               <span key={l.state} className="flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: l.color }} />
-                {l.label} {masteryCounts[l.state] > 0 && <span className="text-set-text">{masteryCounts[l.state]}</span>}
+                <span className="size-2 rounded-full" style={{ backgroundColor: MASTERY_COLORS[l.state] }} aria-hidden />
+                {l.label} <span className="text-set-text">{masteryCounts[l.state]}</span>
               </span>
             ))}
-            <span className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-set-panel2 border border-set-border" />
-              untested
-            </span>
           </div>
         )}
         {focused ? (
@@ -648,7 +711,11 @@ export default function GraphView() {
               setFilter(selected.title);
               setSelectedId(null);
             }}
-          />
+          >
+            {colorMode === 'mastery' && evidence && spaceId && (
+              <MasteryNote entry={evidence.mastery[selected.id]} spaceId={spaceId} />
+            )}
+          </NodeCard>
         )}
       </AnimatePresence>
     </div>

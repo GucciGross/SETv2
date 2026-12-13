@@ -21,6 +21,7 @@ const manager = await register('FixtureOwner');
 const learner = await register('FixtureLearner');
 const spaceId = (await call(manager, 'POST', '/spaces', { name: 'Synthetic training' })).space.id;
 const space = '/spaces/' + spaceId;
+const mastery = async (who, id) => (await call(who, 'GET', space + '/mastery')).mastery[id];
 async function checkPath(who, id, doneIndices, canEditSteps, hasActivities = false) {
   const { paths } = await call(who, 'GET', space + '/paths');
   const row = paths.find(p => p.id === id);
@@ -36,6 +37,7 @@ await call(manager, 'GET', space + '/practice', null, 403);
 await call(manager, 'POST', space + '/training/import', {}, 403);
 await call(manager, 'PATCH', space + '/settings', { settings: { surfaces: { paths: true } } });
 await call(learner, 'GET', space + '/paths', null, 404); // not yet a member
+await call(learner, 'GET', space + '/mastery', null, 404);
 await call(manager, 'POST', space + '/invite', { email: learner.user.email, role: 'viewer' });
 const newPage = async (title, markdown) => (await call(manager, 'POST', '/pages', { spaceId, title, markdown })).page.id;
 // Manual publication convention, NOT an immutable approval record.
@@ -62,6 +64,8 @@ assert.match(grades, /FixtureOwner,.*0\/1,,$/);
 assert.match(grades, /FixtureLearner,.*0\/1,yes,yes/);
 assert.equal((await call(learner, 'GET', url)).path.due_date, '2025-01-02');
 await call(learner, 'GET', url + '/progress/all', null, 403);
+const teamProgress = id => call(manager, 'GET', '/paths/' + id + '/progress/all');
+assert.deepEqual((await teamProgress(path.id)).lessonCompletions, [0]);
 const myTasks = who => call(who, 'GET', space + '/mytasks');
 const briefSteps = async who => (await call(who, 'GET', space + '/brief')).brief.next
   .filter(s => s.pathId).map(({ pathId, pageId, index }) => [pathId, pageId, index]);
@@ -77,14 +81,22 @@ assert.deepEqual(assigned, {
   nextIndex: 0, nextPageId: pageId, nextPageTitle: 'Color cards v1',
 });
 const mark = done => call(learner, 'POST', url + '/progress', { itemIndex: 0, pageId, done });
+assert.equal((await mastery(learner, pageId)).state, 'learning');
+assert.equal(await mastery(manager, pageId), undefined);
 await Promise.all([mark(true), mark(true)]);
+const completed = await mastery(learner, pageId);
+assert.equal(completed.state, 'learning');
+assert.deepEqual(completed.signals.paths, { done: 1, total: 1 });
 await checkPath(learner, path.id, [0], false);
 await checkPath(manager, path.id, [], false);
-assert.equal((await call(manager, 'GET', url + '/progress/all')).members[0].done, 1);
+const roster = await teamProgress(path.id);
+assert.equal(roster.members[0].done, 1);
+assert.deepEqual(roster.lessonCompletions, [1]);
 assert.deepEqual((await myTasks(learner)).paths, [
   { ...assigned, done: 1, nextIndex: null, nextPageId: null, nextPageTitle: null },
 ]);
 await call(manager, 'PATCH', url + '/assign', { assignees: [] });
+assert.deepEqual(await teamProgress(path.id), { total: 1, members: [], lessonCompletions: [0] });
 assert.deepEqual((await myTasks(learner)).paths, []);
 await checkPath(learner, path.id, [0], false);
 await mark(false);
@@ -113,6 +125,11 @@ const cp = await newPage('Synthetic sum', '```js\n// checkpoint: Sum | expect: 4
 const auto = (await call(manager, 'POST', space + '/paths', { title: 'Auto', items: [{ pageId: cp }, { pageId }, { pageId: cp }] })).path;
 const run = await call(manager, 'POST', '/pages/' + cp + '/checkpoints/0/run');
 assert.deepEqual(run.pathsTicked, [auto.id]);
+const checked = await mastery(manager, cp);
+assert.equal(checked.state, 'mastered');
+assert.equal(checked.source, 'checkpoints');
+assert.deepEqual(checked.signals.paths, { done: 2, total: 2 });
+assert.equal(await mastery(learner, cp), undefined);
 assert.equal((await call(manager, 'GET', '/paths/' + auto.id)).progress[0].done, true);
 await checkPath(manager, auto.id, [0, 2], false);
 await checkPath(learner, auto.id, [], false);
@@ -122,8 +139,50 @@ for (const who of [manager, learner]) {
   })));
 }
 await call(manager, 'PATCH', space + '/settings', { settings: { surfaces: { paths: false } } });
+assert.equal(await mastery(learner, pageId), undefined);
 assert.equal(await pageLessons(learner, cp), undefined);
+await call(learner, 'GET', space + '/study-notes', null, 403);
+await call(manager, 'GET', url + '/progress/all', null, 403);
+await call(learner, 'GET', space + '/practice/plan', null, 403);
 await call(manager, 'PATCH', space + '/settings', { settings: { surfaces: { paths: true } } });
+// A viewer can keep two private notes on separate occurrences of one page.
+{
+  const endpoint = space + '/study-notes';
+  const detail = (who, index) => call(who, 'GET', endpoint + '?path=' + auto.id + '&index=' + index + '&page=' + cp);
+  const write = (text, version, status = 200, extra = {}) => call(learner, 'PUT', endpoint, {
+    pathId: auto.id, index: 0, pageId: cp, text, version, ...extra,
+  }, status);
+  const list = async who => (await call(who, 'GET', endpoint)).notes;
+  assert.deepEqual(await detail(learner, 0), { note: null });
+  await write('Private idea', null, 400, { userId: manager.user.id });
+  await write('Wrong step', null, 404, { index: 1 });
+  const create = () => write('Check my sum before the next shift.', null);
+  const [first, replay] = await Promise.all([create(), create()]);
+  assert.deepEqual(replay, first);
+  assert.deepEqual(await detail(learner, 0), first);
+  assert.deepEqual(await detail(manager, 0), { note: null });
+  assert.deepEqual(await list(manager), []);
+  assert.deepEqual(await detail(learner, 2), { note: null });
+  const other = await write('Explain the method.', null, 200, { index: 2 });
+  const amended = await write('Compare the two totals.', first.note.version);
+  assert.deepEqual(await write('Compare the two totals.', first.note.version), amended);
+  await write('Stale text', first.note.version, 409);
+  await write('', first.note.version, 409);
+  const cleared = await write('', amended.note.version);
+  assert.equal(cleared.note, null);
+  assert.ok(cleared.emptyVersion);
+  assert.deepEqual(await write('', amended.note.version), cleared);
+  await write(first.note.text, null, 409);
+  const fresh = await write('Run the example again.', cleared.emptyVersion);
+  await write('', amended.note.version, 409);
+  assert.deepEqual(await detail(learner, 0), fresh);
+  assert.deepEqual(await detail(learner, 2), other);
+  assert.deepEqual((await list(learner)).map(n => n.index), [0, 2]);
+  await write('', fresh.note.version);
+  await write('', other.note.version, 200, { index: 2 });
+  assert.deepEqual(await list(learner), []);
+  console.log('PASS: personal study notes, repeated lessons, permissions, edits, deletion and late retries');
+}
 // Completing a checkpoint in an unassigned course creates a personal next
 // step. Assignment moves the same progress into the required work list.
 assert.deepEqual((await myTasks(manager)).started, [{
@@ -133,9 +192,11 @@ assert.deepEqual((await myTasks(manager)).started, [{
 assert.equal((await myTasks(learner)).started, undefined);
 assert.deepEqual(await briefSteps(manager), [[auto.id, pageId, 1]]);
 assert.deepEqual(await briefSteps(learner), []);
+assert.deepEqual((await teamProgress(auto.id)).lessonCompletions, [0, 0, 0]);
 const soon = new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10);
 await call(manager, 'PATCH', '/paths/' + auto.id + '/assign', { assignees: [manager.user.id], dueDate: soon });
 assert.equal((await myTasks(manager)).started, undefined);
+assert.deepEqual((await teamProgress(auto.id)).lessonCompletions, [1, 0, 1]);
 assert.deepEqual(await briefSteps(manager), [[auto.id, pageId, 1]]);
 const [partial] = (await myTasks(manager)).paths;
 assert.deepEqual([partial.done, partial.total, partial.nextIndex, partial.nextPageId], [2, 3, 1, pageId]);
@@ -147,6 +208,7 @@ assert.deepEqual((await reminders(manager)).map(n => n.payload), [
 assert.deepEqual(await reminders(learner), []);
 await call(manager, 'POST', '/paths/' + auto.id + '/progress', { itemIndex: 1, pageId, done: true });
 assert.deepEqual(await reminders(manager), []);
+assert.deepEqual((await teamProgress(auto.id)).lessonCompletions, [1, 1, 1]);
 assert.deepEqual(await briefSteps(manager), []);
 console.log('PASS: personal continuation, role boundaries, brief lesson links and assignment handoff');
 // A finished path with an earlier due date must not crowd the next lesson out of a short preview.
@@ -202,10 +264,10 @@ await checkPath(manager, clone.id, [], true);
 // Preview extracts text only. A replay returns the same unassigned path even
 // when requests overlap, and each learner controls their own practice times.
 {
-  const preview = async (who, status = 200) => {
+  const preview = async (who, status = 200, filename = 'Intake.md', content = '# Intake\n## Label\nLabel each card.\n## File\nFile by date.') => {
     const form = new FormData();
-    const content = '# Intake\n## Label\nLabel each card.\n## File\nFile by date.';
-    form.append('files', new Blob([content], { type: 'text/markdown' }), 'Intake.md');
+    const type = filename.endsWith('.csv') ? 'text/csv' : filename.endsWith('.tsv') ? 'text/tab-separated-values' : 'text/markdown';
+    form.append('files', new Blob([content], { type }), filename);
     const result = await fetch(base + space + '/training/preview', {
       method: 'POST', headers: { authorization: 'Bearer ' + who.token }, body: form, redirect: 'error',
     });
@@ -213,7 +275,32 @@ await checkPath(manager, clone.id, [], true);
     return result.json();
   };
   const pages = async () => (await call(manager, 'GET', space + '/pages')).pages.length;
+  const beforeSheets = await pages();
+  const sheet = '\ufeffLesson title,Lesson text,Lesson note,Question,Answer\r\n' +
+    'Open,"Check the ""Returns"" bin,\nthen sign the log.",Ask at the desk.,Which bin?,Returns\r\n' +
+    'Close,File the log.,,,';
+  await preview(learner, 403, 'Desk.csv', sheet);
+  assert.match((await preview(manager, 400, 'Desk.csv', sheet + 'Unpaired')).error, /Row 3/);
+  const csv = await preview(manager, 200, 'Desk.csv', sheet);
+  assert.equal(csv.title, 'Desk');
+  assert.deepEqual(csv.lessons, [
+    { title: 'Open', markdown: 'Check the "Returns" bin,\nthen sign the log.', note: 'Ask at the desk.',
+      recall: { question: 'Which bin?', answer: 'Returns' } },
+    { title: 'Close', markdown: 'File the log.' },
+  ]);
+  const tsv = await preview(manager, 200, 'Desk.tsv', sheet.replaceAll(',', '\t').replace('bin\t', 'bin,'));
+  assert.deepEqual(tsv, csv);
+  assert.equal(await pages(), beforeSheets);
+  const desk = { requestId: randomUUID(), title: csv.title, lessons: csv.lessons };
+  const publishSheet = () => call(manager, 'POST', space + '/training/import', desk);
+  const { path: handover } = await publishSheet();
+  assert.equal((await publishSheet()).path.id, handover.id);
+  assert.equal(handover.items[0].note, csv.lessons[0].note);
+  assert.deepEqual(handover.items[0].recall, csv.lessons[0].recall);
+  assert.equal((await call(learner, 'GET', '/pages/' + handover.items[0].pageId)).page.markdown, csv.lessons[0].markdown);
   const count = await pages();
+  assert.equal(count, beforeSheets + 2);
+  console.log('PASS: spreadsheet preview, quoted cells, row errors, role checks and publish replay');
   await preview(learner, 403);
   const { title, lessons } = await preview(manager);
   assert.equal(title, 'Intake');
@@ -237,6 +324,11 @@ await checkPath(manager, clone.id, [], true);
   const queue = who => call(who, 'GET', space + '/practice');
   const scoped = (who, id, status = 200) => call(who, 'GET', space + '/practice?path=' + id, null, status);
   assert.equal((await queue(learner)).due, 0);
+  const plan = (who, query = '', status = 200) => call(who, 'GET', space + '/practice/plan' + query, null, status);
+  assert.deepEqual(await plan(learner), { total: 0, due: 0, again: 0, items: [] });
+  await plan(learner, '?page=0', 400);
+  await plan(learner, '?userId=' + manager.user.id, 400);
+  await plan(learner, '?path=' + randomUUID(), 404);
   await scoped(learner, 'not-a-path', 400);
   await scoped(learner, imported.id + '&path=' + imported.id, 400);
   await scoped(learner, randomUUID(), 404);
@@ -247,8 +339,16 @@ await checkPath(manager, clone.id, [], true);
     path: { id: imported.id, title }, otherDue: 0, cards: [], due: 0, upcoming: 0, nextDueAt: null,
   });
   await complete(true);
+  const firstRecall = await mastery(learner, pageId);
+  assert.equal(firstRecall.state, 'learning');
+  assert.deepEqual(firstRecall.signals.practice, { total: 1, rated: 0, again: 0, due: 0, retained: 0 });
   const { cards, due } = await queue(learner);
   assert.equal(due, 1);
+  const unreviewed = await plan(learner);
+  assert.equal(unreviewed.due, 1);
+  assert.equal(unreviewed.items[0].ready, true);
+  assert.equal(unreviewed.items[0].lastRating, null);
+  assert.equal(unreviewed.items[0].version, undefined);
   assert.equal(cards[0].question, lessons[0].recall.question);
   assert.equal(cards[0].answer, lessons[0].recall.answer);
   assert.deepEqual(cards[0].intervals, { again: 10, good: 1440, easy: 4320 });
@@ -263,7 +363,20 @@ await checkPath(manager, clone.id, [], true);
   assert.deepEqual(first, second);
   await rate(learner, 'good', 409);
   await complete(true);
+  const again = await mastery(learner, pageId);
+  assert.equal(again.state, 'decaying');
+  assert.equal(again.source, 'practice');
+  assert.deepEqual(again.signals.practice, { total: 1, rated: 1, again: 1, due: 0, retained: 0 });
+  assert.equal(await mastery(manager, pageId), undefined);
+  assert.equal((await call(learner, 'GET', space + '/brief')).brief.decaying.some(item => item.pageId === pageId), false);
   assert.deepEqual((await myTasks(learner)).practice, { due: 0, upcoming: 1, nextDueAt: first.dueAt });
+  const showAgain = () => plan(learner, '?path=' + imported.id + '&filter=again');
+  assert.deepEqual(await showAgain(), {
+    path: { id: imported.id, title }, total: 1, due: 0, again: 1,
+    items: [{ ...unreviewed.items[0], ready: false, dueAt: first.dueAt, lastRating: 'again' }],
+  });
+  assert.deepEqual((await plan(manager)).items, []);
+  assert.deepEqual((await plan(learner, '?page=2')).items, []);
   // A shared clone keeps source IDs. Preparing a revision is read-only,
   // and creating it changes neither original pages nor existing schedules.
   const revisionUrl = training + '/revision-preview';
@@ -306,6 +419,9 @@ await checkPath(manager, clone.id, [], true);
   assert.deepEqual(original, {
     path: { id: imported.id, title }, otherDue: 1, due: 0, upcoming: 1, nextDueAt: first.dueAt, cards: [],
   });
+  const mixed = await plan(learner);
+  assert.deepEqual(mixed.items.map(row => row.pathId), [revised.id, imported.id]);
+  assert.deepEqual((await plan(learner, '?filter=again')).items, (await showAgain()).items);
   const separate = await scoped(learner, revised.id);
   assert.equal(separate.due, 1);
   assert.equal(separate.upcoming, 0);
@@ -314,7 +430,16 @@ await checkPath(manager, clone.id, [], true);
   assert.deepEqual(separate.cards.map(c => c.pathId), [revised.id]);
   assert.deepEqual((await queue(learner)).cards, separate.cards);
   assert.deepEqual((await myTasks(learner)).practice, { due: 1, upcoming: 1, nextDueAt: first.dueAt });
+  const revisionPage = revised.items[0].pageId;
+  await call(learner, 'POST', '/paths/' + revised.id + '/practice', {
+    index: 0, pageId: revisionPage, version: separate.cards[0].version, rating: 'easy',
+  });
+  const firstEasy = await mastery(learner, revisionPage);
+  assert.equal(firstEasy.state, 'learning');
+  assert.equal(firstEasy.signals.practice.retained, 0);
+  assert.deepEqual(await mastery(learner, pageId), again);
   await revisedStep(false);
+  assert.equal(await mastery(learner, revisionPage), undefined);
   assert.equal((await scoped(learner, imported.id)).otherDue, 0);
   console.log('PASS: path practice, other due counts, unchanged workspace queue and undo');
 
@@ -330,6 +455,7 @@ await checkPath(manager, clone.id, [], true);
     await new Promise(resolve => setTimeout(resolve, Math.max(0, deadline - Date.now() + 1500)));
     const next = await scoped(learner, imported.id);
     assert.equal(next.due, 1);
+    assert.equal((await mastery(learner, pageId)).signals.practice.due, 1);
     assert.equal(next.cards.length, 1);
     assert.notEqual(next.cards[0].version, cards[0].version);
     assert.deepEqual(await rate(learner, 'again'), first);
@@ -339,11 +465,20 @@ await checkPath(manager, clone.id, [], true);
     assert.equal((await queue(manager)).due, 0);
     const fresh = { index: 0, pageId, version: next.cards[0].version, rating: 'good' };
     const { dueAt } = await call(learner, 'POST', training + '/practice', fresh);
+    assert.equal((await mastery(learner, pageId)).state, 'learning');
     assert.ok(Math.abs(Date.parse(dueAt) - Date.now() - 86_400_000) < 15_000);
     assert.deepEqual((await myTasks(learner)).practice, { due: 0, upcoming: 1, nextDueAt: dueAt });
+    assert.equal((await showAgain()).again, 0);
+    assert.deepEqual((await showAgain()).items, []);
+    assert.equal((await plan(learner)).items[0].lastRating, 'good');
     console.log('PASS: real-time release, late retries, learner isolation and one-day rescheduling');
   }
   await complete(false);
+  const undone = await mastery(learner, pageId);
+  assert.equal(undone.state, 'learning');
+  assert.equal(undone.signals.practice.total, 0);
+  console.log('PASS: completion, repeated checkpoints, private mastery, practice retries and undo');
+  assert.deepEqual(await plan(learner), { total: 0, due: 0, again: 0, items: [] });
   assert.equal((await myTasks(learner)).practice, undefined);
   assert.deepEqual((await queue(learner)).cards, []);
   await complete(true);

@@ -40,11 +40,13 @@ async function fixture(t: TestContext) {
   }) as any);
   const connect = t.mock.method(pool, 'connect', (async () => assert.fail('Unexpected database write')) as any);
   const save = (payload: object = draft) => app.inject({ method: 'POST', url: base + 'import', headers, payload });
-  const preview = (...files: string[]) => {
+  const preview = (...files: (string | { filename: string; text: string })[]) => {
     const boundary = 'set-training-boundary';
-    const payload = files.map(text => '--' + boundary +
-      '\r\nContent-Disposition: form-data; name="file"; filename="Cards.md"\r\nContent-Type: text/markdown\r\n\r\n' +
-      text + '\r\n').join('') + '--' + boundary + '--\r\n';
+    const payload = files.map(file => {
+      const { filename, text } = typeof file === 'string' ? { filename: 'Cards.md', text: file } : file;
+      return '--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="' + filename +
+        '"\r\nContent-Type: application/octet-stream\r\n\r\n' + text + '\r\n';
+    }).join('') + '--' + boundary + '--\r\n';
     return app.inject({ method: 'POST', url: base + 'preview', payload,
       headers: { ...headers, 'content-type': 'multipart/form-data; boundary=' + boundary } });
   };
@@ -88,6 +90,18 @@ test('preview accepts one multipart document and validates edited lesson text ag
     { lessons: [{ ...draft.lessons[1], recall: { question: 'Missing answer' } }] },
     { lessons: draft.lessons.map(lesson => ({ ...lesson, markdown: 'x'.repeat(100_001) })) },
   ]) assert.equal((await save({ ...draft, ...change })).statusCode, 400);
+  assert.equal(connect.mock.callCount(), 0);
+});
+
+test('TSV preview rejects a later row with an incomplete question without exposing text or writing pages', async t => {
+  const { preview, state, connect } = await fixture(t);
+  const file = { filename: 'Cards.tsv', text: 'Lesson title\tLesson text\tQuestion\tAnswer\nA\tRead\t\t\nB\tCount\tHow many?\t' };
+  const result = await preview(file);
+  assert.equal(result.statusCode, 400);
+  assert.match(result.json().error, /Row 3.*Answer/);
+  assert.doesNotMatch(result.body, /How many/);
+  state.role = 'viewer';
+  assert.equal((await preview(file)).statusCode, 403);
   assert.equal(connect.mock.callCount(), 0);
 });
 
@@ -140,8 +154,17 @@ test('publish rejects a newer draft or a saved draft opened without a version be
   assert.equal(state.activities, 0);
 });
 
-test('a lost reply replays one ordered import with checklists, forward links and recall intact', async t => {
-  const { connect, save, state } = await fixture(t);
+test('a CSV preview publishes and replays one ordered import with checklists, forward links, notes and recall intact', async t => {
+  const { connect, preview, save, state } = await fixture(t);
+  const result = await preview({
+    filename: 'Cards.csv',
+    text: '\ufeffLesson title,Lesson text,Lesson note,Question,Answer\r\n' +
+      'Prepare,"' + checklist + '\n\nContinue to [[Finish]].",Work in pairs.,,\r\nFinish,File cards.,,What comes last?,Filing.',
+  });
+  assert.equal(result.statusCode, 200);
+  const { title, lessons } = result.json();
+  assert.deepEqual({ requestId, title, lessons }, draft);
+  assert.equal(connect.mock.callCount(), 0);
   const pages: { id: string; title: string; markdown: string; content: string }[] = [];
   const links: string[][] = [];
   let hash = '', commits = 0, paths = 0, releases = 0;
@@ -188,7 +211,7 @@ test('a lost reply replays one ordered import with checklists, forward links and
     },
     release() { releases++; },
   }));
-  const saved = await save();
+  const saved = await save({ requestId, title, lessons });
   assert.equal(saved.statusCode, 200, saved.body);
   assert.deepEqual((await save()).json(), saved.json());
   assert.equal((await save({ ...draft, title: 'Changed' })).statusCode, 409);

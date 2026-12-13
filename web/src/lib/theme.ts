@@ -8,7 +8,7 @@ export function applyTheme(theme: Theme) {
   } catch {
     /* private mode */
   }
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#f4f5f8' : '#0a0c11');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#faf9f6' : '#171816');
 }
 
 export function currentTheme(): Theme {

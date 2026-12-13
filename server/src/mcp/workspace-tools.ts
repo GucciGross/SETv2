@@ -58,8 +58,11 @@ const deckByRef = async (ctx: ToolCtx, ref: string) =>
 
 export const TOOLS: ToolDef[] = [
   ...H5P_TOOLS.map((tool): ToolDef => ({
-    name: tool.name, title: tool.name.replaceAll('_', ' '), description: tool.description,
-    inputSchema: tool.parameters, annotations: { readOnlyHint: !tool.write, destructiveHint: false, openWorldHint: false },
+    name: tool.name, title: tool.title ?? tool.name.replaceAll('_', ' '), description: tool.description,
+    inputSchema: tool.parameters, annotations: {
+      readOnlyHint: !tool.write, destructiveHint: false, openWorldHint: false,
+      ...(tool.idempotent ? { idempotentHint: true } : {}),
+    },
     scope: tool.write ? 'mcp:write' : 'mcp:read', run: (args, ctx) => tool.run(args, ctx),
   })),
   {
@@ -251,7 +254,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'list_my_tasks',
     title: 'List my tasks',
-    description: 'Find what I can resume. The paths list contains assignments and their due dates. The optional started list contains other courses I began. Includes my progress, next lessons, practice counts, next review time and open workspace checkboxes.',
+    description: 'Find what I can resume. The paths list contains assignments and their due dates. The optional started list contains other courses I began. Includes my progress, next lessons, practice counts, next review time and open workspace checkboxes. For early rehearsal, link to /app/space/<spaceId>/practice?view=plan in the current workspace.',
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',

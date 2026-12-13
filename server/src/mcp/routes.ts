@@ -6,7 +6,7 @@ import { one, q } from '../db.js';
 import { config } from '../config.js';
 import { requireSpace } from '../lib/http.js';
 import { getUser, getRole } from '../lib/http.js';
-import { TOOLS, toolList, callTool } from './tools.js';
+import { TOOLS, toolList } from './tools.js';
 import {
   issuerUrl, storeCode, takeCode, pkceMatches, issueTokenPair, verifyMcpToken, isRevoked, touchToken, sha,
 } from './oauth.js';
@@ -59,10 +59,14 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
       const name = params?.name;
       const args = params?.arguments ?? {};
       try {
-        const { scope: needed, result } = await callTool(name, args, { userId: auth.userId, spaceId: auth.spaceId, role: auth.role });
-        if (!auth.scope.split(' ').includes(needed)) {
-          throw new Error(`Tool requires the ${needed} scope (granted: ${auth.scope})`);
+        const tool = TOOLS.find(t => t.name === name);
+        if (!tool) throw new Error(`Unknown tool: ${name}`);
+        // A workspace editor can delegate read-only access. Check the grant
+        // before dispatch, including each individual call in a JSON-RPC batch.
+        if (!auth.scope.split(' ').includes(tool.scope)) {
+          throw new Error(`Tool requires the ${tool.scope} scope (granted: ${auth.scope})`);
         }
+        const result = await tool.run(args, { userId: auth.userId, spaceId: auth.spaceId, role: auth.role });
         const duration = Date.now() - started;
         void q(
           `INSERT INTO mcp_calls (user_id, space_id, client_id, tool, ok, duration_ms) VALUES ($1,$2,$3,$4,true,$5)`,

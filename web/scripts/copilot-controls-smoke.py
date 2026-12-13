@@ -249,9 +249,13 @@ with sync_playwright() as p:
                 print('PASS', name, 'personal settings lifecycle/cloud absence')
                 assert not errors, errors
                 continue
+            if name == 'phone': page.evaluate("document.documentElement.classList.add('light')")
             box = dock.bounding_box(); assert box and box['x'] >= 0 and box['x'] + box['width'] <= width + 1
+            # In this fixture the safe inset is zero. Allow two touch rows on phones, one on desktop.
+            assert box['height'] <= (92 if width < 768 else 48), 'Workspace controls crowd the main reading area'
             for b in dock.locator('button').all():
                 bounds = b.bounding_box(); assert bounds['height'] >= 44 and bounds['width'] >= 44
+                assert b.inner_text().strip(), 'Closed-dock actions need visible labels'
             if width < 768:
                 nav = dock.get_by_role('navigation', name='Workspace navigation')
                 expect(nav).to_be_visible()
@@ -278,6 +282,9 @@ with sync_playwright() as p:
             expect(popup.locator('[data-testid="copilot-message-list"]')).to_have_count(0)
             header = popup.locator('.set-copilot-mode--compact')
             expect(header.get_by_role('button', name='Stop recording and send to Copilot')).to_be_visible()
+            for button in popup.locator('.set-drag-zone button:visible').all():
+                rect = button.bounding_box()
+                assert rect and min(rect['width'], rect['height']) >= 44 and 0 <= rect['x'] <= width - rect['width']
             header.get_by_role('button', name='Type to Copilot', exact=True).click()
             popup = page.locator('[data-copilot-popup]'); expect(popup).to_be_visible()
             text = popup.locator('textarea').last
@@ -290,6 +297,13 @@ with sync_playwright() as p:
             assert not uploads, 'Changing modality must cancel capture, not submit it'
             text.fill('Explain the actuator'); text.press('Enter')
             expect(popup.get_by_text('Received in the same Copilot conversation: Explain the actuator', exact=True)).to_be_visible()
+            # CopilotKit otherwise resets both nested surfaces to white in dark mode.
+            for surface in ('copilot-chat', 'copilot-user-message'):
+                assert popup.get_by_test_id(surface).first.evaluate("""el => {
+                  const dialog = getComputedStyle(el.closest('[data-copilot-popup]'))
+                  const chat = getComputedStyle(el)
+                  return chat.backgroundColor === dialog.backgroundColor && chat.color === dialog.color
+                }"""), f'{surface} lost the workspace theme'
             page.wait_for_function('window.controlsFixture.calls.length === 1')
             thread = page.evaluate('window.controlsFixture.calls[0].threadId')
             # Programmatic asks must never toggle an already open chat closed.
@@ -343,6 +357,8 @@ with sync_playwright() as p:
                 expect(alert).to_be_visible(); expect(alert).to_contain_text(expected)
                 expect(alert).not_to_contain_text('PRIVATE-UPSTREAM-DETAIL')
                 page.wait_for_timeout(200)
+                # The vendor's loopback development toast renders outside SET's own alert.
+                assert 'PRIVATE-UPSTREAM-DETAIL' not in page.locator('body').inner_text()
                 assert page.evaluate('window.controlsFixture.calls.length') == before_calls + 1, 'Failure must not automatically retry workspace actions'
                 box = alert.bounding_box()
                 assert box and box['x'] >= 0 and box['x'] + box['width'] <= width + 1, 'Error must fit the phone viewport'
@@ -362,6 +378,19 @@ with sync_playwright() as p:
             expect(dock).to_be_visible()
             page.wait_for_function('(n) => window.controlsFixture.stoppedTracks > n', arg=before)
             assert len(uploads) == 1, 'Closing recording must not send it'
+            if width < 768:
+                dock.get_by_role('button', name='Type to Copilot').click()
+                text.fill('Keep this draft')
+                zone = popup.locator('.set-drag-zone')
+                zone.dispatch_event('pointerdown', dict(pointerId=81, clientY=20, pointerType='touch', button=0))
+                zone.dispatch_event('pointermove', dict(pointerId=81, clientY=340, pointerType='touch'))
+                assert 0 < page.evaluate("parseFloat(document.documentElement.style.getPropertyValue('--set-dy'))") < 320
+                zone.dispatch_event('pointercancel', dict(pointerId=81, clientY=340, pointerType='touch'))
+                page.wait_for_timeout(400)  # past the deferred dismissal, including motion-enabled builds
+                expect(text).to_have_value('Keep this draft')
+                page.mouse.move(40, 20); page.mouse.down()
+                page.mouse.move(40, 440, steps=12); page.mouse.up()
+                expect(dock).to_be_visible()
             assert not errors, errors
             print('PASS', name, 'real shell, accessible rocker, navigation, same thread, permission/cancellation/recording lifecycle')
         except Exception:

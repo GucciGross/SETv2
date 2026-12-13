@@ -106,9 +106,20 @@ jobs:
           curl --fail --silent http://127.0.0.1:5173/ > /dev/null
           python3 scripts/copilot-approval-smoke.py
           python3 scripts/copilot-controls-smoke.py
+          python3 scripts/workspace-design-smoke.py
+          python3 scripts/reading-preferences-smoke.py
+          python3 scripts/notebook-citations-smoke.py
           python3 scripts/workspace-search-smoke.py
           python3 scripts/learning-paths-smoke.py
           python3 scripts/training-smoke.py
+          python3 scripts/training-sheet-smoke.py
+          python3 scripts/sop-changes-smoke.py
+          python3 scripts/training-game-smoke.py
+          python3 scripts/h5p-player-smoke.py
+          python3 scripts/local-games-smoke.py
+          python3 scripts/daily-challenge-smoke.py
+          python3 scripts/study-notes-smoke.py
+          python3 scripts/practice-plan-smoke.py
           python3 scripts/path-lesson-smoke.py
           python3 scripts/my-tasks-smoke.py
           python3 scripts/notifications-smoke.py
@@ -155,6 +166,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
       - name: Build server image
         run: docker build -t set-server ./server
       - name: Build web image
@@ -185,6 +198,8 @@ jobs:
             "${compose[@]}" logs --no-color
             exit 1
           fi
+          curl -fsS http://127.0.0.1:8088/api/ready
+          SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8088 node server/training-game-smoke.mjs
           H5P_TEST_DATABASE=1 H5P_BROWSER_ARTIFACTS=/tmp/h5p-deployment/http python3 server/h5p-deployment-smoke.py
           "${compose[@]}" exec -T server sh -c 'find /app/data/h5p/spaces /app/data/h5p/libraries -type f -exec sha256sum {} + | sort' > /tmp/h5p-before.txt
           "${compose[@]}" up -d --force-recreate --no-deps --wait --wait-timeout 120 server

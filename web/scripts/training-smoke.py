@@ -65,6 +65,8 @@ def combine_documents(page):
     answer = form.get_by_role('textbox', name='Answer', exact=True)
     read = form.get_by_role('button', name='Preview lessons')
     add = form.get_by_role('button', name='Add documents')
+    documents = form.get_by_role('list', name='Training documents')
+    outline = form.get_by_role('list', name='Lesson outline').get_by_role('button')
 
     def choose(*files):
         form.get_by_label('Training document', exact=True).set_input_files([
@@ -74,9 +76,12 @@ def combine_documents(page):
         expect(read).to_be_enabled()
 
     choose('Welcome.md', 'Arrival.txt')
+    expect(documents.get_by_text('Queued')).to_have_count(2)
     read.press('Enter')
     expect(lesson_title).to_have_value('Welcome')
     expect(form.get_by_role('button', name='2. Arrival')).to_be_visible()
+    expect(outline.first).to_have_accessible_description('Welcome.md')
+    expect(outline.nth(1)).to_have_accessible_description('Arrival.txt')
     assert names == ['Welcome.md', 'Arrival.txt']
     path_title.fill('Team orientation')
     body.fill('Sign in at reception.')
@@ -89,10 +94,17 @@ def combine_documents(page):
     add.tap()
     expect(form.get_by_role('textbox', name='Paste text')).to_be_visible()
     expect(form.get_by_role('button', name='Try an example')).to_have_count(0)
-    choose('Extra.md', 'Pending.txt')
+    choose('Extra.md', 'Pending.txt', 'Last.md')
     with page.expect_request(lambda req: req.url.endswith('/training/preview') and b'Pending.txt' in req.post_data_buffer):
         read.press('Enter')
+    rows = documents.get_by_role('listitem')
+    expect(rows.nth(0)).to_contain_text('Ready · 1 lesson')
+    expect(rows.nth(1)).to_contain_text('Reading…')
+    expect(rows.nth(2)).to_contain_text('Queued')
     form.get_by_role('button', name='Stop preview').tap()
+    # The next keyboard command must target the newly focused control.
+    expect(read).to_be_focused()
+    expect(documents.get_by_text('Queued')).to_have_count(3)
     assert names[-2:] == ['Extra.md', 'Pending.txt']
     route, result = held.pop()
     route.fulfill(json=result)
@@ -104,6 +116,8 @@ def combine_documents(page):
     choose('Review.md', 'Badges.txt')
     read.press('Enter')
     expect(form.get_by_role('alert')).to_contain_text('Badges.txt')
+    expect(rows.nth(0)).to_contain_text('Ready · 1 lesson')
+    expect(rows.nth(1)).to_contain_text('Failed')
     assert names[-2:] == ['Review.md', 'Badges.txt']
     expect(read).to_be_enabled()
     read.press('Enter')
@@ -113,12 +127,63 @@ def combine_documents(page):
     expect(form.get_by_role('heading', name='Lessons (4)')).to_be_visible()
     expect(form.get_by_role('button', name='3. Review')).to_have_attribute('aria-current', 'step')
     expect(form.get_by_role('button', name='4. Badges')).to_be_visible()
+    expect(outline.nth(2)).to_have_accessible_description('Review.md')
+    expect(outline.nth(3)).to_have_accessible_description('Badges.txt')
     form.get_by_role('button', name='1. Welcome').press('Enter')
     expect(body).to_have_value('Sign in at reception.')
     expect(note).to_have_value('Practice with a partner.')
     expect(question).to_have_value(recall['question'])
     expect(answer).to_have_value(recall['answer'])
     assert form.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+
+    # A local preview must not load embedded material, visit links or write progress.
+    markdown = '**Sign in** at [reception](https://example.invalid). [[Desk]]\n\n![badge](https://example.invalid/badge)\n\n((abc12345))'
+    body.fill(markdown)
+    preview = form.get_by_role('button', name='Preview as learner')
+    preview.focus()
+    root = page.locator('[data-scroll-root]')
+    scroll = root.evaluate('el => el.scrollTop')
+    requests = []
+    page.on('request', lambda request: requests.append(request.url))
+    preview.press('Enter')
+    dialog = page.get_by_role('dialog', name='Learner preview')
+    expect(dialog.get_by_role('heading', name='Welcome')).to_be_focused()
+    expect(dialog.get_by_text('Practice with a partner.')).to_be_visible()
+    expect(dialog.locator('strong')).to_have_text('Sign in')
+    expect(dialog.locator('a, img, iframe, [role=link]')).to_have_count(0)
+    expect(dialog.get_by_text(recall['answer'])).to_have_count(0)
+    draft = dialog.get_by_role('textbox', name='Your answer')
+    draft.fill(private_answer)
+    dialog.get_by_role('button', name='Show answer').tap()
+    expect(dialog.get_by_text(recall['answer'])).to_be_visible()
+    assert dialog.locator('article').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    dialog.get_by_role('button', name='Next lesson').tap()
+    expect(dialog.get_by_role('heading', name='Arrival')).to_be_focused()
+    assert dialog.locator('article').evaluate('el => !el.getAnimations().length')  # reduced motion
+    dialog.get_by_role('button', name='Previous').press('Enter')
+    expect(draft).to_have_value('')
+    page.keyboard.press('Escape')
+    expect(preview).to_be_focused()
+    assert not requests, requests
+    assert root.evaluate('el => el.scrollTop') == scroll
+    expect(body).to_have_value(markdown)
+    expect(answer).to_have_value(recall['answer'])
+
+    # Keep both halves linked to the source after editing, splitting and moving.
+    body.fill('First part. Second part.')
+    body.evaluate('el => el.setSelectionRange(12, 12)')
+    form.get_by_role('button', name='Split at cursor').press('Enter')
+    expect(outline.nth(1)).to_have_accessible_description('Welcome.md')
+    form.get_by_role('button', name='Move lesson down').press('Enter')
+    expect(outline.nth(1)).to_have_accessible_description('Arrival.txt')
+    expect(outline.nth(2)).to_have_accessible_description('Welcome.md')
+    expect(form.get_by_text('Welcome.md · 2 lessons', exact=True)).to_be_visible()
+    form.get_by_role('button', name='Add lesson', exact=True).press('Enter')
+    expect(outline.last).to_have_accessible_description('')
+    form.get_by_role('button', name='Remove lesson').press('Enter')
+    expect(outline).to_have_count(5)
+    expect(outline.last).to_have_accessible_description('Badges.txt')
+    assert not requests, requests
 
 
 def extra_practice(page, empty):
@@ -381,7 +446,7 @@ def exercise(browser, role, *, combine=False):
         expect(member).not_to_be_checked()
         expect(page).to_have_url(app + '/paths#' + course)
         assert UUID(imports[0]['requestId']).version == 4
-        assert imports == [{'requestId': imports[0]['requestId'], 'title': 'Workshop', 'description': '',
+        assert imports == [{'activity': 'auto', 'requestId': imports[0]['requestId'], 'title': 'Workshop', 'description': '',
                             'lessons': [{'title': 'Arrival', 'markdown': 'Sign in at the reception desk.',
                                          'recall': recall}]}] * 2, imports
         assignment.get_by_role('button', name='Cancel').click()
@@ -407,6 +472,12 @@ def exercise(browser, role, *, combine=False):
         expect(page.get_by_role('textbox', name='Question', exact=True)).to_have_value('Which color?')
         page.get_by_role('button', name='Skip').press('Enter')
         expect(revision.get_by_text('2 of 4 lessons have a recall question')).to_be_focused()
+        revision.get_by_role('button', name='Preview as learner').press('Enter')
+        preview = page.get_by_role('dialog', name='Learner preview')
+        expect(preview.get_by_role('heading', name='Cards')).to_be_focused()
+        preview.get_by_role('button', name='Next lesson').press('Enter')
+        preview.get_by_role('button', name='Back to draft').press('Enter')
+        expect(revision.get_by_role('textbox', name='Lesson title')).to_have_value('Cards')
         assert len(imports) == 2 and revisions == ['GET', 'GET']
         revision.get_by_role('button', name='Create revision').press('Enter')
         expect(page.get_by_role('form', name='Assign Workshop (revision)')).to_be_visible()

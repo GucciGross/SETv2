@@ -11,7 +11,7 @@ import { parseToolResult, toolFailure } from '../../lib/approvals';
 import { workspaceItemPath, workspaceResults } from '../../lib/workspaceSearch';
 import { ResultLabel } from '../WorkspaceSearch';
 import AssignmentLink from '../AssignmentLink';
-import type { Assignment } from '../../lib/learningPaths';
+import { practiceUrl, reviewPlanUrl, type Assignment } from '../../lib/learningPaths';
 
 /**
  * CopilotKit tool-call rendering for the SET agent: rich A2UI cards inline in
@@ -31,7 +31,7 @@ const taskPreview = z.object({
   started: z.array(assignment).optional(),
   totalStarted: z.int().nonnegative().optional(),
   tasks: z.array(z.object({ pageId: z.uuid(), pageTitle: z.string(), index: z.int().nonnegative(), text: z.string() })),
-  practice: z.object({ due: z.int().nonnegative() }).optional(),
+  practice: z.object({ due: z.int().nonnegative(), upcoming: z.int().nonnegative().optional() }).optional(),
   totalPaths: z.int().nonnegative().optional(),
   totalTasks: z.int().nonnegative().optional(),
 });
@@ -41,6 +41,7 @@ function MyTasksPreview({ spaceId, result }: { spaceId: string | null; result: u
   if (!spaceId) return null;
   const paths = preview?.totalPaths ?? preview?.paths.length;
   const tasks = preview?.totalTasks ?? preview?.tasks.length;
+  const practice = preview?.practice;
   return (
     <section aria-label="My Tasks" className="px-3 py-2">
       {preview ? <>
@@ -48,10 +49,14 @@ function MyTasksPreview({ spaceId, result }: { spaceId: string | null; result: u
           {paths} {paths === 1 ? 'assignment' : 'assignments'} · {tasks} open {tasks === 1 ? 'task' : 'tasks'}
         </p>
         <div className="divide-y divide-set-border">
-          {!!preview.practice?.due && <Link to={`/app/space/${spaceId}/practice`}
-            className="flex items-center min-h-11 text-sm font-medium hover:underline underline-offset-4">
-            Practice {preview.practice.due} {preview.practice.due === 1 ? 'question' : 'questions'}
-          </Link>}
+          {practice && (practice.due > 0 || !!practice.upcoming) && <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm font-medium">
+            <Link to={practiceUrl(spaceId)} className="inline-flex min-h-11 items-center hover:underline underline-offset-4">
+              {practice.due ? `Practice ${practice.due} ${practice.due === 1 ? 'question' : 'questions'}` : 'Next practice'}
+            </Link>
+            <Link to={reviewPlanUrl(spaceId)} className="inline-flex min-h-11 items-center hover:underline underline-offset-4">
+              Review plan
+            </Link>
+          </div>}
           {preview.paths.slice(0, 2).map(path => <AssignmentLink key={path.id} spaceId={spaceId} path={path} />)}
           {!!preview.started?.length && <div className="pt-3">
             <h4 className="text-xs text-set-dim">Continue learning · {preview.totalStarted ?? preview.started.length}</h4>
@@ -307,10 +312,11 @@ export function SetToolRenderers() {
         <div className="mt-1 text-sm font-medium break-words">{activity?.title ?? 'Learning activity'}</div>
         <p className="mt-1 text-xs text-set-dim">{published ? 'The published version is available in its workspace placements.' : ready ? 'Ready to preview and review before publishing.' : 'This is an empty draft, not a playable activity yet. Add and save content in Studio.'}</p>
         {canOpen && <button className="set-btn mt-2 min-h-[44px] text-xs inline-flex items-center gap-2"
-          onClick={() => navigate(`/app/space/${spaceId}/h5p/${activity.id}`)}>Open in H5P Studio <ArrowRight size={14} aria-hidden /></button>}
+          onClick={() => navigate(`/app/space/${spaceId}/h5p/${activity.id}${ready && !published && res?.pathId ? '?preview=1' : ''}`)}>Open in H5P Studio <ArrowRight size={14} aria-hidden /></button>}
       </div>
     </RunState>;
   };
+  useRenderTool({ name: 'h5p_create_from_training', parameters: z.record(z.string(), z.unknown()), render: h5pRender });
   useRenderTool({ name: 'h5p_create_draft', parameters: z.record(z.string(), z.unknown()), render: h5pRender });
   useRenderTool({ name: 'h5p_save_draft', parameters: z.record(z.string(), z.unknown()), render: h5pRender });
   useRenderTool({ name: 'h5p_publish_activity', parameters: z.record(z.string(), z.unknown()), render: h5pRender });

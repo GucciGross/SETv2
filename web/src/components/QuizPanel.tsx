@@ -130,7 +130,7 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
 
   return (
     <div className="space-y-4">
-      {error && <div className="set-card p-3 text-sm text-red-300 border-red-500/40">{error}</div>}
+      {error && <div role="alert" className="set-card p-3 text-sm text-set-err border-red-500/40">{error}</div>}
 
       {phase === 'lobby' && !practice && (
         <div className="set-card p-4">
@@ -151,7 +151,7 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
                 {settings.shuffleOptions ? <span>options shuffled</span> : null}
                 {settings.attemptLimit ? <span>{settings.attemptLimit} attempts</span> : null}
               </div>
-              <p className="text-xs">Answers are checked server-side and graded instantly for multiple choice; open answers go to your teacher for grading.</p>
+              <p className="text-xs">Multiple-choice answers are graded immediately. Your instructor reviews written answers.</p>
             </div>
           ) : (
             <p className="text-sm text-set-dim mb-3">
@@ -176,13 +176,13 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
                 <div key={a.id} className="flex items-center gap-2 text-sm py-1">
                   <span className="flex-1">{new Date(a.started_at).toLocaleString()}</span>
                   {a.status === 'in_progress' ? (
-                    <span className="text-xs text-amber-300">in progress</span>
+                    <span className="text-xs text-set-warn">in progress</span>
                   ) : (
                     <>
-                      <span className={`font-medium ${Number(a.final_score) / Math.max(1, Number(a.total_points)) >= 0.6 ? 'text-green-300' : 'text-red-300'}`}>
+                      <span className={`font-medium ${Number(a.final_score) / Math.max(1, Number(a.total_points)) >= 0.6 ? 'text-set-ok' : 'text-set-err'}`}>
                         {a.final_score == null ? `${a.auto_score}/${a.total_points} — awaiting grading` : `${a.final_score}/${a.total_points}`}
                       </span>
-                      {a.late && <span className="text-xs text-red-400">late</span>}
+                      {a.late && <span className="text-xs text-set-err">late</span>}
                     </>
                   )}
                   <button
@@ -214,7 +214,7 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-semibold text-white text-sm">{data.deck.title}</h3>
             {leftMs !== null && (
-              <span className={`font-mono text-sm flex items-center gap-1 ${leftMs < 60_000 ? 'text-red-400' : 'text-set-dim'}`}>
+              <span className={`font-mono text-sm flex items-center gap-1 ${leftMs < 60_000 ? 'text-set-err' : 'text-set-dim'}`}>
                 <Hourglass size={13} /> {fmtClock(leftMs)} <span className="hidden sm:inline">left</span>
               </span>
             )}
@@ -236,9 +236,10 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
                     {(it.options ?? []).map((opt: string, j: number) => (
                       <button
                         key={j}
-                        className={`text-left text-sm px-2.5 py-1.5 rounded-lg border transition-colors ${
+                        aria-pressed={answers[String(i)] === j}
+                        className={`min-h-11 break-words text-left text-sm px-3 py-2.5 rounded-lg border transition-colors ${
                           answers[String(i)] === j
-                            ? 'border-set-accent bg-set-accent/15 text-white'
+                            ? 'border-set-accent bg-set-accent/10 text-set-text font-medium'
                             : 'border-set-border hover:border-set-accent/50 hover:bg-set-panel2'
                         }`}
                         onClick={() => setAnswers((a) => ({ ...a, [String(i)]: j }))}
@@ -271,7 +272,7 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
                 load();
               }}
             >
-              back to quiz
+              Back to quiz
             </button>
           </div>
           <div className="text-sm mb-3">
@@ -285,10 +286,10 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
             ) : (
               <span className="text-lg font-bold text-white">
                 {result.attempt.auto_score}/{result.attempt.total_points}{' '}
-                <span className="text-sm font-normal text-amber-300">auto-scored — open answers awaiting grading</span>
+                <span className="text-sm font-normal text-set-warn">auto-scored — open answers awaiting grading</span>
               </span>
             )}
-            {result.attempt.late && <span className="ml-2 text-xs text-red-400">submitted late</span>}
+            {result.attempt.late && <span className="ml-2 text-xs text-set-err">submitted late</span>}
           </div>
           <div className="space-y-3">
             {(result.items ?? []).map((it: any, i: number) => {
@@ -299,9 +300,9 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
                   <div className="text-sm mb-1">
                     {i + 1}. {it.question}
                     {it.type === 'open' ? (
-                      <span className="ml-1.5 text-[10px] uppercase text-amber-300">open — {result.attempt.final_score != null ? 'graded' : 'awaiting grading'}</span>
+                      <span className="ml-1.5 text-[10px] uppercase text-set-warn">open — {result.attempt.final_score != null ? 'graded' : 'awaiting grading'}</span>
                     ) : (
-                      <span className={`ml-1.5 text-[10px] uppercase ${correct ? 'text-green-400' : 'text-red-400'}`}>{correct ? 'correct' : 'incorrect'}</span>
+                      <span className={`ml-1.5 text-[10px] uppercase ${correct ? 'text-set-ok' : 'text-set-err'}`}>{correct ? 'correct' : 'incorrect'}</span>
                     )}
                   </div>
                   <div className="text-xs text-set-dim space-y-0.5">
@@ -313,7 +314,7 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
                     ) : (
                       <>
                         <div><span className="text-set-text">Your answer:</span> {typeof ans === 'number' ? it.options?.[ans] : '(blank)'}</div>
-                        <div><span className="text-green-400">Correct:</span> {it.options?.[it.answerIndex]}</div>
+                        <div><span className="text-set-ok">Correct:</span> {it.options?.[it.answerIndex]}</div>
                         {it.explanation && <div>{it.explanation}</div>}
                       </>
                     )}
@@ -453,7 +454,7 @@ function GradingPanel({ deckId }: { deckId: string }) {
   return (
     <div className="set-card p-4">
       <h3 className="font-semibold text-white text-sm flex items-center gap-1.5 mb-2">
-        <GraduationCap size={14} /> Grading {pending > 0 && <span className="text-xs text-amber-300">({pending} awaiting)</span>}
+        <GraduationCap size={14} /> Grading {pending > 0 && <span className="text-xs text-set-warn">({pending} awaiting)</span>}
       </h3>
       {attempts.length === 0 && <p className="text-sm text-set-dim">No attempts yet.</p>}
       <div className="space-y-1">
@@ -464,10 +465,10 @@ function GradingPanel({ deckId }: { deckId: string }) {
               onClick={() => open(a)}
             >
               <span className="flex-1 truncate">{a.user_name}</span>
-              <span className={`text-xs ${a.status === 'submitted' ? 'text-amber-300' : 'text-set-dim'}`}>
+              <span className={`text-xs ${a.status === 'submitted' ? 'text-set-warn' : 'text-set-dim'}`}>
                 {a.status === 'in_progress' ? 'in progress' : a.final_score == null ? `${a.auto_score}/${a.total_points} — open answers` : `${a.final_score}/${a.total_points}`}
               </span>
-              {a.late && <span className="text-[10px] text-red-400">late</span>}
+              {a.late && <span className="text-[10px] text-set-err">late</span>}
             </button>
             {openId === a.id && (
               <AttemptGrader attemptId={a.id} grades={grades} setGrades={setGrades} onSave={() => saveGrades(a)} busy={busy} />
@@ -528,7 +529,7 @@ function AttemptGrader({
               </div>
             </div>
           ) : (
-            <div className={`text-xs ${Number(answers[String(i)]) === it.answerIndex ? 'text-green-400' : 'text-red-400'}`}>
+            <div className={`text-xs ${Number(answers[String(i)]) === it.answerIndex ? 'text-set-ok' : 'text-set-err'}`}>
               {typeof answers[String(i)] === 'number' ? it.options?.[answers[String(i)]] : '(blank)'} → {it.options?.[it.answerIndex]}
             </div>
           )}

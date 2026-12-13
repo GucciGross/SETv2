@@ -119,7 +119,7 @@ export async function runtime(scope: RuntimeScope, baseUrl = '/api/h5p/internal'
 }
 export async function runtimeReady(): Promise<boolean> {
   try {
-    await Promise.all([access(join(coreRoot(), 'core', 'js', 'h5p.js')), access(join(coreRoot(), 'editor', 'scripts', 'h5peditor.js'))]);
+    await Promise.all([access(join(coreRoot(), 'core', 'js', 'h5p.js')), access(join(coreRoot(), 'core', 'styles', 'h5p-fonts.css')), access(join(coreRoot(), 'editor', 'scripts', 'h5peditor.js'))]);
     return true;
   } catch { return false; }
 }

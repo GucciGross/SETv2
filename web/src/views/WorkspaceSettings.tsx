@@ -1,72 +1,128 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
-import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Cat, Dices, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, LayoutTemplate, MonitorSmartphone, Copy, Terminal, HeartPulse, Camera, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, CloudSun, RefreshCw, Sun } from 'lucide-react';
+import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Cat, Dices, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, LayoutTemplate, MonitorSmartphone, Copy, Terminal, HeartPulse, Camera, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, CloudSun, RefreshCw, Sun, ChevronDown, type LucideIcon } from 'lucide-react';
 import { useApp } from '../stores/app';
 import Mascot, { DEFAULT_MASCOT, type MascotConfig } from '../components/Mascot';
 import { toast } from '../components/Toast';
 import { applyTheme, saveThemePreference, currentTheme, type Theme } from '../lib/theme';
 import McpSettings from '../components/McpSettings';
 import SkillsSettings from '../components/SkillsSettings';
-import { DitherButton } from '../components/dither-kit';
+import LocalGameBuilder from '../components/LocalGameBuilder';
 import CodexSettings from '../components/copilot/CodexSettings';
 import VoiceSettings from '../components/copilot/VoiceSettings';
 import { AI_CONNECTION_CHANGED } from '../components/copilot/voiceCapabilities';
 
+const settingsGroups: { group: string; items: [id: string, label: string, icon: LucideIcon][] }[] = [
+  { group: 'AI and automation', items: [
+    ['providers', 'AI Providers', Cpu],
+    ['skills', 'Skills', Sparkles],
+    ['mcp', 'MCP', Plug],
+    ['research', 'Deep Research', Telescope],
+  ] },
+  { group: 'Team', items: [
+    ['surfaces', 'Work surfaces', LayoutGrid],
+    ['members', 'Members', Users],
+    ['workspace', 'Workspace', ShieldCheck],
+    ['billing', 'Billing', CreditCard],
+  ] },
+  { group: 'Personal', items: [
+    ['appearance', 'Appearance', Sun],
+    ['notifications', 'Notifications', Bell],
+    ['mascot', 'Mascot', Cat],
+  ] },
+  { group: 'Connections', items: [
+    ['channels', 'Channels', Radio],
+    ['companion', 'Companion', MonitorSmartphone],
+    ['clipper', 'Clipper', Scissors],
+  ] },
+];
+const settingsItems = settingsGroups.flatMap(group => group.items);
+
 export default function SettingsView() {
   const { spaceId } = useParams();
   const [search, setSearch] = useSearchParams();
-  const tabs = ['surfaces', 'appearance', 'skills', 'mcp', 'channels', 'mascot', 'providers', 'members', 'workspace', 'research', 'companion', 'clipper', 'notifications', 'billing'];
-  const requestedTab = search.get('tab') ?? 'providers';
-  const tab = tabs.includes(requestedTab) ? requestedTab : 'providers';
-  const setTab = (next: string) => setSearch(previous => { const params = new URLSearchParams(previous); params.set('tab', next); return params; });
+  const [expanded, setExpanded] = useState(false);
+  const picker = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const [tab, title, Icon] = settingsItems.find(([id]) => id === search.get('tab')) ?? settingsItems[0];
+
+  // The shell owns the scroll container. Deep links and history changes should
+  // start at the selected section, even when the previous section was long.
+  useLayoutEffect(() => {
+    root.current?.scrollIntoView({ block: 'start' });
+    setExpanded(false);
+  }, [tab, spaceId]);
+
+  const choose = (next: string) => {
+    if (expanded) picker.current?.focus({ preventScroll: true });
+    if (next === tab) return;
+    const params = new URLSearchParams(search);
+    params.set('tab', next);
+    setSearch(params);
+  };
 
   return (
-    <div className="p-4 sm:p-6 max-w-3xl mx-auto">
-      <h1 className="text-2xl font-bold text-white mb-4">Settings</h1>
-      <div className="flex flex-wrap gap-1 mb-4">
-        {([
-          ['providers', 'AI Providers', <Cpu key="a" size={14} />],
-          ['surfaces', 'Work surfaces', <LayoutGrid key="z" size={14} />],
-          ['appearance', 'Appearance', <Sun key="ap" size={14} />],
-          ['skills', 'Skills', <Sparkles key="y" size={14} />],
-          ['mcp', 'MCP', <Plug key="z" size={14} />],
-          ['channels', 'Channels', <Radio key="ch" size={14} />],
-          ['mascot', 'Mascot', <Cat key="m" size={14} />],
-          ['members', 'Members', <Users key="b" size={14} />],
-          ['workspace', 'Workspace', <ShieldCheck key="c" size={14} />],
-          ['research', 'Deep Research', <Telescope key="r" size={14} />],
-          ['companion', 'Companion', <MonitorSmartphone key="cp" size={14} />],
-          ['clipper', 'Clipper', <Scissors key="cli" size={14} />],
-          ['notifications', 'Notifications', <Bell key="nt" size={14} />],
-          ['billing', 'Billing', <CreditCard key="bl" size={14} />],
-        ] as const).map(([id, label, icon]) => (
-          <button key={id} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm ${tab === id ? 'bg-set-accent/20 text-blue-200' : 'text-set-dim hover:text-set-text'}`} aria-pressed={tab === id} onClick={() => setTab(id)}>
-            {icon} {label}
+    <div className="set-view" ref={root}>
+      <h1 className="set-display mb-5 text-[clamp(2.4rem,4vw,3.25rem)] sm:mb-7">Settings</h1>
+      <div className="grid items-start gap-5 min-[1120px]:grid-cols-[12.5rem_minmax(0,1fr)] min-[1120px]:gap-10">
+        <nav aria-label="Settings sections" className="min-w-0 min-[1120px]:sticky min-[1120px]:top-4"
+          onKeyDown={event => {
+            if (event.key === 'Escape' && expanded) {
+              setExpanded(false);
+              picker.current?.focus();
+            }
+          }}>
+          <button ref={picker} type="button" className="set-btn flex min-h-12 w-full items-center gap-3 text-sm font-semibold min-[1120px]:hidden"
+            aria-pressed="true" aria-controls="settings-sections" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            <Icon size={17} aria-hidden className="text-set-accent" />{title}
+            <ChevronDown size={16} aria-hidden className={'ml-auto motion-safe:transition-transform ' + (expanded ? 'rotate-180' : '')} />
           </button>
-        ))}
+          <div id="settings-sections" className={`mt-3 space-y-4 rounded-xl border border-set-border bg-set-panel p-2 py-4
+            min-[1120px]:m-0 min-[1120px]:block min-[1120px]:max-h-[calc(100dvh-10rem)] min-[1120px]:overflow-y-auto
+            min-[1120px]:rounded-none min-[1120px]:border-0 min-[1120px]:bg-transparent min-[1120px]:p-1 ${expanded ? '' : 'hidden'}`}>
+            {settingsGroups.map(({ group, items }) => (
+              <div key={group} role="group" aria-label={group}>
+                <div className="set-kicker mb-1 px-2.5">{group}</div>
+                <div className="grid grid-cols-2 min-[1120px]:grid-cols-1">
+                  {items.map(([id, label, ItemIcon]) => (
+                    <button key={id} type="button" aria-pressed={tab === id} onClick={() => choose(id)}
+                      className={`min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-left text-sm min-[1120px]:min-h-9
+                        ${tab === id ? 'hidden bg-set-panel2 font-semibold text-set-text min-[1120px]:flex' : 'flex text-set-dim hover:bg-set-panel2 hover:text-set-text'}`}>
+                      <ItemIcon size={16} aria-hidden className={'shrink-0 ' + (tab === id ? 'text-set-accent' : '')} />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </nav>
+        <section aria-label={title} className="min-w-0 [overflow-wrap:anywhere]">
+          <h2 className="mb-5 hidden text-2xl font-semibold tracking-tight min-[1120px]:block">{title}</h2>
+          {tab === 'surfaces' && <SurfacesTab spaceId={spaceId!} />}
+          {tab === 'appearance' && <AppearanceTab />}
+          {tab === 'skills' && <SkillsSettings />}
+          {tab === 'mcp' && <McpSettings />}
+          {tab === 'channels' && <ChannelsTab spaceId={spaceId!} />}
+          {tab === 'mascot' && <MascotTab />}
+          {tab === 'providers' && <><CodexSettings /><ProvidersTab key={spaceId} spaceId={spaceId!} /><VoiceSettings /></>}
+          {tab === 'members' && <MembersTab spaceId={spaceId!} />}
+          {tab === 'workspace' && <WorkspaceTab spaceId={spaceId!} />}
+          {tab === 'research' && <ResearchTab spaceId={spaceId!} />}
+          {tab === 'companion' && <CompanionTab spaceId={spaceId!} />}
+          {tab === 'clipper' && <ClipperTab />}
+          {tab === 'notifications' && <NotificationsTab />}
+          {tab === 'billing' && <BillingTab spaceId={spaceId!} />}
+        </section>
       </div>
-      {tab === 'surfaces' && <SurfacesTab spaceId={spaceId!} />}
-      {tab === 'appearance' && <AppearanceTab />}
-      {tab === 'skills' && <SkillsSettings />}
-      {tab === 'mcp' && <McpSettings />}
-      {tab === 'channels' && <ChannelsTab spaceId={spaceId!} />}
-      {tab === 'mascot' && <MascotTab />}
-      {tab === 'providers' && <><CodexSettings /><ProvidersTab key={spaceId} spaceId={spaceId!} /><VoiceSettings /></>}
-      {tab === 'members' && <MembersTab spaceId={spaceId!} />}
-      {tab === 'workspace' && <WorkspaceTab spaceId={spaceId!} />}
-      {tab === 'research' && <ResearchTab spaceId={spaceId!} />}
-      {tab === 'companion' && <CompanionTab spaceId={spaceId!} />}
-      {tab === 'clipper' && <ClipperTab />}
-      {tab === 'notifications' && <NotificationsTab />}
-      {tab === 'billing' && <BillingTab spaceId={spaceId!} />}
     </div>
   );
 }
 
 const SURFACES: { key: string; name: string; description: string; core?: boolean }[] = [
-  { key: 'core', name: 'Pages / Graph / Databases / Notebooks / Copilot', description: 'The SET knowledge core - always on.', core: true },
+  { key: 'core', name: 'Core tools', description: 'Pages, Graph, Databases, Notebooks and Copilot are always available.', core: true },
   { key: 'coding', name: 'Coding', description: 'Code files with an editor and a sandboxed JavaScript runner' },
   { key: 'terminal', name: 'Terminal', description: 'Workspace console: search pages, query notebooks, run snippets' },
   { key: 'paths', name: 'Learning Paths', description: 'Import SOPs and documents, assign lessons and schedule recall practice' },
@@ -108,13 +164,13 @@ function ChannelsTab({ spaceId }: { spaceId: string }) {
     <div className="space-y-4">
       <p className="text-sm text-set-dim">
         Let teammates talk to this workspace from Slack — capture notes, search pages and pull answers without leaving the chat.
-        Runs through the CopilotKit Channels listener (<code className="text-violet-300">channels</code> service in docker compose, profile <code className="text-violet-300">channels</code>).
+        Runs through the CopilotKit Channels listener (<code className="text-set-accent">channels</code> service in docker compose, profile <code className="text-set-accent">channels</code>).
       </p>
 
       <div className="set-card p-4 flex flex-wrap items-center gap-3">
-        <span className={`w-2.5 h-2.5 rounded-full ${service?.online ? 'bg-green-400 animate-pulse' : 'bg-set-dim'}`} />
+        <span className={`w-2.5 h-2.5 rounded-full ${service?.online ? 'bg-set-ok' : 'bg-set-dim'}`} />
         <div className="flex-1">
-          <div className="text-sm text-white">Channel service {service?.online ? 'online' : 'offline'}</div>
+          <div className="text-sm text-set-text">Channel service {service?.online ? 'online' : 'offline'}</div>
           <div className="text-xs text-set-dim">
             {service?.online
               ? `Connected${service.channelCode ? ` as “${service.channelCode}”` : ''} — last heartbeat ${service.lastSeen ? new Date(service.lastSeen).toLocaleTimeString() : '—'}`
@@ -124,30 +180,30 @@ function ChannelsTab({ spaceId }: { spaceId: string }) {
       </div>
 
       <div className="set-card p-4">
-        <div className="text-sm font-medium text-white mb-2">Link a Slack workspace</div>
+        <div className="text-sm font-medium text-set-text mb-2">Link a Slack workspace</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
-          <input className="set-input" placeholder="Slack team/workspace ID (e.g. T0123ABCDEF)" value={platformId} onChange={(e) => setPlatformId(e.target.value)} />
-          <input className="set-input" placeholder="Display name (e.g. Acme HQ)" value={platformName} onChange={(e) => setPlatformName(e.target.value)} />
+          <input className="set-input" aria-label="Slack workspace ID" placeholder="Slack team/workspace ID (e.g. T0123ABCDEF)" value={platformId} onChange={(e) => setPlatformId(e.target.value)} />
+          <input className="set-input" aria-label="Display name" placeholder="Display name (e.g. Acme HQ)" value={platformName} onChange={(e) => setPlatformName(e.target.value)} />
         </div>
-        <DitherButton color="purple" variant="gradient" className="rounded-lg text-sm text-white px-3 py-2 border border-set-border" onClick={link} disabled={platformId.trim().length < 2}>
+        <button className="set-btn-primary min-h-11" onClick={link} disabled={platformId.trim().length < 2}>
           Link workspace
-        </DitherButton>
+        </button>
         <p className="text-xs text-set-dim mt-2">
           The team ID is in your Slack workspace URL/“About this workspace” — messages from that workspace will read and write <em>this</em> SET space, attributed to you as the linking owner.
         </p>
-        {msg && <p className={`text-xs mt-2 ${msg.ok ? 'text-green-400' : 'text-red-400'}`}>{msg.text}</p>}
+        {msg && <p className={`text-xs mt-2 ${msg.ok ? 'text-set-ok' : 'text-set-err'}`}>{msg.text}</p>}
       </div>
 
       <div className="space-y-2">
         {(data?.links ?? []).map((l: any) => (
           <div key={l.id} className="set-card p-3 flex flex-wrap items-center gap-3">
-            <Radio size={15} className="text-violet-300" />
+            <Radio size={15} className="text-set-accent" />
             <div className="flex-1 min-w-0">
-              <div className="text-sm text-white">{l.platform_name || l.platform_id} <span className="text-xs text-set-dim uppercase">{l.platform}</span></div>
+              <div className="text-sm text-set-text">{l.platform_name || l.platform_id} <span className="text-xs text-set-dim uppercase">{l.platform}</span></div>
               <div className="text-xs text-set-dim">linked {new Date(l.created_at).toLocaleDateString()} by {l.linked_by_name ?? '—'}</div>
             </div>
             <button
-              className="set-btn-ghost hover:text-red-400 text-xs flex items-center gap-1"
+              className="set-btn-ghost hover:text-set-err text-xs flex items-center gap-1"
               onClick={async () => {
                 if (await confirmDialog({ title: 'Unlink this Slack workspace?', confirmLabel: 'Unlink', danger: true })) {
                   await api.del(`/spaces/${spaceId}/channels/${l.id}`);
@@ -216,16 +272,16 @@ function MascotTab() {
       <p className="text-sm text-set-dim mb-4">
         Your copilot's desk pet — it reacts while the agent thinks, talks and celebrates. Yours everywhere, on every device you sign in from.
       </p>
-      <div className="set-card p-3.5 mb-4 flex items-center gap-3">
+      <div className="set-card p-3.5 mb-4 flex flex-wrap items-center gap-3">
         <button
           onClick={() => setCfg({ ...cfg, enabled: cfg.enabled === false })}
           className={`w-10 h-6 rounded-full relative transition-colors shrink-0 ${cfg.enabled === false ? 'bg-set-panel2 border border-set-border' : 'bg-set-accent'}`}
-          aria-label="Toggle mascot"
+          aria-label="Toggle mascot" aria-pressed={cfg.enabled !== false}
         >
           <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white motion-safe:transition-transform duration-150 ${cfg.enabled === false ? 'translate-x-0' : 'translate-x-[16px]'}`} />
         </button>
         <div className="flex-1">
-          <div className="text-sm text-white">Show mascot</div>
+          <div className="text-sm text-set-text">Show mascot</div>
           <div className="text-xs text-set-dim">Turn off to hide the desk pet everywhere. The copilot itself keeps working.</div>
         </div>
         <button className="set-btn text-xs" onClick={async () => {
@@ -233,17 +289,17 @@ function MascotTab() {
           useApp.setState({ user: { ...(user as any), mascot: cfg } });
         }}>Apply now</button>
       </div>
-      <div className="set-card p-5 flex flex-col sm:flex-row gap-6 items-center sm:items-start">
-        <div className="flex flex-col items-center gap-3 shrink-0">
+      <div className="set-card flex flex-col items-center gap-6 p-4 sm:p-5 min-[1240px]:flex-row min-[1240px]:items-start">
+        <div className="flex max-w-full shrink-0 flex-col items-center gap-3">
           <div className="rounded-2xl bg-set-panel2 border border-set-border p-5">
             <Mascot config={cfg} mood={mood} size={130} preview />
           </div>
           <div className="text-sm font-medium">{cfg.name}</div>
-          <div className="flex gap-1">
+          <div className="flex max-w-full flex-wrap justify-center gap-1">
             {(['idle', 'thinking', 'talking', 'celebrating'] as const).map((m) => (
               <button
-                key={m}
-                className={`text-[10px] px-2 py-1 rounded ${mood === m ? 'bg-set-accent/25 text-blue-200' : 'text-set-dim hover:text-set-text'}`}
+                key={m} aria-pressed={mood === m}
+                className={`text-xs min-h-10 px-2 py-1 rounded-lg ${mood === m ? 'bg-set-panel2 text-set-text font-semibold' : 'text-set-dim hover:text-set-text'}`}
                 onClick={() => setMood(m)}
               >
                 {m}
@@ -297,7 +353,7 @@ function MascotTab() {
               <option value="bow">Bow</option>
             </select>
           </Row>
-          <div className="flex gap-2 pt-1">
+          <div className="flex flex-wrap gap-2 pt-1">
             <button className="set-btn-primary text-xs" onClick={save}>{saved ? 'Saved' : 'Save mascot'}</button>
             <button className="set-btn text-xs flex items-center gap-1" onClick={randomize}><Dices size={13} /> Randomize</button>
           </div>
@@ -323,17 +379,22 @@ function AppearanceTab() {
       <p className="text-sm text-set-dim mb-4">The choice follows your account across devices.</p>
       <div className="grid grid-cols-2 gap-3 max-w-md">
         {([
-          { id: 'dark', label: 'Dark', swatch: 'linear-gradient(135deg, #0f1219 0%, #242c3e 100%)' },
-          { id: 'light', label: 'Light', swatch: 'linear-gradient(135deg, #ffffff 0%, #dde2ec 100%)' },
+          { id: 'dark', label: 'Dark', swatch: 'bg-[#171816] text-[#f5f4ef]', accent: 'bg-[#ff9463]' },
+          { id: 'light', label: 'Light', swatch: 'bg-[#faf9f6] text-[#21231f]', accent: 'bg-[#ad3912]' },
         ] as const).map((opt) => (
           <button
             key={opt.id}
-            onClick={() => pick(opt.id)}
-            className={`set-card p-4 text-left transition-all ${theme === opt.id ? 'ring-2 ring-set-accent' : 'hover:border-set-accent/40'}`}
+            onClick={() => pick(opt.id)} aria-pressed={theme === opt.id}
+            className={`set-card p-2.5 text-left sm:p-3 ${theme === opt.id ? 'ring-2 ring-set-accent' : 'hover:border-set-accent/40'}`}
           >
-            <div className="h-16 rounded-lg border border-set-border mb-2.5" style={{ background: opt.swatch }} />
+            <div aria-hidden className={'mb-3 rounded-md border border-set-border px-4 py-6 ' + opt.swatch}>
+              <div className="set-display text-2xl">SET</div>
+              <div className="mb-1.5 mt-3 h-1 w-4/5 rounded bg-current opacity-40" />
+              <div className="h-1 w-3/5 rounded bg-current opacity-40" />
+              <div className={'mt-4 h-3 w-9 rounded-sm ' + opt.accent} />
+            </div>
             <div className="flex items-center justify-between">
-              <span className="text-sm text-white">{opt.label}</span>
+              <span className="text-sm text-set-text">{opt.label}</span>
               {theme === opt.id && <Check size={15} className="text-set-accent" />}
             </div>
           </button>
@@ -344,7 +405,8 @@ function AppearanceTab() {
 }
 
 function SurfacesTab({ spaceId }: { spaceId: string }) {
-  const { surfaces, loadSurfaces } = useApp();
+  const { surfaces, loadSurfaces, spaces } = useApp();
+  const owner = spaces.some(space => space.id === spaceId && space.role === 'owner');
   const [busy, setBusy] = useState<string | null>(null);
 
   const toggle = async (key: string) => {
@@ -363,29 +425,28 @@ function SurfacesTab({ spaceId }: { spaceId: string }) {
 
   return (
     <div>
-      <p className="text-sm text-set-dim mb-4">
-        Choose which tools your team can use in this workspace.
+      <p className="mb-4 text-sm leading-relaxed text-set-dim">
+        {owner ? 'Choose the tools available to everyone in this workspace.' : 'Only workspace owners can change which tools are available.'}
       </p>
-      <div className="space-y-2">
-        {SURFACES.map((s) => {
-          const on = s.core ? true : !!surfaces[s.key];
+      <div className="divide-y divide-set-border border-y border-set-border">
+        {SURFACES.map(s => {
+          const on = !!s.core || !!surfaces[s.key];
           return (
-            <div key={s.key} className="set-card p-3.5 flex flex-wrap items-center gap-3">
-              <button
-                type="button" role="switch" aria-checked={on} aria-label={s.name}
-                disabled={s.core || busy !== null}
-                onClick={() => toggle(s.key)}
-                className={`w-10 h-6 rounded-full relative before:absolute before:-inset-y-2.5 before:-inset-x-0.5 motion-safe:transition-colors shrink-0 ${on ? 'bg-set-accent' : 'bg-set-panel2 border border-set-border'} ${s.core ? 'opacity-60 cursor-default' : 'cursor-pointer'}`}
-              >
-                <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white motion-safe:transition-transform duration-150 ${on ? 'translate-x-[16px]' : 'translate-x-0'}`} />
-              </button>
-              <div className="flex-1 min-w-[55%]">
-                <div className="text-sm text-white">{s.name}</div>
-                <div className="text-xs text-set-dim">{s.description}</div>
-                {s.key === 'paths' && on && <Link className="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+            <div key={s.key} className="flex items-center gap-5 py-4">
+              <div className="min-w-0 flex-1">
+                <div className="font-medium">{s.name}</div>
+                <p id={'surface-' + s.key} className="mt-1 text-sm leading-relaxed text-set-dim">{s.description}</p>
+                {s.key === 'paths' && on && <Link className="inline-flex min-h-11 items-center text-sm font-medium text-set-accent underline underline-offset-4"
                   to={`/app/space/${spaceId}/paths`}>Open Learning Paths</Link>}
               </div>
-              <span className={`text-xs ${on ? 'text-green-400' : 'text-set-dim'}`}>{on ? 'enabled' : 'off'}</span>
+              <button type="button" role="switch" aria-checked={on} aria-label={s.name} aria-describedby={'surface-' + s.key}
+                aria-busy={busy === s.key} disabled={!owner || s.core || busy !== null} onClick={() => toggle(s.key)}
+                className="flex min-h-11 shrink-0 items-center justify-end gap-3 rounded-lg disabled:cursor-default">
+                <span className="hidden text-sm text-set-dim sm:inline">{s.core ? 'Always on' : busy === s.key ? 'Saving…' : on ? 'On' : 'Off'}</span>
+                <span className={`relative h-6 w-11 rounded-full motion-safe:transition-colors ${on ? 'bg-set-accent' : 'bg-set-panel2 ring-1 ring-inset ring-set-dim'}`}>
+                  <span className={`absolute left-1 top-1 size-4 rounded-full motion-safe:transition-transform motion-safe:duration-150 ${on ? 'translate-x-5 bg-set-on-accent' : 'bg-set-dim'}`} />
+                </span>
+              </button>
             </div>
           );
         })}
@@ -424,14 +485,14 @@ function WandgxCard({ spaceId }: { spaceId: string }) {
     }
   };
 
-  const color = status?.reachable ? 'bg-green-400' : status?.configured ? 'bg-red-400' : 'bg-amber-400';
+  const color = status?.reachable ? 'bg-set-ok' : status?.configured ? 'bg-set-err' : 'bg-set-warn';
   const label = status?.reachable ? 'connected' : status?.configured ? `unreachable${status.detail ? ` (${status.detail})` : ''}` : 'not configured — set WANDGX_URL / WANDGX_TOKEN on the server';
 
   return (
     <div className="set-card p-3.5 mt-4">
       <div className="flex items-center gap-2 mb-2">
         <span className={`w-2 h-2 rounded-full ${color}`} />
-        <span className="text-sm text-white">WandGx Builder</span>
+        <span className="text-sm text-set-text">WandGx Builder</span>
         <span className="text-xs text-set-dim truncate">{label}</span>
       </div>
       {builds.length > 0 ? (
@@ -439,10 +500,10 @@ function WandgxCard({ spaceId }: { spaceId: string }) {
           {builds.slice(0, 5).map((b) => (
             <div key={b.id}>
               <div className="flex items-center gap-2 text-xs">
-                <span className={`truncate flex-1 ${b.status === 'error' ? 'text-red-400' : 'text-set-text'}`}>{b.title}</span>
+                <span className={`truncate flex-1 ${b.status === 'error' ? 'text-set-err' : 'text-set-text'}`}>{b.title}</span>
                 <span className="text-set-dim whitespace-nowrap">{b.status}</span>
-                {b.live_url && <a className="text-blue-300 hover:underline" href={b.live_url} target="_blank" rel="noreferrer">live</a>}
-                {b.repo_url && <a className="text-blue-300 hover:underline" href={b.repo_url} target="_blank" rel="noreferrer">repo</a>}
+                {b.live_url && <a className="text-set-accent hover:underline" href={b.live_url} target="_blank" rel="noreferrer">live</a>}
+                {b.repo_url && <a className="text-set-accent hover:underline" href={b.repo_url} target="_blank" rel="noreferrer">repo</a>}
                 <button
                   className="text-set-dim hover:text-set-accent"
                   title="Rebuild this app in another language"
@@ -454,13 +515,13 @@ function WandgxCard({ spaceId }: { spaceId: string }) {
               {variantFor === b.id && (
                 <div className="flex gap-1 mt-1 pl-2">
                   <input
-                    className="set-input flex-1 text-[11px] py-0.5"
+                    className="set-input flex-1 text-xs py-0.5"
                     value={language}
                     onChange={(e) => setLanguage(e.target.value)}
                     placeholder="language — e.g. Rust"
                     onKeyDown={(e) => e.key === 'Enter' && startVariant(b.id)}
                   />
-                  <button className="set-btn text-[11px] px-2" onClick={() => startVariant(b.id)} disabled={busy}>
+                  <button className="set-btn text-xs px-2" onClick={() => startVariant(b.id)} disabled={busy}>
                     {busy ? '…' : 'variant'}
                   </button>
                 </div>
@@ -476,6 +537,7 @@ function WandgxCard({ spaceId }: { spaceId: string }) {
 }
 
 function ProvidersTab({ spaceId }: { spaceId: string }) {
+  const owner = useApp(s => s.spaces.some(space => space.id === spaceId && space.role === 'owner'));
   const [providers, setProviders] = useState<any[]>([]);
   const [presets, setPresets] = useState<any[]>([]);
   const [gatewayEnabled, setGatewayEnabled] = useState(false);
@@ -565,92 +627,110 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
 
   return (
     <div>
-      <p className="text-sm text-set-dim mb-3">
-        Connect Ollama or another OpenAI-compatible chat endpoint. SET’s server—not your iPhone—connects to this address.
-        For an LLM on another LAN machine use its address, for example <code className="break-all">http://192.168.1.50:11434/v1</code>.
-        In Docker, localhost means the container; host.docker.internal only works when configured. A chat model does not supply speech transcription.
+      {owner && <LocalGameBuilder spaceId={spaceId} />}
+      <h3 className="mb-2 mt-8 text-lg font-semibold tracking-tight">Workspace providers</h3>
+      <p className="mb-4 text-sm leading-relaxed text-set-dim">
+        Connect Ollama or an OpenAI-compatible chat model. Use an address the SET server can reach, such as <code className="text-[.9em]">http://192.168.1.50:11434/v1</code>.
+        In Docker, localhost points to the container. Configure <code className="text-[.9em]">host.docker.internal</code> before using it. Speech transcription has its own setup below.
       </p>
-
-      {providerError && <p role="alert" className="text-sm text-red-300 mb-3">{providerError}</p>}
       {/* managed platform provider — only offered when the server has a gateway configured */}
       {gatewayEnabled && !hasCloud && (
         <div className="set-card p-4 mb-4 flex flex-wrap items-center gap-3">
-          <Cloud size={18} className="text-blue-300 shrink-0" />
+          <Cloud size={18} className="text-set-accent shrink-0" />
           <div className="flex-1 min-w-[220px]">
-            <div className="text-sm text-white">SET Cloud <span className="set-chip border-set-accent/40 bg-set-accent/10 text-blue-200">managed</span></div>
+            <div className="text-sm text-set-text">SET Cloud <span className="set-chip border-set-accent/40 bg-set-accent/10 text-set-accent">managed</span></div>
             <div className="text-xs text-set-dim">Models served by this deployment&apos;s gateway — metered per workspace, capped below, no keys to manage. Your own providers keep working and can take over as default any time.</div>
-            {platformMsg && <p className="text-xs mt-1 text-amber-300">{platformMsg}</p>}
+            {platformMsg && <p className="text-xs mt-1 text-set-warn">{platformMsg}</p>}
           </div>
           <button className="set-btn-primary text-xs" onClick={enablePlatform}>Enable SET Cloud</button>
         </div>
       )}
 
-      <div className="set-card p-4 mb-4">
-        <div className="flex flex-wrap gap-1.5 mb-3">
-          {presets.map((p) => (
-            <button key={p.name} className="set-chip border-set-border bg-set-panel2 hover:border-set-accent/50"
-              onClick={() => setForm((f) => ({ ...f, name: p.name, baseUrl: p.baseUrl, chatModel: p.chatModel ?? '', embedModel: p.embedModel ?? '' }))}>
-               {p.name}
+      <div className="set-card mb-5 p-4 sm:p-5">
+        <h3 className="mb-3 font-semibold">Connect a provider</h3>
+        {presets.length > 0 && <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Provider presets">
+          {presets.map(p => (
+            <button key={p.name} className="set-btn min-h-10 px-3 text-[.8125rem]"
+              onClick={() => setForm(f => ({ ...f, name: p.name, baseUrl: p.baseUrl, chatModel: p.chatModel ?? '', embedModel: p.embedModel ?? '' }))}>
+              {p.name}
             </button>
           ))}
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input className="set-input" aria-label="Provider name" placeholder="Name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
-          <input className="set-input" aria-label="Provider base URL" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Base URL (https://…/v1)" value={form.baseUrl} onChange={(e) => setForm((f) => ({ ...f, baseUrl: e.target.value }))} />
-          <input className="set-input" aria-label="Provider API key" type="password" autoComplete="new-password" placeholder="API key (optional for local)" value={form.apiKey} onChange={(e) => setForm((f) => ({ ...f, apiKey: e.target.value }))} />
-          <input className="set-input" aria-label="Chat model" autoCapitalize="none" spellCheck={false} placeholder="Exact chat model name" value={form.chatModel} onChange={(e) => setForm((f) => ({ ...f, chatModel: e.target.value }))} />
-          <input className="set-input" aria-label="Embedding model" placeholder="Embedding model (optional)" value={form.embedModel} onChange={(e) => setForm((f) => ({ ...f, embedModel: e.target.value }))} />
-          <label className="flex items-center gap-2 text-sm text-set-dim">
-            <input type="checkbox" className="accent-set-accent" checked={form.isDefault} onChange={(e) => setForm((f) => ({ ...f, isDefault: e.target.checked }))} />
+        </div>}
+        <div className="grid grid-cols-1 gap-4 text-sm font-medium sm:grid-cols-2">
+          <label>Provider name
+            <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Provider name" placeholder="Name" value={form.name}
+              onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
+          </label>
+          <label>Provider base URL
+            <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Provider base URL" inputMode="url" autoCapitalize="none"
+              autoCorrect="off" spellCheck={false} placeholder="Base URL (https://…/v1)" value={form.baseUrl}
+              onChange={e => setForm(f => ({ ...f, baseUrl: e.target.value }))} />
+          </label>
+          <label>Provider API key
+            <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Provider API key" type="password" autoComplete="new-password"
+              placeholder="API key (optional for local)" value={form.apiKey} onChange={e => setForm(f => ({ ...f, apiKey: e.target.value }))} />
+          </label>
+          <label>Chat model
+            <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Chat model" autoCapitalize="none" spellCheck={false}
+              placeholder="Exact chat model name" value={form.chatModel} onChange={e => setForm(f => ({ ...f, chatModel: e.target.value }))} />
+          </label>
+          <label>Embedding model <span className="font-normal text-set-dim">(optional)</span>
+            <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Embedding model" placeholder="Embedding model (optional)"
+              value={form.embedModel} onChange={e => setForm(f => ({ ...f, embedModel: e.target.value }))} />
+          </label>
+          <label className="flex min-h-11 items-center gap-2 self-end font-normal">
+            <input type="checkbox" className="size-4 accent-set-accent" checked={form.isDefault} onChange={e => setForm(f => ({ ...f, isDefault: e.target.checked }))} />
             Set as default
           </label>
         </div>
-        <button className="set-btn-primary mt-3 flex items-center gap-1" disabled={savingProvider} onClick={() => void create()}><Plus size={14} /> {savingProvider ? 'Saving…' : 'Add provider'}</button>
+        {providerError && <p role="alert" className="mt-4 text-sm text-set-err">{providerError}</p>}
+        <button className="set-btn-primary mt-4 flex min-h-11 items-center gap-1.5" disabled={savingProvider} onClick={() => void create()}>
+          <Plus size={16} aria-hidden /> {savingProvider ? 'Saving…' : 'Add provider'}
+        </button>
       </div>
 
-      <div className="space-y-2">
+      <div className="mb-5 space-y-2">
         {providers.map((p) => {
           const t = testResults[p.id];
           return (
-            <div key={p.id} className="set-card p-3 flex flex-wrap items-center gap-3">
-              <Cpu size={16} className="text-set-dim" />
-              <div className="flex-1 min-w-0">
-                <div className="text-sm text-white flex items-center gap-2">
+            <div key={p.id} className="set-card flex flex-wrap items-center gap-2 p-4">
+              <div className="min-w-0 flex-auto basis-64">
+                <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                   {p.name}
-                  {p.is_default && <span className="set-chip border-green-500/40 bg-green-500/10 text-green-300">default</span>}
+                  {p.is_default && <span className="set-chip border-set-ok/40 bg-set-ok/10 text-set-ok">default</span>}
                 </div>
-                <div className="text-xs text-set-dim truncate">{p.base_url} · {p.chat_model ?? '—'} · embed: {p.embed_model ?? 'builtin hash'}</div>
+                <div className="mt-1 text-[.8125rem] text-set-dim">{p.base_url} · {p.chat_model ?? '—'} · embed: {p.embed_model ?? 'builtin hash'}</div>
                 {t && (
-                  <div className={`text-xs mt-1 ${t.ok ? 'text-green-400' : typeof t === 'string' ? 'text-amber-300' : 'text-red-400'}`}>
-                    {typeof t === 'string' ? t : t.ok ? ` ${t.detail}` : ` ${t.detail}`}
+                  <div role="status" className={`text-sm mt-1 ${t.ok ? 'text-set-ok' : typeof t === 'string' ? 'text-set-warn' : 'text-set-err'}`}>
+                    {typeof t === 'string' ? t : t.detail}
                   </div>
                 )}
               </div>
-              <button className="set-btn text-xs flex items-center gap-1" onClick={() => test(p.id)}><Zap size={12} /> Test</button>
+              <button className="set-btn flex min-h-11 items-center gap-1" onClick={() => test(p.id)}><Zap size={12} /> Test</button>
               {!p.is_default && (
-                <button className="set-btn text-xs flex items-center gap-1" onClick={async () => { try { await api.patch(`/providers/${p.id}`, { isDefault: true }); await load(); window.dispatchEvent(new Event(AI_CONNECTION_CHANGED)); } catch (e: any) { setProviderError(e.message); } }}><Check size={12} /> Default</button>
+                <button className="set-btn flex min-h-11 items-center gap-1" onClick={async () => { try { await api.patch(`/providers/${p.id}`, { isDefault: true }); await load(); window.dispatchEvent(new Event(AI_CONNECTION_CHANGED)); } catch (e: any) { setProviderError(e.message); } }}><Check size={12} /> Default</button>
               )}
-              <button aria-label={`Remove ${p.name}`} className="set-btn-ghost hover:text-red-400 text-xs" onClick={async () => { if (await confirmDialog({ title: 'Remove provider?', danger: true, confirmLabel: 'Remove' })) { try { await api.del(`/providers/${p.id}`); await load(); window.dispatchEvent(new Event(AI_CONNECTION_CHANGED)); } catch (e: any) { setProviderError(e.message); } } }}><Trash2 size={14} /></button>
+              <button aria-label={`Remove ${p.name}`} className="set-btn-ghost grid size-11 place-items-center hover:text-set-err" onClick={async () => { if (await confirmDialog({ title: 'Remove provider?', danger: true, confirmLabel: 'Remove' })) { try { await api.del(`/providers/${p.id}`); await load(); window.dispatchEvent(new Event(AI_CONNECTION_CHANGED)); } catch (e: any) { setProviderError(e.message); } } }}><Trash2 size={14} /></button>
             </div>
           );
         })}
-        {providers.length === 0 && <p className="text-sm text-set-dim">No providers — search and RAG embeddings run on built-in hashing (no LLM needed), but chat requires a provider.</p>}
+        {providers.length === 0 && <p className="text-sm text-set-dim">No workspace providers connected. Search uses built-in hashing until you add an embedding model.</p>}
       </div>
       {/* usage & spend — metered by the LLM gateway (SET Cloud); caps are enforced per calendar month */}
       <div className="set-card p-4 mb-4">
         <div className="flex flex-wrap items-center gap-2 mb-2">
-          <h3 className="text-sm font-semibold text-white flex items-center gap-1.5"><Gauge size={14} /> Usage &amp; spend</h3>
+          <h3 className="flex items-center gap-2 font-semibold"><Gauge size={16} /> Usage &amp; spend</h3>
           <span className="text-xs text-set-dim">{usage?.month ?? ''}</span>
           <span className="ml-auto text-xs text-set-dim">{monthTokens.toLocaleString()} tokens{monthCost > 0 ? ` · $${monthCost.toFixed(2)}` : ''} this month</span>
         </div>
         {usage?.totals?.length ? (
           <div className="space-y-1 mb-3">
             {usage.totals.map((t: any, i: number) => (
-              <div key={i} className="flex items-center gap-2 text-xs border border-set-border rounded-lg px-2.5 py-1.5">
-                <span className={`set-chip text-[10px] border ${t.kind === 'chat' ? 'border-set-accent/40 bg-set-accent/10 text-blue-200' : 'border-set-border bg-set-panel2 text-set-dim'}`}>{t.kind}</span>
-                <span className="font-mono text-set-text truncate flex-1">{t.model || '—'}</span>
+              <div key={i} className="flex flex-wrap items-center gap-2 text-xs border border-set-border rounded-lg px-2.5 py-1.5">
+                <span className={`set-chip text-xs border ${t.kind === 'chat' ? 'border-set-accent/40 bg-set-accent/10 text-set-accent' : 'border-set-border bg-set-panel2 text-set-dim'}`}>{t.kind}</span>
+                <span className="min-w-24 flex-1 font-mono text-set-text">{t.model || '—'}</span>
                 <span className="text-set-dim">{t.requests} req · {t.prompt_tokens.toLocaleString()} in / {t.completion_tokens.toLocaleString()} out</span>
-                {Number(t.cost_usd) > 0 && <span className="text-amber-300">${Number(t.cost_usd).toFixed(3)}</span>}
+                {Number(t.cost_usd) > 0 && <span className="text-set-warn">${Number(t.cost_usd).toFixed(3)}</span>}
               </div>
             ))}
           </div>
@@ -667,7 +747,7 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
             <input className="set-input w-36" type="number" min={0} step="0.01" placeholder="unlimited" value={caps.capUsd} onChange={(e) => setCaps({ ...caps, capUsd: e.target.value })} />
           </label>
           <button className="set-btn text-xs" onClick={saveCaps}>{capsSaved ? 'Saved' : 'Save caps'}</button>
-          <span className="text-[11px] text-set-dim">Caps apply to SET Cloud calls and cut off hard at the limit.</span>
+          <span className="text-xs text-set-dim">Caps apply to SET Cloud calls and cut off hard at the limit.</span>
         </div>
       </div>
 
@@ -740,23 +820,35 @@ function MembersTab({ spaceId }: { spaceId: string }) {
     <div>
       {canInvite ? (
         <>
-          <div className="set-card p-4 mb-4 flex flex-wrap gap-2">
-            <input className="set-input flex-1 min-w-[220px]" placeholder="teammate@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <select className="set-input w-32" value={role} onChange={(e) => setRole(e.target.value)}>
-              <option value="editor">Editor</option>
-              <option value="viewer">Viewer</option>
-            </select>
-            <button className="set-btn-primary" onClick={invite}>Invite</button>
-          </div>
-          <p className="text-xs text-set-dim mb-3 -mt-2 ml-1">You are this server's site admin and this workspace's owner: existing users are added instantly, and brand-new teammates get an account plus a one-time set-password email (expires in 24 h).</p>
-          <div className="set-card p-4 mb-4 flex flex-wrap items-center gap-2">
-            <div className="flex-1 min-w-[200px]">
-              <div className="text-sm text-white">Import a whole roster</div>
-              <div className="text-xs text-set-dim">CSV with an email column (header row fine); an optional <code>editor</code>/<code>viewer</code> column sets the role.</div>
+          <div className="set-card mb-4 space-y-3 p-4 sm:p-5">
+            <h3 className="font-semibold">Invite a teammate</h3>
+            <p className="text-sm leading-relaxed text-set-dim">
+              {preview ? 'Existing users join immediately. New teammates get a one-time email to set their password within 24 hours.'
+                : 'Existing users join immediately. New teammates receive an invitation to this workspace.'}
+            </p>
+            <div className="flex flex-wrap items-end gap-3 text-sm font-medium">
+              <label className="w-full sm:min-w-52 sm:flex-1">Email
+                <input className="set-input mt-1.5 min-h-11 font-normal" type="email" autoComplete="off" placeholder="teammate@example.com" value={email} onChange={e => setEmail(e.target.value)} />
+              </label>
+              <label>Role
+                <select className="set-input mt-1.5 block min-h-11 w-32 font-normal" value={role} onChange={e => setRole(e.target.value)}>
+                  <option value="editor">Editor</option>
+                  <option value="viewer">Viewer</option>
+                </select>
+              </label>
+              <button className="set-btn-primary min-h-11" onClick={invite}>Invite</button>
             </div>
-            <label className="set-btn cursor-pointer text-sm flex items-center gap-1.5">
-              <Upload size={13} /> {rosterBusy ? 'Importing…' : 'Upload CSV'}
-              <input type="file" hidden accept=".csv,text/csv" disabled={rosterBusy} onChange={(e) => e.target.files?.[0] && importRoster(e.target.files[0])} />
+          </div>
+          <div className="set-card mb-4 flex flex-wrap items-center gap-4 p-4 sm:p-5">
+            <div className="min-w-0 flex-auto basis-60">
+              <h3 className="font-semibold">Import a whole roster</h3>
+              <p className="mt-2 text-sm leading-relaxed text-set-dim">
+                Upload a CSV with an email column. Include a role column to choose <code>editor</code> or <code>viewer</code> for each person.
+              </p>
+            </div>
+            <label className="set-btn flex min-h-11 cursor-pointer items-center gap-2 has-[:focus-visible]:outline has-[:focus-visible]:outline-set-accent">
+              <Upload size={15} aria-hidden /> {rosterBusy ? 'Importing…' : 'Upload CSV'}
+              <input type="file" className="sr-only" accept=".csv,text/csv" disabled={rosterBusy} onChange={e => e.target.files?.[0] && importRoster(e.target.files[0])} />
             </label>
           </div>
         </>
@@ -769,27 +861,25 @@ function MembersTab({ spaceId }: { spaceId: string }) {
               : 'Only the workspace owner (and, during private preview, the site admin) can invite members.'}
         </p>
       )}
-      {msg && <p className={`text-xs mb-3 break-all ${msg.ok ? 'text-green-400' : 'text-red-400'}`}>{msg.text}</p>}
-      <div className="space-y-2">
-        {members.map((m) => (
-          <div key={m.id} className="set-card p-3 flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-set-accent/30 flex items-center justify-center text-sm font-bold text-blue-100">{m.name[0]?.toUpperCase()}</div>
-            <div className="flex-1">
-              <div className="text-sm text-white">{m.name}</div>
-              <div className="text-xs text-set-dim">{m.email}</div>
+      {msg && <p role={msg.ok ? 'status' : 'alert'} className={`mb-4 text-sm ${msg.ok ? 'text-set-ok' : 'text-set-err'}`}>{msg.text}</p>}
+      <ul className="divide-y divide-set-border">
+        {members.map(m => (
+          <li key={m.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 py-4 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+            <span aria-hidden className="grid size-9 place-items-center rounded-full bg-set-panel2 text-sm font-semibold">{m.name[0]?.toUpperCase()}</span>
+            <div>
+              <div className="text-sm font-medium">{m.name}</div>
+              <div className="text-sm text-set-dim">{m.email}</div>
             </div>
-            <select
-              className="set-input w-28 text-xs"
-              value={m.role}
-              onChange={async (e) => { await api.patch(`/spaces/${spaceId}/members/${m.id}`, { role: e.target.value }); load(); }}
-            >
+            <select className="set-input col-start-2 min-h-11 w-32 sm:col-start-3" aria-label={`Role for ${m.email}`}
+              disabled={role_ !== 'owner'} value={m.role}
+              onChange={async e => { await api.patch(`/spaces/${spaceId}/members/${m.id}`, { role: e.target.value }); load(); }}>
               <option value="owner">Owner</option>
               <option value="editor">Editor</option>
               <option value="viewer">Viewer</option>
             </select>
-          </div>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }
@@ -838,20 +928,13 @@ function WorkspaceTab({ spaceId }: { spaceId: string }) {
     <div className="space-y-4">
       <div className="set-card p-4 flex flex-wrap items-center gap-3">
         <div className="flex-1 min-w-[220px]">
-          <div className="text-sm font-medium text-white">Your data, anytime</div>
+          <div className="font-semibold">Export workspace</div>
           <div className="text-xs text-set-dim">One zip: every page as Markdown (wiki links intact, re-importable), every database as CSV, every notebook's sources + a .bib.</div>
         </div>
         <button className="set-btn text-sm flex items-center gap-1.5" onClick={exportZip}><Download size={13} /> Export workspace (.zip)</button>
       </div>
-      <div className="set-card p-4 flex flex-wrap items-center gap-3 border-red-500/20">
-        <div className="flex-1 min-w-[220px]">
-          <div className="text-sm font-medium text-white">Danger zone</div>
-          <div className="text-xs text-set-dim">Deletes your account and every workspace you solely own. Shared workspaces keep their content.</div>
-        </div>
-        <button className="set-btn text-sm text-red-300 border-red-500/40 hover:border-red-500" onClick={deleteAccount}>Delete account…</button>
-      </div>
       <div className="set-card p-4">
-        <div className="text-sm font-medium text-white mb-2"> Agent behavior</div>
+        <div className="font-semibold mb-2">Agent behavior</div>
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
@@ -865,14 +948,13 @@ function WorkspaceTab({ spaceId }: { spaceId: string }) {
       </div>
 
       <div className="set-card p-4">
-        <div className="text-sm font-medium text-white mb-2"> Page templates</div>
+        <div className="font-semibold mb-2">Page templates</div>
         <div className="space-y-1 mb-3">
           {templates.map((t) => (
-            <div key={t.id} className="flex items-center gap-2 text-sm">
-              <span></span>
+            <div key={t.id} className="flex flex-wrap items-center gap-2 text-sm">
               <span className="flex-1">{t.title}</span>
               <select
-                className="set-input w-40 text-xs"
+                className="set-input w-40 text-xs" aria-label={`Daily notes template ${t.title}`}
                 value={settings.dailyTemplateId === t.id ? 'daily' : ''}
                 onChange={(e) => patch(e.target.value ? { ...settings, dailyTemplateId: t.id } : { ...settings, dailyTemplateId: null })}
               >
@@ -884,8 +966,8 @@ function WorkspaceTab({ spaceId }: { spaceId: string }) {
           {templates.length === 0 && <p className="text-xs text-set-dim">No templates yet.</p>}
         </div>
         <div className="space-y-2">
-          <input className="set-input" placeholder="Template title (e.g. Template: Meeting notes)" value={tplTitle} onChange={(e) => setTplTitle(e.target.value)} />
-          <textarea className="set-input h-24" placeholder="# Meeting notes\n\nAttendees:\n\n## Agenda" value={tplMd} onChange={(e) => setTplMd(e.target.value)} />
+          <input className="set-input" aria-label="Template title" placeholder="Template title (e.g. Template: Meeting notes)" value={tplTitle} onChange={(e) => setTplTitle(e.target.value)} />
+          <textarea className="set-input h-24" aria-label="Template content" placeholder="# Meeting notes\n\nAttendees:\n\n## Agenda" value={tplMd} onChange={(e) => setTplMd(e.target.value)} />
           <div className="flex flex-wrap gap-2">
             <button className="set-btn" onClick={async () => {
               if (!tplTitle.trim()) return;
@@ -910,12 +992,12 @@ function WorkspaceTab({ spaceId }: { spaceId: string }) {
             >
               <PackageMinus size={13} /> Export kit
             </button>
-            <label className="set-btn text-xs flex items-center gap-1.5 cursor-pointer" title="Import templates from a kit file">
+            <label className="set-btn text-xs flex items-center gap-1.5 cursor-pointer has-[:focus-visible]:outline has-[:focus-visible]:outline-set-accent" title="Import templates from a kit file">
               <PackagePlus size={13} /> Import kit
               <input
                 type="file"
                 accept=".json"
-                hidden
+                className="sr-only"
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
                   if (!f) return;
@@ -935,12 +1017,19 @@ function WorkspaceTab({ spaceId }: { spaceId: string }) {
       </div>
 
       <div className="set-card p-4">
-        <div className="text-sm font-medium text-white mb-1"> Data ownership</div>
+        <div className="font-semibold mb-1">Data ownership</div>
         <p className="text-xs text-set-dim mb-2">
           {space?.icon} {space?.name} ({space?.kind}) — everything lives in your Postgres + local files.
         </p>
         <a className="set-btn inline-flex items-center gap-1 text-xs" href={`/api/spaces/${spaceId}/export.md`} download> Export all pages (Markdown)</a>
         <button className="set-btn-ghost ml-2 text-xs" onClick={logout}>Sign out ({user?.name})</button>
+      </div>
+      <div className="set-card p-4 flex flex-wrap items-center gap-3 border-set-err/20">
+        <div className="flex-1 min-w-[220px]">
+          <div className="text-sm font-medium text-set-text">Delete your account</div>
+          <div className="text-xs text-set-dim">Deletes your account and every workspace you solely own. Shared workspaces keep their content.</div>
+        </div>
+        <button className="set-btn text-sm text-set-err border-set-err/40 hover:border-set-err" onClick={deleteAccount}>Delete account…</button>
       </div>
     </div>
   );
@@ -978,7 +1067,7 @@ function ResearchTab({ spaceId }: { spaceId: string }) {
       </p>
       <div className="set-card p-4 space-y-3">
         <label className="block">
-          <span className="text-xs text-set-dim uppercase tracking-wide">Research model (tool-calling capable)</span>
+          <span className="text-sm font-medium text-set-text">Research model (tool-calling capable)</span>
           <input
             className="set-input w-full mt-1" placeholder="space default"
             value={cfg.chatModel ?? ''}
@@ -986,7 +1075,7 @@ function ResearchTab({ spaceId }: { spaceId: string }) {
           />
         </label>
         <label className="block">
-          <span className="text-xs text-set-dim uppercase tracking-wide">Vision model (reads unextractable pages by eye)</span>
+          <span className="text-sm font-medium text-set-text">Vision model (reads unextractable pages by eye)</span>
           <input
             className="set-input w-full mt-1" placeholder="e.g. glm-5v-turbo"
             value={cfg.visionModel ?? ''}
@@ -994,7 +1083,7 @@ function ResearchTab({ spaceId }: { spaceId: string }) {
           />
         </label>
         <label className="block">
-          <span className="text-xs text-set-dim uppercase tracking-wide">Firecrawl API key (optional override)</span>
+          <span className="text-sm font-medium text-set-text">Firecrawl API key (optional override)</span>
           <input
             className="set-input w-full mt-1" type="password" placeholder="fc-…"
             value={cfg.firecrawlKey ?? ''}
@@ -1002,7 +1091,7 @@ function ResearchTab({ spaceId }: { spaceId: string }) {
           />
         </label>
         <label className="block">
-          <span className="text-xs text-set-dim uppercase tracking-wide">Firecrawl URL (optional — e.g. http://firecrawl:3002)</span>
+          <span className="text-sm font-medium text-set-text">Firecrawl URL (optional — e.g. http://firecrawl:3002)</span>
           <input
             className="set-input w-full mt-1" placeholder="https://api.firecrawl.dev"
             value={cfg.firecrawlUrl ?? ''}
@@ -1011,7 +1100,7 @@ function ResearchTab({ spaceId }: { spaceId: string }) {
         </label>
         <div className="flex gap-3">
           <label className="flex-1">
-            <span className="text-xs text-set-dim uppercase tracking-wide">Max pages / run</span>
+            <span className="text-sm font-medium text-set-text">Max pages / run</span>
             <input
               className="set-input w-full mt-1" type="number" min={1} max={120}
               value={cfg.maxPages ?? 40}
@@ -1019,7 +1108,7 @@ function ResearchTab({ spaceId }: { spaceId: string }) {
             />
           </label>
           <label className="flex-1">
-            <span className="text-xs text-set-dim uppercase tracking-wide">Time limit / run (5 min – 72 h)</span>
+            <span className="text-sm font-medium text-set-text">Time limit / run (5 min – 72 h)</span>
             <input
               className="set-input w-full mt-1" type="number" min={5} max={4320}
               value={cfg.maxMinutes ?? 25}
@@ -1028,7 +1117,7 @@ function ResearchTab({ spaceId }: { spaceId: string }) {
           </label>
         </div>
         <label className="block">
-          <span className="text-xs text-set-dim uppercase tracking-wide">Default report style</span>
+          <span className="text-sm font-medium text-set-text">Default report style</span>
           <select
             className="set-input w-full mt-1" value={cfg.style ?? 'ste'}
             onChange={(e) => setCfg({ ...cfg, style: e.target.value })}
@@ -1051,7 +1140,7 @@ function ResearchTab({ spaceId }: { spaceId: string }) {
         <div className="space-y-2 mb-3">
           {templates.map((t) => (
             <div key={t.id} className="flex items-center gap-2 text-sm border border-set-border rounded-lg px-3 py-2">
-              <span className="font-medium text-white flex items-center gap-1.5"><LayoutTemplate size={13} className="text-set-accent shrink-0" /> {t.name}</span>
+              <span className="font-medium text-set-text flex items-center gap-1.5"><LayoutTemplate size={13} className="text-set-accent shrink-0" /> {t.name}</span>
               <span className="text-xs text-set-dim truncate flex-1">{(t.instructions || '').slice(0, 80)}</span>
               <button className="set-btn-ghost text-xs" onClick={() => setTemplates(templates.filter((x) => x.id !== t.id))}>Remove</button>
             </div>
@@ -1059,12 +1148,12 @@ function ResearchTab({ spaceId }: { spaceId: string }) {
           {templates.length === 0 && <p className="text-xs text-set-dim">No templates yet.</p>}
         </div>
         <input
-          className="set-input w-full mb-2" placeholder="Template name (e.g. Field-service handbook)"
+          className="set-input w-full mb-2" aria-label="Template name" placeholder="Template name (e.g. Field-service handbook)"
           value={tplDraft.name}
           onChange={(e) => setTplDraft({ ...tplDraft, name: e.target.value })}
         />
         <textarea
-          className="set-input w-full mb-2 min-h-[70px]" placeholder="Writing instructions — e.g. 'Numbered procedures. Present tense. Max 12 words per sentence. Every step starts with a verb. Include a safety note per section.'"
+          className="set-input w-full mb-2 min-h-[70px]" aria-label="Writing instructions" placeholder="Writing instructions — e.g. 'Numbered procedures. Present tense. Max 12 words per sentence. Every step starts with a verb. Include a safety note per section.'"
           value={tplDraft.instructions}
           onChange={(e) => setTplDraft({ ...tplDraft, instructions: e.target.value })}
         />
@@ -1081,7 +1170,7 @@ function ResearchTab({ spaceId }: { spaceId: string }) {
           Add template
         </button>
       </div>
-      <p className="text-[11px] text-set-dim mt-3">
+      <p className="text-xs text-set-dim mt-3">
         Polite-by-default: per-domain rate limits, robots.txt respected on direct fetches,
         hard page/time budgets. No detection evasion, ever (PLAN.md).
       </p>
@@ -1148,7 +1237,7 @@ function CompanionTab({ spaceId }: { spaceId: string }) {
 
       {/* live health — heartbeats from the companion every ~45s */}
       <div className="set-card p-4 mb-4">
-        <h3 className="text-sm font-semibold text-white mb-2 flex items-center gap-1.5"><HeartPulse size={14} /> Companion health</h3>
+        <h3 className="text-sm font-semibold text-set-text mb-2 flex items-center gap-1.5"><HeartPulse size={14} /> Companion health</h3>
         {companions === null && <p className="text-xs text-set-dim">Loading…</p>}
         {companions?.filter((c) => !c.revoked_at).length === 0 && (
           <p className="text-xs text-set-dim">
@@ -1163,38 +1252,38 @@ function CompanionTab({ spaceId }: { spaceId: string }) {
             const atspi = h.atspi ?? {};
             return (
               <div key={c.id} className="border border-set-border rounded-lg px-3 py-2.5">
-                <div className="flex items-center gap-2 text-sm">
-                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${c.online ? 'bg-green-400 animate-pulse' : 'bg-set-dim'}`} />
-                  <span className="text-white font-medium">{c.name}</span>
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${c.online ? 'bg-set-ok' : 'bg-set-dim'}`} />
+                  <span className="text-set-text font-medium">{c.name}</span>
                   <span className="text-xs text-set-dim font-mono">{c.token_prefix}…</span>
-                  <span className={`text-xs ml-auto shrink-0 ${c.online ? 'text-green-400' : 'text-set-dim'}`}>
+                  <span className={`text-xs ml-auto shrink-0 ${c.online ? 'text-set-ok' : 'text-set-dim'}`}>
                     {c.online ? 'online' : 'offline'}
                     {c.health_at ? ` · heartbeat ${new Date(c.health_at).toLocaleTimeString()}` : ' · never seen'}
                   </span>
                 </div>
                 {c.online && (
                   <div className="flex flex-wrap gap-1.5 mt-2">
-                    <span className={`set-chip text-[10px] border ${daemon.running ? 'border-green-500/40 bg-green-500/10 text-green-300' : 'border-red-500/40 bg-red-500/10 text-red-300'}`}>
+                    <span className={`set-chip text-xs border ${daemon.running ? 'border-set-ok/40 bg-set-ok/10 text-set-ok' : 'border-set-err/40 bg-set-err/10 text-set-err'}`}>
                       cua-driver {daemon.running ? 'running' : 'down'}
                     </span>
-                    <span className={`set-chip text-[10px] border ${atspi.ok ? 'border-green-500/40 bg-green-500/10 text-green-300' : 'border-red-500/40 bg-red-500/10 text-red-300'}`}>
+                    <span className={`set-chip text-xs border ${atspi.ok ? 'border-set-ok/40 bg-set-ok/10 text-set-ok' : 'border-set-err/40 bg-set-err/10 text-set-err'}`}>
                       AT-SPI {atspi.ok ? `${atspi.windows} window(s)` : 'unavailable'}
                     </span>
-                    <span className={`set-chip text-[10px] border ${h.allow_input ? 'border-amber-500/40 bg-amber-500/10 text-amber-300' : 'border-set-border bg-set-panel2 text-set-dim'}`}>
+                    <span className={`set-chip text-xs border ${h.allow_input ? 'border-set-warn/40 bg-set-warn/10 text-set-warn' : 'border-set-border bg-set-panel2 text-set-dim'}`}>
                       {h.allow_input ? 'input enabled' : 'observe-only'}
                     </span>
-                    {h.host && <span className="set-chip text-[10px] border-set-border bg-set-panel2 text-set-dim">{h.host}</span>}
+                    {h.host && <span className="set-chip text-xs border-set-border bg-set-panel2 text-set-dim">{h.host}</span>}
                   </div>
                 )}
                 {!c.online && c.health_at && (
-                  <p className="text-[11px] text-set-dim mt-1.5">Last seen {new Date(c.health_at).toLocaleString()} — companion stopped or asleep.</p>
+                  <p className="text-xs text-set-dim mt-1.5">Last seen {new Date(c.health_at).toLocaleString()} — companion stopped or asleep.</p>
                 )}
               </div>
             );
           })}
         </div>
-        <p className="text-[11px] text-set-dim mt-2">
-          Full local check: <code className="text-violet-300">uv run companion.py --doctor</code> — pairing token, cua-driver daemon,
+        <p className="text-xs text-set-dim mt-2">
+          Full local check: <code className="text-set-accent">uv run companion.py --doctor</code> — pairing token, cua-driver daemon,
           AT-SPI accessibility, input permission and browser debugging in one command.
         </p>
       </div>
@@ -1232,7 +1321,7 @@ function CompanionTab({ spaceId }: { spaceId: string }) {
 
       <div className="set-card p-4">
         <div className="flex items-center justify-between mb-2">
-          <h3 className="text-sm font-semibold text-white">Pairing tokens</h3>
+          <h3 className="text-sm font-semibold text-set-text">Pairing tokens</h3>
           <button className="set-btn-primary text-xs" onClick={create}>Create token</button>
         </div>
         <div className="space-y-1.5">
@@ -1287,7 +1376,7 @@ function ClipperTab() {
   return (
     <div className="space-y-4">
       <div className="set-card p-4">
-        <h3 className="font-semibold text-white mb-1 flex items-center gap-1.5"><Scissors size={14} /> Web clipper</h3>
+        <h3 className="font-semibold text-set-text mb-1 flex items-center gap-1.5"><Scissors size={14} /> Web clipper</h3>
         <p className="text-sm text-set-dim mb-3">
           Clip any web page (or just your selection) straight into this SET's <b>Clips</b> notebook, where it becomes a
           searchable, citable source. Create a token, then drag the link below onto your bookmarks bar.
@@ -1297,7 +1386,7 @@ function ClipperTab() {
         </button>
         {fresh && (
           <div className="mt-3 space-y-2">
-            <div className="text-xs text-amber-300">Copy this token now — it is shown only once. Treat it like a password.</div>
+            <div className="text-xs text-set-warn">Copy this token now — it is shown only once. Treat it like a password.</div>
             <div className="flex gap-2">
               <code className="set-input flex-1 text-xs overflow-x-auto whitespace-nowrap">{fresh}</code>
               <button
@@ -1322,7 +1411,7 @@ function ClipperTab() {
         )}
       </div>
       <div className="set-card p-4">
-        <h3 className="font-semibold text-white mb-2">Tokens</h3>
+        <h3 className="font-semibold text-set-text mb-2">Tokens</h3>
         {tokens.length === 0 && <p className="text-sm text-set-dim">No clip tokens yet.</p>}
         <div className="space-y-1">
           {tokens.map((t) => (
@@ -1332,7 +1421,7 @@ function ClipperTab() {
                 created {new Date(t.created_at).toLocaleDateString()}
                 {t.last_used_at ? ` · last used ${new Date(t.last_used_at).toLocaleDateString()}` : ' · never used'}
               </span>
-              <button className="text-set-dim hover:text-red-400" onClick={() => revoke(t.id)} title="Revoke">
+              <button className="text-set-dim hover:text-set-err" onClick={() => revoke(t.id)} title="Revoke">
                 <Trash2 size={14} />
               </button>
             </div>
@@ -1414,16 +1503,16 @@ function NotificationsTab() {
 
   return (
     <div className="set-card p-4">
-      <h3 className="font-semibold text-white mb-1 flex items-center gap-1.5"><Bell size={14} /> Push notifications</h3>
+      <h3 className="font-semibold text-set-text mb-1 flex items-center gap-1.5"><Bell size={14} /> Push notifications</h3>
       <p className="text-sm text-set-dim mb-3">
         Get @mentions, comments and learning-path assignments on this device — even when SET isn't open.
         Works best with SET installed as an app (PWA).
       </p>
       <div className="text-xs text-set-dim mb-3">
-        Browser permission: <span className={permission === 'granted' ? 'text-green-400' : 'text-amber-300'}>{permission}</span>
+        Browser permission: <span className={permission === 'granted' ? 'text-set-ok' : 'text-set-warn'}>{permission}</span>
         {subscribed !== null && (
           <>
-            {' · '}this device: <span className={subscribed ? 'text-green-400' : 'text-set-dim'}>{subscribed ? 'subscribed' : 'not subscribed'}</span>
+            {' · '}this device: <span className={subscribed ? 'text-set-ok' : 'text-set-dim'}>{subscribed ? 'subscribed' : 'not subscribed'}</span>
           </>
         )}
       </div>
@@ -1435,7 +1524,7 @@ function NotificationsTab() {
           <button className="set-btn text-sm" onClick={disable}>Disable</button>
         )}
       </div>
-      {permission === 'denied' && <p className="text-xs text-red-300 mt-2">Notifications are blocked for this site — unblock them in your browser's site settings, then retry.</p>}
+      {permission === 'denied' && <p className="text-xs text-set-err mt-2">Notifications are blocked for this site — unblock them in your browser's site settings, then retry.</p>}
       {msg && <p className="text-xs text-set-dim mt-2">{msg}</p>}
 
       <BriefSchedule />
@@ -1498,7 +1587,7 @@ function BriefSchedule() {
   const enabled = prefs?.briefEnabled === true;
   return (
     <div className="border-t border-set-border mt-4 pt-4">
-      <h3 className="font-semibold text-white mb-1 flex items-center gap-1.5"><CloudSun size={14} /> Daily brief</h3>
+      <h3 className="font-semibold text-set-text mb-1 flex items-center gap-1.5"><CloudSun size={14} /> Daily brief</h3>
       <p className="text-sm text-set-dim mb-3">
         Each morning SET writes your brief into the daily note — reviews due, pages going amber, ranked next steps, recent builds — and pushes it to this device.
       </p>
@@ -1514,7 +1603,7 @@ function BriefSchedule() {
         </button>
         <button className="set-btn text-sm" disabled={busy || !spaceId} onClick={deliverNow}>Deliver now</button>
       </div>
-      {enabled && <p className="text-xs text-green-400 mt-2">Scheduled at {String(prefs.briefHour ?? hour).padStart(2, '0')}:00 {prefs.briefTz ?? tz}</p>}
+      {enabled && <p className="text-xs text-set-ok mt-2">Scheduled at {String(prefs.briefHour ?? hour).padStart(2, '0')}:00 {prefs.briefTz ?? tz}</p>}
       {msg && <p className="text-xs text-set-dim mt-2">{msg}</p>}
     </div>
   );
@@ -1561,19 +1650,19 @@ function BillingTab({ spaceId }: { spaceId: string }) {
     load();
   };
 
-  if (error && !data) return <div className="set-card p-4 text-sm text-red-300">{error}</div>;
+  if (error && !data) return <div className="set-card p-4 text-sm text-set-err">{error}</div>;
   if (!data) return <div className="text-set-dim text-sm p-2">Loading billing…</div>;
   const balance = (data.balanceCents / 100).toFixed(2);
 
   return (
     <div className="space-y-4">
-      {banner && <div className="set-card p-3 text-sm text-green-300 border-green-500/30">{banner}</div>}
+      {banner && <div className="set-card p-3 text-sm text-set-ok border-set-ok/30">{banner}</div>}
       <div className="set-card p-4">
         <div className="flex items-start justify-between mb-1">
-          <h3 className="font-semibold text-white flex items-center gap-1.5"><Coins size={14} /> SET Cloud credit</h3>
+          <h3 className="font-semibold text-set-text flex items-center gap-1.5"><Coins size={14} /> SET Cloud credit</h3>
           <div className="text-right">
-            <div className="text-2xl font-bold text-white">${balance}</div>
-            <div className="text-[10px] uppercase text-set-dim">balance</div>
+            <div className="text-2xl font-bold text-set-text">${balance}</div>
+            <div className="text-xs uppercase text-set-dim">balance</div>
           </div>
         </div>
         <p className="text-sm text-set-dim mb-4">
@@ -1581,7 +1670,7 @@ function BillingTab({ spaceId }: { spaceId: string }) {
           Metered spend draws the balance down; existing spend caps still apply.
         </p>
         {!data.enabled ? (
-          <p className="text-xs text-amber-300">
+          <p className="text-xs text-set-warn">
             Stripe isn't configured on this server yet (STRIPE_SECRET_KEY). Balances and grants still work for support use.
           </p>
         ) : isOwner ? (
@@ -1591,7 +1680,7 @@ function BillingTab({ spaceId }: { spaceId: string }) {
                 {busy === cents ? 'Opening Stripe…' : `Buy $${cents / 100} credit`}
               </button>
             ))}
-            {error && <p className="text-xs text-red-400 w-full">{error}</p>}
+            {error && <p className="text-xs text-set-err w-full">{error}</p>}
           </div>
         ) : (
           <p className="text-xs text-set-dim">Only workspace owners can buy credit.</p>
@@ -1601,7 +1690,7 @@ function BillingTab({ spaceId }: { spaceId: string }) {
       {isOwner && (
         <div className="set-card p-4 flex flex-wrap items-center gap-2">
           <div className="flex-1 min-w-[200px]">
-            <div className="text-sm text-white">Grant credit (support)</div>
+            <div className="text-sm text-set-text">Grant credit (support)</div>
             <div className="text-xs text-set-dim">Manually add credit — refunds, comps, testing.</div>
           </div>
           <input
@@ -1618,16 +1707,16 @@ function BillingTab({ spaceId }: { spaceId: string }) {
       )}
 
       <div className="set-card p-4">
-        <h3 className="font-semibold text-white mb-2 text-sm">History</h3>
+        <h3 className="font-semibold text-set-text mb-2 text-sm">History</h3>
         {data.history?.length === 0 && <p className="text-sm text-set-dim">No credit activity yet.</p>}
         <div className="space-y-1">
           {data.history?.map((h: any) => (
             <div key={h.id} className="flex items-center gap-2 text-sm py-0.5">
               <span className="flex-1 truncate text-set-dim">{h.note || h.kind}{h.ref ? ` · ${h.ref.slice(0, 18)}…` : ''}</span>
-              <span className={`font-mono ${Number(h.amount_cents) >= 0 ? 'text-green-400' : 'text-amber-300'}`}>
+              <span className={`font-mono ${Number(h.amount_cents) >= 0 ? 'text-set-ok' : 'text-set-warn'}`}>
                 {Number(h.amount_cents) >= 0 ? '+' : ''}{(Number(h.amount_cents) / 100).toFixed(4)}
               </span>
-              <span className="text-[10px] text-set-dim w-32 text-right">{new Date(h.created_at).toLocaleString()}</span>
+              <span className="text-xs text-set-dim w-32 text-right">{new Date(h.created_at).toLocaleString()}</span>
             </div>
           ))}
         </div>

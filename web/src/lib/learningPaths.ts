@@ -43,6 +43,9 @@ export interface PathSummary extends LearningPath {
   has_activities?: boolean;
 }
 
+export interface PageTask { pageId: string; pageTitle: string; index: number; text: string; revision: string }
+export interface TaskList { practice?: PracticeSummary; paths: Assignment[]; started?: Assignment[]; tasks: PageTask[]; completedToday: number }
+
 export interface Assignment {
   id: string;
   title: string;
@@ -67,6 +70,10 @@ export function pathUrl(spaceId: string, pathId?: string) {
 export function practiceUrl(spaceId: string, pathId?: string) {
   const base = '/app/space/' + encodeURIComponent(spaceId) + '/practice';
   return pathId ? base + '?path=' + encodeURIComponent(pathId) : base;
+}
+
+export function reviewPlanUrl(spaceId: string, pathId?: string, again = false) {
+  return practiceUrl(spaceId, pathId) + (pathId ? '&' : '?') + 'view=plan' + (again ? '&filter=again' : '');
 }
 
 export function lessonUrl(spaceId: string, pathId: string, pageId: string, index: number) {
