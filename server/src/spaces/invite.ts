@@ -69,7 +69,7 @@ export async function inviteOne(spaceId: string, inviter: Inviter, email: string
     text,
     html: htmlEmail(
       `${inviter.name} invited you to "${spaceName}"`,
-      `<p><b>${inviter.name}</b> invited you to collaborate in <b>${spaceName}</b> on SET — the Strategic Enablement Toolkit.</p><p>Existing users are added instantly; new users can sign up with this email (${email}) when they open the link. It expires in 7 days.</p>`,
+      `${inviter.name} invited you to collaborate in ${spaceName} on SET — the Strategic Enablement Toolkit.\n\nExisting users are added instantly; new users can sign up with this email (${email}) when they open the link. It expires in 7 days.`,
       { label: 'Accept the invite', url: link }
     ),
   });
@@ -123,7 +123,7 @@ async function sendSetupEmail(email: string, inviterName: string, spaceName: str
     text: `${inviterName} invited you to collaborate in "${spaceName}" on SET — the Strategic Enablement Toolkit.\n\nYour account is ready. Choose your password:\n\n${link}\n\nThis link is one-time and expires in 24 hours. If it expires, use "Forgot password" on the sign-in page to get a new one.`,
     html: htmlEmail(
       `${inviterName} invited you to "${spaceName}"`,
-      `<p><b>${inviterName}</b> invited you to collaborate in <b>${spaceName}</b> on SET — the Strategic Enablement Toolkit.</p><p>Your account is ready — choose your password below. The link is one-time and expires in 24 hours.</p>`,
+      `${inviterName} invited you to collaborate in ${spaceName} on SET — the Strategic Enablement Toolkit.\n\nYour account is ready — choose your password below. The link is one-time and expires in 24 hours.`,
       { label: 'Choose your password', url: link }
     ),
   });

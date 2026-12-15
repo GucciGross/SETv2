@@ -10,6 +10,8 @@ import { callTool } from '../src/mcp/workspace-tools.js';
 import { signToken, verifyInviteToken } from '../src/lib/tokens.js';
 import { config } from '../src/config.js';
 import { pool } from '../src/db.js';
+import { inviteOne } from '../src/spaces/invite.js';
+import { waitlistRoutes } from '../src/waitlist.js';
 
 /**
  * Site-admin invite-only team onboarding (private preview). The real Fastify
@@ -63,6 +65,9 @@ function installDb(state: State) {
     }
     if (s.includes('INSERT INTO auth_rate_limits')) return { rows: [{ hits: 1 }] };
     if (s.includes('SELECT id FROM users WHERE id = $1 FOR UPDATE')) return { rows: [{ id: values[0] }] };
+    if (s.includes('SELECT id, email, name FROM users WHERE email = $1')) {
+      return { rows: state.users.filter((u) => u.email === values[0]) };
+    }
     if (/FROM users WHERE email = \$1$/.test(s) && !s.includes('password_hash')) {
       return { rows: state.users.filter((u) => u.email === String(values[0]).toLowerCase()).map((u) => ({ id: u.id })) };
     }
@@ -217,6 +222,92 @@ const PREVIEW_ENV = process.env.SET_PRIVATE_PREVIEW;
 function restorePreview() {
   if (PREVIEW_ENV === undefined) delete process.env.SET_PRIVATE_PREVIEW; else process.env.SET_PRIVATE_PREVIEW = PREVIEW_ENV;
 }
+
+test('standard and preview invite emails escape untrusted content without changing text or destinations', async () => {
+  const appUrl = config.appUrl;
+  config.appUrl = 'http://127.0.0.1:5173/nested/';
+  try {
+    for (const preview of [false, true]) {
+      process.env.SET_PRIVATE_PREVIEW = preview ? '1' : '0';
+      const state = fakeDb();
+      state.spaces[0].name = `Training <img src=x> & "Safety"`;
+      const name = `Zoë <script>alert('x')</script>`;
+      const email = 'mate<&@example.test';
+      const restoreDb = installDb(state);
+      const mail = installMailer();
+      try {
+        const result = await inviteOne(SPACE_ID, { id: ADMIN_ID, name }, email, 'viewer');
+        assert.equal(result.result, preview ? 'provisioned' : 'invited');
+        assert.equal(mail.sent.length, 1);
+        const sent = mail.sent[0];
+        const link = sent.text.match(/http:\/\/[^\s]+/)![0];
+        assert.equal(sent.to, email);
+        assert.equal(sent.subject, `${name} invited you to "${state.spaces[0].name}" on SET`);
+        const intro = `${name} invited you to collaborate in "${state.spaces[0].name}" on SET — the Strategic Enablement Toolkit.`;
+        assert.equal(sent.text, preview
+          ? `${intro}\n\nYour account is ready. Choose your password:\n\n${link}\n\nThis link is one-time and expires in 24 hours. If it expires, use "Forgot password" on the sign-in page to get a new one.`
+          : `${intro}\n\nAccept the invite:\n\n${link}\n\nThe link expires in 7 days. If you don't have an account yet, you can create one with this email address (${email}) when you open it.`);
+        assert.ok(link.startsWith(preview ? 'http://127.0.0.1:5173/nested/reset?token=' : 'http://127.0.0.1:5173/nested//join?token='));
+        if (!preview) assert.equal(verifyInviteToken(link.split('token=')[1])?.email, email);
+        const html = sent.html!;
+        assert.match(html, /max-width:560px/);
+        assert.match(html, /Zoë &lt;script&gt;alert\(&#39;x&#39;\)&lt;\/script&gt;/);
+        assert.match(html, /Training &lt;img src=x&gt; &amp; &quot;Safety&quot;/);
+        if (!preview) assert.ok(html.includes('mate&lt;&amp;@example.test'));
+        assert.ok(html.includes(`href="${link}"`));
+        assert.match(html, preview ? /expires in 24 hours/ : /expires in 7 days/);
+        assert.doesNotMatch(html, /<img|<script/i);
+      } finally { mail.restore(); restoreDb(); }
+    }
+  } finally { config.appUrl = appUrl; restorePreview(); }
+});
+
+test('password reset keeps its one-hour plaintext link and neutral HTML; unknown accounts send nothing', async () => {
+  const state = fakeDb();
+  const restoreDb = installDb(state);
+  const mail = installMailer();
+  const app = buildApp();
+  const appUrl = config.appUrl;
+  config.appUrl = 'https://set.example.test/nested///';
+  try {
+    const result = await app.inject({ method: 'POST', url: '/auth/forgot', payload: { email: 'owner@example.test' } });
+    assert.deepEqual(result.json(), { ok: true });
+    assert.equal(mail.sent.length, 1);
+    const sent = mail.sent[0];
+    const link = sent.text.match(/https:\/\/[^\s]+/)![0];
+    assert.equal(sent.to, 'owner@example.test');
+    assert.equal(sent.subject, 'SET password reset');
+    assert.equal(sent.text, `Reset your SET password:\n\n${link}\n\nThis link expires in 1 hour.`);
+    assert.match(link, /^https:\/\/set\.example\.test\/nested\/reset\?token=[0-9a-f]{64}$/);
+    assert.match(sent.html!, /max-width:560px/);
+    assert.ok(sent.html!.includes(`href="${link}"`));
+    assert.match(sent.html!, /expires in 1 hour/);
+    const unknown = await app.inject({ method: 'POST', url: '/auth/forgot', payload: { email: 'unknown@example.test' } });
+    assert.deepEqual(unknown.json(), { ok: true });
+    assert.equal(mail.sent.length, 1);
+  } finally { config.appUrl = appUrl; mail.restore(); await app.close(); restoreDb(); }
+});
+
+test('waitlist signup and duplicate signup remain storage-only, without email', async (t) => {
+  let saved = false;
+  t.mock.method(pool, 'query', async (sql: string) => {
+    if (sql.startsWith('SELECT id FROM waitlist')) return { rows: saved ? [{ id: 'synthetic' }] : [] };
+    assert.ok(sql.includes('INSERT INTO waitlist'));
+    saved = true;
+    return { rows: [{ id: 'synthetic' }] };
+  });
+  const app = Fastify({ logger: false });
+  app.register(waitlistRoutes);
+  const mail = installMailer();
+  try {
+    for (const already of [false, true]) {
+      const result = await app.inject({ method: 'POST', url: '/waitlist', payload: { email: 'waitlist@example.test' } });
+      assert.equal(result.statusCode, 200);
+      assert.deepEqual(result.json(), { ok: true, already });
+    }
+    assert.equal(mail.sent.length, 0);
+  } finally { mail.restore(); await app.close(); }
+});
 
 test('no circular import: auth/routes.ts must not import from spaces/invite.ts', () => {
   const s = readFileSync(new URL('../src/auth/routes.ts', import.meta.url), 'utf8');
