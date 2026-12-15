@@ -46,6 +46,7 @@ test('My Tasks reads use caller identity and expose page revisions only to the w
       assert.doesNotMatch(sql, /json_agg/);
       return { rows: [practice] };
     }
+    if (sql.includes('FROM edition_assignments')) return { rows: [] };
     if (sql.includes('FROM memberships')) {
       return { rows: params[0] === userId && params[1] === spaceId ? [{ role: 'viewer' }] : [] };
     }
@@ -132,7 +133,7 @@ test('large Copilot task previews survive AG-UI serialization and preserve both 
     nextIndex: 1, nextPageId: page.id, nextPageTitle: title,
   }));
   t.mock.method(pool, 'query', (async (sql: string) => ({
-    rows: sql.includes('WITH practice AS') ? [{ due: 3, upcoming: 0, nextDueAt: null }] : sql.includes('FROM learning_paths') ? paths : [page],
+    rows: sql.includes('FROM edition_assignments') ? [] : sql.includes('WITH practice AS') ? [{ due: 3, upcoming: 0, nextDueAt: null }] : sql.includes('FROM learning_paths') ? paths : [page],
   })) as any);
   const { result } = await getTool('list_my_tasks')!.run({}, { spaceId, userId, provider: null });
   const event = JSON.stringify({ ...result, hasScreenshot: false }).slice(0, 4000);

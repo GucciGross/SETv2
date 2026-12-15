@@ -87,11 +87,11 @@ const redirectUri = origin + '/fixture-callback';
 const { client_id: clientId } = await api(null, '/oauth/register', {
   client_name: 'Training fixture', redirect_uris: [redirectUri],
 });
-async function grant(who, scope) {
+async function grant(who, scope, workspace = spaceId) {
   const verifier = randomBytes(32).toString('base64url');
   const codeChallenge = createHash('sha256').update(verifier).digest('base64url');
   const state = randomUUID();
-  const consent = await api(who, '/oauth/consent', { spaceId, clientId, scope, codeChallenge, redirectUri, state });
+  const consent = await api(who, '/oauth/consent', { spaceId: workspace, clientId, scope, codeChallenge, redirectUri, state });
   const params = new URL(consent.redirect_to).searchParams;
   assert.equal(params.get('state'), state);
   const { access_token: token } = await api(null, '/oauth/token', {
@@ -109,12 +109,40 @@ async function tool(who, name, args, error) {
   const result = await rpc(who, 'tools/call', { name, arguments: args });
   assert.equal(result.isError, !!error, name + ' returned unexpected success/error status');
   const text = result.content[0].text;
-  if (error) return assert.match(text, error);
-  return JSON.parse(text);
+  if (error) {
+    assert.equal(result.structuredContent, undefined);
+    return assert.match(text, error);
+  }
+  assert.deepEqual(result.structuredContent, JSON.parse(text));
+  return result.structuredContent;
 }
 
 const find = 'h5p_list_training_paths', create = 'h5p_create_from_training', publish = 'h5p_publish_activity';
+const initialized = await rpc(write, 'initialize', {
+  protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'Training fixture', version: '1' },
+});
+assert.ok(initialized.capabilities.tools);
 const { tools } = await rpc(write, 'tools/list', {});
+const matches = await tool(read, 'search_workspace', { query: 'barcode' });
+assert.ok(matches.pages.some(page => page.id === path.items[0].pageId));
+const lesson = await tool(read, 'read_page', { ref: path.items[0].pageId });
+assert.match(lesson.markdown, /Scan each barcode/);
+const draft = { requestId: randomUUID(), title: 'Cart refresher', lessons: [
+  { title: 'Closing procedure', markdown: lesson.markdown },
+] };
+await tool(read, 'prepare_course_draft', draft, /mcp:write/);
+await tool(view, 'prepare_course_draft', draft, /editor access/);
+const prepared = await tool(write, 'prepare_course_draft', draft);
+assert.equal(prepared.status, 'needs_review');
+assert.equal(prepared.reviewUrl, '/app/space/' + spaceId + '/paths?draft=' + draft.requestId);
+assert.deepEqual(await tool(write, 'prepare_course_draft', draft), prepared);
+await tool(write, 'prepare_course_draft', { ...draft, title: 'Overwrite' }, /already used/);
+await api(owner, space + '/training/drafts/' + draft.requestId, undefined, 404);
+assert.equal((await api(editor, space + '/training/drafts/' + draft.requestId)).draft.title, draft.title);
+const inspection = await tool(read, 'review_course_changes', { pathId: path.id });
+assert.ok(inspection.activities.some(a => a.id === game.activity.id));
+assert.equal(inspection.latest, null);
+await tool(view, 'review_course_changes', { pathId: path.id }, /editor access/);
 assert.equal(tools.find(t => t.name === find).annotations.readOnlyHint, true);
 assert.equal(tools.find(t => t.name === create).annotations.idempotentHint, true);
 const { paths } = await tool(read, find, { search: 'desk' });
@@ -180,11 +208,37 @@ assert.deepEqual(await attached(viewer), [branch.activity.id]);
 const details = async member => (await api(member, activity)).activity;
 assert.deepEqual((await details(editor)).sourcePath, { id: path.id, changed: false });
 assert.equal((await details(viewer)).sourcePath, undefined);
+const editions = '/v1' + space + '/courses/' + path.id + '/editions';
+const frozen = (await api(editor, editions, { digest: inspection.digest })).edition;
+await api(editor, '/paths/' + path.id + '/assign', { assignees: [viewer.user.id] }, 200, 'PATCH');
+for (const [index, item] of path.items.entries()) {
+  await api(viewer, '/paths/' + path.id + '/progress', { itemIndex: index, pageId: item.pageId, done: true });
+  await api(viewer, editions + '/' + frozen.id + '/receipts', { index }, 200, 'PUT');
+}
 await api(editor, '/pages/' + path.items[0].pageId,
   { markdown: source.lessons[0].markdown + '\n5. Return the keys.' }, 200, 'PATCH');
 assert.deepEqual((await details(editor)).sourcePath, { id: path.id, changed: true });
 assert.equal((await details(viewer)).sourcePath, undefined);
 assert.equal((await details(viewer)).publishedRevision, 1);
+const affected = await tool(read, 'inspect_training_impact', { pageId: path.items[0].pageId });
+assert.ok(affected.courses.some(c => c.id === path.id && c.changed));
+assert.ok(affected.activities.some(a => a.id === branch.activity.id));
+await tool(view, 'inspect_training_impact', { pageId: path.items[0].pageId }, /editor access/);
+const changes = await tool(read, 'review_course_changes', { pathId: path.id });
+assert.deepEqual(changes.changed, [0]);
+const refresher = await api(editor, space + '/training/import', {
+  requestId: randomUUID(), title: 'Updated closing procedure',
+  lessons: changes.changed.map(i => {
+    const { title, markdown, recall } = changes.snapshot.lessons[i];
+    return { title, markdown, recall };
+  }),
+});
+assert.notEqual(refresher.path.items[0].pageId, path.items[0].pageId);
+assert.deepEqual(refresher.path.assignees, []);
+const prior = (await api(viewer, editions + '/' + frozen.id)).edition;
+assert.equal(prior.receipts.length, path.items.length);
+assert.equal(prior.snapshot.lessons[0].markdown, source.lessons[0].markdown);
+assert.equal((await api(viewer, '/paths/' + path.id)).progress.filter(p => p.done).length, path.items.length);
 // An unsuitable game must leave the imported path intact. Retry generation
 // against it rather than uploading or duplicating the lesson.
 const simple = { requestId: randomUUID(), title: 'Packing', activity: 'sequence',
@@ -198,4 +252,85 @@ const replacement = await api(editor, space + '/h5p/from-training', {
 assert.equal(replacement.type, 'blanks');
 assert.equal(replacement.activity.publishedRevision, null);
 assert.equal(replacement.pathId, partial.path.id);
+// Use the original grants. Canvas references a live published game and never
+// copies the private draft or passes any launch grant to the MCP client.
+await tool(read, 'read_canvas', {}, /enable Canvas/i);
+await api(owner, space + '/settings', { settings: { surfaces: { paths: true, canvas: true } } }, 200, 'PATCH');
+const canvas = await tool(read, 'read_canvas', {});
+assert.equal(canvas.version, 0);
+const frame = { id: randomUUID(), x: 0, y: 0, width: 960, title: 'Handover', notes: 'Ask for one example.', activityId: game.activity.id };
+canvas.board.frames.push(frame);
+canvas.board.objects.push({ id: randomUUID(), kind: 'page', pageId: path.items[0].pageId, x: 40, y: 80, width: 240, height: 48 });
+canvas.board.objects.push({ id: randomUUID(), kind: 'text', text: 'Park the cart by the desk.', color: '#223850',
+  size: 22, x: 400, y: 80, width: 320, height: 80 });
+canvas.board.links.push({ source: canvas.board.objects[0].id, target: canvas.board.objects[1].id });
+await tool(write, 'save_canvas', canvas, /published activities/i);
+frame.activityId = branch.activity.id;
+await tool(read, 'save_canvas', canvas, /mcp:write/);
+await tool(view, 'save_canvas', canvas, /editor access/i);
+await api(viewer, space + '/canvas', canvas, 403, 'PUT');
+assert.equal((await tool(write, 'save_canvas', canvas)).version, 1);
+assert.equal((await api(editor, space + '/canvas', canvas, 200, 'PUT')).version, 1);
+assert.deepEqual((await tool(view, 'read_canvas', {})).board, canvas.board);
+assert.deepEqual((await api(viewer, space + '/canvas')).board, canvas.board);
+frame.title = 'Revised handover';
+await tool(write, 'save_canvas', canvas, /changed/i);
+assert.equal((await api(editor, space + '/canvas', { ...canvas, version: 1 }, 200, 'PUT')).version, 2);
+const outsider = await register('FixtureGuest');
+await api(outsider, space + '/canvas', undefined, 404);
+await api(outsider, space + '/canvas', canvas, 404, 'PUT');
+console.log('Canvas smoke passed. Verified MCP and REST roles, scope, retries, conflicts and published H5P references.');
+
+// Keep the second owner entirely outside the first workspace. Exercise the
+// real API with local hash embeddings and a queue with no desktop client.
+const second = (await api(outsider, '/spaces', { name: 'Other library' })).space.id;
+const other = '/spaces/' + second;
+const isolated = await grant(outsider, 'mcp:read', second);
+await tool(isolated, 'read_page', { ref: path.items[0].pageId }, /not found|not in this workspace/i);
+assert.equal((await tool(isolated, 'search_workspace', { query: 'barcode' })).pages.length, 0);
+for (const url of [space + '/search?q=barcode', space + '/export.zip', space + '/export.md',
+  '/pages/' + path.items[0].pageId + '/export.md', activity + '/export', activity]) {
+  await api(outsider, url, undefined, 404);
+}
+for (const url of ['/pages/' + path.items[0].pageId + '/export.md', activity + '/export']) {
+  const response = await fetch(origin + '/api' + url, { redirect: 'error', headers: { authorization: 'Bearer ' + owner.token } });
+  assert.equal(response.status, 200);
+  assert.ok((await response.arrayBuffer()).byteLength > 0);
+}
+const query = 'barcode shelf inventory';
+for (const [who, root, denied, label] of [[owner, space, outsider, 'Red'], [outsider, other, owner, 'Green']]) {
+  const { notebook } = await api(who, root + '/notebooks', { title: label + ' catalogue' });
+  const url = '/notebooks/' + notebook.id;
+  const { sources } = await api(who, url + '/sources', { name: label, text: label + ' ' + query + ' record.' });
+  let ready = false;
+  for (let i = 0; i < 60; i++) {
+    const { status } = (await api(who, url)).sources[0];
+    if (status === 'ready') { ready = true; break; }
+    if (status === 'error') break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.ok(ready, 'Local notebook ingestion must finish');
+  const { hits } = await api(who, url + '/search', { query });
+  assert.ok(hits.some(hit => hit.vectorScore > 0));
+  assert.ok(hits.every(hit => hit.sourceId === sources[0].id));
+  await api(denied, url + '/search', { query }, 404);
+  await api(denied, '/sources/' + sources[0].id + '/chunks', undefined, 404);
+}
+const { task } = await api(owner, space + '/teach', { title: 'Discuss the shelf layout' });
+const local = (await api(owner, space + '/companion/tokens', { name: 'Library fixture' })).token;
+const remote = (await api(outsider, other + '/companion/tokens', { name: 'Other fixture' })).token;
+try {
+  const resultUrl = '/companion/tasks/' + task.id + '/result';
+  assert.equal((await api(remote, '/companion/next')).task, null);
+  await api(remote, resultUrl, { status: 'done' }, 404);
+  assert.equal((await api(local, '/companion/next')).task.id, task.id);
+  await api(local, resultUrl, { status: 'done' });
+  assert.equal((await api(owner, space + '/teach')).tasks[0].status, 'done');
+} finally {
+  for (const [who, pair] of [[owner, local], [outsider, remote]]) {
+    await api(who, '/companion/tokens/' + pair.id, undefined, 200, 'DELETE');
+    await api(pair, '/companion/next', undefined, 401);
+  }
+}
+console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and companion queues.');
 console.log('Training game smoke passed. Verified all seven formats over MCP, privacy, grants, source changes, concurrent retries, recovery, publication and H5P player documents.');

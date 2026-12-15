@@ -4,6 +4,7 @@ import { one, q, pool } from '../db.js';
 import { requireResourceSpace, requireSpace, rid } from '../lib/http.js';
 import { bus } from '../lib/events.js';
 import { requireSurface } from '../surfaces.js';
+import { assignedEditions } from '../learning/assignments.js';
 import { recallSchema } from '../learning/practice.js';
 import { recordActivity } from '../team/activity.js';
 import { notifyUser } from '../team/push.js';
@@ -333,6 +334,7 @@ export async function pathRoutes(app: FastifyInstance) {
     const rows = await q(
       `SELECT lp.*, lp.due_date::text AS due_date,
         jsonb_array_length(lp.items)::bigint AS item_count,
+        EXISTS (SELECT 1 FROM path_editions e WHERE e.path_id = lp.id) AS has_editions,
         count(*) FILTER (WHERE pp.user_id = $2 AND pp.done) AS done_count,
         COALESCE(array_agg(pp.item_index ORDER BY pp.item_index)
           FILTER (WHERE pp.user_id = $2 AND pp.done), '{}'::int[]) AS done_indices,
@@ -347,7 +349,8 @@ export async function pathRoutes(app: FastifyInstance) {
        WHERE lp.space_id = $1 GROUP BY lp.id ORDER BY lp.created_at`,
       [spaceId, req.user!.id, role === 'owner' || role === 'editor']
     );
-    return { paths: rows };
+    const editionAssignments = await assignedEditions(spaceId, req.user!.id);
+    return { paths: rows, ...(editionAssignments.length ? { editionAssignments } : {}) };
   });
 
   app.post('/spaces/:spaceId/paths', async (req, reply) => {
@@ -431,8 +434,23 @@ export async function pathRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor');
     if (!ctx) return;
-    await q(`DELETE FROM learning_paths WHERE id = $1`, [id]);
-    return { ok: true };
+    // A separate statement after taking the lock sees concurrent assignments
+    // that committed while we waited. Do not cascade away assigned history.
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT id FROM learning_paths WHERE id = $1 AND space_id = $2 FOR UPDATE', [id, ctx.spaceId]);
+      const removed = await client.query(
+        `DELETE FROM learning_paths WHERE id = $1 AND space_id = $2 AND NOT EXISTS (
+           SELECT 1 FROM path_editions e JOIN edition_assignments a ON a.edition_id = e.id WHERE e.path_id = $1
+         )`, [id, ctx.spaceId]);
+      await client.query('COMMIT');
+      if (!removed.rowCount) return reply.code(409).send({ error: 'This path has assigned editions. Keep it to preserve learner history.' });
+      return { ok: true };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally { client.release(); }
   });
 
   app.patch('/paths/:id/assign', async (req, reply) => {

@@ -248,6 +248,10 @@ After previewing a document or starting a revision, choose **Save draft** to sav
 Both start without assignments or progress. Lesson pages remain editable, so completion cannot certify which revision someone read.
 
 ### Assignments & deadlines
+
+For fixed wording, open **Text editions**, review the text, then choose **Publish text to workspace**. Select the edition, choose **Assign edition**, pick members and save. This adds a separate task for each selected member. Existing acknowledgements for that edition count. Later edits and new editions leave earlier tasks and acknowledgements intact.
+
+Open **My Tasks → Assigned editions** to read the exact text and acknowledge each lesson. Find finished copies in **Completed editions**. These personal acknowledgements stay separate from live path deadlines, team progress and practice. Publishing makes the text available to every workspace member. Assigning adds a task for selected members.
 Assignment is optional. Choose **Assign**, select up to 100 members and set a due date if needed. To select a group, choose **Add by email** and paste one address per line or choose a UTF-8 CSV or TSV file with an **Email** column. Lists can contain up to 1,000 entries and 64 KiB.
 
 Choose **Review matches**. Check any missing addresses, then add matches to your selection. Only current workspace members can be added. Matching happens in your browser and sends no invitations. Choose **Save assignment** to confirm. If another editor already changed the roster or date, reload and check the latest selection.

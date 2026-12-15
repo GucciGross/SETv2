@@ -1,4 +1,5 @@
 import { q } from '../db.js';
+import { assignedEditions } from '../learning/assignments.js';
 import { practiceSummary } from '../learning/practice.js';
 
 interface Checkbox {
@@ -97,7 +98,7 @@ interface TaskPage {
 
 /** Caller supplies the authorized workspace and user, never model arguments. */
 export async function listMyTasks(spaceId: string, userId: string, { includeRevision = false } = {}) {
-  const [{ paths, started }, pages, practice] = await Promise.all([
+  const [{ paths, started }, pages, practice, editionAssignments] = await Promise.all([
     listLearningWork(spaceId, userId),
     q<TaskPage>(
       `SELECT id, title, markdown${includeRevision ? ', md5(markdown) AS revision' : ''} FROM pages
@@ -107,6 +108,7 @@ export async function listMyTasks(spaceId: string, userId: string, { includeRevi
       [spaceId]
     ),
     practiceSummary(spaceId, userId),
+    assignedEditions(spaceId, userId),
   ]);
 
   const tasks = [];
@@ -125,6 +127,7 @@ export async function listMyTasks(spaceId: string, userId: string, { includeRevi
     }
   }
   return {
+    ...(editionAssignments.length ? { editionAssignments } : {}),
     paths, ...(started.length ? { started } : {}), tasks, completedToday,
     ...(practice.due || practice.upcoming ? { practice } : {}),
   };

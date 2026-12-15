@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paper room · Printmaking</title>
+<style>
+  :root { --lesson-ink:#19282b; --lesson-heading:Georgia,serif; --lesson-accent:#124e55 }
+  * { box-sizing:border-box }
+  body { margin:0; background:#f6f6f0; color:var(--lesson-ink); font:1rem/1.55 system-ui,sans-serif }
+  main { max-width:68rem; margin:0 auto; padding:clamp(1rem,5vw,4rem) }
+  h1 { font:normal clamp(2.5rem,6vw,4rem)/1.12 var(--lesson-heading); margin:0 }
+  main > p { max-width:56ch; margin:.8rem 0 2.25rem }
+  [role=status] { margin-top:1.2rem }
+  section { display:grid; gap:2rem; border-block:1px solid #b3c1b8; padding-block:2rem }
+  set-document { --lesson-accent:#833a38 }
+  @media(min-width:50rem) {
+    section { grid-template-columns:1fr 1fr; gap:clamp(2rem,6vw,6rem) }
+  }
+</style>
+<main>
+  <h1>Paper room</h1>
+  <p>Keep notes as you make your first print. The class reads a fixed edition while you edit the working copy.</p>
+  <section aria-label="Printmaking workshop">
+    <set-document></set-document>
+    <set-lesson></set-lesson>
+  </section>
+  <p id="status" role="status">Opening workshop…</p>
+</main>
+<script type="module">
+  import { contentClient } from './set.mjs';
+  import './elements.mjs';
+  const status = document.querySelector('#status');
+  document.addEventListener('set-document-saved', () => { status.textContent = 'Working copy updated. The class edition stays the same.'; });
+  document.addEventListener('set-lesson-acknowledged', event => { status.textContent = 'Receipt saved for lesson ' + (event.detail.index + 1) + '.'; });
+  try {
+    const response = await fetch('/session', { method: 'POST', cache: 'no-store', redirect: 'error' });
+    if (!response.ok) throw new Error();
+    const { origin, spaceId, pageId, pathId, editionId, editor, learner } = await response.json();
+    await Promise.all([
+      document.querySelector('set-document').connect(contentClient(origin, spaceId, editor), pageId),
+      document.querySelector('set-lesson').connect(contentClient(origin, spaceId, learner), pathId, editionId),
+    ]);
+    status.textContent = '';
+  } catch { status.textContent = 'Could not open the workshop. Check the demo host and reload.'; }
+</script>
+</html>

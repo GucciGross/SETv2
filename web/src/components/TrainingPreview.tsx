@@ -44,7 +44,7 @@ function renderNode(node: TNode): ReactNode {
   }
 }
 
-function lessonBody(markdown: string) {
+export function lessonBody(markdown: string) {
   if (!markdown.trim()) return <p className="text-set-dim">No lesson text yet.</p>;
   try {
     return renderNode(mdToDoc(markdown));

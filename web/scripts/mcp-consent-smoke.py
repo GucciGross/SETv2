@@ -1,0 +1,154 @@
+"""Writes a synthetic user, workspace and MCP registration in an isolated SET test stack."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+
+if os.environ.get("SET_DISPOSABLE_TEST") != "1":
+    raise RuntimeError("Run against a disposable stack with SET_DISPOSABLE_TEST=1")
+port = int(os.environ["SET_TEST_PORT"])
+if not 1 <= port <= 65535:
+    raise ValueError("Expected a local test port")
+origin = f"http://127.0.0.1:{port}"
+callback = origin + "/fixture/mcp-return"
+redirect = callback + "?source=lesson"
+screenshots = os.environ.get("SET_MCP_SCREENSHOTS")
+
+
+def run(p):
+    client = p.request.new_context(base_url=origin, max_redirects=0)
+    assert client.get("/api/ready").ok
+    session = {}
+
+    def api(path, *, data=None, form=None, status=200, headers=None):
+        response = client.fetch("/api" + path, method="GET" if data is form is None else "POST",
+                                data=data, form=form, headers=headers)
+        assert response.status == status, (path.split("?")[0], response.status)
+        return response.json()
+
+    challenge = client.post("/api/mcp", data={"jsonrpc": "2.0", "method": "initialize", "id": 1})
+    assert challenge.status == 401 and 'resource_metadata="' in challenge.headers["www-authenticate"]
+    metadata = client.get("/.well-known/oauth-authorization-server").json()
+    assert metadata["issuer"] == origin and metadata["token_endpoint"] == origin + "/api/oauth/token"
+    resource = client.get("/.well-known/oauth-protected-resource/api/mcp").json()
+    assert resource["resource"] == origin + "/api/mcp"
+    assert resource == client.get("/.well-known/oauth-protected-resource").json()
+    assert resource == api("/.well-known/oauth-protected-resource")
+
+    email = "rowan." + secrets.token_hex(4) + "@example.test"
+    password = secrets.token_urlsafe(24)
+    user = api("/auth/register", data={"email": email, "name": "Rowan", "password": password})
+    session["authorization"] = "Bearer " + user["token"]
+    personal = api("/spaces", headers=session)["spaces"][0]["id"]
+    space = api("/spaces", headers=session, data={"name": "Field Sketching"})["space"]["id"]
+    private_page = api("/pages", data={"spaceId": personal, "title": "Personal sketches"}, headers=session)["page"]["id"]
+    registration = api("/oauth/register", data={"client_name": "Sketchbook Companion", "redirect_uris": [redirect]})
+    client_id = registration["client_id"]
+
+    def calls_in(workspace):
+        return api(f"/spaces/{workspace}/mcp/stats", headers=session)["clients"]
+
+    browser = p.chromium.launch()
+    page = browser.new_page(reduced_motion="reduce", viewport={"width": 1280, "height": 850})
+    # Intercept only the test client's callback. The SET app and API run unmodified.
+    def route(r):
+        if r.request.url.startswith(callback + "?"):
+            return r.fulfill(status=200, content_type="text/html", body="<p>Returned to client</p>")
+        if r.request.url.startswith(origin + "/"):
+            return r.continue_()
+        return r.abort()
+
+    page.route("**/*", route)
+    verifier = secrets.token_urlsafe(32)
+    digest = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+
+    def authorize(scope):
+        state = secrets.token_urlsafe(16) + "+ &=/"
+        page.goto(origin + "/api/oauth/authorize?" + urlencode({
+            "response_type": "code", "client_id": client_id, "redirect_uri": redirect,
+            "code_challenge": digest, "code_challenge_method": "S256",
+            "scope": scope, "state": state, "resource": resource["resource"],
+        }))
+        return state
+
+    def decision(button, state):
+        page.get_by_role("button", name=button).click()
+        page.get_by_text("Returned to client").wait_for()
+        params = parse_qs(urlsplit(page.url).query)
+        assert params["state"] == [state] and params["source"] == ["lesson"]
+        return params
+
+    state = authorize("mcp:read mcp:write")
+    page.get_by_label("Email").fill(email)
+    page.locator("#password").fill(password)
+    page.locator("button[type=submit]").click()
+    page.get_by_role("heading", name="Review access").wait_for()
+    page.get_by_text("Sketchbook Companion", exact=True).wait_for()
+    assert not calls_in(space) and not calls_in(personal)
+    approve = page.get_by_role("button", name="Approve access")
+    workspace = page.get_by_role("combobox", name="Workspace")
+    expect(approve).to_be_disabled()
+    workspace.select_option(space)
+    read = page.get_by_role("radio", name="Read only")
+    expect(read).to_be_checked()
+    read.press("ArrowDown")
+    expect(page.get_by_role("radio", name="Read and write")).to_be_checked()
+    workspace.select_option(personal)
+    expect(read).to_be_checked()
+    page.evaluate("localStorage.setItem('set_theme', 'light')")
+    for width, height in ((1280, 850), (768, 960), (320, 640)):
+        page.set_viewport_size({"width": width, "height": height})
+        if width == 768:
+            page.reload()
+        workspace.select_option(space)
+        expect(read).to_be_checked()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert page.evaluate("""Array.from(document.querySelectorAll('select,button,label,p')).every(el =>
+            el.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= innerWidth)""")
+        if screenshots:
+            path = Path(screenshots) / f"consent-{width}.png"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=path, full_page=True)
+    refused = decision("Deny", state)
+    assert refused["error"] == ["access_denied"] and "code" not in refused and not calls_in(space)
+
+    state = authorize("mcp:read")
+    workspace.select_option(space)
+    expect(read).to_be_checked()
+    expect(page.get_by_role("radio", name="Read and write")).to_have_count(0)
+    result = decision("Approve access", state)
+    form = {"grant_type": "authorization_code", "code": result["code"][0], "client_id": client_id,
+            "redirect_uri": redirect, "code_verifier": verifier, "resource": resource["resource"]}
+    tokens = api("/oauth/token", form=form)
+    assert tokens["scope"] == "mcp:read"
+    assert api("/oauth/token", form=form, status=400)["error"] == "invalid_grant"
+    assert [item["client_id"] for item in calls_in(space)] == [client_id]
+    assert not calls_in(personal)
+    bearer = {"authorization": "Bearer " + tokens["access_token"]}
+
+    def tool(name, args, denied=False):
+        message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}
+        response = api("/mcp", data=message, headers=bearer)["result"]
+        assert response["isError"] is denied
+        if not denied:
+            return json.loads(response["content"][0]["text"])
+
+    assert not tool("search_workspace", {"query": "Personal sketches"})["pages"]
+    tool("read_page", {"ref": private_page}, denied=True)
+    tool("create_page", {"title": "Forbidden write"}, denied=True)
+    api("/oauth/revoke", form={"token": tokens["access_token"]})
+    api("/mcp", data={"jsonrpc": "2.0", "id": 2, "method": "ping"}, headers=bearer, status=401)
+    api("/oauth/token", form={"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"]}, status=400)
+    browser.close()
+    client.dispose()
+    print("PASS MCP discovery, sign-in, reload, keyboard, three widths, denial, consent, PKCE, scope, isolation and revocation")
+
+
+with sync_playwright() as playwright:
+    run(playwright)

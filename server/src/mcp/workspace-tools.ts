@@ -254,15 +254,16 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'list_my_tasks',
     title: 'List my tasks',
-    description: 'Find what I can resume. The paths list contains assignments and their due dates. The optional started list contains other courses I began. Includes my progress, next lessons, practice counts, next review time and open workspace checkboxes. For early rehearsal, link to /app/space/<spaceId>/practice?view=plan in the current workspace.',
+    description: 'Find what I can resume. The paths list contains live assignments and their due dates. For editionAssignments use /app/space/<spaceId>/paths?path=<pathId>&edition=<editionId> to read the assigned text. The optional started list contains other courses I began. Includes my progress, next lessons, practice counts, next review time and open workspace checkboxes. For early rehearsal, link to /app/space/<spaceId>/practice?view=plan in the current workspace.',
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(_a, ctx) {
-      const { paths, started, tasks, practice } = await listMyTasks(ctx.spaceId, ctx.userId);
+      const { paths, started, tasks, practice, editionAssignments } = await listMyTasks(ctx.spaceId, ctx.userId);
       // Preserve the original MCP representation of PostgreSQL count(*) values.
       const counts = (p: typeof paths[number]) => ({ ...p, done: String(p.done), total: String(p.total) });
       return {
+        ...(editionAssignments?.length ? { editionAssignments } : {}),
         paths: paths.map(counts), ...(started?.length ? { started: started.map(counts) } : {}),
         tasks, ...(practice ? { practice } : {}),
       };

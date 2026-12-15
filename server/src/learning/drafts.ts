@@ -48,6 +48,30 @@ const fields = 'request_id AS "requestId", content, version, updated_at AS "upda
 const detail = ({ content, ...metadata }: Row) => ({ draft: { ...content, ...metadata } });
 const conflict = (reply: FastifyReply) => reply.code(409).send({ error: 'This draft changed or is no longer available. Refresh your drafts.' });
 
+export async function savePrivateDraft(spaceId: string, userId: string, requestId: string, data: z.infer<typeof saveSchema>) {
+  const { version, ...content } = data;
+  const params = [spaceId, userId, requestId, JSON.stringify(content)];
+  const saved = version === undefined
+    ? await one<Row>(
+      `INSERT INTO training_drafts (space_id, created_by, request_id, content)
+       SELECT $1, $2, $3, $4::jsonb WHERE ${unpublished}
+       ON CONFLICT DO NOTHING RETURNING ${fields}`, params)
+    : await one<Row>(
+      `UPDATE training_drafts SET content = $4::jsonb, version = version + 1, updated_at = now()
+       WHERE ${matches} AND version = $5 AND content IS NOT NULL AND content <> $4::jsonb
+       RETURNING ${fields}`, [...params, version]);
+  if (saved) return saved;
+
+  // A second statement sees the winning write after a concurrent insert.
+  // Accept only a no-op or the exact retry of the immediately preceding save.
+  const replay = await one<Row>(
+    `SELECT ${fields} FROM training_drafts WHERE ${matches} AND content = $4::jsonb
+       AND version IN ($5::int, $5::int + 1) AND ${unpublished}`,
+    [...params, version ?? 0]
+  );
+  return replay;
+}
+
 export async function draftRoutes(app: FastifyInstance) {
   const list = '/spaces/:spaceId/training/drafts';
   const item = list + '/:requestId';
@@ -72,27 +96,8 @@ export async function draftRoutes(app: FastifyInstance) {
   app.put<Detail>(item, { preHandler: authorize, bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {
     const parsed = saveSchema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Check the draft fields and lesson limits.' });
-    const { version, ...content } = parsed.data;
-    const params = [...key(req), JSON.stringify(content)];
-    const saved = version === undefined
-      ? await one<Row>(
-        `INSERT INTO training_drafts (space_id, created_by, request_id, content)
-         SELECT $1, $2, $3, $4::jsonb WHERE ${unpublished}
-         ON CONFLICT DO NOTHING RETURNING ${fields}`, params)
-      : await one<Row>(
-        `UPDATE training_drafts SET content = $4::jsonb, version = version + 1, updated_at = now()
-         WHERE ${matches} AND version = $5 AND content IS NOT NULL AND content <> $4::jsonb
-         RETURNING ${fields}`, [...params, version]);
-    if (saved) return detail(saved);
-
-    // A second statement sees the winning write after a concurrent insert.
-    // Accept only a no-op or the exact retry of the immediately preceding save.
-    const replay = await one<Row>(
-      `SELECT ${fields} FROM training_drafts WHERE ${matches} AND content = $4::jsonb
-         AND version IN ($5::int, $5::int + 1) AND ${unpublished}`,
-      [...params, version ?? 0]
-    );
-    return replay ? detail(replay) : conflict(reply);
+    const saved = await savePrivateDraft(req.params.spaceId, req.user!.id, req.params.requestId, parsed.data);
+    return saved ? detail(saved) : conflict(reply);
   });
 
   app.delete<Detail & { Querystring: { version?: string } }>(item, { preHandler: authorize }, async (req, reply) => {

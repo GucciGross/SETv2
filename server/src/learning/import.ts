@@ -44,7 +44,7 @@ async function readUpload(req: FastifyRequest) {
   return file;
 }
 
-function prepare(lessons: Training['lessons']) {
+export function prepare(lessons: Training['lessons']) {
   if (lessons.reduce((n, lesson) => n + lesson.markdown.length, 0) > 200_000) {
     throw new DocumentError('Shorten the combined lesson text to 200,000 characters.');
   }
@@ -129,6 +129,16 @@ async function createTraining(spaceId: string, userId: string, body: Training, c
   }
 }
 
+export async function importTraining(spaceId: string, userId: string, body: Training) {
+  const result = await createTraining(spaceId, userId, body, prepare(body.lessons));
+  if (result.created) {
+    const { path } = result;
+    bus.publish({ spaceId, type: 'page_created', payload: { pageId: path.items[0].pageId } });
+    void recordActivity(spaceId, userId, 'training_imported', { pathId: path.id, lessons: path.items.length });
+  }
+  return result;
+}
+
 export async function trainingRoutes(app: FastifyInstance) {
   app.post<{ Params: Params }>('/spaces/:spaceId/training/preview', async (req, reply) => {
     const { spaceId } = req.params;
@@ -153,21 +163,16 @@ export async function trainingRoutes(app: FastifyInstance) {
     if (!parsed.success || JSON.stringify(parsed.data).includes('\\u0000')) {
       return reply.code(400).send({ error: 'Check the path title, lessons and recall questions.' });
     }
-    let content;
+    let result;
     try {
-      content = prepare(parsed.data.lessons);
+      result = await importTraining(spaceId, req.user!.id, parsed.data);
     } catch (error) {
       if (error instanceof DocumentError) return reply.code(400).send({ error: error.message });
       throw error;
     }
-    const result = await createTraining(spaceId, req.user!.id, parsed.data, content);
     if (result.conflict) return reply.code(409).send({ error: 'This draft changed or was deleted. Check your saved drafts before continuing.' });
-    const { path, created } = result;
+    const { path } = result;
     if (!path) return reply.code(409).send({ error: 'This import already finished. Check Learning Paths before starting another.' });
-    if (created) {
-      bus.publish({ spaceId, type: 'page_created', payload: { pageId: path.items[0].pageId } });
-      void recordActivity(spaceId, req.user!.id, 'training_imported', { pathId: path.id, lessons: path.items.length });
-    }
     if (!parsed.data.activity) return { path };
     // A missing library or unsuitable source must never lose a successful import.
     try {

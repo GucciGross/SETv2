@@ -1,0 +1,144 @@
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import { one, pool, q } from '../db.js';
+import { recordActivity } from '../team/activity.js';
+import { trainingSchema, prepare } from './import.js';
+
+export class ContentError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+export const courseSchema = trainingSchema.omit({ requestId: true, draftVersion: true });
+export const snapshotSchema = courseSchema.extend({
+  lessons: courseSchema.shape.lessons.element.extend({ pageId: z.string().uuid() }).array().min(1).max(40),
+});
+export const digestSchema = z.string().regex(/^[0-9a-f]{64}$/);
+export type Actor = { spaceId: string; userId: string };
+type Snapshot = z.infer<typeof snapshotSchema>;
+type Step = { pageId: string; note?: string; recall?: unknown };
+type Path = { title: string; description: string | null; items: Step[] };
+type Page = { id: string; title: string; markdown: string };
+
+// Parse into a stable key order before hashing, including repeated page IDs,
+// step notes and questions. JSONB key order is not a canonical wire format.
+export function previewSnapshot(path: Path, pages: Page[]) {
+  const byId = new Map(pages.map(p => [p.id, p]));
+  const parsed = snapshotSchema.safeParse({
+    title: path.title, description: path.description ?? '',
+    lessons: path.items.map(({ pageId, note, recall }) => {
+      const page = byId.get(pageId.toLowerCase());
+      return { pageId: page?.id, title: page?.title, markdown: page?.markdown, note, recall };
+    }),
+  });
+  if (!parsed.success) throw new ContentError(409, 'Check the path title and 1–40 available text lessons before publishing.');
+  const snapshot = parsed.data;
+  prepare(snapshot.lessons);
+  return { snapshot, digest: createHash('sha256').update(JSON.stringify(snapshot)).digest('hex') };
+}
+
+export function changedLessons(current: Snapshot, previous: Snapshot) {
+  const before = snapshotSchema.parse(previous);
+  return Array.from({ length: Math.max(current.lessons.length, before.lessons.length) }, (_, i) => i)
+    .filter(i => JSON.stringify(current.lessons[i]) !== JSON.stringify(before.lessons[i]));
+}
+
+const metadata = 'id, number, digest, published_at AS "publishedAt"';
+const missing = () => new ContentError(404, 'Course or edition not found.');
+
+// Lock in a fixed order. A publication recomputes the candidate after taking
+// the locks, so an edit after preview cannot silently enter the frozen version.
+async function inspect(actor: Actor, pathId: string, expected?: string) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [path] } = await client.query<Path>(
+      `SELECT title, description, items FROM learning_paths WHERE id = $1 AND space_id = $2
+       ${expected ? 'FOR UPDATE' : 'FOR SHARE'}`, [pathId, actor.spaceId]);
+    if (!path) throw missing();
+    if (path.items.length > 40 || path.items.some(item => !z.string().uuid().safeParse(item.pageId).success)) {
+      throw new ContentError(409, 'Choose a path with 1–40 text lessons.');
+    }
+    const ids = path.items.map(item => item.pageId);
+    const { rows } = await client.query<Page>(
+      `SELECT id, title, left(markdown, 200001) AS markdown FROM pages
+       WHERE space_id = $1 AND id = ANY($2::uuid[]) AND NOT is_template AND deleted_at IS NULL
+       ORDER BY id FOR SHARE`, [actor.spaceId, ids]);
+    const candidate = previewSnapshot(path, rows);
+    if (expected && expected !== candidate.digest) {
+      throw new ContentError(409, 'Lessons changed. Review the latest text before publishing.');
+    }
+    const { rows: [latest] } = await client.query(
+      `SELECT number, digest, snapshot FROM path_editions WHERE path_id = $1 ORDER BY number DESC LIMIT 1`, [pathId]);
+    if (!expected) {
+      const { rows: activities } = await client.query(
+        `SELECT DISTINCT a.id, a.title FROM h5p_placements x JOIN h5p_activities a
+         ON a.id = x.activity_id AND a.space_id = x.space_id
+         WHERE x.space_id = $1 AND NOT a.archived AND (x.path_id = $2 OR x.page_id = ANY($3::uuid[]))
+         ORDER BY a.title, a.id LIMIT 100`, [actor.spaceId, pathId, ids]);
+      await client.query('COMMIT');
+      return { ...candidate, activities, changed: latest ? changedLessons(candidate.snapshot, latest.snapshot) : [],
+        latest: latest?.number ?? null, current: candidate.digest === latest?.digest };
+    }
+    // Identical retries return the original edition, including after another
+    // publisher wins the same race. Reverting live text can reuse an older edition.
+    const values = [pathId, candidate.digest];
+    const saved = await client.query(
+      `INSERT INTO path_editions(path_id, digest, number, snapshot, published_by)
+       VALUES ($1, $2, $3, $4, $5) ON CONFLICT (path_id, digest) DO NOTHING RETURNING ${metadata}`,
+      [...values, (latest?.number ?? 0) + 1, JSON.stringify(candidate.snapshot), actor.userId]);
+    const edition = saved.rows[0] ?? (await client.query(
+      `SELECT ${metadata} FROM path_editions WHERE path_id = $1 AND digest = $2`, values)).rows[0];
+    await client.query('COMMIT');
+    if (saved.rowCount) void recordActivity(actor.spaceId, actor.userId, 'course_published',
+      { pathId, editionId: edition.id, number: edition.number });
+    return { edition };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally { client.release(); }
+}
+
+export function reviewCourse(actor: Actor, pathId: string) { return inspect(actor, pathId); }
+export function publishCourse(actor: Actor, pathId: string, digest: string) { return inspect(actor, pathId, digest); }
+
+export async function listEditions(actor: Actor, pathId: string, before: number) {
+  const path = await one('SELECT 1 FROM learning_paths WHERE space_id = $1 AND id = $2', [actor.spaceId, pathId]);
+  if (!path) throw missing();
+  const editions = await q(
+    `SELECT ${metadata} FROM path_editions WHERE path_id = $1 AND number < $2 ORDER BY number DESC LIMIT 21`,
+    [pathId, before]);
+  return { editions: editions.slice(0, 20), next: editions.length > 20 ? editions[19].number : null };
+}
+
+export async function readEdition(actor: Actor, pathId: string, editionId: string) {
+  const edition = await one(
+    `SELECT ${metadata}, snapshot,
+       (SELECT json_build_object('assignedAt', to_char(a.assigned_at AT TIME ZONE 'UTC',
+          'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) FROM edition_assignments a
+        WHERE a.edition_id = e.id AND a.user_id = $4) AS assignment,
+       COALESCE((SELECT json_agg(json_build_object(
+        'index', r.lesson_index, 'completedAt', to_char(r.completed_at AT TIME ZONE 'UTC',
+          'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) ORDER BY r.lesson_index)
+        FROM edition_receipts r WHERE r.edition_id = e.id AND r.user_id = $4), '[]') AS receipts
+     FROM path_editions e WHERE id = $1 AND path_id = $2
+     AND EXISTS (SELECT 1 FROM learning_paths WHERE id = e.path_id AND space_id = $3)`,
+    [editionId, pathId, actor.spaceId, actor.userId]);
+  if (!edition) throw missing();
+  return { edition };
+}
+
+// A receipt is the learner's acknowledgement of one position in one edition.
+// Deliberately never update live path_progress or practice from frozen content.
+export async function acknowledge(actor: Actor, pathId: string, editionId: string, index: number) {
+  const args = [editionId, actor.userId, index, pathId, actor.spaceId];
+  const owned = `FROM path_editions e JOIN learning_paths p ON p.id = e.path_id
+    WHERE e.id = $1 AND p.id = $4 AND p.space_id = $5 AND $3::int < jsonb_array_length(e.snapshot->'lessons')`;
+  const fields = 'lesson_index AS index, completed_at AS "completedAt"';
+  const receipt = await one(
+    `INSERT INTO edition_receipts(edition_id, user_id, lesson_index)
+     SELECT e.id, $2, $3 ${owned} ON CONFLICT DO NOTHING RETURNING ${fields}`, args)
+    ?? await one(`SELECT ${fields} FROM edition_receipts WHERE edition_id = $1 AND user_id = $2
+      AND lesson_index = $3 AND EXISTS (SELECT 1 ${owned})`, args);
+  if (!receipt) throw missing();
+  return { receipt };
+}

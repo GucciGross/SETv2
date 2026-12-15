@@ -22,7 +22,7 @@ export const SURFACE_INFO: { key: string; name: string; description: string }[] 
   { key: 'paths', name: 'Learning Paths', description: 'Import SOPs and documents, assign lessons and schedule recall practice' },
   { key: 'threeD', name: '3D & CAD', description: 'Interactive 3D learning: GLB/STL/OBJ models, URDF robotics, STEP import' },
   { key: 'library', name: 'Library', description: 'Browse and import open datasets from the HuggingFace Hub (CAD corpora, textbooks, 3D models)' },
-  { key: 'canvas', name: 'Canvas', description: 'Experimental infinite-canvas spatial view over your pages' },
+  { key: 'canvas', name: 'Canvas', description: 'Arrange pages and artwork on a shared canvas and present ordered frames' },
   { key: 'wandgx', name: 'WandGx Builder', description: 'Create apps from prompts through a connected WandGx instance — repo, Docker setup and live URL land back on your pages' },
 ];
 

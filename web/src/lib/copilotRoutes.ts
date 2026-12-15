@@ -7,6 +7,7 @@ const KNOWN_ROUTES = [
   /^\/app\/space\/[^/]+\/practice\?path=[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i,
   /^\/app\/space\/[^/?#]+\/practice\?(?:path=[a-fA-F\d]{8}-(?:[a-fA-F\d]{4}-){3}[a-fA-F\d]{12}&)?view=plan(?:&filter=again)?$/,
   /^\/app\/space\/[^/]+\/paths#[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i,
+  /^\/app\/space\/[^/?#]+\/paths\?path=[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}&edition=[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/,
   /^\/app\/space\/[^/]+\/(page|db|notebook|model|h5p|research)\/[^/]+$/,
   /^\/app\/space\/[^/]+\/notebook\/[^/]+\/deck\/[^/]+$/,
 ];

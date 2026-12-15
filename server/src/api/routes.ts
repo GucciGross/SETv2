@@ -1,0 +1,155 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { zodToJsonSchema } from 'zod-to-json-schema';
+import { one } from '../db.js';
+import { authorize, grantSchema, issueGrant, scopes, type Scope } from './access.js';
+import { canvasWrite } from '../canvas/model.js';
+import { CanvasError, readCanvas, saveCanvas } from '../canvas/service.js';
+import { createPage, saveMarkdown } from '../pages/routes.js';
+import { assertTrainingMarkdown, DocumentError } from '../learning/documents.js';
+import { importTraining, trainingSchema } from '../learning/import.js';
+import { editionRoster } from '../learning/assignments.js';
+import { sourceImpact } from '../learning/impact.js';
+import {
+  acknowledge, ContentError, digestSchema, listEditions, publishCourse, readEdition, reviewCourse, snapshotSchema,
+} from '../learning/editions.js';
+
+const uuid = z.string().uuid();
+const revision = z.string().regex(/^[0-9a-f]{32}$/);
+const document = z.object({ id: uuid, title: z.string(), markdown: z.string(), revision });
+const timestamp = z.string().datetime();
+const edition = z.object({ id: uuid, number: z.number().int(), digest: digestSchema, publishedAt: timestamp });
+const receipt = z.object({ index: z.number().int(), completedAt: timestamp });
+const assignment = z.object({ assignedAt: timestamp });
+const roster = z.object({ assignments: z.array(assignment.extend({ userId: uuid })) });
+const errorBody = z.object({ error: z.string() });
+const authoring = trainingSchema.omit({ draftVersion: true });
+const base = '/spaces/:spaceId';
+const course = '/courses/:pathId';
+const editions = course + '/editions';
+const item = editions + '/:editionId';
+const page = '/documents/:documentId';
+const schema = (type: z.ZodTypeAny) => {
+  const { $schema, ...value } = zodToJsonSchema(type, { $refStrategy: 'none' });
+  return value;
+};
+
+export async function contentRoutes(app: FastifyInstance) {
+  const paths: Record<string, Record<string, unknown>> = {};
+  app.addHook('onRequest', async (_, reply) => { reply.header('Cache-Control', 'private, no-store'); });
+  app.setErrorHandler((error, req, reply) => {
+    if (error instanceof ContentError || error instanceof CanvasError) return reply.code(error.status).send({ error: error.message });
+    if (error instanceof DocumentError) return reply.code(400).send({ error: error.message });
+    if (error.statusCode && error.statusCode < 500) return reply.code(error.statusCode).send({ error: 'Invalid request.' });
+    req.log.error({ operation: req.routeOptions.url, code: error.code }, 'Content request failed');
+    return reply.code(500).send({ error: 'Content unavailable. Try again.' });
+  });
+
+  // One definition drives documentation, authorization, validation and output
+  // projection. Extra database fields (including rosters) never leave the API.
+  function route<T extends z.ZodTypeAny>(
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH', suffix: string, scope: Scope | 'session',
+    summary: string, input: T, output: z.ZodTypeAny,
+    run: (actor: Awaited<ReturnType<typeof authorize>>, params: Record<string, string>, data: z.infer<T>) => unknown,
+  ) {
+    const url = base + suffix;
+    const parameters: object[] = [];
+    const key = url.replace(/:(\w+)/g, (_, name) => {
+      parameters.push({ in: 'path', name, required: true, schema: schema(uuid) });
+      return '{' + name + '}';
+    });
+    if (suffix === editions && method === 'GET') {
+      parameters.push({ in: 'query', name: 'before', schema: { type: 'integer', minimum: 1, maximum: 2147483647 } });
+    }
+    const json = (type: z.ZodTypeAny) => ({ 'application/json': { schema: schema(type) } });
+    (paths[key] ??= {})[method.toLowerCase()] = {
+      summary, 'x-set-scope': scope, parameters, security: [{ bearer: [] }],
+      ...(method === 'GET' ? {} : { requestBody: { required: true, content: json(input) } }),
+      responses: { '200': { description: 'Success', content: json(output) },
+        default: { description: 'Invalid, unauthorized, missing or conflicting request', content: json(errorBody) } },
+    };
+    app.route<{ Params: Record<string, string> }>({
+      url, method, bodyLimit: 2 * 1024 * 1024,
+      async handler(req, reply) {
+        const p = req.params;
+        if (Object.values(p).some(id => !uuid.safeParse(id).success)) throw new ContentError(400, 'Invalid identifier.');
+        const actor = await authorize(req, p.spaceId, scope, p.documentId ?? p.pathId);
+        const parsed = input.safeParse(method === 'GET' ? req.query : req.body);
+        if (!parsed.success || /\\u(?:0000|[dD][89a-fA-F][0-9a-fA-F]{2})/.test(JSON.stringify(parsed.data))) {
+          throw new ContentError(400, 'Check the request fields and content limits.');
+        }
+        const value = await run(actor, p, parsed.data);
+        // Convert Postgres timestamps to their wire representation before validation.
+        return reply.send(output.parse(JSON.parse(JSON.stringify(value))));
+      },
+    });
+  }
+
+  const empty = z.object({}).strict();
+  const reference = z.object({ id: uuid, title: z.string() });
+  route('GET', page + '/impact', 'courses:impact', 'Find courses and activities linked to this page', empty,
+    z.object({ courses: z.array(reference.extend({ latest: z.number().int().nullable(), changed: z.boolean().nullable() })),
+      activities: z.array(reference), truncated: z.boolean() }), (actor, p) => sourceImpact(actor, p.documentId));
+  route('POST', '/grants', 'session', 'Delegate a subset of your access for up to 15 minutes', grantSchema,
+    z.object({ token: z.string(), expiresAt: timestamp }), (actor, _, grant) => issueGrant(actor, grant));
+
+  route('GET', '/canvas', 'canvas:read', 'Read the workspace canvas and its current version',
+    empty, canvasWrite, actor => readCanvas(actor));
+  route('PUT', '/canvas', 'canvas:write', 'Replace the workspace canvas at a known version',
+    canvasWrite, z.object({ version: z.number().int() }), (actor, _, data) => saveCanvas(actor, data));
+
+  route('POST', '/documents', 'documents:write', 'Create a Markdown page',
+    z.object({ title: z.string().trim().min(1).max(160), markdown: z.string().max(200000) }).strict(),
+    document, async (actor, _, data) => {
+      if (data.markdown) assertTrainingMarkdown(data.markdown);
+      return createPage({ ...data, spaceId: actor.spaceId }, actor.userId);
+    });
+  route('GET', page, 'documents:read', 'Read a page and its Markdown revision', empty, document, async (actor, p) => {
+    const row = await one(`SELECT id, title, markdown, md5(markdown) AS revision FROM pages
+      WHERE space_id = $1 AND id = $2 AND deleted_at IS NULL AND NOT is_template`, [actor.spaceId, p.documentId]);
+    if (!row) throw new ContentError(404, 'Document not found.');
+    return row;
+  });
+  route('PATCH', page, 'documents:write', 'Replace Markdown at a known revision',
+    z.object({ revision, markdown: z.string().max(200000) }).strict(), document, async (actor, p, data) => {
+      if (data.markdown) assertTrainingMarkdown(data.markdown);
+      const saved = await saveMarkdown(p.documentId, actor.spaceId, actor.userId, data.markdown, data.revision);
+      if (saved === null) throw new ContentError(404, 'Document not found.');
+      if (!saved) throw new ContentError(409, 'Document changed. Review the latest version before saving.');
+      return saved;
+    });
+  route('POST', '/courses', 'courses:create', 'Import an unassigned path with independent lesson pages',
+    authoring, z.object({ id: uuid, title: z.string(), items: z.array(z.object({ pageId: uuid })) }),
+    async (actor, _, data) => {
+      const result = await importTraining(actor.spaceId, actor.userId, data);
+      if (!result.path) throw new ContentError(409, 'Import ID already used. Check your previous request.');
+      return result.path;
+    });
+  route('GET', course + '/review', 'courses:publish', 'Review live text, changed positions and linked activities',
+    empty, z.object({ snapshot: snapshotSchema, digest: digestSchema, changed: z.array(z.number().int()),
+      latest: z.number().int().nullable(), current: z.boolean(), activities: z.array(z.object({ id: uuid, title: z.string() })) }),
+    (actor, p) => reviewCourse(actor, p.pathId));
+  route('POST', editions, 'courses:publish', 'Publish reviewed text to this workspace only',
+    z.object({ digest: digestSchema }).strict(), z.object({ edition }), (actor, p, data) => publishCourse(actor, p.pathId, data.digest));
+  route('GET', editions, 'courses:read', 'List up to 20 editions, newest first',
+    z.object({ before: z.string().regex(/^[1-9]\d{0,9}$/).transform(Number).pipe(z.number().max(2147483647)).optional() }).strict(),
+    z.object({ editions: z.array(edition), next: z.number().int().nullable() }),
+    (actor, p, data) => listEditions(actor, p.pathId, data.before ?? 2147483647));
+  route('GET', item, 'courses:read', 'Read published text and your own receipts', empty,
+    z.object({ edition: edition.extend({ snapshot: snapshotSchema, receipts: z.array(receipt), assignment: assignment.nullable() }) }),
+    (actor, p) => readEdition(actor, p.pathId, p.editionId));
+  route('GET', item + '/assignments', 'courses:assign', 'List members assigned this exact edition', empty, roster,
+    (actor, p) => editionRoster(actor, p.pathId, p.editionId));
+  route('PUT', item + '/assignments', 'courses:assign', 'Add members to this edition without replacing earlier assignments',
+    z.object({ assignees: z.array(uuid.toLowerCase()).min(1).max(100) }).strict(), roster,
+    (actor, p, data) => editionRoster(actor, p.pathId, p.editionId, data.assignees));
+  route('PUT', item + '/receipts', 'progress:write', 'Acknowledge a lesson at a zero-based position for yourself',
+    z.object({ index: z.number().int().min(0).max(39) }).strict(), z.object({ receipt }),
+    (actor, p, data) => acknowledge(actor, p.pathId, p.editionId, data.index));
+
+  app.get('/', async () => ({ version: '1.0.0', openapi: '/api/v1/openapi.json', scopes }));
+  app.get('/openapi.json', async () => ({
+    openapi: '3.1.0', info: { title: 'SET Content API', version: '1.0.0' }, servers: [{ url: '/api/v1' }],
+    components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } }, paths,
+  }));
+}

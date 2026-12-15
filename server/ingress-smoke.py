@@ -20,6 +20,11 @@ async def check(port, tls):
             return json.loads(response.read())
     health = request('GET', '/health')
     assert health['ok'] is True and health['name'] == 'SET'
+    resource = request('GET', '/.well-known/oauth-protected-resource')
+    assert resource['resource'] == origin + '/api/mcp'
+    assert request('GET', '/.well-known/oauth-protected-resource/api/mcp') == resource
+    metadata = request('GET', '/.well-known/oauth-authorization-server')
+    assert metadata['issuer'] == origin and metadata['token_endpoint'] == origin + '/api/oauth/token'
     token = request('POST', '/api/auth/login', {'email': 'demo@set.local', 'password': 'demo-demo'})['token']
     # Never print tokens/URLs. Unauthorized sessions must still be rejected by
     # the application after the transport upgrade. Test canonical + legacy paths.

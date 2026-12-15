@@ -1,120 +1,130 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { api } from '../lib/api';
-import { ShieldCheck, ArrowRight } from 'lucide-react';
-import { useApp } from '../stores/app';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { api, ApiError, getToken } from '../lib/api';
+import { consentLogin, consentRequest } from '../lib/mcpUrl';
+import type { Space } from '../stores/app';
+import { AuthFrame, textLink } from './PublicEntry';
 
-/**
- * OAuth 2.1 consent screen — mirrors the login/registration design exactly
- * (same gradient page, set-card panel, palette and typography).
- */
+interface RequestDetails {
+  clientName: string;
+  redirectUri: string;
+  canWrite: boolean;
+  email: string;
+  userId: string;
+}
+
 export default function Consent() {
   const [params] = useSearchParams();
-  const navigate = useNavigate();
-  const { user, spaces } = useApp();
-  const clientId = params.get('client_id') ?? '';
-  const clientName = params.get('client_name') ?? 'An MCP client';
-  const redirectUri = params.get('redirect_uri') ?? '';
-  const codeChallenge = params.get('code_challenge') ?? '';
-  const state = params.get('state') ?? '';
+  const request = consentRequest(params.get('request'));
+  if (!request) return <Unavailable />;
+  if (!getToken()) return <Navigate to={consentLogin(params.toString())} replace />;
+  return <Review key={request} request={request} />;
+}
 
+function Unavailable() {
+  return <AuthFrame>
+    <h1 className="set-display text-3xl">Request unavailable</h1>
+    <p role="alert" className="my-4">This link is invalid, expired or already used. Start a new connection in your MCP client.</p>
+    <Link to="/app" className={textLink}>Back to SET</Link>
+  </AuthFrame>;
+}
+
+function Review({ request }: { request: string }) {
+  const [details, setDetails] = useState<RequestDetails>();
+  const [spaces, setSpaces] = useState<Space[]>([]);
   const [spaceId, setSpaceId] = useState('');
-  const [scope, setScope] = useState<'mcp:read' | 'mcp:read mcp:write'>('mcp:read');
-  const [busy, setBusy] = useState(false);
+  const [write, setWrite] = useState(false);
+  const [busy, setBusy] = useState<'approve' | 'deny'>();
+  const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState('');
 
+  // This route opens in a new browser tab, outside the workspace shell.
   useEffect(() => {
-    if (spaces.length && !spaceId) setSpaceId(spaces[0].id);
-  }, [spaces, spaceId]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    Promise.all([
+      api.get<RequestDetails>('/oauth/consent?request=' + request, signal),
+      api.get<{ spaces: Space[] }>('/spaces', signal),
+    ]).then(([info, data]) => {
+      if (signal.aborted) return;
+      setDetails(info);
+      setSpaces(data.spaces);
+      if (data.spaces.length === 1) setSpaceId(data.spaces[0].id);
+    }).catch(err => {
+      if (signal.aborted) return;
+      if (err instanceof ApiError && err.status === 400) setUnavailable(true);
+      else setError('Could not load this request. Check your connection and try again.');
+    });
+    return () => controller.abort();
+  }, [request]);
 
-  useEffect(() => {
-    if (!user) navigate(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+  if (unavailable) return <Unavailable />;
+  if (!details) return <AuthFrame>
+    {error ? <>
+      <p role="alert" className="mb-4">{error}</p>
+      <button className="set-btn min-h-11" onClick={() => window.location.reload()}>Try again</button>
+    </> : <p role="status" className="text-center text-set-dim">Loading access request…</p>}
+  </AuthFrame>;
 
-  const approve = async () => {
-    setBusy(true);
+  const current = spaces.find(space => space.id === spaceId);
+  const allowWrite = details.canWrite && (current?.role === 'editor' || current?.role === 'owner');
+  const decide = async (action: 'approve' | 'deny') => {
+    if (busy || (action === 'approve' && !current)) return;
+    setBusy(action);
     setError('');
     try {
-      const r = await api.post('/oauth/consent', {
-        clientId,
-        spaceId,
-        scope,
-        redirectUri,
-        codeChallenge,
-        state,
+      const result = await api.post<{ redirect_to: string }>('/oauth/consent', {
+        request, action, userId: details.userId,
+        ...(action === 'approve' && { spaceId, scope: allowWrite && write ? 'mcp:read mcp:write' : 'mcp:read' }),
       });
-      window.location.href = r.redirect_to;
-    } catch (e: any) {
-      setError(e.message);
-      setBusy(false);
+      window.location.replace(result.redirect_to);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 400) setUnavailable(true);
+      else if (err instanceof ApiError && err.status === 403) setError('Your account or permissions changed. Reload to review access.');
+      else setError('SET could not confirm your choice. Check your connection and try again.');
+      setBusy(undefined);
     }
   };
 
-  return (
-    <div className="min-h-screen flex items-center justify-center p-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] overflow-y-auto bg-gradient-to-br from-set-bg via-[#101422] to-[#141126]">
-      <div className="w-full max-w-md">
-        <div className="text-center mb-6">
-          <div className="text-4xl mb-2 font-bold text-white">SET</div>
-          <p className="text-set-dim text-sm flex items-center justify-center gap-1.5">
-            <ShieldCheck size={14} className="text-green-400" /> Authorization request
-          </p>
-        </div>
-        <div className="set-card p-6 space-y-5">
-          <p className="text-sm text-set-text leading-relaxed">
-            <span className="text-white font-semibold">{clientName}</span> wants to connect to your SET workspace as an
-            MCP client. It will act with your permissions.
-          </p>
-
-          <div>
-            <div className="text-xs text-set-dim mb-1.5">Workspace to grant</div>
-            <select className="set-input" value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
-              {spaces.map((s) => (
-                <option key={s.id} value={s.id}>{s.icon} {s.name}</option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <div className="text-xs text-set-dim mb-1.5">Access level</div>
-            <div className="space-y-2">
-              <label className={`flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors ${scope === 'mcp:read' ? 'border-set-accent bg-set-accent/10' : 'border-set-border hover:border-set-dim'}`}>
-                <input type="radio" className="accent-set-accent mt-0.5" checked={scope === 'mcp:read'} onChange={() => setScope('mcp:read')} />
-                <span>
-                  <span className="block text-sm text-white">Read-only</span>
-                  <span className="block text-xs text-set-dim">Search, read pages, databases, notebooks, tasks and activity.</span>
-                </span>
-              </label>
-              <label className={`flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors ${scope === 'mcp:read mcp:write' ? 'border-set-accent bg-set-accent/10' : 'border-set-border hover:border-set-dim'}`}>
-                <input type="radio" className="accent-set-accent mt-0.5" checked={scope === 'mcp:read mcp:write'} onChange={() => setScope('mcp:read mcp:write')} />
-                <span>
-                  <span className="block text-sm text-white">Read &amp; write</span>
-                  <span className="block text-xs text-set-dim">Also create and edit pages, comments, database rows, sources and study material. Respects your role.</span>
-                </span>
-              </label>
-            </div>
-          </div>
-
-          <div className="text-[11px] text-set-dim break-all">Redirects to: {redirectUri}</div>
-
-          {error && <div className="text-red-400 text-sm">{error}</div>}
-
-          <div className="flex gap-2">
-            <button
-              className="set-btn-primary flex-1 py-2.5 flex items-center justify-center gap-2"
-              disabled={busy || !spaceId}
-              onClick={approve}
-            >
-              {busy ? 'Connecting…' : 'Approve access'} {!busy && <ArrowRight size={14} />}
-            </button>
-            <button className="set-btn py-2.5 px-4" onClick={() => (window.location.href = '/')}>Deny</button>
-          </div>
-
-          <p className="text-[11px] text-set-dim text-center">
-            You can revoke this client anytime in <Link to="/app" className="text-set-accent hover:underline">Settings → MCP</Link>.
-          </p>
-        </div>
+  return <AuthFrame>
+    <h1 className="set-display mb-5 text-center text-[clamp(2rem,9vw,2.5rem)]">Review access</h1>
+    <div className="space-y-5" aria-busy={!!busy}>
+      <div className="space-y-2 [overflow-wrap:anywhere]">
+        <p><bdi className="font-semibold">{details.clientName}</bdi> wants to connect to SET as <bdi>{details.email}</bdi>.</p>
+        <p className="text-sm text-set-dim">Check the return address before you approve.</p>
+        <p dir="ltr" className="text-sm">{details.redirectUri}</p>
       </div>
+      {spaces.length ? <>
+        <div>
+          <label htmlFor="grant-space" className="mb-2 block text-sm font-medium">Workspace</label>
+          <select id="grant-space" className="set-input min-h-12 text-base" value={spaceId} disabled={!!busy}
+            onChange={e => { setSpaceId(e.target.value); setWrite(false); }}>
+            {!spaceId && <option value="">Choose a workspace</option>}
+            {spaces.map(space => <option key={space.id} value={space.id}>{space.name} ({space.role})</option>)}
+          </select>
+        </div>
+        <fieldset disabled={!!busy} className="min-w-0">
+          <legend className="mb-2 text-sm font-medium">Access level</legend>
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
+            <input type="radio" name="access" className="mt-1 size-4 shrink-0 accent-set-accent" checked={!write} onChange={() => setWrite(false)} />
+            <span>Read only<span className="block text-sm text-set-dim">Search and read pages, databases, notebooks, tasks and activity.</span></span>
+          </label>
+          {allowWrite && <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
+            <input type="radio" name="access" className="mt-1 size-4 shrink-0 accent-set-accent" checked={write} onChange={() => setWrite(true)} />
+            <span>Read and write<span className="block text-sm text-set-dim">Also edit content and publish activities with your permissions.</span></span>
+          </label>}
+        </fieldset>
+      </> : <p role="status">You need a workspace before you can grant access. Create or join one in SET, then reconnect.</p>}
+      {error && <p role="alert" className="text-sm text-set-err">{error}</p>}
+      <div className="flex gap-3">
+        <button className="set-btn min-h-12 px-5" disabled={!!busy} onClick={() => decide('deny')}>
+          {busy === 'deny' ? 'Denying…' : 'Deny'}
+        </button>
+        <button className="set-btn-primary min-h-12 flex-1" disabled={!!busy || !current} onClick={() => decide('approve')}>
+          {busy === 'approve' ? 'Connecting…' : 'Approve access'}
+        </button>
+      </div>
+      <p className="text-sm text-set-dim">Workspace owners can revoke access in Settings under MCP.</p>
     </div>
-  );
+  </AuthFrame>;
 }

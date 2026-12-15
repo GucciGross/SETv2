@@ -49,6 +49,7 @@ export default defineConfig({
     host: true, // expose on the LAN for phone / other-device testing
     port: 5173,
     proxy: {
+      '/.well-known/oauth-': { target: 'http://localhost:4000', changeOrigin: true },
       '/api': { target: 'http://localhost:4000', changeOrigin: true },
       '/ws': { target: 'ws://localhost:4000', ws: true },
     },

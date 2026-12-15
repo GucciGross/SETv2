@@ -19,7 +19,8 @@ jobs:
       - run: |
           python3 -m venv "$RUNNER_TEMP/set-ingress-${{ github.run_id }}"
           echo "$RUNNER_TEMP/set-ingress-${{ github.run_id }}/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/set-ingress-${{ github.run_id }}/bin/pip" install websockets==15.0.1
+          "$RUNNER_TEMP/set-ingress-${{ github.run_id }}/bin/pip" install websockets==15.0.1 playwright==1.57.0
+          "$RUNNER_TEMP/set-ingress-${{ github.run_id }}/bin/python" -m playwright install --with-deps chromium
       - name: Verify HTTP and HTTPS routes through Nginx
         run: |
           set -euo pipefail
@@ -29,7 +30,9 @@ jobs:
           H5P_TEST_DATABASE=1 python3 server/ingress-smoke.py
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - name: Start a fresh self-hosted workspace and exercise training through nginx
+      - name: Exercise training and MCP consent through nginx on a fresh self-hosted workspace
+        env:
+          APP_URL: http://127.0.0.1:8080
         run: |
           set -euo pipefail
           bash scripts/init-env.sh
@@ -46,3 +49,4 @@ jobs:
           curl -fsS "http://127.0.0.1:8080$entry" -o "$RUNNER_TEMP/set-entry.js"
           test -s "$RUNNER_TEMP/set-entry.js"
           SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 node server/learning-path-smoke.mjs
+          SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 python3 web/scripts/mcp-consent-smoke.py

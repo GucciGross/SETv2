@@ -21,6 +21,13 @@ const spaces = (await call('GET', '/spaces')).json.spaces;
 check('spaces list', spaces.length >= 1, spaces.map(s => s.name).join(', '));
 const team = spaces.find(s => s.name === 'Robotics Lab');
 check('demo team space exists', !!team);
+check('MCP consent requires a pending request', (await call('GET', '/oauth/consent?request=unknown')).status === 400);
+for (const path of ['oauth-authorization-server', 'oauth-protected-resource', 'oauth-protected-resource/api/mcp']) {
+  const metadata = await fetch(new URL('/.well-known/' + path, BASE), { redirect: 'error' });
+  const alias = await call('GET', '/.well-known/' + path);
+  check('MCP metadata alias ' + path, metadata.ok && alias.status === 200 &&
+    JSON.stringify(await metadata.json()) === JSON.stringify(alias.json));
+}
 const gameBuilder = '/spaces/' + team.id + '/ai/game-builder';
 const gameSetup = await call('GET', gameBuilder);
 check('training authors can read the builder selection', [200, 403].includes((await call('GET', gameBuilder + '/selection')).status));
@@ -78,6 +85,12 @@ check('rich md: serialized back to pipes', richSaved.includes('| A | B |') && ri
 await call('DELETE', `/pages/${richPage.id}`);
 
 // 5c. file upload + authenticated serve (multipart); UUID secrecy is not authorization.
+const fileRoot = `/spaces/${team.id}/files`;
+const fileStorage = await call('GET', fileRoot + '/storage');
+check('attachment storage reports capabilities only', fileStorage.status === 200 &&
+  ['local', 's3'].includes(fileStorage.json.provider) && !fileStorage.json.endpoint && !fileStorage.json.secretAccessKey);
+check('invalid direct upload rejected', (await call('POST', fileRoot + '/uploads', {})).status === 400);
+check('missing upload cannot be published', (await call('POST', fileRoot + '/uploads/' + unknownRun + '/complete', {})).status === 404);
 const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const pngBuffer = Buffer.from(pngBase64, 'base64');
 const fd = new FormData();
@@ -114,6 +127,25 @@ check('daily note get-or-create', daily?.is_daily === true, JSON.stringify(daily
 // 7. graph
 const graph = (await call('GET', `/spaces/${team.id}/graph`)).json;
 check('graph nodes+edges', graph.nodes.length >= 7 && graph.edges.length >= 3, `${graph.nodes.length}n/${graph.edges.length}e`);
+
+// 7b. canvas
+const canvasSpace = (await call('POST', '/spaces', { name: 'Canvas fixture' })).json.space.id;
+const canvasRoute = '/spaces/' + canvasSpace + '/canvas';
+check('canvas disabled by default', (await call('GET', canvasRoute)).status === 403);
+await call('PATCH', '/spaces/' + canvasSpace + '/settings', { settings: { surfaces: { canvas: true } } });
+const canvas = (await call('GET', canvasRoute)).json;
+check('canvas starts empty', canvas.version === 0 && canvas.board.format === 1);
+const foreignCard = { id: crypto.randomUUID(), kind: 'page', pageId: home.id, x: 0, y: 0, width: 200, height: 60 };
+const foreignImage = { id: crypto.randomUUID(), kind: 'image', fileId, alt: 'One dot', x: 0, y: 0, width: 64, height: 64 };
+for (const item of [foreignCard, foreignImage]) {
+  check('canvas rejects another workspace’s ' + item.kind,
+    (await call('PUT', canvasRoute, { ...canvas, board: { ...canvas.board, objects: [item] } })).status === 422);
+}
+canvas.board.frames.push({ id: crypto.randomUUID(), x: 20, y: 40, width: 640, title: 'Composition', notes: 'Study the silhouette.' });
+const writes = await Promise.all([call('PUT', canvasRoute, canvas), call('PUT', canvasRoute, canvas)]);
+check('canvas concurrent replay', writes.every(r => r.status === 200 && r.json.version === 1));
+check('canvas frame round trip', (await call('GET', canvasRoute)).json.board.frames[0]?.title === 'Composition');
+check('canvas stale edit', (await call('PUT', canvasRoute, { ...canvas, board: { ...canvas.board, frames: [] } })).status === 409);
 
 // 8. databases
 const dbs = (await call('GET', `/spaces/${team.id}/databases`)).json.databases;
@@ -182,6 +214,30 @@ const paths = (await call('GET', '/spaces/' + team.id + '/paths')).json.paths;
 check('learning path seeded', paths.length === 1 && Number(paths[0].item_count) === 4);
 const prog = await call('POST', '/paths/' + paths[0].id + '/progress', { itemIndex: 0, done: true });
 check('path progress toggle', prog.status === 200);
+
+// The v1 API projects pages and editions without user rosters or session claims.
+{
+  const base = '/v1/spaces/' + team.id;
+  check('content API discovery', (await call('GET', '/v1/openapi.json')).json.openapi === '3.1.0');
+  const scope = await call('POST', base + '/grants', { scopes: ['documents:read'] });
+  check('personal session delegates content access', scope.status === 200 && !!scope.json.token);
+  const doc = (await call('POST', base + '/documents', { title: 'Drying prints', markdown: 'Use rack A.' })).json;
+  const current = (await call('GET', base + '/documents/' + doc.id)).json;
+  check('versioned document create and read', current.revision && current.markdown === 'Use rack A.');
+  const saved = await call('PATCH', base + '/documents/' + doc.id, { revision: current.revision, markdown: 'Use rack B.' });
+  check('versioned document save', saved.json.markdown === 'Use rack B.');
+  const path = (await call('POST', base + '/courses', { requestId: crypto.randomUUID(),
+    title: 'Printing', lessons: [{ title: 'Paper', markdown: 'Check the grain.' }] })).json;
+  const url = base + '/courses/' + path.id;
+  const impact = await call('GET', base + '/documents/' + path.items[0].pageId + '/impact');
+  check('linked path impact', impact.json.courses[0].id === path.id);
+  const review = (await call('GET', url + '/review')).json;
+  const { edition } = (await call('POST', url + '/editions', { digest: review.digest })).json;
+  check('workspace publication', edition?.number === 1 && (await call('GET', url + '/editions')).json.editions.length === 1);
+  const lesson = url + '/editions/' + edition.id;
+  const ack = (await call('PUT', lesson + '/receipts', { index: 0 })).json.receipt;
+  check('edition acknowledgement', ack?.completedAt && (await call('GET', lesson)).json.edition.receipts[0].completedAt === ack.completedAt);
+}
 
 // Import and practice stay local and ungraded. The disposable learning-path
 // smoke separately exercises successful writes, assignment and rating retries.

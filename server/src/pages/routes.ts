@@ -106,6 +106,48 @@ export async function relinkSpace(spaceId: string) {
   for (const p of pagesToRelink) await syncLinks(p.id, spaceId, p.markdown ?? '');
 }
 
+export async function createPage(body: {
+  spaceId: string; title: string; markdown: string; parentId?: string | null; icon?: string; isDaily?: boolean;
+}, userId: string) {
+  const { title, markdown } = body;
+  const page = await one<any>(
+    `INSERT INTO pages (space_id, parent_id, title, icon, markdown, content, is_daily, daily_date, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${pageFields}`,
+    [
+      body.spaceId,
+      body.parentId ?? null,
+      title,
+      body.icon ?? null,
+      markdown,
+      JSON.stringify(mdToDoc(markdown)),
+      body.isDaily ?? false,
+      body.isDaily ? new Date().toISOString().slice(0, 10) : null,
+      userId,
+    ]
+  );
+  await syncLinks(page!.id, body.spaceId, markdown);
+  await relinkSpace(body.spaceId); // forward links: [[targets]] that now resolve
+  void recordActivity(body.spaceId, userId, 'page_created', { pageId: page!.id, title: page!.title });
+  bus.publish({ spaceId: body.spaceId, type: 'page_created', payload: { pageId: page!.id } });
+  const { telemetry } = await import('../telemetry/index.js');
+  telemetry.track(body.isDaily ? 'daily_note_created' : 'page_created');
+  return page;
+}
+
+// Missing, conflicting, and already-applied writes are different outcomes.
+// The final read covers a concurrent winner during version capture or relinking.
+export async function saveMarkdown(id: string, spaceId: string, userId: string, markdown: string, revision: string) {
+  const activePage = `FROM pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL AND NOT is_template`;
+  const prior = await one(`SELECT markdown, md5(markdown) AS revision ${activePage}`, [id, spaceId]);
+  if (!prior) return null;
+  if (prior.markdown !== markdown) {
+    if (prior.revision !== revision) return false;
+    await savePageContent(id, spaceId, { markdown, expectedMarkdown: prior.markdown }, userId);
+  }
+  const page = await one(`SELECT ${pageFields} ${activePage}`, [id, spaceId]);
+  return page?.markdown === markdown ? page : false;
+}
+
 export async function pageRoutes(app: FastifyInstance) {
   app.get('/spaces/:spaceId/pages', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
@@ -143,27 +185,7 @@ export async function pageRoutes(app: FastifyInstance) {
         markdown = tpl.markdown;
       }
     }
-    const page = await one<any>(
-      `INSERT INTO pages (space_id, parent_id, title, icon, markdown, content, is_daily, daily_date, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-      [
-        body.spaceId,
-        body.parentId ?? null,
-        title,
-        body.icon ?? null,
-        markdown,
-        JSON.stringify(mdToDoc(markdown)),
-        body.isDaily ?? false,
-        body.isDaily ? new Date().toISOString().slice(0, 10) : null,
-        req.user!.id,
-      ]
-    );
-    await syncLinks(page!.id, body.spaceId, markdown);
-    await relinkSpace(body.spaceId); // forward links: [[targets]] that now resolve
-    void recordActivity(body.spaceId, req.user!.id, 'page_created', { pageId: page!.id, title: page!.title });
-    bus.publish({ spaceId: body.spaceId, type: 'page_created', payload: { pageId: page!.id } });
-    const { telemetry } = await import('../telemetry/index.js');
-    telemetry.track(body.isDaily ? 'daily_note_created' : 'page_created');
+    const page = await createPage({ ...body, title, markdown }, req.user!.id);
     return { page };
   });
 
@@ -218,19 +240,9 @@ export async function pageRoutes(app: FastifyInstance) {
       if (body.markdown === undefined || Object.keys(body).length !== 2) {
         return reply.code(400).send({ error: 'Send the revision with Markdown alone.' });
       }
-      const activePage = `FROM pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL AND NOT is_template`;
-      const prior = await one(`SELECT markdown, md5(markdown) AS revision ${activePage}`, [id, ctx.spaceId]);
-      if (!prior) return reply.code(404).send({ error: 'Page not found' });
-      const conflict = () => reply.code(409).send({ error: 'Page changed. Review the latest version before saving.' });
-      // A retry after a lost response may already have been applied.
-      if (prior.markdown !== body.markdown) {
-        if (prior.revision !== body.revision) return conflict();
-        await savePageContent(id, ctx.spaceId, { markdown: body.markdown, expectedMarkdown: prior.markdown }, req.user!.id);
-      }
-      // A concurrent save can win the conditional UPDATE or arrive just after it.
-      // Only acknowledge the requested document, including an identical retry.
-      const page = await one(`SELECT ${pageFields} ${activePage}`, [id, ctx.spaceId]);
-      if (page?.markdown !== body.markdown) return conflict();
+      const page = await saveMarkdown(id, ctx.spaceId, req.user!.id, body.markdown, body.revision);
+      if (page === null) return reply.code(404).send({ error: 'Page not found' });
+      if (!page) return reply.code(409).send({ error: 'Page changed. Review the latest version before saving.' });
       return { page };
     }
 

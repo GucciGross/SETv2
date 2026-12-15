@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import fs from 'node:fs';
+import { readAttachment, type Location } from './storage.js';
 import { join } from 'node:path';
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
@@ -58,8 +58,8 @@ function assetUser(req: FastifyRequest): string | null {
   } catch { return null; }
 }
 
-export interface Asset {
-  id: string; spaceId: string; path: string; name: string; mime: string;
+export interface Asset extends Location {
+  name: string; mime: string;
 }
 export interface AssetStore {
   find(kind: 'file' | 'capture', key: string): Promise<Asset | null>;
@@ -72,8 +72,9 @@ const defaultStore: AssetStore = {
       const row = await one<{ id: string; space_id: string; file: string }>('SELECT id, space_id, file FROM captures WHERE file = $1', [key]);
       return row ? { id: row.id, spaceId: row.space_id, path: join(config.dataDir, 'captures', row.file), name: row.file, mime: 'image/png' } : null;
     }
-    const row = await one<{ id: string; space_id: string; path: string; name: string; mime: string }>('SELECT id, space_id, path, name, mime FROM files WHERE id = $1', [key]);
-    return row ? { id: row.id, spaceId: row.space_id, path: row.path, name: row.name, mime: row.mime } : null;
+    return one<Asset>(
+      `SELECT id, space_id AS "spaceId", path, name, mime, object_store AS "objectStore", sha256, size_bytes AS size
+       FROM files WHERE id = $1 AND pending_until IS NULL`, [key]);
   },
   async member(userId, spaceId) { return !!(await getRole(userId, spaceId)); },
   async shared(token, file) {
@@ -138,14 +139,15 @@ export function installAssetAccess(app: FastifyInstance, store: AssetStore = def
       if (!asset) return reply.code(404).send({ error: 'Not found' });
       const allowed = (userId && await store.member(userId, asset.spaceId)) ||
         (kind === 'file' && SHARE.test(share) && await store.shared(share, asset));
-      if (!allowed || !fs.existsSync(asset.path)) return reply.code(404).send({ error: 'Not found' });
+      if (!allowed) return reply.code(404).send({ error: 'Not found' });
+      const stream = await readAttachment(asset);
       const mime = (asset.mime || 'application/octet-stream').split(';')[0].trim().toLowerCase();
       reply.header('Content-Type', mime);
       reply.header('X-Content-Type-Options', 'nosniff');
       reply.header('Content-Security-Policy', "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'");
       const name = encodeURIComponent(asset.name).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16)}`);
       reply.header('Content-Disposition', SAFE_INLINE.has(mime) ? 'inline' : `attachment; filename*=UTF-8''${name}`);
-      return fs.createReadStream(asset.path);
+      return stream;
     });
   }
 }

@@ -41,10 +41,37 @@ export interface PathSummary extends LearningPath {
   done_indices: number[];
   can_edit_steps: boolean;
   has_activities?: boolean;
+  has_editions?: boolean;
 }
 
 export interface PageTask { pageId: string; pageTitle: string; index: number; text: string; revision: string }
-export interface TaskList { practice?: PracticeSummary; paths: Assignment[]; started?: Assignment[]; tasks: PageTask[]; completedToday: number }
+export interface TaskList {
+  practice?: PracticeSummary;
+  paths: Assignment[];
+  started?: Assignment[];
+  editionAssignments?: EditionAssignment[];
+  tasks: PageTask[];
+  completedToday: number;
+}
+
+export interface EditionAssignment {
+  pathId: string;
+  editionId: string;
+  number: number;
+  title: string;
+  total: number;
+  done: number;
+  assignedAt: string;
+  nextIndex: number | null;
+  nextPageTitle: string | null;
+}
+
+export function partitionEditions(assignments: EditionAssignment[] = []) {
+  return {
+    pending: assignments.filter(a => a.done < a.total),
+    completed: assignments.filter(a => a.done >= a.total),
+  };
+}
 
 export interface Assignment {
   id: string;
@@ -65,6 +92,11 @@ export function practiceTime(value: string) {
 
 export function pathUrl(spaceId: string, pathId?: string) {
   return `/app/space/${spaceId}/paths${pathId ? '#' + pathId : ''}`;
+}
+
+export function editionUrl(spaceId: string, pathId: string, editionId: string) {
+  return '/app/space/' + encodeURIComponent(spaceId) + '/paths?path=' + encodeURIComponent(pathId)
+    + '&edition=' + encodeURIComponent(editionId);
 }
 
 export function practiceUrl(spaceId: string, pathId?: string) {

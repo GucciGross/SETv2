@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dueInfo, lessonUrl, nextLesson, pathUrl, practiceUrl, reviewPlanUrl } from './learningPaths';
+import { dueInfo, editionUrl, lessonUrl, nextLesson, partitionEditions, pathUrl, practiceUrl, reviewPlanUrl } from './learningPaths';
 import { resolveCopilotRoute } from './copilotRoutes';
 
 describe('learning path dates', () => {
@@ -14,6 +14,33 @@ describe('learning path dates', () => {
 });
 
 describe('learning path navigation', () => {
+  it('allows the task tool to open only a complete edition link in the current workspace', () => {
+    const path = '10000000-0000-4000-8000-000000000001';
+    const id = '20000000-0000-4000-8000-000000000002';
+    const to = editionUrl('lab', path, id);
+    expect(resolveCopilotRoute(to, 'lab')).toEqual({ to });
+    expect(resolveCopilotRoute(to, 'other')).toHaveProperty('error');
+    for (const bad of [to + '&edition=' + id, to + '#other', to.replace(path, ''), to.replace(id, 'broken')]) {
+      expect(resolveCopilotRoute(bad, 'lab')).toHaveProperty('error');
+    }
+  });
+
+  it('opens the exact assigned edition even when a newer edition shares its path', () => {
+    expect(editionUrl('lab', 'first', 'v1')).toBe('/app/space/lab/paths?path=first&edition=v1');
+    expect(editionUrl('lab', 'first', 'v2')).toBe('/app/space/lab/paths?path=first&edition=v2');
+    expect(editionUrl('lab/a', 'p&edition=bad', 'v#1')).toBe('/app/space/lab%2Fa/paths?path=p%26edition%3Dbad&edition=v%231');
+  });
+
+  it('keeps completed editions in history without hiding a new assignment for the same path', () => {
+    const first = {
+      pathId: 'first', title: 'Orientation', editionId: 'v1', number: 1, done: 2, total: 2,
+      assignedAt: '2026-11-01T01:00:00Z', nextIndex: null, nextPageTitle: null,
+    };
+    const second = { ...first, editionId: 'v2', number: 2, done: 0, nextIndex: 0, nextPageTitle: 'Welcome' };
+    expect(partitionEditions([first, second])).toEqual({ pending: [second], completed: [first] });
+    expect(partitionEditions(undefined)).toEqual({ pending: [], completed: [] });
+  });
+
   it('opens all practice or one path without introducing extra route or query segments', () => {
     expect(practiceUrl('lab')).toBe('/app/space/lab/practice');
     expect(practiceUrl('lab', 'cards')).toBe('/app/space/lab/practice?path=cards');

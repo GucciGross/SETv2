@@ -10,6 +10,8 @@ import { GameReceipt, type GameResult } from '../components/h5p/TrainingGame';
 import TrainingImport from '../components/TrainingImport';
 import LessonMeter from '../components/LessonMeter';
 import PathAssignment from '../components/PathAssignment';
+import PathEditions, { AssignedEdition } from '../components/PathEditions';
+import { EditionAssignments, type EditionAssignment } from '../components/EditionAssignmentLink';
 import PathEditor, { type PathDraft } from '../components/PathEditor';
 import { toast } from '../components/Toast';
 import { api, ApiError } from '../lib/api';
@@ -34,7 +36,19 @@ async function download(spaceId: string, file: 'gradebook.csv' | 'assignments.ic
 export default function PathsView() {
   const { spaceId } = useParams();
   const userId = useApp(s => s.user?.id);
-  return spaceId && userId ? <PathList key={spaceId + userId} spaceId={spaceId} userId={userId} /> : null;
+  const params = new URLSearchParams(useLocation().search);
+  if (!spaceId || !userId) return null;
+  // An assigned task must never fall through to the current live path, even
+  // if its link is incomplete or its edition has left the first history page.
+  if (params.has('edition')) {
+    const pathId = params.get('path') ?? '', editionId = params.get('edition') ?? '';
+    if (![pathId, editionId].every(id => /^[0-9a-f-]{36}$/.test(id))) {
+      return <div className="set-view"><p role="alert">This assignment link is incomplete.</p>
+        <Link className="inline-flex min-h-11 items-center underline" to={`/app/space/${spaceId}/tasks`}>Back to My Tasks</Link></div>;
+    }
+    return <AssignedEdition key={spaceId + userId} spaceId={spaceId} pathId={pathId} editionId={editionId} />;
+  }
+  return <PathList key={spaceId + userId} spaceId={spaceId} userId={userId} />;
 }
 
 function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
@@ -44,7 +58,7 @@ function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
   const titles = useMemo(() => new Map(pages.map(p => [p.id, p.title || 'Untitled'])), [pages]);
   const role = useApp(s => s.spaces.find(s => s.id === spaceId)?.role);
   const canManage = role === 'owner' || role === 'editor';
-  const { data, loading, error, reload, update } = useApiResource<{ paths: PathSummary[] }>(`/spaces/${spaceId}/paths`);
+  const { data, loading, error, reload, update } = useApiResource<{ paths: PathSummary[]; editionAssignments?: EditionAssignment[] }>(`/spaces/${spaceId}/paths`);
   const [editing, setEditing] = useState<string | null>(null);
   const [gameResult, setGameResult] = useState<GameResult & { pathId: string }>();
   const [assigning, setAssigning] = useState<string | null>(null);
@@ -55,6 +69,8 @@ function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
   const pool = mineOnly ? mine : paths;
   const term = query.trim().toLowerCase();
   const matches = (text?: string | null) => text?.toLowerCase().includes(term);
+  const editions = (data?.editionAssignments ?? []).filter(e =>
+    !term || matches(e.title) || matches(e.nextPageTitle) || matches('Edition ' + e.number));
   const visible = !term ? pool : pool.filter(p =>
     matches(p.title) || matches(p.description) || p.items.some(item => matches(titles.get(item.pageId)) || matches(item.note)));
   const targetId = location.hash.slice(1);
@@ -77,7 +93,7 @@ function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
   }, [targetId, hasTarget, location.key]);
 
   const changePath = (id: string, patch: Partial<PathSummary>) => {
-    update(current => ({ paths: current.paths.map(p => p.id === id ? { ...p, ...patch } : p) }));
+    update(current => ({ ...current, paths: current.paths.map(p => p.id === id ? { ...p, ...patch } : p) }));
   };
 
   const params = new URLSearchParams(location.search);
@@ -93,7 +109,7 @@ function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
   );
   const showCreated = (path: LearningPath) => {
     update(current => current.paths.some(p => p.id === path.id) ? current :
-      { paths: [...current.paths, { ...path, done_indices: [], can_edit_steps: true }] });
+      { ...current, paths: [...current.paths, { ...path, done_indices: [], can_edit_steps: true }] });
     setMineOnly(false);
     navigate(pathUrl(spaceId, path.id), { replace: importing });
   };
@@ -174,7 +190,7 @@ function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
         highlightId={params.get('saved') ?? undefined} />}
       {canManage && editing && <PathEditor key={editing} pages={pages} initial={draft} onSave={save} onCancel={() => setEditing(null)} />}
       {!!paths.length && <div role="group" aria-label="Filter paths" className="mb-5 flex flex-wrap items-end gap-x-6 gap-y-2 border-b border-set-border text-sm">
-        {(paths.length > 1 || query) && (
+        {(paths.length > 1 || data?.editionAssignments?.length || query) && (
           <div className="relative w-full sm:order-1 sm:mb-2 sm:ml-auto sm:max-w-72">
             <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-set-dim" />
             <input type="search" value={query} onChange={e => setQuery(e.target.value)} disabled={!!editing || !!assigning}
@@ -192,7 +208,11 @@ function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
         ))}
       </div>}
       {data && targetId && !hasTarget && <p role="status" className="mb-3 text-set-dim text-sm">This path is no longer available.</p>}
-      {data && !visible.length && !editing && (
+      {!!editions.length && <div className="mb-6">
+        <EditionAssignments assignments={editions} spaceId={spaceId} limit={mineOnly ? undefined : 3} />
+        {!!visible.length && <h2 className="mt-5 text-lg font-semibold">Live paths</h2>}
+      </div>}
+      {data && !visible.length && !editions.length && !editing && (
         <div className="border-b border-set-border py-7 sm:py-10">
           <p role="status" className="text-lg font-medium">{term ? 'No paths match this filter.'
             : mineOnly ? 'No paths assigned to you.' : 'No learning paths yet.'}</p>
@@ -377,6 +397,8 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
           </button>}
         </div>
       )}
+      {(path.has_editions || (canManage && items.length > 0)) &&
+        <PathEditions spaceId={spaceId} pathId={id} canManage={canManage} onWorkChanged={reload} />}
       {canManage && assigning && (
         <PathAssignment path={path} onCancel={() => onAssign(false)} onReload={() => {
           onAssign(false);

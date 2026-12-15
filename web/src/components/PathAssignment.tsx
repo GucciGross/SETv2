@@ -58,6 +58,8 @@ export default function PathAssignment({ path, onCancel, onReload, onSaved }: Pr
       onSubmit={e => { e.preventDefault(); void save(); }}>
       <fieldset className="min-w-0 space-y-4" disabled={saving}>
         <legend className="max-w-full break-words text-base font-semibold">Assign to members<span className="font-normal text-set-dim"> · {path.title}</span></legend>
+        <p className="max-w-prose leading-relaxed text-set-dim">This assigns live pages. Learners will see future edits.
+          To keep the wording fixed, open <strong>Text editions</strong> and assign a published edition.</p>
         {matching ? <AssignmentRoster members={members} selected={assignees} onClose={added => {
           if (added.length) {
             setAssignees(current => [...current, ...added]);

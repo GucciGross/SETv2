@@ -1,4 +1,5 @@
 """Keyboard, pointer and touch checks for the editor with a synthetic page and delayed save."""
+import base64
 import os
 from urllib.parse import urlparse
 
@@ -11,6 +12,9 @@ space = '10000000-0000-4000-8000-000000000001'
 note = {'id': '30000000-0000-4000-8000-000000000001', 'title': 'Lab tour', 'space_id': space,
         'markdown': 'Start here.', 'revision': 'a' * 32, 'updated_at': '2026-01-12'}
 errors, pending = [], []
+uploads = []
+asset = 'ab000000-0000-4000-8000-000000000001'
+png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')
 
 
 def transport(route):
@@ -19,6 +23,11 @@ def transport(route):
         return route.abort()
     if not url.path.startswith('/api/'):
         return route.continue_()
+    if url.path == f'/api/spaces/{space}/files':
+        uploads.append(route)
+        return
+    if url.path == f'/api/files/{asset}':
+        return route.fulfill(body=png, content_type='image/png')
     if route.request.method == 'PATCH':
         pending.append(route)
         return
@@ -132,6 +141,27 @@ with sync_playwright() as p:
     expect(redo).to_be_in_viewport(ratio=1)
     expect(toolbar).to_be_in_viewport(ratio=1)
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth && scrollX === 0')
+    with page.expect_file_chooser() as chooser:
+        toolbar.get_by_role('button', name='Insert image', exact=True).click()
+    chooser.value.set_files({'name': 'palette.png', 'mimeType': 'image/png', 'buffer': png})
+    expect(page.get_by_text('Uploading image…')).to_be_visible()
+    uploads.pop().fulfill(status=503, json={'error': 'Unavailable'})
+    failure = page.get_by_role('alert').filter(has_text='Image upload failed')
+    expect(failure).to_be_visible()
+    expect(body.locator('img[src]')).to_have_count(0)
+    assert not pending and page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    failure.get_by_role('button', name='Retry').tap()
+    expect(page.get_by_text('Uploading image…')).to_be_visible()
+    uploads.pop().fulfill(json={'files': [{'id': asset}]})
+    expect(body.locator('img[src]')).to_have_attribute('src', '/api/files/' + asset)
+    expect(failure).to_have_count(0)
+    page.clock.fast_forward(1000)
+    expect(page.get_by_role('status').filter(has_text='Saving…')).to_be_visible()
+    saved_image = pending.pop()
+    markdown = saved_image.request.post_data_json['markdown']
+    assert '/api/files/' + asset in markdown
+    saved_image.fulfill(json={'page': {**note, 'markdown': markdown, 'revision': 'c' * 32}})
+    expect(page.get_by_role('status').filter(has_text='Saved')).to_be_visible()
     assert not pending and not errors, (pending, errors)
     browser.close()
-    print('PASS toolbar keyboard navigation, tooltip timing, selected text, save focus and touch controls')
+    print('PASS toolbar keyboard navigation, tooltip timing, selected text, save focus, touch controls and image retry')

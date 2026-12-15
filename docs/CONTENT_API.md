@@ -1,0 +1,129 @@
+# Publish and embed a text course
+
+## Inside SET
+
+Open a learning path and choose **Text editions**. As an editor or owner, choose **Review current lessons** or **Review changes**. Check the wording, order, notes, recall answers and related activity titles. Choose **Publish text to workspace** to save that exact text. A concurrent edit requires a new review.
+
+Members can open a numbered edition, acknowledge individual lessons and **Export text**. Each person sees their own acknowledgements. Edits to a source page leave earlier editions unchanged. Use **Check training impact** on a linked lesson page to find affected paths and activities. Use **Compare SOP** to prepare a separate refresher.
+
+### Assign a particular edition
+
+1. Select a numbered edition in **Text editions** and check its wording. Choose **Assign edition** followed by the edition number, select current members and choose **Save edition assignment**. This adds a task to each selected member's workspace. Publication still makes the text available to every member.
+2. Open **My Tasks → Assigned editions**, the Home dashboard or **Learning Paths → Assigned to me**. The task opens the assigned text directly, even after a change to the live path or publication of another edition. Each acknowledgement applies to that edition and learner only. Previous acknowledgements of the same edition count.
+3. Look in **My Tasks → Completed editions** to reopen finished work. Assign a different edition to add another task. A new edition starts with no receipts. Repeat assignment of the same edition keeps the first assignment time. The roster is additive. Individual withdrawals and resetting an edition's receipts are unsupported.
+
+The original **Assign** button still assigns live pages, with its own deadlines, calendar, team progress and practice. Both types can coexist. Edition assignments do not send messages or participate in live assignment reporting. A receipt records the member's action. It does not prove reading, award a grade or certify approval. Activities, page attachments and links are outside the frozen text.
+
+Migration 114 adds no assignments to existing installations. PostgreSQL rejects updates to published snapshots, assignments and receipts. The ordinary path deletion endpoint returns 409 for a path with assigned editions. Deleting an unassigned path can still remove its editions and receipts. Account deletion removes that learner's assignments and receipts. Workspace removal can remove the entire history. Keep independent records if retention matters.
+
+## Authentication
+
+Discover the API at `GET /api/v1/`. The server generates [OpenAPI 3.1](../server/src/api/routes.ts) at `GET /api/v1/openapi.json`. All operations below are relative to `/api/v1/spaces/{spaceId}`. IDs are UUIDs. Send JSON and an `Authorization: Bearer` header over HTTPS. Use HTTP only on disposable loopback hosts.
+
+A trusted backend acting for a signed-in SET user can exchange that user's session at `POST /grants`. Choose the minimum scopes and bind to a single document or course where possible. For example, to display one course and let its learner acknowledge lessons, send the following body with **that learner's** session.
+
+```json
+{
+  "scopes": ["courses:read", "progress:write"],
+  "resourceId": "10000000-0000-4000-8000-000000000001"
+}
+```
+
+The response contains `token` and `expiresAt`. Give the trusted host app only the short-lived token. Keep tokens out of URLs, markup, persistent browser storage and logs. Use exact allowed origins in `WEB_ORIGIN`. Any script running on the host page may exercise its grants.
+
+- A grant expires within 15 minutes or at parent session expiry, whichever comes first. Logout invalidates the grant. Get a fresh grant from the backend after checking the user's identity again. There is no independent grant revocation, refresh endpoint or service account.
+- Each call checks the current role and workspace. A grant cannot issue grants, access the legacy API, authorize MCP or download private files. A personal session can call the API directly within its permissions.
+- `resourceId` allows operations on one document or one path, including all its editions. It excludes collection creation and canvas requests. Issue a separate grant for another resource. A path grant does not authorize reading live source pages. Review and impact responses include related titles and IDs.
+- Enable **Learning Paths** for course, impact and receipt operations. Enable **Canvas** for board operations.
+
+| Method and path | Required scope | Who can use it |
+| --- | --- | --- |
+| `POST /grants` | Personal session | Members, limited to their permissions |
+| `POST /documents` | `documents:write` | Editors and owners |
+| `GET /documents/{documentId}` | `documents:read` | Members |
+| `PATCH /documents/{documentId}` | `documents:write` | Editors and owners |
+| `GET /documents/{documentId}/impact` | `courses:impact` | Editors and owners |
+| `POST /courses` | `courses:create` | Editors and owners |
+| `GET /courses/{pathId}/review` | `courses:publish` | Editors and owners |
+| `POST /courses/{pathId}/editions` | `courses:publish` | Editors and owners |
+| `GET /courses/{pathId}/editions` | `courses:read` | Members |
+| `GET /courses/{pathId}/editions/{editionId}` | `courses:read` | Members |
+| `GET /courses/{pathId}/editions/{editionId}/assignments` | `courses:assign` | Editors and owners |
+| `PUT /courses/{pathId}/editions/{editionId}/assignments` | `courses:assign` | Editors and owners |
+| `PUT /courses/{pathId}/editions/{editionId}/receipts` | `progress:write` | Members, self only |
+| `GET /canvas` | `canvas:read` | Members |
+| `PUT /canvas` | `canvas:write` | Editors and owners |
+
+## Use the client
+
+The [JavaScript client](../examples/content/set.mjs) has [TypeScript declarations](../examples/content/set.d.mts). It takes a SET origin, workspace ID and grant. No package install or SET application bundle is required. Use the REST endpoints above for grants and [canvas](CANVAS.md).
+
+```js
+import { contentClient, exportCourse, importCourse } from './examples/content/set.mjs'
+
+const author = contentClient(origin, spaceId, authorGrant)
+// Persist one requestId per intended course creation and reuse it on retry.
+const path = await author.createCourse({
+  title: 'Print workshop',
+  lessons: [{ title: 'Lift the paper', markdown: 'Lift one corner slowly.',
+    note: 'Use a test sheet.', recall: { question: 'Where do you start?', answer: 'One corner.' } }]
+}, requestId)
+const preview = await author.review(path.id)
+// Show the snapshot to the editor. Call publish only after their decision.
+const { edition } = await author.publish(path.id, preview.digest)
+
+// Use a separate courses:assign grant restricted to this path.
+const manager = contentClient(origin, spaceId, assignmentGrant)
+await manager.assign(path.id, edition.id, [learnerId])
+const { assignments } = await manager.listAssignments(path.id, edition.id)
+
+const learner = contentClient(origin, spaceId, learnerGrant)
+const saved = await learner.read(path.id, edition.id)
+// On an explicit learner action, acknowledge the first position.
+const { receipt } = await learner.acknowledge(path.id, edition.id, 0)
+
+// After reviewing the export and choosing a destination, use its author grant.
+const pkg = exportCourse(saved.edition)
+const copy = await importCourse(destinationClient, pkg, importRequestId)
+```
+
+### Edits and retries
+
+- `createDocument(title, markdown)` creates a page. It has no idempotency key. Check for a successful creation before repeating a timed-out request. `document(id)` returns title, Markdown and an opaque body revision. `save(id, revision, markdown)` replaces the body using that revision. Repeating the current text succeeds. A divergent stale save returns 409. Preserve unsaved text and let the author reconcile it. Use SET's native editor for rich blocks that cannot survive Markdown replacement.
+- `impact(id)` compares the page title and body to the latest edition on each linked path. A null change flag means there is no edition. It returns up to 100 paths and 100 associated H5P activities with a `truncated` flag. It does not trace arbitrary references in prose.
+- `createCourse(course, requestId)` creates an unassigned workspace path and new pages in one transaction. Repeating the same request returns the same path. Reusing the ID for changed input returns 409. For a private draft from an agent use `prepare_course_draft` via [MCP](MCP_AUTHORIZATION.md) instead.
+- `review(id)` returns the candidate snapshot, SHA-256 digest, changed zero-based lesson positions, latest edition number, match flag and up to 100 related activity titles and IDs. Changes in title or description alone can change the digest with no changed positions. Publication rechecks the digest under locks. Stale reviews return 409. Identical digests reuse the original edition, even after a reversion. A reversion does not move that edition to the top of the list.
+- `list(id, before)` returns up to 20 editions newest first. Pass `next` as the exclusive `before` number until null. `acknowledge` sends `{ "index": 0 }` for the first lesson. Retries return the first timestamp. There is no caller-supplied learner ID.
+- `assign` sends `{ "assignees": [memberId] }` with 1–100 current workspace member UUIDs per request. One invalid member rejects the whole batch. Concurrent additions accumulate. GET and PUT both return `{ assignments: [{ userId, assignedAt }] }` without learner receipts. Granting publication alone does not authorize assigning or reading a roster.
+- `read` includes the signed-in person's `edition.assignment` as `{ assignedAt }` or null. The personal session endpoints `/api/spaces/{spaceId}/mytasks` and `/api/spaces/{spaceId}/paths` include `editionAssignments` when present. Each summary carries `pathId`, `editionId`, `number`, the published title, assignment time, total, done, next index and next lesson title. Use the exact edition ID even if there is a newer edition. For SET links use `/app/space/{spaceId}/paths?path={pathId}&edition={editionId}`.
+- Responses use 200 on success. Check `error` on failure. Handle 400 for invalid fields, 401 for authentication, 403 for disallowed access, 404 for unavailable resources, 409 for conflicts and 413 for excessive request size. The route body limit is 2 MiB.
+
+### Supported text and portability
+
+Use 1–40 lessons and at most 200,000 UTF-16 code units of Markdown in total. Titles allow 160, descriptions and lesson notes 2,000 each, recall questions 400 and answers 1,500. The training validator rejects HTML, embedded media, executable blocks and checkpoints. The editor can create an empty standalone document. A published lesson requires readable text.
+
+`set-course-text/1` contains a `course` with title, description and ordered lessons including title, Markdown, optional note and optional recall pair. Inspect literal links, personal details and answers before sharing. Import creates a new path and independent pages per position, even for repeated sources. Links in the text are not remapped. The package omits source IDs, revision history, publication status, assignments, receipts, assets, canvas layouts, games and H5P. Keep the original system or separately back up those records.
+
+## Embed just an editor or reader
+
+Load [elements.mjs](../examples/content/elements.mjs) in the host page. Attach elements to the document before connecting them. The reader displays text and navigates between lessons. The editor edits Markdown. Theme with `--lesson-ink`, `--lesson-heading`, `--lesson-accent` and `--lesson-on-accent`. Listen for bubbling `set-document-saved` and `set-lesson-acknowledged` events. Reconnect with a fresh client after expiration, preserving any unsaved changes.
+
+```js
+import './examples/content/elements.mjs'
+document.querySelector('set-document').connect(documentClient, documentId)
+document.querySelector('set-lesson').connect(learner, pathId, editionId)
+```
+
+The [Python host](../examples/content/demo.py) demonstrates standard-library HTTP calls and two synthetic roles on **one trusted test browser**. Anyone able to open that local demo can use both grants. Keep it off shared machines. A deployed host must authenticate each visitor separately and supply only their own grant.
+
+Use [disposable installations](../AGENTS.md) on unused loopback ports. Set `APP_URL=http://127.0.0.1:8080` and `WEB_ORIGIN=http://127.0.0.1:8080,http://127.0.0.1:18286` on the source before starting. Adjust the example ports as needed. The demo binds to 18286. Both instances need the same contract and local registration enabled. These checks **write synthetic accounts and content**.
+
+```sh
+curl -fsS http://127.0.0.1:8080/api/ready
+curl -fsS http://127.0.0.1:8081/api/ready
+SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 SET_IMPORT_PORT=8081 node server/content-smoke.mjs
+SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 python3 web/scripts/editions-smoke.py
+SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 python3 examples/content/browser_smoke.py
+```
+
+Omit `SET_IMPORT_PORT` for a same-instance copy. The browser checks require Python Playwright and local Chromium and WebKit. To explore separately, run `SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 python3 examples/content/demo.py` and open `http://127.0.0.1:18286`. Stop that process before the automated browser check. For optional signed events see [operator instructions](EVENTS.md).

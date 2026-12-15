@@ -1,0 +1,11 @@
+# Optional with either edition. Only the server receives this file.
+services:
+  server:
+    environment:
+      SET_ATTACHMENT_STORAGE_FILE: /run/secrets/set_attachment_storage
+    secrets:
+      - set_attachment_storage
+
+secrets:
+  set_attachment_storage:
+    file: ${SET_ATTACHMENT_SECRET_PATH:?Use an absolute private path outside the checkout}

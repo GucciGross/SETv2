@@ -130,6 +130,7 @@ jobs:
           python3 scripts/editor-toolbar-smoke.py
           python3 scripts/editor-suggestions-smoke.py
           python3 scripts/optional-views-smoke.py
+          python3 scripts/canvas-smoke.py
           python3 scripts/viewport-layout-smoke.py
           xvfb-run -a env SET_BROWSER_HEADED=1 SET_BROWSER_CHANNEL=chromium python3 scripts/voice-orb-smoke.py
       - uses: actions/upload-artifact@v4
@@ -201,6 +202,8 @@ jobs:
           fi
           curl -fsS http://127.0.0.1:8088/api/ready
           SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8088 node server/training-game-smoke.mjs
+          SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8088 node server/content-smoke.mjs
+          SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8088 python3 web/scripts/editions-smoke.py
           H5P_TEST_DATABASE=1 H5P_BROWSER_ARTIFACTS=/tmp/h5p-deployment/http python3 server/h5p-deployment-smoke.py
           "${compose[@]}" exec -T server sh -c 'find /app/data/h5p/spaces /app/data/h5p/libraries -type f -exec sha256sum {} + | sort' > /tmp/h5p-before.txt
           "${compose[@]}" up -d --force-recreate --no-deps --wait --wait-timeout 120 server

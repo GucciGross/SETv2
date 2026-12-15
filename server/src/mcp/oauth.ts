@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
 import jwt from 'jsonwebtoken';
 import { one, q } from '../db.js';
 import { config } from '../config.js';
@@ -20,12 +21,14 @@ export interface McpTokenClaims {
 }
 
 const sha = (v: string) => crypto.createHash('sha256').update(v).digest('hex');
-const b64url = (buf: Buffer) => buf.toString('base64url');
 
-export function issuerUrl(req: any): string {
-  const proto = req.headers['x-forwarded-proto'] ?? req.protocol ?? 'http';
-  const host = req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost:4000';
-  return `${proto}://${host}`;
+export function issuerUrl(req: FastifyRequest): string {
+  // Use the configured origin, including its port, across all proxies.
+  if (config.appUrl) return new URL(config.appUrl).origin;
+  // An empty APP_URL is used by the dual HTTP/HTTPS local ingress fixture.
+  const host = req.headers.host ?? '';
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host)) throw new Error('Configure APP_URL for MCP');
+  return (req.headers['x-forwarded-proto'] === 'https' ? 'https' : req.protocol) + '://' + host;
 }
 
 export function verifyMcpToken(token: string): McpTokenClaims | null {
@@ -51,7 +54,7 @@ export async function issueTokenPair(userId: string, spaceId: string, clientId: 
     `INSERT INTO mcp_tokens (user_id, space_id, client_id, scope, token_hash, refresh_hash) VALUES ($1, $2, $3, $4, $5, $6)`,
     [userId, spaceId, clientId, scope, sha(access), sha(refresh)]
   );
-  return { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: 12 * 3600 };
+  return { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: 12 * 3600, scope };
 }
 
 export async function touchToken(accessToken: string, userId: string, clientId: string) {
@@ -67,24 +70,48 @@ export async function isRevoked(accessToken: string): Promise<boolean> {
   return !row || row.status !== 'active';
 }
 
-/** In-flight authorization codes (single-process; 10 min TTL). */
-const codes = new Map<string, { userId: string; spaceId: string; clientId: string; scope: string; challenge: string; redirectUri: string; expires: number }>();
+/** In-flight requests and codes are short lived and single process. Entries
+ * expire in insertion order. Reject new requests at capacity. */
+export function pendingGrants<T>() {
+  const entries = new Map<string, { value: T; expires: number }>();
+  function get(key: string) {
+    const item = entries.get(key);
+    if (item && item.expires > Date.now()) return item.value;
+    entries.delete(key);
+  }
+  return {
+    get,
+    store(value: T) {
+      const now = Date.now();
+      for (const [key, item] of entries) {
+        if (item.expires > now) break;
+        entries.delete(key);
+      }
+      if (entries.size >= 4096) return null;
+      const key = crypto.randomBytes(32).toString('hex');
+      entries.set(key, { value, expires: now + 10 * 60_000 });
+      return key;
+    },
+    take(key: string) {
+      const value = get(key);
+      entries.delete(key);
+      return value;
+    },
+  };
+}
+const codes = pendingGrants<{ userId: string; spaceId: string; clientId: string; scope: string; challenge: string; redirectUri: string }>();
 
 export function storeCode(userId: string, spaceId: string, clientId: string, scope: string, challenge: string, redirectUri: string) {
-  const code = crypto.randomBytes(32).toString('hex');
-  codes.set(code, { userId, spaceId, clientId, scope, challenge, redirectUri, expires: Date.now() + 10 * 60_000 });
-  return code;
+  return codes.store({ userId, spaceId, clientId, scope, challenge, redirectUri });
 }
 
 export function takeCode(code: string) {
-  const rec = codes.get(code);
-  codes.delete(code);
-  if (!rec || rec.expires < Date.now()) return null;
-  return rec;
+  return codes.take(code);
 }
 
 export function pkceMatches(challenge: string, verifier: string): boolean {
-  return crypto.createHash('sha256').update(verifier).digest('base64url') === challenge;
+  return /^[a-zA-Z0-9._~-]{43,128}$/.test(verifier)
+    && crypto.createHash('sha256').update(verifier).digest('base64url') === challenge;
 }
 
 export const SCOPE_CHOICES = [

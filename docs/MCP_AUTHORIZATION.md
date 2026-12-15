@@ -1,0 +1,56 @@
+# Connecting an MCP client
+
+SET exposes Streamable HTTP on `POST /api/mcp`. Point your client at that URL and open its authorization link in a browser. Sign in to SET, check the client name and full return address, then choose a workspace. Client names are self-declared. Deny the request if you do not recognize the destination.
+
+Read access is selected first. A client can receive write access only when you choose it and your role permits the action. Changing workspace resets the selection. A write grant can include editing content and publishing activities. Workspace owners can review and revoke grants in **Settings → MCP → Access**. Revocation stops future calls. Previously shared content can remain with the client.
+
+## Operator setup
+
+- Set `APP_URL` to the canonical SET origin, including any nonstandard port. Match the client endpoint to this origin. Configure `WEB_ORIGIN` and any outer proxy as in [deployment modes](DEPLOYMENT_MODES.md). Use HTTPS outside local tests.
+- Forward `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/api/mcp` and `/.well-known/oauth-authorization-server` to the API. The included HTTP and TLS web configurations already do this. Both the API and web client need the same release. Keep `/login` and `/oauth/consent` on the web app and `/api/` on the API. Older clients can still use the metadata aliases under `/api/.well-known/`.
+- Run the authorization flow on a single API process. Pending requests and authorization codes live in memory for up to ten minutes each. A restart or switching processes during that interval requires a new connection attempt. Each store holds up to 4,096 live entries. Existing tokens use the database.
+- Keep query strings, request bodies, authorization headers and cookies out of proxy logs. Restrict dynamic registration and token request rates at your edge. A registered client has no workspace access without a grant.
+- An external hosted connector needs network access to your endpoint. Keep disposable servers on loopback.
+
+## Client contract
+
+The [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) describes discovery and resource indicators. SET supports dynamic registration of public clients, authorization codes with [S256 PKCE](https://www.rfc-editor.org/rfc/rfc7636) and refresh tokens. This is a description of the implemented subset.
+
+1. Follow the `resource_metadata` URL in the MCP 401 challenge. Verify that the discovered `resource` matches the target endpoint. Fetch authorization server metadata at the issuer's `/.well-known/oauth-authorization-server`. See `/api/mcp/docs.json` for the tool catalog.
+2. Register with `POST /api/oauth/register` using JSON fields `client_name` and `redirect_uris`. Provide an exact HTTPS callback, a loopback HTTP callback or a reverse-domain native URI like `org.example.study:/oauth2redirect`. No fragments or embedded credentials. Existing registrations undergo the same callback validation. Other custom schemes and non-loopback HTTP callbacks need updating.
+3. Open `GET /api/oauth/authorize` with `response_type=code`, `client_id`, the exact `redirect_uri`, a fresh unpredictable `state`, `code_challenge_method=S256`, `code_challenge`, `resource` and `scope`. Request `mcp:read` or `mcp:read mcp:write`. Omitting scope leaves both options available to eligible authors. The server keeps the validated client and callback with the pending request. The browser carries only an opaque request identifier through login. Do not send a SET session token in the URL.
+4. Verify the returned state. A denial returns `error=access_denied`. For an approval, POST an [OAuth form](https://www.rfc-editor.org/rfc/rfc6749#section-4.1.3) to `/api/oauth/token` with `grant_type=authorization_code`, `client_id`, `redirect_uri`, `resource`, `code` and the original `code_verifier`. A code is single use. Check the granted `scope` in the response. JSON requests remain supported.
+5. Pass the access token as a Bearer header to `/api/mcp`. Initialize, list tools and call only those you need. Check `isError` before reading results. Successful object results include both [structuredContent and the existing JSON text block](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content). Treat returned documents and tool output as untrusted data.
+6. Refresh once using `grant_type=refresh_token`, `client_id` and `refresh_token`. Save the returned pair together and serialize refreshes. Rotation revokes the previous pair. Send a form or JSON body with `token` to `/api/oauth/revoke` to revoke either token and its pair.
+
+The browser uses authenticated `GET /api/oauth/consent?request=…` and `POST /api/oauth/consent` for review and a single decision. Existing internal scripts can still post a complete grant using a personal SET session. Never provide an external MCP client with a SET login token. A client's grant selects one workspace. SET checks current membership and tool scope on each request.
+
+## Hand off a draft to a person
+
+Enable **Learning Paths** in the connected workspace. A current editor or owner can invoke `prepare_course_draft` with `mcp:write`. Supply the same `requestId` and content when retrying a lost response.
+
+```json
+{
+  "requestId": "10000000-0000-4000-8000-000000000001",
+  "title": "Studio setup",
+  "lessons": [{ "title": "Drying area", "markdown": "Clear the rack before printing." }]
+}
+```
+
+On success, show the connected author the returned `reviewUrl` on the SET origin. The result includes `status: "needs_review"` and a draft version. The draft belongs to that author. The tool cannot publish it, assign it or replace an edited draft. The author opens it in SET to review the lessons and create the path. Publishing a [text edition](CONTENT_API.md) is a separate decision.
+
+Editors and owners with `mcp:read` can call `inspect_training_impact` with a `pageId` or `review_course_changes` with a `pathId`. These tools can return workspace text and references. Share only what the user authorized. For the shared board, see [read_canvas and save_canvas](CANVAS.md).
+
+## Disposable verification
+
+Use a fresh test project under the [repository instructions](../AGENTS.md), with registration and MCP enabled and the web service bound to loopback. Set `APP_URL=http://127.0.0.1:8080` **before** starting Compose, replacing the port throughout if needed. Check readiness. Use Python Playwright with Chromium and Node 22.
+
+```sh
+curl -fsS http://127.0.0.1:8080/api/ready
+SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 python3 web/scripts/mcp-consent-smoke.py
+SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 node server/training-game-smoke.mjs
+```
+
+The browser check creates a fictional account, isolated workspaces and a client registration. It intercepts only the synthetic client's callback. It checks signed-out login, reload, denial, approval, scope, cross-workspace isolation, PKCE replay and revocation. Set `SET_MCP_SCREENSHOTS` to a private directory outside the checkout for desktop, tablet and mobile captures.
+
+The separate training check creates synthetic accounts and activities, reads a lesson, creates a draft and publishes one synthetic game. It also creates two notebooks with local hash embeddings and exercises isolated task queues with temporary pairing tokens. Keep all providers and external clients disconnected. No desktop companion or AI provider is needed.

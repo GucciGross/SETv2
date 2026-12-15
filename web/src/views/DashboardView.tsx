@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
-import { dueInfo, lessonUrl, type Assignment, type TaskList, pathUrl } from '../lib/learningPaths';
+import { dueInfo, lessonUrl, partitionEditions, type Assignment, type TaskList, pathUrl } from '../lib/learningPaths';
 import PracticeLink from '../components/PracticeLink';
 import AssignmentLink from '../components/AssignmentLink';
+import { EditionAssignments } from '../components/EditionAssignmentLink';
 import { useApp } from '../stores/app';
 import Mascot, { DEFAULT_MASCOT, type MascotConfig } from '../components/Mascot';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, DitherHeatmap } from '../components/DitherChart';
@@ -187,6 +188,8 @@ function Dashboard({ spaceId }: { spaceId: string }) {
 
   const assigned = tasks?.paths ?? [];
   const started = tasks?.started ?? [];
+  const { pending: editions } = partitionEditions(pathsEnabled ? tasks?.editionAssignments : undefined);
+  const hasLearning = !!(assigned.length || started.length || editions.length || tasks?.practice?.due);
   const taskItems = tasks?.tasks ?? [];
   const preview = assigned.slice(0, 4);
   const next = [...preview, ...started].find(p => p.nextPageId && p.nextIndex != null && p.done < p.total);
@@ -246,7 +249,10 @@ function Dashboard({ spaceId }: { spaceId: string }) {
             </div>}
             {next && <NextLesson spaceId={spaceId} path={next} assigned={preview.includes(next)} />}
             {tasks?.practice && <PracticeLink spaceId={spaceId} practice={tasks.practice} />}
-            {tasks && !assigned.length && !started.length && !tasks.practice?.due && (
+            {!!editions.length && <div className="mt-7 first:mt-0">
+              <EditionAssignments spaceId={spaceId} assignments={editions} limit={3} />
+            </div>}
+            {tasks && !hasLearning && (
               <section className="flex items-center justify-between gap-4 rounded-2xl border border-set-border bg-set-panel p-5 sm:p-7">
                 <div className="min-w-0">
                   <h2 className="text-xl font-semibold">{importReady ? 'Create a learning path' : pathsEnabled ? 'Explore learning paths' : 'Explore your notebooks'}</h2>
@@ -329,7 +335,7 @@ function Dashboard({ spaceId }: { spaceId: string }) {
                   <span className="ml-auto tabular-nums text-set-dim">{count ?? <ArrowRight aria-hidden size={15} />}</span>
                 </Link>
               ))}
-              {importReady && (assigned.length > 0 || started.length > 0 || !!tasks?.practice?.due) && <Link className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-set-accent hover:underline" to={base + '/paths?import'}>
+              {importReady && hasLearning && <Link className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-set-accent hover:underline" to={base + '/paths?import'}>
                 Import SOP <ArrowRight size={15} aria-hidden />
               </Link>}
             </section>

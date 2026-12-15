@@ -32,6 +32,36 @@ export function readLessonLink(search: string) {
   return { pathId: paths[0].toLowerCase(), index: Number(steps[0]) };
 }
 
+function TrainingImpact({ spaceId, pageId }: Pick<LessonProps, 'spaceId' | 'pageId'>) {
+  const role = useApp(s => s.spaces.find(space => space.id === spaceId)?.role);
+  const [open, setOpen] = useState(false);
+  const editor = role === 'editor' || role === 'owner';
+  const { data, error, loading, reload } = useApiResource<{
+    courses: { id: string; title: string; latest: number | null; changed: boolean | null }[];
+    activities: { id: string; title: string }[]; truncated: boolean;
+  }>(open && editor ? '/v1/spaces/' + spaceId + '/documents/' + pageId + '/impact' : null);
+  if (!editor) return null;
+  return <div className="pb-1">
+    <button className="min-h-11 font-medium text-set-accent hover:underline" aria-expanded={open}
+      onClick={() => setOpen(!open)}>{open ? 'Hide training impact' : 'Check training impact'}</button>
+    {open && <div className="pb-2 leading-relaxed">
+      {loading && <p role="status">Checking saved text…</p>}
+      {error && <p role="alert">Could not check saved text.</p>}
+      {data && <>
+        <ul>{data.courses.map(c => <li key={c.id} className="break-words">
+          <Link className="inline-block py-2 underline underline-offset-4" to={pathUrl(spaceId, c.id)}>{c.title}</Link>
+          <span className="text-set-dim">{' · '}{c.latest
+            ? (c.changed ? 'Saved text differs from edition ' : 'Saved text matches edition ') + c.latest
+            : 'No text edition yet'}</span>
+        </li>)}</ul>
+        {!!data.activities.length && <p className="mt-1 break-words">Review related activities in H5P Studio. {data.activities.map(a => a.title).join(', ')}</p>}
+        {data.truncated && <p>Showing up to 100 paths and 100 activities.</p>}
+      </>}
+      <button className="min-h-11 underline underline-offset-4" disabled={loading} onClick={reload}>Refresh saved text</button>
+    </div>}
+  </div>;
+}
+
 function LessonLinks({ spaceId, pageId, lessons }: Pick<LessonProps, 'spaceId' | 'pageId' | 'lessons'>) {
   if (!lessons?.length) return null;
   const links = lessons.map(({ pathId, index, total, title, assigned, done }) =>
@@ -52,6 +82,7 @@ function LessonLinks({ spaceId, pageId, lessons }: Pick<LessonProps, 'spaceId' |
       <summary className="cursor-pointer py-3 font-medium">Choose a lesson ({links.length})</summary>
       <div className="max-h-64 divide-y divide-set-border overflow-y-auto overscroll-contain px-1">{links}</div>
     </details>}
+    <TrainingImpact spaceId={spaceId} pageId={pageId} />
   </nav>;
 }
 

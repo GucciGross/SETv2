@@ -18,6 +18,10 @@ let vapidKeys: { publicKey: string; privateKey: string } | null = null;
 
 function ensureVapid() {
   if (vapidReady) return;
+  // A dual-origin installation can omit its canonical URL. Push then has
+  // no contact domain, but assignments and inbox entries must still work.
+  const origin = URL.parse(config.appUrl);
+  if (!origin?.hostname || !['http:', 'https:'].includes(origin.protocol)) return;
   let keys = { publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY };
   const file = path.join(config.dataDir, 'vapid.json');
   if (!keys.publicKey || !keys.privateKey) {
@@ -35,7 +39,12 @@ function ensureVapid() {
       return;
     }
   }
-  webpush.setVapidDetails(`mailto:support@${new URL(config.appUrl).hostname.replace(/^www\./, '')}`, keys.publicKey!, keys.privateKey!);
+  try {
+    webpush.setVapidDetails(`mailto:support@${origin.hostname.replace(/^www\./, '')}`, keys.publicKey!, keys.privateKey!);
+  } catch {
+    console.error('[push] Check the configured VAPID keys and application origin.');
+    return;
+  }
   vapidKeys = keys as { publicKey: string; privateKey: string };
   vapidReady = true;
 }

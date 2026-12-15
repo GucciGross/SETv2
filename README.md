@@ -81,6 +81,8 @@ Open **Compare SOP** on the current path and supply the replacement. SET highlig
 
 Comparison runs when you supply a replacement. Check removals and order manually. If both a heading and its text change, the lesson can appear as a removal and an addition. Use **New revision** for a complete replacement. **Clone with shared pages** keeps links to the original editable pages. A completion record alone cannot certify which wording someone read.
 
+To assign fixed wording, open **Text editions**, review the lessons and choose **Publish text to workspace**. Select the numbered edition, choose **Assign edition**, pick members and save. Their **My Tasks** links keep opening that text after you edit the source. Each edition has its own acknowledgements. The original **Assign** button still assigns live pages. On a lesson page, **Check training impact** lists related paths and activities. See [text editions, retention and export](docs/CONTENT_API.md).
+
 ## AI and subscriptions
 
 On your first visit, pick a starter kit or select **Skip setup** to leave your pages alone. SET then offers the AI options available for your role and server.
@@ -120,7 +122,7 @@ With the Model Context Protocol (MCP), a client such as Claude can request permi
 - Start with read-only access. Creating a training game requires write access and an editor or owner role. Ask the agent to return the draft for review. Publishing is a separate action.
 - Review or revoke grants under **Settings → MCP → Access**. Treat content returned to an external client as shared with that client.
 
-**Connector limitations.** The default stack advertises `/.well-known/` but serves OAuth metadata under `/api/.well-known/`. A fresh browser login can also lose the pending consent request. Test discovery and consent before relying on a connector. [Claude's remote connector](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) requires an HTTPS endpoint reachable from Anthropic's network on port 443. It cannot reach a loopback installation.
+**Connector setup.** Set `APP_URL` to the exact SET origin your client uses, including any port. Keep `/.well-known/`, `/api/`, `/login` and `/oauth/consent` on that origin. Sign in and check the workspace and return address before approving access. See [MCP discovery and consent](docs/MCP_AUTHORIZATION.md) for the supported flow and disposable browser test. [Claude's remote connector](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) requires a reachable HTTPS endpoint on port 443. It cannot reach a loopback installation.
 
 ### Local game builder
 
@@ -142,12 +144,19 @@ For Ollama in the same Compose project use `http://ollama:11434/v1`. Inside the 
 
 Switch from **Simple** to **Studio** to see more of the workspace. Press **Ctrl+K** or **Cmd+K** to search and run commands.
 
+- **[Canvas](docs/CANVAS.md)** lets you arrange page cards, images, shapes and text, then guide a class through frames and launch a published H5P activity. Saving shares the board and notes with workspace members.
 - **Pages and databases** support linked handbooks, backlinks, version history, comments, Markdown import and export, and table, board, calendar and gallery views.
 - **Notebooks** collect sources for research. Open citations to inspect a passage. With suitable providers, create flashcards, quizzes, study guides and audio overviews.
 - **Workspace settings** control roles and optional tools such as the canvas, dataset library and 3D viewer. Review [privileged actions](docs/PRIVILEGED_ACTIONS.md) before enabling code execution.
 - **Copilot** can work with workspace tools subject to role checks and [configured approvals](docs/COPILOT_APPROVALS.md). The optional [desktop companion](companion/) supports demonstrations and screen capture. Desktop input requires a separate machine opt-in. [Realtime voice](docs/CODEX_VOICE.md) is experimental.
 
+## Build with SET
+
+The [Content API](docs/CONTENT_API.md) supports scoped access to Markdown pages, text courses, personal lesson receipts and the shared canvas. Discover its OpenAPI contract at `/api/v1/openapi.json`. The [standalone example](examples/content/) embeds a Markdown editor and lesson reader in a Python-hosted app. Operators can also opt a workspace into [signed publication and receipt events](docs/EVENTS.md).
+
 ## Operating SET
+
+New attachments use local storage by default. Operators can configure [private S3-compatible storage](docs/ATTACHMENT_STORAGE.md) for one workspace or as the managed default. Back up remote objects separately. Existing files stay in their original store.
 
 ### Team access
 
@@ -173,6 +182,8 @@ For organization sign-in, configure `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CL
 With `SET_TLS=1`, generated certificates persist in the `web_certs` volume. If a previous installation used `./web/certs-not-mounted`, set `SET_TLS_CERT_DIR` to that directory before upgrading to retain the existing pair.
 
 ## Development
+
+See the [engineering ledger](docs/engineering/PROJECT_INFINITY.md) for migration coverage, disposable integration tests and remaining limitations.
 
 Use Node.js 22.12 or newer in the 22.x series. Install from the committed lockfiles. The following checks run from the repository root.
 

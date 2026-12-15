@@ -2,9 +2,12 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, BookOpen, KeyRound } from 'lucide-react';
 import { api, setToken } from '../lib/api';
+import { consentRequest } from '../lib/mcpUrl';
 import { useApp } from '../stores/app';
 import { AuthFrame, PasswordField, TwoWayChoice } from './PublicEntry';
 import SelfHost from './SelfHost';
+
+const pendingConsent = 'set_oidc_mcp';
 
 export default function Login() {
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -16,6 +19,7 @@ export default function Login() {
   const [sso, setSso] = useState<{ enabled: boolean; name: string } | null>(null);
   const [preview, setPreview] = useState<boolean | null>(null);
   const [params, setParams] = useSearchParams();
+  const request = consentRequest(params.get('mcp'));
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -25,11 +29,16 @@ export default function Login() {
     if (token) {
       setToken(token);
       params.delete('set_token');
-      setParams(params, { replace: true });
-      navigate('/app', { replace: true });
+      const id = consentRequest(sessionStorage.getItem(pendingConsent));
+      sessionStorage.removeItem(pendingConsent);
+      navigate(id ? '/oauth/consent?request=' + id : '/app', { replace: true });
+      return;
     }
     const ssoError = params.get('sso_error');
     if (ssoError) {
+      const id = consentRequest(sessionStorage.getItem(pendingConsent));
+      sessionStorage.removeItem(pendingConsent);
+      if (id) params.set('mcp', id);
       setError(`Single sign-on failed (${ssoError}) — try again or use email/password.`);
       params.delete('sso_error');
       setParams(params, { replace: true });
@@ -55,6 +64,10 @@ export default function Login() {
         : await api.post('/auth/register', { email, name: name.trim() || undefined, password });
       setToken(res.token);
       useApp.setState({ user: res.user });
+      if (request) {
+        navigate('/oauth/consent?request=' + request, { replace: true });
+        return;
+      }
       // return to a pending workspace invite if Login was reached from /join
       const pendingJoin = sessionStorage.getItem('set_join_token');
       if (pendingJoin) {
@@ -77,6 +90,7 @@ export default function Login() {
   return (
     <AuthFrame stableTop>
       <h1 className="set-display mb-7 text-balance text-center text-[clamp(2.25rem,11vw,2.65rem)]">{preview ? 'Private tester sign in' : 'Welcome to SET'}</h1>
+      {request && <p className="mb-5 text-center text-sm text-set-dim">Sign in to review an MCP access request. You can approve or deny it next.</p>}
       <form onSubmit={submit} className="space-y-5" aria-busy={busy}>
         {!preview && <div className="pb-1 text-sm">
           <TwoWayChoice label="Account access" options={['Sign in', 'Create account']} second={!login} disabled={busy}
@@ -106,7 +120,8 @@ export default function Login() {
           <div className="flex items-center gap-3 text-sm text-set-dim" aria-hidden>
             <span className="h-px flex-1 bg-set-border" /> or <span className="h-px flex-1 bg-set-border" />
           </div>
-          <a href="/api/auth/oidc/login" className="set-btn flex min-h-12 items-center justify-center gap-2">
+          <a href="/api/auth/oidc/login" className="set-btn flex min-h-12 items-center justify-center gap-2"
+            onClick={() => request ? sessionStorage.setItem(pendingConsent, request) : sessionStorage.removeItem(pendingConsent)}>
             <KeyRound size={16} aria-hidden className="shrink-0" />
             <span className="min-w-0 break-words">Continue with {sso.name}</span>
           </a>

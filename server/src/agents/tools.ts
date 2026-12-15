@@ -94,10 +94,10 @@ async function findPageByTitleOrId(ctx: ToolContext, ref: string): Promise<{ id:
 }
 
 /** AG-UI clips JSON at 4,000 characters after the engine adds hasScreenshot. */
-function taskPreview({ paths, started, tasks, practice }: Awaited<ReturnType<typeof listMyTasks>>) {
+function taskPreview({ paths, started, tasks, practice, editionAssignments }: Awaited<ReturnType<typeof listMyTasks>>) {
   const fits = (result: object) => JSON.stringify({ ...result, hasScreenshot: false }).length <= 4000;
   const review = practice ? { practice } : {};
-  const full = { paths, ...(started?.length ? { started } : {}), tasks, ...review };
+  const full = { paths, ...(editionAssignments?.length ? { editionAssignments } : {}), ...(started?.length ? { started } : {}), tasks, ...review };
   if (fits(full)) return full;
 
   // Leave room for one row of each kind even if JSON escapes every character.
@@ -109,11 +109,17 @@ function taskPreview({ paths, started, tasks, practice }: Awaited<ReturnType<typ
   const preview = {
     ...review, truncated: true, totalPaths: paths.length, totalTasks: tasks.length, route: '/app/tasks',
     paths: courses(paths),
+    ...(editionAssignments?.length ? {
+      totalEditionAssignments: editionAssignments.length,
+      editionAssignments: editionAssignments.slice(0, 8).map(e => ({
+        ...e, title: label(e.title), nextPageTitle: e.nextPageTitle && label(e.nextPageTitle),
+      })),
+    } : {}),
     ...(started?.length ? { started: courses(started), totalStarted: started.length } : {}),
     tasks: tasks.slice(0, 8).map(t => ({ ...t, pageTitle: label(t.pageTitle) })),
   };
   // Trim tails from the largest group first. Assignments win ties.
-  const groups = [preview.tasks, preview.started ?? [], preview.paths];
+  const groups = [preview.tasks, preview.started ?? [], preview.paths, preview.editionAssignments ?? []];
   while (!fits(preview)) {
     const largest = groups.reduce((a, b) => a.length >= b.length ? a : b);
     largest.pop();
@@ -325,7 +331,7 @@ export const TOOLS: ToolDef2[] = [
   },
   {
     name: 'list_my_tasks',
-    description: 'Find what I can resume. The paths list contains assignments and their due dates. The optional started list contains other courses I began. Includes my progress, next lessons, practice counts, next review time and open workspace checkboxes. For early rehearsal, link to /app/space/<spaceId>/practice?view=plan in the current workspace. Large lists return a preview with counts and a route to My Tasks.',
+    description: 'Find what I can resume. The paths list contains live assignments and their due dates. For editionAssignments use /app/space/<spaceId>/paths?path=<pathId>&edition=<editionId> to read the assigned text. The optional started list contains other courses I began. Includes my progress, next lessons, practice counts, next review time and open workspace checkboxes. For early rehearsal, link to /app/space/<spaceId>/practice?view=plan in the current workspace. Large lists return a preview with counts and a route to My Tasks.',
     parameters: { type: 'object', properties: {} },
     write: false,
     async run(_args, ctx) {

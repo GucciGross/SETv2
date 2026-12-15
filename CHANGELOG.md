@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Assign a numbered text edition from Learning Paths. Learners can resume it from Home or My Tasks after source edits, and review past editions with their own receipts. Migration 114 leaves live assignments unchanged. A path with assigned editions is protected from ordinary deletion.
+
+- Review learning path text before publication, compare changes, check affected training from a page, and export an edition. Personal lesson acknowledgements stay separate from live assignments and progress.
+- Save a shared canvas, present its frames, and launch a published H5P activity. Editors can recover from conflicting saves and viewers can use a text view.
+- Use the versioned Content API, OpenAPI contract, typed JavaScript client and standalone editor and reader examples. Optional signed events cover text publication and lesson acknowledgements.
+- Discover MCP through the web proxy, resume consent after sign-in and start with read access. Added structured results and tools for private course drafts, dependency review and canvas editing.
+- Keep local files or configure private S3-compatible storage for new attachments, including optional direct uploads, verification, quotas and cleanup. Review the [storage guide](docs/ATTACHMENT_STORAGE.md) before enabling it.
+- Assignments continue to work when optional push delivery has no valid application origin.
+- Apply additive migrations 110–114 with the matching web and server builds. See the [verification ledger](docs/engineering/PROJECT_INFINITY.md) before upgrading.
+
 ## v2.2.0-rc.1 (2026-12-11)
 
 ### Self-hosted training pilot

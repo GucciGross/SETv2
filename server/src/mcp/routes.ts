@@ -1,15 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import crypto from 'node:crypto';
-import jwt from 'jsonwebtoken';
-import { z } from 'zod';
 import { one, q } from '../db.js';
 import { config } from '../config.js';
-import { requireSpace } from '../lib/http.js';
-import { getUser, getRole } from '../lib/http.js';
+import { requireSpace, getRole } from '../lib/http.js';
 import { TOOLS, toolList } from './tools.js';
-import {
-  issuerUrl, storeCode, takeCode, pkceMatches, issueTokenPair, verifyMcpToken, isRevoked, touchToken, sha,
-} from './oauth.js';
+import { issuerUrl, verifyMcpToken, isRevoked, touchToken } from './oauth.js';
+import { mcpDiscovery, authorizationRoutes } from './authorization.js';
 
 /**
  * MCP 2025-11-25 server: Streamable HTTP JSON-RPC at POST /api/mcp,
@@ -76,7 +71,11 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         return {
           jsonrpc: '2.0',
           id,
-          result: { content: [{ type: 'text', text: JSON.stringify(result) }], isError: false },
+          result: {
+            content: [{ type: 'text', text: JSON.stringify(result) }],
+            ...(result && typeof result === 'object' && !Array.isArray(result) && { structuredContent: result }),
+            isError: false,
+          },
         };
       } catch (e: any) {
         const duration = Date.now() - started;
@@ -219,13 +218,14 @@ export async function mcpRoutes(app: FastifyInstance) {
 
     const authHeader = req.headers.authorization;
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : '';
+    const challenge = 'Bearer resource_metadata="' + issuerUrl(req) + '/.well-known/oauth-protected-resource"';
     if (!token) {
-      reply.status(401).header('www-authenticate', 'Bearer resource_metadata="' + issuerUrl(req) + '/.well-known/oauth-protected-resource"');
+      reply.status(401).header('www-authenticate', challenge);
       return { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Unauthorized: MCP requires a Bearer access token' } };
     }
     const claims = verifyMcpToken(token);
     if (!claims || (await isRevoked(token))) {
-      reply.status(401).header('www-authenticate', 'Bearer');
+      reply.status(401).header('www-authenticate', challenge + ', error="invalid_token"');
       return { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Invalid or revoked access token' } };
     }
     const role = await getRole(claims.sub, claims.space);
@@ -248,146 +248,8 @@ export async function mcpRoutes(app: FastifyInstance) {
     return res ?? reply.status(202).send();
   });
 
-  // ---- RFC 9728 / AS metadata + DCR ----
-  app.get('/.well-known/oauth-protected-resource', async (req) => ({
-    resource: issuerUrl(req) + '/api/mcp',
-    authorization_servers: [issuerUrl(req)],
-  }));
-
-  app.get('/.well-known/oauth-authorization-server', async (req) => {
-    const iss = issuerUrl(req);
-    return {
-      issuer: iss,
-      authorization_endpoint: iss + '/api/oauth/authorize',
-      token_endpoint: iss + '/api/oauth/token',
-      revocation_endpoint: iss + '/api/oauth/revoke',
-      registration_endpoint: iss + '/api/oauth/register',
-      response_types_supported: ['code'],
-      grant_types_supported: ['authorization_code', 'refresh_token'],
-      code_challenge_methods_supported: ['S256'],
-      token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
-      scopes_supported: ['mcp:read', 'mcp:write'],
-    };
-  });
-
-  app.post('/oauth/register', async (req, reply) => {
-    const body = z
-      .object({
-        client_name: z.string().min(1).max(120).default('MCP client'),
-        redirect_uris: z.array(z.string().url()).min(1).max(10),
-      })
-      .passthrough()
-      .safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: 'invalid_client_metadata', error_description: 'client_name and redirect_uris are required' });
-    const clientId = crypto.randomBytes(16).toString('hex');
-    await q(`INSERT INTO mcp_clients (client_id, client_name, redirect_uris) VALUES ($1, $2, $3)`, [
-      clientId,
-      body.data.client_name,
-      JSON.stringify(body.data.redirect_uris),
-    ]);
-    return {
-      client_id: clientId,
-      client_name: body.data.client_name,
-      redirect_uris: body.data.redirect_uris,
-      token_endpoint_auth_method: 'none',
-      grant_types: ['authorization_code', 'refresh_token'],
-      response_types: ['code'],
-      code_challenge_method: 'S256',
-    };
-  });
-
-  // ---- Authorization endpoint (renders consent via the web app) ----
-  app.get('/oauth/authorize', async (req, reply) => {
-    const u = new URL(req.url, issuerUrl(req));
-    const clientId = u.searchParams.get('client_id') ?? '';
-    const redirectUri = u.searchParams.get('redirect_uri') ?? '';
-    const challenge = u.searchParams.get('code_challenge') ?? '';
-    const method = u.searchParams.get('code_challenge_method') ?? '';
-    const state = u.searchParams.get('state') ?? '';
-    const resource = u.searchParams.get('resource') ?? '';
-    if (!clientId || !redirectUri || !challenge) {
-      return reply.code(400).send({ error: 'invalid_request', error_description: 'client_id, redirect_uri and code_challenge are required' });
-    }
-    if (method !== 'S256') {
-      return reply.code(400).send({ error: 'invalid_request', error_description: 'code_challenge_method must be S256' });
-    }
-    const client = await one<any>(`SELECT * FROM mcp_clients WHERE client_id = $1`, [clientId]);
-    if (!client || !(client.redirect_uris ?? []).includes(redirectUri)) {
-      return reply.code(400).send({ error: 'invalid_request', error_description: 'Unknown client or redirect_uri not registered' });
-    }
-    const user = getUser(req);
-    if (!user) {
-      const next = encodeURIComponent(req.url);
-      return reply.redirect(`/login?next=${next}`);
-    }
-    // authenticated: serve the consent page (web app route) with query passthrough
-    const consent = `/oauth/consent?client_id=${encodeURIComponent(clientId)}&client_name=${encodeURIComponent(client.client_name)}&redirect_uri=${encodeURIComponent(redirectUri)}&code_challenge=${encodeURIComponent(challenge)}&state=${encodeURIComponent(state)}&resource=${encodeURIComponent(resource)}`;
-    return reply.redirect(consent);
-  });
-
-  // Consent decision (called by the consent page after the user picks scope + space)
-  app.post('/oauth/consent', async (req, reply) => {
-    const user = getUser(req);
-    if (!user) return reply.code(401).send({ error: 'unauthorized' });
-    const body = z
-      .object({
-        clientId: z.string(),
-        spaceId: z.string(),
-        scope: z.enum(['mcp:read', 'mcp:read mcp:write']),
-        redirectUri: z.string().url(),
-        codeChallenge: z.string(),
-        state: z.string().default(''),
-      })
-      .parse(req.body);
-    const role = await getRole(user.id, body.spaceId);
-    if (!role) return reply.code(403).send({ error: 'No access to that workspace' });
-    const client = await one<any>(`SELECT * FROM mcp_clients WHERE client_id = $1`, [body.clientId]);
-    if (!client || !(client.redirect_uris ?? []).includes(body.redirectUri)) {
-      return reply.code(400).send({ error: 'invalid_request', error_description: 'Unknown client or redirect_uri' });
-    }
-    const code = storeCode(user.id, body.spaceId, body.clientId, body.scope, body.codeChallenge, body.redirectUri);
-    const sep = body.redirectUri.includes('?') ? '&' : '?';
-    const target = `${body.redirectUri}${sep}code=${encodeURIComponent(code)}&state=${encodeURIComponent(body.state)}`;
-    return { redirect_to: target };
-  });
-
-  app.post('/oauth/token', async (req, reply) => {
-    const b = req.body as any;
-    if (b?.grant_type === 'authorization_code') {
-      const rec = takeCode(String(b.code ?? ''));
-      if (!rec) return reply.code(400).send({ error: 'invalid_grant', error_description: 'Authorization code is invalid or expired' });
-      if (!b.redirect_uri || b.redirect_uri !== rec.redirectUri) {
-        return reply.code(400).send({ error: 'invalid_grant', error_description: 'redirect_uri mismatch' });
-      }
-      if (!pkceMatches(rec.challenge, String(b.code_verifier ?? ''))) {
-        return reply.code(400).send({ error: 'invalid_grant', error_description: 'PKCE verification failed' });
-      }
-      return issueTokenPair(rec.userId, rec.spaceId, rec.clientId, rec.scope);
-    }
-    if (b?.grant_type === 'refresh_token') {
-      let claims: any = null;
-      try {
-        claims = jwt.verify(String(b.refresh_token ?? ''), config.jwtSecret);
-      } catch {
-        return reply.code(400).send({ error: 'invalid_grant', error_description: 'Refresh token is invalid or expired' });
-      }
-      if (claims.typ !== 'refresh') return reply.code(400).send({ error: 'invalid_grant' });
-      const stored = await one<{ status: string }>(`SELECT status FROM mcp_tokens WHERE refresh_hash = $1`, [sha(b.refresh_token)]);
-      if (!stored || stored.status !== 'active') return reply.code(400).send({ error: 'invalid_grant', error_description: 'Token revoked' });
-      await q(`UPDATE mcp_tokens SET status = 'revoked' WHERE refresh_hash = $1`, [sha(b.refresh_token)]);
-      return issueTokenPair(claims.sub, claims.space, claims.client_id, claims.scope);
-    }
-    return reply.code(400).send({ error: 'unsupported_grant_type' });
-  });
-
-  app.post('/oauth/revoke', async (req, reply) => {
-    const b = req.body as any;
-    if (b?.token) {
-      await q(`UPDATE mcp_tokens SET status = 'revoked' WHERE token_hash = $1 OR refresh_hash = $1`, [sha(b.token)]).catch(() => {});
-    }
-    reply.status(200);
-    return {};
-  });
+  await mcpDiscovery(app); // Keep the original /api/.well-known/ aliases.
+  await app.register(authorizationRoutes);
 
   // ---- Management: stats, logs, token revoke (owner role via session JWT) ----
   app.get('/spaces/:spaceId/mcp/stats', async (req, reply) => {
@@ -401,9 +263,12 @@ export async function mcpRoutes(app: FastifyInstance) {
       [spaceId]
     );
     const clients = await q(
-      `SELECT c.client_id, c.client_name, c.last_seen_at, count(t.id)::int AS active_tokens
-       FROM mcp_clients c LEFT JOIN mcp_tokens t ON t.client_id = c.client_id AND t.status = 'active'
-       GROUP BY c.client_id, c.client_name, c.last_seen_at ORDER BY c.last_seen_at DESC NULLS LAST`,
+      `SELECT c.client_id, c.client_name, max(t.last_used_at) AS last_seen_at,
+              count(*) FILTER (WHERE t.status = 'active')::int AS active_tokens
+       FROM mcp_clients c JOIN mcp_tokens t ON t.client_id = c.client_id
+       WHERE t.space_id = $1
+       GROUP BY c.client_id, c.client_name ORDER BY last_seen_at DESC NULLS LAST`,
+      [spaceId],
     );
     const totals = await one(
       `SELECT count(*)::int AS calls_7d, round(100.0 * count(*) FILTER (WHERE ok) / greatest(count(*),1))::int AS success_rate

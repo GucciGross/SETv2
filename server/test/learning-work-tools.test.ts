@@ -19,6 +19,7 @@ function fixture(t: TestContext, assigned: ReturnType<typeof course>[], started:
       assert.deepEqual(params, [spaceId, userId]);
       return { rows: [practice] };
     }
+    if (sql.includes('FROM edition_assignments')) return { rows: [] };
     if (sql.includes('FROM learning_paths')) {
       assert.deepEqual(params, [spaceId, userId]);
       return { rows: [
@@ -68,6 +69,32 @@ test('workspaces without voluntary courses keep the existing response shape', as
   for (const response of [await copilot(), await mcp()]) {
     assert.deepEqual(Object.keys(response.result).sort(), ['paths', 'practice', 'tasks']);
   }
+});
+
+test('task readers keep assigned editions separate and bound to the signed-in learner', async t => {
+  const editions = Array.from({ length: 25 }, (_, index) => ({
+    pathId: crypto.randomUUID(), editionId: crypto.randomUUID(), number: index + 1,
+    assignedAt: new Date('2026-12-15T00:00:00.000Z'), title: 'Print studio', done: 1, total: 2,
+    nextIndex: 1, nextPageTitle: 'Drying the print',
+  }));
+  t.mock.method(pool, 'query', (async (sql: string, params: unknown[]) => {
+    if (sql.includes('FROM edition_assignments')) {
+      assert.deepEqual(params, [spaceId, userId]);
+      assert.match(sql, /r\.user_id = a\.user_id/);
+      assert.match(sql, /e\.snapshot->'lessons'/);
+      return { rows: editions };
+    }
+    if (sql.includes('WITH practice AS')) return { rows: [practice] };
+    return { rows: [] };
+  }) as any);
+  const mcp = await callTool('list_my_tasks', args, { spaceId, userId, role: 'viewer' });
+  assert.deepEqual(mcp.result.editionAssignments, editions);
+  assert.deepEqual(mcp.result.paths, []);
+  const { result } = await getTool('list_my_tasks')!.run(args, { spaceId, userId, provider: null });
+  assert.ok(JSON.stringify({ ...result, hasScreenshot: false }).length <= 4000);
+  assert.equal(result.totalEditionAssignments, 25);
+  assert.equal(result.editionAssignments[0].editionId, editions[0].editionId);
+  assert.equal(result.editionAssignments[0].nextPageId, undefined);
 });
 
 test('the AG-UI budget retains each group’s first action and full counts while MCP stays complete', async t => {

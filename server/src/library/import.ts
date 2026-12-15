@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { one } from '../db.js';
 import { config } from '../config.js';
+import { saveAttachment } from '../files/attachments.js';
 import { bus } from '../lib/events.js';
 import { ingestSource } from '../rag/search.js';
 import { getProvider, ensureBootstrapProvider } from '../llm/router.js';
@@ -89,17 +90,9 @@ export async function importModel(spaceId: string, name: string, ext: string, bu
 }
 
 export async function importFile(spaceId: string, name: string, ext: string, buf: Buffer) {
-  const dir = path.join(config.dataDir, 'files', spaceId);
-  fs.mkdirSync(dir, { recursive: true });
-  const stored = `${crypto.randomUUID()}${ext}`;
-  fs.writeFileSync(path.join(dir, stored), buf);
   const mime =
     ext === '.pdf' ? 'application/pdf' : ext === '.png' ? 'image/png' : ext === '.mp4' ? 'video/mp4' : 'application/octet-stream';
-  const file = await one<any>(
-    `INSERT INTO files (space_id, name, mime, size_bytes, path) VALUES ($1, $2, $3, $4, $5) RETURNING id, name, mime, size_bytes`,
-    [spaceId, name, mime, buf.length, path.join(dir, stored)]
-  );
-  return file!;
+  return saveAttachment(spaceId, name, mime, buf);
 }
 
 export async function importNotebookSource(

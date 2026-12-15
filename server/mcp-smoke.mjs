@@ -70,9 +70,15 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const badRedirect = await http('GET', `/oauth/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent('https://evil.example/x')}&response_type=code&code_challenge=${challenge}&code_challenge_method=S256`);
   check('authorize rejects unregistered redirect_uri', badRedirect.status === 400);
 
-  // unauthenticated user -> redirected to login
+  // The standalone consent page checks the session before showing the client.
   const unauth = await fetch(`http://localhost:4000/api/oauth/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&code_challenge=${challenge}&code_challenge_method=S256`, { redirect: 'manual' });
-  check('authorize redirects anonymous user to login', unauth.status === 302 && (unauth.headers.get('location') ?? '').includes('/login'));
+  const location = unauth.headers.get('location') ?? '';
+  check('authorize redirects to pending consent', unauth.status === 302 && /^\/oauth\/consent\?request=[a-f0-9]{64}$/.test(location));
+  const pending = await fetch(BASE + location);
+  check('anonymous browsers cannot read consent details', pending.status === 401);
+  const details = await http('GET', location);
+  check('consent details from registered client', details.status === 200 && details.json?.clientName === 'Smoke MCP Client'
+    && details.json.redirectUri === redirectUri);
 
   // consent as the logged-in user (read scope)
   const consent = await http('POST', '/oauth/consent', { clientId, spaceId: team.id, scope: 'mcp:read', redirectUri, codeChallenge: challenge, state: 'xyz' });

@@ -3,9 +3,10 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowUpRight, CheckSquare, Loader2, RotateCcw, Search, Square } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import PracticeLink from '../components/PracticeLink';
-import type { PageTask, TaskList } from '../lib/learningPaths';
+import { partitionEditions, type PageTask, type TaskList } from '../lib/learningPaths';
 import { useApiResource } from '../lib/useApiResource';
 import AssignmentLink from '../components/AssignmentLink';
+import { EditionAssignments } from '../components/EditionAssignmentLink';
 import { StudyNotes } from '../components/StudyNotes';
 import { useApp } from '../stores/app';
 
@@ -30,7 +31,8 @@ function Tasks({ spaceId }: { spaceId: string }) {
   const filter = useRef<HTMLInputElement>(null);
   const term = query.trim().toLowerCase();
   const tasks = data?.tasks.filter(task => [task.text, task.pageTitle].some(value => value.toLowerCase().includes(term))) ?? [];
-  const hasLearning = !!(data?.paths.length || data?.started?.length);
+  const editions = partitionEditions(pathsEnabled ? data?.editionAssignments : undefined);
+  const hasLearning = !!(data?.paths.length || data?.started?.length || editions.pending.length || editions.completed.length);
 
   useLayoutEffect(() => {
     if (pending || !nextFocus.current) return;
@@ -95,8 +97,9 @@ function Tasks({ spaceId }: { spaceId: string }) {
           </p>}
         <div className="mt-7 grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-8 sm:gap-12">
           {hasLearning && <div className="min-w-0 space-y-8">
+            <EditionAssignments spaceId={spaceId} assignments={editions.pending} />
             {[
-              { id: 'assignments', title: 'Assignments', paths: data.paths },
+              { id: 'assignments', title: data.editionAssignments?.length ? 'Live assignments' : 'Assignments', paths: data.paths },
               { id: 'continue-learning', title: 'Continue learning', paths: data.started },
             ].map(({ id, title, paths }) => !!paths?.length && (
               <section key={id} aria-labelledby={id}>
@@ -106,6 +109,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
                 </div>
               </section>
             ))}
+            <EditionAssignments spaceId={spaceId} assignments={editions.completed} completed />
           </div>}
           <section className="min-w-0" aria-labelledby="open-tasks">
             <div className="flex flex-wrap items-baseline justify-between gap-1 border-b border-set-border pb-3">

@@ -1,3 +1,5 @@
+import { consentLogin } from './mcpUrl';
+
 const TOKEN_KEY = 'set_token';
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY) ?? '';
@@ -30,7 +32,7 @@ async function request<T = any>(method: string, path: string, body?: any, signal
   // A rejected sign-in belongs to the form, including on /private/login.
   if (res.status === 401 && !(method === 'POST' && path === '/auth/login')) {
     clearToken();
-    window.location.href = '/login';
+    window.location.href = window.location.pathname === '/oauth/consent' ? consentLogin(window.location.search) : '/login';
     throw new ApiError(401, 'Session expired');
   }
   if (!res.ok) {
@@ -40,6 +42,31 @@ async function request<T = any>(method: string, path: string, body?: any, signal
   return res.json();
 }
 
+type UploadTicket = { id: string; url: string; headers: Record<string, string> };
+
+async function directUpload<T>(path: string, file: File, signal?: AbortSignal) {
+  const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  const sha256 = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+  const ticket = await request<UploadTicket>('POST', path + '/uploads',
+    { name: file.name, mime: file.type || 'application/octet-stream', size: file.size, sha256 }, signal);
+  // Never send a SET session, cookies or referrer to object storage.
+  const response = await fetch(ticket.url, {
+    method: 'PUT', headers: ticket.headers, body: file, signal,
+    credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
+  }).catch(error => {
+    if (signal?.aborted) throw error;
+    // A lost PUT response can still mean the bytes reached the provider.
+    return null;
+  });
+  if (response && !response.ok && response.status !== 412) throw new ApiError(response.status, 'Storage did not accept the upload.');
+  const finish = () => request<T>('POST', path + '/uploads/' + ticket.id + '/complete', {}, signal);
+  try { return await finish(); }
+  catch (error) {
+    if (signal?.aborted || (error instanceof ApiError && error.status < 500)) throw error;
+    return finish(); // The same reservation can be finalized more than once.
+  }
+}
+
 export const api = {
   get: <T = any>(path: string, signal?: AbortSignal) => request<T>('GET', path, undefined, signal),
   post: <T = any>(path: string, body?: any) => request<T>('POST', path, body),
@@ -47,6 +74,11 @@ export const api = {
   put: <T = any>(path: string, body?: any) => request<T>('PUT', path, body),
   del: <T = any>(path: string) => request<T>('DELETE', path),
   upload: async <T = any>(path: string, files: File[], fields?: Record<string, string>, signal?: AbortSignal) => {
+    if (/^\/spaces\/[a-f0-9-]{36}\/files$/i.test(path) && !fields && files.length === 1 &&
+        files[0].size >= 5 * 1024 * 1024 && files[0].size <= 100 * 1024 * 1024 && globalThis.crypto?.subtle) {
+      const storage = await request<{ direct: boolean }>('GET', path + '/storage', undefined, signal);
+      if (storage.direct) return directUpload<T>(path, files[0], signal);
+    }
     const form = new FormData();
     for (const f of files) form.append('files', f);
     for (const [k, v] of Object.entries(fields ?? {})) form.append(k, v);

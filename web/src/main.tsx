@@ -42,7 +42,6 @@ import PathsView from './views/PathsView';
 import SettingsView from './views/SettingsView';
 import StudyView from './views/StudyView';
 import H5PStudioView from './views/H5PStudioView';
-import CanvasView from './views/CanvasView';
 import LibraryView from './views/LibraryView';
 import TerminalView from './views/TerminalView';
 import DocsView from './views/DocsView';
@@ -127,7 +126,7 @@ const router = createBrowserRouter([
           { path: 'space/:spaceId/practice', element: <PracticeView /> },
           { path: 'space/:spaceId/activity', element: <ActivityView /> },
           { path: 'space/:spaceId/captures', element: <CapturesView /> },
-          { path: 'space/:spaceId/canvas', element: <CanvasView /> },
+          { path: 'space/:spaceId/canvas', element: optionalView('canvas', () => import('./views/CanvasView')) },
           { path: 'space/:spaceId/settings', element: <SettingsView /> },
         ],
       },

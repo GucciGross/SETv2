@@ -24,6 +24,6 @@ this mechanism.
 
 Raster images remain inline. Other uploads are served as downloads with
 `nosniff` and a sandbox Content-Security-Policy to prevent uploaded HTML/SVG
-from running as the application origin. No asset data or database rows are
-migrated or deleted. Dedicated object storage, malware scanning, upload quotas,
-and full session revocation remain separate work.
+from running as the application origin. [Attachment storage](ATTACHMENT_STORAGE.md)
+covers optional per-workspace S3-compatible buckets, quotas and direct uploads.
+Existing local files stay in place. Malware scanning is separate.

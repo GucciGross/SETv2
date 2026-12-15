@@ -1,11 +1,9 @@
 import type { FastifyInstance } from 'fastify';
-import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import AdmZip from 'adm-zip';
 import { one, q } from '../db.js';
 import { requireSpace } from '../lib/http.js';
-import { config } from '../config.js';
+import { saveAttachment } from '../files/attachments.js';
 import { mdToDoc } from '../lib/markdown.js';
 import { relinkSpace } from '../pages/routes.js';
 import { recordActivity } from './activity.js';
@@ -93,15 +91,8 @@ export async function importZipRoutes(app: FastifyInstance) {
       const base = path.basename(img.entryName);
       if (imageByBase.has(base)) continue;
       const ext = path.extname(base).toLowerCase();
-      const dir = path.join(config.dataDir, 'files', spaceId);
-      fs.mkdirSync(dir, { recursive: true });
-      const stored = `${crypto.randomUUID()}${ext}`;
-      fs.writeFileSync(path.join(dir, stored), img.getData());
-      const row = await one<any>(
-        `INSERT INTO files (space_id, name, mime, size_bytes, path) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [spaceId, base, `image/${ext.slice(1) === 'jpg' ? 'jpeg' : ext.slice(1)}`, img.header.size, path.join(dir, stored)]
-      );
-      imageByBase.set(base, `/api/files/${row!.id}`);
+      const row = await saveAttachment(spaceId, base, `image/${ext === '.jpg' ? 'jpeg' : ext.slice(1)}`, img.getData());
+      imageByBase.set(base, `/api/files/${row.id}`);
     }
 
     // 2. markdown pages: strip hash suffixes from titles, rewrite links & images

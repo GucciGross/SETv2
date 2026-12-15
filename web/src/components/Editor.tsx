@@ -21,7 +21,7 @@ import Youtube from '@tiptap/extension-youtube';
 import { Youtube as YoutubeIcon } from 'lucide-react';
 import { mdToDoc, docToMd } from '../lib/markdown';
 import { uuid } from '../lib/utils';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import EditorSuggestions from './EditorSuggestions';
 import EditorToolbar, { ToolbarButton as Btn } from './EditorToolbar';
 import {
@@ -263,15 +263,26 @@ function PageEditor({ markdown, onSave, onTyping, onWikiClick, onReady, debounce
     localStorage.setItem('set_editor_typewriter', typewriter ? '1' : '0');
   }, [typewriter]);
 
+  const [uploading, setUploading] = useState(0);
+  const [uploadError, setUploadError] = useState<{ file: File; message: string; page: string } | null>(null);
+
   const uploadImage = async (file: File): Promise<string | null> => {
-    const path = window.location.pathname.match(/space\/([0-9a-f-]{36})/);
+    const page = window.location.pathname;
+    const path = page.match(/space\/([0-9a-f-]{36})/);
     if (!path) return null;
+    setUploading(count => count + 1);
+    setUploadError(null);
     try {
       const r = await api.upload(`/spaces/${path[1]}/files`, [file]);
+      if (window.location.pathname !== page || editorSelf.current?.isDestroyed) return null;
       return `/api/files/${r.files[0].id}`;
-    } catch {
+    } catch (error) {
+      const message = error instanceof ApiError && error.status === 413
+        ? 'Image exceeds the upload limit or available storage.'
+        : 'Image upload failed. Check the connection and try again.';
+      setUploadError({ file, message, page });
       return null;
-    }
+    } finally { setUploading(count => count - 1); }
   };
 
   const editor = useEditor({
@@ -408,15 +419,18 @@ function PageEditor({ markdown, onSave, onTyping, onWikiClick, onReady, debounce
   if (!editor) return null;
   editorSelf.current = editor;
 
+  const insertImage = async (file: File) => {
+    const src = await uploadImage(file);
+    if (src && !editor.isDestroyed) editor.chain().focus().setImage({ src }).run();
+  };
+
   const pickImage = () => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';
-    input.onchange = async () => {
+    input.onchange = () => {
       const file = input.files?.[0];
-      if (!file) return;
-      const src = await uploadImage(file);
-      if (src && !editor.isDestroyed) editor.chain().focus().setImage({ src }).run();
+      if (file) void insertImage(file);
     };
     input.click();
   };
@@ -488,6 +502,16 @@ function PageEditor({ markdown, onSave, onTyping, onWikiClick, onReady, debounce
           <Btn icon={Redo2} title="Redo" action={() => editor.chain().focus().redo().run()} />
         </span>
       </EditorToolbar>
+      {uploading > 0 && <p role="status" className="py-2 text-sm text-set-dim">Uploading image…</p>}
+      {uploadError?.page === window.location.pathname && (
+        <div role="alert" className="flex flex-wrap items-center gap-x-3 text-sm">
+          <span className="text-set-err pt-1">{uploadError.message}</span>
+          <span className="flex gap-3">
+            <button type="button" className="min-h-11 min-w-11 underline" onClick={() => void insertImage(uploadError.file)}>Retry</button>
+            <button type="button" className="min-h-11 underline" onClick={() => setUploadError(null)}>Dismiss</button>
+          </span>
+        </div>
+      )}
       <EditorContent editor={editor} className={`prose-set max-w-none pt-2 ${focusMode ? 'editor-focus' : ''}`} />
 
       {/* table context controls */}

@@ -15,10 +15,12 @@ import { installRequestScope } from './security/request-scope.js';
 import { installHealth } from './ops/health.js';
 import { spaceRoutes } from './spaces/routes.js';
 import { pageRoutes } from './pages/routes.js';
+import { canvasRoutes } from './canvas/routes.js';
 import { databaseRoutes, pathRoutes } from './databases/routes.js';
 import { trainingRoutes } from './learning/import.js';
 import { practiceRoutes } from './learning/practice.js';
 import { revisionRoutes } from './learning/revision.js';
+import { contentRoutes } from './api/routes.js';
 import { draftRoutes } from './learning/drafts.js';
 import { studyNoteRoutes } from './learning/notes.js';
 import { ragRoutes } from './rag/routes.js';
@@ -43,6 +45,7 @@ import { activityRoutes } from './team/activity.js';
 import { importZipRoutes } from './team/importZip.js';
 import { codegraphRoutes } from './team/codegraph.js';
 import { mcpRoutes } from './mcp/routes.js';
+import { mcpDiscovery } from './mcp/authorization.js';
 import { skillsRoutes } from './skills/routes.js';
 import { onboardingRoutes } from './onboarding/routes.js';
 import { copilotKitRoutes } from './copilotkit/route.js';
@@ -89,6 +92,7 @@ async function main() {
     catch (err: any) { err.statusCode = 400; done(err); }
   });
   await app.register(clipRoutes, { prefix: '/api' });
+  await app.register(mcpDiscovery);
   await app.register(async (api) => {
     await authRoutes(api);
     await oidcRoutes(api);
@@ -102,11 +106,13 @@ async function main() {
     await spaceRoutes(api);
     await onboardingRoutes(api);
     await pageRoutes(api);
+    await canvasRoutes(api);
     await databaseRoutes(api);
     await pathRoutes(api);
     await trainingRoutes(api);
     await practiceRoutes(api);
     await revisionRoutes(api);
+    await api.register(contentRoutes, { prefix: '/v1' });
     await draftRoutes(api);
     await studyNoteRoutes(api);
     await ragRoutes(api);
