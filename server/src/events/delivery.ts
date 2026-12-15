@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { one, pool, q } from '../db.js';
+import { activeSpaceSql } from '../lib/cloud-access.js';
 
 const kind = z.enum(['course.published', 'lesson.completed']);
 const target = z.object({
@@ -74,7 +75,7 @@ async function sendNext(t: Target) {
     await db.query('BEGIN');
     const { rows: [row] } = await db.query(`SELECT id, event_type, edition_id, path_id, edition_number, occurred_at, attempts
       FROM edition_events WHERE space_id = $1 AND binding = $2 AND event_type = ANY($3)
-        AND state = 'pending' AND due_at <= now()
+        AND state = 'pending' AND due_at <= now() AND ${activeSpaceSql('space_id')}
       ORDER BY due_at, id LIMIT 1 FOR UPDATE SKIP LOCKED`, [t.spaceId, t.binding, t.types]);
     if (!row) {
       await db.query('COMMIT');

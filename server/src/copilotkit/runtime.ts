@@ -1,5 +1,6 @@
 import { CopilotRuntime, createCopilotRuntimeHandler } from '@copilotkit/runtime/v2';
 import { verifyToken, type JwtUser } from '../lib/tokens.js';
+import { isCloud } from '../lib/cloud-access.js';
 import { SetAgent } from './agent.js';
 import { SetTranscriptionService, transcriptionConfigured } from './transcribe.js';
 
@@ -34,7 +35,9 @@ export function buildCopilotKitHandler() {
       };
     },
     a2ui: {},
-    ...(transcriptionConfigured() ? { transcriptionService: new SetTranscriptionService() } : {}),
+    // Runtime transcription has no workspace context. Cloud uses the
+    // workspace-authorized /copilot/voice/transcribe endpoint.
+    ...(!isCloud() && transcriptionConfigured() ? { transcriptionService: new SetTranscriptionService() } : {}),
   });
 
   return createCopilotRuntimeHandler({

@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import { isCloud } from '../lib/cloud-access.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
@@ -22,6 +23,7 @@ async function extractPdfText(buf: Buffer): Promise<string> {
 }
 
 export async function extractWebText(url: string): Promise<{ title: string; text: string }> {
+  if (isCloud()) throw new Error('URL imports are disabled in SET Cloud. Paste text or upload a file.');
   const res = await fetch(url, { signal: AbortSignal.timeout(20000), headers: { 'user-agent': 'SET/2.0 (+self-hosted research tool)' } });
   if (!res.ok) throw new Error(`Fetch failed: HTTP ${res.status}`);
   const html = await res.text();
@@ -241,6 +243,7 @@ export async function ragRoutes(app: FastifyInstance) {
         .object({ url: z.string().url().optional(), text: z.string().optional(), name: z.string().optional(), kind: z.string().optional() })
         .parse(req.body);
       if (body.url) {
+        if (isCloud()) return reply.code(403).send({ error: 'Paste text or upload a file in SET Cloud.' });
         const { title, text } = await extractWebText(body.url);
         await makeSource('web', body.name ?? title, text, { uri: body.url });
       } else if (body.text) {

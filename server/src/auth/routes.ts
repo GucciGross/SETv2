@@ -11,6 +11,7 @@ import { sendMail, htmlEmail } from '../lib/mail.js';
 import { authRateLimited } from './rate-limit.js';
 import { presentedSession, revokeSession } from './session.js';
 import { deploymentSettings } from '../deployment.js';
+import { isCloud } from '../lib/cloud-access.js';
 import { previewEnabled, CLOUD_NOT_READY } from './preview.js';
 
 const creds = z.object({
@@ -21,8 +22,10 @@ const creds = z.object({
 
 async function createPersonalSpace(userId: string, name: string, database: Pick<PoolClient, 'query'> = pool) {
   const space = (await database.query(
-    `INSERT INTO spaces (name, kind, icon, owner_id) VALUES ($1, 'personal', '', $2) RETURNING id`,
-    [`${name}'s Vault`, userId])).rows[0];
+    isCloud()
+      ? `INSERT INTO spaces (name, kind, icon, owner_id) VALUES ($1, 'team', '', $2) RETURNING id`
+      : `INSERT INTO spaces (name, kind, icon, owner_id) VALUES ($1, 'personal', '', $2) RETURNING id`,
+    [isCloud() ? `${name}'s workspace` : `${name}'s Vault`, userId])).rows[0];
   await database.query(`INSERT INTO memberships (user_id, space_id, role) VALUES ($1, $2, 'owner')`, [userId, space.id]);
   await database.query(
     `INSERT INTO pages (space_id, title, icon, markdown) VALUES ($1, 'Welcome to SET', '', $2)`,
@@ -37,7 +40,11 @@ export async function authRoutes(app: FastifyInstance) {
     if (await authRateLimited(req.routeOptions.url ?? 'unknown', req.ip)) return reply.code(429).send({ error: 'Too many attempts — try again in a minute' });
     // Credentials only — an isSiteAdmin key on the body is ignored; the flag
     // is never client-settable and there is no first-user auto-promotion.
-    const parsed = creds.safeParse(req.body);
+    // A Cloud account cannot accept an email-addressed invitation until its
+    // mailbox owner sets a password. Never use the registrant's password here.
+    const parsed = creds.safeParse(isCloud()
+      ? { ...(req.body as object), password: crypto.randomBytes(32).toString('hex') }
+      : req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Invalid registration (password minimum 8 characters)' });
     const { email, name, password } = parsed.data;
     const hash = await bcrypt.hash(password, 10);
@@ -48,9 +55,28 @@ export async function authRoutes(app: FastifyInstance) {
         `INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3) ON CONFLICT (email) DO NOTHING
          RETURNING id, email, name, mascot, onboarding, session_version`,
         [email.toLowerCase(), name ?? email.split('@')[0], hash])).rows[0];
-      if (!user) { await client.query('ROLLBACK'); return reply.code(409).send({ error: 'Email already registered' }); }
+      if (!user) {
+        await client.query('ROLLBACK');
+        if (isCloud()) return { checkEmail: true };
+        return reply.code(409).send({ error: 'Email already registered' });
+      }
       await createPersonalSpace(user.id, user.name, client);
+      const setup = isCloud() ? crypto.randomBytes(32).toString('hex') : null;
+      if (setup) {
+        await client.query(`INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '1 hour')`,
+          [user.id, crypto.createHash('sha256').update(setup).digest('hex')]);
+      }
       await client.query('COMMIT');
+      if (setup) {
+        const link = `${config.appUrl.replace(/\/+$/, '')}/reset?token=${setup}`;
+        const { sent } = await sendMail({
+          to: user.email, subject: 'Set up your SET Cloud account',
+          text: `Choose your password within one hour:\n\n${link}\n\nIgnore this email if you did not request an account.`,
+          html: htmlEmail('Welcome to SET Cloud', 'Choose your password within one hour. Ignore this email if you did not request an account.', { label: 'Choose a password', url: link }),
+        });
+        if (!sent) req.log.warn('Cloud signup email delivery failed. Check the mail transport.');
+        return { checkEmail: true };
+      }
       return { token: signToken({ ...user, sessionVersion: user.session_version }), user };
     } catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }
@@ -148,6 +174,22 @@ export async function authRoutes(app: FastifyInstance) {
       const owned = (await client.query(
         `SELECT m.space_id FROM memberships m WHERE m.user_id = $1 AND m.role = 'owner'
          AND NOT EXISTS (SELECT 1 FROM memberships o WHERE o.space_id = m.space_id AND o.user_id <> $1 AND o.role = 'owner')`, [user.id])).rows;
+      if (isCloud()) {
+        // spaces.owner_id cascades on account deletion. Reassign shared
+        // workspaces first and serialize with checkout on solely owned ones.
+        await client.query(`UPDATE spaces s SET owner_id = (
+          SELECT m.user_id FROM memberships m WHERE m.space_id=s.id AND m.role='owner' AND m.user_id<>$1
+          ORDER BY m.created_at LIMIT 1) WHERE s.owner_id=$1 AND EXISTS (
+          SELECT 1 FROM memberships m WHERE m.space_id=s.id AND m.role='owner' AND m.user_id<>$1)`, [user.id]);
+        const ids = owned.map(o => o.space_id);
+        await client.query('SELECT id FROM spaces WHERE id=ANY($1::uuid[]) FOR UPDATE', [ids]);
+        const billing = await client.query(`SELECT status, checkout_id FROM cloud_subscriptions
+          WHERE space_id=ANY($1::uuid[]) FOR UPDATE`, [ids]);
+        if (billing.rows.some(b => b.checkout_id || !['canceled','incomplete_expired','unsubscribed'].includes(b.status))) {
+          await client.query('ROLLBACK');
+          return reply.code(409).send({ error: 'Transfer ownership or wait for paid subscriptions and open checkouts to end before deleting this account.' });
+        }
+      }
       for (const o of owned) await client.query('DELETE FROM spaces WHERE id = $1', [o.space_id]);
       await client.query('UPDATE pages SET created_by = NULL WHERE created_by = $1', [user.id]);
       await client.query('UPDATE page_versions SET edited_by = NULL WHERE edited_by = $1', [user.id]);

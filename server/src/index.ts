@@ -101,7 +101,8 @@ async function main() {
       const { oidcEnabled } = await import('./auth/oidc.js');
       const { previewEnabled } = await import('./auth/preview.js');
       const { edition, exposure, revision } = deployment;
-      return { version: '2.2.0-rc.1', deployment: { edition, exposure, revision }, privatePreview: previewEnabled(), sso: { enabled: oidcEnabled(), name: config.oidc.displayName } };
+      return { version: '2.2.0-rc.1', deployment: { edition, exposure, revision }, privatePreview: previewEnabled(),
+        registrationOpen: config.registrationOpen && !previewEnabled(), sso: { enabled: oidcEnabled(), name: config.oidc.displayName } };
     });
     await spaceRoutes(api);
     await onboardingRoutes(api);
@@ -117,7 +118,7 @@ async function main() {
     await studyNoteRoutes(api);
     await ragRoutes(api);
     await subjectRoutes(api);
-    await researchRoutes(api);
+    if (deployment.edition !== 'cloud') await researchRoutes(api);
     await companionRoutes(api);
     await llmRoutes(api);
     await agentRoutes(api);

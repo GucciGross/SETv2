@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { api } from './api';
+import { ACCESS_REQUIRED, api } from './api';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -29,4 +29,14 @@ it('still clears expired sessions on protected routes', async () => {
   expect(removeItem).toHaveBeenCalledWith('set_token');
   expect(request).toHaveBeenCalledWith('/api/assets/session', expect.objectContaining({ method: 'DELETE' }));
   expect(location.href).toBe('/login');
+});
+
+it('reports the affected workspace on a 402 without signing out', async () => {
+  const { request, removeItem } = signedOut();
+  const dispatch = vi.fn();
+  vi.stubGlobal('window', { dispatchEvent: dispatch });
+  request.mockResolvedValueOnce(Response.json({ error: 'Access required' }, { status: 402 }));
+  await expect(api.get('/spaces/team/pages')).rejects.toMatchObject({ status: 402 });
+  expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: ACCESS_REQUIRED, detail: 'team' }));
+  expect(removeItem).not.toHaveBeenCalled();
 });

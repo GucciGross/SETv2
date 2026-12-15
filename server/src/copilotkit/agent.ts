@@ -2,7 +2,7 @@ import { Observable } from 'rxjs';
 import type { BaseEvent, RunAgentInput, Message } from '@ag-ui/core';
 import { EventType } from '@ag-ui/core';
 import { AbstractAgent } from '@ag-ui/client';
-import { one } from '../db.js';
+import { getRole } from '../lib/http.js';
 import type { ChatMessage, ToolDef } from '../llm/router.js';
 import { runAgentLoop, BASE_SYSTEM_PROMPT, type AgentContext } from '../agents/engine.js';
 
@@ -75,11 +75,7 @@ export class SetAgent extends AbstractAgent {
           if (!spaceId) throw new Error('No spaceId provided (forwardedProps.spaceId)');
 
           // Membership gate — parity with the legacy requireSpace guard.
-          const membership = await one<any>(
-            `SELECT role FROM memberships WHERE user_id = $1 AND space_id = $2`,
-            [user.id, spaceId]
-          );
-          if (!membership) throw new Error('You are not a member of this workspace');
+          if (!(await getRole(user.id, spaceId))) throw new Error('Workspace access is unavailable.');
 
           const lastUser = [...input.messages].reverse().find((m) => m.role === 'user');
           const message = lastUser ? messageText(lastUser) : '';

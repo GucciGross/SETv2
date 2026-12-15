@@ -73,7 +73,6 @@ export async function inviteOne(spaceId: string, inviter: Inviter, email: string
       { label: 'Accept the invite', url: link }
     ),
   });
-  if (!sent) console.log(`[spaces] invite link for ${email} (email not configured): ${link}`);
   return { email, result: 'invited', emailed: sent, ...(sent ? {} : { link }) };
 }
 

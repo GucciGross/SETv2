@@ -1,15 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { one, q } from '../db.js';
+import { one, pool, q } from '../db.js';
 import { requireResourceSpace, requireSpace, rid } from '../lib/http.js';
-import { PROVIDER_PRESETS, testProvider } from './router.js';
-import { config } from '../config.js';
+import { customAllowed, MANAGED, managedUrl, protectedProvider, providerPresets, testProvider, type Provider } from './router.js';
+import { isCloud } from '../lib/cloud-access.js';
 import { gameBuilderRoutes } from './gameBuilder.js';
 
 export async function llmRoutes(app: FastifyInstance) {
   await gameBuilderRoutes(app);
-  app.get('/providers/presets', async () => ({ presets: PROVIDER_PRESETS }));
+  app.get('/providers/presets', async () => ({ presets: providerPresets() }));
 
   // Zero-config brain: probe the usual suspects for LLM servers running on
   // the host machine or alongside the compose stack. Ollama speaks /api/tags,
@@ -41,6 +41,7 @@ export async function llmRoutes(app: FastifyInstance) {
   app.get('/spaces/:spaceId/ai/detect-local', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (isCloud()) return { servers: [] };
     const found = await Promise.all(LOCAL_CANDIDATES.map((c) => probeLocal(c.kind, c.base)));
     const servers: { kind: string; baseUrl: string; models: string[] }[] = [];
     for (const s of found) {
@@ -57,7 +58,7 @@ export async function llmRoutes(app: FastifyInstance) {
       [spaceId]
     );
     // gatewayEnabled tells the UI whether the managed SET Cloud card can be offered
-    return { providers: rows, gatewayEnabled: !!config.gatewayUrl };
+    return { providers: rows, gatewayEnabled: !!managedUrl() };
   });
 
   // SET Cloud (PLAN.md Phase 5): enable the managed provider — issues a
@@ -68,25 +69,33 @@ export async function llmRoutes(app: FastifyInstance) {
   app.post('/spaces/:spaceId/providers/platform', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
-    if (!config.gatewayUrl) {
-      return reply.code(400).send({ error: 'LLM gateway not configured on this server (GATEWAY_URL)' });
-    }
+    const gateway = managedUrl();
+    if (!gateway) return reply.code(400).send({ error: 'Managed AI is disabled on this server' });
     const body = z.object({ isDefault: z.boolean().optional(), chatModel: z.string().max(200).optional() }).parse(req.body ?? {});
-    const existing = await one<{ id: string }>(
-      `SELECT id FROM providers WHERE space_id = $1 AND name = 'SET Cloud (managed)'`,
-      [spaceId]
-    );
-    if (existing) return reply.code(409).send({ error: 'SET Cloud is already enabled for this workspace' });
-    const key = `sk-set-${randomBytes(24).toString('hex')}`;
-    await one(`INSERT INTO gateway_keys (space_id, name, key) VALUES ($1, 'set-cloud', $2)`, [spaceId, key]);
-    if (body.isDefault !== false) await q(`UPDATE providers SET is_default = false WHERE space_id = $1`, [spaceId]);
-    const provider = await one<any>(
-      `INSERT INTO providers (space_id, name, base_url, api_key, chat_model, is_default)
-       VALUES ($1, 'SET Cloud (managed)', $2, $3, $4, $5)
-       RETURNING id, name, base_url, chat_model, is_default`,
-      [spaceId, config.gatewayUrl, key, body.chatModel ?? config.bootstrapLlm.chatModel ?? null, body.isDefault !== false]
-    );
-    return { provider };
+    const db = await pool.connect();
+    try {
+      await db.query('BEGIN');
+      await db.query('SELECT id FROM spaces WHERE id = $1 FOR UPDATE', [spaceId]);
+      if ((await db.query('SELECT id FROM providers WHERE space_id = $1 AND name = $2', [spaceId, MANAGED])).rowCount) {
+        await db.query('ROLLBACK');
+        return reply.code(409).send({ error: 'SET Cloud is already enabled for this workspace' });
+      }
+      const key = `sk-set-${randomBytes(24).toString('hex')}`;
+      await db.query(`INSERT INTO gateway_keys (space_id, name, key) VALUES ($1, 'set-cloud', $2)`, [spaceId, key]);
+      if (body.isDefault !== false) await db.query('UPDATE providers SET is_default = false WHERE space_id = $1', [spaceId]);
+      const result = await db.query(
+        `INSERT INTO providers (space_id, name, base_url, api_key, chat_model, is_default, operator_managed)
+         VALUES ($1, $2, $3, $4, $5, $6, true)
+         RETURNING id, name, base_url, chat_model, is_default`,
+        [spaceId, MANAGED, gateway, key, body.chatModel ?? process.env.GATEWAY_CHAT_MODEL?.trim(), body.isDefault !== false]);
+      await db.query('COMMIT');
+      return { provider: result.rows[0] };
+    } catch (error) {
+      await db.query('ROLLBACK');
+      throw error;
+    } finally {
+      db.release();
+    }
   });
 
   // usage summary for the Settings dashboard: per-model totals + daily series
@@ -135,6 +144,8 @@ export async function llmRoutes(app: FastifyInstance) {
         isDefault: z.boolean().optional(),
       })
       .parse(req.body);
+    if (!customAllowed({ space_id: spaceId, name: body.name, base_url: body.baseUrl, api_key: body.apiKey ?? null }))
+      return reply.code(400).send({ error: 'Use an allowed provider URL, name and personal API key' });
     if (body.isDefault) await q(`UPDATE providers SET is_default = false WHERE space_id = $1`, [spaceId]);
     const provider = await one<any>(
       `INSERT INTO providers (space_id, name, base_url, api_key, chat_model, embed_model, is_default)
@@ -158,6 +169,18 @@ export async function llmRoutes(app: FastifyInstance) {
         isDefault: z.boolean().optional(),
       })
       .parse(req.body);
+    const p = await one<Provider>('SELECT * FROM providers WHERE id = $1 AND space_id = $2', [id, ctx.spaceId]);
+    if (!p) return reply.code(404).send({ error: 'Provider not found' });
+    if (protectedProvider(p)) {
+      if (ctx.role !== 'owner' || body.name !== undefined || body.baseUrl !== undefined || body.apiKey !== undefined)
+        return reply.code(403).send({ error: 'Managed provider credentials and endpoints are fixed by the server' });
+    } else {
+      if (body.baseUrl && body.baseUrl !== p.base_url && p.api_key && body.apiKey === undefined)
+        return reply.code(400).send({ error: 'Supply a new key or clear it when changing the provider URL' });
+      if (!customAllowed({ ...p, name: body.name ?? p.name, base_url: body.baseUrl ?? p.base_url,
+        api_key: body.apiKey === undefined ? p.api_key : body.apiKey }))
+        return reply.code(400).send({ error: 'Use an allowed provider URL, name and personal API key' });
+    }
     if (body.isDefault) await q(`UPDATE providers SET is_default = false WHERE space_id = $1`, [ctx.spaceId]);
     const sets: string[] = [];
     const vals: any[] = [id];
@@ -178,30 +201,30 @@ export async function llmRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'providers', id, 'editor');
     if (!ctx) return;
-    // the SET Cloud provider's api_key IS a gateway key — revoke it too
-    const p = await one<{ name: string; api_key: string | null }>(`SELECT name, api_key FROM providers WHERE id = $1`, [id]);
-    if (p?.name === 'SET Cloud (managed)' && p.api_key) {
-      await q(`UPDATE gateway_keys SET revoked_at = now() WHERE key = $1`, [p.api_key]);
-    }
-    await q(`DELETE FROM providers WHERE id = $1`, [id]);
+    const p = await one<Provider>('SELECT * FROM providers WHERE id = $1 AND space_id = $2', [id, ctx.spaceId]);
+    if (!p) return reply.code(404).send({ error: 'Provider not found' });
+    if (protectedProvider(p) && ctx.role !== 'owner') return reply.code(403).send({ error: 'Owner access required' });
+    await q(`WITH removed AS (DELETE FROM providers WHERE id = $1 AND space_id = $2 RETURNING api_key)
+      UPDATE gateway_keys SET revoked_at = now() WHERE space_id = $2 AND key IN (SELECT api_key FROM removed)`,
+      [id, ctx.spaceId]);
     return { ok: true };
   });
 
   app.post('/providers/:id/test', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'providers', id);
+    const ctx = await requireResourceSpace(req, reply, 'providers', id, 'editor');
     if (!ctx) return;
-    const p = await one<{ base_url: string; api_key: string | null; chat_model: string | null }>(
-      `SELECT base_url, api_key, chat_model FROM providers WHERE id = $1`,
-      [id]
-    );
-    return testProvider(p!.base_url, p!.api_key, p!.chat_model);
+    const p = await one<Provider>('SELECT * FROM providers WHERE id = $1 AND space_id = $2', [id, ctx.spaceId]);
+    if (!p) return reply.code(404).send({ error: 'Provider not found' });
+    return testProvider(p, p.chat_model);
   });
 
   app.post('/spaces/:spaceId/providers/test', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
     const body = z.object({ baseUrl: z.string().url(), apiKey: z.string().optional().nullable(), model: z.string().optional().nullable() }).parse(req.body);
-    return testProvider(body.baseUrl, body.apiKey ?? null, body.model ?? null);
+    const target = { space_id: spaceId, name: '', base_url: body.baseUrl, api_key: body.apiKey ?? null };
+    if (!customAllowed(target)) return reply.code(400).send({ error: 'Use an allowed provider URL and personal API key' });
+    return testProvider(target, body.model ?? null);
   });
 }

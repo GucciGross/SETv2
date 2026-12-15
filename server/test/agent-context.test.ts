@@ -2,6 +2,37 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { pool } from '../src/db.js';
 import { runAgentLoop } from '../src/agents/engine.js';
+import { getTool } from '../src/agents/tools.js';
+
+test('agent tools reject a foreign notebook before reading chunks or generating a deck', async t => {
+  const ctx = { spaceId: crypto.randomUUID(), userId: crypto.randomUUID(), provider: null };
+  const own = crypto.randomUUID(), foreign = crypto.randomUUID();
+  t.mock.method(pool, 'query', (async (sql: string, params: string[]) => {
+    if (sql.includes('FROM notebooks')) {
+      if (sql.includes('ORDER BY created_at')) {
+        assert.deepEqual(params, [ctx.spaceId]);
+        return { rows: [{ id: own }] };
+      }
+      assert.match(sql, /WHERE id = \$1 AND space_id = \$2/);
+      assert.equal(params[1], ctx.spaceId);
+      return { rows: params[0] === own ? [{ id: own }] : [] };
+    }
+    assert.match(sql, /FROM chunks/);
+    assert.deepEqual(params, [own]);
+    return { rows: [] };
+  }) as any);
+  const search = getTool('search_knowledge')!;
+  const generate = getTool('generate_study_material')!;
+  for (const notebookId of [foreign, '', [own]]) {
+    for (const tool of [search, generate]) {
+      const result = await tool.run({ notebookId, query: 'orientation', kind: 'quiz', pageRef: 'Introduction' }, ctx);
+      assert.deepEqual(result, { ok: false, result: { error: 'Notebook not found' } });
+    }
+  }
+  for (const notebookId of [own, undefined]) {
+    assert.deepEqual(await search.run({ notebookId, query: 'orientation' }, ctx), { ok: true, result: { hits: [] } });
+  }
+});
 
 for (const clientThreadId of ['client-thread', crypto.randomUUID()]) {
   test(`Copilot DB history keeps prior context for ${clientThreadId.length === 36 ? 'UUID' : 'named'} threads and scopes resource reads`, async () => {

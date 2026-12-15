@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { api } from '../lib/api';
+import { useApp } from '../stores/app';
 import { isRunNotebook } from '../lib/utils';
 import { BookOpen, Plus, FolderPlus, Telescope } from 'lucide-react';
 
 export default function NotebookList() {
   const { spaceId } = useParams();
+  const cloud = useApp(s => !!s.spaces.find(space => space.id === spaceId)?.cloud);
   const navigate = useNavigate();
   const [notebooks, setNotebooks] = useState<any[]>([]);
   const [subjects, setSubjects] = useState<any[]>([]);
@@ -23,8 +25,8 @@ export default function NotebookList() {
 
   // deep-research run notebooks live under Deep Research, not here — mixing
   // them in is how the same question used to appear as five near-identical cards
-  const runNotebooks = notebooks.filter(isRunNotebook);
-  const mine = notebooks.filter((n) => !isRunNotebook(n));
+  const runNotebooks = cloud ? [] : notebooks.filter(isRunNotebook);
+  const mine = cloud ? notebooks : notebooks.filter((n) => !isRunNotebook(n));
 
   const newSubject = async () => {
     const t = window.prompt('Subject name (e.g. BIO 201, Thesis, Spanish)');

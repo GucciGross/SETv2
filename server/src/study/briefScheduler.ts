@@ -1,4 +1,5 @@
 import { one, q } from '../db.js';
+import { activeSpaceSql } from '../lib/cloud-access.js';
 import { computeBrief, writeBriefToDaily } from './brief.js';
 
 /**
@@ -63,7 +64,7 @@ export interface DeliveryResult {
 /** Deliver the brief for one user: stamp the daily note + in-app notification + push. */
 export async function deliverBrief(userId: string, onlySpaceId?: string): Promise<DeliveryResult[]> {
   const memberships = await q<{ space_id: string; role: string }>(
-    `SELECT space_id, role FROM memberships WHERE user_id = $1 AND role <> 'viewer'`,
+    `SELECT space_id, role FROM memberships WHERE user_id = $1 AND role <> 'viewer' AND ${activeSpaceSql('space_id')}`,
     [userId]
   );
   const spaces = onlySpaceId ? memberships.filter((m) => m.space_id === onlySpaceId) : memberships;

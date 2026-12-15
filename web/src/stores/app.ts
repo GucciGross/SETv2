@@ -15,13 +15,25 @@ export interface User {
   /** Server-computed from users.is_site_admin; never client-settable. */
   isSiteAdmin?: boolean;
 }
+export interface CloudSubscription {
+  active: boolean;
+  status: string;
+  paidThrough: string | null;
+  cancelAtPeriodEnd: boolean;
+  canManage: boolean;
+  hasCustomer: boolean;
+  checkoutEnabled: boolean;
+}
 export interface Space {
   id: string;
   name: string;
   kind: string;
   icon: string;
   role: string;
+  cloud?: CloudSubscription;
 }
+
+const locked = (space?: Space) => !!space?.cloud && !space.cloud.active;
 export interface PageMeta {
   id: string;
   parent_id: string | null;
@@ -48,7 +60,8 @@ interface AppState {
    *  and is the default; 'studio' exposes every surface. Persisted locally. */
   shellMode: 'simple' | 'studio';
   setShellMode: (m: 'simple' | 'studio') => void;
-  loadSpaces: () => Promise<void>;
+  loadSpaces: (preferred?: string) => Promise<void>;
+  updateSubscription: (spaceId: string, cloud: CloudSubscription) => void;
   loadPages: (spaceId: string) => Promise<void>;
   loadSurfaces: (spaceId: string) => Promise<void>;
   setCurrentSpace: (spaceId: string) => void;
@@ -93,15 +106,24 @@ export const useApp = create<AppState>((set, get) => ({
     localStorage.setItem('set_shell_mode', m);
   },
 
-  loadSpaces: async () => {
-    const { spaces } = await api.get('/spaces');
+  loadSpaces: async (preferred) => {
+    const { spaces } = await api.get<{ spaces: Space[] }>('/spaces');
+    const current = get().spaces.find(s => s.id === get().currentSpaceId);
+    const next = spaces.find(s => s.id === (preferred ?? get().currentSpaceId))
+      ?? spaces.find(s => s.cloud?.active) ?? spaces[0];
     set({ spaces });
-    const current = get().currentSpaceId;
-    if (!current && spaces.length) get().setCurrentSpace(spaces[0].id);
+    if (next && (current?.id !== next.id || locked(current) !== locked(next))) get().setCurrentSpace(next.id);
+  },
+
+  updateSubscription: (spaceId, cloud) => {
+    const space = get().spaces.find(s => s.id === spaceId);
+    if (!space?.cloud) return;
+    set({ spaces: get().spaces.map(s => s.id === spaceId ? { ...s, cloud } : s) });
+    if (get().currentSpaceId === spaceId && space.cloud.active !== cloud.active) get().setCurrentSpace(spaceId);
   },
 
   loadSurfaces: async (spaceId) => {
-    if (get().currentSpaceId !== spaceId) return;
+    if (get().currentSpaceId !== spaceId || locked(get().spaces.find(s => s.id === spaceId))) return;
     const request = ++surfaceRequest;
     try {
       const { settings } = await api.get(`/spaces/${spaceId}/settings`);
@@ -114,7 +136,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   loadPages: async (spaceId) => {
-    if (get().currentSpaceId !== spaceId) return;
+    if (get().currentSpaceId !== spaceId || locked(get().spaces.find(s => s.id === spaceId))) return;
     const request = ++pageRequest;
     const { pages } = await api.get(`/spaces/${spaceId}/pages`);
     if (request !== pageRequest || get().currentSpaceId !== spaceId) return;
@@ -122,8 +144,19 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   setCurrentSpace: (spaceId) => {
+    ++pageRequest;
+    ++surfaceRequest;
     set({ currentSpaceId: spaceId, pages: [], presence: [], surfaces: DEFAULT_SURFACES });
-    get().loadPages(spaceId);
+    if (locked(get().spaces.find(s => s.id === spaceId))) {
+      const old = get().ws;
+      if (old) {
+        old.onclose = null;
+        old.close();
+        set({ ws: null });
+      }
+      return;
+    }
+    void get().loadPages(spaceId).catch(() => {});
     get().connectWs(spaceId);
   },
 
@@ -149,6 +182,7 @@ export const useApp = create<AppState>((set, get) => ({
         }
       };
       ws.onmessage = (e) => {
+        if (get().ws !== ws) return;
         try {
           const msg = JSON.parse(e.data);
           const ev = msg.type === 'event' ? msg.event : null;

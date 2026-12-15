@@ -1,6 +1,7 @@
 # Managed multi-tenant SET Cloud, NOT simply a public self-hosted installation.
 # Public self-hosting uses docker-compose.hosted.yml instead.
-# docker compose -f docker-compose.yml -f docker-compose.cloud.yml --profile cloud up -d
+# docker compose -f docker-compose.yml -f docker-compose.cloud.yml up -d
+# Add --profile cloud and GATEWAY_ENABLED=1 only for managed AI.
 services:
   server:
     build:
@@ -27,10 +28,13 @@ services:
       OIDC_NAME: ${OIDC_NAME:-SSO}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
-      HF_TOKEN: ${HF_TOKEN:-}
-      WANDGX_URL: ${WANDGX_URL:-}
-      WANDGX_TOKEN: ${WANDGX_TOKEN:-}
-      WANDGX_WEBHOOK_SECRET: ${WANDGX_WEBHOOK_SECRET:-}
+      SET_CLOUD_PRICE_ID: ${SET_CLOUD_PRICE_ID:-}
+      TELEMETRY_ENABLED: "0"
+      HF_TOKEN: ""
+      RAGFLOW_URL: ""
+      RAGFLOW_API_KEY: ""
+      TRANSCRIBE_BASE_URL: ""
+      TRANSCRIBE_API_KEY: ""
       SEED_DEMO: "0"
       # Platform secrets stay in the gateway, never tenant-editable providers.
       LLM_BASE_URL: ""
@@ -38,6 +42,8 @@ services:
       LLM_CHAT_MODEL: ""
       LLM_EMBED_MODEL: ""
       GATEWAY_URL: http://gateway:4100/v1
+      GATEWAY_ENABLED: ${GATEWAY_ENABLED:-0}
+      GATEWAY_CHAT_MODEL: ${GATEWAY_CHAT_MODEL:-}
 
   gateway:
     build: ./gateway
@@ -45,9 +51,10 @@ services:
     environment:
       DATABASE_URL: postgres://set:${POSTGRES_PASSWORD:-set}@db:5432/set
       SET_DEPLOYMENT_MODE: cloud
-      GATEWAY_UPSTREAM_URL: ${GATEWAY_UPSTREAM_URL:-${LLM_BASE_URL:-}}
-      GATEWAY_UPSTREAM_KEY: ${GATEWAY_UPSTREAM_KEY:-${LLM_API_KEY:-}}
-      GATEWAY_PRICES: ${GATEWAY_PRICES:-{}}
+      GATEWAY_ENABLED: ${GATEWAY_ENABLED:-0}
+      GATEWAY_UPSTREAM_URL: ${GATEWAY_UPSTREAM_URL:-}
+      GATEWAY_UPSTREAM_KEY: ${GATEWAY_UPSTREAM_KEY:-}
+      GATEWAY_PRICES: ${GATEWAY_PRICES:-}
       GATEWAY_RATE_LIMIT_PER_MIN: ${GATEWAY_RATE_LIMIT_PER_MIN:-120}
     depends_on:
       db:

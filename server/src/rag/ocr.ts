@@ -1,4 +1,5 @@
 import { one } from '../db.js';
+import { isCloud } from '../lib/cloud-access.js';
 
 /**
  * OCR fallback for scanned PDFs via Firecrawl AnyDoc (`POST /v2/parse`).
@@ -8,6 +9,7 @@ import { one } from '../db.js';
  */
 
 export async function firecrawlConfig(spaceId: string): Promise<{ key: string | null; url: string | null }> {
+  if (isCloud()) return { key: null, url: null };
   const settings = await one<{ data: any }>(`SELECT data FROM settings WHERE space_id = $1`, [spaceId]);
   const cfg = settings?.data?.research ?? {};
   return { key: cfg.firecrawlKey ?? null, url: cfg.firecrawlUrl ?? null };

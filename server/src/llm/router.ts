@@ -1,5 +1,6 @@
 import { one } from '../db.js';
 import { config, HASH_EMBED_DIM } from '../config.js';
+import { isCloud } from '../lib/cloud-access.js';
 
 export interface Provider {
   id: string;
@@ -10,6 +11,7 @@ export interface Provider {
   chat_model: string | null;
   embed_model: string | null;
   is_default: boolean;
+  operator_managed?: boolean;
 }
 
 export const PROVIDER_PRESETS = [
@@ -21,26 +23,59 @@ export const PROVIDER_PRESETS = [
   { name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', chatModel: 'llama-3.3-70b-versatile', embedModel: null },
 ];
 
-export async function getProvider(spaceId: string, providerId?: string | null): Promise<Provider | null> {
-  if (providerId) {
-    const p = await one<Provider>(`SELECT * FROM providers WHERE id = $1 AND space_id = $2`, [providerId, spaceId]);
-    if (p) return p;
+export const MANAGED = 'SET Cloud (managed)';
+export const managedUrl = () => isCloud() && process.env.GATEWAY_CHAT_MODEL?.trim()
+  ? config.gatewayUrl?.replace(/\/+$/, '') : undefined;
+export const providerPresets = () => PROVIDER_PRESETS.filter(p => !isCloud() || p.baseUrl.startsWith('https://'));
+
+type Target = Pick<Provider, 'space_id' | 'name' | 'base_url' | 'api_key' | 'operator_managed'>;
+export function protectedProvider(p: Target) {
+  return p.operator_managed || p.name === MANAGED || p.name === 'Default (env)' || !!p.api_key?.trim().startsWith('sk-set-');
+}
+
+export function customAllowed(p: Target) {
+  if (protectedProvider(p)) return false;
+  const base = p.base_url.replace(/\/+$/, '');
+  if (isCloud()) return providerPresets().some(v => v.baseUrl === base) && base !== managedUrl();
+  try {
+    const url = new URL(base);
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password;
+  } catch { return false; }
+}
+
+// Also validate existing rows on use, including saved provider tests. Never
+// forward a managed bearer credential to a user-selected URL or redirect.
+function providerHeaders(p: Target): Record<string, string> {
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (p.name === MANAGED && managedUrl() && p.base_url.replace(/\/+$/, '') === managedUrl()
+    && /^sk-set-[a-f0-9]{48}$/.test(p.api_key ?? '')) {
+    headers['x-set-space-id'] = p.space_id;
+  } else if (!customAllowed(p)) {
+    const bootstrap = !isCloud() && p.name === 'Default (env)' && !p.api_key?.trim().startsWith('sk-set-');
+    if (!bootstrap) throw Error('Provider is not available on this deployment');
   }
-  const def = await one<Provider>(`SELECT * FROM providers WHERE space_id = $1 AND is_default`, [spaceId]);
-  if (def) return def;
-  const any = await one<Provider>(`SELECT * FROM providers WHERE space_id = $1 ORDER BY created_at LIMIT 1`, [spaceId]);
-  return any ?? null;
+  if (p.api_key) headers.authorization = 'Bearer ' + p.api_key;
+  return headers;
+}
+
+export async function getProvider(spaceId: string, providerId?: string | null): Promise<Provider | null> {
+  const provider = await one<Provider>(
+    `SELECT * FROM providers WHERE space_id = $1 AND ($2::uuid IS NULL OR id = $2)
+     ORDER BY is_default DESC, created_at LIMIT 1`, [spaceId, providerId ?? null]);
+  if (!provider) return null;
+  try { providerHeaders(provider); } catch { return null; }
+  return provider;
 }
 
 /** Bootstrap provider from env (applied once per space on first use). */
 export async function ensureBootstrapProvider(spaceId: string) {
   const b = config.bootstrapLlm;
-  if (!b.baseUrl) return;
+  if (isCloud() || !b.baseUrl) return;
   const exists = await one(`SELECT id FROM providers WHERE space_id = $1 LIMIT 1`, [spaceId]);
   if (!exists) {
     await one(
-      `INSERT INTO providers (space_id, name, base_url, api_key, chat_model, embed_model, is_default)
-       VALUES ($1, $2, $3, $4, $5, $6, true)`,
+      `INSERT INTO providers (space_id, name, base_url, api_key, chat_model, embed_model, is_default, operator_managed)
+       VALUES ($1, $2, $3, $4, $5, $6, true, true)`,
       [spaceId, 'Default (env)', b.baseUrl, b.apiKey ?? null, b.chatModel ?? null, b.embedModel ?? null]
     );
   }
@@ -75,10 +110,8 @@ export interface ChatResult {
 export async function chatCompletion(p: Provider, model: string | null, opts: ChatOpts): Promise<ChatResult> {
   const res = await fetch(`${p.base_url.replace(/\/$/, '')}/chat/completions`, {
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      ...(p.api_key ? { authorization: `Bearer ${p.api_key}` } : {}),
-    },
+    headers: providerHeaders(p),
+    redirect: 'error',
     body: JSON.stringify({
       model: model ?? p.chat_model ?? 'gpt-4o-mini',
       messages: opts.messages,
@@ -105,10 +138,8 @@ export async function chatCompletionStream(
 ): Promise<ChatResult> {
   const res = await fetch(`${p.base_url.replace(/\/$/, '')}/chat/completions`, {
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      ...(p.api_key ? { authorization: `Bearer ${p.api_key}` } : {}),
-    },
+    headers: providerHeaders(p),
+    redirect: 'error',
     body: JSON.stringify({
       model: model ?? p.chat_model ?? 'gpt-4o-mini',
       messages: opts.messages,
@@ -198,10 +229,8 @@ export async function embedTexts(p: Provider | null, texts: string[]): Promise<{
   }
   const res = await fetch(`${p.base_url.replace(/\/$/, '')}/embeddings`, {
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      ...(p.api_key ? { authorization: `Bearer ${p.api_key}` } : {}),
-    },
+    headers: providerHeaders(p),
+    redirect: 'error',
     body: JSON.stringify({ model: p.embed_model, input: texts }),
   });
   if (!res.ok) {
@@ -213,14 +242,12 @@ export async function embedTexts(p: Provider | null, texts: string[]): Promise<{
   return { vectors, dim: vectors[0]?.length ?? HASH_EMBED_DIM, model: p.embed_model };
 }
 
-export async function testProvider(baseUrl: string, apiKey: string | null, model: string | null): Promise<{ ok: boolean; detail: string }> {
+export async function testProvider(p: Target, model: string | null): Promise<{ ok: boolean; detail: string }> {
   try {
-    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
+    const res = await fetch(`${p.base_url.replace(/\/$/, '')}/chat/completions`, {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
-      },
+      headers: providerHeaders(p),
+      redirect: 'error',
       body: JSON.stringify({ model: model ?? 'gpt-4o-mini', messages: [{ role: 'user', content: 'Reply with the single word: ok' }], max_tokens: 5 }),
       signal: AbortSignal.timeout(20000),
     });

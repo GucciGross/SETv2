@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import crypto from 'node:crypto';
 import { one, q } from '../db.js';
+import { activeSpaceSql } from '../lib/cloud-access.js';
 import { requireResourceSpace, requireSpace, rid } from '../lib/http.js';
 import { docToMd, extractWikiTargets, mdToDoc, nodeToMd, type TNode } from '../lib/markdown.js';
 import { applySuggestion, findSuggestions } from './suggest.js';
@@ -397,7 +398,7 @@ export async function pageRoutes(app: FastifyInstance) {
     const page = await one<any>(
       `SELECT p.id, p.title, p.icon, p.markdown, p.updated_at
        FROM share_links s JOIN pages p ON p.id = s.page_id
-       WHERE s.token = $1 AND s.revoked_at IS NULL AND p.deleted_at IS NULL`,
+       WHERE s.token = $1 AND s.revoked_at IS NULL AND p.deleted_at IS NULL AND ${activeSpaceSql('p.space_id')}`,
       [token]
     );
     if (!page) return reply.code(404).send({ error: 'This link is no longer available' });

@@ -176,6 +176,7 @@ jobs:
         run: docker build -t set-web ./web
       - name: Compose config check
         run: |
+          python3 scripts/ops/test-deployment-compose.py
           docker compose config --quiet
           docker compose -f docker-compose.yml -f docker-compose.codex.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.hosted.yml config --quiet
@@ -217,3 +218,8 @@ jobs:
           path: /tmp/h5p-deployment
           if-no-files-found: ignore
           retention-days: 3
+      - name: Test the optional managed AI gateway offline
+        working-directory: gateway
+        run: npm ci && npm run typecheck && npm test && npm run build
+      - name: Test paid Cloud with synthetic mail and signed Stripe fixtures
+        run: SET_DISPOSABLE_TEST=1 bash scripts/ops/cloud-smoke.sh

@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { requireUser } from '../lib/http.js';
+import { spaceActive } from '../lib/cloud-access.js';
 import { getProvider } from '../llm/router.js';
 import { ingestSource } from '../rag/search.js';
 import { recordActivity } from '../team/activity.js';
@@ -71,6 +72,8 @@ export async function clipRoutes(app: FastifyInstance) {
       if (!first) return reply.code(400).send({ error: 'No space to clip into' });
       targetSpace = first.id;
     }
+    // Never silently move a private clip to a different, paid workspace.
+    if (!(await spaceActive(targetSpace))) return reply.code(402).send({ error: 'Workspace subscription required' });
 
     let notebook = null as { id: string } | null;
     if (notebookId) {

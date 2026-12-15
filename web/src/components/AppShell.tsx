@@ -224,7 +224,8 @@ export function AppShellInner() {
   const [captureOpen, setCaptureOpen] = useState(false);
   const onboarding = user?.onboarding;
   const searchSpaceId = spaceId ?? currentSpaceId;
-  const role = spaces.find(s => s.id === searchSpaceId)?.role;
+  const currentSpace = spaces.find(s => s.id === searchSpaceId);
+  const role = currentSpace?.role;
   const canEdit = searchSpaceId === currentSpaceId && (role === 'editor' || role === 'owner');
   const simple = shellMode === 'simple';
 
@@ -549,7 +550,7 @@ export function AppShellInner() {
                 { icon: <FileText size={17} />, label: 'Pages', to: link('/pages'), surface: null },
                 { icon: <BookOpen size={17} />, label: 'Notebooks', to: link('/notebooks'), surface: null },
                 { icon: <Layers size={17} />, label: 'H5P Studio', to: link('/h5p'), surface: null },
-                { icon: <Telescope size={17} />, label: 'Deep Research', to: link('/research'), surface: null },
+                ...(!currentSpace?.cloud ? [{ icon: <Telescope size={17} />, label: 'Deep Research', to: link('/research'), surface: null }] : []),
               ]},
               ...(!simple ? [
                 { label: 'Knowledge', items: [

@@ -1,4 +1,5 @@
 import { one, q } from '../db.js';
+import { spaceActive } from '../lib/cloud-access.js';
 import { getProvider, chatCompletion } from '../llm/router.js';
 import { mdToDoc } from '../lib/markdown.js';
 import { syncLinks, relinkSpace } from '../pages/routes.js';
@@ -21,7 +22,7 @@ export async function maybeAutoNotes(sourceId: string): Promise<void> {
     if (src.meta?.notes_page_id) return; // one notes page per source
     if (src.meta?.research_run_id) return; // deep research writes its own paper — don't spam notes pages
     const nb = await one<any>(`SELECT * FROM notebooks WHERE id = $1`, [src.notebook_id]);
-    if (!nb) return;
+    if (!nb || !(await spaceActive(nb.space_id))) return;
     const provider = await getProvider(nb.space_id);
     if (!provider) return;
     const text = (src.text_content ?? '').slice(0, MAX_SOURCE_CHARS);
@@ -38,7 +39,7 @@ export async function maybeAutoNotes(sourceId: string): Promise<void> {
       temperature: 0.2,
     });
     const md = (res.content ?? '').trim();
-    if (!md) return;
+    if (!md || !(await spaceActive(nb.space_id))) return;
 
     const title = `Notes — ${src.name}`.slice(0, 120);
     const page = await one<any>(

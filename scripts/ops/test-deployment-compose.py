@@ -38,11 +38,14 @@ for edition in ("private", "hosted", "cloud"):
         assert values["APP_URL"] == values["WEB_ORIGIN"] == "https://set.example"
         assert values["SMTP_HOST"] == "smtp.example"
         assert str(values["REGISTRATION_OPEN"]) == "0"
-        assert values["STRIPE_SECRET_KEY"] == "test-only-stripe"
         assert str(values["SEED_DEMO"]) == "0"
     if edition == "cloud":
+        assert values["STRIPE_SECRET_KEY"] == "test-only-stripe"
+        assert str(values["GATEWAY_ENABLED"]) == "0"
         assert not values["LLM_API_KEY"] and not values["LLM_BASE_URL"]
-        assert config["services"]["gateway"]["environment"]["GATEWAY_UPSTREAM_KEY"] == "test-only-upstream"
+        assert not config["services"]["gateway"]["environment"]["GATEWAY_UPSTREAM_KEY"]
+    else:
+        assert not any(k.startswith("STRIPE_") or k.startswith("GATEWAY_") or k == "SET_CLOUD_PRICE_ID" for k in values)
     print(f"PASS: {edition} edition/exposure/provider contract")
 
 for directory in ("", "./web/certs", "./web/certs-not-mounted"):

@@ -18,6 +18,9 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const [sso, setSso] = useState<{ enabled: boolean; name: string } | null>(null);
   const [preview, setPreview] = useState<boolean | null>(null);
+  const [registration, setRegistration] = useState<boolean | null>(null);
+  const [cloud, setCloud] = useState(false);
+  const [checkEmail, setCheckEmail] = useState(false);
   const [params, setParams] = useSearchParams();
   const request = consentRequest(params.get('mcp'));
   const navigate = useNavigate();
@@ -48,8 +51,11 @@ export default function Login() {
   useEffect(() => {
     api.get('/meta').then((r) => {
       setSso(r.sso);
+      setRegistration(r.registrationOpen === true);
+      setCloud(r.deployment?.edition === 'cloud');
       setPreview(!!r.privatePreview);
-      if (r.privatePreview) setMode('login');
+      if (r.privatePreview || !r.registrationOpen) setMode('login');
+      else if (r.deployment?.edition === 'cloud' && params.get('signup') === '1') setMode('register');
     }).catch(() => setPreview(false));
   }, []);
 
@@ -61,7 +67,13 @@ export default function Login() {
     try {
       const res = mode === 'login'
         ? await api.post('/auth/login', { email, password })
-        : await api.post('/auth/register', { email, name: name.trim() || undefined, password });
+        : await api.post('/auth/register', { email, name: name.trim() || undefined, password: cloud ? undefined : password });
+      if (res.checkEmail) {
+        setCheckEmail(true);
+        setBusy(false);
+        setPassword('');
+        return;
+      }
       setToken(res.token);
       useApp.setState({ user: res.user });
       if (request) {
@@ -84,18 +96,29 @@ export default function Login() {
 
   if (preview === null) return <AuthFrame><p role="status" className="text-center text-sm text-set-dim">Loading sign-in options…</p></AuthFrame>;
   if (preview && location.pathname !== '/private/login') return <SelfHost />;
+  if (checkEmail) return (
+    <AuthFrame>
+      <h1 className="set-display mb-5 text-center text-[2.5rem]">Check your email</h1>
+      <p role="status" className="break-words leading-relaxed">For a new account, open the link sent to <strong>{email}</strong> to choose a password. Then come back to sign in.</p>
+      <p className="my-5 text-sm leading-relaxed text-set-dim">Already registered? Sign in or use <Link className="text-set-text underline" to="/reset">Forgot password</Link> to get a new link.</p>
+      <button className="set-btn min-h-12 w-full" onClick={() => { setMode('login'); setCheckEmail(false); }}>Back to sign in</button>
+    </AuthFrame>
+  );
 
   const login = mode === 'login';
   const status = busy ? (login ? 'Signing in…' : 'Creating account…') : (login ? 'Sign in' : 'Create account');
   return (
     <AuthFrame stableTop>
-      <h1 className="set-display mb-7 text-balance text-center text-[clamp(2.25rem,11vw,2.65rem)]">{preview ? 'Private tester sign in' : 'Welcome to SET'}</h1>
+      <h1 className="set-display mb-7 text-balance text-center text-[clamp(2.25rem,11vw,2.65rem)]">{preview ? 'Private tester sign in' : cloud ? 'Welcome to SET Cloud' : 'Welcome to SET Community'}</h1>
       {request && <p className="mb-5 text-center text-sm text-set-dim">Sign in to review an MCP access request. You can approve or deny it next.</p>}
       <form onSubmit={submit} className="space-y-5" aria-busy={busy}>
-        {!preview && <div className="pb-1 text-sm">
+        {!preview && registration && <div className="pb-1 text-sm">
           <TwoWayChoice label="Account access" options={['Sign in', 'Create account']} second={!login} disabled={busy}
             onSelect={register => { setMode(register ? 'register' : 'login'); setError(''); }} />
         </div>}
+        {!preview && registration === false && <p className="text-sm text-set-dim">Registration is closed. Sign in with an existing account.</p>}
+        {registration === null && <p role="status" className="text-sm text-set-dim">Couldn’t check registration options. <button type="button" className="underline" onClick={() => window.location.reload()}>Try again</button></p>}
+        {!login && cloud && <p className="text-sm text-set-dim">Each SET Cloud workspace needs a paid subscription. If you’ve been invited, the workspace owner handles billing.</p>}
         {!login && <div>
           <label htmlFor="name" className="mb-2 block text-sm font-medium">
             Your name <span className="font-normal text-set-dim">(optional)</span>
@@ -108,7 +131,8 @@ export default function Login() {
           <input id="email" name="email" className="set-input min-h-12 text-base" type="email" required autoComplete="email"
             value={email} onChange={event => setEmail(event.target.value)} />
         </div>
-        <PasswordField key={mode} current={login} value={password} onChange={setPassword} />
+        {login || !cloud ? <PasswordField key={mode} current={login} value={password} onChange={setPassword} />
+          : <p className="text-sm text-set-dim">We’ll email you a link to choose your password.</p>}
         {error && <div role="alert" className="flex items-start gap-2 text-sm text-set-err">
           <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden />
           <span className="min-w-0 break-words">{error}</span>

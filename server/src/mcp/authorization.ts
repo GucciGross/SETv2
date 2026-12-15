@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { config } from '../config.js';
 import { one, q } from '../db.js';
 import { getRole, requireUser } from '../lib/http.js';
+import { isCloud } from '../lib/cloud-access.js';
 import { issuerUrl, storeCode, takeCode, pendingGrants, pkceMatches, issueTokenPair, sha } from './oauth.js';
 
 const scopes = ['mcp:read', 'mcp:write'];
@@ -210,6 +211,7 @@ async function tokenRoutes(app: FastifyInstance) {
       if (!pkceMatches(rec.challenge, String(b.code_verifier ?? ''))) {
         return reply.code(400).send({ error: 'invalid_grant', error_description: 'PKCE verification failed' });
       }
+      if (isCloud() && !(await getRole(rec.userId, rec.spaceId))) return reply.code(400).send({ error: 'invalid_grant' });
       return issueTokenPair(rec.userId, rec.spaceId, rec.clientId, rec.scope);
     }
     if (b?.grant_type === 'refresh_token') {
@@ -220,6 +222,7 @@ async function tokenRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: 'invalid_grant', error_description: 'Refresh token is invalid or expired' });
       }
       if (claims.typ !== 'refresh' || (b.client_id !== undefined && b.client_id !== claims.client_id)) return reply.code(400).send({ error: 'invalid_grant' });
+      if (isCloud() && !(await getRole(claims.sub, claims.space))) return reply.code(400).send({ error: 'invalid_grant' });
       const used = await one(`UPDATE mcp_tokens SET status = 'revoked'
         WHERE refresh_hash = $1 AND status = 'active' RETURNING id`, [sha(b.refresh_token)]);
       if (!used) return reply.code(400).send({ error: 'invalid_grant', error_description: 'Token revoked' });

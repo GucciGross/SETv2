@@ -93,10 +93,10 @@ export const config = {
   smtp: { host: env.SMTP_HOST, port: env.SMTP_PORT, user: env.SMTP_USER, pass: env.SMTP_PASS, from: env.SMTP_FROM },
   hfToken: env.HF_TOKEN,
   seedDemo: env.SEED_DEMO === '1',
-  registrationOpen: env.REGISTRATION_OPEN !== '0',
+  registrationOpen: process.env.SET_DEPLOYMENT_MODE === 'cloud' ? process.env.REGISTRATION_OPEN === '1' : env.REGISTRATION_OPEN !== '0',
   mcpEnabled: env.MCP_ENABLED !== '0',
   researchServiceUrl: env.RESEARCH_SERVICE_URL,
-  gatewayUrl: env.GATEWAY_URL,
+  gatewayUrl: process.env.GATEWAY_ENABLED === '1' ? env.GATEWAY_URL : undefined,
   oidc: {
     issuer: env.OIDC_ISSUER || '',
     clientId: env.OIDC_CLIENT_ID || '',

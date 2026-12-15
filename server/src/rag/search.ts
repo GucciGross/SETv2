@@ -1,4 +1,5 @@
 import { one, q } from '../db.js';
+import { spaceActive } from '../lib/cloud-access.js';
 import { embedTexts, hashEmbed, type Provider } from '../llm/router.js';
 import { chunkText } from './chunker.js';
 
@@ -55,6 +56,7 @@ export async function ingestSource(sourceId: string, provider: Provider | null, 
   const source = await one<any>(`SELECT * FROM sources WHERE id = $1`, [sourceId]);
   if (!source) return;
   const notebook = await one<any>(`SELECT * FROM notebooks WHERE id = $1`, [source.notebook_id]);
+  if (!notebook || !(await spaceActive(notebook.space_id))) return;
   try {
     await q(`UPDATE sources SET status = 'chunking' WHERE id = $1`, [sourceId]);
     await q(`DELETE FROM chunks WHERE source_id = $1`, [sourceId]);

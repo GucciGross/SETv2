@@ -1,23 +1,66 @@
-import { useEffect } from 'react';
-import { Outlet, Navigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Outlet, Navigate, useMatch } from 'react-router-dom';
 import { useApp } from './stores/app';
-import { api, getToken } from './lib/api';
+import { ACCESS_REQUIRED, api, getToken } from './lib/api';
+import { WorkspaceAccess } from './components/CloudSubscription';
 
 export default function App() {
-  const { user, loadSpaces } = useApp();
+  const route = useMatch('/app/space/:spaceId/*')?.params;
+  const routeId = route?.spaceId;
+  const initialId = useRef(routeId);
+  const spaces = useApp(s => s.spaces);
+  const currentId = useApp(s => s.currentSpaceId);
+  const loadSpaces = useApp(s => s.loadSpaces);
+  const [boot, setBoot] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const space = spaces.find(s => s.id === (routeId ?? currentId));
+
   useEffect(() => {
+    if (!getToken()) return;
+    let stopped = false;
+    const onAccessRequired = (event: Event) => {
+      const state = useApp.getState();
+      const id = (event as CustomEvent<string>).detail ?? state.currentSpaceId;
+      const denied = state.spaces.find(s => s.id === id);
+      if (!denied?.cloud?.active) return;
+      state.updateSubscription(denied.id, { ...denied.cloud, active: false, status: 'checking', checkoutEnabled: false });
+    };
+    window.addEventListener(ACCESS_REQUIRED, onAccessRequired);
     (async () => {
       try {
         const { user } = await api.get('/auth/me');
+        if (stopped) return;
         useApp.setState({ user });
-        await loadSpaces();
+        await loadSpaces(initialId.current);
+        if (!stopped) setBoot('ready');
       } catch {
-        /* redirect handled in api */
+        if (!stopped) setBoot('failed');
       }
     })();
+    return () => {
+      stopped = true;
+      window.removeEventListener(ACCESS_REQUIRED, onAccessRequired);
+    };
   }, [loadSpaces]);
 
+  const switching = space?.cloud && space.id !== currentId;
+  useEffect(() => {
+    if (boot === 'ready' && switching && space) useApp.getState().setCurrentSpace(space.id);
+  }, [boot, switching, space]);
+
   if (!getToken()) return <Navigate to="/login" replace />;
-  if (!user) return <div className="h-screen flex items-center justify-center text-set-dim">Loading SET…</div>;
+  if (boot === 'failed') return <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-5">
+    <p role="alert">Couldn’t load your workspaces. Check your connection and try again.</p>
+    <button className="set-btn" onClick={() => window.location.reload()}>Try again</button>
+    <button className="set-btn-ghost" onClick={useApp.getState().logout}>Sign out</button>
+  </main>;
+  if (boot === 'loading' || switching) return <div role="status" className="h-screen flex items-center justify-center text-set-dim">Loading SET…</div>;
+  if (space?.cloud && !space.cloud.active) {
+    if (!routeId) return <Navigate to={`/app/space/${space.id}`} replace />;
+    return <WorkspaceAccess key={space.id} space={space} cloud={space.cloud} />;
+  }
+  // Bookmarks for the self-hosted research service cannot start a Cloud run.
+  if (space?.cloud && route?.['*']?.split('/')[0] === 'research') {
+    return <Navigate to={`/app/space/${space.id}/notebooks`} replace />;
+  }
   return <Outlet />;
 }

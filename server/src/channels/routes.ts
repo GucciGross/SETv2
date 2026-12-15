@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { requireSpace, requireService, rid } from '../lib/http.js';
+import { isCloud } from '../lib/cloud-access.js';
 import { runAgentLoop } from '../agents/engine.js';
 
 /**
@@ -18,6 +19,9 @@ import { runAgentLoop } from '../agents/engine.js';
 const heartbeat = { lastSeen: 0 as number, channelCode: '' as string, online: false as boolean };
 
 export async function channelRoutes(app: FastifyInstance) {
+  // The self-hosted listener trusts a single operator. A Cloud workspace
+  // owner cannot establish control of an external team by supplying its ID.
+  if (isCloud()) return;
   app.get('/spaces/:spaceId/channels', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;

@@ -4,6 +4,7 @@ import { one, q } from '../db.js';
 import { getProvider, chatCompletionStream, ensureBootstrapProvider, type ChatMessage, type ChatResult, type ToolDef } from '../llm/router.js';
 import { getTool, TOOL_DEFS } from './tools.js';
 import { getRole } from '../lib/http.js';
+import { isCloud } from '../lib/cloud-access.js';
 import { approvalGates, approvalStopResult, type ApprovalOutcome } from './approvals.js';
 
 /**
@@ -143,6 +144,11 @@ export function sanitizeMessages(input: ChatMessage[]): ChatMessage[] {
 
 export async function runAgentLoop(opts: RunAgentLoopOptions): Promise<void> {
   const { spaceId, userId, message, emit, signal: callerSignal } = opts;
+  // Internal channels can enter the engine without a session route guard.
+  if (isCloud() && !(await getRole(userId, spaceId))) {
+    emit('RUN_ERROR', { message: 'Workspace access is unavailable.' });
+    return;
+  }
   let signal = callerSignal;
   console.log(`[engine] runAgentLoop space=${spaceId} source=${opts.source ?? 'api'} msg="${message.slice(0, 60)}"`);
   const historyMode = opts.history ?? 'db';
@@ -233,6 +239,7 @@ export async function runAgentLoop(opts: RunAgentLoopOptions): Promise<void> {
     let approvalStop: ApprovalOutcome | undefined;
 
     for (let step = 0; step < MAX_STEPS && !clientToolCalled; step++) {
+      if (isCloud() && !(await getRole(userId, spaceId))) throw new Error('Workspace access is unavailable.');
       if (signal?.aborted) break;
       const { getActiveSkillPrompt } = await import('../skills/routes.js');
       const skillPrompt = await getActiveSkillPrompt(spaceId);
@@ -358,10 +365,11 @@ Workflow integrity:
         try {
           if (signal?.aborted) { approvalStop = 'cancelled'; throw new Error('Run cancelled before execution'); }
           // Re-check permissions after the human has had time to review.
-          if (tool.write) {
+          if (tool.write || isCloud()) {
             const role = await getRole(userId, spaceId);
-            if (!role || role === 'viewer') {
+            if (!role || (tool.write && role === 'viewer')) {
               approvalStop = 'cancelled';
+              if (!tool.write) throw new Error('Workspace access is unavailable.');
               throw new Error('This action requires current editor access to the workspace. No change was made; request stopped.');
             }
           }

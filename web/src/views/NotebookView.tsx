@@ -4,6 +4,7 @@ import { confirmDialog } from '../components/Confirm';
 import { useParams, useNavigate } from 'react-router-dom';
 import NotebookCitations, { type Citation } from '../components/NotebookCitations';
 import { api, sse } from '../lib/api';
+import { useApp } from '../stores/app';
 import { useAgentContext } from '@copilotkit/react-core/v2';
 import {
   Upload, Link as LinkIcon, ClipboardPaste, RefreshCw, Trash2, Layers, MessageSquare,
@@ -21,6 +22,7 @@ export default function NotebookView() {
 }
 
 function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
+  const cloud = useApp(s => !!s.spaces.find(space => space.id === spaceId)?.cloud);
   const navigate = useNavigate();
   const [notebook, setNotebook] = useState<any>(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -237,7 +239,7 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
                     <div className="text-xs text-set-dim">
                       {s.chunk_count} chunks · {s.status === 'ready' ? <span className="text-set-ok">ready</span> : s.status === 'error' ? <span className="text-set-err" title={s.error}>error</span> : <span className="text-set-warn animate-pulse">{s.status}…</span>}
                       {s.meta?.ocr && <span className="ml-1 text-set-accent" title="No text layer — extracted via Firecrawl AnyDoc OCR">· OCR</span>}
-                      {s.meta?.scanned && <span className="ml-1 text-set-warn" title="This PDF is a scan with no text layer">· scanned, no text — add a Firecrawl key in Settings → Deep Research for OCR</span>}
+                      {s.meta?.scanned && <span className="ml-1 text-set-warn" title="This PDF is a scan with no text layer">· scanned, no text{!cloud && ' — add a Firecrawl key in Settings → Deep Research for OCR'}</span>}
                     </div>
                   </div>
                   {s.meta?.notes_page_id && (

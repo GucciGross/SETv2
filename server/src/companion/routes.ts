@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { requireSpace } from '../lib/http.js';
+import { activeSpaceSql } from '../lib/cloud-access.js';
 import { config } from '../config.js';
 
 /**
@@ -30,7 +31,7 @@ async function companionAuth(req: any, reply: any): Promise<{ spaceId: string; t
     return null;
   }
   const row = await one<{ space_id: string; id: string }>(
-    `SELECT id, space_id FROM companion_tokens WHERE token = $1 AND revoked_at IS NULL`,
+    `SELECT id, space_id FROM companion_tokens WHERE token = $1 AND revoked_at IS NULL AND ${activeSpaceSql('space_id')}`,
     [token]
   );
   if (!row) {

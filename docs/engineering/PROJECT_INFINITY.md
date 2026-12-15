@@ -1,5 +1,37 @@
 # Project Infinity engineering ledger
 
+## Paid Cloud handoff · 2026-12-15
+
+**Status** · Implemented and verified locally on `codex/cloud-launch`, starting from clean `4518cc548bf081061bab5aec7d1dee89315ef51d`. This checkpoint supersedes the older working-tree notes below. At handoff, 64 tracked changes and 21 new files including this ledger update, nothing staged. No new commit, push, deployment or live payments. For reproduction use that full SHA plus this working diff and all additions. Pin a new release before deployment. See the [operator checklist](../CLOUD_LAUNCH.md).
+
+**Decision** · A single source tree and build serve free, self-hosted SET Community and managed SET Cloud. Exposure and edition are independent. Both private and public self-hosted overlays omit billing keys. Cloud uses one recurring Stripe Price per workspace, independent of prepaid AI. The owner chooses the final price, currency and period in Stripe. The USD 9.99 monthly label in browser evidence is synthetic. No grace period, free trial or automatic tax calculation was assumed. Cloud registration defaults closed. Paid service is not live.
+
+### What changed
+
+| Area | Behavior and tradeoffs |
+| --- | --- |
+| Schema | Additive `115_cloud_subscriptions.sql` creates `cloud_subscriptions`, `cloud_billing_events` and `cloud_active_spaces`. A workspace has one dedicated customer. Receipts store event IDs and types, without payment payloads. Expiry is checked against database time. No historical page, edition, assignment or completion is rewritten. |
+| HTTP | `GET /api/meta` exposes registration availability. Cloud adds `GET /api/cloud/plan`, `GET /api/spaces/:spaceId/subscription` and owner-only POST actions `/checkout` and `/portal` under that subscription route. Space lists include status in Cloud. A locked member gets HTTP 402 on guarded requests. Community keeps password signup and has no subscription routes. |
+| Payment handling | Signed `POST /api/billing/webhook` refreshes current Stripe state under a workspace lock, records successful processing once and retries after failure. Subscription payments cannot buy credits. A checkout redirect never grants access. Session creation uses idempotency keys. Portal access survives a payment lapse. Account deletion cannot strand an outstanding subscription. |
+| Identity and privacy | Cloud signup returns `{checkEmail:true}` and issues a one-use password setup link. SSO requires verified email. Access logs omit query strings and capability URLs. Cloud blocks personal Codex credentials, arbitrary web imports, external OCR, channel routing, local model discovery and the research service. |
+| MCP and developer integrations | Subscription checks cover membership, delegated tools, shared links, job access, collaboration and selected background work. Agent tools validate notebooks in the requested workspace. REST and MCP credit grants require both owner and platform authority. Added a launch preflight, disposable fixtures and CI steps. |
+| Storage and authoring | File and H5P access follow the workspace subscription. Loss of access retains content. No new storage provider, authoring format or formal approval workflow was added in this pass. Community edition-assignment authoring, independent receipts and historical exports were exercised again. |
+| AI | Managed AI defaults off. The [gateway](../GATEWAY_OPERATIONS.md) checks workspace, key and active subscription, reserves funds atomically, meters exact configured models and keeps ambiguous provider holds for operator review. No shared model credentials enter the tenant provider UI. |
+| Browser | The Cloud homepage shows the configured recurring price, free self-hosting link and signup path. The locked view supports switching to a paid team and owner-only recovery. A normal login prefers an active team, while an explicit workspace URL is respected. Community hides paid controls. |
+
+### Verification record
+
+- **PASS** · Node 22 lockfile installs, server typecheck and build, 379 server tests in the isolated Linux build, 221 web tests and production build, seven gateway tests, typecheck and build. The initial Windows server run had 17 failures including a signup SQL mock regression and platform-specific fixtures. The Community query was restored and the complete suite passed under Linux. Compose contracts, credential boundaries and whitespace checks passed using a temporary Git index including additions.
+- **PASS** · Disposable Community readiness and learning-path smoke. Browser checks covered free signup, absent subscription endpoints and billing tab, editor and learner review, assigned wording after source changes, retry, independent receipts, retained history and export.
+- **PASS** · Disposable Cloud over loopback TLS with synthetic email and a test-only Stripe client. Verified one-time setup, concurrent checkout, denied link-only activation, bad signatures, test/live separation, retry after failure, replay, independent credit purchases, renewal, cancellation, expiry, portal access, protected deletion and cross-workspace separation. Server restart retained the active and canceled states. Database dump and restore to a separate local database matched row counts and ordered row digests for subscriptions, active view, events, credits, pages and memberships.
+- **PASS** · Playwright desktop owner at 1440px and touch viewer at 320px. Both saw correct homepage, access, settings and switching behavior after restart. Checked recovery after a failed access refresh and email-only registration UI. Reproduce with `scripts/ops/cloud-smoke.sh` and `web/scripts/cloud-smoke.py`. The Linux shell wrapper was syntax-checked. Its Compose, CLI, API and browser steps were run separately from Windows. The initial bind-mount attempt stalled before startup. Fixture copy into stopped containers worked. All disposable services stopped, volumes preserved.
+- **PASS** · Gateway smoke used disposable PostgreSQL and simulated upstream responses for concurrent spending, replay, rollback and tenant separation. No external mail, model, Stripe or live account operations occurred.
+- **OPEN** · No hosted CI, provider sandbox, real mail delivery, production ingress, load/abuse test, full encrypted recovery including files and object storage, or independent isolation review. Existing Cloud subscribers require a deliberate Price ID transition. Refunds, disputes, stale billing events and unresolved AI holds require operator procedures. The local restore alone does not establish disaster recovery.
+
+**Next executable workstream** · Provision a separately authorized sandbox with the approved recurring Price, a verified email sender and a trusted HTTPS endpoint. Run the read-only Stripe preflight and a real sandbox checkout through cancellation and renewal, then record the encrypted restore and tenant-isolation evidence in the [launch checklist](../CLOUD_LAUNCH.md). Keep public sales closed pending those checks. The independent edition-approval workstream remains separate.
+
+## Earlier engineering record
+
 ## Checkpoint · 2026-12-15
 
 The working tree adds workspace text editions, edition-specific assignments, personal receipts, a shared canvas with presentation frames, private attachment providers and scoped interfaces for hosts and agents. All are usable without AI. Full creative submissions, independent approval, customer-hosted application data and a managed production launch remain open.

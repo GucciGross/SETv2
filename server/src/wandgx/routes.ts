@@ -3,6 +3,7 @@ import { z } from 'zod';
 import crypto from 'node:crypto';
 import { one, q } from '../db.js';
 import { requireSpace } from '../lib/http.js';
+import { spaceActive } from '../lib/cloud-access.js';
 import { requireSurface } from '../surfaces.js';
 import { config } from '../config.js';
 import { applyWandgxEvent, startWandgxBuild, wandgxConfigured, wandgxHealth } from './client.js';
@@ -179,6 +180,7 @@ export async function wandgxRoutes(app: FastifyInstance) {
         error: z.string().optional(),
       })
       .parse(req.body);
+    if (!(await spaceActive(body.spaceId))) return reply.code(404).send({ error: 'No matching build for this space' });
     const result = await applyWandgxEvent(body);
     if (!result.applied) return reply.code(404).send({ error: 'No matching build for this space' });
     return { ok: true, build: result.build };

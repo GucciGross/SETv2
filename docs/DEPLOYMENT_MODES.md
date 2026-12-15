@@ -8,7 +8,7 @@ rules apply independently of those settings.
 |---|---|---|---|---|
 | Trusted local/private | base | self-hosted | private | enabled by default |
 | Public self-hosted | base + hosted | self-hosted | public | explicitly enabled by the overlay, see below |
-| Managed service | base + cloud, profile cloud | cloud | public | denied server-side |
+| Paid SET Cloud | base + cloud | cloud | public | denied server-side |
 
 ## Personal sign-in on hosted services
 
@@ -65,13 +65,15 @@ workspace providers, authentication and the frontend work as expected.
 
 ## Managed cloud
 
-Use `docker compose -f docker-compose.yml -f docker-compose.cloud.yml --profile cloud up -d --build`.
-The cloud overlay builds the runtime without the Codex CLI, disables personal
-subscription sign-in and removes server bootstrap LLM credentials. Configure
-`GATEWAY_UPSTREAM_URL` and `GATEWAY_UPSTREAM_KEY` for the gateway. Keep the
-upstream key out of tenant providers. Before migrating an existing installation,
-check for legacy shared keys in the database and plan their removal and rotation.
-Changing the environment leaves previously stored keys in place.
+Follow the [Cloud launch checklist](CLOUD_LAUNCH.md) before starting a paid installation.
+SET Cloud requires an active subscription for each workspace. Both Community
+configurations remain free and omit Stripe credentials. Use a separate database
+for Cloud. Switching an existing installation to Cloud would lock its workspaces.
+
+The Cloud overlay builds the runtime without the Codex CLI, disables personal
+subscription sign-in and clears shared model credentials. Add `--profile cloud`
+only for the [optional managed AI gateway](GATEWAY_OPERATIONS.md). Its credit
+balance is independent of the workspace subscription.
 
 Public startup fails closed for missing/weak secrets, wildcard/mismatched origins,
 non-HTTPS canonical URLs and demo seeding. `NODE_ENV=production` alone does not

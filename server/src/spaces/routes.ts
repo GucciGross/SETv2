@@ -6,6 +6,8 @@ import { recordActivity } from '../team/activity.js';
 import { config } from '../config.js';
 import { verifyInviteToken } from '../lib/tokens.js';
 import { inviteOne, inviteBulk, SiteAdminRequiredError } from './invite.js';
+import { withCloudStatus } from '../billing/subscriptions.js';
+import { isCloud, spaceActive } from '../lib/cloud-access.js';
 
 export async function spaceRoutes(app: FastifyInstance) {
 
@@ -17,19 +19,26 @@ export async function spaceRoutes(app: FastifyInstance) {
        WHERE m.user_id = $1 ORDER BY s.created_at`,
       [user.id]
     );
-    return { spaces: rows };
+    reply.header('Cache-Control', 'no-store');
+    return { spaces: await withCloudStatus(rows) };
   });
 
   app.post('/spaces', async (req, reply) => {
     const user = await requireUser(req, reply);
     if (!user) return;
     const body = z.object({ name: z.string().min(1).max(120), icon: z.string().optional() }).parse(req.body);
-    const space = await one(
-      `INSERT INTO spaces (name, kind, icon, owner_id) VALUES ($1, 'team', $2, $3) RETURNING *`,
-      [body.name, body.icon ?? '', user.id]
-    );
-    await q(`INSERT INTO memberships (user_id, space_id, role) VALUES ($1, $2, 'owner')`, [user.id, space!.id]);
-    return { space };
+    const space = await one(`WITH created AS (
+        INSERT INTO spaces (name, kind, icon, owner_id)
+        SELECT $1, 'team', $2, $3 WHERE NOT $4 OR NOT EXISTS (
+          SELECT 1 FROM spaces s WHERE s.owner_id=$3
+          AND NOT EXISTS (SELECT 1 FROM cloud_subscriptions b WHERE b.space_id=s.id AND b.subscription_id IS NOT NULL)
+        ) RETURNING *
+      ), owner AS (
+        INSERT INTO memberships (user_id, space_id, role) SELECT owner_id,id,'owner' FROM created RETURNING role
+      ) SELECT created.*, owner.role FROM created CROSS JOIN owner`,
+      [body.name, body.icon ?? '', user.id, isCloud()]);
+    if (!space) return reply.code(409).send({ error: 'Finish subscribing your existing workspace first.' });
+    return { space: (await withCloudStatus([space]))[0] };
   });
 
   app.get('/spaces/:spaceId/members', async (req, reply) => {
@@ -87,6 +96,7 @@ export async function spaceRoutes(app: FastifyInstance) {
     if (!invite) return reply.code(400).send({ error: 'This invite link is invalid or has expired (invites last 7 days)' });
     if (user.email.toLowerCase() !== invite.email)
       return reply.code(403).send({ error: `This invite was sent to ${invite.email} — sign in with that email address to accept it` });
+    if (!(await spaceActive(invite.spaceId))) return reply.code(402).send({ error: 'Workspace subscription required' });
     const space = await one<{ id: string; name: string }>(`SELECT id, name FROM spaces WHERE id = $1`, [invite.spaceId]);
     if (!space) return reply.code(404).send({ error: 'The workspace for this invite no longer exists' });
     await q(
@@ -102,6 +112,9 @@ export async function spaceRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
     const body = z.object({ role: z.enum(['owner', 'editor', 'viewer']) }).parse(req.body);
+    if (isCloud() && body.role !== 'owner' && (req.params as any).userId === req.user!.id) {
+      return reply.code(409).send({ error: 'Another workspace owner must change your billing access.' });
+    }
     const target = await one<{ email: string }>(`SELECT email FROM users WHERE id = $1`, [
       (req.params as any).userId,
     ]);

@@ -1,4 +1,5 @@
 import { H5P_TOOLS } from '../h5p/tools.js';
+import { z } from 'zod';
 import { one, q } from '../db.js';
 import { mdToDoc } from '../lib/markdown.js';
 import { bus } from '../lib/events.js';
@@ -91,6 +92,13 @@ async function findPageByTitleOrId(ctx: ToolContext, ref: string): Promise<{ id:
     [ctx.spaceId, ref]
   );
   return byTitle ?? null;
+}
+
+// Tool arguments are generated after request validation. A notebook ID in
+// those arguments must belong to the workspace that authorized the run.
+async function notebookInSpace(spaceId: string, id: unknown) {
+  return z.string().uuid().safeParse(id).success &&
+    !!(await one('SELECT id FROM notebooks WHERE id = $1 AND space_id = $2', [id, spaceId]));
 }
 
 /** AG-UI clips JSON at 4,000 characters after the engine adds hasScreenshot. */
@@ -431,9 +439,11 @@ export const TOOLS: ToolDef2[] = [
     write: false,
     async run(args, ctx) {
       let notebookId = args.notebookId;
-      if (!notebookId) {
+      if (notebookId == null) {
         const nb = await one<any>(`SELECT id FROM notebooks WHERE space_id = $1 ORDER BY created_at LIMIT 1`, [ctx.spaceId]);
         notebookId = nb?.id;
+      } else if (!(await notebookInSpace(ctx.spaceId, notebookId))) {
+        return { ok: false, result: { error: 'Notebook not found' } };
       }
       if (!notebookId) return { ok: false, result: { error: 'No notebook available' } };
       const hits = await hybridSearch(notebookId, args.query, ctx.provider, 6);
@@ -457,6 +467,9 @@ export const TOOLS: ToolDef2[] = [
     write: true,
     async run(args, ctx) {
       let pageId: string | null = null;
+      if (args.notebookId != null && !(await notebookInSpace(ctx.spaceId, args.notebookId))) {
+        return { ok: false, result: { error: 'Notebook not found' } };
+      }
       if (args.pageRef) {
         const page = await findPageByTitleOrId(ctx, args.pageRef);
         if (!page) return { ok: false, result: { error: `Page not found: ${args.pageRef}` } };

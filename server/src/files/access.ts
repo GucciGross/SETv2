@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { one } from '../db.js';
 import { getRole, getUser } from '../lib/http.js';
+import { activeSpaceSql } from '../lib/cloud-access.js';
 import { verifyToken } from '../lib/tokens.js';
 import { readSession } from '../auth/session.js';
 
@@ -80,7 +81,8 @@ const defaultStore: AssetStore = {
   async shared(token, file) {
     const page = await one<{ markdown: string }>(
       `SELECT p.markdown FROM share_links s JOIN pages p ON p.id = s.page_id
-       WHERE s.token = $1 AND s.revoked_at IS NULL AND p.deleted_at IS NULL AND p.space_id = $2`,
+       WHERE s.token = $1 AND s.revoked_at IS NULL AND p.deleted_at IS NULL AND p.space_id = $2
+       AND ${activeSpaceSql('p.space_id')}`,
       [token, file.spaceId]);
     return !!page && referencedFileIds(page.markdown || '').includes(file.id.toLowerCase());
   },

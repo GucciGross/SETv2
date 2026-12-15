@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { one } from '../db.js';
+import { activeSpaceSql, isCloud } from './cloud-access.js';
 import { verifyToken, SERVICE_IDENTITY, type JwtUser } from './tokens.js';
 
 declare module 'fastify' {
@@ -39,12 +40,45 @@ export type Role = 'owner' | 'editor' | 'viewer';
 
 const ROLE_RANK: Record<Role, number> = { viewer: 0, editor: 1, owner: 2 };
 
-export async function getRole(userId: string, spaceId: string): Promise<Role | null> {
+/** Billing and account recovery only. This does not authorize workspace use. */
+export async function getMembershipRole(userId: string, spaceId: string): Promise<Role | null> {
   const row = await one<{ role: Role }>(
     'SELECT role FROM memberships WHERE user_id = $1 AND space_id = $2',
     [userId, spaceId]
   );
   return row?.role ?? null;
+}
+
+async function membership(userId: string, spaceId: string) {
+  if (!isCloud()) {
+    const role = await getMembershipRole(userId, spaceId);
+    return role ? { role, active: true } : null;
+  }
+  return one<{ role: Role; active: boolean }>(
+    `SELECT role, ${activeSpaceSql('space_id')} AS active FROM memberships WHERE user_id = $1 AND space_id = $2`,
+    [userId, spaceId]);
+}
+
+export async function getRole(userId: string, spaceId: string): Promise<Role | null> {
+  const member = await membership(userId, spaceId);
+  return member?.active ? member.role : null;
+}
+
+async function checkRole(userId: string, spaceId: string, min: Role, reply: FastifyReply, missing: string) {
+  const member = await membership(userId, spaceId);
+  if (!member) {
+    reply.code(404).send({ error: missing });
+    return null;
+  }
+  if (ROLE_RANK[member.role] < ROLE_RANK[min]) {
+    reply.code(403).send({ error: `Requires ${min} access` });
+    return null;
+  }
+  if (!member.active) {
+    reply.code(402).header('Cache-Control', 'no-store').send({ error: 'This workspace requires an active SET Cloud subscription.' });
+    return null;
+  }
+  return member.role;
 }
 
 /** Guard a space-scoped request. Returns null (and sends the reply) when denied. */
@@ -60,16 +94,7 @@ export async function requireSpace(
   }
   const user = await requireUser(req, reply);
   if (!user) return null;
-  const role = await getRole(user.id, spaceId);
-  if (!role) {
-    reply.code(404).send({ error: 'Space not found' });
-    return null;
-  }
-  if (ROLE_RANK[role] < ROLE_RANK[min]) {
-    reply.code(403).send({ error: `Requires ${min} access` });
-    return null;
-  }
-  return role;
+  return checkRole(user.id, spaceId, min, reply, 'Space not found');
 }
 
 /** Resolve the owning space of a resource (some tables need a join). */
@@ -100,16 +125,8 @@ export async function requireResourceSpace(
     reply.code(404).send({ error: 'Not found' });
     return null;
   }
-  const role = await getRole(user.id, row.space_id);
-  if (!role) {
-    reply.code(404).send({ error: 'Not found' });
-    return null;
-  }
-  if (ROLE_RANK[role] < ROLE_RANK[min]) {
-    reply.code(403).send({ error: `Requires ${min} access` });
-    return null;
-  }
-  return { spaceId: row.space_id, role };
+  const role = await checkRole(user.id, row.space_id, min, reply, 'Not found');
+  return role ? { spaceId: row.space_id, role } : null;
 }
 
 /** Coerce a request param to a uuid string ('' when invalid — guards downstream revalidate). */

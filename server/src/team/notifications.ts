@@ -1,4 +1,5 @@
 import { q } from '../db.js';
+import { activeSpaceSql } from '../lib/cloud-access.js';
 
 interface Notice {
   id: string;
@@ -28,7 +29,9 @@ export async function notificationFeed(userId: string, scope: 'all' | { spaceId:
     q<Notice>(
       `SELECT n.*, s.name AS space_name FROM notifications n
        JOIN spaces s ON s.id = n.space_id
+       JOIN memberships m ON m.space_id = n.space_id AND m.user_id = n.user_id
        WHERE n.user_id = $1::uuid ${all ? '' : 'AND n.space_id = $2::uuid'}
+         AND ${activeSpaceSql('s.id')}
        ORDER BY n.created_at DESC LIMIT ${all ? 50 : 25}`,
       params
     ),
@@ -41,6 +44,7 @@ export async function notificationFeed(userId: string, scope: 'all' | { spaceId:
        JOIN spaces s ON s.id = lp.space_id
        JOIN memberships m ON m.space_id = lp.space_id AND m.user_id = $1::uuid
        WHERE lp.assignees ? ($1::uuid::text) ${all ? '' : 'AND lp.space_id = $2::uuid'}
+         AND ${activeSpaceSql('s.id')}
          AND lp.due_date BETWEEN current_date AND current_date + 7
        ORDER BY lp.due_date, lp.id`,
       params

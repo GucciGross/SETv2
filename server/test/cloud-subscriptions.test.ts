@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import Fastify from 'fastify';
+import type Stripe from 'stripe';
+import { entitlement, publicPlan, subscriptionRoutes, withCloudStatus } from '../src/billing/subscriptions.js';
+import { validatePublicDeployment } from '../src/deployment.js';
+import { checkEndpoints, requiredEvents } from '../src/billing/preflight.js';
+
+const workspace = 'garden';
+const customer = 'cus_garden';
+const price = 'price_monthly';
+test('launch check rejects missing webhook deliveries or a portal without cancellation', () => {
+  const origin = 'https://set.example';
+  const hook = { url: origin + '/api/billing/webhook', livemode: false, status: 'enabled', enabled_events: requiredEvents } as Stripe.WebhookEndpoint;
+  const portal = { active: true, livemode: false, features: { payment_method_update: { enabled: true },
+    invoice_history: { enabled: true }, subscription_cancel: { enabled: true, mode: 'at_period_end' },
+    subscription_update: { enabled: false } } } as Stripe.BillingPortal.Configuration;
+  checkEndpoints(origin, [hook], portal);
+  assert.throws(() => checkEndpoints(origin, [{ ...hook, enabled_events: ['invoice.paid'] }], portal), /events/);
+  assert.throws(() => checkEndpoints(origin, [hook]), /portal/);
+  assert.throws(() => checkEndpoints(origin, [{ ...hook, livemode: true }], portal), /webhook/);
+});
+const item = { price: { id: price }, quantity: 1, current_period_end: 2_000_000_000 };
+const sub = (patch = {}) => ({
+  id: 'sub_garden', customer, status: 'active', metadata: { setSpaceId: workspace },
+  latest_invoice: { status: 'paid', amount_paid: 2700 }, items: { data: [item] },
+  cancel_at_period_end: false, ...patch,
+}) as unknown as Stripe.Subscription;
+const resolve = (...subscriptions: Stripe.Subscription[]) => entitlement(subscriptions, workspace, customer, price);
+test('public price uses charge units and rejects metered or zero-priced plans', () => {
+  const plan = { active: true, unit_amount: 1200, currency: 'jpy', livemode: false,
+    recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' } } as Stripe.Price;
+  assert.equal(publicPlan(plan).amount, '1200');
+  assert.equal(publicPlan({ ...plan, currency: 'usd' }).amount, '12.00');
+  assert.throws(() => publicPlan({ ...plan, unit_amount: 0 }));
+  assert.throws(() => publicPlan({ ...plan, recurring: { ...plan.recurring!, usage_type: 'metered' } }));
+});
+
+test('paid access ends at the earlier of the item period and scheduled cancellation', () => {
+  assert.equal(resolve(sub())?.through?.getTime(), 2e12);
+  const state = resolve(sub({ cancel_at: 1_900_000_000 }));
+  assert.equal(state?.status, 'active');
+  assert.equal(state?.cancel, true);
+  assert.equal(state?.through?.getTime(), 1.9e12);
+  assert.equal(resolve(sub({ status: 'canceled' }), sub())?.status, 'active');
+  assert.equal(resolve(sub({ customer: 'cus_other' })), null);
+  assert.equal(resolve(sub({ metadata: { setSpaceId: 'other' } })), null);
+});
+test('unpaid, unexpanded, duplicate and wrong-price subscriptions cannot grant access', () => {
+  for (const patch of [
+    { status: 'past_due' }, { status: 'paused' }, { status: 'canceled' }, { status: 'trialing' },
+    { latest_invoice: 'in_unexpanded' }, { latest_invoice: { status: 'open', amount_paid: 1 } },
+    { latest_invoice: { status: 'paid', amount_paid: 0 } },
+    { items: { data: [{ ...item, price: { id: 'price_other' } }] } },
+    { items: { data: [{ ...item, quantity: 2 }] } }, { items: { data: [item, item] } },
+  ]) assert.equal(resolve(sub(patch))?.through, null);
+  assert.equal(resolve(sub(), sub())?.through, null);
+});
+test('Community does not mount subscriptions or perform a billing lookup', async t => {
+  const env = process.env;
+  process.env = { ...env, SET_DEPLOYMENT_MODE: 'self-hosted' };
+  const app = Fastify();
+  t.after(async () => { process.env = env; await app.close(); });
+  subscriptionRoutes(app);
+  assert.equal((await app.inject('/spaces/anything/subscription')).statusCode, 404);
+  const spaces = [{ id: 'plain', role: 'viewer' as const }];
+  assert.equal(await withCloudStatus(spaces), spaces);
+});
+test('Cloud fails closed with partial billing or open signup without mail', () => {
+  const env = {
+    SET_DEPLOYMENT_MODE: 'cloud', APP_URL: 'https://set.example', WEB_ORIGIN: 'https://set.example',
+    DATABASE_URL: 'postgres://example:example-only-password@db/set', JWT_SECRET: 'x'.repeat(48),
+  };
+  const paid = { ...env, STRIPE_SECRET_KEY: 'rk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture', SET_CLOUD_PRICE_ID: 'price_fixture' };
+  validatePublicDeployment(env);
+  validatePublicDeployment(paid);
+  for (const key of ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'SET_CLOUD_PRICE_ID']) {
+    assert.throws(() => validatePublicDeployment({ ...paid, [key]: '' }), /Stripe/);
+  }
+  assert.throws(() => validatePublicDeployment({ ...env, REGISTRATION_OPEN: '1' }), /Stripe/);
+  assert.throws(() => validatePublicDeployment({ ...paid, REGISTRATION_OPEN: '1' }), /email/);
+  validatePublicDeployment({ ...paid, REGISTRATION_OPEN: '1', SMTP_HOST: 'example.invalid' });
+});

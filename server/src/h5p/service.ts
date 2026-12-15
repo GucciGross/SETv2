@@ -3,6 +3,7 @@ import type { IContentMetadata } from '@lumieducation/h5p-server';
 import { z } from 'zod';
 import { one, q, pool } from '../db.js';
 import { getRole, type Role } from '../lib/http.js';
+import { activeSpaceSql } from '../lib/cloud-access.js';
 import type { JwtUser } from '../lib/tokens.js';
 import { recordActivity } from '../team/activity.js';
 import { getSurfaces } from '../surfaces.js';
@@ -28,7 +29,7 @@ const joinedActivity = `SELECT a.*, m.role, d.library AS draft_library, p.librar
   LEFT JOIN h5p_revisions p ON p.activity_id=a.id AND p.revision=a.published_revision`;
 export async function activityFor(id: string, userId: string): Promise<ActivityRow> {
   z.string().uuid().parse(id);
-  const row = await one<ActivityRow>(`${joinedActivity} WHERE a.id=$1`, [id, userId]);
+  const row = await one<ActivityRow>(`${joinedActivity} WHERE a.id=$1 AND ${activeSpaceSql('a.space_id')}`, [id, userId]);
   if (!row || (row.role === 'viewer' && (row.archived || !row.published_revision))) throw new StudioError(404, 'Activity not found.');
   return row;
 }
@@ -81,7 +82,9 @@ async function editLocked<T>(id: string, user: JwtUser, operation: (row: Activit
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const row = (await client.query<ActivityRow>(`SELECT a.*,m.role FROM h5p_activities a JOIN memberships m ON m.space_id=a.space_id AND m.user_id=$2 WHERE a.id=$1 FOR UPDATE OF a`, [id, user.id])).rows[0];
+    const row = (await client.query<ActivityRow>(`SELECT a.*,m.role FROM h5p_activities a
+      JOIN memberships m ON m.space_id=a.space_id AND m.user_id=$2
+      WHERE a.id=$1 AND ${activeSpaceSql('a.space_id')} FOR UPDATE OF a`, [id, user.id])).rows[0];
     if (!row) throw new StudioError(404, 'Activity not found.');
     if (row.role === 'viewer') throw new StudioError(403, 'Requires editor access.');
     if (row.archived && !allowArchived) throw new StudioError(409, 'Restore this archived activity before editing.');

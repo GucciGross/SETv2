@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { codexVoiceRoutes } from './codex-voice.js';
 import { codexSessions } from '../codex/service.js';
 import { codexVoiceEnabled } from '../codex/policy.js';
-import { requireUser } from '../lib/http.js';
+import { requireSpace, requireUser } from '../lib/http.js';
+import { isCloud } from '../lib/cloud-access.js';
 import { transcribeBuffer, transcriptionConfigured } from './transcribe.js';
 
 /** Reuses SET's transcription service; Codex OAuth is never an audio API key. */
@@ -20,6 +21,7 @@ export async function copilotVoiceRoutes(app: FastifyInstance) {
   app.post('/copilot/voice/transcribe', async (req, reply) => {
     const user = await requireUser(req, reply);
     if (!user) return;
+    if (isCloud() && !(await requireSpace(req, reply, (req.query as any).spaceId))) return;
     if (!transcriptionConfigured()) return reply.code(503).send({ error: 'No speech-to-text provider is configured.' });
     if (inFlight.has(user.id) || inFlight.size >= 8) return reply.code(429).send({ error: 'Another transcription is in progress. Try again shortly.' });
     inFlight.add(user.id);

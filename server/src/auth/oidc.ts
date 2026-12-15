@@ -6,6 +6,7 @@ import { config } from '../config.js';
 import { signToken } from '../lib/tokens.js';
 import { createPersonalSpace } from './routes.js';
 import { previewEnabled } from './preview.js';
+import { isCloud } from '../lib/cloud-access.js';
 
 /**
  * Single sign-on via any OIDC provider (env-configured: OIDC_ISSUER,
@@ -117,8 +118,9 @@ export async function oidcRoutes(app: FastifyInstance) {
       signal: AbortSignal.timeout(10_000),
     });
     if (!infoRes.ok) return fail('userinfo_failed');
-    const info = (await infoRes.json()) as { email?: string; name?: string };
+    const info = (await infoRes.json()) as { email?: string; name?: string; email_verified?: boolean };
     if (!info.email) return fail('no_email');
+    if (isCloud() && info.email_verified !== true) return fail('unverified_email');
     const email = info.email.toLowerCase();
 
     // find-or-provision by email; SSO accounts get an unguessable password
@@ -127,6 +129,7 @@ export async function oidcRoutes(app: FastifyInstance) {
       [email]
     );
     if (!user) {
+      if (isCloud() && !config.registrationOpen) return fail('registration_closed');
       user = await one<{ id: string; email: string; name: string; session_version: number }>(
         `INSERT INTO users (email, name, password_hash, onboarding)
          VALUES ($1, $2, $3, '{"via":"sso"}'::jsonb) RETURNING id, email, name, session_version`,

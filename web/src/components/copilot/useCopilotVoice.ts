@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '../../lib/api';
+import { useApp } from '../../stores/app';
 import { browserDictationAvailable, startDictation, type Dictation } from '../../lib/voiceFallback';
 
 export type VoiceState = 'idle' | 'requesting' | 'listening' | 'transcribing';
@@ -32,6 +33,7 @@ export function useCopilotVoice(onText: (text: string) => void, serverStt: boole
 
   const start = async () => {
     cancel(); setError('');
+    const spaceId = useApp.getState().currentSpaceId;
     const current = generation.current;
     if (!window.isSecureContext) { setError('Microphone blocked: open SET using trusted HTTPS, not an http:// LAN address. See AI setup. Text still works.'); return; }
     if (serverStt === null) { setError('Voice capabilities are still loading. Try again in a moment.'); return; }
@@ -82,7 +84,8 @@ export function useCopilotVoice(onText: (text: string) => void, serverStt: boole
         const form = new FormData();
         form.append('file', new Blob(chunks, { type: r.mimeType || 'audio/webm' }), `speech.${ext}`);
         const timeout = setTimeout(() => controller.abort(), 65_000);
-        void fetch('/api/copilot/voice/transcribe', { method: 'POST', headers: { authorization: `Bearer ${getToken()}` }, body: form, signal: controller.signal })
+        const query = spaceId ? '?spaceId=' + encodeURIComponent(spaceId) : '';
+        void fetch('/api/copilot/voice/transcribe' + query, { method: 'POST', headers: { authorization: `Bearer ${getToken()}` }, body: form, signal: controller.signal })
           .then(async response => {
             const data = await response.json();
             if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Transcription failed.');

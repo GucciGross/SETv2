@@ -1,0 +1,12 @@
+# Test-only override, used on top of the Cloud overlay. Create containers and
+# copy the two fixtures before starting them. See docs/CLOUD_LAUNCH.md.
+services:
+  server:
+    environment:
+      SET_DISPOSABLE_TEST: "1"
+      NODE_OPTIONS: "--import=/app/cloud-preload.mjs"
+      SET_CLOUD_PRICE_ID: price_fixture
+      FORWARDEMAIL_API_KEY: fixture
+      SMTP_HOST: ""
+      REGISTRATION_OPEN: "1"
+    restart: "no"

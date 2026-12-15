@@ -6,22 +6,21 @@ import { requireResourceSpace, requireSpace, requireUser } from '../lib/http.js'
 import { config } from '../config.js';
 import { recordActivity } from '../team/activity.js';
 import { canGrantCredits } from '../lib/privileged-actions.js';
+import { liveMode, stripe, subscriptionEvent, subscriptionRoutes, webhookSecret } from './subscriptions.js';
 
 /**
  * Prepaid SET Cloud credits — Phase 5 money path v1 (PLAN.md).
  *
  * Stripe Checkout sells fixed credit packs as one-time payments; the
  * webhook credits the space's ledger (idempotent by checkout session id)
- * and the gateway draws the balance down as it meters usage. No
- * subscriptions, no dunning — the existing per-space caps still apply.
+ * and the gateway draws the balance down as it meters usage. A workspace
+ * subscription never adds to this balance.
  */
 
 export const CREDIT_PACKS_CENTS = [1000, 2000, 5000] as const;
 export type PackCents = (typeof CREDIT_PACKS_CENTS)[number];
 
-const stripeKey = process.env.STRIPE_SECRET_KEY || '';
-const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
-const stripe = stripeKey ? new Stripe(stripeKey) : null;
+const packsEnabled = !!stripe && !!config.gatewayUrl && process.env.GATEWAY_ENABLED === '1';
 
 /** Packs as Stripe Prices, created on first use and found again by lookup_key. */
 const priceCache = new Map<number, { at: number; price: Stripe.Price }>();
@@ -47,6 +46,7 @@ async function balanceCents(spaceId: string): Promise<number> {
 }
 
 export async function billingRoutes(app: FastifyInstance) {
+  subscriptionRoutes(app);
   app.get('/spaces/:spaceId/billing', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
@@ -55,20 +55,20 @@ export async function billingRoutes(app: FastifyInstance) {
       q(`SELECT id, kind, amount_cents, ref, note, created_at FROM credit_ledger WHERE space_id = $1 ORDER BY created_at DESC LIMIT 50`, [spaceId]),
       one<{ name: string }>(`SELECT name FROM spaces WHERE id = $1`, [spaceId]),
     ]);
-    return { enabled: !!stripe, canGrant: canGrantCredits(req.user!.id), balanceCents: balance, packs: CREDIT_PACKS_CENTS, spaceName: space?.name ?? '', history };
+    return { enabled: packsEnabled, canGrant: canGrantCredits(req.user!.id), balanceCents: balance, packs: CREDIT_PACKS_CENTS, spaceName: space?.name ?? '', history };
   });
 
   app.post('/spaces/:spaceId/billing/checkout', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
-    if (!stripe) return reply.code(503).send({ error: 'Stripe is not configured on this server (STRIPE_SECRET_KEY)' });
+    if (!stripe || !packsEnabled) return reply.code(503).send({ error: 'Managed credits are unavailable' });
     const body = z.object({ amountCents: z.number().int() }).parse(req.body);
     if (!(CREDIT_PACKS_CENTS as readonly number[]).includes(body.amountCents)) return reply.code(400).send({ error: `Pick one of the packs: ${CREDIT_PACKS_CENTS.join(', ')}` });
     const price = await packPrice(body.amountCents);
     if (!price) return reply.code(503).send({ error: 'Could not create the Stripe price' });
-    const space = await one<{ name: string }>(`SELECT name FROM spaces WHERE id = $1`, [spaceId]);
     const origin = config.appUrl.replace(/\/+$/, '');
     const session = await stripe.checkout.sessions.create({
+      integration_identifier: 'set_credits_mfwurhpt',
       mode: 'payment', line_items: [{ price: price.id, quantity: 1 }], client_reference_id: spaceId,
       metadata: { spaceId, packCents: String(body.amountCents) }, customer_creation: 'always',
       success_url: `${origin}/app/space/${spaceId}/settings?billing=success&session_id={CHECKOUT_SESSION_ID}`,
@@ -99,12 +99,20 @@ export async function billingRoutes(app: FastifyInstance) {
     if (!sig) return reply.code(400).send({ error: 'Missing stripe-signature header' });
     let event: Stripe.Event;
     try { event = stripe.webhooks.constructEvent((req as any).rawBody as string, sig, webhookSecret); }
-    catch (e: any) { return reply.code(400).send({ error: `Signature verification failed: ${e.message}` }); }
-    if (event.type === 'checkout.session.completed') {
+    catch { return reply.code(400).send({ error: 'Signature verification failed' }); }
+    if (event.livemode !== liveMode) return reply.code(400).send({ error: 'Unexpected payment environment' });
+    try { await subscriptionEvent(stripe, event); }
+    catch {
+      req.log.warn('Subscription reconciliation failed. Stripe should retry.');
+      return reply.code(503).send({ error: 'Retry billing event' });
+    }
+    if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
       const session = event.data.object as Stripe.Checkout.Session;
-      const spaceId = session.client_reference_id ?? session.metadata?.spaceId;
-      const cents = session.amount_total ?? Number(session.metadata?.packCents ?? 0);
-      if (spaceId && cents > 0 && session.payment_status === 'paid') {
+      const spaceId = session.client_reference_id;
+      const cents = session.amount_total;
+      if (session.mode === 'payment' && session.payment_status === 'paid' && session.currency === 'usd'
+        && spaceId && z.string().uuid().safeParse(spaceId).success && spaceId === session.metadata?.spaceId
+        && cents && CREDIT_PACKS_CENTS.includes(cents as PackCents) && String(cents) === session.metadata.packCents) {
         // UNIQUE(kind, ref): replays of the same checkout session credit once
         const inserted = await one<{ id: string }>(
           `INSERT INTO credit_ledger (space_id, kind, amount_cents, ref, note) VALUES ($1, 'purchase', $2, $3, 'Stripe checkout') ON CONFLICT (kind, ref) DO NOTHING RETURNING id`,

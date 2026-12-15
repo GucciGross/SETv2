@@ -17,6 +17,7 @@ import { ingestSource } from '../rag/search.js';
 import { searchWorkspace } from '../spaces/search.js';
 import { listMyTasks } from '../team/tasks.js';
 import { notificationFeed } from '../team/notifications.js';
+import { canGrantCredits } from '../lib/privileged-actions.js';
 
 /**
  * MCP tool catalog — feature parity with the SET API.
@@ -898,7 +899,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'grant_credits',
     title: 'Grant credits',
-    description: 'Manually add SET Cloud credit to the workspace (support, refunds, comps). Owner only; recorded in the audit trail.',
+    description: 'Manually add SET Cloud credit to the workspace. Requires an allowlisted platform administrator who owns this workspace. Grants are audited.',
     inputSchema: {
       type: 'object',
       properties: { amountUsd: { type: 'number', description: 'Amount to grant in USD (e.g. 20)' }, note: { type: 'string', description: 'Why (shown in the ledger)' } },
@@ -907,8 +908,9 @@ export const TOOLS: ToolDef[] = [
     scope: 'mcp:write',
     async run(args, ctx) {
       if (!isOwner(ctx)) throw new Error('Owner role required');
+      if (!canGrantCredits(ctx.userId)) throw new Error('Platform administrator access required');
       const cents = Math.round(Number(args.amountUsd) * 100);
-      if (!(cents >= 1 && cents <= 100_000_00)) throw new Error('amountUsd must be between 0.01 and 10000');
+      if (!(cents >= 1 && cents <= 100_000_00)) throw new Error('amountUsd must be between 0.01 and 100000');
       await q(`INSERT INTO credit_ledger (space_id, kind, amount_cents, ref, note) VALUES ($1, 'grant', $2, $3, $4)`, [
         ctx.spaceId, cents, `grant:${Date.now()}`, args.note ?? 'manual grant (mcp)',
       ]);

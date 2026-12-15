@@ -4,6 +4,7 @@ import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api';
 import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Cat, Dices, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, LayoutTemplate, MonitorSmartphone, Copy, Terminal, HeartPulse, Camera, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, CloudSun, RefreshCw, Sun, ChevronDown, type LucideIcon } from 'lucide-react';
 import { useApp } from '../stores/app';
+import { CloudBilling } from '../components/CloudSubscription';
 import Mascot, { DEFAULT_MASCOT, type MascotConfig } from '../components/Mascot';
 import { toast } from '../components/Toast';
 import { applyTheme, saveThemePreference, currentTheme, type Theme } from '../lib/theme';
@@ -38,15 +39,26 @@ const settingsGroups: { group: string; items: [id: string, label: string, icon: 
     ['clipper', 'Clipper', Scissors],
   ] },
 ];
-const settingsItems = settingsGroups.flatMap(group => group.items);
+const cloudGroups = settingsGroups.map(group => ({
+  ...group,
+  items: group.items.filter(([id]) => id !== 'channels' && id !== 'research'),
+}));
+const communityGroups = settingsGroups.map(group => ({
+  ...group,
+  items: group.items.filter(([id]) => id !== 'billing'),
+}));
 
 export default function SettingsView() {
   const { spaceId } = useParams();
+  const cloud = useApp(s => !!s.spaces.find(space => space.id === spaceId)?.cloud);
+  const groups = cloud ? cloudGroups : communityGroups;
+  const settingsItems = groups.flatMap(group => group.items);
   const [search, setSearch] = useSearchParams();
   const [expanded, setExpanded] = useState(false);
   const picker = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
-  const [tab, title, Icon] = settingsItems.find(([id]) => id === search.get('tab')) ?? settingsItems[0];
+  const selected = search.get('tab') ?? (search.has('billing') ? 'billing' : null);
+  const [tab, title, Icon] = settingsItems.find(([id]) => id === selected) ?? settingsItems[0];
 
   // The shell owns the scroll container. Deep links and history changes should
   // start at the selected section, even when the previous section was long.
@@ -82,7 +94,7 @@ export default function SettingsView() {
           <div id="settings-sections" className={`mt-3 space-y-4 rounded-xl border border-set-border bg-set-panel p-2 py-4
             min-[1120px]:m-0 min-[1120px]:block min-[1120px]:max-h-[calc(100dvh-10rem)] min-[1120px]:overflow-y-auto
             min-[1120px]:rounded-none min-[1120px]:border-0 min-[1120px]:bg-transparent min-[1120px]:p-1 ${expanded ? '' : 'hidden'}`}>
-            {settingsGroups.map(({ group, items }) => (
+            {groups.map(({ group, items }) => (
               <div key={group} role="group" aria-label={group}>
                 <div className="set-kicker mb-1 px-2.5">{group}</div>
                 <div className="grid grid-cols-2 min-[1120px]:grid-cols-1">
@@ -114,7 +126,10 @@ export default function SettingsView() {
           {tab === 'companion' && <CompanionTab spaceId={spaceId!} />}
           {tab === 'clipper' && <ClipperTab />}
           {tab === 'notifications' && <NotificationsTab />}
-          {tab === 'billing' && <BillingTab spaceId={spaceId!} />}
+          {tab === 'billing' && <>
+            <CloudBilling spaceId={spaceId!} />
+            <BillingTab key={spaceId} spaceId={spaceId!} />
+          </>}
         </section>
       </div>
     </div>
@@ -1610,9 +1625,8 @@ function BriefSchedule() {
 }
 
 function BillingTab({ spaceId }: { spaceId: string }) {
-  const { spaces, currentSpaceId } = useApp();
-  const role = spaces.find((s) => s.id === (currentSpaceId ?? spaceId))?.role ?? 'viewer';
-  const isOwner = role === 'owner';
+  const space = useApp(s => s.spaces.find(item => item.id === spaceId));
+  const isOwner = space?.role === 'owner';
   const [data, setData] = useState<any>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState('');
@@ -1624,8 +1638,8 @@ function BillingTab({ spaceId }: { spaceId: string }) {
     load();
   }, [spaceId]);
   useEffect(() => {
-    if (searchParams.get('billing') === 'success') setBanner('Payment received — credits land within a few seconds of the webhook.');
-    if (searchParams.get('billing') === 'cancel') setBanner('Checkout cancelled.');
+    if (searchParams.get('billing') === 'success') setBanner('Check your AI credit balance below. Confirmed purchases can take a moment to appear.');
+    if (searchParams.get('billing') === 'cancel') setBanner('AI credit checkout canceled.');
   }, [searchParams]);
 
   const buy = async (cents: number) => {
@@ -1652,26 +1666,27 @@ function BillingTab({ spaceId }: { spaceId: string }) {
 
   if (error && !data) return <div className="set-card p-4 text-sm text-set-err">{error}</div>;
   if (!data) return <div className="text-set-dim text-sm p-2">Loading billing…</div>;
+  if (!data.enabled && !data.canGrant && !data.history.length && !data.balanceCents) return null;
   const balance = (data.balanceCents / 100).toFixed(2);
 
   return (
     <div className="space-y-4">
-      {banner && <div className="set-card p-3 text-sm text-set-ok border-set-ok/30">{banner}</div>}
+      {banner && <div role="status" className="set-card p-3 text-sm">{banner}</div>}
       <div className="set-card p-4">
         <div className="flex items-start justify-between mb-1">
-          <h3 className="font-semibold text-set-text flex items-center gap-1.5"><Coins size={14} /> SET Cloud credit</h3>
+          <h3 className="font-semibold text-set-text flex items-center gap-1.5"><Coins size={14} /> Prepaid AI credit</h3>
           <div className="text-right">
             <div className="text-2xl font-bold text-set-text">${balance}</div>
             <div className="text-xs uppercase text-set-dim">balance</div>
           </div>
         </div>
         <p className="text-sm text-set-dim mb-4">
-          Prepaid credit pays for SET Cloud model calls (Settings → AI Providers) as you use them — no subscription.
-          Metered spend draws the balance down; existing spend caps still apply.
+          Credit covers metered model calls through SET Cloud. Existing spend caps still apply.
+          {space?.cloud && ' These one-time purchases are separate from your workspace subscription.'}
         </p>
         {!data.enabled ? (
           <p className="text-xs text-set-warn">
-            Stripe isn't configured on this server yet (STRIPE_SECRET_KEY). Balances and grants still work for support use.
+            AI credit purchases are unavailable on this server.
           </p>
         ) : isOwner ? (
           <div className="flex flex-wrap gap-2">
@@ -1687,7 +1702,7 @@ function BillingTab({ spaceId }: { spaceId: string }) {
         )}
       </div>
 
-      {isOwner && (
+      {isOwner && data.canGrant && (
         <div className="set-card p-4 flex flex-wrap items-center gap-2">
           <div className="flex-1 min-w-[200px]">
             <div className="text-sm text-set-text">Grant credit (support)</div>

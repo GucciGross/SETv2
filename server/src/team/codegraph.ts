@@ -3,6 +3,7 @@ import AdmZip from 'adm-zip';
 import path from 'node:path';
 import { one } from '../db.js';
 import { requireSpace, requireUser } from '../lib/http.js';
+import { isCloud } from '../lib/cloud-access.js';
 import { mdToDoc } from '../lib/markdown.js';
 import { relinkSpace } from '../pages/routes.js';
 import { normalizeImportedMarkdown } from './importZip.js';
@@ -43,6 +44,7 @@ export async function codegraphRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     const user = await requireUser(req, reply);
     if (!user) return;
+    if (isCloud() && !(await requireSpace(req, reply, spaceId, 'editor'))) return;
     // the stream is single-shot: one parts() pass collects fields and the zip
     const fields: Record<string, string> = {};
     let zipBuf: Buffer | null = null;
@@ -60,6 +62,7 @@ export async function codegraphRoutes(app: FastifyInstance) {
     let targetSpaceId = spaceId;
     let createdSpaceId: string | null = null;
     if (intoNew) {
+      if (isCloud()) return reply.code(402).send({ error: 'Create and subscribe to the destination workspace before importing a code graph.' });
       const space = await one<any>(
         `INSERT INTO spaces (name, kind, icon, owner_id) VALUES ($1, 'team', '🧬', $2) RETURNING id`,
         [name, user.id]
@@ -67,7 +70,7 @@ export async function codegraphRoutes(app: FastifyInstance) {
       targetSpaceId = space!.id;
       createdSpaceId = space!.id;
       await one(`INSERT INTO memberships (user_id, space_id, role) VALUES ($1, $2, 'owner')`, [user.id, targetSpaceId]);
-    } else if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    } else if (!isCloud() && !(await requireSpace(req, reply, spaceId, 'editor'))) return;
 
     if (!zipBuf) {
       if (createdSpaceId) await one(`DELETE FROM spaces WHERE id = $1`, [createdSpaceId]);

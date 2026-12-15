@@ -35,5 +35,17 @@ export function validatePublicDeployment(env: Env = process.env): void {
   } catch { failures.push('DATABASE_URL must use a non-default database password of at least 16 characters'); }
   if (env.SEED_DEMO === '1') failures.push('SEED_DEMO must be disabled on public installations');
   if (deployment.edition === 'cloud' && (env.LLM_BASE_URL || env.LLM_API_KEY)) failures.push('Cloud server must not receive shared LLM_* bootstrap credentials; configure GATEWAY_UPSTREAM_* on the gateway instead');
+  if (deployment.edition === 'cloud') {
+    const billing = env.STRIPE_SECRET_KEY || env.STRIPE_WEBHOOK_SECRET || env.SET_CLOUD_PRICE_ID;
+    if (billing || env.REGISTRATION_OPEN === '1' || env.GATEWAY_ENABLED === '1') {
+      if (!/^(sk|rk)_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_SECRET_KEY || '') ||
+          !/^whsec_[a-zA-Z0-9]+$/.test(env.STRIPE_WEBHOOK_SECRET || '') ||
+          !/^price_[a-zA-Z0-9]+$/.test(env.SET_CLOUD_PRICE_ID || '')) {
+        failures.push('Cloud requires a Stripe secret, webhook signing secret and recurring SET_CLOUD_PRICE_ID together');
+      }
+      if (env.REGISTRATION_OPEN === '1' && !env.SMTP_HOST && !env.FORWARDEMAIL_API_KEY) failures.push('Cloud registration requires email delivery');
+    }
+    if (env.GATEWAY_ENABLED === '1' && (!env.GATEWAY_URL || !env.GATEWAY_CHAT_MODEL)) failures.push('Managed AI requires a gateway URL and chat model');
+  }
   if (failures.length) throw new Error(`Unsafe public SET configuration:\n- ${failures.join('\n- ')}`);
 }

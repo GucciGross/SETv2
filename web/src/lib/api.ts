@@ -19,6 +19,16 @@ export class ApiError extends Error {
   }
 }
 
+// Resource URLs (e.g. /pages/:id) don't carry a workspace ID. Recheck
+// access in the shell, which also knows whether this is a Cloud workspace.
+export const ACCESS_REQUIRED = 'set:workspace-access-required';
+function checkAccess(response: Response, path: string) {
+  if (response.status === 402 && typeof window !== 'undefined') {
+    const spaceId = /^\/spaces\/([^/?]+)/.exec(path)?.[1];
+    window.dispatchEvent(new CustomEvent(ACCESS_REQUIRED, { detail: spaceId }));
+  }
+}
+
 async function request<T = any>(method: string, path: string, body?: any, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method,
@@ -36,6 +46,7 @@ async function request<T = any>(method: string, path: string, body?: any, signal
     throw new ApiError(401, 'Session expired');
   }
   if (!res.ok) {
+    checkAccess(res, path);
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new ApiError(res.status, err.error ?? 'Request failed');
   }
@@ -88,12 +99,17 @@ export const api = {
       body: form, signal,
     });
     if (!res.ok) {
+      checkAccess(res, path);
       const err = await res.json().catch(() => ({ error: res.statusText }));
       throw new ApiError(res.status, err.error ?? 'Upload failed');
     }
     return res.json() as Promise<T>;
   },
-  raw: (path: string) => fetch(`/api${path}`, { headers: { authorization: `Bearer ${getToken()}` } }),
+  raw: async (path: string) => {
+    const response = await fetch(`/api${path}`, { headers: { authorization: `Bearer ${getToken()}` } });
+    checkAccess(response, path);
+    return response;
+  },
 };
 
 /** Parse an SSE stream (fetch-based, since EventSource can't POST). */
@@ -110,6 +126,7 @@ export async function sse(
     signal,
   });
   if (!res.ok || !res.body) {
+    checkAccess(res, path);
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new ApiError(res.status, err.error ?? 'Stream failed');
   }

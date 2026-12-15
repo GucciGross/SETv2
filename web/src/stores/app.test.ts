@@ -18,6 +18,56 @@ afterEach(() => {
 });
 
 describe('workspace reads', () => {
+  const cloud = {
+    active: false, status: 'unsubscribed', paidThrough: null, cancelAtPeriodEnd: false,
+    canManage: true, hasCustomer: false, checkoutEnabled: true,
+  };
+  const own = { id: 'own', name: 'Personal', role: 'owner', icon: '', kind: 'personal', cloud };
+  const team = { ...own, id: 'team', role: 'viewer', cloud: { ...cloud, active: true, canManage: false } };
+
+  it.each(['team', undefined])('opens a paid team on a direct link or ordinary sign-in (%s)', async preferred => {
+    const connectWs = vi.fn();
+    useApp.setState({ connectWs });
+    vi.mocked(api.get).mockResolvedValueOnce({ spaces: [own, team] }).mockResolvedValueOnce({ pages: [] });
+    await useApp.getState().loadSpaces(preferred);
+    expect(vi.mocked(api.get).mock.calls.map(([path]) => path)).toEqual(['/spaces', '/spaces/team/pages']);
+    expect(connectWs.mock.calls).toEqual([['team']]);
+  });
+
+  it('does not read locked content, resumes on verification and drops a late response on expiry', async () => {
+    const connectWs = vi.fn();
+    useApp.setState({ connectWs });
+    const { loadSpaces, loadPages, loadSurfaces, updateSubscription } = useApp.getState();
+    vi.mocked(api.get).mockResolvedValueOnce({ spaces: [own, team] });
+    await loadSpaces('own');
+    await Promise.all([loadPages('own'), loadSurfaces('own')]);
+    expect(api.get).toHaveBeenCalledTimes(1);
+    expect(connectWs).not.toHaveBeenCalled();
+    vi.mocked(api.get).mockResolvedValueOnce({ pages: [{ id: 'open' }] });
+    updateSubscription('own', { ...cloud, active: true });
+    expect(connectWs.mock.calls).toEqual([['own']]);
+    const pending = hold();
+    const read = loadPages('own');
+    const close = vi.fn();
+    useApp.setState({ ws: { close } as unknown as WebSocket });
+    updateSubscription('own', cloud);
+    pending.resolve({ pages: [{ id: 'stale' }] });
+    await read;
+    expect(useApp.getState().pages).toEqual([]);
+    expect(useApp.getState().ws).toBeNull();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('keeps Community independent of subscription state', async () => {
+    const connectWs = vi.fn();
+    useApp.setState({ connectWs });
+    vi.mocked(api.get).mockResolvedValueOnce({ spaces: [{ ...own, cloud: undefined }] }).mockResolvedValueOnce({ pages: [] });
+    await useApp.getState().loadSpaces();
+    useApp.getState().updateSubscription('own', cloud);
+    expect(useApp.getState().spaces[0].cloud).toBeUndefined();
+    expect(connectWs.mock.calls).toEqual([['own']]);
+  });
+
   it.each([true, false])('ignores stale pages and settings after a switch (late error %s)', async failed => {
     useApp.setState({ currentSpaceId: 'first', connectWs: vi.fn() });
     const { loadPages, loadSurfaces, setCurrentSpace } = useApp.getState();

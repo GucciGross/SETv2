@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { requireResourceSpace, requireUser, rid } from '../lib/http.js';
+import { activeSpaceSql } from '../lib/cloud-access.js';
 import { requireSurface } from '../surfaces.js';
 import { recordActivity } from './activity.js';
 import { notifyUser } from './push.js';
@@ -24,7 +25,8 @@ export async function notificationRoutes(app: FastifyInstance) {
   app.post('/notifications/read', async (req, reply) => {
     const user = await requireUser(req, reply);
     if (!user) return;
-    await q(`UPDATE notifications SET read = true WHERE user_id = $1 AND read = false`, [user.id]);
+    await q(`UPDATE notifications SET read = true WHERE user_id = $1 AND read = false
+      AND ${activeSpaceSql('space_id')}`, [user.id]);
     return { ok: true };
   });
 }
@@ -120,7 +122,8 @@ export async function commentRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const user = await requireUser(req, reply);
     if (!user) return;
-    await q(`DELETE FROM comments WHERE id = $1 AND user_id = $2`, [id, user.id]);
+    await q(`DELETE FROM comments c USING pages p WHERE c.id = $1 AND c.user_id = $2
+      AND c.page_id = p.id AND ${activeSpaceSql('p.space_id')}`, [id, user.id]);
     return { ok: true };
   });
 }

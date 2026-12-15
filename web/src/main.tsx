@@ -45,7 +45,7 @@ import H5PStudioView from './views/H5PStudioView';
 import LibraryView from './views/LibraryView';
 import TerminalView from './views/TerminalView';
 import DocsView from './views/DocsView';
-import Landing from './views/Landing';
+import Landing from './views/PublicHome';
 import Consent from './views/Consent';
 import AgentsLanding from './views/AgentsLanding';
 import DashboardView from './views/DashboardView';
