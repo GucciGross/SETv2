@@ -1,5 +1,6 @@
 """Check the page controls in the real shell for viewers and editors, using only synthetic workspace data."""
 import os
+from pathlib import Path
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -58,7 +59,16 @@ with sync_playwright() as p:
         sidebar.get_by_role('link', name='Pages', exact=True).click()
         main = page.locator('[data-scroll-root]')
         row = main.get_by_role('button', name='Orientation')
-        expect(row).to_be_visible()
+        try:
+            expect(row).to_be_visible()
+        except AssertionError:
+            # Keep what the browser actually showed so a failure can be diagnosed from the CI artifact.
+            tag = 'viewer' if viewer else 'editor'
+            out = Path('/tmp/copilot-controls'); out.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(out / f'viewer-controls-{tag}.png'), full_page=True)
+            (out / f'viewer-controls-{tag}.txt').write_text(
+                f'url: {page.url}\npageerrors: {errors}\nscroll roots: {page.locator("[data-scroll-root]").count()}\n\n' + main.inner_text())
+            raise
         expect(main.get_by_text('Import ZIP')).to_have_count(editable)
         main.get_by_role('button', name='Code graph').click()
         expect(main.get_by_role('checkbox', name='Create a new workspace for it')).to_have_count(editable)
