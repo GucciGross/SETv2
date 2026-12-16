@@ -14,6 +14,7 @@ import { mkdir, writeFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config } from '../config.js';
 import { searchWorkspace } from '../spaces/search.js';
+import { memoryTool, recallMemory } from '../spaces/memory.js';
 import { listMyTasks } from '../team/tasks.js';
 
 /** Default capture retention (days). 0 = keep forever; overridable per space
@@ -85,7 +86,7 @@ interface ToolDef2 {
 }
 
 async function findPageByTitleOrId(ctx: ToolContext, ref: string): Promise<{ id: string; title: string; markdown: string } | null> {
-  const byId = await one<any>(`SELECT id, title, markdown FROM pages WHERE id::text = $1 AND space_id = $2`, [ref, ctx.spaceId]);
+  const byId = await one<any>(`SELECT id, title, markdown FROM pages WHERE id::text = $1 AND space_id = $2 AND deleted_at IS NULL`, [ref, ctx.spaceId]);
   if (byId) return byId;
   const byTitle = await one<any>(
     `SELECT id, title, markdown FROM pages WHERE space_id = $1 AND lower(title) = lower($2) AND deleted_at IS NULL LIMIT 1`,
@@ -314,6 +315,13 @@ export const TOOLS: ToolDef2[] = [
           },
         },
       };
+    },
+  },
+  {
+    ...memoryTool,
+    write: false,
+    async run(args, ctx) {
+      return { ok: true, result: await recallMemory(args, ctx) };
     },
   },
   {

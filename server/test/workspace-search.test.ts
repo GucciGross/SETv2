@@ -15,6 +15,38 @@ const matches = {
 };
 const updated_at = '2026-01-01T00:00:00.000Z';
 
+test('memory rechecks membership on every lookup and shares the same read operation with Copilot', async t => {
+  const pageId = crypto.randomUUID();
+  const args = { pageId };
+  const ctx = { userId, spaceId, role: 'viewer', provider: null };
+  const tool = getTool('recall_memory')!;
+  assert.equal(tool.write, false);
+  let member = true;
+  t.mock.method(pool, 'query', (async (sql: string, params: unknown[]) => {
+    if (sql.includes('FROM memberships')) {
+      assert.deepEqual(params, [userId, spaceId]);
+      return { rows: member ? [{ role: 'viewer' }] : [] };
+    }
+    assert.ok(member);
+    assert.deepEqual(params, [spaceId, pageId, null, 3]);
+    return { rows: [{ id: pageId, title: 'Handover', lessons: [] }] };
+  }) as any);
+  const copilot = await tool.run(args, ctx);
+  assert.equal(copilot.result.matches[0].url, `/app/space/${spaceId}/page/${pageId}`);
+  const lookup = () => callTool('recall_memory', args, ctx);
+  assert.deepEqual(await lookup(), { scope: 'mcp:read', result: copilot.result });
+  member = false;
+  await assert.rejects(lookup, /access is unavailable/);
+  await assert.rejects(tool.run(args, ctx), /access is unavailable/);
+});
+
+test('invalid memory requests cannot fall back to recent pages or override the grant', async () => {
+  for (const args of [{ query: ' ' }, { query: 'x '.repeat(13) }, { limit: 11 }, { limit: 0.5 },
+    { pageId: 'invalid' }, { spaceId: crypto.randomUUID() }]) {
+    await assert.rejects(callTool('recall_memory', args, { userId, spaceId, role: 'owner' }), /Check the keywords/);
+  }
+});
+
 function mockSearch(t: TestContext, rows = matches) {
   const limits: Record<string, number> = {};
   const query = t.mock.method(pool, 'query', (async (sql: string, params: unknown[]) => {

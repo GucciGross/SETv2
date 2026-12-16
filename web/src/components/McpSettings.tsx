@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { Plug, Activity, ScrollText, KeyRound, Ban, Copy, Check } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip } from './DitherChart';
 import { mcpEndpoint } from '../lib/mcpUrl';
+import AgentMemorySetup from './AgentMemorySetup';
 
 /** Settings → MCP: endpoint info, connected clients, tokens, analytics, logs. */
 export default function McpSettings() {
@@ -57,6 +58,7 @@ export default function McpSettings() {
           Quickstart and client guides: <a href="/agents" target="_blank" className="text-set-accent hover:underline">/agents</a> ·
           Machine-readable manifest: <a href="/api/mcp/docs.json" target="_blank" className="text-set-accent hover:underline">/api/mcp/docs.json</a>
         </div>
+        <AgentMemorySetup />
       </div>
 
       {/* Summary */}

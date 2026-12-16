@@ -132,6 +132,12 @@ With the Model Context Protocol (MCP), a client such as Claude can request permi
 
 **Connector setup.** Set `APP_URL` to the exact SET origin your client uses, including any port. Keep `/.well-known/`, `/api/`, `/login` and `/oauth/consent` on that origin. Sign in and check the workspace and return address before approving access. See [MCP discovery and consent](docs/MCP_AUTHORIZATION.md) for the supported flow and disposable browser test. [Claude's remote connector](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) requires a reachable HTTPS endpoint on port 443. It cannot reach a loopback installation.
 
+### Use SET as agent memory
+
+Connect an MCP client with read-only access and copy the instructions from **Settings → MCP**. Try asking “What are the steps for closing the returns desk? Check the latest procedure and link to it.”
+
+Copilot and connected agents can use [`recall_memory`](docs/WORKSPACE_ACTIONS.md#recall-workspace-memory) to find saved pages and related lessons. When someone edits an SOP, the next lookup reads the change directly from SET. No embedding service, export or sync job is required. An external client receives what it reads and may retain earlier answers. Ask it to check again before acting.
+
 ### Local game builder
 
 The built-in builder uses the source text directly. To add model-written scenarios and hints, enable Ollama once per workspace.

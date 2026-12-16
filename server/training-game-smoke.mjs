@@ -215,8 +215,31 @@ for (const [index, item] of path.items.entries()) {
   await api(viewer, '/paths/' + path.id + '/progress', { itemIndex: index, pageId: item.pageId, done: true });
   await api(viewer, editions + '/' + frozen.id + '/receipts', { index }, 200, 'PUT');
 }
-await api(editor, '/pages/' + path.items[0].pageId,
+// Agents should see the same live page as a human even when the learner has
+// already acknowledged a frozen edition of this procedure.
+const recall = async (who, args) => (await tool(who, 'recall_memory', args)).matches;
+const pageId = path.items[0].pageId;
+assert.equal(tools.find(t => t.name === 'recall_memory').annotations.readOnlyHint, true);
+const [before] = await recall(read, { query: 'barcode' });
+assert.equal(before.id, pageId);
+assert.equal(before.title, source.lessons[0].title);
+assert.equal(before.url, `/app/space/${spaceId}/page/${pageId}`);
+assert.match(before.excerpt, /Scan each barcode/);
+assert.doesNotMatch(before.excerpt, /Return the keys/);
+assert.equal(before.revision, (await api(viewer, '/pages/' + pageId)).page.revision);
+assert.ok(before.lessons.some(l => l.pathId === path.id && l.title === path.title && l.index === 0));
+assert.doesNotMatch(JSON.stringify(before.lessons), /"answer"|"done"|"assigned"/);
+const { page: edited } = await api(editor, '/pages/' + pageId,
   { markdown: source.lessons[0].markdown + '\n5. Return the keys.' }, 200, 'PATCH');
+const [after] = await recall(view, { pageId });
+assert.equal(after.id, pageId);
+assert.equal(after.revision, edited.revision);
+assert.equal(Date.parse(after.updatedAt), Date.parse(edited.updated_at));
+assert.notEqual(after.revision, before.revision);
+assert.match(after.excerpt, /Return the keys/);
+assert.deepEqual(await recall(view, { pageId }), [after]);
+assert.equal((await recall(read, { query: 'barcode' }))[0].revision, after.revision);
+assert.deepEqual(await recall(read, { limit: 1 }), [after]);
 assert.deepEqual((await details(editor)).sourcePath, { id: path.id, changed: true });
 assert.equal((await details(viewer)).sourcePath, undefined);
 assert.equal((await details(viewer)).publishedRevision, 1);
@@ -286,6 +309,8 @@ console.log('Canvas smoke passed. Verified MCP and REST roles, scope, retries, c
 const second = (await api(outsider, '/spaces', { name: 'Other library' })).space.id;
 const other = '/spaces/' + second;
 const isolated = await grant(outsider, 'mcp:read', second);
+assert.deepEqual(await recall(isolated, { pageId }), []);
+assert.deepEqual(await recall(isolated, { query: 'barcode' }), []);
 await tool(isolated, 'read_page', { ref: path.items[0].pageId }, /not found|not in this workspace/i);
 assert.equal((await tool(isolated, 'search_workspace', { query: 'barcode' })).pages.length, 0);
 for (const url of [space + '/search?q=barcode', space + '/export.zip', space + '/export.md',
@@ -361,12 +386,13 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
   assert.equal((await tool(read, 'read_document', { documentId: source.id })).markdown, source.markdown);
   const { sources } = await tool(draftRead, 'collect_draft_pages', { ids: [source.id] });
   const { source: file } = await tool(draftRead, 'extract_draft_file', {
-    filename: 'Returns.md', base64: Buffer.from('Leave books on the desk.').toString('base64'),
+    filename: 'Returns.md', base64: Buffer.from('Leave books on the oakwood desk.').toString('base64'),
   });
   sources.push(file);
   const { text } = await tool(draftRead, 'combine_draft_sources', { text: '', sources });
   assert.ok(text.includes(file.text) && text.includes(source.markdown));
   const { draft } = await tool(draftWrite, 'save_page_draft', { id, version: 0, title: source.title, text, sources });
+  assert.deepEqual(await recall(draftRead, { query: 'oakwood' }), []);
   const key = { id, version: draft.version };
   assert.equal((await tool(draftRead, 'review_page_draft', key)).draft.text, text);
   const reader = await api(editor, content + '/grants', { scopes: ['drafts:read'] });
@@ -379,11 +405,27 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
   assert.deepEqual(await tool(draftWrite, 'publish_page_draft', key), receipt);
   assert.notEqual(receipt.pageId, source.id);
   assert.equal((await api(editor, '/pages/' + receipt.pageId)).page.markdown, text);
+  assert.equal((await recall(view, { query: 'oakwood' }))[0].id, receipt.pageId);
+  await api(editor, '/pages/' + receipt.pageId, undefined, 200, 'DELETE');
+  assert.deepEqual(await recall(view, { pageId: receipt.pageId }), []);
+  assert.deepEqual(await recall(view, { query: 'oakwood' }), []);
   assert.equal((await api(editor, '/pages/' + source.id)).page.markdown, source.markdown);
   const named = await api(editor, content + '/grants', {
     scopes: ['tools:call'], toolNames: ['list_workspace_members', 'list_page_templates', 'get_page_details'],
   });
   const invoke = (name, args = {}, status = 200) => api(named, content + '/tools/' + name, { arguments: args }, status);
+  await invoke('recall_memory', {}, 403);
+  const memory = await api(viewer, content + '/grants', { scopes: ['tools:call'], toolNames: ['recall_memory'] });
+  const lookup = (args) => api(memory, content + '/tools/recall_memory', { arguments: args });
+  const { page: long } = await api(editor, '/pages', {
+    spaceId, title: 'Archive', markdown: 'Shelf. '.repeat(200) + 'Store at 50%_RH.',
+  });
+  const [hit] = (await lookup({ query: '50%_rh ARCHIVE' })).result.matches;
+  assert.equal(hit.id, long.id);
+  assert.equal(hit.truncated, true);
+  assert.equal(hit.excerpt.length, 600);
+  assert.match(hit.excerpt, /Store at 50%_RH/);
+  assert.deepEqual((await lookup({ query: '50%_X' })).result.matches, []);
   await invoke('read_page_draft', { id }, 403);
   await invoke('delete_database', { id }, 403);
   const roster = (await invoke('list_workspace_members')).result.members;
