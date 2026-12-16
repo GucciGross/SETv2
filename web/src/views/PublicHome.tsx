@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { api } from '../lib/api';
-import { loadCloudPlans, planCapacity, planName, planPrice, type CloudPlan } from '../lib/cloudPlans';
+import { loadCloudPlans, planPrice, type CloudPlan } from '../lib/cloudPlans';
+import { CloudPlanDetails } from '../components/CloudSubscription';
 import Landing from './Landing';
 import { pageWidth, PublicHeader, repository, textLink } from './PublicEntry';
 import TrailPreview from './TrailPreview';
@@ -31,12 +32,8 @@ export default function PublicHome() {
           <div className="my-7 border-y border-set-border py-5">
             {plans.length === 0 ? <h2 className="text-xl font-semibold">Workspace subscriptions</h2>
               : plans.length === 1 && plans[0].id === 'team' ? <h2 className="text-xl font-semibold">{planPrice(plans[0], true)}</h2>
-              : <div className="mb-4 grid gap-4 min-[500px]:grid-cols-2">
-                {plans.map(plan => <div key={plan.id}>
-                  <h2 className="text-lg font-semibold">{planName(plan.id)}</h2>
-                  <p className="text-sm text-set-dim">{planCapacity(plan)}</p>
-                  <p className="mt-1 font-semibold tabular-nums">{planPrice(plan)}</p>
-                </div>)}
+              : <div className="cloud-public-plans">
+                {plans.map(plan => <CloudPlanDetails key={plan.id} plan={plan} publicPage />)}
               </div>}
             <p className="mt-2 max-w-[48ch] leading-relaxed text-set-dim">The owner pays for the team. Invited learners sign in for free. Optional AI usage costs extra.</p>
             {mode === 'open' && <p className="mt-2 text-sm text-set-dim">Review the total and recurring terms on Stripe before paying.</p>}

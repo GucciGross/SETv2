@@ -1,26 +1,28 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useBlocker, useSearchParams } from 'react-router-dom';
-import { ArrowRight, BookOpen, ClipboardPaste, FilePlus2, Files, FileText, FolderOpen, LockKeyhole, PenLine,
-  ShieldCheck, Sparkles, Trash2, TriangleAlert, Undo2, Upload, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronRight, FilePlus2, FolderOpen, LockKeyhole, PenLine,
+  ShieldCheck, X } from 'lucide-react';
+import SetMark from './SetMark';
+import { DraftSwitch } from './DraftSwitch';
+import { DraftDocument, ReviewedText } from './DraftDocument';
+import { DraftSources } from './DraftSources';
 import { useApp } from '../stores/app';
 import { ApiError } from '../lib/api';
 import { pauseEditorBridge } from '../lib/editorBridge';
 import { pageDrafts, type Draft, type DraftConfig, type DraftSummary, type Source } from '../lib/pageDrafts';
-import { addSources, appendSources, draftLimit, maxSources, sourceSize, startReview, type Review } from '../lib/draftReview';
+import { addSources, appendSources, draftLimit, maxSources, startReview, type Review } from '../lib/draftReview';
 import { connectGoogle, createGoogleDoc, disconnectGoogle, exportGoogleCopy, googleConnected, pickGoogleDocs, pickGoogleFiles } from '../lib/googleWorkspace';
 import { confirmDialog } from './Confirm';
 import type { NoteGuard } from './StudyNotes';
 import { DraftCopilot, DraftSuggestions } from './DraftCopilot';
 import { DraftSheet, PageChoices, PasteSource, SourcePreview } from './DraftSheets';
-import { GoogleExport, GoogleItems, GoogleSources, type Destination, type DriveSource, type EventTimes } from './DraftGoogle';
+import { GoogleExport, GoogleItems, type Destination, type DriveSource, type EventTimes } from './DraftGoogle';
 import './pageDraftReview.css';
 
 type Props = { spaceId: string; pageId?: string; draftId?: string; guard: NoteGuard; disabled: boolean };
 type Panel = 'Sources' | 'Draft' | 'Copilot';
 type Sheet = 'Add SET pages' | 'Paste text' | 'My drafts' | 'Source preview' | 'Browse Gmail' | 'Browse Calendar';
-const labels = { page: 'SET pages', google: 'Google Docs', sheet: 'Google Sheets', slides: 'Google Slides',
-  gmail: 'Gmail', calendar: 'Google Calendar', upload: 'Files', paste: 'Pasted text' };
 const errorText = (e: unknown) => e instanceof Error ? e.message : 'Something went wrong. Try again.';
 const empty = (): Draft => ({ id: crypto.randomUUID(), version: 0, title: '', text: '', sources: [], updatedAt: '', publishedPageId: null });
 
@@ -71,7 +73,6 @@ function Workspace({ spaceId, pageId, draftId, guard, disabled, close }: Props &
   const workspace = useApp(s => s.spaces.find(item => item.id === spaceId)?.name);
   const scope = useApp(s => s.user!.id + ':' + spaceId);
   const modal = useRef<HTMLDialogElement>(null);
-  const file = useRef<HTMLInputElement>(null);
   const running = useRef(false);
   const [busy, setBusy] = useState('Reading page…');
   const [config, setConfig] = useState<DraftConfig | null>(null);
@@ -94,9 +95,7 @@ function Workspace({ spaceId, pageId, draftId, guard, disabled, close }: Props &
   const published = draft.publishedPageId;
   const protectedWork = dirty || !!review || pasteDirty;
   const connected = googleConnected(scope);
-  const limitReached = draft.sources.length >= maxSources;
   const tooLong = draft.text.length > draftLimit;
-  const missing = draft.sources.filter(s => s.text.trim() && !draft.text.includes(s.text));
 
   useLayoutEffect(() => {
     const el = modal.current!;
@@ -285,6 +284,9 @@ function Workspace({ spaceId, pageId, draftId, guard, disabled, close }: Props &
   const resume = async (id: string) => {
     if (await canLeave()) void run('Opening draft…', async () => restore(await client.get(id)));
   };
+  const select = useCallback((range: { from: number; to: number } | null) => {
+    setSelection(previous => range?.from === previous?.from && range?.to === previous?.to ? previous : range);
+  }, []);
   const problem = error && <p role="alert" className="text-set-err">{error}</p>;
   const disconnect = connected && <button className="set-btn-ghost" onClick={() => run('Disconnecting…', () => disconnectGoogle(scope))}>
     Disconnect Google</button>;
@@ -296,11 +298,14 @@ function Workspace({ spaceId, pageId, draftId, guard, disabled, close }: Props &
     onKeyDown={e => e.stopPropagation()}>
     <fieldset className="draft-frame" disabled={!!busy}>
       <header className="draft-header">
-        <span className="hidden font-serif text-2xl font-bold tracking-tight text-set-accent sm:inline">SET</span>
-        <span className="hidden max-w-44 truncate text-set-dim lg:inline">{workspace}</span>
-        <h2 className="mr-auto flex items-center gap-1.5 font-semibold"><LockKeyhole size={15} aria-hidden />Private draft</h2>
+        <div className="draft-location">
+          <span className="draft-brand"><SetMark size={26} />SET</span>
+          <span className="draft-space">{workspace}</span>
+          <ChevronRight className="draft-divider" size={14} aria-hidden />
+          <h2><LockKeyhole size={15} aria-hidden />Private draft</h2>
+        </div>
         {!review && <button className="set-btn-ghost" onClick={draftList}><FolderOpen size={15} />My drafts</button>}
-        {proof ? <button className="set-btn" onClick={() => { setProof(false); setError(''); }} disabled={!!published}>Back to draft</button>
+        {proof ? <button className="set-btn" onClick={() => { setProof(false); setError(''); }} disabled={!!published}><ArrowLeft size={15} aria-hidden />Back to draft</button>
           : !review && <>
             <button className="set-btn" disabled={tooLong || (!!draft.version && !dirty)} onClick={() => run('Saving…', async () => {
               await save(); setNotice('Private draft saved.');
@@ -314,24 +319,20 @@ function Workspace({ spaceId, pageId, draftId, guard, disabled, close }: Props &
         {problem || <p role="status">{busy || notice}</p>}{saveCopy}
       </div>}
       {proof ? <div className="draft-proof">
-        <article className="draft-paper">
-          <p className="set-kicker mb-3">Text and Markdown only</p>
-          <h3 className="set-display mb-6 text-4xl">{draft.title.trim()}</h3>
-          <p className="whitespace-pre-wrap text-base leading-relaxed">{draft.text}</p>
-        </article>
-        <aside className="draft-rail space-y-5">
-          <h3 className="text-lg font-semibold">Review &amp; share</h3>
+        <ReviewedText draft={draft} />
+        <aside className="draft-rail draft-share" aria-label="Sharing options">
+          <h3>Review &amp; share</h3>
           {published ? <div className="space-y-3">
             <p role="status">Published a new page in {workspace}. This draft is now read-only.</p>
             <Link className="set-btn-primary" to={`/app/space/${spaceId}/page/${published}`}
               onClick={e => { if (disabled) e.preventDefault(); }}>Open new page <ArrowRight size={15} /></Link>
           </div> : <div className="space-y-3">
-            <p>Everyone in <strong>{workspace}</strong> can read this new page. Check the text, links and any private details before publishing.</p>
-            <p className="text-set-dim">SET saves this draft privately. Only the title and text shown here go on the new page. Publishing locks the draft.</p>
+            <p>Everyone in <strong>{workspace}</strong> can read the new page. Check for private details first.</p>
+            <p className="text-set-dim">Publishing locks this draft. The title and text become a new page. Source copies stay private.</p>
             <button className="set-btn-primary w-full" onClick={() => run('Publishing…', publish)}>
               <FilePlus2 size={16} />Publish new page</button>
           </div>}
-          {config?.google && <div className="space-y-3 border-t border-set-border pt-4">
+          {config?.google && <div className="draft-share-google">
             <GoogleExport config={config} links={copies} clearError={() => setError('')}
               create={(kind, times) => run('Creating a copy…', () => exportGoogle(kind, times))} />
             {disconnect}
@@ -340,64 +341,24 @@ function Workspace({ spaceId, pageId, draftId, guard, disabled, close }: Props &
         </aside>
       </div> : <>
         <nav aria-label="Draft panels" className="draft-panels">
-          {(['Sources', 'Draft', 'Copilot'] as const).map(p => <button className="set-btn-ghost" key={p}
-            aria-pressed={p === panel} onClick={() => setPanel(p)}>{p}{p === 'Sources' && ' · ' + draft.sources.length}</button>)}
+          <DraftSwitch<Panel> label="Show panel" value={panel} onChange={setPanel} options={[
+            { id: 'Sources', label: 'Sources (' + draft.sources.length + ')' },
+            { id: 'Draft', label: 'Draft' }, { id: 'Copilot', label: 'Copilot' },
+          ]} />
         </nav>
         <div className="draft-floor">
           <aside className="draft-sources" aria-label="Sources" data-current={panel === 'Sources'}>
-            <div className="flex items-center justify-between gap-1">
-              <h3 className="font-semibold">Sources</h3><span className="text-xs tabular-nums text-set-dim">{draft.sources.length} / {maxSources}</span>
-            </div>
-            {(Object.keys(labels) as Source['kind'][]).map(kind => {
-              const items = draft.sources.filter(s => s.kind === kind);
-              return !!items.length && <div className="mt-4" key={kind}>
-                <h4 className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-set-dim">
-                  {kind === 'page' ? <BookOpen size={14} /> : <FileText size={14} />}{labels[kind]}</h4>
-                {items.map(s => <button className="draft-source" key={s.id} onClick={() => inspect(s)}>
-                  <span className="draft-number">{draft.sources.indexOf(s) + 1}</span>
-                  <span className="line-clamp-2">{s.title}</span>
-                  {!!s.warnings.length && <TriangleAlert size={15} className="ml-auto text-set-warn" aria-label="Check source warnings" />}
-                </button>)}
-              </div>;
-            })}
-            {!review && <div className="mt-4 border-t border-set-border pt-2">
-              <p className="mb-2 text-xs tabular-nums text-set-dim">{sourceSize(draft.sources).toLocaleString()} / 60,000 characters</p>
-              {!!missing.length && <button className="set-btn w-full" onClick={() => append(missing)}>
-                <Files size={15} />Append {missing.length} {missing.length === 1 ? 'source' : 'sources'}</button>}
-              <button className="draft-source" disabled={limitReached} onClick={() => showSheet('Add SET pages')}><BookOpen size={15} />Add SET pages</button>
-              <button className="draft-source" disabled={limitReached} onClick={() => file.current?.click()}><Upload size={15} />Upload files</button>
-              <input type="file" multiple hidden ref={file} aria-label="Upload files" accept=".docx,.pptx,.pdf,.md,.markdown,.txt"
-                onChange={e => { upload(Array.from(e.currentTarget.files ?? [])); e.currentTarget.value = ''; }} />
-              <p className="text-xs text-set-dim">DOCX, PPTX, PDF, Markdown or TXT. Up to 10 MiB per file.</p>
-              <button className="draft-source" disabled={limitReached} onClick={() => showSheet('Paste text')}><ClipboardPaste size={15} />Paste text</button>
-              {config?.google ? <div className="mt-2 space-y-1 border-t border-set-border pt-3">
-                <GoogleSources config={config} disabled={limitReached}
-                  pick={(kind, range) => run('Choosing files…', () => pick(kind, range))}
-                  browse={service => showSheet(service === 'gmail' ? 'Browse Gmail' : 'Browse Calendar')} />
-                {disconnect}
-              </div> : config?.googleConfigured && <p className="text-xs text-set-dim">An owner can enable Google Drive in Settings → Workspace.</p>}
-            </div>}
+            <DraftSources draft={draft} reviewing={!!review} config={config} inspect={inspect}
+              append={append} upload={upload} pages={() => showSheet('Add SET pages')} paste={() => showSheet('Paste text')}
+              pick={(kind, range) => run('Choosing files…', () => pick(kind, range))}
+              browse={service => showSheet(service === 'gmail' ? 'Browse Gmail' : 'Browse Calendar')}
+              disconnect={disconnect} />
           </aside>
-          <section className="draft-paper flex flex-col" data-current={panel === 'Draft'}>
-            <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-set-dim">
-              <PenLine className="text-set-accent" size={14} />{review ? 'Before suggestions' : 'Text and Markdown only'}
-              {undo !== undefined && !review && <button className="set-btn-ghost" onClick={() => edit({ text: undo })}><Undo2 size={14} />Undo</button>}
-            </div>
-            <input className="draft-title set-display" aria-label="Draft title" value={draft.title} readOnly={!!review}
-              placeholder="Untitled" maxLength={160} onChange={e => edit({ title: e.target.value })} />
-            <textarea aria-label="Draft text" className="draft-body" value={draft.text} readOnly={!!review}
-              placeholder="Start writing or append text from your sources." onChange={e => edit({ text: e.target.value })}
-              onSelect={e => {
-                const { selectionStart: from, selectionEnd: to } = e.currentTarget;
-                setSelection(previous => from === to ? null : previous?.from === from && previous.to === to ? previous : { from, to });
-              }} />
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-xs text-set-dim">
-              <span className={tooLong ? 'text-set-err' : ''}>{draft.text.length.toLocaleString()} / 100,000 characters</span>
-              {!review && <button className="set-btn-ghost" onClick={discard}><Trash2 size={14} />Discard draft</button>}
-            </div>
+          <section className="draft-paper" aria-label="Working document" data-current={panel === 'Draft'}>
+            <DraftDocument key={draft.id} draft={draft} review={review} undo={undo} edit={edit} select={select}
+              replaceText={text => { edit({ text }); setUndo(draft.text); }} discard={discard} />
           </section>
           <aside className="draft-rail" data-current={panel === 'Copilot'} aria-label="Copilot">
-            <h3 className="mb-4 flex items-center gap-2 font-semibold"><Sparkles size={16} className="text-set-accent" />Copilot</h3>
             {review ? <DraftSuggestions review={review} draft={draft} inspect={inspect} change={setReview}
               apply={text => { edit({ text }); setUndo(draft.text); setReview(null); setPanel('Draft'); }} />
               : config ? <DraftCopilot key={draft.id} draft={draft} provider={config.provider} selection={selection}
@@ -412,7 +373,7 @@ function Workspace({ spaceId, pageId, draftId, guard, disabled, close }: Props &
       </>}
       <footer className="draft-footer">
         <span className="flex items-center gap-1.5"><ShieldCheck size={14} />Originals unchanged</span>
-        <span>{published ? 'Published copy' : dirty ? 'Unsaved changes' : draft.version ? 'Saved privately' : 'Only in this tab'}</span>
+        <span aria-live="polite">{published ? 'Published copy' : dirty ? 'Unsaved changes' : draft.version ? 'Saved privately' : 'Only in this tab'}</span>
       </footer>
     </fieldset>
     {sheet && <DraftSheet title={sheet} close={closeSheet} busy={busy} error={error}>

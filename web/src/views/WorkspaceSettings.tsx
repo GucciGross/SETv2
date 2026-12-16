@@ -900,15 +900,84 @@ function MembersTab({ spaceId }: { spaceId: string }) {
   );
 }
 
+type GoogleSetting = 'googleDrive' | 'googleGmail' | 'googleCalendar';
+
+function GoogleWorkspaceSettings({ configured, settings, saving, patch }: {
+  configured: boolean | null | undefined;
+  settings: Partial<Record<GoogleSetting, boolean>>;
+  saving: boolean;
+  patch: (changes: Partial<Record<GoogleSetting, boolean>>) => Promise<void>;
+}) {
+  const drive = settings.googleDrive === true;
+  const enabled = [settings.googleGmail && 'Gmail', settings.googleCalendar && 'Calendar'].filter(Boolean);
+  const driveHelp = configured === undefined ? 'Checking Google Drive availability…'
+    : configured === null ? 'Could not check Google Drive availability. Reload settings to try again.'
+    : !configured ? 'Ask your server operator to set up Google Picker and a browser OAuth client.'
+    : 'Import text from Docs, Sheets and Slides or create new files.';
+
+  function service(key: GoogleSetting, label: string, help: string) {
+    const disabled = saving || (key === 'googleDrive' && !configured && !drive);
+    return (
+      <label className={`flex min-h-11 items-center justify-between gap-4 py-3 ${disabled ? 'cursor-default' : 'cursor-pointer'}`}>
+        <span className="min-w-0 text-sm">
+          <span id={key + '-label'} className="block font-medium">{label}</span>
+          <span id={key + '-help'} className="mt-0.5 block text-set-dim">
+            {help}
+            {key === 'googleDrive' && configured && !drive && enabled.length > 0 &&
+              <span className="mt-1 block">Turning Drive back on also enables {enabled.join(' and ')}.</span>}
+          </span>
+        </span>
+        <span className="relative flex size-11 shrink-0 items-center">
+          <input type="checkbox" checked={settings[key] === true} disabled={disabled}
+            aria-labelledby={key + '-label'} aria-describedby={key + '-help'}
+            onChange={e => patch({ [key]: e.target.checked })}
+            className="peer h-6 w-11 cursor-pointer appearance-none rounded-full bg-set-panel2 ring-1 ring-inset ring-set-dim
+              checked:bg-set-accent checked:ring-0 enabled:hover:ring-2 enabled:hover:ring-set-accent disabled:cursor-default
+              disabled:opacity-60 motion-safe:transition-colors motion-safe:duration-150 forced-colors:appearance-auto" />
+          <span aria-hidden className="pointer-events-none absolute left-1 size-4 rounded-full bg-set-dim
+            peer-checked:translate-x-5 peer-checked:bg-set-on-accent peer-disabled:opacity-60
+            motion-safe:transition-transform motion-safe:duration-150 forced-colors:hidden" />
+        </span>
+      </label>
+    );
+  }
+
+  return (
+    <section aria-labelledby="google-workspace-heading" aria-busy={saving} className="mb-4 border-b border-set-border pb-2">
+      <h3 id="google-workspace-heading" className="set-display text-xl">Google Workspace</h3>
+      <p className="mt-1 text-sm text-set-dim">Each editor connects their own Google account.</p>
+      <div className="mt-3 divide-y divide-set-border border-y border-set-border">
+        {service('googleDrive', 'Allow Google Drive in Draft & review', driveHelp)}
+        {configured && drive && <>
+          {service('googleGmail', 'Allow Gmail', 'Import selected messages or create unsent drafts without recipients.')}
+          {service('googleCalendar', 'Allow Calendar', 'Import events or create private events without guests.')}
+        </>}
+      </div>
+      <details className="group text-sm">
+        <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 rounded-sm font-medium text-set-accent
+          hover:underline hover:underline-offset-4 [&::-webkit-details-marker]:hidden">
+          Google permissions and saved drafts
+          <ChevronDown size={15} aria-hidden className="shrink-0 group-open:rotate-180" />
+        </summary>
+        <div className="max-w-prose space-y-2 pb-3 leading-relaxed text-set-dim">
+          <p>Turning off Drive also pauses Gmail and Calendar. SET keeps saved drafts and remembers your service choices.</p>
+          <p>Google asks separately to read Gmail and manage drafts. The draft permission includes sending mail. SET only creates unsent drafts.</p>
+          <p>Calendar asks separately for read and edit access to calendars the editor owns. SET uses only the primary calendar.</p>
+        </div>
+      </details>
+    </section>
+  );
+}
+
 function WorkspaceTab({ spaceId }: { spaceId: string }) {
   const { spaces, user, logout } = useApp();
   const space = spaces.find(s => s.id === spaceId);
-  const [configured, setConfigured] = useState<boolean>();
+  const [configured, setConfigured] = useState<boolean | null>();
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (space?.role !== 'owner') return;
     void pageDrafts(spaceId).config().then(c => setConfigured(c.googleConfigured))
-      .catch(() => toast('Could not check Google Drive availability.', 'error'));
+      .catch(() => setConfigured(null));
   }, [spaceId, space?.role]);
   const [settings, setSettings] = useState<any>({});
   const [templates, setTemplates] = useState<any[]>([]);
@@ -960,37 +1029,7 @@ function WorkspaceTab({ spaceId }: { spaceId: string }) {
         <button className="set-btn text-sm flex items-center gap-1.5" onClick={exportZip}><Download size={13} /> Export workspace (.zip)</button>
       </div>
       <div className="set-card p-4">
-        {space?.role === 'owner' && (
-          <div className="mb-4 border-b border-set-border pb-4">
-            <div className="font-semibold mb-2">Google Workspace</div>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" className="accent-set-accent" checked={settings.googleDrive === true}
-                disabled={saving || (!configured && settings.googleDrive !== true)}
-                onChange={e => patch({ googleDrive: e.target.checked })} />
-              Allow Google Drive in Draft &amp; review
-            </label>
-            <p className="text-xs text-set-dim mt-1">
-              {configured === false ? 'The server operator needs to configure Google Picker and a browser OAuth client first.' :
-                'Editors can copy text from Docs, Sheets and Slides and create new files. Each person connects their own account. Turning this off keeps saved drafts.'}
-            </p>
-            {configured && settings.googleDrive === true && (
-              <div className="mt-3 space-y-3 border-l border-set-border pl-4">
-                <label className="block text-sm">
-                  <input type="checkbox" className="mr-2 accent-set-accent" checked={settings.googleGmail === true}
-                    disabled={saving} onChange={e => patch({ googleGmail: e.target.checked })} />
-                  Allow Gmail
-                  <span className="mt-1 block text-xs text-set-dim">Editors can import selected messages and create unsent drafts without recipients. Google requests separate permissions to read mail and to manage drafts and send mail.</span>
-                </label>
-                <label className="block text-sm">
-                  <input type="checkbox" className="mr-2 accent-set-accent" checked={settings.googleCalendar === true}
-                    disabled={saving} onChange={e => patch({ googleCalendar: e.target.checked })} />
-                  Allow Calendar
-                  <span className="mt-1 block text-xs text-set-dim">Editors can import selected events and create private events without guests on their primary calendar. Google asks separately for read and edit access to owned calendars.</span>
-                </label>
-              </div>
-            )}
-          </div>
-        )}
+        {space?.role === 'owner' && <GoogleWorkspaceSettings configured={configured} settings={settings} saving={saving} patch={patch} />}
         <div className="font-semibold mb-2">Agent behavior</div>
         <label className="flex items-center gap-2 text-sm">
           <input

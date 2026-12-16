@@ -19,14 +19,14 @@ export function GoogleSources({ config, disabled, pick, browse }: {
 }) {
   const [range, setRange] = useState('');
   return <>
-    <h4 className="font-semibold">Google Workspace</h4>
-    <p className="text-xs text-set-dim">Choosing files loads Google services and requests access to files you choose or create. SET copies their text into this private draft.</p>
+    <h4>Google Workspace</h4>
+    <p className="draft-help">Google opens when you choose a file. SET can access files you select or create and copies the text here.</p>
     <button className="draft-source" disabled={disabled} onClick={() => pick('google')}>
       <FileText size={15} /> Choose Google Docs</button>
     <button className="draft-source" disabled={disabled} onClick={() => pick('sheet', range.trim() || undefined)}>
       <FileSpreadsheet size={15} /> Choose Google Sheets</button>
-    <details className="ml-6 text-xs text-set-dim">
-      <summary className="cursor-pointer py-1">Limit sheet range{range.trim() && ' · ' + range.trim()}</summary>
+    <details>
+      <summary>Limit sheet range{range.trim() && ' · ' + range.trim()}</summary>
       <input className="set-input mt-1 text-set-text" aria-label="Sheet range" value={range} maxLength={160}
         placeholder="A1:D20" onChange={e => setRange(e.target.value)} />
       <p className="mt-1">Optional A1 range for each selected spreadsheet.</p>
@@ -66,15 +66,16 @@ export function GoogleItems({ config, scope, service, sources, run, add }: {
     });
   }
   if (preview) return <>
-    <p>Check the {product} text for private details. Saving the draft stores these copies in SET. Combining sources with Copilot sends them to the provider you approve.</p>
+    <p>Check these {product} copies for private details. Saving the draft stores them in SET. Copilot only receives text you approve.</p>
+    {Array.from(new Set(preview.flatMap(item => item.warnings))).map(warning =>
+      <p key={warning} className="text-sm text-set-warn">{warning}</p>)}
     <div className="max-h-[44dvh] divide-y divide-set-border overflow-auto">
       {preview.map(item => <article key={item.id} className="space-y-2 py-3">
         <h4 className="font-semibold">{item.title}</h4>
-        {item.warnings.map((warning, i) => <p key={i} className="text-set-warn">{warning}</p>)}
         <p className="whitespace-pre-wrap leading-relaxed" dir="auto">{item.text}</p>
       </article>)}
     </div>
-    <div className="flex flex-wrap justify-between gap-2">
+    <div className="draft-sheet-actions flex-wrap">
       <button className="set-btn-ghost" onClick={() => setPreview(undefined)}>Back to selection</button>
       <button className="set-btn-primary" onClick={() => run('Adding sources…', async () => add(preview))}>Add to sources</button>
     </div>
@@ -82,11 +83,11 @@ export function GoogleItems({ config, scope, service, sources, run, add }: {
   return <>
     <p>Loading {product} requests separate Google account access to {service === 'gmail' ? 'read your mailbox' : 'read events on calendars you own'}.
       This permission covers more than the items you select. Google receives your search.</p>
-    <div className="flex flex-wrap gap-2">
+    <form className="flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); load(); }}>
       <input type="search" aria-label={'Search ' + product} placeholder={'Search ' + product} className="set-input min-w-0 flex-1 basis-48"
         value={query} onChange={e => { setQuery(e.target.value); setItems(undefined); setSelected([]); }} />
-      <button className="set-btn" onClick={load}>Load {product}</button>
-    </div>
+      <button type="submit" className="set-btn">Load {product}</button>
+    </form>
     {items && <div className="max-h-[39dvh] divide-y divide-set-border overflow-auto">
       {!items.length && <p role="status">No matching items. Try another search.</p>}
       {items.map(item => {
@@ -100,7 +101,7 @@ export function GoogleItems({ config, scope, service, sources, run, add }: {
         </label>;
       })}
     </div>}
-    {!!items?.length && <div className="flex flex-wrap items-center justify-between gap-2">
+    {!!items?.length && <div className="draft-sheet-actions flex-wrap">
       <span role="status" className="text-set-dim">{selected.length} of {remaining} available slots</span>
       <button className="set-btn-primary" disabled={!selected.length} onClick={read}>Preview selected</button>
     </div>}
@@ -142,10 +143,10 @@ export function GoogleExport({ config, links, create, clearError }: {
     </label>
     {url ? <a className="set-btn w-full" target="_blank" rel="noreferrer" href={url}>
       {kind === 'gmail' ? 'Open Gmail drafts' : 'Open new ' + label} <ArrowRight size={15} /></a> : <>
-      <p>SET saves this draft privately, loads Google services and sends the title and plain text shown here to Google.</p>
-      {kind === 'gmail' ? <p>Requests separate Gmail access to manage drafts and send email. SET creates an unsent draft without recipients.</p>
+      <p>SET saves your draft privately and sends Google the title and plain text shown here.</p>
+      {kind === 'gmail' ? <p>Google asks for access to manage drafts and send email. SET creates an unsent draft with no recipients.</p>
         : event ? <>
-          <p>Requests separate access to edit events on calendars you own. The new event has no guests. Anyone who can view your calendar may see it.</p>
+          <p>Google asks for access to edit events on calendars you own. People with access to your calendar may see this event.</p>
           <p className="text-set-dim">Local time · {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
           <label className="block">Event start
             <input className="set-input mt-1 block" type="datetime-local" value={start} required
@@ -160,7 +161,7 @@ export function GoogleExport({ config, links, create, clearError }: {
             <input type="checkbox" checked={confirmed} disabled={!times} onChange={e => setConfirmed(e.target.checked)} />
             Confirm event without guests
           </label>
-        </> : <p className="text-set-dim">Requests access to the Drive files you choose or create. Makes a new file.</p>}
+        </> : <p className="text-set-dim">Google asks for access to files you select or create. SET makes a new file.</p>}
       <button className="set-btn w-full" disabled={event && !(times && confirmed)}
         onClick={() => create(kind, event ? times : undefined)}>Create {label}</button>
     </>}

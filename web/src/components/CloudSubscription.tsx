@@ -6,9 +6,38 @@ import { canAddWorkspace, loadCloudPlans, planCapacity, planName, planPrice, wor
 import { useApp, type CloudPlanId, type CloudSubscription, type Space } from '../stores/app';
 import { AuthFrame } from '../views/PublicEntry';
 import { confirmDialog, ConfirmHost } from './Confirm';
+import './cloudSubscription.css';
 
 type Props = { space: Space; cloud: CloudSubscription };
 type Action = 'checkout' | 'portal' | 'change' | 'link' | 'unlink';
+
+// One field guide for Team, a small collection for Multi-workspace.
+function PlanMark({ plan }: { plan: CloudPlanId }) {
+  return <svg className="cloud-plan-mark" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+    {plan === 'multi' && <>
+      <rect x="2" y="3" width="28" height="36" rx="3" fill="currentColor" />
+      <rect x="8" y="6" width="29" height="36" rx="3" fill="rgb(var(--set-bg))" stroke="currentColor" strokeWidth="2" />
+    </>}
+    <g transform={plan === 'multi' ? 'translate(14 9)' : 'translate(8 6)'}>
+      <rect width="32" height="36" rx="3" fill="rgb(var(--set-accent))" />
+      <path d="M5 0v36" stroke="rgb(var(--set-on-accent))" strokeOpacity=".55" strokeWidth="1.4" />
+      <path d="M11 10l6 2.5V21l-6-2.5zm8 2.5 6-2.5v2l-6 2.5zm0 3.3 6-2.5v2l-6 2.5zm0 3.3 6-2.5v2l-6 2.5z" fill="rgb(var(--set-on-accent))" />
+    </g>
+  </svg>;
+}
+
+export function CloudPlanDetails({ plan, publicPage = false }: { plan: CloudPlan; publicPage?: boolean }) {
+  const Frame = publicPage ? 'div' : 'span';
+  const Name = publicPage ? 'h2' : 'span';
+  return <Frame className="cloud-plan-details">
+    <PlanMark plan={plan.id} />
+    <Frame className="min-w-0">
+      <Name className="cloud-plan-name">{planName(plan.id)}</Name>
+      <span className="block text-sm text-set-dim">{planCapacity(plan)}</span>
+    </Frame>
+    <span className="cloud-plan-price">{planPrice(plan)}</span>
+  </Frame>;
+}
 
 function CheckoutPlans({ pending, busy, action, onReview, onChange }: {
   pending: CloudPlanId | null; busy: boolean; action: Action | null;
@@ -36,79 +65,83 @@ function CheckoutPlans({ pending, busy, action, onReview, onChange }: {
   // An open Checkout belongs to one specific plan, even after a canceled return.
   const selected = pending ?? choice ?? plans[0].id;
   const price = plans.find(plan => plan.id === selected);
-  return <div className="space-y-3">
-    {pending || plans.length === 1 ? <div>
-      <p className="font-semibold">{planName(selected)}{pending && ' checkout'}</p>
-      {price && <p className="text-set-dim">{planCapacity(price)} · {planPrice(price)}</p>}
+  return <div className="cloud-checkout">
+    {pending || plans.length === 1 ? <div className="border-y border-set-border py-4">
+      {pending ? <>
+        <p className="font-semibold">{planName(selected)} checkout</p>
+        {price && <p className="mt-1 text-set-dim">{planCapacity(price)} · {planPrice(price)}</p>}
+      </> : price && <CloudPlanDetails plan={price} />}
       {pending && plans.some(plan => plan.id !== pending) && <div className="flex flex-wrap items-center gap-x-2">
         <button className="min-h-11 font-medium underline underline-offset-4" disabled={busy} onClick={() => onChange(pending)}>
           {action === 'change' ? 'Closing checkout…' : 'Change plan'}
         </button>
         <span className="text-xs text-set-dim">This closes the current checkout.</span>
       </div>}
-    </div> : <fieldset disabled={busy} className="min-w-0 space-y-2">
-      <legend className="font-semibold">Choose a plan</legend>
-      {plans.map(plan => <label key={plan.id} className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-lg border p-3
-        ${selected === plan.id ? 'border-set-accent bg-set-accent/5' : 'border-set-border'}`}>
+    </div> : <fieldset disabled={busy} className="min-w-0">
+      <legend className="mb-2 text-base font-semibold">Choose a plan</legend>
+      {plans.map(plan => <label key={plan.id} className="cloud-plan-choice">
         <input type="radio" name="cloud-plan" value={plan.id} checked={selected === plan.id}
-          onChange={() => setChoice(plan.id)} className="mt-0.5 size-4 shrink-0 accent-set-accent" />
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap justify-between gap-x-2 font-medium">
-            <span>{planName(plan.id)}</span>
-            <span className="tabular-nums">{planPrice(plan)}</span>
-          </span>
-          <span className="mt-0.5 block text-set-dim">{planCapacity(plan)}</span>
-        </span>
+          onChange={() => setChoice(plan.id)} className="size-4 shrink-0 accent-set-accent" />
+        <CloudPlanDetails plan={plan} />
       </label>)}
     </fieldset>}
-    <p className="text-set-dim">Review the price and recurring billing terms on Stripe before confirming.</p>
-    <button className="set-btn-primary inline-flex min-h-11 w-full items-center justify-center gap-2"
+    <p className="my-4 text-pretty text-set-dim">Review the price and recurring terms on Stripe before you pay.</p>
+    <button className="set-btn-primary inline-flex min-h-12 w-full items-center justify-center gap-2"
       disabled={busy} onClick={() => onReview(selected)}>
       {action === 'checkout' ? 'Opening Stripe…' : 'Review subscription on Stripe'} <ArrowUpRight size={16} aria-hidden />
     </button>
   </div>;
 }
 
-function PlanWorkspaces({ space, cloud, linked, eligible, busy, onAdd, onRemove }: Props & {
-  linked: Space[]; eligible: Space[]; busy: boolean; onAdd: (target: Space) => void; onRemove: (target: Space) => void;
+function PlanWorkspaces({ space, cloud, linked, eligible, busy, adding, onAdd, onRemove }: Props & {
+  linked: Space[]; eligible: Space[]; busy: boolean; adding: boolean; onAdd: (target: Space) => void; onRemove: (target: Space) => void;
 }) {
   const [selection, setSelection] = useState('');
   const target = eligible.find(s => s.id === selection);
-  return <section className="space-y-3 border-t border-set-border pt-4">
-    <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
-      <h4 className="font-semibold">Workspaces on this plan</h4>
-      {cloud.plan === 'multi' && <span className="tabular-nums text-set-dim">{cloud.used} of {cloud.workspaceLimit} workspaces</span>}
+  const remaining = cloud.workspaceLimit - cloud.used;
+  return <section className="cloud-coverage">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+      <h4 className="text-lg font-semibold tracking-tight">Workspaces on this plan</h4>
+      {cloud.plan === 'multi' && <span className="cloud-capacity">
+        {cloud.workspaceLimit <= 10 && <span className="cloud-places" aria-hidden>
+          {Array.from({ length: cloud.workspaceLimit }, (_, i) =>
+            <span key={i} className={i < cloud.used ? 'bg-set-accent' : 'bg-set-border'} />)}
+        </span>}
+        <span>{cloud.used} of {cloud.workspaceLimit} workspaces</span>
+      </span>}
     </div>
-    <ul className="divide-y divide-set-border border-y border-set-border">
-      <li className="flex min-h-12 items-center justify-between gap-3 py-1">
-        <span className="min-w-0 [overflow-wrap:anywhere]">{space.name}</span>
-        <span className="text-set-dim">Primary</span>
+    <ul className="cloud-workspaces">
+      <li>
+        <strong className="font-semibold">{space.name}</strong>
+        <span className="text-sm text-set-dim">Primary workspace · Billing managed here</span>
       </li>
-      {linked.map(other => <li key={other.id} className="flex min-h-12 items-center justify-between gap-3 py-1">
-        <span className="min-w-0 [overflow-wrap:anywhere]">{other.name}
-          {!other.cloud?.active && <span className="block text-xs text-set-dim">Paused</span>}
+      {linked.map(other => <li key={other.id}>
+        <span className="min-w-0">{other.name}
+          {!other.cloud?.active && <span className="ml-2 text-sm text-set-dim">Paused</span>}
         </span>
-        <button className="min-h-11 shrink-0 font-medium text-set-err" aria-label={`Remove ${other.name}`}
+        <button className="cloud-remove set-btn-ghost" aria-label={`Remove ${other.name}`}
           disabled={busy} onClick={() => onRemove(other)}>Remove</button>
       </li>)}
     </ul>
     {cloud.used > linked.length + 1 && <p className="text-set-dim">Only workspaces you own are listed.</p>}
     {canAddWorkspace(space) ? <>
-      {eligible.length > 0 && <div className="flex flex-wrap items-center gap-2">
-        <select aria-label="Workspace to add" className="set-input min-h-11 min-w-0 flex-[1_1_13rem] truncate"
-          value={target?.id ?? ''} onChange={e => setSelection(e.target.value)} disabled={busy}>
-          <option value="">Choose a workspace</option>
-          {eligible.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-        <button className="set-btn min-h-11 max-sm:w-full" disabled={busy || !target}
-          onClick={() => { if (target) onAdd(target); }}>Add workspace</button>
-      </div>}
-      <p className="leading-relaxed text-set-dim">
-        Add an unsubscribed workspace you own. To create one, use the plus button beside the workspace menu and choose this plan.
-        Pages and members stay separate.
-      </p>
-    </> : <p className="text-set-dim">{cloud.active && cloud.plan === 'multi'
-      ? 'All workspace slots are in use.' : 'Additional workspaces need an active Multi-workspace plan.'}</p>}
+      {eligible.length ? <div className="cloud-add">
+        <label className="min-w-0 font-semibold">
+          Workspace to add
+          <select className="set-input mt-2 min-h-11 w-full truncate text-base font-normal"
+            value={target?.id ?? ''} onChange={e => setSelection(e.target.value)} disabled={busy}>
+            <option value="">Choose a workspace</option>
+            {eligible.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+        <button className={`${target ? 'set-btn-primary' : 'set-btn'} min-h-11`} disabled={busy || !target}
+          onClick={() => { if (target) onAdd(target); }}>{adding ? 'Adding…' : 'Add workspace'}</button>
+      </div> : <p className="font-medium">You can add {remaining} more {remaining === 1 ? 'workspace' : 'workspaces'}.</p>}
+      <p className="cloud-guidance">{eligible.length ? 'Only unsubscribed workspaces you own are listed. ' : ''}
+        To create a workspace, use the plus button beside the workspace menu and choose this plan. Pages and members stay separate.</p>
+    </> : <p className="cloud-guidance">{cloud.active && cloud.plan === 'multi'
+      ? 'All workspace slots are in use. Remove a workspace to make room for another.'
+      : 'Additional workspaces need an active Multi-workspace plan.'}</p>}
   </section>;
 }
 
@@ -133,7 +166,7 @@ function accessSummary(cloud: CloudSubscription) {
     case 'canceled':
     case 'expired':
     case 'incomplete_expired': return 'The subscription has ended.';
-    default: return 'A subscription gives everyone in this workspace access to SET Cloud.';
+    default: return 'One subscription covers everyone in this workspace.';
   }
 }
 
@@ -261,25 +294,40 @@ function SubscriptionControls({ space, cloud }: Props) {
     await change('unlink', () => api.del(`${endpoint}/workspaces/${target.id}`), `Removed ${target.name} from the plan.`);
   }
 
+  const refreshButton = <button className="set-btn-ghost cloud-refresh" disabled={busy} onClick={refresh}>
+    <RefreshCw size={15} aria-hidden className={checking ? 'motion-safe:animate-spin' : ''} />
+    {checking ? 'Checking…' : 'Refresh access'}
+  </button>;
+  const manageButton = canManage && <button className={`${canPay ? 'set-btn' : 'set-btn-primary'} cloud-manage`}
+    disabled={busy} onClick={() => open('portal')}>
+    {action === 'portal' ? 'Opening Stripe…' : 'Manage subscription'} <ArrowUpRight size={16} aria-hidden />
+  </button>;
   return (
-    <div className="space-y-4 text-sm [overflow-wrap:anywhere]">
-      <div className="space-y-2 leading-relaxed text-set-dim">
-        {cloud.canManage && <p>
-          {cloud.plan && !canPay && <strong className="font-semibold text-set-text">{planName(cloud.plan)} · </strong>}
-          {accessSummary(cloud)}
-        </p>}
-        {cloud.covered ? <>
-          <p>{cloud.active ? 'Covered by a Multi-workspace plan.' : 'The linked plan no longer covers access to this workspace.'}</p>
-          {billingSpace
-            ? <Link className="inline-flex min-h-11 items-center text-set-text underline underline-offset-4"
-                to={`/app/space/${billingSpace.id}/settings?tab=billing`}>Manage plan in {billingSpace.name}</Link>
-            : <p>{cloud.active ? 'The plan owner manages billing.' : 'Ask the plan owner to restore access.'}</p>}
-        </> : !cloud.canManage && <p>{cloud.active ? 'Active. The workspace owner manages billing.' : 'Ask the workspace owner to restore access. Only the owner can manage this subscription.'}</p>}
-        {!cloud.active && cloud.canManage && !canPay && !canManage && cloud.status !== 'checking' &&
-          <p>Checkout is unavailable. Contact support for help with this workspace.</p>}
-        {cloud.canManage && !cloud.active && returned === 'cancel' && <p>Checkout was canceled.</p>}
-        {cloud.canManage && !cloud.active && returned === 'success' && !notice && !error &&
-          <p role="status">Waiting for SET to verify access. This can take a moment.</p>}
+    <div className="cloud-controls">
+      {cloud.active && <div className="cloud-heading">
+        <h3 className="font-semibold">SET Cloud subscription</h3>
+        {refreshButton}
+      </div>}
+      <div className="cloud-summary">
+        {cloud.plan && !canPay && <PlanMark plan={cloud.plan} />}
+        <div className="min-w-0 flex-1 space-y-1 text-set-dim">
+          {cloud.plan && !canPay && <p className="set-display cloud-plan-title text-set-text">{planName(cloud.plan)}</p>}
+          {cloud.canManage && <p>{accessSummary(cloud)}</p>}
+          {cloud.canManage && cloud.active && cloud.plan === 'team' && <p>This plan covers {space.name} only.</p>}
+          {cloud.covered ? <>
+            <p>{cloud.active ? 'Covered by a Multi-workspace plan.' : 'The linked plan no longer covers access to this workspace.'}</p>
+            {billingSpace
+              ? <Link className="inline-flex min-h-11 items-center font-medium text-set-accent underline underline-offset-4"
+                  to={`/app/space/${billingSpace.id}/settings?tab=billing`}>Manage plan in {billingSpace.name}</Link>
+              : <p>{cloud.active ? 'The plan owner manages billing.' : 'Ask the plan owner to restore access.'}</p>}
+          </> : !cloud.canManage && <p>{cloud.active ? 'Active. The workspace owner manages billing.' : 'Ask the workspace owner to restore access. Only the owner can manage this subscription.'}</p>}
+          {!cloud.active && cloud.canManage && !canPay && !canManage && cloud.status !== 'checking' &&
+            <p>Checkout is unavailable. Contact support for help with this workspace.</p>}
+          {cloud.canManage && !cloud.active && returned === 'cancel' && <p>Checkout was canceled.</p>}
+          {cloud.canManage && !cloud.active && returned === 'success' && !notice && !error &&
+            <p role="status">Waiting for SET to verify access. This can take a moment.</p>}
+        </div>
+        {cloud.active && manageButton}
       </div>
       {providers.length > 0 && <section className="space-y-2 border-b border-set-border pb-4">
         <h2 className="font-semibold">Use an existing plan</h2>
@@ -290,19 +338,12 @@ function SubscriptionControls({ space, cloud }: Props) {
       {canPay && <CheckoutPlans key={cloud.checkoutPlan ?? 'choose'} pending={cloud.checkoutPlan} busy={busy} action={action}
         onReview={plan => open('checkout', plan)}
         onChange={plan => change('change', () => api.post(`${endpoint}/cancel-checkout`, { plan }), 'Checkout closed. Choose a plan to continue.')} />}
-      <div className="flex flex-wrap items-center gap-2">
-        {canManage && <button className={`${canPay ? 'set-btn' : 'set-btn-primary'} inline-flex min-h-11 items-center justify-center gap-2 max-sm:w-full`}
-          disabled={busy} onClick={() => open('portal')}>
-          {action === 'portal' ? 'Opening Stripe…' : 'Manage subscription'} <ArrowUpRight size={16} aria-hidden />
-        </button>}
-        <button className="set-btn inline-flex min-h-11 items-center justify-center gap-2 max-sm:w-full"
-          disabled={busy} onClick={refresh}>
-          <RefreshCw size={15} aria-hidden className={checking ? 'motion-safe:animate-spin' : ''} />
-          {checking ? 'Checking…' : 'Refresh access'}
-        </button>
-      </div>
+      {!cloud.active && <div className="flex flex-wrap items-center justify-center gap-2">
+        {manageButton}
+        {refreshButton}
+      </div>}
       {cloud.canManage && (cloud.plan === 'multi' || linked.length > 0) && <PlanWorkspaces
-        space={space} cloud={cloud} linked={linked} eligible={eligible} busy={busy}
+        space={space} cloud={cloud} linked={linked} eligible={eligible} busy={busy} adding={action === 'link'}
         onAdd={other => add(space, other)} onRemove={remove} />}
       {notice && <p role="status" className="text-set-dim">{notice}</p>}
       {error && <p role="alert" className="text-set-err">{error}</p>}
@@ -314,8 +355,8 @@ export function CloudBilling({ spaceId }: { spaceId: string }) {
   const space = useApp(s => s.spaces.find(item => item.id === spaceId));
   if (!space?.cloud) return null;
   return (
-    <section className="set-card mb-4 space-y-3 p-4">
-      <h3 className="font-semibold">SET Cloud subscription</h3>
+    <section className="cloud-billing mb-7">
+      {!space.cloud.active && <h3 className="mb-4 font-semibold">SET Cloud subscription</h3>}
       <SubscriptionControls key={space.id} space={space} cloud={space.cloud} />
     </section>
   );
@@ -328,8 +369,8 @@ export function WorkspaceAccess({ space, cloud }: Props) {
   return (
     <AuthFrame>
       <ConfirmHost />
-      <p className="mb-3 text-center text-sm font-semibold text-set-dim [overflow-wrap:anywhere]">{space.name}</p>
-      <h1 className="set-display mb-6 text-balance text-center text-[clamp(2rem,10vw,2.6rem)]">Workspace subscription required</h1>
+      <h1 className="set-display mb-3 text-balance text-center text-[clamp(2rem,10vw,2.6rem)]">Workspace subscription required</h1>
+      <p className="text-center text-base font-semibold [overflow-wrap:anywhere]">{space.name}</p>
       <SubscriptionControls space={space} cloud={cloud} />
       {!!others.length && <nav aria-label="Switch workspace" className="mt-7 border-t border-set-border pt-5">
         <h2 className="mb-2 text-sm font-semibold">Switch workspace</h2>

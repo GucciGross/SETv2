@@ -181,7 +181,7 @@ def google_fixture(route, calls, reviews):
     raise AssertionError('Unexpected Google read ' + path)
 
 
-def run(browser, role, width):
+def run(browser, role, width, theme='light'):
     mobile = width < 900
     workspace = role == 'owner' and not mobile
     page = browser.new_page(viewport={'width': width, 'height': 960 if workspace else 850}, has_touch=mobile,
@@ -191,7 +191,7 @@ def run(browser, role, width):
     settings = {'surfaces': {}, 'googleDrive': role == 'editor'}
     drafts = {}
     page.on('pageerror', lambda e: errors.append(str(e)))
-    page.add_init_script("localStorage.setItem('set_token','fixture-only');localStorage.setItem('set_theme','light')")
+    page.add_init_script(f"localStorage.setItem('set_token','fixture-only');localStorage.setItem('set_theme','{theme}')")
     # WebKit omits Blob data from Playwright's intercepted request object.
     # Keep a copy of that body for the same multipart checks in both engines.
     page.add_init_script("""
@@ -296,6 +296,21 @@ def run(browser, role, width):
     def button(label):
         return page.get_by_role('button', name=label, exact=True)
 
+    def expect_task(name):
+        task = room.get_by_role('group', name='Copilot task')
+        expect(task.get_by_role('button', name=name, exact=True)).to_have_attribute('aria-pressed', 'true')
+
+    def drag_sheet(distance):
+        grip = page.locator('.draft-sheet-grip').bounding_box()
+        x, y = grip['x'] + grip['width'] / 2, grip['y'] + grip['height'] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, y + distance, steps=4)
+        if distance < 0:
+            offset = page.locator('.draft-sheet').evaluate('el => new DOMMatrixReadOnly(getComputedStyle(el).transform).m42')
+            assert -16 < offset < 0, offset
+        page.mouse.up()
+
     def capture(label):
         frame = '.set-view' if label == 'google-settings' else '.draft-room'
         assert page.locator(frame).first.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), label
@@ -349,9 +364,9 @@ def run(browser, role, width):
         for source in pages[1:]:
             page.get_by_role('checkbox', name=source['title']).check()
         button('Add pages').click()
-        expect(page.get_by_label('Copilot task')).to_have_value('combine')
+        expect_task('Combine')
         assert not suggestions
-        room.get_by_role('checkbox', name='Send 10 nonempty sources').check()
+        room.get_by_role('checkbox', name='Send 10 sources').check()
         button('Suggest changes').click()
         first_choice = page.get_by_role('radio', name='4 pm')
         expect(first_choice).to_be_visible()
@@ -361,11 +376,19 @@ def run(browser, role, width):
         room.locator('.draft-sources').evaluate('el => el.scrollTop = 0')
         first_choice.check()
         capture('ten-sources')
+        button('Next decision').click()
+        expect(button('Accept').first).to_be_focused()
         for accept in button('Accept').all():
             accept.click()
-        button('Apply to draft').click()
         text = '\n\n'.join('## ' + s['heading'] + '\n\n' + s['text'] for s in mixed_proposal['sections'])
         text += '\n\nCart pickup is at 4 pm.'
+        button('Accepted edits').click()
+        expect(room.get_by_label('Preview of accepted edits')).to_have_value(text)
+        capture('accepted-edits')
+        assert not saves and not publications
+        button('Original').click()
+        expect(body).to_have_value(working_text)
+        button('Apply to draft').click()
         expect(body).to_have_value(text)
         title = 'Friday desk handoff'
         room.get_by_label('Draft title').fill(title)
@@ -473,13 +496,18 @@ def run(browser, role, width):
             expect(room.get_by_text('An owner can enable Google Drive', exact=False)).to_be_visible()
             expect(button('Choose Google Docs')).to_have_count(0)
             button('Paste text').click()
+            drag_sheet(-50)
             page.get_by_label('Source text').fill('Use the east desk.')
+            drag_sheet(160)
+            page.get_by_role('dialog', name='Discard pasted text?').get_by_role('button', name='Cancel').click()
+            expect(page.get_by_label('Source text')).to_have_value('Use the east desk.')
             button('Add text').click()
             button('Append 1 source').click()
             expect(body).to_have_value(pages[0]['markdown'] + '\n\n## Pasted text\n\nUse the east desk.')
+            assert room.get_by_label('Draft title').evaluate('el => parseFloat(getComputedStyle(el).fontSize) >= 24')
             capture('editing')
             button('Copilot').click()
-            expect(page.get_by_label('Copilot task')).to_have_value('combine')
+            expect_task('Combine')
             button('Draft').click()
             button('Save draft').click()
             expect(page.get_by_role('alert')).to_have_text('This draft changed.')
@@ -500,6 +528,24 @@ def run(browser, role, width):
             assert loads == ['picker']
             button('Disconnect Google').click()
             expect(button('Disconnect Google')).to_have_count(0)
+            toolbar = room.get_by_role('group', name='Format Markdown')
+            toolbar.get_by_role('button', name='Heading').hover()
+            expect(room.get_by_role('tooltip')).to_have_text('Heading')
+            toolbar.get_by_role('button', name='Bold').hover()
+            expect(room.get_by_role('tooltip')).to_have_text('Bold')
+            page.keyboard.press('Escape')
+            expect(room.get_by_role('tooltip')).to_have_count(0)
+            expect(page.get_by_role('dialog')).to_have_count(1)
+            body.select_text()
+            toolbar.get_by_role('button', name='Bold').click()
+            expect(body).to_have_value('**' + pages[0]['markdown'] + '**')
+            room.get_by_role('button', name='Undo', exact=True).click()
+            expect(body).to_have_value(pages[0]['markdown'])
+            body.select_text()
+            body.press('Control+i')
+            expect(body).to_have_value('_' + pages[0]['markdown'] + '_')
+            room.get_by_role('button', name='Undo', exact=True).click()
+            expect(body).to_have_value(pages[0]['markdown'])
             # Select only the object of the first sentence, then move focus
             # to Copilot. Neither surrounding text nor sources may be sent.
             body.focus()
@@ -508,10 +554,16 @@ def run(browser, role, width):
                 body.press('ArrowRight')
             for _ in 'each book':
                 body.press('Shift+ArrowRight')
-            expect(page.get_by_label('Copilot task')).to_have_value('rewrite')
+            expect_task('Rewrite')
             room.get_by_role('textbox', name='Instructions').fill('Specify what to scan.')
             expect(button('Suggest changes')).to_be_disabled()
-            room.get_by_role('checkbox', name='Send the selected text').check()
+            consent = room.get_by_role('checkbox', name='Send the selected text')
+            consent.check()
+            room.get_by_role('textbox', name='Instructions').fill('Be specific.')
+            expect(consent).not_to_be_checked()
+            expect(button('Suggest changes')).to_be_disabled()
+            room.get_by_role('textbox', name='Instructions').fill('Specify what to scan.')
+            consent.check()
             button('Suggest changes').click()
             expect(room.locator('del')).to_have_text('each book')
             assert suggestions == [{'mode': 'rewrite', 'provider': provider['id'], 'text': 'each book',
@@ -525,10 +577,10 @@ def run(browser, role, width):
             for source in pages[1:]:
                 page.get_by_role('checkbox', name=source['title']).check()
             button('Add pages').click()
-            expect(page.get_by_label('Copilot task')).to_have_value('combine')
+            expect_task('Combine')
             expect(button('Suggest changes')).to_be_disabled()
             assert len(suggestions) == 1
-            page.get_by_role('checkbox', name='Send 3 nonempty sources').check()
+            page.get_by_role('checkbox', name='Send 3 sources').check()
             button('Suggest changes').click()
             apply = button('Apply to draft')
             expect(apply).to_be_disabled()
@@ -614,6 +666,7 @@ def run(browser, role, width):
 with sync_playwright() as p:
     chromium = p.chromium.launch(executable_path=os.environ.get('SET_BROWSER_EXECUTABLE'))
     run(chromium, 'editor', 1280)
+    run(chromium, 'editor', 1024, theme='dark')
     run(chromium, 'owner', 1440)
     run(chromium, 'owner', 320)
     run(chromium, 'viewer', 390)
