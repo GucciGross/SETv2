@@ -4,9 +4,12 @@
  * management endpoints. Run once per fresh database alongside smoke.mjs.
  */
 import { TOOLS } from './dist/mcp/tools.js';
+import { isDraftTool } from './dist/drafts/tools.js';
 const expectedToolNames = TOOLS.map((tool) => tool.name).sort();
 const matchesCatalog = (tools) => JSON.stringify((tools ?? []).map((tool) => tool.name).sort()) === JSON.stringify(expectedToolNames);
-const BASE = 'http://localhost:4000/api';
+const port = Number(process.env.SET_TEST_PORT ?? 4000);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Expected loopback test port.');
+const BASE = 'http://127.0.0.1:' + port + '/api';
 let token = '';
 const h = () => ({ 'content-type': 'application/json', authorization: `Bearer ${token}` });
 const http = async (method, path, body, headers = {}) => {
@@ -44,9 +47,9 @@ const dbs = (await http('GET', `/spaces/${team.id}/databases`)).json.databases;
 
 // ---------- 2. discovery endpoints ----------
 {
-  const pr = await fetch('http://localhost:4000/api/.well-known/oauth-protected-resource').then((r) => r.json());
+  const pr = await fetch(BASE + '/.well-known/oauth-protected-resource').then((r) => r.json());
   check('protected resource metadata', pr.authorization_servers?.length >= 1 && String(pr.resource).endsWith('/api/mcp'));
-  const as = await fetch('http://localhost:4000/api/.well-known/oauth-authorization-server').then((r) => r.json());
+  const as = await fetch(BASE + '/.well-known/oauth-authorization-server').then((r) => r.json());
   check('AS metadata advertises PKCE + DCR', as.code_challenge_methods_supported?.includes('S256') && !!as.registration_endpoint && as.grant_types_supported?.includes('refresh_token'));
 }
 
@@ -65,13 +68,13 @@ const verifier = 'smoke-verifier-string-that-is-long-enough-for-s256-pkce-test-o
 const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))).toString('base64url');
 {
   // missing PKCE -> rejected
-  const noPkce = await fetch(`http://localhost:4000/api/oauth/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&code_challenge_method=plain`);
+  const noPkce = await fetch(`${BASE}/oauth/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&code_challenge_method=plain`);
   check('authorize rejects non-S256 method', noPkce.status === 400);
   const badRedirect = await http('GET', `/oauth/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent('https://evil.example/x')}&response_type=code&code_challenge=${challenge}&code_challenge_method=S256`);
   check('authorize rejects unregistered redirect_uri', badRedirect.status === 400);
 
   // The standalone consent page checks the session before showing the client.
-  const unauth = await fetch(`http://localhost:4000/api/oauth/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&code_challenge=${challenge}&code_challenge_method=S256`, { redirect: 'manual' });
+  const unauth = await fetch(`${BASE}/oauth/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&code_challenge=${challenge}&code_challenge_method=S256`, { redirect: 'manual' });
   const location = unauth.headers.get('location') ?? '';
   check('authorize redirects to pending consent', unauth.status === 302 && /^\/oauth\/consent\?request=[a-f0-9]{64}$/.test(location));
   const pending = await fetch(BASE + location);
@@ -131,7 +134,8 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
 {
   const list = await mcp(rpc(4, 'tools/list'));
   const tools = list.json?.result?.tools ?? [];
-  check('all registered tools exposed exactly once', matchesCatalog(tools), String(tools.length));
+  check('ordinary write grants list all non-private tools exactly once',
+    JSON.stringify(tools.map(t => t.name).sort()) === JSON.stringify(expectedToolNames.filter(name => !isDraftTool(name))), String(tools.length));
   check('all names snake_case <= 64 chars', tools.every((t) => /^[a-z0-9_]{1,64}$/.test(t.name)));
   check('all have titles + descriptions', tools.every((t) => t.title && t.description && t.description.length > 20));
   check('all have annotations', tools.every((t) => t.annotations && typeof t.annotations.readOnlyHint === 'boolean'));

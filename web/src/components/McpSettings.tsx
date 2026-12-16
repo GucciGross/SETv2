@@ -41,7 +41,7 @@ export default function McpSettings() {
     <div>
       <p className="text-sm text-set-dim mb-4">
         Connect AI clients (Claude, ChatGPT, Cursor, custom agents) to this workspace over the Model Context Protocol.
-        Users approve each client and choose its access level at consent.
+        Each user chooses a workspace and access level. Private page drafts require separate approval.
       </p>
 
       {/* Endpoint card */}
@@ -158,7 +158,8 @@ export default function McpSettings() {
               <div className="flex-1 min-w-0">
                 <div className="text-white truncate">{t.client_name ?? t.client_id.slice(0, 12)}</div>
                 <div className="text-[11px] text-set-dim">
-                  {t.scope.replace('mcp:read mcp:write', 'read+write').replace('mcp:read', 'read-only')} ·
+                  {t.scope.split(' ').includes('mcp:write') ? 'Read and write' : 'Read only'}
+                  {t.scope.split(' ').includes('mcp:drafts') && <strong className="text-set-text"> · Includes private drafts and study notes</strong>} ·
                   granted {new Date(t.created_at).toLocaleDateString()} ·
                   last used {t.last_used_at ? new Date(t.last_used_at).toLocaleString() : 'never'}
                 </div>

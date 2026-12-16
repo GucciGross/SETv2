@@ -22,13 +22,20 @@ async function fixture(t: TestContext) {
   config.mcpEnabled = true;
   config.appUrl = origin + '/';
   const app = Fastify();
+  const access = { role: 'editor' };
+  const used = new Set<string>();
   t.after(async () => { Object.assign(config, old); await app.close(); });
   t.mock.method(pool, 'query', async (sql: string, values: string[]) => {
     if (sql.includes('FROM mcp_clients')) return { rows: values[0] === clientId && values[1] === callback
       ? [{ client_name: 'Test client' }] : [] };
     if (sql.includes('FROM memberships')) return { rows: values[0] !== userId ? []
-      : values[1] === spaceId ? [{ role: 'editor' }] : values[1] === viewer ? [{ role: 'viewer' }] : [] };
+      : values[1] === spaceId ? [{ role: access.role }] : values[1] === viewer ? [{ role: 'viewer' }] : [] };
     if (sql.includes('INSERT INTO mcp_tokens')) return { rows: [] };
+    if (sql.includes('UPDATE mcp_tokens') && sql.includes('refresh_hash')) {
+      if (used.has(values[0])) return { rows: [] };
+      used.add(values[0]);
+      return { rows: [{ id: randomUUID() }] };
+    }
     throw new Error('Unexpected SQL in OAuth fixture');
   });
   await app.register(mcpDiscovery);
@@ -52,7 +59,9 @@ async function fixture(t: TestContext) {
     payload: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: clientId,
       redirect_uri: callback, code_verifier: verifier, ...params }).toString(),
   });
-  return { app, authorize, begin, consent, exchange };
+  const refresh = (token: string, scope?: string) => app.inject({ method: 'POST', url: '/api/oauth/token',
+    payload: { grant_type: 'refresh_token', refresh_token: token, client_id: clientId, scope } });
+  return { app, authorize, begin, consent, exchange, refresh, access };
 }
 
 test('discovery uses APP_URL and retains the configured port through a proxy', async t => {
@@ -63,6 +72,8 @@ test('discovery uses APP_URL and retains the configured port through a proxy', a
   const server = await app.inject({ url: '/.well-known/oauth-authorization-server', headers });
   assert.equal(server.json().token_endpoint, origin + '/api/oauth/token');
   assert.deepEqual(server.json().token_endpoint_auth_methods_supported, ['none']);
+  assert.deepEqual(server.json().scopes_supported, ['mcp:read', 'mcp:write', 'mcp:drafts']);
+  assert.deepEqual(resource.json().scopes_supported, server.json().scopes_supported);
 });
 
 test('reject invalid callbacks, challenges, scopes and wrong resource indicators', async t => {
@@ -72,7 +83,8 @@ test('reject invalid callbacks, challenges, scopes and wrong resource indicators
     assert.equal(res.json().error, 'invalid_client_metadata');
   }
   for (const params of [{ code_challenge_method: 'plain' }, { code_challenge: '' }, { response_type: 'token' },
-    { redirect_uri: 'https://example.test/cb' }, { resource: origin + '/api/other' }, { scope: 'mcp:read billing' }]) {
+    { redirect_uri: 'https://example.test/cb' }, { resource: origin + '/api/other' }, { scope: 'mcp:read billing' },
+    { scope: 'mcp:drafts' }, { scope: 'mcp:write mcp:drafts' }]) {
     assert.equal((await authorize(params)).statusCode, 400);
   }
   config.mcpEnabled = false;
@@ -86,7 +98,7 @@ test('a browser decision uses the registered destination, account, requested sco
   assert.equal((await app.inject({ url })).statusCode, 401);
   const info = await app.inject({ url, headers: session });
   assert.equal(info.headers['cache-control'], 'no-store');
-  assert.deepEqual(info.json(), { userId, email: 'editor@example.test', clientName: 'Test client', redirectUri: callback, canWrite: false });
+  assert.deepEqual(info.json(), { userId, email: 'editor@example.test', clientName: 'Test client', redirectUri: callback, canWrite: false, canDrafts: false });
   const body = { request, userId, action: 'approve', scope: 'mcp:read', spaceId };
   assert.equal((await consent({ ...body, userId: randomUUID() })).statusCode, 403);
   assert.equal((await consent({ ...body, spaceId: randomUUID() })).statusCode, 403);
@@ -124,6 +136,61 @@ test('direct API grants still require the correct registered client and proof ke
     assert.equal((await exchange(code, bad)).json().error, 'invalid_grant');
     assert.equal((await exchange(code)).statusCode, 400);
   }
+});
+
+const draftRead = 'mcp:read mcp:drafts';
+const draftWrite = 'mcp:read mcp:write mcp:drafts';
+const codeOf = (response: { json(): { redirect_to: string } }) => new URL(response.json().redirect_to).searchParams.get('code')!;
+
+test('omitted and ordinary scopes cannot include private drafts through approval or refresh', async t => {
+  const { app, authorize, consent, exchange, refresh } = await fixture(t);
+  for (const params of [{}, { scope: 'mcp:read mcp:write' }]) {
+    const response = await authorize(params);
+    const request = new URL(response.headers.location!, origin).searchParams.get('request')!;
+    const info = await app.inject({ url: '/api/oauth/consent?request=' + request, headers: session });
+    assert.equal(info.json().canDrafts, false);
+    const grant = { action: 'approve', userId, spaceId, request };
+    assert.equal((await consent({ ...grant, scope: draftWrite })).json().error, 'invalid_scope');
+    const code = codeOf(await consent({ ...grant, scope: 'mcp:read mcp:write' }));
+    const token = (await exchange(code)).json().refresh_token;
+    assert.equal((await refresh(token, draftRead)).json().error, 'invalid_scope');
+    assert.equal((await refresh(token)).json().scope, 'mcp:read mcp:write');
+  }
+});
+
+test('an editor can decline draft access or grant it independently of workspace write access', async t => {
+  const { app, begin, consent, exchange, refresh } = await fixture(t);
+  const grant = { action: 'approve', userId, spaceId };
+  const requested = await begin('mcp:drafts mcp:write mcp:read');
+  const narrow = codeOf(await consent({ ...grant, request: requested, scope: 'mcp:read mcp:write' }));
+  assert.equal((await exchange(narrow)).json().scope, 'mcp:read mcp:write');
+  const request = await begin(draftRead);
+  const info = (await app.inject({ url: '/api/oauth/consent?request=' + request, headers: session })).json();
+  assert.equal(info.canDrafts, true);
+  assert.equal(info.canWrite, false);
+  assert.equal((await consent({ ...grant, request, scope: draftWrite })).json().error, 'invalid_scope');
+  assert.equal((await consent({ ...grant, request, scope: draftRead, spaceId: viewer })).statusCode, 403);
+  const code = codeOf(await consent({ ...grant, request, scope: draftRead }));
+  const pair = (await exchange(code)).json();
+  assert.equal(verifyMcpToken(pair.access_token)?.scope, draftRead);
+  assert.equal((await refresh(pair.refresh_token, draftWrite)).json().error, 'invalid_scope');
+  const reduced = (await refresh(pair.refresh_token, 'mcp:read')).json();
+  assert.equal(verifyMcpToken(reduced.access_token)?.scope, 'mcp:read');
+  assert.equal((await refresh(pair.refresh_token)).json().error, 'invalid_grant');
+  assert.equal((await refresh(reduced.refresh_token, draftRead)).json().error, 'invalid_scope');
+});
+
+test('direct draft grants check roles at approval, exchange and refresh', async t => {
+  const { consent, exchange, refresh, access } = await fixture(t);
+  const grant = { clientId, spaceId, redirectUri: callback, codeChallenge: challenge, scope: draftWrite };
+  assert.equal((await consent({ ...grant, scope: 'mcp:drafts' })).statusCode, 400);
+  assert.equal((await consent({ ...grant, spaceId: viewer })).statusCode, 403);
+  const pair = (await exchange(codeOf(await consent(grant)))).json();
+  assert.equal(pair.scope, draftWrite);
+  const stale = codeOf(await consent(grant));
+  access.role = 'viewer';
+  assert.equal((await exchange(stale)).json().error, 'invalid_grant');
+  assert.equal((await refresh(pair.refresh_token)).json().error, 'invalid_grant');
 });
 
 test('unused authorization state expires even without an exchange', t => {

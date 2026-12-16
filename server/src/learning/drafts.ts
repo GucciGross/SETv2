@@ -9,7 +9,7 @@ import { requireSurface } from '../surfaces.js';
 const text = (max: number) => z.string().max(max).refine(value => !/[\u0000\uD800-\uDFFF]/u.test(value));
 const version = z.number().int().positive().max(2147483646);
 const discardVersion = z.string().regex(/^[1-9]\d{0,9}$/).transform(Number).pipe(version);
-const saveSchema = z.object({
+export const saveSchema = z.object({
   title: text(160),
   description: text(2000),
   lessons: z.array(z.object({

@@ -118,7 +118,7 @@ export default function Login() {
         </div>}
         {!preview && registration === false && <p className="text-sm text-set-dim">Registration is closed. Sign in with an existing account.</p>}
         {registration === null && <p role="status" className="text-sm text-set-dim">Couldn’t check registration options. <button type="button" className="underline" onClick={() => window.location.reload()}>Try again</button></p>}
-        {!login && cloud && <p className="text-sm text-set-dim">Each SET Cloud workspace needs a paid subscription. If you’ve been invited, the workspace owner handles billing.</p>}
+        {!login && cloud && <p className="text-sm text-set-dim">SET Cloud requires a paid plan. If you’ve been invited, the workspace owner handles billing.</p>}
         {!login && <div>
           <label htmlFor="name" className="mb-2 block text-sm font-medium">
             Your name <span className="font-normal text-set-dim">(optional)</span>

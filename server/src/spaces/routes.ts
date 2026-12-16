@@ -20,7 +20,7 @@ export async function spaceRoutes(app: FastifyInstance) {
       [user.id]
     );
     reply.header('Cache-Control', 'no-store');
-    return { spaces: await withCloudStatus(rows) };
+    return { spaces: await withCloudStatus(rows, user.id) };
   });
 
   app.post('/spaces', async (req, reply) => {
@@ -31,7 +31,8 @@ export async function spaceRoutes(app: FastifyInstance) {
         INSERT INTO spaces (name, kind, icon, owner_id)
         SELECT $1, 'team', $2, $3 WHERE NOT $4 OR NOT EXISTS (
           SELECT 1 FROM spaces s WHERE s.owner_id=$3
-          AND NOT EXISTS (SELECT 1 FROM cloud_subscriptions b WHERE b.space_id=s.id AND b.subscription_id IS NOT NULL)
+          AND NOT EXISTS (SELECT 1 FROM cloud_subscriptions b WHERE b.space_id=s.id
+            AND (b.subscription_id IS NOT NULL OR b.billing_space_id IS NOT NULL))
         ) RETURNING *
       ), owner AS (
         INSERT INTO memberships (user_id, space_id, role) SELECT owner_id,id,'owner' FROM created RETURNING role
@@ -140,7 +141,9 @@ export async function spaceRoutes(app: FastifyInstance) {
 
   app.patch('/spaces/:spaceId/settings', async (req, reply) => {
     if (!(await requireSpace(req, reply, (req.params as any).spaceId, 'owner'))) return;
-    const body = z.object({ settings: z.record(z.any()) }).parse(req.body);
+    const body = z.object({ settings: z.object({
+      googleDrive: z.boolean().optional(), googleGmail: z.boolean().optional(), googleCalendar: z.boolean().optional(),
+    }).passthrough() }).parse(req.body);
     await q(
       `INSERT INTO settings (space_id, data) VALUES ($1, $2)
        ON CONFLICT (space_id) DO UPDATE SET data = settings.data || EXCLUDED.data`,

@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { one } from '../db.js';
 import { authorize, grantSchema, issueGrant, scopes, type Scope } from './access.js';
+import { pageDraftRoutes } from '../drafts/routes.js';
+import { validateToolGrant, workspaceToolRoutes } from './tools.js';
 import { canvasWrite } from '../canvas/model.js';
 import { CanvasError, readCanvas, saveCanvas } from '../canvas/service.js';
 import { createPage, saveMarkdown } from '../pages/routes.js';
@@ -86,12 +88,17 @@ export async function contentRoutes(app: FastifyInstance) {
   }
 
   const empty = z.object({}).strict();
+  await pageDraftRoutes(app, paths);
+  workspaceToolRoutes(app, paths);
   const reference = z.object({ id: uuid, title: z.string() });
   route('GET', page + '/impact', 'courses:impact', 'Find courses and activities linked to this page', empty,
     z.object({ courses: z.array(reference.extend({ latest: z.number().int().nullable(), changed: z.boolean().nullable() })),
       activities: z.array(reference), truncated: z.boolean() }), (actor, p) => sourceImpact(actor, p.documentId));
   route('POST', '/grants', 'session', 'Delegate a subset of your access for up to 15 minutes', grantSchema,
-    z.object({ token: z.string(), expiresAt: timestamp }), (actor, _, grant) => issueGrant(actor, grant));
+    z.object({ token: z.string(), expiresAt: timestamp }), (actor, _, grant) => {
+      validateToolGrant(actor, grant.toolNames);
+      return issueGrant(actor, grant);
+    });
 
   route('GET', '/canvas', 'canvas:read', 'Read the workspace canvas and its current version',
     empty, canvasWrite, actor => readCanvas(actor));
@@ -147,7 +154,7 @@ export async function contentRoutes(app: FastifyInstance) {
     z.object({ index: z.number().int().min(0).max(39) }).strict(), z.object({ receipt }),
     (actor, p, data) => acknowledge(actor, p.pathId, p.editionId, data.index));
 
-  app.get('/', async () => ({ version: '1.0.0', openapi: '/api/v1/openapi.json', scopes }));
+  app.get('/', async () => ({ version: '1.0.0', openapi: '/api/v1/openapi.json', tools: '/api/v1/tools', scopes }));
   app.get('/openapi.json', async () => ({
     openapi: '3.1.0', info: { title: 'SET Content API', version: '1.0.0' }, servers: [{ url: '/api/v1' }],
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } }, paths,

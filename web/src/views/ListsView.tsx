@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { PullToRefresh } from '../components/PullToRefresh';
+import { StartPageDraft } from '../components/PageDraftReview';
 import { toast } from '../components/Toast';
 import { confirmDialog } from '../components/Confirm';
 import { useLongPress } from '../lib/useLongPress';
@@ -212,6 +213,7 @@ export function PagesList() {
       <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 max-md:sticky max-md:top-0 max-md:z-10 max-md:bg-set-bg max-md:py-2">
         <h1 className="set-display text-4xl sm:text-[2.625rem]">Pages</h1>
         <span className="mr-auto text-sm tabular-nums text-set-dim">{pages.length}</span>
+        {canEdit && <StartPageDraft spaceId={spaceId!} />}
         {canEdit && (
           <button className="set-btn-primary inline-flex min-h-11 items-center gap-1.5" onClick={newPage}>
             <Plus size={16} aria-hidden /> New page

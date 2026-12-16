@@ -609,7 +609,7 @@ export async function pageRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
     const rows = await q(
-      `SELECT id, title, icon, markdown FROM pages WHERE space_id = $1 AND is_template = true AND deleted_at IS NULL`
+      `SELECT id, title, icon, markdown FROM pages WHERE space_id = $1 AND is_template = true AND deleted_at IS NULL`, [spaceId]
     );
     return { templates: rows };
   });

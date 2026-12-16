@@ -8,8 +8,42 @@ export type Assignment = { userId: string; assignedAt: string };
 export type Edition = Metadata & { snapshot: Snapshot; receipts: Receipt[]; assignment?: { assignedAt: string } | null };
 export type TextPackage = { format: 'set-course-text/1'; course: Course };
 export type Path = { id: string; title: string; items: { pageId: string }[] };
+export type DraftSource = {
+  id: string; kind: 'google' | 'sheet' | 'slides' | 'gmail' | 'calendar' | 'page' | 'upload' | 'paste';
+  title: string; text: string; warnings: string[]; revision?: string;
+};
+export type DraftContent = { title: string; text: string; sources: DraftSource[] };
+export type DraftSummary = { id: string; title: string; version: number; publishedPageId: string | null; updatedAt: string };
+export type PageDraft = DraftSummary & DraftContent;
+export type Citation = { source: number; quote: string };
+export type Proposal = {
+  sections: { heading: string; text: string; citations: Citation[] }[];
+  conflicts: { question: string; choices: (Citation & { text: string })[] }[];
+};
+export type DraftMode = 'combine' | 'summarize' | 'rewrite';
+export interface DraftClient {
+  config(): Promise<{ provider: {id: string; label: string} | null; googleConfigured: boolean;
+    google: {clientId: string; apiKey: string; appId: string} | null; gmailEnabled: boolean; calendarEnabled: boolean }>;
+  open(key?: string): Promise<{reviewUrl: string; googleAvailable: boolean}>;
+  list(): Promise<DraftSummary[]>;
+  read(key: string): Promise<PageDraft>;
+  pages(ids: string[]): Promise<DraftSource[]>;
+  googleSources(sources: DraftSource[]): Promise<DraftSource[]>;
+  file(filename: string, base64: string): Promise<DraftSource>;
+  combine(sources: DraftSource[], text?: string): Promise<string>;
+  suggest(input: { provider: string; mode: DraftMode; instruction?: string; sources?: DraftSource[]; text?: string }): Promise<Proposal>;
+  save(key: string, version: number, draft: DraftContent): Promise<PageDraft>;
+  review(key: string, version: number): Promise<PageDraft>;
+  decisions(key: string, input: { version: number; mode: DraftMode; proposal: Proposal; accepted: boolean[]; choices: number[];
+    selection?: { from: number; to: number; original: string } }): Promise<{ text: string; omitted: string[] }>;
+  googleCopy(key: string, version: number, kind?: 'docs' | 'sheet' | 'slides' | 'gmail' | 'calendar'): Promise<{ title: string; text: string }>;
+  publish(key: string, version: number): Promise<{ pageId: string }>;
+  discard(key: string, version: number): Promise<{ ok: boolean }>;
+}
 export class SetError extends Error { status: number; constructor(status: number, message: string) }
 export function contentClient(origin: string, spaceId: string, token: string): {
+  drafts: DraftClient;
+  tool(name: string, args?: Record<string, unknown>): Promise<unknown>;
   createDocument(title: string, markdown: string): Promise<Document>;
   document(page: string): Promise<Document>;
   impact(page: string): Promise<{ courses: { id: string; title: string; latest: number | null; changed: boolean | null }[];

@@ -9,7 +9,7 @@ pool and returns 503 on inference. Health is a process check only.
 
 ## Before enabling managed AI
 
-1. Apply server migrations through `115_cloud_subscriptions.sql`. Use the same
+1. Apply server migrations through `116_cloud_workspace_plans.sql`. Use the same
    private Postgres database for the server and gateway. Keep gateway port 4100
    private. Protect database access and backups as credential-bearing data.
    Review existing stored providers and rotate any previously shared credentials

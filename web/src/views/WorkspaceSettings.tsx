@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
+import { pageDrafts } from '../lib/pageDrafts';
 import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Cat, Dices, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, LayoutTemplate, MonitorSmartphone, Copy, Terminal, HeartPulse, Camera, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, CloudSun, RefreshCw, Sun, ChevronDown, type LucideIcon } from 'lucide-react';
 import { useApp } from '../stores/app';
 import { CloudBilling } from '../components/CloudSubscription';
@@ -121,7 +122,7 @@ export default function SettingsView() {
           {tab === 'mascot' && <MascotTab />}
           {tab === 'providers' && <><CodexSettings /><ProvidersTab key={spaceId} spaceId={spaceId!} /><VoiceSettings /></>}
           {tab === 'members' && <MembersTab spaceId={spaceId!} />}
-          {tab === 'workspace' && <WorkspaceTab spaceId={spaceId!} />}
+          {tab === 'workspace' && <WorkspaceTab key={spaceId} spaceId={spaceId!} />}
           {tab === 'research' && <ResearchTab spaceId={spaceId!} />}
           {tab === 'companion' && <CompanionTab spaceId={spaceId!} />}
           {tab === 'clipper' && <ClipperTab />}
@@ -901,6 +902,14 @@ function MembersTab({ spaceId }: { spaceId: string }) {
 
 function WorkspaceTab({ spaceId }: { spaceId: string }) {
   const { spaces, user, logout } = useApp();
+  const space = spaces.find(s => s.id === spaceId);
+  const [configured, setConfigured] = useState<boolean>();
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (space?.role !== 'owner') return;
+    void pageDrafts(spaceId).config().then(c => setConfigured(c.googleConfigured))
+      .catch(() => toast('Could not check Google Drive availability.', 'error'));
+  }, [spaceId, space?.role]);
   const [settings, setSettings] = useState<any>({});
   const [templates, setTemplates] = useState<any[]>([]);
   const [tplTitle, setTplTitle] = useState('');
@@ -914,12 +923,14 @@ function WorkspaceTab({ spaceId }: { spaceId: string }) {
     load();
   }, [spaceId]);
 
-  const patch = async (s: any) => {
-    setSettings(s);
-    await api.patch(`/spaces/${spaceId}/settings`, { settings: s });
+  const patch = async (changes: Record<string, unknown>) => {
+    setSaving(true);
+    try {
+      await api.patch(`/spaces/${spaceId}/settings`, { settings: changes });
+      setSettings((previous: object) => ({ ...previous, ...changes }));
+    } catch { toast('Could not save workspace settings.', 'error'); }
+    finally { setSaving(false); }
   };
-
-  const space = spaces.find((s) => s.id === spaceId);
 
   const exportZip = async () => {
     const res = await api.raw(`/spaces/${spaceId}/export.zip`);
@@ -949,13 +960,45 @@ function WorkspaceTab({ spaceId }: { spaceId: string }) {
         <button className="set-btn text-sm flex items-center gap-1.5" onClick={exportZip}><Download size={13} /> Export workspace (.zip)</button>
       </div>
       <div className="set-card p-4">
+        {space?.role === 'owner' && (
+          <div className="mb-4 border-b border-set-border pb-4">
+            <div className="font-semibold mb-2">Google Workspace</div>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="accent-set-accent" checked={settings.googleDrive === true}
+                disabled={saving || (!configured && settings.googleDrive !== true)}
+                onChange={e => patch({ googleDrive: e.target.checked })} />
+              Allow Google Drive in Draft &amp; review
+            </label>
+            <p className="text-xs text-set-dim mt-1">
+              {configured === false ? 'The server operator needs to configure Google Picker and a browser OAuth client first.' :
+                'Editors can copy text from Docs, Sheets and Slides and create new files. Each person connects their own account. Turning this off keeps saved drafts.'}
+            </p>
+            {configured && settings.googleDrive === true && (
+              <div className="mt-3 space-y-3 border-l border-set-border pl-4">
+                <label className="block text-sm">
+                  <input type="checkbox" className="mr-2 accent-set-accent" checked={settings.googleGmail === true}
+                    disabled={saving} onChange={e => patch({ googleGmail: e.target.checked })} />
+                  Allow Gmail
+                  <span className="mt-1 block text-xs text-set-dim">Editors can import selected messages and create unsent drafts without recipients. Google requests separate permissions to read mail and to manage drafts and send mail.</span>
+                </label>
+                <label className="block text-sm">
+                  <input type="checkbox" className="mr-2 accent-set-accent" checked={settings.googleCalendar === true}
+                    disabled={saving} onChange={e => patch({ googleCalendar: e.target.checked })} />
+                  Allow Calendar
+                  <span className="mt-1 block text-xs text-set-dim">Editors can import selected events and create private events without guests on their primary calendar. Google asks separately for read and edit access to owned calendars.</span>
+                </label>
+              </div>
+            )}
+          </div>
+        )}
         <div className="font-semibold mb-2">Agent behavior</div>
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
             className="accent-set-accent"
             checked={!!settings.agentApprovals}
-            onChange={(e) => patch({ ...settings, agentApprovals: e.target.checked })}
+            disabled={saving || space?.role !== 'owner'}
+            onChange={(e) => patch({ agentApprovals: e.target.checked })}
           />
           Human-in-the-loop: require approval before the copilot writes to the workspace
         </label>
@@ -971,7 +1014,8 @@ function WorkspaceTab({ spaceId }: { spaceId: string }) {
               <select
                 className="set-input w-40 text-xs" aria-label={`Daily notes template ${t.title}`}
                 value={settings.dailyTemplateId === t.id ? 'daily' : ''}
-                onChange={(e) => patch(e.target.value ? { ...settings, dailyTemplateId: t.id } : { ...settings, dailyTemplateId: null })}
+                disabled={saving || space?.role !== 'owner'}
+                onChange={(e) => patch({ dailyTemplateId: e.target.value ? t.id : null })}
               >
                 <option value="">—</option>
                 <option value="daily">Use for daily notes</option>

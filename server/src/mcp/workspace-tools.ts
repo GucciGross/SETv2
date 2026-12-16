@@ -11,8 +11,10 @@ import { getSurfaces } from '../surfaces.js';
 import { recordActivity } from '../team/activity.js';
 import { config } from '../config.js';
 import { extractWebText } from '../rag/routes.js';
-import { buildGradebookCsv } from '../study/routes.js';
-import { gradeAttempt, normalizeQuizItems } from '../study/quiz.js';
+import { buildGradebookCsv, listStudyDecks } from '../study/routes.js';
+import { gradeAttempt, normalizeQuizItems, visibleDeck } from '../study/quiz.js';
+import { ContentError } from '../learning/editions.js';
+import { getRole } from '../lib/http.js';
 import { ingestSource } from '../rag/search.js';
 import { searchWorkspace } from '../spaces/search.js';
 import { listMyTasks } from '../team/tasks.js';
@@ -30,6 +32,7 @@ export interface ToolCtx {
   userId: string;
   spaceId: string;
   role: string;
+  server?: import('fastify').FastifyInstance;
 }
 
 interface ToolDef {
@@ -51,6 +54,16 @@ const pageByRef = async (ctx: ToolCtx, ref: string) =>
 
 const canWrite = (ctx: ToolCtx) => ctx.role !== 'viewer';
 const isOwner = (ctx: ToolCtx) => ctx.role === 'owner';
+
+// An MCP batch may span a role change. Recheck before returning assessment
+// keys or other learners' results on both transports.
+async function studyAccess(ctx: ToolCtx, editor = false) {
+  const role = await getRole(ctx.userId, ctx.spaceId);
+  if (!role || role !== ctx.role || (editor && role !== 'editor' && role !== 'owner')) {
+    throw new ContentError(403, editor ? 'Requires editor access.' : 'Check current workspace access.');
+  }
+  return role;
+}
 
 /** Resolve a quiz deck by id or title within the space. */
 const deckByRef = async (ctx: ToolCtx, ref: string) =>
@@ -234,22 +247,21 @@ export const TOOLS: ToolDef[] = [
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(_a, ctx) {
-      return {
-        decks: await q(`SELECT id, kind, title, jsonb_array_length(items) AS item_count, created_at FROM decks WHERE space_id = $1 ORDER BY created_at DESC`, [ctx.spaceId]),
-      };
+      return { decks: await listStudyDecks(ctx.spaceId) };
     },
   },
   {
     name: 'get_deck',
     title: 'Get study deck',
-    description: 'Read a study deck\u2019s full content (cards, quiz items, guide markdown or audio script).',
+    description: 'Read cards, quiz questions, guide Markdown or an audio script. Only editors and owners see assessed quiz answer keys.',
     inputSchema: { type: 'object', properties: { deckId: { type: 'string', description: 'Deck id' } }, required: ['deckId'] },
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(args, ctx) {
+      const role = await studyAccess(ctx);
       const deck = await one<any>(`SELECT * FROM decks WHERE id = $1 AND space_id = $2`, [args.deckId, ctx.spaceId]);
       if (!deck) throw new Error('Deck not found');
-      return deck;
+      return visibleDeck(deck, role);
     },
   },
   {
@@ -773,11 +785,12 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'list_quiz_attempts',
     title: 'List quiz attempts',
-    description: 'List all student attempts for a quiz deck with scores, statuses and late flags — the grading queue.',
+    description: 'Editors and owners can list student attempts for a quiz deck with scores, statuses and late flags.',
     inputSchema: { type: 'object', properties: { deckRef: { type: 'string', description: 'Deck id or title' } }, required: ['deckRef'] },
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(args, ctx) {
+      await studyAccess(ctx, true);
       const deck = await deckByRef(ctx, args.deckRef);
       if (!deck) throw new Error(`Quiz deck not found: ${args.deckRef}`);
       const attempts = await q(
@@ -828,11 +841,12 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'get_gradebook',
     title: 'Get gradebook',
-    description: 'The full gradebook as CSV: members × quiz best-score percentages × learning-path progress, with overdue and at-risk flags.',
+    description: 'Editors and owners can export the gradebook as CSV with best quiz scores, path progress and overdue and at-risk flags.',
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(_a, ctx) {
+      await studyAccess(ctx, true);
       const { csv, memberCount, deckCount, pathCount } = await buildGradebookCsv(ctx.spaceId);
       void recordActivity(ctx.spaceId, ctx.userId, 'gradebook_exported', { members: memberCount, decks: deckCount, paths: pathCount, via: 'mcp' });
       return { csv };

@@ -6,18 +6,23 @@ import { readSession, sessionActive, type SessionIdentity } from '../auth/sessio
 import { config } from '../config.js';
 import { ContentError } from '../learning/editions.js';
 import { getRole } from '../lib/http.js';
+import { delegatedUser } from '../lib/delegation.js';
 import { getSurfaces } from '../surfaces.js';
 
 const audience = 'set-content-v1';
-export const scopes = ['documents:read', 'documents:write', 'courses:impact', 'courses:read', 'courses:create', 'courses:publish', 'courses:assign', 'progress:write', 'canvas:read', 'canvas:write'] as const;
+export const scopes = ['documents:read', 'documents:write', 'courses:impact', 'courses:read', 'courses:create', 'courses:publish', 'courses:assign', 'progress:write', 'canvas:read', 'canvas:write',
+  'drafts:read', 'drafts:write', 'drafts:suggest', 'drafts:publish', 'tools:call'] as const;
 export type Scope = typeof scopes[number];
 export const grantSchema = z.object({
   scopes: z.array(z.enum(scopes)).min(1).max(scopes.length),
+  toolNames: z.array(z.string().regex(/^[a-z0-9_]{1,64}$/)).min(1).max(32).optional()
+    .describe('Required with tools:call. Explicit names of permitted workspace tools.'),
   resourceId: z.string().uuid().optional().describe('Restrict all operations to one document or course UUID.'),
-}).strict();
+}).strict().refine(g => g.scopes.includes('tools:call') ? !!g.toolNames && !g.resourceId : !g.toolNames);
 type Grant = z.infer<typeof grantSchema>;
 type Access = { spaceId: string; userId: string; role: string; session?: SessionIdentity };
-const editor = (scope: Scope) => ['documents:write', 'courses:impact', 'courses:create', 'courses:publish', 'courses:assign', 'canvas:write'].includes(scope);
+const editor = (scope: Scope) => scope.startsWith('drafts:') ||
+  ['documents:write', 'courses:impact', 'courses:create', 'courses:publish', 'courses:assign', 'canvas:write'].includes(scope);
 const denied = () => new ContentError(403, 'Current membership or grant does not allow this action.');
 const unauthorized = () => new ContentError(401, 'Sign in again or request a new access token.');
 
@@ -32,12 +37,16 @@ export function issueGrant(actor: Access, grant: Grant) {
 }
 
 export async function authorize(req: FastifyRequest, spaceId: string, scope: Scope | 'session', resource?: string): Promise<Access> {
+  const delegated = delegatedUser(req);
   const header = req.headers.authorization;
-  if (!header?.startsWith('Bearer ')) throw unauthorized();
-  const raw = header.slice(7);
+  if (!delegated && !header?.startsWith('Bearer ')) throw unauthorized();
+  const raw = header?.slice(7) ?? '';
   const session = readSession(raw);
   let userId: string;
-  if (session) {
+  if (delegated) {
+    if (scope === 'session' || scope === 'tools:call') throw denied();
+    userId = delegated.id;
+  } else if (session) {
     // The global session guard has checked revocation for personal sessions.
     userId = session.userId;
   } else {
@@ -47,6 +56,7 @@ export async function authorize(req: FastifyRequest, spaceId: string, scope: Sco
     } catch { throw unauthorized(); }
     if (claims.kind !== 'content' || !claims.sub || !claims.exp || !claims.sid || !Array.isArray(claims.scopes)) throw unauthorized();
     if (scope === 'session' || claims.space !== spaceId || !claims.scopes.includes(scope)
+      || (scope === 'tools:call' && (!Array.isArray(claims.toolNames) || !claims.toolNames.includes(resource)))
       || (claims.resourceId && claims.resourceId !== resource)) throw denied();
     userId = claims.sub;
     if (!(await sessionActive({ userId, version: claims.ver, sessionId: claims.sid, expires: claims.exp }))) throw unauthorized();

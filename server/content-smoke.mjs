@@ -39,7 +39,15 @@ const { token, user: owner, space, workspace, grant, author, client } = await se
 const discovery = await call(base, null, '/v1/');
 const spec = await call(base, null, discovery.openapi.slice(4));
 assert.equal(spec.openapi, '3.1.0');
-assert.equal(Object.values(spec.paths).flatMap(Object.keys).length, 15);
+const catalog = await call(base, null, '/v1/tools');
+const named = Object.values(spec.paths).flatMap(path => Object.values(path)).filter(op => op['x-set-tool']);
+assert.deepEqual(named.map(op => op['x-set-tool']).sort(), catalog.tools.map(tool => tool.name).sort());
+for (const tool of catalog.tools) {
+  const op = spec.paths['/spaces/{spaceId}/tools/' + tool.name].post;
+  assert.equal(op['x-set-scope'], 'tools:call');
+  assert.deepEqual(op.requestBody.content['application/json'].schema.properties.arguments, tool.inputSchema);
+}
+assert.equal(spec.paths['/spaces/{spaceId}/page-drafts/{id}/publish'].post['x-set-scope'], 'drafts:publish');
 assert.equal(spec.paths['/spaces/{spaceId}/canvas'].put['x-set-scope'], 'canvas:write');
 const assignmentSpec = spec.paths['/spaces/{spaceId}/courses/{pathId}/editions/{editionId}/assignments'];
 for (const action of ['get', 'put']) assert.equal(assignmentSpec[action]['x-set-scope'], 'courses:assign');
@@ -58,6 +66,43 @@ await grant(author.token, ['documents:write'], undefined, 403);
 await call(base, author.token, '/spaces', 'GET', undefined, 401);
 await call(base, author.token, '/mcp', 'POST', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, 401);
 const doc = await client.createDocument('Glaze notes', 'Test a small sample.');
+{
+  const grant = await call(base, token, home + '/grants', 'POST', {
+    scopes: ['drafts:read', 'drafts:write', 'tools:call'], toolNames: ['list_page_tasks'],
+  });
+  const sdk = contentClient(base, space.id, grant.token);
+  assert.ok(Array.isArray((await sdk.tool('list_page_tasks')).tasks));
+  await assert.rejects(sdk.tool('read_page_draft', { id: randomUUID() }), err => err.status === 403);
+  const { drafts } = sdk;
+  const options = await drafts.config();
+  if (!options.google) {
+    assert.equal(options.gmailEnabled, false);
+    assert.equal(options.calendarEnabled, false);
+    await assert.rejects(drafts.googleSources([{ kind: 'gmail', id: 'demo', title: 'Demo', text: 'Test', warnings: [] }]),
+      err => err.status === 403);
+  }
+  const key = randomUUID();
+  const sources = await drafts.pages([doc.id]);
+  sources.push(await drafts.file('Extra.txt', Buffer.from('Record the color.').toString('base64')));
+  const text = await drafts.combine(sources);
+  assert.ok(text.includes(doc.markdown) && text.includes(sources[1].text));
+  const first = await drafts.save(key, 0, { title: doc.title, text, sources });
+  const variant = {
+    version: first.version, mode: 'combine', accepted: [true, false], choices: [],
+    proposal: { sections: sources.map(({ text }, source) => ({
+      heading: '', text, citations: [{ source, quote: text }],
+    })), conflicts: [] },
+  };
+  assert.deepEqual(await drafts.decisions(key, variant), { text: doc.markdown, omitted: ['Extra'] });
+  await assert.rejects(drafts.decisions(key, { ...variant, accepted: [true] }), err => err.status === 400);
+  assert.equal((await drafts.review(key, first.version)).text, text);
+  assert.ok((await drafts.open(key)).reviewUrl.endsWith('?draft=' + key));
+  assert.equal((await drafts.read(key)).title, doc.title);
+  assert.equal((await drafts.list()).length, 1);
+  await assert.rejects(drafts.publish(key, first.version), err => err.status === 403);
+  await drafts.discard(key, first.version);
+  assert.deepEqual(await drafts.list(), []);
+}
 const edit = await client.save(doc.id, doc.revision, 'Keep a dry sample.');
 assert.equal((await client.save(doc.id, doc.revision, edit.markdown)).revision, edit.revision);
 assert.deepEqual(await client.document(doc.id), edit);

@@ -2,8 +2,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { one, q } from '../db.js';
 import { config } from '../config.js';
 import { requireSpace, getRole } from '../lib/http.js';
+import { isDraftTool } from '../drafts/tools.js';
 import { TOOLS, toolList } from './tools.js';
-import { issuerUrl, verifyMcpToken, isRevoked, touchToken } from './oauth.js';
+import { issuerUrl, verifyMcpToken, isRevoked, touchToken, MCP_SCOPES, scopeIncludes } from './oauth.js';
 import { mcpDiscovery, authorizationRoutes } from './authorization.js';
 
 /**
@@ -14,6 +15,15 @@ import { mcpDiscovery, authorizationRoutes } from './authorization.js';
 
 const PROTOCOL_VERSION = '2025-11-25';
 const SERVER_INFO = { name: 'set', version: '2.2.0-rc.1' };
+
+function draftScopes(readOnly: boolean) {
+  return readOnly ? ['mcp:read', 'mcp:drafts'] : ['mcp:read', 'mcp:write', 'mcp:drafts'];
+}
+function draftDenied(auth: { scope: string; role: string }, readOnly: boolean) {
+  if (auth.role !== 'owner' && auth.role !== 'editor') return 'Private drafts and notes require editor access.';
+  const missing = draftScopes(readOnly).find(scope => !scopeIncludes(auth.scope, scope));
+  if (missing) return `Private drafts and notes require the ${missing} scope.`;
+}
 
 const rpcError = (id: any, code: number, message: string) => ({
   jsonrpc: '2.0',
@@ -47,21 +57,27 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
       return { jsonrpc: '2.0', id, result: {} };
     case 'logging/setLevel':
       return { jsonrpc: '2.0', id, result: {} };
-    case 'tools/list':
-      return { jsonrpc: '2.0', id, result: { tools: toolList() } };
+    case 'tools/list': {
+      const tools = toolList().filter(tool => !isDraftTool(tool.name) || !draftDenied(auth, tool.annotations.readOnlyHint));
+      return { jsonrpc: '2.0', id, result: { tools } };
+    }
     case 'tools/call': {
       const started = Date.now();
       const name = params?.name;
       const args = params?.arguments ?? {};
+      const draft = typeof name === 'string' && isDraftTool(name);
       try {
         const tool = TOOLS.find(t => t.name === name);
         if (!tool) throw new Error(`Unknown tool: ${name}`);
         // A workspace editor can delegate read-only access. Check the grant
         // before dispatch, including each individual call in a JSON-RPC batch.
-        if (!auth.scope.split(' ').includes(tool.scope)) {
+        if (draft) {
+          const denied = draftDenied(auth, tool.scope === 'mcp:read');
+          if (denied) throw new Error(denied);
+        } else if (!scopeIncludes(auth.scope, tool.scope)) {
           throw new Error(`Tool requires the ${tool.scope} scope (granted: ${auth.scope})`);
         }
-        const result = await tool.run(args, { userId: auth.userId, spaceId: auth.spaceId, role: auth.role });
+        const result = await tool.run(args, { userId: auth.userId, spaceId: auth.spaceId, role: auth.role, server: req.server });
         const duration = Date.now() - started;
         void q(
           `INSERT INTO mcp_calls (user_id, space_id, client_id, tool, ok, duration_ms) VALUES ($1,$2,$3,$4,true,$5)`,
@@ -81,7 +97,8 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         const duration = Date.now() - started;
         void q(
           `INSERT INTO mcp_calls (user_id, space_id, client_id, tool, ok, duration_ms, error) VALUES ($1,$2,$3,$4,false,$5,$6)`,
-          [auth.userId, auth.spaceId, auth.clientId, name ?? 'unknown', duration, e.message ?? String(e)]
+          [auth.userId, auth.spaceId, auth.clientId, name ?? 'unknown', duration,
+            draft ? 'Private draft request failed' : e.message ?? String(e)]
         ).catch(() => {});
         // tool execution errors are RESULTS (isError), not protocol errors
         return {
@@ -319,9 +336,11 @@ export async function mcpRoutes(app: FastifyInstance) {
       flow: 'OAuth 2.1 authorization code + PKCE (S256)',
       discovery: issuerUrl(req) + '/.well-known/oauth-authorization-server',
       dynamicRegistration: issuerUrl(req) + '/api/oauth/register',
-      scopes: ['mcp:read', 'mcp:write'],
+      scopes: MCP_SCOPES,
     },
-    tools: toolList(),
+    tools: toolList().map(tool => isDraftTool(tool.name)
+      ? { ...tool, requiredScopes: draftScopes(tool.annotations.readOnlyHint) }
+      : tool),
     prompts: ['set/daily-brief', 'set/research-brief', 'set/page-outline'],
     resources: ['set://pages', 'set://pages/{id}', 'set://mytasks'],
   }));

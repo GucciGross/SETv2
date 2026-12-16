@@ -119,6 +119,10 @@ export async function ragRoutes(app: FastifyInstance) {
     if (body.title !== undefined) { vals.push(body.title); sets.push(`title = $${vals.length}`); }
     if (body.description !== undefined) { vals.push(body.description); sets.push(`description = $${vals.length}`); }
     if (body.subjectId !== undefined) {
+      if (body.subjectId !== null && (!rid(body.subjectId) || !await one(
+        'SELECT id FROM subjects WHERE id=$1 AND space_id=$2', [body.subjectId, ctx.spaceId]))) {
+        return reply.code(404).send({ error: 'Subject not found.' });
+      }
       vals.push(body.subjectId);
       sets.push(`subject_id = $${vals.length}::uuid`);
     }

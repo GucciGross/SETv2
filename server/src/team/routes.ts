@@ -120,10 +120,10 @@ export async function commentRoutes(app: FastifyInstance) {
 
   app.delete('/comments/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const user = await requireUser(req, reply);
-    if (!user) return;
+    const access = await requireResourceSpace(req, reply, 'comments', id);
+    if (!access) return;
     await q(`DELETE FROM comments c USING pages p WHERE c.id = $1 AND c.user_id = $2
-      AND c.page_id = p.id AND ${activeSpaceSql('p.space_id')}`, [id, user.id]);
+      AND c.page_id = p.id AND p.space_id = $3 AND ${activeSpaceSql('p.space_id')}`, [id, req.user!.id, access.spaceId]);
     return { ok: true };
   });
 }

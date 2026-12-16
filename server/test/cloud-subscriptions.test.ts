@@ -26,14 +26,30 @@ const sub = (patch = {}) => ({
   latest_invoice: { status: 'paid', amount_paid: 2700 }, items: { data: [item] },
   cancel_at_period_end: false, ...patch,
 }) as unknown as Stripe.Subscription;
-const resolve = (...subscriptions: Stripe.Subscription[]) => entitlement(subscriptions, workspace, customer, price);
+const catalog = [
+  { id: 'team' as const, priceId: price, workspaceLimit: 1 },
+  { id: 'multi' as const, priceId: 'price_multi', workspaceLimit: 5 },
+];
+const resolve = (...subscriptions: Stripe.Subscription[]) => entitlement(subscriptions, workspace, customer, catalog);
 test('public price uses charge units and rejects metered or zero-priced plans', () => {
-  const plan = { active: true, unit_amount: 1200, currency: 'jpy', livemode: false,
+  const plan = { active: true, type: 'recurring', billing_scheme: 'per_unit', unit_amount: 1200, currency: 'jpy', livemode: false,
     recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' } } as Stripe.Price;
   assert.equal(publicPlan(plan).amount, '1200');
   assert.equal(publicPlan({ ...plan, currency: 'usd' }).amount, '12.00');
   assert.throws(() => publicPlan({ ...plan, unit_amount: 0 }));
   assert.throws(() => publicPlan({ ...plan, recurring: { ...plan.recurring!, usage_type: 'metered' } }));
+});
+
+test('only the paid Stripe item determines capacity, including after switching plans', () => {
+  const multi = sub({ items: { data: [{ ...item, price: { id: 'price_multi' } }] } });
+  assert.equal(resolve(multi)?.plan, 'multi');
+  assert.equal(resolve(multi)?.workspaceLimit, 5);
+  const team = sub({ metadata: { setSpaceId: workspace, plan: 'multi', workspaceLimit: '100' } });
+  assert.equal(resolve(team)?.plan, 'team');
+  assert.equal(resolve(team)?.workspaceLimit, 1);
+  assert.equal(resolve(multi, team)?.through, null);
+  assert.equal(entitlement([multi], workspace, customer, catalog.slice(0, 1))?.status, 'review');
+  assert.equal(resolve(sub({ items: { ...multi.items, has_more: true } }))?.through, null);
 });
 
 test('paid access ends at the earlier of the item period and scheduled cancellation', () => {
@@ -69,6 +85,10 @@ test('Community does not mount subscriptions or perform a billing lookup', async
   t.after(async () => { process.env = env; await app.close(); });
   subscriptionRoutes(app);
   assert.equal((await app.inject('/spaces/anything/subscription')).statusCode, 404);
+  assert.equal((await app.inject('/cloud/plan')).statusCode, 404);
+  for (const [method, path] of [['POST', 'workspaces'], ['DELETE', 'workspaces/child'], ['POST', 'cancel-checkout']] as const) {
+    assert.equal((await app.inject({ method, url: '/spaces/anything/subscription/' + path })).statusCode, 404);
+  }
   const spaces = [{ id: 'plain', role: 'viewer' as const }];
   assert.equal(await withCloudStatus(spaces), spaces);
 });

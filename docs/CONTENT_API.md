@@ -1,4 +1,6 @@
-# Publish and embed a text course
+# SET Content API
+
+See [workspace actions](WORKSPACE_ACTIONS.md) for the complete HTTP and MCP tool catalog and [private page drafts](#private-page-drafts) for document workflows. Course publishing and embedding are described below.
 
 ## Inside SET
 
@@ -15,6 +17,63 @@ Members can open a numbered edition, acknowledge individual lessons and **Export
 The original **Assign** button still assigns live pages, with its own deadlines, calendar, team progress and practice. Both types can coexist. Edition assignments do not send messages or participate in live assignment reporting. A receipt records the member's action. It does not prove reading, award a grade or certify approval. Activities, page attachments and links are outside the frozen text.
 
 Migration 114 adds no assignments to existing installations. PostgreSQL rejects updates to published snapshots, assignments and receipts. The ordinary path deletion endpoint returns 409 for a path with assigned editions. Deleting an unassigned path can still remove its editions and receipts. Account deletion removes that learner's assignments and receipts. Workspace removal can remove the entire history. Keep independent records if retention matters.
+
+## Private page drafts
+
+Use an editor or owner session, or issue a workspace grant with the minimum scopes below. Paths are relative to `/api/v1/spaces/{spaceId}/page-drafts`. A grant bound to a single course or document cannot access drafts. All requests address the authenticated author's private copies in this workspace. The API and MCP call the same operations. See [Google Workspace and private page drafts](engineering/GOOGLE_WORKSPACE.md) for data handling and the editor workflow.
+
+| Method and path | Scope | MCP tool | Purpose |
+| --- | --- | --- | --- |
+| GET `/config` | `drafts:read` | `get_page_draft_config` | Get the workspace AI destination and Google availability |
+| GET collection | `drafts:read` | `list_page_drafts` | Get private summaries |
+| GET `/{id}` | `drafts:read` | `read_page_draft` | Read the draft, source copies, version and publication receipt |
+| POST `/open` | `drafts:read` | `open_page_draft` | Return a SET review link for an optional `id`, or a blank canvas for `{}` |
+| POST `/pages` | `drafts:read` | `collect_draft_pages` | Send `ids` in selection order and retain each returned snapshot |
+| POST `/google-sources` | `drafts:read` | `collect_google_sources` | Check `sources` against Google service settings and import limits, without saving |
+| POST `/upload` | `drafts:read` | `extract_draft_file` | Send a single multipart file over HTTP or JSON with `filename` and `base64` over either protocol |
+| POST `/combine` | `drafts:read` | `combine_draft_sources` | Preview appending the source texts to `text` under headings |
+| POST `/suggest` | `drafts:suggest` | `suggest_page_draft` | Send the chosen input to the confirmed workspace model |
+| PUT `/{id}` | `drafts:write` | `save_page_draft` | Save `title`, `text`, `sources` and expected `version` |
+| DELETE `/{id}?version=N` | `drafts:write` | `discard_page_draft` | Discard this version, including private source text |
+| POST `/{id}/preview` | `drafts:read` | `review_page_draft` | Verify the saved version and SET source revisions |
+| POST `/{id}/decisions` | `drafts:read` | `preview_draft_decisions` | Check accepted sections and conflict choices and return the proposed text without saving |
+| POST `/{id}/publish` | `drafts:publish` | `publish_page_draft` | Create a new workspace page and return its ID |
+| POST `/{id}/review` | `drafts:read` | `prepare_google_doc_copy` | Check the chosen Google service and version, then return only the title and text for a new item |
+
+Provide `id` in the MCP argument object wherever the HTTP route has `{id}`. Use a fresh UUID and version zero for the first save. Repeat the identical save on a lost response. For subsequent changes use the version returned by the server. A conflict returns HTTP 409. Preserve local text, reload and review the changes. Use `{"version":1}` for preview, publish or Doc preparation. For other Google destinations include `kind`, for example `{"version":1,"kind":"sheet"}`. A lost publication response can be retried with that same version. The receipt never points to a source page.
+
+Sources have `kind`, `id`, `title`, `text` and `warnings`. Keep SET page snapshots exactly as returned, including `revision`. Use a unique ID for pasted text. For Google snapshots use `google` (Docs), `sheet`, `slides`, `gmail` or `calendar`. The combination of kind and ID must be unique. SET rejects Google credential fields. For interactive selection, use `open_page_draft`, let the author choose sources and save, then reload the saved draft. For an independent client, check `google` in the config plus `gmailEnabled` or `calendarEnabled` as applicable. Consent, Google requests and revocation stay with that client. SET validates snapshot shape, size and workspace settings. It cannot authenticate or track a third-party snapshot.
+
+To use AI, show `provider.label` from config and ask permission before sending text. Pass its opaque `provider.id` as `provider`, plus `instruction`, `mode`, `text` and `sources`. For `combine` and `summarize`, supply nonempty sources and empty text. For `rewrite`, supply only the selected text and an empty source list. The response contains `sections` with citations and `conflicts` with choices. Citation indices start at zero in the submitted array. Present the proposal, keep only accepted wording and save it explicitly. For a rewrite, verify the same span is still selected before substituting it. Suggestions never save or publish.
+
+Use the decisions endpoint to render the review without a SET browser. Supply the saved `version`, `mode`, returned `proposal`, an `accepted` boolean for every section and one zero-based index per conflict in `choices`. Use `-1` to omit a conflict. For a rewrite include `selection` with the original text in `original` plus UTF-16 offsets `from` and exclusive `to`. The server verifies quotes using nonempty saved sources in order and returns `text` and `omitted` source titles. Review the result and save it against the same version.
+
+The [JavaScript client](../examples/content/set.mjs) includes `client.drafts` and `client.tool`. For example, to merge selected pages and let the author continue in SET, use a grant with `drafts:read` and `drafts:write`.
+
+```js
+const { drafts } = contentClient(origin, spaceId, grant.token)
+const sources = await drafts.pages(selectedIds)
+const text = await drafts.combine(sources)
+const id = crypto.randomUUID()
+const saved = await drafts.save(id, 0, { title: 'Combined draft', text, sources })
+const { reviewUrl } = await drafts.open(saved.id)
+```
+
+### Google clients
+
+The [Drive helpers](../examples/content/google-docs.mjs) and [mail and calendar helpers](../examples/content/google-personal.mjs) take a separately authorized `googleFetch(url, init)`. Supply the appropriate [Google permission](engineering/GOOGLE_WORKSPACE.md#configure-google-workspace) only to the Google endpoint for that action. Preserve the request settings, reject redirects and disable retries. Keep the entire client directory together. Never give a model, SET or an MCP tool the Google token.
+
+| Source | Client read | Create after review |
+| --- | --- | --- |
+| Docs | `readGoogleDocs(googleFetch, selectedIds)` returns an array | `createGoogleDoc(googleFetch, reviewed)` |
+| Sheets or Slides | `readGoogleFile(googleFetch, kind, id, range)` returns one source. Only Sheets takes an optional range. | `createGoogleFile(googleFetch, kind, reviewed)` |
+| Gmail or Calendar | `listGoogleItems(googleFetch, kind, query)`, then `readGoogleItem(googleFetch, kind, id)` for a selected item | `createGmailDraft(googleFetch, title, text)` or `createCalendarEvent(googleFetch, title, text, startISO, endISO)` |
+
+Check user-selected snapshots with `await drafts.googleSources(sources)` before combining them. For output, call `await drafts.googleCopy(id, version, kind)` using destination `docs` (default), `sheet`, `slides`, `gmail` or `calendar`. Show the returned title and text for approval. Ask the user to confirm both event times with UTC offsets before creating an event. The external helper creates a new item. SET's preparation call alone never writes to Google. Gmail leaves the message unsent with no recipients. Calendar creates a private event without guests.
+
+## Named workspace tools
+
+Use `GET /api/v1/tools` for discovery. Every registered tool also has a documented HTTP operation and can be called through [MCP](MCP_AUTHORIZATION.md). The [coverage audit](WORKSPACE_ACTIONS.md) includes examples and describes actions that still require a person in SET. For a short-lived grant use scope `tools:call` and a nonempty `toolNames` array with up to 32 exact names. Submit `{"arguments":{}}` or the corresponding fields in that object to `POST /api/v1/spaces/{spaceId}/tools/{toolName}`. The response wraps the tool output in `result`. Treat named private reads as authorization to disclose saved material.
 
 ## Authentication
 

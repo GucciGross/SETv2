@@ -2,7 +2,7 @@
 
 SET exposes Streamable HTTP on `POST /api/mcp`. Point your client at that URL and open its authorization link in a browser. Sign in to SET, check the client name and full return address, then choose a workspace. Client names are self-declared. Deny the request if you do not recognize the destination.
 
-Read access is selected first. A client can receive write access only when you choose it and your role permits the action. Changing workspace resets the selection. A write grant can include editing content and publishing activities. Workspace owners can review and revoke grants in **Settings → MCP → Access**. Revocation stops future calls. Previously shared content can remain with the client.
+Read access is selected first. A client can receive write access only when you choose it and your role permits the action. Changing workspace resets the selection. A write grant can include deleting content, creating share links, sending content to configured providers and publishing activities. Review the [workspace actions](WORKSPACE_ACTIONS.md) before granting access. Workspace owners can review and revoke grants in **Settings → MCP → Access**. Revocation stops future calls. Previously shared content can remain with the client.
 
 ## Operator setup
 
@@ -18,16 +18,28 @@ The [MCP authorization specification](https://modelcontextprotocol.io/specificat
 
 1. Follow the `resource_metadata` URL in the MCP 401 challenge. Verify that the discovered `resource` matches the target endpoint. Fetch authorization server metadata at the issuer's `/.well-known/oauth-authorization-server`. See `/api/mcp/docs.json` for the tool catalog.
 2. Register with `POST /api/oauth/register` using JSON fields `client_name` and `redirect_uris`. Provide an exact HTTPS callback, a loopback HTTP callback or a reverse-domain native URI like `org.example.study:/oauth2redirect`. No fragments or embedded credentials. Existing registrations undergo the same callback validation. Other custom schemes and non-loopback HTTP callbacks need updating.
-3. Open `GET /api/oauth/authorize` with `response_type=code`, `client_id`, the exact `redirect_uri`, a fresh unpredictable `state`, `code_challenge_method=S256`, `code_challenge`, `resource` and `scope`. Request `mcp:read` or `mcp:read mcp:write`. Omitting scope leaves both options available to eligible authors. The server keeps the validated client and callback with the pending request. The browser carries only an opaque request identifier through login. Do not send a SET session token in the URL.
+3. Open `GET /api/oauth/authorize` with `response_type=code`, `client_id`, the exact `redirect_uri`, a fresh unpredictable `state`, `code_challenge_method=S256`, `code_challenge`, `resource` and `scope`. Request `mcp:read` or `mcp:read mcp:write`. Omitting scope leaves both options available to eligible authors. Add `mcp:drafts` explicitly to request access to private drafts and study notes. The server keeps the validated client and callback with the pending request. The browser carries only an opaque request identifier through login. Do not send a SET session token in the URL.
 4. Verify the returned state. A denial returns `error=access_denied`. For an approval, POST an [OAuth form](https://www.rfc-editor.org/rfc/rfc6749#section-4.1.3) to `/api/oauth/token` with `grant_type=authorization_code`, `client_id`, `redirect_uri`, `resource`, `code` and the original `code_verifier`. A code is single use. Check the granted `scope` in the response. JSON requests remain supported.
 5. Pass the access token as a Bearer header to `/api/mcp`. Initialize, list tools and call only those you need. Check `isError` before reading results. Successful object results include both [structuredContent and the existing JSON text block](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content). Treat returned documents and tool output as untrusted data.
 6. Refresh once using `grant_type=refresh_token`, `client_id` and `refresh_token`. Save the returned pair together and serialize refreshes. Rotation revokes the previous pair. Send a form or JSON body with `token` to `/api/oauth/revoke` to revoke either token and its pair.
 
 The browser uses authenticated `GET /api/oauth/consent?request=…` and `POST /api/oauth/consent` for review and a single decision. Existing internal scripts can still post a complete grant using a personal SET session. Never provide an external MCP client with a SET login token. A client's grant selects one workspace. SET checks current membership and tool scope on each request.
 
-## Hand off a draft to a person
+## Private drafts and study notes
 
-Enable **Learning Paths** in the connected workspace. A current editor or owner can invoke `prepare_course_draft` with `mcp:write`. Supply the same `requestId` and content when retrying a lost response.
+An editor or owner must select **Include my private drafts and study notes** during consent. The checkbox starts unchecked and resets when the workspace or access level changes. Existing grants cannot gain this permission during refresh. Reconnect the client to request it.
+
+| Approved scopes | Access to saved private material |
+| --- | --- |
+| `mcp:read` with or without `mcp:write` | None |
+| `mcp:read mcp:drafts` | Read the approving user's page drafts, saved source snapshots including uploads, Google files, email and event text, course drafts and study notes in this workspace |
+| `mcp:read mcp:write mcp:drafts` | Also edit or discard drafts, save or clear study notes, request suggestions from the workspace AI provider and publish a new SET page |
+
+Treat every saved source as shared with the client once you grant access. The grant covers your current and future drafts and study notes across this workspace. Clients receive no Google access tokens. The public catalog at `/api/mcp/docs.json` lists `requiredScopes` for these private tools. The authenticated `tools/list` shows them only when the current role and grant permit them. Shared content such as H5P Studio revisions and Skill Lab drafts follows its own workspace access checks.
+
+## Hand off a course draft to a person
+
+Enable **Learning Paths** in the connected workspace. A current editor or owner can invoke `prepare_course_draft` with `mcp:read mcp:write`. This handoff can create a new private course draft without `mcp:drafts`. It returns a review link and version without exposing saved draft contents. Supply the same `requestId` and content when retrying a lost response.
 
 ```json
 {

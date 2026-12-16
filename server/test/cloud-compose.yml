@@ -6,6 +6,8 @@ services:
       SET_DISPOSABLE_TEST: "1"
       NODE_OPTIONS: "--import=/app/cloud-preload.mjs"
       SET_CLOUD_PRICE_ID: price_fixture
+      SET_CLOUD_MULTI_PRICE_ID: price_multi
+      SET_CLOUD_MULTI_WORKSPACE_LIMIT: "2"
       FORWARDEMAIL_API_KEY: fixture
       SMTP_HOST: ""
       REGISTRATION_OPEN: "1"

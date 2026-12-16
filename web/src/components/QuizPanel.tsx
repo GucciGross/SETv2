@@ -9,7 +9,7 @@ import { InlineQuiz } from './A2UI';
  * Assessed quizzes: attempts are server-side (answers never reach the browser
  * mid-attempt), support time limits, attempt caps, bank draws and open-answer
  * questions that a teacher grades manually. Editors configure the deck and
- * grade from here; everyone keeps the old instant-feedback practice mode.
+ * grade from here. Learners can use instant feedback on practice decks.
  */
 
 type Phase = 'lobby' | 'running' | 'review';
@@ -167,7 +167,9 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
             >
               {attemptsLeft === 0 ? 'Attempt limit reached' : assessed ? 'Start attempt' : 'Practice — start'}
             </button>
-            <button className="set-btn text-sm" onClick={() => setPractice(true)}>Instant-feedback practice</button>
+            {(!assessed || isEditor) && (
+              <button className="set-btn text-sm" onClick={() => setPractice(true)}>Instant-feedback practice</button>
+            )}
           </div>
           {(data.attempts ?? []).length > 0 && (
             <div className="mt-4">

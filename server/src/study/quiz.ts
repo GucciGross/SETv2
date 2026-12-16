@@ -78,6 +78,18 @@ export function stripAnswers(items: QuizItem[]) {
   });
 }
 
+// Match QuizPanel's assessment settings. Instant-feedback practice decks
+// need their keys locally. Assessed attempts are scored on the server.
+export function visibleDeck(deck: { kind: string; items: any; settings?: QuizSettings | null }, role: string) {
+  const s = deck.settings ?? {};
+  const assessed = s.shuffle || s.shuffleOptions || s.timeLimitSec || s.attemptLimit || s.drawCount;
+  if (deck.kind !== 'quiz' || !assessed || role === 'editor' || role === 'owner') return deck;
+  const legacy = Array.isArray(deck.items);
+  const bank = legacy ? deck.items : deck.items?.items;
+  const questions = stripAnswers(normalizeQuizItems(Array.isArray(bank) ? bank : []));
+  return { ...deck, items: legacy ? questions : { items: questions } };
+}
+
 export interface ManualGrade { index: number; score: number; feedback?: string }
 
 /**

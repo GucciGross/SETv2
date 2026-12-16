@@ -114,9 +114,18 @@ export function pkceMatches(challenge: string, verifier: string): boolean {
     && crypto.createHash('sha256').update(verifier).digest('base64url') === challenge;
 }
 
-export const SCOPE_CHOICES = [
-  { value: 'mcp:read', label: 'Read-only', desc: 'Search, read pages, databases, notebooks, tasks and activity.' },
-  { value: 'mcp:read mcp:write', label: 'Read & write', desc: 'Also create and edit pages, comments, rows, sources and study material.' },
-];
+export const MCP_SCOPES = ['mcp:read', 'mcp:write', 'mcp:drafts'];
+
+// Keep a canonical order on grants, regardless of the client's scope order.
+export function normalizeMcpScope(value: string): string | null {
+  const requested = value.split(' ').filter(Boolean);
+  if (!requested.includes('mcp:read') || requested.some(s => !MCP_SCOPES.includes(s))) return null;
+  return MCP_SCOPES.filter(s => requested.includes(s)).join(' ');
+}
+
+export function scopeIncludes(allowed: string, requested: string): boolean {
+  const scopes = allowed.split(' ');
+  return requested.split(' ').every(s => scopes.includes(s));
+}
 
 export { sha, getUser };

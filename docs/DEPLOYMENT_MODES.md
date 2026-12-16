@@ -66,7 +66,7 @@ workspace providers, authentication and the frontend work as expected.
 ## Managed cloud
 
 Follow the [Cloud launch checklist](CLOUD_LAUNCH.md) before starting a paid installation.
-SET Cloud requires an active subscription for each workspace. Both Community
+Each Cloud workspace needs coverage through Team or a Multi-workspace plan. Both Community
 configurations remain free and omit Stripe credentials. Use a separate database
 for Cloud. Switching an existing installation to Cloud would lock its workspaces.
 

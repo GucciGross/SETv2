@@ -1,0 +1,64 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { authorize } from './access.js';
+import { ContentError } from '../learning/editions.js';
+import { DraftAIError } from '../drafts/ai.js';
+import { DraftError } from '../drafts/content.js';
+import { isDraftTool } from '../drafts/tools.js';
+import { TOOLS, toolList } from '../mcp/tools.js';
+
+const request = z.object({ arguments: z.record(z.unknown()) }).strict();
+const params = z.object({ spaceId: z.string().uuid(), toolName: z.string().regex(/^[a-z0-9_]{1,64}$/) });
+type Actor = Awaited<ReturnType<typeof authorize>>;
+
+export function validateToolGrant(actor: Actor, names?: string[]) {
+  for (const name of names ?? []) {
+    const tool = TOOLS.find(t => t.name === name);
+    if (!tool || (actor.role === 'viewer' && (tool.scope === 'mcp:write' || isDraftTool(name)))) {
+      throw new ContentError(403, 'Cannot grant this workspace action.');
+    }
+  }
+}
+
+// The REST catalog always follows the MCP registry. A short-lived grant
+// names exact operations. New tools never expand an existing grant.
+export function workspaceToolRoutes(app: FastifyInstance, paths: Record<string, Record<string, unknown>>) {
+  const tools = toolList();
+  const response = { '200': { description: 'Tool result', content: { 'application/json': {
+    schema: { type: 'object', required: ['result'], properties: { result: {} } },
+  } } }, default: { description: 'Invalid, unavailable or unauthorized action' } };
+  // Like /openapi.json, public discovery sits outside authenticated operations.
+  app.get('/tools', async () => ({ tools }));
+  for (const tool of tools) {
+    paths['/spaces/{spaceId}/tools/' + tool.name] = { post: {
+      operationId: 'tool_' + tool.name, summary: tool.title, description: tool.description,
+      'x-set-scope': 'tools:call', 'x-set-tool': tool.name, security: [{ bearer: [] }],
+      parameters: [{ in: 'path', name: 'spaceId', required: true, schema: { type: 'string', format: 'uuid' } }],
+      requestBody: { required: true, content: { 'application/json': { schema: {
+        type: 'object', additionalProperties: false, required: ['arguments'], properties: { arguments: tool.inputSchema },
+      } } } }, responses: response,
+    } };
+  }
+  app.post('/spaces/:spaceId/tools/:toolName', { bodyLimit: 15 * 1024 * 1024 }, async req => {
+    const parsed = params.safeParse(req.params);
+    if (!parsed.success) throw new ContentError(400, 'Invalid workspace or tool name.');
+    const { spaceId, toolName } = parsed.data;
+    const actor = await authorize(req, spaceId, 'tools:call', toolName);
+    const tool = TOOLS.find(t => t.name === toolName);
+    if (!tool) throw new ContentError(404, 'Tool unavailable.');
+    validateToolGrant(actor, [toolName]);
+    const input = request.safeParse(req.body);
+    if (!input.success) throw new ContentError(400, 'Supply the tool arguments object.');
+    try {
+      const result = await tool.run(input.data.arguments, {
+        spaceId, userId: actor.userId, role: actor.role, server: req.server,
+      });
+      return { result };
+    } catch (error) {
+      if (error instanceof DraftError || error instanceof DraftAIError) throw new ContentError(error.statusCode, error.message);
+      if (error instanceof ContentError) throw error;
+      // Third-party errors can include source content or credentials.
+      throw new ContentError(400, 'Check the tool arguments, permissions and current resource version.');
+    }
+  });
+}

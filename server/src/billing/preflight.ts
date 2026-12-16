@@ -1,6 +1,7 @@
 import type Stripe from 'stripe';
 import { pathToFileURL } from 'node:url';
 import { validatePublicDeployment } from '../deployment.js';
+import { cloudPlans, type CloudPlan } from './plans.js';
 import { liveMode, publicPlan, stripe } from './subscriptions.js';
 
 export const requiredEvents = [
@@ -22,6 +23,20 @@ export function checkEndpoints(origin: string, endpoints: Stripe.WebhookEndpoint
   }
 }
 
+export function checkPrices(plans: CloudPlan[], prices: Stripe.Price[]) {
+  const products = new Set<string>();
+  return plans.map(({ id, priceId, workspaceLimit }, index) => {
+    const price = prices[index];
+    if (price?.id !== priceId || price.type !== 'recurring' || price.billing_scheme !== 'per_unit') {
+      throw Error(`Configure a flat recurring Stripe price for the ${id} plan.`);
+    }
+    const product = typeof price.product === 'string' ? price.product : price.product.id;
+    if (products.has(product)) throw Error('Give each Cloud plan its own Stripe product so customers can identify it on invoices.');
+    products.add(product);
+    return { id, workspaceLimit, ...publicPlan(price) };
+  });
+}
+
 async function check() {
   validatePublicDeployment();
   const env = process.env;
@@ -39,14 +54,18 @@ async function check() {
     console.log('Stripe checks skipped. Use --stripe for read-only price, webhook and portal checks.');
     return;
   }
-  const [price, hooks, portals] = await Promise.all([
-    stripe.prices.retrieve(env.SET_CLOUD_PRICE_ID!),
+  const plans = cloudPlans(env);
+  const client = stripe;
+  const [prices, hooks, portals] = await Promise.all([
+    Promise.all(plans.map(plan => client.prices.retrieve(plan.priceId))),
     stripe.webhookEndpoints.list({ limit: 100 }),
     stripe.billingPortal.configurations.list({ is_default: true, active: true, limit: 1 }),
-  ]).catch(() => { throw Error('Stripe read failed. Check key permissions, price and network.'); });
-  const plan = publicPlan(price);
+  ]).catch(() => { throw Error('Stripe read failed. Check key permissions, prices and network.'); });
+  const checked = checkPrices(plans, prices);
   checkEndpoints(origin, hooks.data, portals.data[0]);
-  console.log(`PASS Stripe settings. ${plan.currency} ${plan.amount} every ${plan.count} ${plan.interval}(s) per workspace.`);
+  for (const plan of checked) {
+    console.log(`PASS Stripe ${plan.id} plan. ${plan.currency} ${plan.amount} every ${plan.count} ${plan.interval}(s) for up to ${plan.workspaceLimit} workspace(s).`);
+  }
   console.log('Run a test checkout and verify signed delivery separately.');
 }
 

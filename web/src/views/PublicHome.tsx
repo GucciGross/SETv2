@@ -1,20 +1,19 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { api } from '../lib/api';
+import { loadCloudPlans, planCapacity, planName, planPrice, type CloudPlan } from '../lib/cloudPlans';
 import Landing from './Landing';
 import { pageWidth, PublicHeader, repository, textLink } from './PublicEntry';
 import TrailPreview from './TrailPreview';
 
-type Plan = { amount: string; currency: string; interval: string; count: number };
-
 export default function PublicHome() {
   const [mode, setMode] = useState<'loading' | 'community' | 'closed' | 'open'>('loading');
-  const [plan, setPlan] = useState<Plan | null>(null);
+  const [plans, setPlans] = useState<CloudPlan[]>([]);
   useEffect(() => {
     api.get('/meta').then(meta => {
       if (meta.deployment?.edition !== 'cloud' || meta.privatePreview) return setMode('community');
       setMode(meta.registrationOpen ? 'open' : 'closed');
-      if (meta.registrationOpen) api.get('/cloud/plan').then(r => setPlan(r.plan)).catch(() => {});
+      if (meta.registrationOpen) loadCloudPlans().then(setPlans).catch(() => {});
     }).catch(() => setMode('community'));
   }, []);
   if (mode === 'loading') return <main role="status" className="p-8 text-center text-set-dim">Loading SET…</main>;
@@ -30,9 +29,15 @@ export default function PublicHome() {
             Turn a handbook into lessons, assign a specific edition and see who finished. We host the workspace for your team.
           </p>
           <div className="my-7 border-y border-set-border py-5">
-            <h2 className="text-xl font-semibold">{plan
-              ? `${plan.currency} ${plan.amount} per workspace ${plan.count === 1 ? 'per ' + plan.interval : 'every ' + plan.count + ' ' + plan.interval + 's'}`
-              : 'One subscription per workspace'}</h2>
+            {plans.length === 0 ? <h2 className="text-xl font-semibold">Workspace subscriptions</h2>
+              : plans.length === 1 && plans[0].id === 'team' ? <h2 className="text-xl font-semibold">{planPrice(plans[0], true)}</h2>
+              : <div className="mb-4 grid gap-4 min-[500px]:grid-cols-2">
+                {plans.map(plan => <div key={plan.id}>
+                  <h2 className="text-lg font-semibold">{planName(plan.id)}</h2>
+                  <p className="text-sm text-set-dim">{planCapacity(plan)}</p>
+                  <p className="mt-1 font-semibold tabular-nums">{planPrice(plan)}</p>
+                </div>)}
+              </div>}
             <p className="mt-2 max-w-[48ch] leading-relaxed text-set-dim">The owner pays for the team. Invited learners sign in for free. Optional AI usage costs extra.</p>
             {mode === 'open' && <p className="mt-2 text-sm text-set-dim">Review the total and recurring terms on Stripe before paying.</p>}
           </div>

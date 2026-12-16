@@ -21,6 +21,11 @@ const spaces = (await call('GET', '/spaces')).json.spaces;
 check('spaces list', spaces.length >= 1, spaces.map(s => s.name).join(', '));
 const team = spaces.find(s => s.name === 'Robotics Lab');
 check('demo team space exists', !!team);
+const coverage = '/spaces/' + team.id + '/subscription';
+check('Community has no Cloud plan catalog', (await call('GET', '/cloud/plan')).status === 404);
+check('Community cannot link paid workspaces', (await call('POST', coverage + '/workspaces', { spaceId: team.id })).status === 404);
+check('Community cannot unlink paid workspaces', (await call('DELETE', coverage + '/workspaces/' + team.id)).status === 404);
+check('Community cannot change Stripe Checkout', (await call('POST', coverage + '/cancel-checkout', { plan: 'team' })).status === 404);
 check('MCP consent requires a pending request', (await call('GET', '/oauth/consent?request=unknown')).status === 400);
 for (const path of ['oauth-authorization-server', 'oauth-protected-resource', 'oauth-protected-resource/api/mcp']) {
   const metadata = await fetch(new URL('/.well-known/' + path, BASE), { redirect: 'error' });
@@ -366,6 +371,9 @@ const viewerFile = await fetch(`${BASE}/files/${fileId}`, { headers: h() });
 check('invited viewer can read workspace attachment', viewerFile.status === 200 && Buffer.from(await viewerFile.arrayBuffer()).equals(pngBuffer));
 const memberWrite = await call('POST', '/pages', { spaceId: team.id, title: 'nope' });
 check('viewer cannot write (403)', memberWrite.status === 403);
+const pageDrafts = '/spaces/' + team.id + '/page-drafts';
+check('viewers cannot open page drafts', (await call('GET', pageDrafts)).status === 403);
+check('viewers cannot collect draft sources', (await call('POST', pageDrafts + '/pages', { ids: [home.id] })).status === 403);
 
 // 18. settings (re-login as space owner — current token is the invited viewer)
 const relogin = await call('POST', '/auth/login', { email: 'demo@set.local', password: 'demo-demo' });
@@ -563,5 +571,73 @@ const h5pStatus = await call('GET', `/spaces/${team.id}/h5p/status`);
 check('H5P status is available without changing existing study content', h5pStatus.status === 200 && Array.isArray(h5pStatus.json.installed));
 const h5pList = await call('GET', `/spaces/${team.id}/h5p/activities`);
 check('H5P workspace library is permission-scoped', h5pList.status === 200 && Array.isArray(h5pList.json.activities));
+
+// 29. Combine independent source snapshots without calling any external provider.
+{
+  const originals = [];
+  for (let i = 1; i <= 10; i++) {
+    const page = await call('POST', '/pages', {
+      spaceId: team.id, title: 'Returns desk ' + i, markdown: 'Check shelf ' + i + ' for overdue slips.',
+    });
+    originals.push(page.json.page);
+  }
+  const ids = originals.map(p => p.id);
+  const snapshots = async () => (await call('POST', pageDrafts + '/pages', { ids })).json.sources;
+  const pages = await snapshots();
+  check('ten page snapshots retain selection order and text', pages.length === 10 &&
+    pages.every((s, i) => s.id === ids[i] && s.text === originals[i].markdown && s.revision.length === 64));
+  const form = new FormData();
+  form.append('file', new Blob(['File the slips.'], { type: 'text/plain' }), 'Handover.txt');
+  const upload = await fetch(BASE + pageDrafts + '/upload', {
+    method: 'POST', headers: { authorization: 'Bearer ' + token }, body: form,
+  });
+  const { source } = await upload.json();
+  check('plain text upload is a private source', upload.ok && source.kind === 'upload' && source.text === 'File the slips.');
+  const sources = [...pages, source];
+  const config = (await call('GET', pageDrafts + '/config')).json;
+  const provider = config.provider?.id === '0'.repeat(64) ? '1'.repeat(64) : '0'.repeat(64);
+  const suggestion = await call('POST', pageDrafts + '/suggest', { mode: 'combine', sources, provider, instruction: '', text: '' });
+  check('changed AI destination requires confirmation', suggestion.status === 409);
+
+  const id = crypto.randomUUID(), item = pageDrafts + '/' + id;
+  const initial = { title: pages[0].title, text: sources.map(s => s.text).join('\n\n'), sources, version: 0 };
+  const update = { ...initial, version: 1, text: initial.text + '\n\nReview at closing.' };
+  const save = async data => (await call('PUT', item, data)).json.draft;
+  check('first save and retry share a private version', (await save(initial)).version === 1 && (await save(initial)).version === 1);
+  check('edit and retry advance the version once', (await save(update)).version === 2 && (await save(update)).version === 2);
+  check('stale edits conflict', (await call('PUT', item, { ...update, text: 'Late edit' })).status === 409);
+  check('stale discard conflicts', (await call('DELETE', item + '?version=1')).status === 409);
+  const metadata = (await call('GET', pageDrafts)).json.drafts.find(d => d.id === id);
+  check('draft list omits private source and body text', metadata?.version === 2 && !metadata.sources && !metadata.text);
+  if (!config.google) check('Drive export requires workspace setup', (await call('POST', item + '/review', { version: 2 })).status === 403);
+
+  token = reg.json.token; // The invited viewer is now an editor.
+  check('editor cannot list or read owner drafts', !(await call('GET', pageDrafts)).json.drafts.some(d => d.id === id) &&
+    (await call('GET', item)).status === 404);
+  check('editor cannot publish an owner draft', (await call('POST', item + '/publish', { version: 2 })).status === 404);
+  check('same draft ID is private to each author', (await save({ ...initial, text: 'Editor notes' })).version === 1);
+  token = demoToken2;
+  check('owner still reads the owner version', (await call('GET', item)).json.draft.text === update.text);
+  const publish = body => call('POST', item + '/publish', body);
+  check('publication rejects a destination page', (await publish({ version: 2, targetPageId: ids[0] })).status === 400);
+  check('publication rejects a stale version', (await publish({ version: 1 })).status === 409);
+  const [first, retry] = await Promise.all([publish({ version: 2 }), publish({ version: 2 })]);
+  const copyId = first.json.pageId;
+  const matching = (await call('GET', '/spaces/' + team.id + '/pages')).json.pages.filter(p => p.title === initial.title);
+  check('concurrent publication creates exactly one new page with the source title',
+    first.status === 200 && retry.status === 200 && copyId === retry.json.pageId && !ids.includes(copyId) &&
+    matching.length === 2 && matching.some(p => p.id === copyId));
+  check('combined copy preserves the accepted wording', (await call('GET', '/pages/' + copyId)).json.page.markdown === update.text);
+  check('all ten originals remain unchanged', (await snapshots()).every((s, i) => s.revision === pages[i].revision));
+
+  await call('PATCH', '/pages/' + ids[0], { markdown: 'Check the new shelf instead.' });
+  token = reg.json.token;
+  check('changed source blocks publishing a stale draft', (await publish({ version: 1 })).status === 409);
+  check('conflict preserves the private editor text', (await call('GET', item)).json.draft.text === 'Editor notes');
+  const discard = () => call('DELETE', item + '?version=1');
+  check('discard is retryable and a late save cannot revive it', (await discard()).status === 200 &&
+    (await discard()).status === 200 && (await call('PUT', item, initial)).status === 409 && (await call('GET', item)).status === 404);
+  token = demoToken2;
+}
 
 console.log(process.exitCode ? 'SMOKE TEST FAILED' : 'ALL SMOKE TESTS PASSED');

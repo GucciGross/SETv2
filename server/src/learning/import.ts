@@ -31,7 +31,7 @@ const importSchema = trainingSchema.extend({ activity: z.enum(trainingActivityTy
 type Training = z.infer<typeof importSchema>;
 type Params = { spaceId: string };
 
-async function readUpload(req: FastifyRequest) {
+export async function readUpload(req: FastifyRequest) {
   let file: { filename: string; data: Buffer } | undefined;
   const limits = { fileSize: 10 * 1024 * 1024, files: 1, fields: 0, parts: 2 };
   for await (const part of req.parts({ limits })) {

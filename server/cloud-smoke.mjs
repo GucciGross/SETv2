@@ -11,6 +11,8 @@ assert.equal(env.SET_DISPOSABLE_TEST, '1');
 assert.equal(env.NODE_OPTIONS, '--import=/app/cloud-preload.mjs');
 assert.match(env.STRIPE_SECRET_KEY, /^sk_test_fixture/);
 assert.equal(env.SET_CLOUD_PRICE_ID, 'price_fixture');
+assert.equal(env.SET_CLOUD_MULTI_PRICE_ID, 'price_multi');
+assert.equal(env.SET_CLOUD_MULTI_WORKSPACE_LIMIT, '2');
 assert.match(env.APP_URL, /^https:\/\/127\.0\.0\.1:\d+$/);
 
 async function api(actor, method, path, payload, expected = 200, extra = {}) {
@@ -47,11 +49,19 @@ async function send(body, status = 200, invalid = false) {
 }
 
 assert.equal((await api(null, 'GET', '/meta')).deployment.edition, 'cloud');
-assert.deepEqual((await api(null, 'GET', '/cloud/plan')).plan, { amount: '9.99', currency: 'USD', interval: 'month', count: 1 });
+const catalog = await api(null, 'GET', '/cloud/plan');
+const teamPrice = { amount: '9.99', currency: 'USD', interval: 'month', count: 1 };
+assert.deepEqual(catalog.plan, teamPrice);
+assert.deepEqual(catalog.plans, [
+  { id: 'team', workspaceLimit: 1, ...teamPrice },
+  { id: 'multi', workspaceLimit: 2, ...teamPrice, amount: '24.99' },
+]);
 const owner = await signup('Linden');
 const member = await signup('Robin');
 const [locked] = (await api(owner, 'GET', '/spaces')).spaces;
+const [foreign] = (await api(member, 'GET', '/spaces')).spaces;
 assert.equal(locked.cloud.active, false);
+assert.equal(locked.cloud.canLink, true);
 assert.equal(locked.kind, 'team');
 const lockedId = locked.id;
 const path = '/spaces/' + lockedId;
@@ -63,16 +73,19 @@ await api(null, 'POST', bill + '/checkout', {}, 401);
 await api(owner, 'POST', '/spaces', { name: 'Another' }, 409);
 const [a,b] = await Promise.all([1,2].map(() => api(owner, 'POST', bill + '/checkout', { price: 'ignored', quantity: 23 })));
 assert.equal(a.url, b.url);
+assert.equal(new URL(a.url).pathname.split('/')[1], env.SET_CLOUD_PRICE_ID);
+assert.equal((await status()).checkoutPlan, 'team');
+assert.equal((await status()).canLink, false);
 assert.equal((await status()).active, false);
 await api(owner, 'DELETE', '/users/me', undefined, 409);
 console.log('PASS verified Cloud signup, role checks, locked content, one checkout under concurrent retries');
 
-function state(id, patch = {}) {
+function state(id, patch = {}, price = env.SET_CLOUD_PRICE_ID) {
   const customer = 'cus_' + id;
   const sub = {
     object: 'subscription', customer, id: 'sub_' + id, status: 'active', metadata: { setSpaceId: id },
-    latest_invoice: { status: 'paid', amount_paid: 999 },
-    items: { data: [{ price: { id: env.SET_CLOUD_PRICE_ID }, quantity: 1, current_period_end: Math.floor(Date.now()/1000) + 86400 }] },
+    latest_invoice: { status: 'paid', amount_paid: price === env.SET_CLOUD_MULTI_PRICE_ID ? 2499 : 999 },
+    items: { data: [{ price: { id: price }, quantity: 1, current_period_end: Math.floor(Date.now()/1000) + 86400 }] },
     ...patch,
   };
   writeFileSync('/tmp/' + customer, JSON.stringify(sub));
@@ -87,6 +100,8 @@ await send(paid, 503);
 state(lockedId);
 await Promise.all([send(paid), send(paid)]);
 assert.equal((await status()).active, true);
+assert.equal((await status()).plan, 'team');
+assert.equal((await status()).workspaceLimit, 1);
 assert.equal((await one('SELECT count(*)::int n FROM cloud_billing_events WHERE event_id=$1', [paid.id])).n, 1);
 await api(owner, 'POST', bill + '/checkout', {}, 409);
 await api(owner, 'DELETE', '/users/me', undefined, 409);
@@ -97,11 +112,144 @@ await api(member, 'POST', bill + '/checkout', {}, 403);
 assert.equal((await api(member, 'GET', bill)).cloud.canManage, false);
 const active = (await api(owner, 'POST', '/spaces', { name: 'Willow studio' })).space;
 const second = '/spaces/' + active.id;
-await api(owner, 'POST', second + '/subscription/checkout', {});
-state(active.id);
+const multi = second + '/subscription';
+const coverage = multi + '/workspaces';
+const multiStatus = async () => (await api(owner, 'GET', multi)).cloud;
+await api(owner, 'POST', bill + '/workspaces', { spaceId: active.id }, 409);
+const pending = await api(owner, 'POST', multi + '/checkout', {});
+assert.equal(new URL(pending.url).pathname.split('/')[1], env.SET_CLOUD_PRICE_ID);
+await api(owner, 'POST', multi + '/checkout', { plan: 'multi' }, 409);
+await api(owner, 'POST', multi + '/cancel-checkout', { plan: 'multi' }, 409);
+assert.equal((await multiStatus()).checkoutPlan, 'team');
+for (let i = 0; i < 2; i++) {
+  assert.deepEqual(await api(owner, 'POST', multi + '/cancel-checkout', { plan: 'team' }), { ok: true });
+}
+const chosen = await api(owner, 'POST', multi + '/checkout', { plan: 'multi', price: 'price_fixture', quantity: 3 });
+assert.equal(new URL(chosen.url).pathname.split('/')[1], env.SET_CLOUD_MULTI_PRICE_ID);
+await send(event('checkout.session.expired', { object: 'checkout.session', mode: 'subscription',
+  customer: 'cus_' + active.id, id: new URL(pending.url).pathname.split('/').at(-1) }));
+assert.equal((await multiStatus()).checkoutPlan, 'multi');
+assert.equal((await api(owner, 'POST', multi + '/checkout', { plan: 'multi' })).url, chosen.url);
+assert.equal((await multiStatus()).active, false);
+state(active.id, {}, env.SET_CLOUD_MULTI_PRICE_ID);
 await send(event('invoice.paid', { object: 'invoice', customer: 'cus_' + active.id }));
 await api(owner, 'POST', second + '/invite', { email: member.email, role: 'viewer' });
-console.log('PASS signature, test/live separation, transaction rollback, duplicate delivery, paid owner and viewer');
+await api(member, 'POST', multi + '/cancel-checkout', { plan: 'multi' }, 403);
+console.log('PASS signature, test/live separation, transaction rollback, duplicate delivery, plan switching and paid roles');
+
+const root = await multiStatus();
+assert.equal(root.plan, 'multi');
+assert.equal(root.workspaceLimit, 2);
+assert.equal(root.used, 1);
+const target = (await api(owner, 'POST', '/spaces', { name: 'Maple lab' })).space;
+const child = '/spaces/' + target.id;
+const childStatus = async actor => (await api(actor, 'GET', child + '/subscription')).cloud;
+const link = { spaceId: target.id };
+const remove = coverage + '/' + target.id;
+assert.equal((await childStatus(owner)).canLink, true);
+await api(owner, 'GET', child + '/members', undefined, 402);
+await api(owner, 'POST', coverage, { spaceId: foreign.id }, 403);
+await api(member, 'POST', coverage, { spaceId: foreign.id }, 403);
+await api(owner, 'POST', coverage, { spaceId: lockedId }, 409);
+for (const result of await Promise.all([1, 2].map(() => api(owner, 'POST', coverage, link)))) {
+  assert.deepEqual(result, { ok: true });
+}
+assert.equal((await multiStatus()).used, 2);
+const ownerSpaces = (await api(owner, 'GET', '/spaces')).spaces;
+for (const cloud of [(await childStatus(owner)), ownerSpaces.find(s => s.id === target.id).cloud]) {
+  assert.equal(cloud.active, true);
+  assert.equal(cloud.covered, true);
+  assert.equal(cloud.billingSpaceId, active.id);
+  assert.equal(cloud.canLink, false);
+}
+for (const action of ['checkout', 'portal']) {
+  await api(owner, 'POST', child + '/subscription/' + action, {}, 409);
+}
+// The subscription covers access only. Joining the payer never joins the other team.
+assert.equal((await api(owner, 'GET', child + '/members')).members.length, 1);
+assert.ok(!(await api(member, 'GET', '/spaces')).spaces.some(s => s.id === target.id));
+await api(member, 'GET', child + '/members', undefined, 404);
+await api(owner, 'POST', child + '/invite', { email: member.email, role: 'viewer' });
+await api(member, 'GET', child + '/members');
+const viewer = await childStatus(member);
+assert.equal(viewer.covered, true);
+assert.ok(!viewer.billingSpaceId);
+assert.ok(!(await api(member, 'GET', '/spaces')).spaces.find(s => s.id === target.id).cloud.billingSpaceId);
+// Owning just the covered workspace cannot disclose or control its payer.
+const childRole = child + '/members/' + member.user.id;
+await api(owner, 'PATCH', childRole, { role: 'owner' });
+assert.ok(!(await childStatus(member)).billingSpaceId);
+await api(member, 'POST', child + '/subscription/portal', {}, 409);
+await api(member, 'DELETE', remove, undefined, 403);
+await api(owner, 'PATCH', childRole, { role: 'viewer' });
+const drafts = child + '/page-drafts';
+const draft = drafts + '/' + randomUUID();
+const workingCopy = { version: 0, title: 'Maple desk', text: 'Keep the return slip.', sources: [] };
+assert.equal((await api(owner, 'PUT', draft, workingCopy)).draft.version, 1);
+const cloudCatalog = (await api(null, 'GET', '/v1/tools')).tools.map(t => t.name).sort();
+assert.deepEqual(cloudCatalog, (await api(null, 'GET', '/mcp/docs.json')).tools.map(t => t.name).sort());
+assert.ok(cloudCatalog.includes('get_cloud_subscription') && !cloudCatalog.includes('start_research_run'));
+const namedAccess = await api(owner, 'POST', '/v1' + child + '/grants', {
+  scopes: ['tools:call'], toolNames: ['get_cloud_subscription', 'read_page_draft', 'review_cloud_billing'],
+});
+const cloudTool = (name, args, status = 200) => api(namedAccess, 'POST', '/v1' + child + '/tools/' + name, { arguments: args }, status);
+const covered = (await cloudTool('get_cloud_subscription', {})).result;
+assert.ok(covered.covered && !('billingSpaceId' in covered));
+const readPrivate = (status = 200) => cloudTool('read_page_draft', { id: draft.split('/').pop() }, status);
+assert.equal((await readPrivate()).result.draft.text, workingCopy.text);
+const billingReview = (await cloudTool('review_cloud_billing', { action: 'subscription' })).result;
+assert.equal(billingReview.changed, false);
+assert.ok(billingReview.reviewUrl.startsWith(env.APP_URL + '/app/space/' + target.id));
+console.log('PASS Cloud HTTP and MCP catalogs match, with ' + cloudCatalog.length + ' entries and scoped billing and draft access');
+await api(member, 'GET', drafts, undefined, 403);
+await api(member, 'GET', draft, undefined, 403);
+await api(member, 'POST', draft + '/publish', { version: 1 }, 403);
+const extra = (await api(owner, 'POST', '/spaces', { name: 'Cedar room' })).space;
+await api(owner, 'POST', coverage, { spaceId: extra.id }, 409);
+await api(owner, 'GET', '/spaces/' + extra.id + '/members', undefined, 402);
+console.log('PASS Multi-workspace capacity, concurrent link retries, protected billing and independent membership');
+
+await one("UPDATE cloud_subscriptions SET paid_through=now()-interval '1 second' WHERE space_id=$1", [active.id]);
+await api(member, 'GET', child + '/members', undefined, 402);
+await api(member, 'GET', second + '/members', undefined, 402);
+await api(owner, 'GET', drafts + '/config', undefined, 402);
+await readPrivate(404);
+await api(owner, 'GET', draft, undefined, 402);
+await api(owner, 'PUT', draft, { ...workingCopy, version: 1, text: 'Changed' }, 402);
+await api(owner, 'POST', draft + '/publish', { version: 1 }, 402);
+await api(member, 'GET', path + '/members');
+await send(event('invoice.paid', { object: 'invoice', customer: 'cus_' + active.id }));
+await api(member, 'GET', child + '/members');
+assert.equal((await api(owner, 'GET', draft)).draft.text, workingCopy.text);
+assert.equal((await readPrivate()).result.draft.text, workingCopy.text);
+const copy = await api(owner, 'POST', draft + '/publish', { version: 1 });
+assert.equal((await api(member, 'GET', '/pages/' + copy.pageId)).page.markdown, workingCopy.text);
+console.log('PASS private drafts follow Cloud access, retain edits during expiry and publish only after renewal');
+state(active.id);
+await send(event('customer.subscription.updated', { object: 'subscription', customer: 'cus_' + active.id }));
+assert.equal((await multiStatus()).plan, 'team');
+await api(owner, 'GET', second + '/members');
+await api(member, 'GET', child + '/members', undefined, 402);
+state(active.id, {}, env.SET_CLOUD_MULTI_PRICE_ID);
+await send(event('customer.subscription.updated', { object: 'subscription', customer: 'cus_' + active.id }));
+await api(member, 'GET', child + '/members');
+for (let i = 0; i < 2; i++) {
+  assert.deepEqual(await api(owner, 'DELETE', remove), { ok: true });
+}
+assert.equal((await multiStatus()).used, 1);
+assert.equal((await childStatus(owner)).canLink, true);
+await api(member, 'GET', child + '/members', undefined, 402);
+await api(owner, 'POST', '/spaces/' + extra.id + '/subscription/checkout', { plan: 'team' });
+await api(owner, 'POST', coverage, { spaceId: extra.id }, 409);
+const extraBill = '/spaces/' + extra.id + '/subscription';
+await api(owner, 'POST', extraBill + '/cancel-checkout', { plan: 'team' });
+assert.equal((await api(owner, 'GET', extraBill)).cloud.canLink, true);
+await api(owner, 'POST', coverage, { spaceId: extra.id });
+assert.equal((await api(owner, 'GET', extraBill)).cloud.hasCustomer, false);
+await api(owner, 'POST', extraBill + '/portal', {}, 409);
+await api(owner, 'DELETE', coverage + '/' + extra.id);
+await api(owner, 'POST', extraBill + '/checkout', { plan: 'team' });
+console.log('PASS expiry, downgrade, restoration, retry-safe unlink and pending checkout exclusion');
 
 const pack = { object: 'checkout.session', id: 'cs_' + randomUUID(), customer: 'cus_' + lockedId,
   client_reference_id: lockedId, metadata: { spaceId: lockedId, packCents: '1000' },
@@ -136,6 +284,8 @@ await send(event('customer.subscription.deleted', { object: 'subscription', cust
 await send(event('invoice.paid', paid.data.object)); // stale delivery
 assert.equal((await status()).status, 'canceled');
 assert.equal((await status()).checkoutEnabled, true);
+assert.equal((await status()).canLink, false);
+await api(owner, 'POST', coverage, { spaceId: lockedId }, 409);
 assert.match((await api(owner, 'POST', bill + '/portal', {})).url, /^https:\/\/billing\.stripe\.com\//);
 await api(owner, 'GET', path + '/members', undefined, 402);
 await api(member, 'GET', path + '/members', undefined, 402);
@@ -143,6 +293,7 @@ await api(member, 'GET', second + '/members');
 assert.equal((await one('SELECT count(*)::int n FROM pages WHERE space_id=$1', [lockedId])).n, 1);
 writeFileSync('/tmp/cloud-browser.json', JSON.stringify({
   owner, member, lockedId, lockedName: locked.name, activeId: active.id, activeName: active.name,
+  targetId: target.id, targetName: target.name, pendingId: extra.id,
 }), { mode: 0o600 });
 console.log('PASS expiry, renewal, cancellation, stale events, preserved data, isolated workspaces and portal recovery');
 await pool.end();

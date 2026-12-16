@@ -9,7 +9,8 @@ import {
   Mic, MessageCircle, Zap,
 } from 'lucide-react';
 import { useApp, type PageMeta } from '../stores/app';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
+import { canAddWorkspace } from '../lib/cloudPlans';
 import { isRunNotebook } from '../lib/utils';
 import { Toasts } from './Toast';
 import { haptic } from '../lib/haptic';
@@ -219,6 +220,8 @@ export function AppShellInner() {
   const [pagesOpen, setPagesOpen] = useState(true);
   const [newSpaceOpen, setNewSpaceOpen] = useState(false);
   const [newSpaceName, setNewSpaceName] = useState('');
+  const [creatingSpace, setCreatingSpace] = useState(false);
+  const [createError, setCreateError] = useState('');
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
@@ -325,13 +328,23 @@ export function AppShellInner() {
   }, [railMode, mobileNav]);
 
   const createWorkspace = async () => {
-    if (!newSpaceName.trim()) return;
-    const { space } = await api.post('/spaces', { name: newSpaceName.trim() });
-    const { loadSpaces } = useApp.getState();
-    await loadSpaces();
-    setNewSpaceOpen(false);
-    setNewSpaceName('');
-    navigate(`/app/space/${space.id}`);
+    if (!newSpaceName.trim() || creatingSpace) return;
+    setCreatingSpace(true);
+    setCreateError('');
+    try {
+      const { space } = await api.post('/spaces', { name: newSpaceName.trim() });
+      await useApp.getState().loadSpaces();
+      setNewSpaceOpen(false);
+      setNewSpaceName('');
+      navigate(`/app/space/${space.id}`);
+    } catch (error) {
+      const waiting = spaces.find(s => s.cloud?.canLink || s.cloud?.checkoutPlan);
+      setCreateError(currentSpace?.cloud && error instanceof ApiError && error.status === 409
+        ? `Open ${waiting ? '“' + waiting.name + '”' : 'your pending workspace'} in the workspace menu and choose a plan first.`
+        : 'Couldn’t confirm workspace creation. Refresh your workspace list before trying again.');
+    } finally {
+      setCreatingSpace(false);
+    }
   };
 
   const openTrash = async () => {
@@ -514,7 +527,7 @@ export function AppShellInner() {
               </div>
               <button type="button" className="set-btn-ghost grid size-9 shrink-0 place-items-center p-0 max-md:size-11"
                 aria-label="Create a new workspace" data-hint=""
-                onClick={() => { setMobileNav(false); setNewSpaceName(''); setNewSpaceOpen(true); }}>
+                onClick={() => { setMobileNav(false); setNewSpaceName(''); setCreateError(''); setNewSpaceOpen(true); }}>
                 <Plus size={17} />
               </button>
             </div>
@@ -802,15 +815,19 @@ export function AppShellInner() {
 
       {/* New workspace modal */}
       {newSpaceOpen && (
-        <div className="fixed inset-0 z-[90] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setNewSpaceOpen(false)}>
+        <div className="fixed inset-0 z-[90] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => { if (!creatingSpace) setNewSpaceOpen(false); }}>
           <div className="set-card bg-set-panel w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-lg font-bold text-white mb-1">New workspace</h3>
+            <h3 className="text-lg font-bold text-set-text mb-1">New workspace</h3>
             <p className="text-sm text-set-dim mb-4">
               A separate space with its own pages, members and settings — one per team, client or project.
+              {currentSpace?.cloud && (spaces.some(canAddWorkspace)
+                ? ' After creating it, you can add it to your existing Multi-workspace plan.'
+                : ' Choose a paid plan after you create it.')}
             </p>
             <input
               className="set-input mb-4"
               autoFocus
+              disabled={creatingSpace}
               placeholder="Workspace name (e.g. Marketing, Research Lab)"
               value={newSpaceName}
               maxLength={120}
@@ -819,9 +836,12 @@ export function AppShellInner() {
                 if (e.key === 'Enter' && newSpaceName.trim()) await createWorkspace();
               }}
             />
-            <div className="flex gap-2">
-              <button className="set-btn-primary text-sm" disabled={!newSpaceName.trim()} onClick={createWorkspace}>Create workspace</button>
-              <button className="set-btn-ghost text-sm" onClick={() => setNewSpaceOpen(false)}>Cancel</button>
+            {createError && <p role="alert" className="mb-4 text-sm text-set-err">{createError}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button className="set-btn-primary min-h-11 text-sm" disabled={creatingSpace || !newSpaceName.trim()} onClick={createWorkspace}>
+                {creatingSpace ? 'Creating…' : 'Create workspace'}
+              </button>
+              <button className="set-btn-ghost min-h-11 text-sm" disabled={creatingSpace} onClick={() => setNewSpaceOpen(false)}>Cancel</button>
             </div>
           </div>
         </div>

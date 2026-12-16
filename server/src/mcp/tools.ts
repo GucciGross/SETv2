@@ -3,10 +3,23 @@ import type { ToolCtx } from './workspace-tools.js';
 import { SKILL_LAB_TOOLS } from '../skills/lab-tools.js';
 import { CANVAS_TOOLS } from '../canvas/tools.js';
 import { LEARNING_TOOLS } from '../learning/tools.js';
+import { DRAFT_TOOLS } from '../drafts/tools.js';
+import { BILLING_TOOLS } from '../billing/tools.js';
+import { actionTool } from './actions.js';
+import { privateActions } from './private-actions.js';
+import { learningActions } from './learning-actions.js';
+import { knowledgeActions } from './knowledge-actions.js';
+import { workspaceActions } from './workspace-actions.js';
+import { FILE_TOOLS } from '../files/tools.js';
+import { HANDOFF_TOOLS } from './handoffs.js';
+import { isCloud } from '../lib/cloud-access.js';
 export type { ToolCtx } from './workspace-tools.js';
 
 /** Preserve the existing catalog unchanged; new domains share the same transport. */
-export const TOOLS = [...WORKSPACE_TOOLS, ...SKILL_LAB_TOOLS, ...CANVAS_TOOLS, ...LEARNING_TOOLS];
+export const actions = [...knowledgeActions, ...learningActions, ...privateActions,
+  ...workspaceActions.filter(action => !isCloud() || !action.path.includes('/research'))];
+export const TOOLS = [...WORKSPACE_TOOLS, ...SKILL_LAB_TOOLS, ...CANVAS_TOOLS, ...LEARNING_TOOLS,
+  ...DRAFT_TOOLS, ...BILLING_TOOLS, ...FILE_TOOLS, ...HANDOFF_TOOLS, ...actions.map(actionTool)];
 export function toolList() {
   return TOOLS.map(t => ({
     name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema,

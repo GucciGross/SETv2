@@ -13,19 +13,29 @@ type EditorLike = {
 };
 
 let editor: EditorLike | null = null;
+let privateReviews = 0;
+
+/** Prevent in-flight Guide requests from inserting into the live page or
+ * reading a private selection while the review workspace is in front. */
+export function pauseEditorBridge() {
+  privateReviews++;
+  return () => { privateReviews--; };
+}
 
 export function registerEditor(e: EditorLike | null) {
   editor = e;
 }
 
 export function editorAvailable(): boolean {
-  return !!editor;
+  return !!editor && !privateReviews;
 }
 
 export function getSelectionText(): string {
-  if (!editor) return '';
+  if (privateReviews) return '';
+  const selected = () => window.getSelection()?.toString() ?? '';
+  if (!editor) return selected();
   const { from, to } = editor.state.selection;
-  if (from === to) return '';
+  if (from === to) return selected();
   try {
     return editor.view.state.doc.textBetween(from, to, '\n');
   } catch {
@@ -112,7 +122,7 @@ function inlineNodes(text: string): any[] {
 
 /** Insert markdown at the cursor. Returns true when an editor was available. */
 export function insertMarkdown(md: string): boolean {
-  if (!editor) return false;
+  if (!editor || privateReviews) return false;
   const nodes = blocksFromMarkdown(md);
   editor.chain().focus().insertContent(nodes).run();
   return true;

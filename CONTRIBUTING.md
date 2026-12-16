@@ -26,7 +26,7 @@ Run Vite on loopback from the web directory with `npm run dev -- --host 127.0.0.
 for feature in workspace-design onboarding workspace-search reading-preferences notebook-citations \
   learning-paths training training-sheet training-game sop-changes h5p-player local-games daily-challenge study-notes practice-plan \
   path-lesson my-tasks notifications viewer-controls \
-  page-sheets page-autosave editor-toolbar editor-suggestions optional-views
+  page-sheets page-autosave page-drafts editor-toolbar editor-suggestions optional-views
 do
   python3 "web/scripts/$feature-smoke.py" || exit 1
 done

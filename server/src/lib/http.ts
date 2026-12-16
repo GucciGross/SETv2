@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { one } from '../db.js';
+import { delegatedUser, withinGrant } from './delegation.js';
 import { activeSpaceSql, isCloud } from './cloud-access.js';
 import { verifyToken, SERVICE_IDENTITY, type JwtUser } from './tokens.js';
 
@@ -10,6 +11,8 @@ declare module 'fastify' {
 }
 
 export function getUser(req: FastifyRequest): JwtUser | null {
+  const actor = delegatedUser(req);
+  if (actor) return actor;
   const header = req.headers.authorization;
   const token = header?.startsWith('Bearer ') ? header.slice(7) : ((req.query as any)?.token as string);
   return token ? verifyToken(token) : null;
@@ -42,6 +45,7 @@ const ROLE_RANK: Record<Role, number> = { viewer: 0, editor: 1, owner: 2 };
 
 /** Billing and account recovery only. This does not authorize workspace use. */
 export async function getMembershipRole(userId: string, spaceId: string): Promise<Role | null> {
+  if (!withinGrant(userId, spaceId)) return null;
   const row = await one<{ role: Role }>(
     'SELECT role FROM memberships WHERE user_id = $1 AND space_id = $2',
     [userId, spaceId]
@@ -50,6 +54,7 @@ export async function getMembershipRole(userId: string, spaceId: string): Promis
 }
 
 async function membership(userId: string, spaceId: string) {
+  if (!withinGrant(userId, spaceId)) return null;
   if (!isCloud()) {
     const role = await getMembershipRole(userId, spaceId);
     return role ? { role, active: true } : null;
@@ -99,6 +104,7 @@ export async function requireSpace(
 
 /** Resolve the owning space of a resource (some tables need a join). */
 const SPACE_LOOKUP: Record<string, string> = {
+  comments: 'SELECT p.space_id FROM comments c JOIN pages p ON p.id = c.page_id WHERE c.id = $1',
   chunks: `SELECT n.space_id FROM chunks c JOIN notebooks n ON n.id = c.notebook_id WHERE c.id = $1`,
   sources: `SELECT n.space_id FROM sources s JOIN notebooks n ON n.id = s.notebook_id WHERE s.id = $1`,
   db_rows: `SELECT d.space_id FROM db_rows r JOIN databases d ON d.id = r.database_id WHERE r.id = $1`,

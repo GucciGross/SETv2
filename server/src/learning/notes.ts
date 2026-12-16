@@ -11,7 +11,7 @@ const index = z.number().int().min(0).max(2147483647);
 const detail = z.object({
   path: id, page: id, index: z.string().regex(/^(0|[1-9]\d{0,9})$/).transform(Number).pipe(index),
 }).strict();
-const save = z.object({
+export const save = z.object({
   pathId: id, pageId: id, index, version: id.nullable(),
   text: z.string().max(4000).refine(value => !/[\u0000\uD800-\uDFFF]/u.test(value)),
 }).strict();

@@ -15,6 +15,7 @@ import { useApp } from '../stores/app';
 import { collapseContext, diffLines } from '../lib/diff';
 import { toast } from '../components/Toast';
 import PageActionMenu from '../components/PageActionMenu';
+import PageDraftReview from '../components/PageDraftReview';
 import ReadingPreferences from '../components/ReadingPreferences';
 import { PageSkeleton } from '../components/Skeleton';
 import { haptic } from '../lib/haptic';
@@ -594,6 +595,8 @@ function PageContent() {
               </div>
               <div className="-mx-2 flex min-w-0 flex-wrap items-center text-sm [&>button]:min-h-11">
                 <ReadingPreferences />
+                {canEdit && page.revision !== null && spaceId && <PageDraftReview spaceId={spaceId} pageId={page.id}
+                  guard={noteGuard} disabled={status !== 'idle' && status !== 'saved'} />}
                 <button
                   className="set-btn-ghost inline-flex items-center gap-1.5"
                   onClick={async () => {

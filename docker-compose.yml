@@ -75,6 +75,9 @@ services:
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_NAME: ${OIDC_NAME:-SSO}
+      SET_GOOGLE_CLIENT_ID: ${SET_GOOGLE_CLIENT_ID:-}
+      SET_GOOGLE_API_KEY: ${SET_GOOGLE_API_KEY:-}
+      SET_GOOGLE_APP_ID: ${SET_GOOGLE_APP_ID:-}
       SEED_DEMO: ${SEED_DEMO:-0}
     volumes:
       - server_data:/app/data

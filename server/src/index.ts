@@ -15,6 +15,7 @@ import { installRequestScope } from './security/request-scope.js';
 import { installHealth } from './ops/health.js';
 import { spaceRoutes } from './spaces/routes.js';
 import { pageRoutes } from './pages/routes.js';
+import { pageDraftRoutes } from './drafts/routes.js';
 import { canvasRoutes } from './canvas/routes.js';
 import { databaseRoutes, pathRoutes } from './databases/routes.js';
 import { trainingRoutes } from './learning/import.js';
@@ -107,6 +108,7 @@ async function main() {
     await spaceRoutes(api);
     await onboardingRoutes(api);
     await pageRoutes(api);
+    await pageDraftRoutes(api);
     await canvasRoutes(api);
     await databaseRoutes(api);
     await pathRoutes(api);

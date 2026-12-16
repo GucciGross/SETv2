@@ -2,7 +2,7 @@
 
 SET is an open-source, self-hosted workspace for team learning. Turn a standard operating procedure (SOP) into lessons, let employees practice a handover, and assign a short refresher when the procedure changes.
 
-**SET Community** is free to self-host, including on your own public server. The quick start needs no billing account. **SET Cloud** uses the same source with a managed deployment and one paid subscription per workspace. Invited learners sign in under the workspace plan. See the [Cloud launch checklist](docs/CLOUD_LAUNCH.md) for setup and release checks.
+**SET Community** is free to self-host, including on your own public server. The quick start needs no billing account. **SET Cloud** uses the same source with a managed deployment. Team covers one workspace. The optional Multi-workspace plan covers up to five workspaces by default, each with separate members and content. Both plans include invited members. See the [Cloud launch checklist](docs/CLOUD_LAUNCH.md) for setup and release checks.
 
 **You can import documents, build interactive games and schedule practice without an AI provider.** Connect a model when you want help writing scenarios, researching sources or working with Copilot.
 
@@ -85,6 +85,12 @@ Comparison runs when you supply a replacement. Check removals and order manually
 
 To assign fixed wording, open **Text editions**, review the lessons and choose **Publish text to workspace**. Select the numbered edition, choose **Assign edition**, pick members and save. Their **My Tasks** links keep opening that text after you edit the source. Each edition has its own acknowledgements. The original **Assign** button still assigns live pages. On a lesson page, **Check training impact** lists related paths and activities. See [text editions, retention and export](docs/CONTENT_API.md).
 
+## Draft and review documents
+
+Open **Pages → Draft & review** for a blank document or choose **Draft & review** on a saved page. Combine up to 12 sources from SET pages, Google Docs, Sheets, Slides, Gmail, Calendar, uploads and pasted notes. Work manually or ask the workspace AI to merge sources, summarize or rewrite a selection. Check the quoted evidence, decide what to keep and resolve conflicting details in the side panel.
+
+Save a private draft and resume it from **My drafts**. **Review & share** creates a new SET page, Doc, spreadsheet, presentation, unsent Gmail draft or private Calendar event without guests. The originals stay untouched. See [Google Workspace and private drafts](docs/engineering/GOOGLE_WORKSPACE.md) for operator setup, permissions, limits and retention in Cloud and self-hosted SET.
+
 ## AI and subscriptions
 
 On your first visit, pick a starter kit or select **Skip setup** to leave your pages alone. SET then offers the AI options available for your role and server.
@@ -153,6 +159,8 @@ Switch from **Simple** to **Studio** to see more of the workspace. Press **Ctrl+
 - **Copilot** can work with workspace tools subject to role checks and [configured approvals](docs/COPILOT_APPROVALS.md). The optional [desktop companion](companion/) supports demonstrations and screen capture. Desktop input requires a separate machine opt-in. [Realtime voice](docs/CODEX_VOICE.md) is experimental.
 
 ## Build with SET
+
+The [workspace action catalog](docs/WORKSPACE_ACTIONS.md) lists API and MCP coverage by feature. Discover names and argument schemas at `/api/v1/tools` and `/api/mcp/docs.json`. Private drafts and study notes require separate MCP consent. The Google account stays with the person choosing documents.
 
 The [Content API](docs/CONTENT_API.md) supports scoped access to Markdown pages, text courses, personal lesson receipts and the shared canvas. Discover its OpenAPI contract at `/api/v1/openapi.json`. The [standalone example](examples/content/) embeds a Markdown editor and lesson reader in a Python-hosted app. Operators can also opt a workspace into [signed publication and receipt events](docs/EVENTS.md).
 

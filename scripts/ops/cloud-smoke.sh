@@ -26,6 +26,7 @@ trap '"${compose[@]}" stop' EXIT
 "${compose[@]}" cp server/cloud-smoke.mjs server:/app/cloud-smoke.mjs
 "${compose[@]}" start
 curl -kfsS --retry-all-errors --retry 8 --retry-max-time 90 "$APP_URL/api/ready"
-"${compose[@]}" exec -T server node dist/billing/preflight.js
+# The disposable preload supplies all price, webhook and portal responses.
+"${compose[@]}" exec -T server node --import=/app/cloud-preload.mjs dist/billing/preflight.js --stripe
 "${compose[@]}" exec -T server node cloud-smoke.mjs
 SET_CLOUD_FIXTURE="$("${compose[@]}" exec -T server cat /tmp/cloud-browser.json)" python3 web/scripts/cloud-smoke.py

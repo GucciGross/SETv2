@@ -12,10 +12,13 @@ if os.environ.get('SET_DISPOSABLE_TEST') != '1' or not port.isdigit() or not 1 <
     raise RuntimeError('Set SET_DISPOSABLE_TEST=1 and SET_TEST_PORT for a disposable local Cloud instance.')
 base = 'https://127.0.0.1:' + str(int(port))
 fixture = json.loads(os.environ['SET_CLOUD_FIXTURE'])
-locked_id, active_id = (str(UUID(fixture[key])) for key in ('lockedId', 'activeId'))
-assert locked_id != active_id
+locked_id, active_id, target_id, pending_id = (
+    str(UUID(fixture[key])) for key in ('lockedId', 'activeId', 'targetId', 'pendingId'))
+assert len({locked_id, active_id, target_id, pending_id}) == 4
 locked = base + '/app/space/' + locked_id
 active = base + '/app/space/' + active_id
+target = base + '/app/space/' + target_id
+pending = base + '/app/space/' + pending_id
 screens = os.environ.get('SET_CLOUD_SCREENSHOTS')
 
 
@@ -86,9 +89,26 @@ def exercise(browser, role, width, meta):
         expect(review).to_be_enabled()
         expect(manage).to_be_enabled()
         expect(page.get_by_text('Review the price', exact=False)).to_be_visible()
+        expect(page.get_by_role('radio', name='Team')).to_be_checked()
+        multi = page.get_by_role('radio', name='Multi-workspace')
+        multi.check()
+        # Observe the plan choice, then simulate failed Checkout without leaving SET.
+        requests = []
+
+        def fail_checkout(route):
+            requests.append(route.request.post_data_json)
+            route.fulfill(status=503, json={'error': 'Offline'})
+
+        page.route(base + locked_api + 'subscription/checkout', fail_checkout, times=1)
+        review.click()
+        expect(page.get_by_role('alert')).to_be_visible()
+        assert requests == [{'plan': 'multi'}]
+        expect(multi).to_be_checked()
+        expect(review).to_be_enabled()
     else:
         expect(review).to_have_count(0)
         expect(manage).to_have_count(0)
+        expect(page.get_by_role('radio')).to_have_count(0)
         expect(page.get_by_text('Ask the workspace owner', exact=False)).to_be_visible()
 
     button(page, 'Refresh access').press('Enter')
@@ -114,9 +134,24 @@ def exercise(browser, role, width, meta):
     expect(heading(page, 'Prepaid AI credit')).to_have_count(0)
     expect(review).to_have_count(0)
     expect(button(page, 'Grant')).to_have_count(0)
+    workspaces = heading(page, 'Workspaces on this plan')
     if owner:
         expect(manage).to_be_enabled()
+        expect(workspaces).to_be_visible()
+        expect(page.get_by_text('1 of 2 workspaces')).to_be_visible()
+        select = page.get_by_role('combobox', name='Workspace to add')
+        expect(select.locator('option')).to_have_count(2)  # Placeholder and the one eligible workspace.
+        select.select_option(value=target_id)
+        button(page, 'Add workspace').click()
+        expect(page.get_by_text('2 of 2 workspaces')).to_be_visible()
+        expect(select).to_have_count(0)
+        capture(page, 'owner-full-plan')
+        button(page, 'Remove ' + fixture['targetName']).click()
+        button(page.get_by_role('dialog'), 'Remove workspace').click()
+        expect(page.get_by_text('1 of 2 workspaces')).to_be_visible()
+        expect(select).to_be_enabled()
     else:
+        expect(workspaces).to_have_count(0)
         expect(manage).to_have_count(0)
         expect(page.get_by_text('The workspace owner manages billing.', exact=False)).to_be_visible()
         expect(page.locator('button').filter(has_text='Buy $')).to_have_count(0)
@@ -143,6 +178,28 @@ def exercise(browser, role, width, meta):
         page.goto(active + '/research', wait_until='domcontentloaded')
         expect(page).to_have_url(active + '/notebooks')
         expect(heading(page, 'Notebooks')).to_be_visible()
+        page.goto(pending, wait_until='domcontentloaded')
+        expect(page.get_by_text('Team checkout', exact=True)).to_be_visible()
+        expect(page.get_by_role('radio')).to_have_count(0)
+        button(page, 'Change plan').click()
+        expect(page.get_by_role('radio', name='Multi-workspace')).to_be_enabled()
+        page.goto(target, wait_until='domcontentloaded')
+        expect(gate).to_be_visible()
+        button(page, 'Use plan from ' + fixture['activeName']).click()
+        expect(heading(page, 'Recent pages')).to_be_visible()
+
+    # The invited viewer can read the covered workspace without any billing controls.
+    page.goto(target + '/settings?tab=billing', wait_until='domcontentloaded')
+    expect(subscription).to_be_visible()
+    expect(page.get_by_text('Covered by a Multi-workspace plan.', exact=False)).to_be_visible()
+    expect(review).to_have_count(0)
+    expect(manage).to_have_count(0)
+    payer = page.get_by_role('link', name='Manage plan in ' + fixture['activeName'])
+    if owner:
+        expect(payer).to_be_visible()
+    else:
+        expect(payer).to_have_count(0)
+    capture(page, role + '-covered')
 
     page.goto(locked, wait_until='domcontentloaded')
     expect(gate).to_be_visible()
@@ -151,7 +208,10 @@ def exercise(browser, role, width, meta):
     assert page.evaluate("localStorage.getItem('set_token')") is None
     if meta['registrationOpen'] and not meta.get('privatePreview'):
         page.goto(base + '/', wait_until='domcontentloaded')
-        expect(heading(page, 'USD 9.99 per workspace per month')).to_be_visible()
+        for plan in ('Team', 'Multi-workspace'):
+            expect(heading(page, plan)).to_be_visible()
+        for line in ('USD 9.99 per month', 'USD 24.99 per month', 'Up to 2 workspaces'):
+            expect(page.get_by_text(line, exact=True)).to_be_visible()
         expect(page.get_by_role('link', name='Self-host SET Community for free')).to_be_visible()
         capture(page, role + '-home')
     if owner and not meta.get('privatePreview'):
@@ -170,7 +230,7 @@ def exercise(browser, role, width, meta):
             expect(page.get_by_text('Registration is closed.', exact=False)).to_be_visible()
     assert not errors, errors
     context.close()
-    print('PASS', role, width, 'locked return, refresh, workspace switch, billing controls and sign out')
+    print('PASS', role, width, 'locked return, refresh, workspace switch, plan coverage, billing controls and sign out')
 
 
 if __name__ == '__main__':

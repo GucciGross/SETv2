@@ -9,8 +9,20 @@ interface RequestDetails {
   clientName: string;
   redirectUri: string;
   canWrite: boolean;
+  canDrafts: boolean;
   email: string;
   userId: string;
+}
+
+export function consentAccess(request: Pick<RequestDetails, 'canWrite' | 'canDrafts'>,
+  role?: string, write = false, drafts = false) {
+  const author = role === 'editor' || role === 'owner';
+  const allowWrite = author && request.canWrite;
+  const allowDrafts = author && request.canDrafts;
+  const scopes = ['mcp:read'];
+  if (allowWrite && write) scopes.push('mcp:write');
+  if (allowDrafts && drafts) scopes.push('mcp:drafts');
+  return { allowWrite, allowDrafts, scope: scopes.join(' ') };
 }
 
 export default function Consent() {
@@ -34,6 +46,7 @@ function Review({ request }: { request: string }) {
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [spaceId, setSpaceId] = useState('');
   const [write, setWrite] = useState(false);
+  const [drafts, setDrafts] = useState(false);
   const [busy, setBusy] = useState<'approve' | 'deny'>();
   const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState('');
@@ -67,7 +80,8 @@ function Review({ request }: { request: string }) {
   </AuthFrame>;
 
   const current = spaces.find(space => space.id === spaceId);
-  const allowWrite = details.canWrite && (current?.role === 'editor' || current?.role === 'owner');
+  const { allowWrite, allowDrafts, scope } = consentAccess(details, current?.role, write, drafts);
+  const changeAccess = (value: boolean) => { setWrite(value); setDrafts(false); };
   const decide = async (action: 'approve' | 'deny') => {
     if (busy || (action === 'approve' && !current)) return;
     setBusy(action);
@@ -75,7 +89,7 @@ function Review({ request }: { request: string }) {
     try {
       const result = await api.post<{ redirect_to: string }>('/oauth/consent', {
         request, action, userId: details.userId,
-        ...(action === 'approve' && { spaceId, scope: allowWrite && write ? 'mcp:read mcp:write' : 'mcp:read' }),
+        ...(action === 'approve' && { spaceId, scope }),
       });
       window.location.replace(result.redirect_to);
     } catch (err) {
@@ -98,7 +112,7 @@ function Review({ request }: { request: string }) {
         <div>
           <label htmlFor="grant-space" className="mb-2 block text-sm font-medium">Workspace</label>
           <select id="grant-space" className="set-input min-h-12 text-base" value={spaceId} disabled={!!busy}
-            onChange={e => { setSpaceId(e.target.value); setWrite(false); }}>
+            onChange={e => { setSpaceId(e.target.value); changeAccess(false); }}>
             {!spaceId && <option value="">Choose a workspace</option>}
             {spaces.map(space => <option key={space.id} value={space.id}>{space.name} ({space.role})</option>)}
           </select>
@@ -106,12 +120,22 @@ function Review({ request }: { request: string }) {
         <fieldset disabled={!!busy} className="min-w-0">
           <legend className="mb-2 text-sm font-medium">Access level</legend>
           <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
-            <input type="radio" name="access" className="mt-1 size-4 shrink-0 accent-set-accent" checked={!write} onChange={() => setWrite(false)} />
+            <input type="radio" name="access" className="mt-1 size-4 shrink-0 accent-set-accent" checked={!write} onChange={() => changeAccess(false)} />
             <span>Read only<span className="block text-sm text-set-dim">Search and read pages, databases, notebooks, tasks and activity.</span></span>
           </label>
           {allowWrite && <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
-            <input type="radio" name="access" className="mt-1 size-4 shrink-0 accent-set-accent" checked={write} onChange={() => setWrite(true)} />
+            <input type="radio" name="access" className="mt-1 size-4 shrink-0 accent-set-accent" checked={write} onChange={() => changeAccess(true)} />
             <span>Read and write<span className="block text-sm text-set-dim">Also edit content and publish activities with your permissions.</span></span>
+          </label>}
+          {allowDrafts && <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-3 border-t border-set-border pt-3">
+            <input type="checkbox" className="mt-1 size-4 shrink-0 accent-set-accent" checked={drafts}
+              onChange={e => setDrafts(e.target.checked)} />
+            <span>Include my private drafts and study notes
+              <span className="block text-sm text-set-dim">
+                This client can read your page and course drafts, saved uploads, Google files, messages and events copied into drafts, and personal study notes in this workspace.
+                {write && ' It can also edit or discard drafts, send text to the workspace AI provider and publish new pages.'}
+              </span>
+            </span>
           </label>}
         </fieldset>
       </> : <p role="status">You need a workspace before you can grant access. Create or join one in SET, then reconnect.</p>}

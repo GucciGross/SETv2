@@ -7,7 +7,7 @@ import { computeMastery } from './mastery.js';
 import { computeBrief, writeBriefToDaily } from './brief.js';
 import { getCheckpointStates, parseCheckpoints, gradeCheckpoint, recordCheckpointRun, allCheckpointsPassed, autoTickPathsForPage } from './checkpoints.js';
 import { deckToH5P } from './h5p.js';
-import { buildAttemptItems, gradeAttempt, normalizeQuizItems, stripAnswers, type QuizSettings } from './quiz.js';
+import { buildAttemptItems, gradeAttempt, normalizeQuizItems, stripAnswers, visibleDeck, type QuizSettings } from './quiz.js';
 import { recordActivity } from '../team/activity.js';
 import { buildAssignmentsICS } from './ics.js';
 import { config } from '../config.js';
@@ -81,6 +81,20 @@ export async function buildGradebookCsv(spaceId: string): Promise<{ csv: string;
   return { csv: lines.join('\n'), memberCount: members.length, deckCount: decks.length, pathCount: paths.length };
 }
 
+export function listStudyDecks(spaceId: string, notebookId?: string) {
+  return q(
+    `SELECT id, notebook_id, kind, title,
+       (CASE WHEN jsonb_typeof(items) = 'array' THEN jsonb_array_length(items)
+             WHEN jsonb_typeof(items->'items') = 'array' THEN jsonb_array_length(items->'items')
+             WHEN jsonb_typeof(items->'cards') = 'array' THEN jsonb_array_length(items->'cards')
+             WHEN jsonb_typeof(items->'segments') = 'array' THEN jsonb_array_length(items->'segments')
+             ELSE 0 END) AS item_count,
+       created_at
+     FROM decks WHERE space_id = $1 AND ($2::uuid IS NULL OR notebook_id = $2::uuid) ORDER BY created_at DESC`,
+    [spaceId, notebookId ?? null]
+  );
+}
+
 export async function studyRoutes(app: FastifyInstance) {
   // deck → .h5p package download (LMS interop; libraries cached under DATA_DIR)
   app.get('/decks/:id/h5p', async (req, reply) => {
@@ -103,18 +117,7 @@ export async function studyRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
     const notebookId = (req.query as any).notebookId;
-    const rows = await q(
-      `SELECT id, notebook_id, kind, title,
-         (CASE WHEN jsonb_typeof(items) = 'array' THEN jsonb_array_length(items)
-               WHEN items ? 'items' THEN jsonb_array_length(items->'items')
-               WHEN items ? 'cards' THEN jsonb_array_length(items->'cards')
-               WHEN items ? 'segments' THEN jsonb_array_length(items->'segments')
-               ELSE 0 END) AS item_count,
-         created_at
-       FROM decks WHERE space_id = $1 AND ($2::uuid IS NULL OR notebook_id = $2::uuid) ORDER BY created_at DESC`,
-      [spaceId, notebookId ?? null]
-    );
-    return { decks: rows };
+    return { decks: await listStudyDecks(spaceId, notebookId) };
   });
 
   app.post('/notebooks/:id/generate', async (req, reply) => {
@@ -238,6 +241,7 @@ export async function studyRoutes(app: FastifyInstance) {
     const ctx = await requireResourceSpace(req, reply, 'decks', id);
     if (!ctx) return;
     const deck = await one<any>(`SELECT * FROM decks WHERE id = $1`, [id]);
+    if (!deck) return reply.code(404).send({ error: 'Deck not found' });
     const reviews = await q(
       `SELECT item_index, ease, interval_days, reps, due_at, last_grade FROM reviews WHERE deck_id = $1 AND user_id = $2`,
       [id, req.user!.id]
@@ -247,7 +251,7 @@ export async function studyRoutes(app: FastifyInstance) {
        FROM quiz_attempts WHERE deck_id = $1 AND user_id = $2 ORDER BY started_at DESC`,
       [id, req.user!.id]
     );
-    return { deck, reviews, attempts };
+    return { deck: visibleDeck(deck, ctx.role), reviews, attempts };
   });
 
   // ---- quiz integrity: per-deck settings, server-side attempts, grading ----

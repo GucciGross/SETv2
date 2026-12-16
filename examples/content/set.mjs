@@ -26,7 +26,34 @@ export function contentClient(origin, spaceId, token) {
   }
   const editions = path => '/courses/' + id(path) + '/editions';
   const item = (path, edition) => editions(path) + '/' + id(edition);
+  const drafts = '/page-drafts';
+  const draft = key => drafts + '/' + id(key);
   return {
+    async tool(name, args = {}) {
+      if (!/^[a-z0-9_]{1,64}$/.test(name)) throw new TypeError('Expected a SET tool name.');
+      return (await request('/tools/' + name, 'POST', { arguments: args })).result;
+    },
+    drafts: {
+      config: () => request(drafts + '/config'),
+      open: key => request(drafts + '/open', 'POST', key ? { id: id(key) } : {}),
+      list: async () => (await request(drafts)).drafts,
+      read: async key => (await request(draft(key))).draft,
+      pages: async ids => (await request(drafts + '/pages', 'POST', { ids: ids.map(id) })).sources,
+      googleSources: async sources => (await request(drafts + '/google-sources', 'POST', { sources })).sources,
+      file: async (filename, base64) => (await request(drafts + '/upload', 'POST', { filename, base64 })).source,
+      combine: async (sources, text = '') => (await request(drafts + '/combine', 'POST', { sources, text })).text,
+      // A suggestion can send document text to the displayed provider.
+      // Ask the author first. It is never automatically applied or published.
+      suggest: ({ provider, mode, instruction = '', sources = [], text = '' }) =>
+        request(drafts + '/suggest', 'POST', { provider, mode, instruction, sources, text }),
+      save: async (key, version, { title, text, sources }) =>
+        (await request(draft(key), 'PUT', { version, title, text, sources })).draft,
+      review: async (key, version) => (await request(draft(key) + '/preview', 'POST', { version })).draft,
+      decisions: (key, decisions) => request(draft(key) + '/decisions', 'POST', decisions),
+      googleCopy: async (key, version, kind) => (await request(draft(key) + '/review', 'POST', { version, kind })).draft,
+      publish: (key, version) => request(draft(key) + '/publish', 'POST', { version }),
+      discard: (key, version) => request(draft(key) + '?version=' + encodeURIComponent(version), 'DELETE'),
+    },
     createDocument: (title, markdown) => request('/documents', 'POST', { title, markdown }),
     document: page => request('/documents/' + id(page)),
     impact: page => request('/documents/' + id(page) + '/impact'),

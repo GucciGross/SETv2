@@ -333,4 +333,69 @@ try {
   }
 }
 console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and companion queues.');
+
+// One author, two client protocols and an unrelated workspace the author also owns.
+// No Google authorization or model provider is needed to merge text safely.
+{
+  const content = '/v1' + space;
+  const base = content + '/page-drafts';
+  const id = randomUUID();
+  const draftRead = await grant(editor, 'mcp:read mcp:drafts');
+  const draftWrite = await grant(editor, 'mcp:read mcp:write mcp:drafts');
+  const catalog = (await api(null, '/v1/tools')).tools;
+  const manifest = (await api(null, '/mcp/docs.json')).tools;
+  assert.deepEqual(catalog.map(t => t.name).sort(), manifest.map(t => t.name).sort());
+  assert.equal(catalog.length, new Set(catalog.map(t => t.name)).size);
+  assert.ok(!tools.some(t => t.name === 'read_page_draft'));
+  await tool(write, 'list_page_drafts', {}, /mcp:drafts/);
+  await tool(draftRead, 'save_page_draft', {}, /mcp:write/);
+  await tool(read, 'create_database', { body: { name: 'Denied' } }, /mcp:write/);
+  const source = await tool(write, 'create_document', { body: { title: 'Hours', markdown: 'Open at nine.' } });
+  const attachment = await tool(write, 'upload_workspace_file', { name: 'Notes.txt', base64: 'SGVsbG8=' });
+  const ref = { fileId: attachment.file.id };
+  assert.equal((await tool(read, 'read_workspace_file', ref)).base64, 'SGVsbG8=');
+  assert.equal((await tool(write, 'extract_workspace_file', ref)).source.text, 'Hello');
+  const settings = await tool(await grant(owner, 'mcp:read'), 'review_workspace_action', { action: 'google_drive' });
+  assert.equal(settings.changed, false);
+  assert.ok(settings.reviewUrl.includes('/app/space/' + spaceId + '/settings'));
+  assert.equal((await tool(read, 'read_document', { documentId: source.id })).markdown, source.markdown);
+  const { sources } = await tool(draftRead, 'collect_draft_pages', { ids: [source.id] });
+  const { source: file } = await tool(draftRead, 'extract_draft_file', {
+    filename: 'Returns.md', base64: Buffer.from('Leave books on the desk.').toString('base64'),
+  });
+  sources.push(file);
+  const { text } = await tool(draftRead, 'combine_draft_sources', { text: '', sources });
+  assert.ok(text.includes(file.text) && text.includes(source.markdown));
+  const { draft } = await tool(draftWrite, 'save_page_draft', { id, version: 0, title: source.title, text, sources });
+  const key = { id, version: draft.version };
+  assert.equal((await tool(draftRead, 'review_page_draft', key)).draft.text, text);
+  const reader = await api(editor, content + '/grants', { scopes: ['drafts:read'] });
+  const writer = await api(editor, content + '/grants', { scopes: ['drafts:publish'] });
+  await api(viewer, content + '/grants', { scopes: ['drafts:read'] }, 403);
+  assert.equal((await api(reader, base + '/' + id)).draft.text, text);
+  await api(reader, base + '/' + id + '/publish', { version: 1 }, 403);
+  await api(writer, base + '/' + id, undefined, 403);
+  const receipt = await api(writer, base + '/' + id + '/publish', { version: 1 });
+  assert.deepEqual(await tool(draftWrite, 'publish_page_draft', key), receipt);
+  assert.notEqual(receipt.pageId, source.id);
+  assert.equal((await api(editor, '/pages/' + receipt.pageId)).page.markdown, text);
+  assert.equal((await api(editor, '/pages/' + source.id)).page.markdown, source.markdown);
+  const named = await api(editor, content + '/grants', {
+    scopes: ['tools:call'], toolNames: ['list_workspace_members', 'list_page_templates', 'get_page_details'],
+  });
+  const invoke = (name, args = {}, status = 200) => api(named, content + '/tools/' + name, { arguments: args }, status);
+  await invoke('read_page_draft', { id }, 403);
+  await invoke('delete_database', { id }, 403);
+  const roster = (await invoke('list_workspace_members')).result.members;
+  assert.ok(roster.length >= 3 && roster.every(row => !('email' in row)));
+  assert.ok(Array.isArray((await invoke('list_page_templates')).result.templates));
+  assert.equal((await invoke('get_page_details', { id: source.id })).result.page.title, source.title);
+  const { space: sibling } = await api(editor, '/spaces', { name: 'Separate team' });
+  const { page } = await api(editor, '/pages', { spaceId: sibling.id, title: 'Separate page', markdown: 'Private shelf.' });
+  await invoke('get_page_details', { id: page.id }, 400);
+  await tool(read, 'get_page_details', { id: page.id }, /not available/);
+  await tool(write, 'trash_page', { id: page.id }, /not available/);
+  assert.equal((await api(editor, '/pages/' + page.id)).page.markdown, 'Private shelf.');
+  console.log('Draft and workspace API/MCP checks passed for ' + catalog.length + ' catalog entries.');
+}
 console.log('Training game smoke passed. Verified all seven formats over MCP, privacy, grants, source changes, concurrent retries, recovery, publication and H5P player documents.');

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { driver } from 'driver.js';
 import { useFrontendTool } from '@copilotkit/react-core/v2';
 import { startTour } from '../../lib/tour';
-import { editorAvailable, getSelectionText, insertMarkdown } from '../../lib/editorBridge';
+import { getSelectionText, insertMarkdown } from '../../lib/editorBridge';
 import { useApp } from '../../stores/app';
 import { resolveCopilotRoute } from '../../lib/copilotRoutes';
 
@@ -100,7 +100,7 @@ export function GuideTools() {
       name: 'read_selection',
       description: 'Read the text the user currently has selected (in the note or anywhere), or empty text.',
       parameters: z.object({}),
-      handler: async () => ({ selection: getSelectionText() || (window.getSelection()?.toString() ?? '') }),
+      handler: async () => ({ selection: getSelectionText() }),
     },
     []
   );

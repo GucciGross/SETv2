@@ -33,6 +33,7 @@ jobs:
         working-directory: server
       - run: npm test
         working-directory: server
+      - run: node --test examples/content/google-*.test.mjs
       - run: DATABASE_URL=postgres://set:set@localhost:5432/set npm run migrate
         working-directory: server
       - name: Install native browser test dependencies
@@ -127,6 +128,7 @@ jobs:
           python3 scripts/viewer-controls-smoke.py
           python3 scripts/page-sheets-smoke.py
           python3 scripts/page-autosave-smoke.py
+          python3 scripts/page-drafts-smoke.py
           python3 scripts/editor-toolbar-smoke.py
           python3 scripts/editor-suggestions-smoke.py
           python3 scripts/optional-views-smoke.py

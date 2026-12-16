@@ -6,15 +6,16 @@ import { config } from '../config.js';
 import { one, q } from '../db.js';
 import { getRole, requireUser } from '../lib/http.js';
 import { isCloud } from '../lib/cloud-access.js';
-import { issuerUrl, storeCode, takeCode, pendingGrants, pkceMatches, issueTokenPair, sha } from './oauth.js';
-
-const scopes = ['mcp:read', 'mcp:write'];
+import {
+  issuerUrl, storeCode, takeCode, pendingGrants, pkceMatches, issueTokenPair, sha,
+  MCP_SCOPES, normalizeMcpScope, scopeIncludes,
+} from './oauth.js';
 
 export async function mcpDiscovery(app: FastifyInstance) {
   const resource = async (req: FastifyRequest) => ({
     resource: issuerUrl(req) + '/api/mcp',
     authorization_servers: [issuerUrl(req)],
-    scopes_supported: scopes,
+    scopes_supported: MCP_SCOPES,
   });
   app.get('/.well-known/oauth-protected-resource', resource);
   app.get('/.well-known/oauth-protected-resource/api/mcp', resource);
@@ -30,7 +31,7 @@ export async function mcpDiscovery(app: FastifyInstance) {
       grant_types_supported: ['authorization_code', 'refresh_token'],
       code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none'],
-      scopes_supported: scopes,
+      scopes_supported: MCP_SCOPES,
     };
   });
 }
@@ -46,7 +47,7 @@ const callback = z.string().max(2048).url().refine(value => {
   return /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+:\/(?!\/)/i.test(value);
 });
 const challenge = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
-const permission = z.enum(['mcp:read', 'mcp:read mcp:write']);
+const permission = z.string().transform(normalizeMcpScope).pipe(z.string());
 const requestId = z.string().regex(/^[a-f0-9]{64}$/);
 const approval = z.object({ spaceId: z.string().uuid(), scope: permission });
 const directApproval = approval.extend({
@@ -67,6 +68,12 @@ function registeredClient(clientId: string, uri: string) {
   return one<{ client_name: string }>(
     'SELECT client_name FROM mcp_clients WHERE client_id = $1 AND redirect_uris ? $2', [clientId, uri]);
 }
+async function canIssue(userId: string, spaceId: string, scope: string) {
+  const drafts = scopeIncludes(scope, 'mcp:drafts');
+  if (!drafts && !isCloud()) return true;
+  const role = await getRole(userId, spaceId);
+  return !!role && (!drafts || role === 'editor' || role === 'owner');
+}
 function invalid(reply: FastifyReply, description: string) {
   return reply.code(400).send({ error: 'invalid_request', error_description: description });
 }
@@ -82,7 +89,7 @@ export async function authorizationRoutes(app: FastifyInstance) {
   // The browser carries an opaque request ID. The callback, client, challenge
   // and original scope stay together on the server throughout sign-in.
   const requests = pendingGrants<{
-    clientName: string; clientId: string; redirectUri: string; codeChallenge: string; state: string; canWrite: boolean;
+    clientName: string; clientId: string; redirectUri: string; codeChallenge: string; state: string; scope: string;
   }>();
   app.addHook('onRequest', async (req, reply) => {
     reply.header('Cache-Control', 'no-store');
@@ -124,14 +131,14 @@ export async function authorizationRoutes(app: FastifyInstance) {
     if (resource !== undefined && resource !== issuerUrl(req) + '/api/mcp') {
       return reply.code(400).send({ error: 'invalid_target' });
     }
-    const requested = scope?.split(' ').filter(Boolean) ?? scopes;
-    if (!requested.includes('mcp:read') || requested.some(s => !scopes.includes(s))) {
-      return reply.code(400).send({ error: 'invalid_scope' });
-    }
+    // An omitted scope preserves the old choices. Private drafts require a
+    // separate client request and a separate decision by the workspace author.
+    const requested = normalizeMcpScope(scope ?? 'mcp:read mcp:write');
+    if (!requested) return reply.code(400).send({ error: 'invalid_scope' });
     const client = await registeredClient(clientId, redirectUri);
     if (!client) return invalid(reply, 'Unknown client or unregistered redirect_uri');
     const id = requests.store({
-      clientId, clientName: client.client_name, redirectUri, codeChallenge, state, canWrite: requested.includes('mcp:write'),
+      clientId, clientName: client.client_name, redirectUri, codeChallenge, state, scope: requested,
     });
     if (!id) return reply.code(503).send({ error: 'temporarily_unavailable' });
     return reply.redirect('/oauth/consent?request=' + id);
@@ -142,8 +149,11 @@ export async function authorizationRoutes(app: FastifyInstance) {
     if (!user) return;
     const request = requests.get((req.query as { request: string }).request);
     if (!request) return invalid(reply, 'Unknown or expired authorization request');
-    const { clientName, redirectUri, canWrite } = request;
-    return { clientName, redirectUri, canWrite, userId: user.id, email: user.email };
+    const { clientName, redirectUri, scope } = request;
+    return {
+      clientName, redirectUri, userId: user.id, email: user.email,
+      canWrite: scopeIncludes(scope, 'mcp:write'), canDrafts: scopeIncludes(scope, 'mcp:drafts'),
+    };
   });
 
   app.post('/oauth/consent', async (req, reply) => {
@@ -161,7 +171,7 @@ export async function authorizationRoutes(app: FastifyInstance) {
         requests.take(body.request);
         return redirectTo(request.redirectUri, request.state);
       }
-      if (!request.canWrite && body.scope !== 'mcp:read') return reply.code(400).send({ error: 'invalid_scope' });
+      if (!scopeIncludes(request.scope, body.scope)) return reply.code(400).send({ error: 'invalid_scope' });
       const role = await getRole(user.id, body.spaceId);
       if (!role || (role === 'viewer' && body.scope !== 'mcp:read')) return reply.code(403).send({ error: 'Insufficient workspace access' });
       // Consume only after validation, checking again after the async role lookup.
@@ -172,7 +182,10 @@ export async function authorizationRoutes(app: FastifyInstance) {
       const parsed = directApproval.safeParse(req.body);
       if (!parsed.success) return invalid(reply, 'Invalid consent request');
       grant = parsed.data;
-      if (!(await getRole(user.id, grant.spaceId))) return reply.code(403).send({ error: 'No access to that workspace' });
+      const role = await getRole(user.id, grant.spaceId);
+      if (!role || (role === 'viewer' && scopeIncludes(grant.scope, 'mcp:drafts'))) {
+        return reply.code(403).send({ error: 'Insufficient workspace access' });
+      }
       if (!(await registeredClient(grant.clientId, grant.redirectUri))) return invalid(reply, 'Unknown client or redirect_uri');
     }
     const code = storeCode(user.id, grant.spaceId, grant.clientId, grant.scope, grant.codeChallenge, grant.redirectUri);
@@ -211,7 +224,7 @@ async function tokenRoutes(app: FastifyInstance) {
       if (!pkceMatches(rec.challenge, String(b.code_verifier ?? ''))) {
         return reply.code(400).send({ error: 'invalid_grant', error_description: 'PKCE verification failed' });
       }
-      if (isCloud() && !(await getRole(rec.userId, rec.spaceId))) return reply.code(400).send({ error: 'invalid_grant' });
+      if (!await canIssue(rec.userId, rec.spaceId, rec.scope)) return reply.code(400).send({ error: 'invalid_grant' });
       return issueTokenPair(rec.userId, rec.spaceId, rec.clientId, rec.scope);
     }
     if (b?.grant_type === 'refresh_token') {
@@ -222,11 +235,13 @@ async function tokenRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: 'invalid_grant', error_description: 'Refresh token is invalid or expired' });
       }
       if (claims.typ !== 'refresh' || (b.client_id !== undefined && b.client_id !== claims.client_id)) return reply.code(400).send({ error: 'invalid_grant' });
-      if (isCloud() && !(await getRole(claims.sub, claims.space))) return reply.code(400).send({ error: 'invalid_grant' });
+      const scope = permission.safeParse(b.scope ?? claims.scope);
+      if (!scope.success || !scopeIncludes(claims.scope, scope.data)) return reply.code(400).send({ error: 'invalid_scope' });
+      if (!await canIssue(claims.sub, claims.space, scope.data)) return reply.code(400).send({ error: 'invalid_grant' });
       const used = await one(`UPDATE mcp_tokens SET status = 'revoked'
         WHERE refresh_hash = $1 AND status = 'active' RETURNING id`, [sha(b.refresh_token)]);
       if (!used) return reply.code(400).send({ error: 'invalid_grant', error_description: 'Token revoked' });
-      return issueTokenPair(claims.sub, claims.space, claims.client_id, claims.scope);
+      return issueTokenPair(claims.sub, claims.space, claims.client_id, scope.data);
     }
     return reply.code(400).send({ error: 'unsupported_grant_type' });
   });

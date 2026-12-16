@@ -15,6 +15,7 @@ export interface User {
   /** Server-computed from users.is_site_admin; never client-settable. */
   isSiteAdmin?: boolean;
 }
+export type CloudPlanId = 'team' | 'multi';
 export interface CloudSubscription {
   active: boolean;
   status: string;
@@ -23,6 +24,13 @@ export interface CloudSubscription {
   canManage: boolean;
   hasCustomer: boolean;
   checkoutEnabled: boolean;
+  plan: CloudPlanId | null;
+  checkoutPlan: CloudPlanId | null;
+  covered: boolean;
+  billingSpaceId?: string;
+  workspaceLimit: number;
+  used: number;
+  canLink: boolean;
 }
 export interface Space {
   id: string;

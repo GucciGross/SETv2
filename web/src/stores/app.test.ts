@@ -21,6 +21,7 @@ describe('workspace reads', () => {
   const cloud = {
     active: false, status: 'unsubscribed', paidThrough: null, cancelAtPeriodEnd: false,
     canManage: true, hasCustomer: false, checkoutEnabled: true,
+    plan: null, checkoutPlan: null, covered: false, workspaceLimit: 1, used: 1, canLink: true,
   };
   const own = { id: 'own', name: 'Personal', role: 'owner', icon: '', kind: 'personal', cloud };
   const team = { ...own, id: 'team', role: 'viewer', cloud: { ...cloud, active: true, canManage: false } };
