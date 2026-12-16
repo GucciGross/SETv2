@@ -22,6 +22,11 @@ check('spaces list', spaces.length >= 1, spaces.map(s => s.name).join(', '));
 const team = spaces.find(s => s.name === 'Robotics Lab');
 check('demo team space exists', !!team);
 const memoryUrl = '/spaces/' + team.id + '/memory-links';
+const connectUrl = '/spaces/' + team.id + '/memory-connect';
+check('reject arbitrary memory providers', (await call('POST', connectUrl, { action:'start', mode:'custom', origin:BASE })).status === 400);
+const metadata = await call('GET', '/memory/miyo/client.json');
+check('Miyo metadata is scoped to configured deployments', metadata.status === 404 ||
+  (metadata.status === 200 && metadata.json.client_id.startsWith('https://') && !metadata.json.client_secret));
 const memory = await call('POST', memoryUrl, { name: 'Example vault', mode: 'obsidian', provider: 'obsidian' });
 check('pair Obsidian', memory.status === 200 && !!memory.json.key);
 if (memory.json.id) {

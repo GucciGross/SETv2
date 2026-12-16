@@ -6,10 +6,13 @@ import { api } from '../lib/api';
 import { chooseFolder, forgetFolder, grantFolder, hasFolder, pairFolder } from '../lib/memoryFolder';
 import { useApp } from '../stores/app';
 import { confirmDialog } from './Confirm';
+import { CloudButtons, type CloudOptions } from './MemoryCloud';
 
 const providers = { obsidian: 'Obsidian', notion: 'Notion', miyo: 'Miyo', markdown: 'Markdown folder' };
 type Provider = keyof typeof providers;
 const methods = {
+  relay: 'Miyo Relay',
+  dropbox: 'Dropbox',
   obsidian: 'Obsidian plugin',
   extension: 'Chrome or Edge extension',
   browser: 'Open SET tab',
@@ -45,7 +48,7 @@ export default function MemoryLinks(props: Props) {
   const [params, setParams] = useSearchParams();
   const id = params.get('memory');
   const user = useApp((s) => s.user);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(params.get('showMemory') === '1');
   return (
     <>
       <button className={action} aria-haspopup="dialog" onClick={() => setOpen(true)}>
@@ -62,8 +65,9 @@ export default function MemoryLinks(props: Props) {
             initial={id}
             close={() => {
               setOpen(false);
-              if (id) {
+              if (id || params.has('showMemory')) {
                 params.delete('memory');
+                params.delete('showMemory');
                 setParams(params, { replace: true });
               }
             }}
@@ -83,6 +87,7 @@ function Room({
 }: Props & { account: string; initial: string | null; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [links, setLinks] = useState<Connection[]>([]);
+  const [cloud, setCloud] = useState<CloudOptions>();
   const [mode, setMode] = useState<'list' | 'add' | 'access' | 'notes' | 'pair' | 'note'>(
     initial ? 'note' : 'list',
   );
@@ -108,6 +113,30 @@ function Room({
       setPairing(location.origin + ' ' + key);
       setMethod(method);
       setMode('pair');
+    }
+  }
+  async function local() {
+    if (!chooseFolder || saving) return;
+    setSaving('local');
+    error('');
+    try {
+      const dir = await chooseFolder({ mode: 'readwrite' });
+      const { id } = await api.post(url, {
+        name: dir.name.trim().slice(0, 100) || 'Local notes',
+        provider: 'markdown',
+        mode: 'browser',
+      });
+      try {
+        await pairFolder(dir, id, account, spaceId);
+      } catch {
+        await api.del(url + '/' + id);
+        throw Error('Allow site storage so SET can remember this folder.');
+      }
+      back();
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') error(problem(e));
+    } finally {
+      setSaving('');
     }
   }
   async function replace(link: Connection, next: Addon) {
@@ -145,9 +174,12 @@ function Room({
     const controller = new AbortController();
     const load = () =>
       api
-        .get<{ links: Connection[] }>(url, controller.signal)
+        .get<{ links: Connection[]; cloud?: CloudOptions }>(url, controller.signal)
         .then((result) => {
-          if (!controller.signal.aborted) setLinks(result.links ?? []);
+          if (!controller.signal.aborted) {
+            setLinks(result.links ?? []);
+            setCloud(result.cloud);
+          }
         })
         .catch(() => {
           if (!controller.signal.aborted) error('Cannot check memory access.');
@@ -221,18 +253,36 @@ function Room({
               ? 'Your connections are private until you turn on sharing. Edits sync both ways.'
               : 'You can read the notes shared with your account.'}
           </p>
+          {canEdit && cloud && <CloudButtons cloud={cloud} space={spaceId} />}
+          {canEdit && chooseFolder && (
+            <div className="mb-4">
+              <p className="mb-1 font-semibold">Sync while SET is open</p>
+              <p className="mb-2 text-set-dim">
+                Include Markdown files in a local folder and its subfolders. Edits in SET update your
+                originals.
+              </p>
+              <button className={action} disabled={!!saving} onClick={local}>
+                Choose local folder
+              </button>
+            </div>
+          )}
           {canEdit && (
-            <button className={primary} onClick={() => setMode('add')}>
-              Connect a source
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button className="set-btn-ghost min-h-11 text-set-accent" onClick={() => setMode('add')}>
+                Connect a source
+              </button>
+              <span className="text-set-dim">Notion and other sync methods</span>
+            </div>
           )}
           <ul className="mt-4 divide-y divide-set-border">
             {links.map((l) => (
               <li className="space-y-2 py-4" key={l.id}>
                 <p className="break-words text-lg font-semibold">{l.name}</p>
                 <p className="text-set-dim">
-                  {providers[l.provider]} · {methods[l.mode]} · {l.managed ? 'Managed by owners' : 'Private'}{' '}
-                  · {l.count} notes
+                  {l.mode === 'relay' || l.mode === 'dropbox'
+                    ? methods[l.mode]
+                    : providers[l.provider] + ' · ' + methods[l.mode]}{' '}
+                  · {l.managed ? 'Managed by owners' : 'Private'} · {l.count} notes
                 </p>
                 <p>
                   {l.failed
@@ -311,6 +361,9 @@ function Room({
                       />
                       Include excerpts in agent recall for accounts with access.
                     </label>
+                    {canEdit && l.mode !== 'notion' && cloud && (
+                      <CloudButtons cloud={cloud} space={spaceId} link={l.id} />
+                    )}
                     {canEdit && l.mode !== 'notion' && (
                       <div className="my-2 flex flex-wrap gap-2">
                         {(['obsidian', 'extension'] as const).map((next) => (

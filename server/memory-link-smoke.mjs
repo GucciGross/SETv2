@@ -43,6 +43,23 @@ const data = { name: 'Study vault', provider: 'obsidian', mode: 'browser' };
 const other = await register('Second editor');
 await api(owner, space + '/invite', { email: other.user.email, role: 'editor' });
 await api(viewer, url, data, 403);
+const cloud = (await api(member, url)).cloud;
+for (const mode of ['relay', 'dropbox']) {
+  if (!cloud[mode]) continue;
+  const connect = space + '/memory-connect';
+  const start = { action: 'start', mode, origin: cloud.origin };
+  await api(viewer, connect, start, 403);
+  await api(member, connect, { ...start, origin: 'https://other.example.test' }, 400);
+  const { state, url: target } = await api(member, connect, start);
+  const query = new URL(target).searchParams;
+  assert.equal(query.get('state'), state);
+  assert.equal(query.get('code_challenge_method'), 'S256');
+  assert.equal(query.get('redirect_uri'), cloud.origin + '/memory/return/' + mode);
+  // A pick before the provider returns cannot contact the provider or create a link.
+  await api(member, connect, { action: 'pick', mode, state, index: 0 }, 409);
+  await api(member, connect, { action: 'cancel', mode, state });
+  assert.deepEqual((await api(member, url)).links, []);
+}
 const { id } = await api(member, url, data);
 const link = url + '/' + id;
 const sync = (actor, command, status = 200) => api(actor, link + '/sync', { root, command }, status);

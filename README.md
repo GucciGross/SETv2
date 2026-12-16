@@ -134,7 +134,9 @@ With the Model Context Protocol (MCP), a client such as Claude can request permi
 
 ### Keep existing notes in sync
 
-Under **Pages → Memory → Connect a source**, link an Obsidian vault, a Miyo chat folder, other Markdown files or selected Notion pages. On Mac and Windows, the Obsidian plugin syncs while your vault is open. The Chrome or Edge extension syncs local folders while the browser runs. You can close SET with either option. Notion runs on the server. Connections start private to your account. You decide whether to enable agent recall and whether workspace owners can manage access. See [setup, permissions and conflict recovery](docs/MEMORY_LINKS.md).
+Under **Pages → Memory**, select **Connect Miyo** or **Connect Dropbox** on a configured server. Approve access and choose one folder. SET keeps Markdown notes in sync on the server while your browser is closed. For Obsidian, choose a vault already available through Miyo Relay or Dropbox. This works through the browser on Mac and Windows without a SET add-on. Miyo needs to stay online.
+
+For files stored only on your computer, **Choose local folder** syncs while SET is open in a compatible browser. **Connect a source** offers Notion and optional desktop add-ons. Connections start private to your account. You decide whether to enable agent recall and whether workspace owners can manage access. See [setup, permissions and conflict recovery](docs/MEMORY_LINKS.md).
 
 ### Use SET as agent memory
 

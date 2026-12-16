@@ -46,6 +46,8 @@ import { activityRoutes } from './team/activity.js';
 import { importZipRoutes } from './team/importZip.js';
 import { memoryLinkRoutes } from './spaces/memoryLinks.js';
 import { startNotionSync } from './spaces/notionSync.js';
+import { memoryConnectRoutes } from './spaces/memoryConnect.js';
+import { startCloudSync } from './spaces/memoryCloudSync.js';
 import { codegraphRoutes } from './team/codegraph.js';
 import { mcpRoutes } from './mcp/routes.js';
 import { mcpDiscovery } from './mcp/authorization.js';
@@ -144,6 +146,7 @@ async function main() {
     await activityRoutes(api);
     await importZipRoutes(api);
     await api.register(memoryLinkRoutes);
+    await api.register(memoryConnectRoutes);
     await codegraphRoutes(api);
     await mcpRoutes(api);
     await billingRoutes(api);
@@ -157,6 +160,8 @@ async function main() {
 
   await migrate();
   const stopMemorySync = startNotionSync();
+  const stopCloudSync = startCloudSync();
+  app.addHook('onClose', async () => stopCloudSync());
   app.addHook('onClose', async () => stopMemorySync());
   await bus.init();
   if (config.seedDemo) await seed();

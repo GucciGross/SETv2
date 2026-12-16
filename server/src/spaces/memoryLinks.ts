@@ -5,6 +5,7 @@ import { one, pool, q } from '../db.js';
 import { requireSpace } from '../lib/http.js';
 import { command, digest, exchange, hash, name, body, SyncError, type Source } from './memorySync.js';
 import { notionInput, seal } from './notionSync.js';
+import { cloudOptions } from './memoryConnect.js';
 
 const collection = '/spaces/:spaceId/memory-links';
 const uuid = z.string().uuid();
@@ -64,7 +65,7 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
        JOIN memberships m ON m.space_id=l.space_id AND m.user_id=$2 ORDER BY l.created_at DESC`,
       [spaceId, req.user!.id],
     );
-    return { links };
+    return { links, cloud: cloudOptions() };
   });
 
   app.post<{ Params: Space }>(collection, async (req, reply) => {
@@ -104,12 +105,12 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
     if (!uuid.safeParse(id).success || !parsed.success) return invalid(reply);
     const key = 'setmem_' + randomBytes(32).toString('hex');
     const row = await one(
-      `UPDATE memory_links l SET mode=$4,key_hash=$5,source_hash=NULL,checked_at=NULL,
+      `UPDATE memory_links l SET mode=$4,key_hash=$5,source_hash=NULL,checked_at=NULL,secret=NULL,failed=false,issues='[]',
          session_version=u.session_version
        FROM users u JOIN memberships m ON m.user_id=u.id
        WHERE l.id=$1 AND l.space_id=$2 AND l.user_id=$3 AND u.id=l.user_id
          AND m.space_id=l.space_id AND m.role IN ('editor','owner')
-         AND l.mode IN ('browser','windows','obsidian','extension') RETURNING l.id`,
+         AND l.mode IN ('browser','windows','obsidian','extension','relay','dropbox') RETURNING l.id`,
       [id, spaceId, req.user!.id, parsed.data.mode, digest(key)],
     );
     return row ? { key } : missing(reply);

@@ -1,8 +1,22 @@
 # Connect your memory
 
-Open **Pages → Memory → Connect a source**. Choose a source, give the connection a name and follow the setup below. Each connection belongs to one account in one workspace. Editors and owners can connect sources. Everyone can open **Memory** to see notes shared with them.
+Open **Pages → Memory**. Each connection belongs to one account in one workspace. Editors and owners can connect sources. Everyone can open **Memory** to see notes shared with them.
 
-## Choose how to sync
+## Connect without installing a SET add-on
+
+On Mac or Windows, start in **Pages → Memory**. Select the service that already has access to the folder. You approve access on its site and return to SET in the same tab. Select **Sync** beside one folder to begin. SET uses the folder name, and the server checks for changes after you close the browser.
+
+- **Connect Miyo** works with folders shared through [Miyo Relay](https://www.miyo.md/). Enable Miyo Connect, keep the Miyo host online and grant SET read and write access to the folder. Relay access may require a subscription after the trial. If you see **Read only**, enable writes in Miyo before reconnecting. Only Markdown files available to the connector can sync.
+- **Connect Dropbox** works with a folder already synced to Dropbox. Check the account and access scope on the consent page. Depending on the registered app, Dropbox can grant access to its app folder or the entire drive. SET reads listing metadata to offer folders, then syncs note bodies only in the folder you select. The server can work with the cloud copy while your computer is off. Local changes must reach Dropbox first.
+- **Obsidian** stores notes in a [local vault](https://help.obsidian.md/sync-notes). Choose the vault or a subfolder through one of these services if it is already available there. Connecting a local folder to Miyo does not require moving the vault. Avoid using two file replication services for the same vault. These buttons do not sign you into Obsidian Sync or iCloud.
+
+To switch an existing connection, use **Privacy and connection → Switch to Miyo** or **Switch to Dropbox** and select the same folder. SET keeps note IDs, edits, agent recall settings and sharing permissions. The previous device credential stops working. Choosing a different folder could expose those files to existing readers and editors. Use a new connection for unrelated notes.
+
+If your files are only on disk, **Choose local folder** uses the browser’s permission prompt. It catches up when you reopen SET. A closed browser cannot keep reading a local folder on its own. For a vault with no remote provider, the optional add-ons below can run while their host application is open.
+
+## Other sync methods
+
+Under **Connect a source**, choose a source, give it a name and select a sync method.
 
 | Source | One-time setup | When it runs |
 | --- | --- | --- |
@@ -12,11 +26,11 @@ Open **Pages → Memory → Connect a source**. Choose a source, give the connec
 | Obsidian, Miyo or Markdown on Windows | Select **Windows**, download SET Memory, open it, paste the pairing code, approve startup and choose a folder. Verify the destination before accepting. | A notification-area app starts at Windows sign-in. It syncs while the account is signed in, even with the browser closed. |
 | Local folder in a supported desktop browser | Select **This browser**, choose the folder and allow read and write access. Choose persistent access if offered. | The browser checks while SET is open under your account and catches up when you return. Use **Renew folder access** if prompted. Clearing site data removes remembered folders. |
 
-Check **Memory** for the last completed pass and issues. Allow about a minute between extension checks or 30 seconds for other methods, plus processing time. Sleeping devices, suspended tabs and offline systems catch up when available. A lost connection can require reauthorization. No command-line process is required.
+Check **Memory** for the last completed pass and issues. Allow about a minute between Relay, Dropbox or browser extension checks, or 30 seconds for other methods, plus processing time. After a failed server check, allow three minutes for a retry. Sleeping devices, suspended tabs and offline systems catch up when available. A lost connection can require reauthorization. No command-line process is required.
 
 Use one connection per source. If Obsidian and Miyo use the same files, connect the folder only once. Use a dedicated folder you have permission to share. Keep secrets, configuration and personal material you do not want on the SET server outside it. The first pass creates a separate note for each source file. Files added later are picked up automatically. Previous ZIP imports and ordinary shared pages remain separate and retain their existing visibility.
 
-## Close SET and keep syncing
+## Optional add-ons for local folders
 
 Both add-ons work with Markdown files on your computer. Choose **one** method per folder. For Miyo, use the folder where Miyo already saves chats. If that folder is inside a vault, the Obsidian plugin can handle both. New chats appear once Miyo writes them to disk. SET never needs your ChatGPT or Claude credentials.
 
@@ -57,6 +71,16 @@ New connections are private even from other workspace owners. Their bodies are s
 - **Disconnect** removes the connection and its synced copies from SET. Save outstanding changes first. The originals remain. On Windows, use the tray menu to remove startup and forget the local pairing as well. Unused executable files can be removed from the current user's local application data under `SET/Memory` after the app exits.
 
 ## Operating SET
+
+### Server connections
+
+Use a stable private `JWT_SECRET` of at least 32 characters. Set `APP_URL` to the exact SET origin and open SET at that address. OAuth uses PKCE, short-lived single-use authorization state and per-connection encrypted provider tokens. SET checks workspace membership and editor status during sync. Access tokens stay on the server. Disconnecting deletes the stored credential and synced copies. To remove the provider grant, also revoke SET in the provider account. A request already sent can still finish.
+
+- **Miyo Relay** requires a publicly reachable HTTPS origin. SET serves its public OAuth client metadata at `/api/memory/miyo/client.json` with the return address `/memory/return/relay`. Allow that metadata endpoint through any upstream sign-in proxy. See the [hosted connector](https://github.com/Brevilabs/miyo-agent-plugin) and [authorization metadata](https://relay.miyo.md/.well-known/oauth-authorization-server). No user API key is needed.
+- **Dropbox** requires a one-time [Dropbox app registration](https://developers.dropbox.com/oauth-guide) by the SET operator. Prefer App Folder when the files are there. Full Dropbox is needed for arbitrary pre-existing folders. Enable `files.metadata.read`, `files.content.read` and `files.content.write`. Register the exact redirect URI `<APP_URL>/memory/return/dropbox`, then set `SET_DROPBOX_APP_KEY` to the public app key in the server environment and recreate the API container. The PKCE flow uses no app secret. Leave the key unset to disable this option.
+- Use a dedicated folder. Miyo listings must be complete and are capped at 1,000 matching files. Dropbox discovery and scans accept up to 50 listing pages. Interrupted or incomplete listings pause that check. A server pass has a ten-minute budget. Test a smaller folder if the connection repeatedly fails. SET preserves both copies on conflicting edits. Dropbox uploads require the listed revision. Miyo uses exact text replacement and a subsequent read to verify edits.
+
+### Local and Notion connections
 
 Use HTTPS or a loopback development origin. Keep a strong, stable `JWT_SECRET` of at least 32 characters. Per-link Notion credentials are encrypted with AES-GCM using a key derived from that secret. Rotating it requires reconnecting Notion. The Windows app protects its local pairing using the current Windows account and the server retains a hash of the key. Password resets, membership removal and loss of editor access can stop sync. Check the source and save pending changes before reconnecting.
 

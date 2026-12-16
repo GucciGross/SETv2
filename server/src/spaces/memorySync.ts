@@ -42,8 +42,9 @@ export const command = z.discriminatedUnion('op', [
 
 export type Source =
   | { id: string; user: string; space: string; mode: 'browser' | 'notion' }
+  | { id: string; user: string; space: string; mode: 'relay' | 'dropbox'; generation: string }
   | { mode: 'paired'; tokenHash: string };
-export type Entry = { key: string; current: string; base: string };
+export type Entry = { key: string; current: string; base: string; remote?: string };
 export class SyncError extends Error {
   constructor(readonly status: number) {
     super('Check the connection or refresh both copies.');
@@ -56,6 +57,7 @@ export async function exchange(source: Source, root: string, cmd: z.infer<typeof
   try {
     await client.query('BEGIN');
     const paired = source.mode === 'paired';
+    const cloud = 'generation' in source;
     const {
       rows: [link],
     } = await client.query(
@@ -64,8 +66,11 @@ export async function exchange(source: Source, root: string, cmd: z.infer<typeof
       JOIN users u ON u.id=m.user_id AND u.session_version=l.session_version
       WHERE m.role IN ('owner','editor') AND ${activeSpaceSql('m.space_id')}
         AND ${paired ? "l.mode IN ('windows','obsidian','extension') AND l.key_hash=$1" : 'l.mode=$1 AND l.id=$2 AND l.user_id=$3 AND l.space_id=$4'}
+        ${cloud ? 'AND l.key_hash=$5' : ''}
       FOR UPDATE OF l FOR SHARE OF m`,
-      paired ? [source.tokenHash] : [source.mode, source.id, source.user, source.space],
+      paired
+        ? [source.tokenHash]
+        : [source.mode, source.id, source.user, source.space, ...(cloud ? [source.generation] : [])],
     );
     if (!link) throw new SyncError(403);
     const { id } = link;
@@ -78,7 +83,7 @@ export async function exchange(source: Source, root: string, cmd: z.infer<typeof
     let markdown: string | undefined;
     if (cmd.op === 'list') {
       const result = await client.query<Entry>(
-        `SELECT source_key AS key,base_hash AS base,revision AS current
+        `SELECT source_key AS key,base_hash AS base,revision AS current ${cloud ? ',remote_revision AS remote' : ''}
         FROM memory_link_pages WHERE link_id=$1`,
         [id],
       );
@@ -102,7 +107,7 @@ export async function exchange(source: Source, root: string, cmd: z.infer<typeof
         );
       } else {
         const result = await client.query(
-          `UPDATE memory_link_pages SET markdown=$3,revision=$4,base_hash=$4,updated_at=now()
+          `UPDATE memory_link_pages SET markdown=$3,revision=$4,base_hash=$4,remote_revision=NULL,updated_at=now()
           WHERE link_id=$1 AND source_key=$2 AND revision=$5 AND base_hash=$5`,
           [id, cmd.key, text, revision, cmd.expected],
         );
@@ -112,7 +117,7 @@ export async function exchange(source: Source, root: string, cmd: z.infer<typeof
       const result = await client.query(
         cmd.op === 'get'
           ? 'SELECT markdown FROM memory_link_pages WHERE link_id=$1 AND source_key=$2 AND revision=$3'
-          : 'UPDATE memory_link_pages SET base_hash=revision WHERE link_id=$1 AND source_key=$2 AND revision=$3',
+          : 'UPDATE memory_link_pages SET base_hash=revision,remote_revision=NULL WHERE link_id=$1 AND source_key=$2 AND revision=$3',
         [id, cmd.key, cmd.expected],
       );
       if (!result.rowCount) throw new SyncError(409);

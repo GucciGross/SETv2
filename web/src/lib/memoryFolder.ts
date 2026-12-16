@@ -13,7 +13,7 @@ const options = { mode: 'readwrite' } as const;
 const handles = new Map<string, Pair>();
 const running = new Set<string>();
 
-async function stored(action: 'put' | 'delete' | 'list', pair?: Pair) {
+async function stored(action: 'put' | 'delete' | 'list', pair?: Pair | Pick<Pair, 'id'>) {
   return new Promise<Pair[]>((resolve, reject) => {
     const opening = indexedDB.open('set-memory-folders', 1);
     opening.onupgradeneeded = () => opening.result.createObjectStore('links', { keyPath: 'id' });
@@ -60,9 +60,8 @@ export async function pairFolder(folder: Directory, id: string, account: string,
   wake();
 }
 export async function forgetFolder(id: string) {
-  const pair = handles.get(id);
   handles.delete(id);
-  if (pair) await stored('delete', pair);
+  if (window.indexedDB) await stored('delete', {id});
 }
 export function grantFolder(id: string) {
   return handles.get(id)?.folder.requestPermission(options).then(wake);

@@ -29,6 +29,7 @@ cpkStyleEl.textContent = cpkStyles;
 document.head.appendChild(cpkStyleEl);
 import App from './App';
 import Login from './views/Login';
+import { MemoryReturn } from './components/MemoryCloud';
 import SelfHost from './views/SelfHost';
 import AppShell from './components/AppShell';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -89,6 +90,7 @@ const router = createBrowserRouter([
   { path: '/share/:token', element: <ShareView /> },
   { path: '/join', element: <Join /> },
   { path: '/oauth/consent', element: <Consent /> },
+  { path: '/memory/return/:provider', element: <MemoryReturn /> },
   { path: '/agents', element: <AgentsLanding /> },
   { path: '/', element: <Landing /> },
   {
