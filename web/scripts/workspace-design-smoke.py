@@ -124,6 +124,24 @@ with sync_playwright() as p:
         target = '/paths' if role == 'viewer' else '/paths?import'
         expect(main.get_by_role('link', name=action).first).to_have_attribute(
             'href', f'/app/space/{space}{target}', timeout=30000)
+        page.goto(root + '/settings?tab=mcp', wait_until='domcontentloaded')
+        memory = main.get_by_role('region', name='Workspace memory')
+        copy = memory.get_by_role('button', name='Copy agent instructions')
+        expect(copy).to_be_visible(timeout=30000)
+        assert memory.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
+        # Never touch the system clipboard. A denied copy still leaves selectable text.
+        page.evaluate("""() => Object.defineProperty(navigator, 'clipboard', {value: {
+            writeText: async text => { if (window.deny) throw Error(); window.copied = text; }
+        }})""")
+        page.evaluate('window.deny = true')
+        copy.click()
+        expect(memory.get_by_role('status')).to_contain_text('manually')
+        page.evaluate('window.deny = false')
+        copy.click()
+        expect(memory.get_by_role('button', name='Instructions copied')).to_be_visible()
+        instructions = page.evaluate('window.copied')
+        assert instructions == memory.locator('blockquote').inner_text()
+        assert 'recall_memory' in instructions and 'read_page' in instructions
         assert not errors, errors
         page.close()
     # Use browser touch input. A canvas pan must never pull the surrounding
@@ -169,4 +187,4 @@ with sync_playwright() as p:
     assert len(requests) == 1
     page.close()
     browser.close()
-    print('PASS workspace themes, assignment retry, roles, rail, palette, focus, phone layouts and touch gestures')
+    print('PASS workspace themes, assignment retry, roles, rail, palette, focus, phone layouts, agent memory setup and touch gestures')

@@ -1,9 +1,10 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpen, Github, Terminal, Plug, ShieldCheck, Wrench, Zap, Server } from 'lucide-react';
 import { mcpEndpoint } from '../lib/mcpUrl';
+import AgentMemorySetup from '../components/AgentMemorySetup';
 
 const TOOLS = [
-  { group: 'Read', items: ['search_workspace', 'list_pages', 'read_page', 'read_page_backlinks', 'list_databases', 'query_database', 'list_notebooks', 'list_sources', 'search_knowledge', 'list_study_decks', 'get_deck', 'list_my_tasks', 'list_activity', 'list_notifications', 'list_models_3d'] },
+  { group: 'Read', items: ['recall_memory', 'search_workspace', 'list_pages', 'read_page', 'read_page_backlinks', 'list_databases', 'query_database', 'list_notebooks', 'list_sources', 'search_knowledge', 'list_study_decks', 'get_deck', 'list_my_tasks', 'list_activity', 'list_notifications', 'list_models_3d'] },
   { group: 'Write', items: ['create_page', 'append_to_page', 'update_page_properties', 'create_comment', 'create_database_row', 'update_database_row', 'create_notebook', 'add_notebook_source', 'generate_study_material', 'import_from_dataset', 'create_page_template'] },
 ];
 
@@ -31,15 +32,15 @@ export default function AgentsLanding() {
         <div className="absolute inset-0 bg-[radial-gradient(60%_50%_at_50%_0%,rgba(108,140,255,0.14),transparent)]" />
         <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-14 pb-12 text-center">
           <div className="set-chip border-set-accent/40 bg-set-accent/10 text-blue-200 mb-5">
-            <Plug size={11} /> Model Context Protocol · OAuth 2.1 · 40 tools
+            <Plug size={11} /> Model Context Protocol · OAuth 2.1
           </div>
           <h1 className="text-4xl sm:text-5xl font-bold text-white leading-[1.1] tracking-tight">
-            Give your agents a workspace
+            Give your agents workspace memory
           </h1>
           <p className="mt-4 text-set-dim text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
             Connect Claude, ChatGPT, Cursor, Claude Code or any MCP client to a SET workspace.
-            Agents search your pages, run grounded research over your notebooks with citations,
-            manage tasks and databases, and write results back — with your approval.
+            When you edit an SOP, your agent can read the new steps on its next lookup
+            and link you to the page your team uses.
           </p>
 
           <div className="mt-8 max-w-xl mx-auto text-left">
@@ -95,12 +96,13 @@ export default function AgentsLanding() {
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <a href="/docs?section=mcp" className="set-btn text-xs flex items-center gap-1.5">
-              <BookOpen size={13} /> Full tool documentation — all 40 tools with parameters and examples
+              <BookOpen size={13} /> Tool documentation and examples
             </a>
             <a href="/api/mcp/docs.json" target="_blank" rel="noreferrer" className="set-btn-ghost text-xs flex items-center gap-1.5">
               Machine-readable manifest
             </a>
           </div>
+          <AgentMemorySetup />
         </div>
       </section>
 
@@ -108,7 +110,7 @@ export default function AgentsLanding() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12">
           <h2 className="text-2xl font-bold text-white mb-2">Full workspace, native tools</h2>
           <p className="text-set-dim mb-6 text-sm">
-            Feature parity with the SET API: 15 read tools and 11 write tools, plus resources and prompts.
+            Explore common tools for reading and updating a workspace.
             Every write respects your role and workspace surface toggles.
           </p>
           <div className="grid md:grid-cols-2 gap-4">

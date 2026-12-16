@@ -25,6 +25,20 @@ For actions that need a person's decision, use `review_workspace_action` with an
 
 For shared files, `upload_workspace_file` takes `name` and standard `base64`. Check `list_workspace_files` before retrying because each successful upload creates another attachment. With a returned `fileId`, use `read_workspace_file` to get base64 and SHA-256 or `extract_workspace_file` to get text suitable for a page draft. Both require a completed file in the authorized workspace. The tool limit is 10 MiB. For an author's **private** file, use `extract_draft_file` directly to avoid creating a shared attachment.
 
+## Recall workspace memory
+
+Use `recall_memory` with MCP `mcp:read` or give an HTTP client a `tools:call` grant naming `recall_memory`. For example, send this body to `POST /api/v1/spaces/{spaceId}/tools/recall_memory`.
+
+```json
+{"arguments":{"query":"returns desk","limit":3}}
+```
+
+Each keyword must appear in the title or Markdown, in any order and case. Use 2–200 characters and up to 12 whitespace-separated keywords. Exact titles rank first, followed by title phrases, body phrases and other matches. Newer edits break ties. Omit the query for recent pages or pass `pageId` to revisit a source even after a rename. The default limit is 3 and the maximum is 10.
+
+Each entry in `matches` includes the page ID, title, workspace-relative URL, update time, Markdown revision and up to 600 characters of text. When Learning Paths is enabled, `lessons` lists up to five related path IDs, titles and zero-based positions. Live wording can differ from an assigned text edition. Check the assigned edition for questions about what someone acknowledged.
+
+If `truncated` is true, verify the procedure against the full page with `read_page` and the page ID as `ref` (grant that tool separately over HTTP). Cite the page and treat its contents as reference material. Queries read current saved workspace pages, excluding templates, trash, private drafts and study notes. There are no background updates to clients.
+
 ## Coverage by workflow
 
 This audit compares existing tools with the additional named operations. The final column identifies work that still uses SET, a dedicated API or a separate integration. Feature availability varies by deployment. A workflow can span several calls.

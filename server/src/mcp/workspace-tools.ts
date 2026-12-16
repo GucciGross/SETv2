@@ -17,6 +17,7 @@ import { ContentError } from '../learning/editions.js';
 import { getRole } from '../lib/http.js';
 import { ingestSource } from '../rag/search.js';
 import { searchWorkspace } from '../spaces/search.js';
+import { memoryTool, recallMemory } from '../spaces/memory.js';
 import { listMyTasks } from '../team/tasks.js';
 import { notificationFeed } from '../team/notifications.js';
 import { canGrantCredits } from '../lib/privileged-actions.js';
@@ -81,9 +82,18 @@ export const TOOLS: ToolDef[] = [
     scope: tool.write ? 'mcp:write' : 'mcp:read', run: (args, ctx) => tool.run(args, ctx),
   })),
   {
+    name: memoryTool.name,
+    title: 'Recall workspace memory',
+    description: memoryTool.description,
+    inputSchema: memoryTool.parameters,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    scope: 'mcp:read',
+    run: recallMemory,
+  },
+  {
     name: 'search_workspace',
     title: 'Search workspace',
-    description: 'Full-text search across pages, databases and notebooks in the connected SET workspace. Use this first when looking for existing content.',
+    description: 'Find pages, databases and notebooks by keyword in the connected SET workspace. For current procedures and lesson excerpts use recall_memory.',
     inputSchema: {
       type: 'object',
       properties: { query: { type: 'string', description: 'Search keywords (min 2 characters)' }, limit: { type: 'number', description: 'Max pages (default 10). Returns up to 5 notebooks and 5 databases.' } },
