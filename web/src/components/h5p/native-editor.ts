@@ -149,7 +149,14 @@ export async function mountNativeEditor(root: HTMLElement, model: EditorModel, s
     }));
     function loadNode(key: string, resolve: () => void, reject: (error: Error) => void) {
       const css = key.startsWith('css:'), src = codeUrl(key.slice(key.indexOf(':') + 1));
-      const node = css ? document.createElement('link') : document.createElement('script');
+      const createNode = () => {
+        const node = css ? document.createElement('link') : document.createElement('script');
+        node.className = css ? 'h5peditor-library-style' : 'h5peditor-library-script';
+        if (node instanceof HTMLLinkElement) { node.rel = 'stylesheet'; node.href = src; }
+        else { node.src = src; node.async = false; }
+        return node;
+      };
+      let node = createNode();
       let timer: ReturnType<typeof setTimeout>;
       const finish = (error?: Error) => {
         clearTimeout(timer); node.onload = node.onerror = null;
@@ -157,11 +164,18 @@ export async function mountNativeEditor(root: HTMLElement, model: EditorModel, s
         if (error) { node.remove(); ownedCode.delete(node); reject(error); } else resolve();
       };
       const cancel = () => finish(new DOMException('Editor closed', 'AbortError'));
-      node.className = css ? 'h5peditor-library-style' : 'h5peditor-library-script';
-      if (node instanceof HTMLLinkElement) { node.rel = 'stylesheet'; node.href = src; }
-      else { node.src = src; node.async = false; }
       node.onload = () => finish();
-      node.onerror = () => finish(new Error('H5P authoring code could not load. Check the connection and reload the authoring tools.'));
+      // One dropped asset can block the entire form. Retry a failed load in
+      // place, keeping the queue slot, CSS order and original timeout.
+      node.onerror = () => {
+        const failed = node;
+        node = createNode();
+        node.onload = failed.onload;
+        node.onerror = () => finish(new Error('H5P authoring code could not load. Check the connection and reload the authoring tools.'));
+        failed.onload = failed.onerror = null;
+        ownedCode.delete(failed); ownedCode.add(node);
+        failed.replaceWith(node);
+      };
       timer = setTimeout(() => finish(new Error('H5P authoring code timed out. Check the connection and reload the authoring tools.')), 15_000);
       codeAbort.signal.addEventListener('abort', cancel, { once: true });
       if (codeAbort.signal.aborted) cancel(); else { ownedCode.add(node); document.head.appendChild(node); }

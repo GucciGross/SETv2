@@ -241,12 +241,25 @@ with sync_playwright() as playwright:
                 const probe = document.createElement('div'); probe.id = 'set-style-scope-probe'; probe.className = 'canvas tabs-nav'; document.body.append(probe);
                 const css = getComputedStyle(probe); return [css.position, css.display, css.backgroundColor, css.padding, css.margin];
             }""")
+            if library.startswith("H5P.BranchingScenario"):
+                # A single dropped dependency must not strand the whole editor.
+                stylesheet = "**/api/h5p/assets/native/libraries/H5P.DragNBar-1.5/styles/drag-n-bar-form-manager.css*"
+                attempts = []
+                def drop_first(route):
+                    attempts.append(route.request.url)
+                    if len(attempts) == 1:
+                        route.abort("failed")
+                    else:
+                        route.continue_()
+                page.route(stylesheet, drop_first)
             native.get_by_label("Content type", exact=True).select_option(library)
             expect(native.locator(selector).first).to_be_visible(timeout=30000)
             assert page.locator('iframe[title^="Edit "], iframe.h5p-editor-iframe').count() == 0
             after = page.evaluate("""() => { const css = getComputedStyle(document.querySelector('#set-style-scope-probe')); return [css.position, css.display, css.backgroundColor, css.padding, css.margin]; }""")
             assert before == after, label + " leaked editor styles into SET"
             if library.startswith("H5P.BranchingScenario"):
+                page.unroute(stylesheet, drop_first)
+                assert len(attempts) == 2 and attempts[0] == attempts[1], "Expected one stylesheet retry"
                 # The optional editor tour is a device preference, not learner state.
                 tour = native.get_by_role("button", name="I got it", exact=True)
                 expect(tour).to_be_visible()
