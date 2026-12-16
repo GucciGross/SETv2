@@ -132,6 +132,10 @@ With the Model Context Protocol (MCP), a client such as Claude can request permi
 
 **Connector setup.** Set `APP_URL` to the exact SET origin your client uses, including any port. Keep `/.well-known/`, `/api/`, `/login` and `/oauth/consent` on that origin. Sign in and check the workspace and return address before approving access. See [MCP discovery and consent](docs/MCP_AUTHORIZATION.md) for the supported flow and disposable browser test. [Claude's remote connector](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) requires a reachable HTTPS endpoint on port 443. It cannot reach a loopback installation.
 
+### Keep existing notes in sync
+
+Under **Pages → Memory → Connect a source**, link an Obsidian vault, a Miyo chat folder, other Markdown files or selected Notion pages. Notion runs on the server. Windows can sync at sign-in, and compatible browsers can remember a folder and catch up when you reopen SET. Connections start private to your account. You decide whether to enable agent recall and whether workspace owners can manage access. See [setup, permissions and conflict recovery](docs/MEMORY_LINKS.md).
+
 ### Use SET as agent memory
 
 Connect an MCP client with read-only access and copy the instructions from **Settings → MCP**. Try asking “What are the steps for closing the returns desk? Check the latest procedure and link to it.”

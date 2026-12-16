@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useApp, type PageMeta } from '../stores/app';
 import { api, ApiError } from '../lib/api';
+import { watchFolders } from '../lib/memoryFolder';
 import { canAddWorkspace } from '../lib/cloudPlans';
 import { isRunNotebook } from '../lib/utils';
 import { Toasts } from './Toast';
@@ -193,6 +194,7 @@ export function AppShellInner() {
   const currentSpaceId = useApp((s) => s.currentSpaceId);
   const setCurrentSpace = useApp((s) => s.setCurrentSpace);
   const user = useApp((s) => s.user);
+  useEffect(() => user?.id ? watchFolders(user.id) : undefined, [user?.id]);
   const presence = useApp((s) => s.presence);
   const logout = useApp((s) => s.logout);
   const createPage = useApp((s) => s.createPage);

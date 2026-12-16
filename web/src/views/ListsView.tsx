@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { StartPageDraft } from '../components/PageDraftReview';
+import MemoryLinks from '../components/MemoryLinks';
 import { toast } from '../components/Toast';
 import { confirmDialog } from '../components/Confirm';
 import { useLongPress } from '../lib/useLongPress';
@@ -220,6 +221,7 @@ export function PagesList() {
           </button>
         )}
         <div className={`flex flex-wrap gap-2 ${canEdit ? 'max-sm:w-full' : ''}`}>
+          {spaceId && <MemoryLinks key={spaceId} spaceId={spaceId} canEdit={canEdit} />}
           {canEdit && <label
             className="set-btn inline-flex min-h-11 cursor-pointer items-center gap-1.5 focus-within:ring-2 focus-within:ring-set-accent"
             title="Import an Obsidian vault or Notion export (zip of .md files, images and CSVs)"

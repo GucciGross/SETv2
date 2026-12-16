@@ -28,7 +28,9 @@ test('memory rechecks membership on every lookup and shares the same read operat
       return { rows: member ? [{ role: 'viewer' }] : [] };
     }
     assert.ok(member);
-    assert.deepEqual(params, [spaceId, pageId, null, 3]);
+    assert.deepEqual(params, [spaceId, pageId, null, 3, userId]);
+    assert.match(sql, /memory_access\(\$1,\$5\)/);
+    assert.match(sql, /WHERE l\.agents/);
     return { rows: [{ id: pageId, title: 'Handover', lessons: [] }] };
   }) as any);
   const copilot = await tool.run(args, ctx);

@@ -44,6 +44,8 @@ import { myTasksRoutes, kitRoutes } from './team/mytasks.js';
 import { waitlistRoutes } from './waitlist.js';
 import { activityRoutes } from './team/activity.js';
 import { importZipRoutes } from './team/importZip.js';
+import { memoryLinkRoutes } from './spaces/memoryLinks.js';
+import { startNotionSync } from './spaces/notionSync.js';
 import { codegraphRoutes } from './team/codegraph.js';
 import { mcpRoutes } from './mcp/routes.js';
 import { mcpDiscovery } from './mcp/authorization.js';
@@ -141,6 +143,7 @@ async function main() {
     await waitlistRoutes(api);
     await activityRoutes(api);
     await importZipRoutes(api);
+    await api.register(memoryLinkRoutes);
     await codegraphRoutes(api);
     await mcpRoutes(api);
     await billingRoutes(api);
@@ -153,6 +156,8 @@ async function main() {
   }, { prefix: '/api' });
 
   await migrate();
+  const stopMemorySync = startNotionSync();
+  app.addHook('onClose', async () => stopMemorySync());
   await bus.init();
   if (config.seedDemo) await seed();
   const { initBriefScheduler } = await import('./study/briefScheduler.js');

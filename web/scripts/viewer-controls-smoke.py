@@ -75,6 +75,10 @@ with sync_playwright() as p:
                 f'pageerrors: {errors}\nconsole (last 60): {console[-60:]}\n\n' + body.inner_text(timeout=2000))
             raise
         expect(main.get_by_text('Import ZIP')).to_have_count(editable)
+        expect(main.get_by_role('button', name='Memory', exact=True)).to_have_count(1)
+        main.get_by_role('button', name='Memory', exact=True).click()
+        expect(page.get_by_role('button', name='Connect a source')).to_have_count(editable)
+        page.keyboard.press('Escape')
         main.get_by_role('button', name='Code graph').click()
         expect(main.get_by_role('checkbox', name='Create a new workspace for it')).to_have_count(editable)
         if viewer:

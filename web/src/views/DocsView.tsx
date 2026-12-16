@@ -391,6 +391,14 @@ SET speaks the **Model Context Protocol** (Streamable HTTP, OAuth 2.1 + PKCE). P
 
 **Auth flow:** the client discovers our authorization server via RFC 9728 metadata, registers itself (RFC 7591), and opens the consent page where you pick the workspace and **Read-only** or **Read & write** scope. Tokens are revocable from Settings → MCP, where owners also see per-tool analytics and full call logs.
 
+### Link existing notes
+
+Open **Pages → Memory → Connect a source** as an editor or owner. For Notion, enter selected page links and the integration secret. The server syncs these pages in the background. For Obsidian, Miyo or other Markdown folders, choose Windows sync at sign-in or use a compatible browser. Browser sync runs while SET is open and catches up when you return. Choose a dedicated folder. All Markdown files in its subfolders sync too.
+
+Open **Memory → Open notes** to read or edit the synced copies. Edits change the originals. If both copies change, review them and save matching text on both sides to resume syncing that note. Deletions stay local.
+
+Connections start private. Under **Privacy and connection**, choose whether to include excerpts in agent recall. Separately, you can let workspace owners read the notes and manage access by role and by person. Owners use **Manage access** to set read access and grant individual editors permission to change originals. Viewers can only read. Disabling management clears the grants.
+
 ### Use SET as agent memory
 
 Choose **Read only** and copy the agent instructions from **Settings → MCP**. Try asking “Where do we put returns at closing? Check the current SOP and link to the page.”
