@@ -1,7 +1,7 @@
 /** Browser-only fixtures: real SET shell and controls, synthetic agent and microphone. */
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { RouterProvider, createMemoryRouter, createRoutesFromElements, Outlet, Route, useLocation } from 'react-router-dom';
 import { CopilotKit } from '@copilotkit/react-core/v2';
 import { AbstractAgent } from '@ag-ui/client';
 import type { BaseEvent } from '@ag-ui/core';
@@ -100,17 +100,20 @@ function Surface() {
   </div>;
 }
 const agent = new FixtureAgent({ agentId: 'set_guide' });
-createRoot(document.getElementById('root')!).render(
-  <MemoryRouter initialEntries={[`/app/space/${spaceId}${startAt}${location.hash}`]}>
-    <CopilotKit selfManagedAgents={{ set_guide: agent }} enableInspector={false} showDevConsole={false}>
-      <CopilotCoreBridge /><CopilotInteractionProvider>
-        <Routes><Route path="/app/space/:spaceId" element={<AppShellInner />}>
-          {training && <Route path="paths" element={<PathsView />} />}
-          {training && <Route path="tasks" element={<MyTasksView />} />}
-          {training && <Route path="pages" element={<PagesList />} />}
-          <Route path="settings" element={<SettingsView />} /><Route path="*" element={<Surface />} /><Route index element={location.search.includes('dashboard') ? <DashboardView /> : <Surface />} />
-        </Route></Routes>
-      </CopilotInteractionProvider>
-    </CopilotKit>
-  </MemoryRouter>
-);
+// A data router, like production's main.tsx: pages that call useBlocker crash under MemoryRouter.
+function Shell() {
+  return <CopilotKit selfManagedAgents={{ set_guide: agent }} enableInspector={false} showDevConsole={false}>
+    <CopilotCoreBridge /><CopilotInteractionProvider><Outlet /></CopilotInteractionProvider>
+  </CopilotKit>;
+}
+const router = createMemoryRouter(createRoutesFromElements(
+  <Route element={<Shell />}>
+    <Route path="/app/space/:spaceId" element={<AppShellInner />}>
+      {training && <Route path="paths" element={<PathsView />} />}
+      {training && <Route path="tasks" element={<MyTasksView />} />}
+      {training && <Route path="pages" element={<PagesList />} />}
+      <Route path="settings" element={<SettingsView />} /><Route path="*" element={<Surface />} /><Route index element={location.search.includes('dashboard') ? <DashboardView /> : <Surface />} />
+    </Route>
+  </Route>
+), { initialEntries: [`/app/space/${spaceId}${startAt}${location.hash}`] });
+createRoot(document.getElementById('root')!).render(<RouterProvider router={router} />);
