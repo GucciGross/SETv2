@@ -18,7 +18,8 @@ const env = z
     // Optional RAGFlow integration (retrieval routed through a RAGFlow instance)
     RAGFLOW_URL: z.string().optional(),
     RAGFLOW_API_KEY: z.string().optional(),
-    APP_URL: z.string().default('http://localhost:5173'),
+    // An empty APP_URL (e.g. compose `APP_URL: ''`) means unset, not an invalid origin.
+    APP_URL: z.preprocess(v => (v === '' ? undefined : v), z.string().default('http://localhost:5173')),
     // ForwardEmail REST API (primary mail transport). Domain must be verified in the ForwardEmail account.
     FORWARDEMAIL_API_KEY: z.string().optional(),
     FORWARDEMAIL_DOMAIN: z.string().default('trainwithset.com'),
