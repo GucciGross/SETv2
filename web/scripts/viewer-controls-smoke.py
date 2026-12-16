@@ -27,6 +27,8 @@ with sync_playwright() as p:
         errors = []
         page = browser.new_page(viewport={'width': 1280, 'height': 900}, reduced_motion='reduce')
         page.on('pageerror', lambda error: errors.append(str(error)))
+        console = []
+        page.on('console', lambda message: console.append(f'{message.type}: {message.text[:600]}'))
         page.route('**/api/**', transport)
         page.goto(fixture + ('&viewer=1' if viewer else ''), wait_until='domcontentloaded')
         sidebar = page.locator('[data-tour-sidebar]')
@@ -66,8 +68,11 @@ with sync_playwright() as p:
             tag = 'viewer' if viewer else 'editor'
             out = Path('/tmp/copilot-controls'); out.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(out / f'viewer-controls-{tag}.png'), full_page=True)
+            # Never wait on the missing container here: a blank page is the thing being recorded.
+            body = page.locator('body')
             (out / f'viewer-controls-{tag}.txt').write_text(
-                f'url: {page.url}\npageerrors: {errors}\nscroll roots: {page.locator("[data-scroll-root]").count()}\n\n' + main.inner_text())
+                f'url: {page.url}\nscroll roots: {page.locator("[data-scroll-root]").count()}\n'
+                f'pageerrors: {errors}\nconsole (last 60): {console[-60:]}\n\n' + body.inner_text(timeout=2000))
             raise
         expect(main.get_by_text('Import ZIP')).to_have_count(editable)
         main.get_by_role('button', name='Code graph').click()
