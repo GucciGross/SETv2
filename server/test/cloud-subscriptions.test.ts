@@ -50,11 +50,17 @@ test('unpaid, unexpanded, duplicate and wrong-price subscriptions cannot grant a
   for (const patch of [
     { status: 'past_due' }, { status: 'paused' }, { status: 'canceled' }, { status: 'trialing' },
     { latest_invoice: 'in_unexpanded' }, { latest_invoice: { status: 'open', amount_paid: 1 } },
-    { latest_invoice: { status: 'paid', amount_paid: 0 } },
+    { latest_invoice: { status: 'void', amount_paid: 0 } },
     { items: { data: [{ ...item, price: { id: 'price_other' } }] } },
     { items: { data: [{ ...item, quantity: 2 }] } }, { items: { data: [item, item] } },
   ]) assert.equal(resolve(sub(patch))?.through, null);
   assert.equal(resolve(sub(), sub())?.through, null);
+});
+
+test('a paid $0 invoice from a 100% promotion code grants the period', () => {
+  const state = resolve(sub({ latest_invoice: { status: 'paid', amount_paid: 0 } }));
+  assert.equal(state?.status, 'active');
+  assert.equal(state?.through?.getTime(), 2e12);
 });
 test('Community does not mount subscriptions or perform a billing lookup', async t => {
   const env = process.env;

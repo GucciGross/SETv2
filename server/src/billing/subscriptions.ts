@@ -89,7 +89,9 @@ export function entitlement(subs: Stripe.Subscription[], spaceId: string, custom
   const item = sub.items.data[0];
   const validPlan = open.length <= 1 && sub.items.data.length === 1 && item.price.id === price && item.quantity === 1;
   const invoice = sub.latest_invoice;
-  const paid = invoice && typeof invoice !== 'string' && invoice.status === 'paid' && invoice.amount_paid > 0;
+  // A paid invoice unlocks the period, including a $0 invoice from a 100% promotion code
+  // (owner-issued free months). Unpaid invoices (open/void) never grant access.
+  const paid = invoice && typeof invoice !== 'string' && invoice.status === 'paid';
   const status = !canStart(sub.status) && !validPlan ? 'review'
     : sub.status === 'active' && !paid ? 'pending_payment' : sub.status;
   const end = status === 'active' ? Math.min(item.current_period_end, sub.cancel_at ?? Infinity) : null;
@@ -151,6 +153,8 @@ async function checkout(db: PoolClient, client: Stripe, row: Row, origin: string
   }
   const session = await client.checkout.sessions.create({
     mode: 'subscription', integration_identifier: 'set_cloud_jkzxpqtn',
+    // Owner-issued promotion codes (e.g. 100% off) are entered by the customer at Checkout.
+    allow_promotion_codes: true,
     customer, client_reference_id: id, metadata, subscription_data: { metadata },
     line_items: [{ price: price.id, quantity: 1 }],
     success_url: `${origin}?subscription=success`, cancel_url: `${origin}?subscription=cancel`,
