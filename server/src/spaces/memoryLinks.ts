@@ -12,7 +12,7 @@ const create = z
   .object({
     name,
     provider: z.enum(['notion', 'obsidian', 'miyo', 'markdown']),
-    mode: z.enum(['notion', 'windows', 'browser']),
+    mode: z.enum(['notion', 'windows', 'browser', 'obsidian', 'extension']),
     notion: notionInput.optional(),
     agents: z.boolean().default(false),
   })
@@ -21,7 +21,9 @@ const create = z
 const access = z
   .object({
     audience: z.enum(['owners', 'editors', 'members']),
-    grants: z.array(z.object({ userId: uuid, permission: z.enum(['none', 'read', 'edit']) }).strict()).max(500),
+    grants: z
+      .array(z.object({ userId: uuid, permission: z.enum(['none', 'read', 'edit']) }).strict())
+      .max(500),
   })
   .strict();
 type Space = { spaceId: string };
@@ -88,13 +90,39 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
       SELECT $1,$2,id,session_version,$4,$5,$6,$7,$8,$9 FROM users WHERE id=$3`,
       [id, spaceId, req.user!.id, name, provider, mode, digest(key), secret, agents],
     );
-    return { id, key: mode === 'windows' ? key : undefined };
+    return { id, key: mode === 'notion' || mode === 'browser' ? undefined : key };
+  });
+
+  // Re-pair the same folder without replacing its notes, base revisions or grants.
+  app.post<{ Params: Link }>(collection + '/:id/pair', async (req, reply) => {
+    const { spaceId, id } = req.params;
+    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    const parsed = z
+      .object({ mode: z.enum(['obsidian', 'extension']) })
+      .strict()
+      .safeParse(req.body);
+    if (!uuid.safeParse(id).success || !parsed.success) return invalid(reply);
+    const key = 'setmem_' + randomBytes(32).toString('hex');
+    const row = await one(
+      `UPDATE memory_links l SET mode=$4,key_hash=$5,source_hash=NULL,checked_at=NULL,
+         session_version=u.session_version
+       FROM users u JOIN memberships m ON m.user_id=u.id
+       WHERE l.id=$1 AND l.space_id=$2 AND l.user_id=$3 AND u.id=l.user_id
+         AND m.space_id=l.space_id AND m.role IN ('editor','owner')
+         AND l.mode IN ('browser','windows','obsidian','extension') RETURNING l.id`,
+      [id, spaceId, req.user!.id, parsed.data.mode, digest(key)],
+    );
+    return row ? { key } : missing(reply);
   });
 
   app.patch<{ Params: Link }>(collection + '/:id', async (req, reply) => {
     const { spaceId, id } = req.params;
     if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
-    const parsed = z.object({ managed: z.boolean(), agents: z.boolean() }).partial().strict().safeParse(req.body);
+    const parsed = z
+      .object({ managed: z.boolean(), agents: z.boolean() })
+      .partial()
+      .strict()
+      .safeParse(req.body);
     if (!uuid.safeParse(id).success || !parsed.success) return invalid(reply);
     // Turning off management also clears every explicit share.
     const row = await one(
@@ -154,11 +182,10 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
     const { spaceId, id } = req.params;
     if (!(await requireSpace(req, reply, spaceId))) return;
     if (!uuid.safeParse(id).success) return invalid(reply);
-    const removed = await one('DELETE FROM memory_links WHERE id=$1 AND space_id=$2 AND user_id=$3 RETURNING id', [
-      id,
-      spaceId,
-      req.user!.id,
-    ]);
+    const removed = await one(
+      'DELETE FROM memory_links WHERE id=$1 AND space_id=$2 AND user_id=$3 RETURNING id',
+      [id, spaceId, req.user!.id],
+    );
     return removed ? { ok: true } : missing(reply);
   });
 
@@ -200,7 +227,9 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
       AND n.revision IN ($5,$6) RETURNING n.revision`,
       [spaceId, req.user!.id, id, text, digest(text), parsed.data.revision],
     );
-    return row ?? reply.code(409).send({ error: 'Note changed or access ended. Reopen the note to compare.' });
+    return (
+      row ?? reply.code(409).send({ error: 'Note changed or access ended. Reopen the note to compare.' })
+    );
   });
 
   app.post<{ Params: Link }>(collection + '/:id/sync', async (req, reply) => {
@@ -212,6 +241,6 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
   app.post('/memory-sync', async (req, reply) => {
     const key = req.headers.authorization?.match(/^Bearer (setmem_[0-9a-f]{64})$/)?.[1];
     if (!key) return reply.code(401).send({ error: 'Connection key required.' });
-    return device({ mode: 'windows', tokenHash: digest(key) }, req.body, reply);
+    return device({ mode: 'paired', tokenHash: digest(key) }, req.body, reply);
   });
 }

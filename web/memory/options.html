@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SET Memory</title>
+  <style>
+    body {
+      background: #171816;
+      color: #f3efdf;
+      font: 16px/1.55 system-ui;
+      margin: auto;
+      padding: clamp(22px, 7vw, 95px) 24px;
+      max-width: 36rem;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 18px;
+      letter-spacing: 0.03em;
+    }
+    h1 {
+      font:
+        normal 2.5rem/1.1 Georgia,
+        serif;
+      margin: 36px 0 12px;
+    }
+    p {
+      color: #c2c1b5;
+      margin: 8px 0 20px;
+      overflow-wrap: anywhere;
+    }
+    strong {
+      color: #f3efdf;
+    }
+    input,
+    button {
+      box-sizing: border-box;
+      font: inherit;
+      border-radius: 8px;
+      padding: 10px 14px;
+      border: 1px solid #68685d;
+      background: transparent;
+      color: inherit;
+    }
+    button {
+      cursor: pointer;
+      margin: 4px 10px 0 0;
+    }
+    input {
+      width: 100%;
+      margin: 6px 0 12px;
+    }
+    button[type='submit'] {
+      background: #ff9463;
+      border: none;
+      color: #171816;
+      font-weight: 600;
+    }
+    button:disabled {
+      opacity: 0.55;
+    }
+    :focus-visible {
+      outline: 2px solid #ff9463;
+      outline-offset: 3px;
+    }
+    article {
+      border-top: 1px solid #57574e;
+      margin-top: 22px;
+      padding-top: 18px;
+      overflow-wrap: anywhere;
+    }
+    [role='alert'] {
+      color: #ffac85;
+    }
+  </style>
+  <header><img alt="" src="icon.png" width="34" height="34" /><strong>SET Memory</strong></header>
+  <h1>Connect a folder</h1>
+  <p>
+    In SET, open Pages → Memory and copy your pairing code. Choose only notes you want on
+    <strong id="host"></strong>. Changes to Markdown files sync both ways, including subfolders.
+  </p>
+  <form>
+    <label>Pairing code<input type="password" autocomplete="off" required id="code" /></label>
+    <button type="submit">Choose folder</button>
+  </form>
+  <p role="alert"></p>
+  <section aria-label="Paired folders"></section>
+  <p>
+    Keep your browser running. You can close all SET tabs. Allow access on every visit if prompted. To revoke
+    access and remove the synced copy, disconnect in SET.
+  </p>
+  <script src="options.js"></script>
+</html>

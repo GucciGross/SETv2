@@ -1,10 +1,7 @@
 import { api, getToken } from './api';
 
-type Directory = FileSystemDirectoryHandle & {
-  entries(): AsyncIterableIterator<[string, FileSystemHandle]>;
-  queryPermission(opts: { mode: 'readwrite' }): Promise<PermissionState>;
-  requestPermission(opts: { mode: 'readwrite' }): Promise<PermissionState>;
-};
+import { sha, folderNotes, syncNotes, type Directory } from './memoryTransfer';
+
 export const chooseFolder = (
   window as Window & {
     showDirectoryPicker?: (opts: { mode: 'readwrite' }) => Promise<Directory>;
@@ -12,7 +9,6 @@ export const chooseFolder = (
 ).showDirectoryPicker?.bind(window);
 
 type Pair = { id: string; account: string; space: string; root: string; folder: Directory };
-type Entry = { key: string; current: string; base: string };
 const options = { mode: 'readwrite' } as const;
 const handles = new Map<string, Pair>();
 const running = new Set<string>();
@@ -41,29 +37,6 @@ async function stored(action: 'put' | 'delete' | 'list', pair?: Pair) {
   });
 }
 
-async function sha(value: string) {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('');
-}
-
-async function* walk(dir: Directory, path = ''): AsyncGenerator<[string, FileSystemFileHandle]> {
-  for await (const [name, handle] of dir.entries()) {
-    if (name.startsWith('.') || name === 'node_modules') continue;
-    if (handle.kind === 'directory') yield* walk(handle as Directory, path + name + '/');
-    else if (/\.(md|markdown)$/i.test(name)) yield [path + name, handle as FileSystemFileHandle];
-  }
-}
-
-async function read(file: FileSystemFileHandle) {
-  const snapshot = await file.getFile();
-  if (snapshot.size > 1024 * 1024) throw Error('File too large');
-  const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await snapshot.arrayBuffer());
-  const prefix = raw.match(/^\uFEFF?(?:---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$))?/)?.[0] ?? '';
-  const markdown = raw.slice(prefix.length).replace(/\r\n/g, '\n');
-  if (!markdown.trim() || markdown.length > 200000 || markdown.includes('\0')) throw Error('Unsupported text');
-  return { raw, prefix, markdown };
-}
-
 async function sync(pair: Pair, token: string, active: () => boolean) {
   const { id, space, folder, root } = pair;
   function check() {
@@ -73,52 +46,8 @@ async function sync(pair: Pair, token: string, active: () => boolean) {
     check();
     return api.post<T>('/spaces/' + space + '/memory-links/' + id + '/sync', { root, command });
   }
-  const { entries } = await call<{ entries: Entry[] }>({ op: 'list' });
   if ((await folder.queryPermission(options)) !== 'granted') return;
-  const prior = new Map(entries.map((e) => [e.key, e]));
-  const issues: { key: string; reason: string }[] = [];
-  for await (const [path, file] of walk(folder)) {
-    check();
-    const key = await sha(path);
-    const e = prior.get(key);
-    prior.delete(key);
-    try {
-      const { raw, prefix, markdown } = await read(file);
-      const local = await sha(markdown);
-      if (e?.current === local) {
-        if (e.base !== local) await call({ op: 'ack', key, expected: local });
-      } else if (!e || e.current === e.base) {
-        await call({
-          op: 'put',
-          key,
-          title: file.name.replace(/\.(md|markdown)$/i, '').slice(0, 160),
-          markdown,
-          expected: e?.base ?? null,
-        });
-      } else if (local === e.base) {
-        const expected = e.current;
-        const { markdown: next } = await call<{ markdown: string }>({ op: 'get', key, expected });
-        if ((await sha(next)) !== expected) throw Error('Changed revision');
-        const out = await file.createWritable();
-        try {
-          await out.write(prefix + (raw.includes('\r\n') ? next.replace(/\n/g, '\r\n') : next));
-          if ((await read(file)).raw !== raw) throw Error('Changed file');
-          check();
-          await out.close();
-        } catch (error) {
-          await out.abort().catch(() => {});
-          throw error;
-        }
-        if ((await sha((await read(file)).markdown)) !== expected) throw Error('Verify saved copy');
-        await call({ op: 'ack', key, expected });
-      } else issues.push({ key, reason: 'conflict' });
-    } catch (error) {
-      if ([401, 403].includes((error as { status: number }).status)) throw error;
-      issues.push({ key, reason: 'error' });
-    }
-  }
-  for (const key of prior.keys()) issues.push({ key, reason: 'missing' });
-  await call({ op: 'report', issues: issues.slice(0, 5000) });
+  await syncNotes(folderNotes(folder), call, check);
 }
 
 function wake() {

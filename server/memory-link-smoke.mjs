@@ -50,7 +50,13 @@ const list = { op: 'list' };
 await sync(member, list);
 await sync(other, list, 403);
 await sync(owner, list, 403);
-const first = { op: 'put', key, title: 'Field guide', markdown: 'Only Saturn has these rings', expected: null };
+const first = {
+  op: 'put',
+  key,
+  title: 'Field guide',
+  markdown: 'Only Saturn has these rings',
+  expected: null,
+};
 await Promise.all([sync(member, first), sync(member, first)]);
 const notes = (await api(member, link + '/notes')).notes;
 assert.equal(notes.length, 1);
@@ -110,16 +116,48 @@ await privacy(true);
 assert.deepEqual(await lookup(other), []);
 await api(other, note, undefined, 404);
 await api(owner, link, undefined, 404, 'DELETE');
-console.log('PASS owner routing, user overrides, role ceiling, agent revocation, guarded edits and two-way sync');
+console.log(
+  'PASS owner routing, user overrides, role ceiling, agent revocation, guarded edits and two-way sync',
+);
 const win = await api(member, url, { ...data, mode: 'windows' });
-const device = (status = 200) => api({ token: win.key }, '/memory-sync', { root, command: list }, status);
-await device();
-await api(owner, space + '/members/' + member.user.id, { role: 'viewer' }, 200, 'PATCH');
-await device(403);
+const extension = await api(member, url, { ...data, mode: 'extension', provider: 'miyo' });
+const plugin = await api(member, url, { ...data, mode: 'obsidian' });
+const device = (pair, status = 200, command = list, folder = root) =>
+  api({ token: pair.key }, '/memory-sync', { root: folder, command }, status);
+for (const pair of [win, extension, plugin]) {
+  assert.match(pair.key, /^setmem_[0-9a-f]{64}$/);
+  assert.deepEqual((await device(pair)).entries, []);
+  await device(pair, 409, list, hash('other-folder'));
+}
+await api(viewer, url, { ...data, mode: 'extension' }, 403);
+await api(owner, link + '/pair', { mode: 'extension' }, 404);
+await api(viewer, link + '/pair', { mode: 'obsidian' }, 403);
+await device(extension, 200, first);
+await device(extension, 200, first);
+assert.equal((await device(extension)).entries.length, 1);
+assert.deepEqual((await device(plugin)).entries, []);
+assert.deepEqual(
+  (await api(owner, url)).links.map((l) => l.id),
+  [id],
+);
+const switched = await api(member, link + '/pair', { mode: 'obsidian' });
 await sync(member, list, 403);
+assert.equal((await device(switched)).entries[0].current, hash('New local copy'));
+const replacement = await api(member, link + '/pair', { mode: 'extension' });
+await device(switched, 403);
+assert.equal((await device(replacement)).entries[0].current, hash('New local copy'));
+assert.equal((await api(owner, note)).editable, false);
+console.log(
+  'PASS independent plugin and extension pairing, retries, retained notes and immediate key rotation',
+);
+await api(owner, space + '/members/' + member.user.id, { role: 'viewer' }, 200, 'PATCH');
+for (const pair of [win, plugin, extension, replacement]) await device(pair, 403);
 await api(owner, space + '/members/' + member.user.id, { role: 'editor' }, 200, 'PATCH');
-await api(member, url + '/' + win.id, undefined, 200, 'DELETE');
-await device(403);
+for (const pair of [win, plugin, extension]) {
+  await api(member, url + '/' + pair.id, undefined, 200, 'DELETE');
+  await device(pair, 403);
+}
 await api(member, link, undefined, 200, 'DELETE');
+await device(replacement, 403);
 await api(member, note, undefined, 404);
 console.log('PASS permission changes and disconnection stop device access');

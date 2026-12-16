@@ -6,13 +6,39 @@ Open **Pages → Memory → Connect a source**. Choose a source, give the connec
 
 | Source | One-time setup | When it runs |
 | --- | --- | --- |
+| Obsidian on Mac or Windows | Choose **Obsidian plugin**. Enable SET Memory in the vault, choose the folder and paste your pairing code. | While the vault is open. You can quit the browser. |
+| Miyo, Obsidian or a Markdown folder on Mac or Windows | Choose **Chrome or Edge extension**. Load the add-on once, paste your code and choose a folder. | While the browser runs. Close all SET tabs and the extension settings. |
 | Notion | Give an integration read and update access to the selected text pages. Enter up to 30 page links or IDs and the integration secret in SET. | The API server checks the pages in the background, even after you close SET. |
 | Obsidian, Miyo or Markdown on Windows | Select **Windows**, download SET Memory, open it, paste the pairing code, approve startup and choose a folder. Verify the destination before accepting. | A notification-area app starts at Windows sign-in. It syncs while the account is signed in, even with the browser closed. |
 | Local folder in a supported desktop browser | Select **This browser**, choose the folder and allow read and write access. Choose persistent access if offered. | The browser checks while SET is open under your account and catches up when you return. Use **Renew folder access** if prompted. Clearing site data removes remembered folders. |
 
-Check **Memory** for the last completed pass and issues. Allow about 30 seconds between checks, plus processing time. Sleeping devices, suspended tabs and offline systems catch up when available. A lost connection can require reauthorization. No command-line process is required.
+Check **Memory** for the last completed pass and issues. Allow about a minute between extension checks or 30 seconds for other methods, plus processing time. Sleeping devices, suspended tabs and offline systems catch up when available. A lost connection can require reauthorization. No command-line process is required.
 
 Use one connection per source. If Obsidian and Miyo use the same files, connect the folder only once. Use a dedicated folder you have permission to share. Keep secrets, configuration and personal material you do not want on the SET server outside it. The first pass creates a separate note for each source file. Files added later are picked up automatically. Previous ZIP imports and ordinary shared pages remain separate and retain their existing visibility.
+
+## Close SET and keep syncing
+
+Both add-ons work with Markdown files on your computer. Choose **one** method per folder. For Miyo, use the folder where Miyo already saves chats. If that folder is inside a vault, the Obsidian plugin can handle both. New chats appear once Miyo writes them to disk. SET never needs your ChatGPT or Claude credentials.
+
+### Obsidian desktop
+
+1. In SET choose **Set up Obsidian plugin** and **Download plugin**. Unzip it. Put the **set-memory** folder containing `main.js` and `manifest.json` under your vault’s `.obsidian/plugins/` directory. Create the plugins directory if needed. Press **Command + Shift + .** in Finder to show hidden folders.
+2. Restart Obsidian 1.8.7 or later. In **Settings → Community plugins**, enable community plugins and **SET Memory**. Review the plugin before enabling it. Only use a trusted vault and SET server.
+3. Under **Settings → SET Memory**, choose a folder and paste the private code from SET. Select **Connect and sync**. Choosing **Entire vault** includes every supported note in that vault.
+4. Check the status under **SET Memory**. It resumes when you reopen that vault. The plugin stores the pairing in Obsidian’s local storage on this device, outside the vault files.
+
+### Chrome or Edge desktop
+
+1. Choose **Set up Chrome or Edge extension** and **Download extension**. Unzip the package into a permanent folder outside your notes. Use a current desktop browser with folder access.
+2. In `chrome://extensions` or `edge://extensions`, enable **Developer mode** and select **Load unpacked**. Choose the folder containing `manifest.json`. This is a manually loaded extension. Managed browsers may restrict this option.
+3. Open **SET Memory** from the extensions menu. Paste the code, choose your notes folder and confirm the SET address. Select **Allow on every visit** if offered. Chrome may ask again on a subsequent visit. If the extension shows **!**, open it to check for conflicts or renew permission.
+4. Leave the browser running. Checks resume when you restart the browser. The extension stores its pairing and folder handle in the local browser profile. It runs without access to your browsing history or SET sign-in session.
+
+### Change devices or switch sync methods
+
+Open the existing connection’s **Privacy and connection** section. Choose **Use Obsidian plugin**, **Use Chrome or Edge extension** or **Pair again**. Confirm **Replace pairing** and select the **same folder** in the add-on. The old pairing stops working. Existing notes, pending edits and access settings remain. To connect unrelated files, create a new connection instead. Use **Forget folder** to clear obsolete local pairings.
+
+The download is specific to your SET address and contains no credentials. Treat the separate pairing code like a password. It can read and edit that connection even after you sign out of SET. Use a private device profile. **Forget folder** stops local sync. **Disconnect** in SET revokes the key and deletes the server copies. To update a manually installed add-on, download it from the same SET server, replace its files in place and reload the extension or restart Obsidian.
 
 ## Control access
 
@@ -37,3 +63,5 @@ Use HTTPS or a loopback development origin. Keep a strong, stable `JWT_SECRET` o
 The web Docker build compiles the Windows helper from `web/desktop/Memory.cs` for .NET Framework 4.7.2. The generated binary is unsigned. Review the source and sign the binary for managed distribution. A standalone Vite build needs the executable served separately at `/SET-Memory.exe` for this option. Browser folder access depends on the browser's [file permission model](https://developer.chrome.com/blog/persistent-permissions-for-the-file-system-access-api).
 
 For the regression check, follow AGENTS.md and run `SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 node server/memory-link-smoke.mjs` against an isolated test instance on the selected loopback port. It creates synthetic accounts and notes. It never connects to an external provider.
+
+With Python Playwright and its Chromium browser installed, run `SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 python3 web/scripts/memory-addons-smoke.py` against the same disposable build. This creates a fictional account, downloads both packages and tests the background extension and browser restart in a temporary profile. Its test directory uses origin-private storage. Check real folder permissions and Obsidian with a separate synthetic vault on each target OS before distribution.

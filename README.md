@@ -134,7 +134,7 @@ With the Model Context Protocol (MCP), a client such as Claude can request permi
 
 ### Keep existing notes in sync
 
-Under **Pages → Memory → Connect a source**, link an Obsidian vault, a Miyo chat folder, other Markdown files or selected Notion pages. Notion runs on the server. Windows can sync at sign-in, and compatible browsers can remember a folder and catch up when you reopen SET. Connections start private to your account. You decide whether to enable agent recall and whether workspace owners can manage access. See [setup, permissions and conflict recovery](docs/MEMORY_LINKS.md).
+Under **Pages → Memory → Connect a source**, link an Obsidian vault, a Miyo chat folder, other Markdown files or selected Notion pages. On Mac and Windows, the Obsidian plugin syncs while your vault is open. The Chrome or Edge extension syncs local folders while the browser runs. You can close SET with either option. Notion runs on the server. Connections start private to your account. You decide whether to enable agent recall and whether workspace owners can manage access. See [setup, permissions and conflict recovery](docs/MEMORY_LINKS.md).
 
 ### Use SET as agent memory
 

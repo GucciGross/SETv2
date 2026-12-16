@@ -9,13 +9,22 @@ import { confirmDialog } from './Confirm';
 
 const providers = { obsidian: 'Obsidian', notion: 'Notion', miyo: 'Miyo', markdown: 'Markdown folder' };
 type Provider = keyof typeof providers;
+const methods = {
+  obsidian: 'Obsidian plugin',
+  extension: 'Chrome or Edge extension',
+  browser: 'Open SET tab',
+  windows: 'Windows app',
+  notion: 'Notion server sync',
+};
+type Method = keyof typeof methods;
+type Addon = 'obsidian' | 'extension';
 type Grant = { userId: string; permission: 'none' | 'read' | 'edit' };
 type Connection = {
   id: string;
   creator: string;
   name: string;
   provider: Provider;
-  mode: 'browser' | 'windows' | 'notion';
+  mode: Method;
   mine: boolean;
   manage: boolean;
   managed: boolean;
@@ -74,12 +83,13 @@ function Room({
 }: Props & { account: string; initial: string | null; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [links, setLinks] = useState<Connection[]>([]);
-  const [mode, setMode] = useState<'list' | 'add' | 'access' | 'notes' | 'windows' | 'note'>(
+  const [mode, setMode] = useState<'list' | 'add' | 'access' | 'notes' | 'pair' | 'note'>(
     initial ? 'note' : 'list',
   );
   const [linkId, select] = useState('');
   const [note, setNote] = useState(initial);
   const [pairing, setPairing] = useState('');
+  const [method, setMethod] = useState<Method>('obsidian');
   const [saving, setSaving] = useState('');
   const [issue, error] = useState('');
   const [tick, bump] = useState(0);
@@ -90,6 +100,38 @@ function Room({
     error('');
     setPairing('');
     bump((n) => n + 1);
+  }
+  function paired(id: string, method: Method, key?: string) {
+    back();
+    if (key) {
+      select(id);
+      setPairing(location.origin + ' ' + key);
+      setMethod(method);
+      setMode('pair');
+    }
+  }
+  async function replace(link: Connection, next: Addon) {
+    if (
+      !(await confirmDialog({
+        title: 'Pair with the ' + methods[next] + '?',
+        body: 'This stops the previous connection. Choose the same folder when pairing. All existing notes and access settings stay in place, including permission to edit your files.',
+        confirmLabel: 'Replace pairing',
+      }))
+    )
+      return;
+    setSaving(link.id);
+    try {
+      const result = await api.post(url + '/' + link.id + '/pair', { mode: next });
+      setLinks((rows) =>
+        rows.map((row) => (row.id === link.id ? { ...row, checkedAt: null, mode: next } : row)),
+      );
+      await forgetFolder(link.id).catch(() => {});
+      paired(link.id, next, result.key);
+    } catch (e) {
+      error(problem(e));
+    } finally {
+      setSaving('');
+    }
   }
   useEffect(() => {
     const el = dialog.current!;
@@ -189,23 +231,24 @@ function Room({
               <li className="space-y-2 py-4" key={l.id}>
                 <p className="break-words text-lg font-semibold">{l.name}</p>
                 <p className="text-set-dim">
-                  {providers[l.provider]} · {l.managed ? 'Managed by owners' : 'Private'} · {l.count} notes
+                  {providers[l.provider]} · {methods[l.mode]} · {l.managed ? 'Managed by owners' : 'Private'}{' '}
+                  · {l.count} notes
                 </p>
                 <p>
                   {l.failed
                     ? 'Connection failed. Check source access.'
                     : l.checkedAt
                       ? 'Last checked ' + new Date(l.checkedAt).toLocaleString()
-                      : l.mode === 'windows'
-                        ? 'Waiting for Windows setup'
-                        : 'Waiting for first sync'}
+                      : 'Waiting for first sync'}
                 </p>
                 {!!l.issues.length && (
                   <details>
-                    <summary className="cursor-pointer text-set-accent">{l.issues.length} need attention</summary>
+                    <summary className="cursor-pointer text-set-accent">
+                      {l.issues.length} need attention
+                    </summary>
                     <p>
-                      For conflicts, save matching text in both copies to resume. Restore missing originals at the
-                      same location.
+                      For conflicts, save matching text in both copies to resume. Restore missing originals at
+                      the same location.
                     </p>
                     {l.issues.map((i, j) => (
                       <p key={j}>
@@ -236,7 +279,10 @@ function Room({
                     </button>
                   )}
                   {l.mine && l.mode === 'browser' && hasFolder(l.id) && (
-                    <button className={action} onClick={() => grantFolder(l.id)?.catch((e) => error(problem(e)))}>
+                    <button
+                      className={action}
+                      onClick={() => grantFolder(l.id)?.catch((e) => error(problem(e)))}
+                    >
                       Renew folder access
                     </button>
                   )}
@@ -252,8 +298,8 @@ function Room({
                         disabled={saving === l.id || !canEdit}
                         onChange={(e) => change(l, { managed: e.target.checked })}
                       />
-                      Let workspace owners read these notes and grant others access, including permission to edit
-                      my originals.
+                      Let workspace owners read these notes and grant others access, including permission to
+                      edit my originals.
                     </label>
                     <label className="flex items-start gap-2 py-2">
                       <input
@@ -265,7 +311,25 @@ function Room({
                       />
                       Include excerpts in agent recall for accounts with access.
                     </label>
-                    <button className="set-btn-ghost min-h-11 text-set-err" onClick={() => change(l)}>
+                    {canEdit && l.mode !== 'notion' && (
+                      <div className="my-2 flex flex-wrap gap-2">
+                        {(['obsidian', 'extension'] as const).map((next) => (
+                          <button
+                            key={next}
+                            className={action}
+                            disabled={saving === l.id}
+                            onClick={() => replace(l, next)}
+                          >
+                            {l.mode === next ? 'Pair again' : 'Use ' + methods[next]}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <button
+                      className="set-btn-ghost min-h-11 text-set-err"
+                      disabled={saving === l.id}
+                      onClick={() => change(l)}
+                    >
                       Disconnect
                     </button>
                   </details>
@@ -275,55 +339,63 @@ function Room({
           </ul>
         </>
       )}
-      {mode === 'add' && canEdit && (
-        <Connect
-          url={url}
-          account={account}
-          space={spaceId}
-          done={(key) => {
-            back();
-            if (key) {
-              setPairing(location.origin + ' ' + key);
-              setMode('windows');
-            }
-          }}
-        />
-      )}
-      {mode === 'windows' && (
-        <div className="space-y-4">
+      {mode === 'add' && canEdit && <Connect url={url} account={account} space={spaceId} done={paired} />}
+      {mode === 'pair' && current?.checkedAt && current.mode === method ? (
+        <div className="space-y-4" role="status">
           <p>
-            Open SET Memory once on the Windows PC with your folder. Choose the folder and allow startup at sign-in
-            to keep syncing when SET is closed.
+            {current.name} connected. {current.count} notes. You can close SET.
           </p>
-          <a className={action} href="/SET-Memory.exe" download>
-            <Download size={16} /> Download SET Memory
-          </a>
-          <p>Copy the pairing code into the app. Keep it private. It works only with this connection.</p>
-          <button
-            className={primary}
-            onClick={async (e) => {
-              const el = e.currentTarget;
-              try {
-                await navigator.clipboard.writeText(pairing);
-                el.textContent = 'Copied';
-              } catch {
-                error('Select the code below to copy it.');
-              }
-            }}
-          >
-            Copy pairing code
+          <button className={primary} onClick={back}>
+            View connections
           </button>
-          <details>
-            <summary>Show code</summary>
-            <input
-              className="set-input"
-              aria-label="Pairing code"
-              readOnly
-              value={pairing}
-              onFocus={(e) => e.currentTarget.select()}
-            />
-          </details>
         </div>
+      ) : (
+        mode === 'pair' && (
+          <div className="space-y-4">
+            {method === 'extension' || method === 'obsidian' ? (
+              <Setup method={method} error={error} />
+            ) : (
+              <>
+                <p>
+                  Open SET Memory once on the Windows PC with your folder. Choose the folder and allow startup
+                  at sign-in to keep syncing when SET is closed.
+                </p>
+                <a className={action} href="/SET-Memory.exe" download>
+                  <Download size={16} /> Download SET Memory
+                </a>
+              </>
+            )}
+            <p>
+              Paste this private code only into{' '}
+              {method === 'windows' ? 'SET Memory' : 'the SET Memory add-on'} for {location.host}. It grants
+              access to this connection.
+            </p>
+            <button
+              className={primary}
+              onClick={async (e) => {
+                const el = e.currentTarget;
+                try {
+                  await navigator.clipboard.writeText(pairing);
+                  el.textContent = 'Copied';
+                } catch {
+                  error('Select the code below to copy it.');
+                }
+              }}
+            >
+              Copy pairing code
+            </button>
+            <details>
+              <summary>Show code</summary>
+              <input
+                className="set-input"
+                aria-label="Pairing code"
+                readOnly
+                value={pairing}
+                onFocus={(e) => e.currentTarget.select()}
+              />
+            </details>
+          </div>
+        )
       )}
       {mode === 'access' && current?.manage && <Access link={current} space={spaceId} done={back} />}
       {mode === 'notes' && current && (
@@ -343,6 +415,57 @@ function Room({
   );
 }
 
+function Setup({ method, error }: { method: Addon; error: (msg: string) => void }) {
+  const plugin = method === 'obsidian';
+  return (
+    <>
+      <h3 className="font-semibold">{methods[method]} · Mac and Windows</h3>
+      <button
+        className={action}
+        onClick={async () => {
+          try {
+            const { downloadAddon } = await import('../lib/memoryDownload');
+            await downloadAddon(method);
+          } catch (e) {
+            error(problem(e));
+          }
+        }}
+      >
+        <Download size={16} /> Download {plugin ? 'plugin' : 'extension'}
+      </button>
+      <ol className="list-decimal space-y-2 pl-5">
+        {plugin ? (
+          <>
+            <li>
+              Unzip and put the <strong>set-memory</strong> folder in your vault’s{' '}
+              <strong>.obsidian/plugins</strong> folder. On Mac, press ⌘ Shift . in Finder to show hidden
+              folders.
+            </li>
+            <li>Restart Obsidian. Under Settings → Community plugins, enable SET Memory.</li>
+            <li>
+              In SET Memory settings, choose a folder, paste your code and select{' '}
+              <strong>Connect and sync</strong>. Sync resumes whenever you open the vault.
+            </li>
+          </>
+        ) : (
+          <>
+            <li>Unzip the download and keep the folder on this computer.</li>
+            <li>
+              Open <strong>chrome://extensions</strong> or <strong>edge://extensions</strong>. Turn on
+              Developer mode and choose <strong>Load unpacked</strong>. Select the folder containing
+              manifest.json.
+            </li>
+            <li>
+              In SET Memory, paste the code and choose your folder. Allow access on every visit if offered.
+              Sync runs while the browser is running.
+            </li>
+          </>
+        )}
+      </ol>
+    </>
+  );
+}
+
 function Connect({
   space,
   account,
@@ -352,11 +475,11 @@ function Connect({
   space: string;
   account: string;
   url: string;
-  done: (key?: string) => void;
+  done: (id: string, mode: Method, key?: string) => void;
 }) {
   const [provider, setProvider] = useState<Provider>('obsidian');
   const [name, setName] = useState('');
-  const [mode, setMode] = useState(chooseFolder ? 'browser' : 'windows');
+  const [mode, setMode] = useState<Method>('obsidian');
   const [busy, setBusy] = useState(false);
   const [issue, error] = useState('');
   const notion = provider === 'notion';
@@ -399,7 +522,7 @@ function Connect({
               throw Error('Allow site storage so SET can remember your folder.');
             }
           }
-          done(result.key);
+          done(result.id, notion ? 'notion' : mode, result.key);
         } catch (e) {
           if ((e as Error).name !== 'AbortError') error(problem(e));
         } finally {
@@ -412,7 +535,10 @@ function Connect({
         <select
           className="set-input mt-1 min-h-11"
           value={provider}
-          onChange={(e) => setProvider(e.target.value as Provider)}
+          onChange={(e) => {
+            setProvider(e.target.value as Provider);
+            setMode(e.target.value === 'obsidian' ? 'obsidian' : 'extension');
+          }}
         >
           {Object.entries(providers).map(([k, v]) => (
             <option key={k} value={k}>
@@ -443,32 +569,48 @@ function Connect({
             <input className="set-input mt-1" name="token" type="password" required autoComplete="off" />
           </label>
           <p>
-            Give the integration read and update access to these text pages. SET stores the secret encrypted and
-            checks the pages in the background.
+            Give the integration read and update access to these text pages. SET stores the secret encrypted
+            and checks the pages in the background.
           </p>
         </>
       ) : (
         <>
           <label className="block">
             Sync method
-            <select className="set-input mt-1 min-h-11" value={mode} onChange={(e) => setMode(e.target.value)}>
-              <option value="windows">Windows · Run at sign-in</option>
+            <select
+              className="set-input mt-1 min-h-11"
+              value={mode}
+              onChange={(e) => setMode(e.target.value as Method)}
+            >
+              <option value="obsidian">Obsidian plugin · Mac and Windows</option>
+              <option value="extension">Chrome or Edge extension · Mac and Windows</option>
               {chooseFolder && <option value="browser">This browser · While SET is open</option>}
+              <option value="windows">Windows app · Run at sign-in</option>
             </select>
           </label>
           <p>
-            Choose a dedicated folder. All Markdown files in it and its subfolders, including new ones, will sync.
-            SET edits change the originals.
+            Choose a dedicated folder. All Markdown files in it and its subfolders, including new ones, will
+            sync. SET edits change the originals.
           </p>
-          {mode === 'browser' ? (
+          {mode === 'obsidian' ? (
+            <p>
+              Enable the plugin once in Obsidian. Sync runs while this vault is open, even with your browser
+              closed. For Miyo, choose a folder inside the vault.
+            </p>
+          ) : mode === 'extension' ? (
+            <p>
+              Load the extension once in Developer mode. Sync runs while Chrome or Edge is running, even with
+              all SET tabs closed. For Miyo, choose the folder where it saves Markdown.
+            </p>
+          ) : mode === 'browser' ? (
             <p>
               Allow access on every visit if prompted. This browser checks while SET is open and catches up
               automatically when you return.
             </p>
           ) : (
             <p>
-              Install the Windows app once for background sync. For direct folder access, use a desktop browser
-              that supports the folder picker.
+              Install the Windows app once for background sync. For direct folder access, use a desktop
+              browser that supports the folder picker.
             </p>
           )}
         </>
@@ -479,7 +621,7 @@ function Connect({
         </p>
       )}
       <button className={primary} disabled={busy || !name.trim()}>
-        {notion ? 'Connect Notion' : mode === 'browser' ? 'Choose folder' : 'Set up Windows sync'}
+        {notion ? 'Connect Notion' : mode === 'browser' ? 'Choose folder' : 'Set up ' + methods[mode]}
       </button>
     </form>
   );
@@ -500,8 +642,8 @@ function Access({ space, link, done }: { space: string; link: Connection; done: 
     <div className="space-y-3">
       <h3 className="font-semibold">{link.name}</h3>
       <p>
-        Owners and the source account always have access. Viewers can only read. Edit access changes the original
-        notes.
+        Owners and the source account always have access. Viewers can only read. Edit access changes the
+        original notes.
       </p>
       <label className="block">
         Read access
@@ -524,7 +666,9 @@ function Access({ space, link, done }: { space: string; link: Connection; done: 
               onChange={(e) =>
                 setGrants([
                   ...grants.filter((g) => g.userId !== m.id),
-                  ...(e.target.value ? [{ userId: m.id, permission: e.target.value as Grant['permission'] }] : []),
+                  ...(e.target.value
+                    ? [{ userId: m.id, permission: e.target.value as Grant['permission'] }]
+                    : []),
                 ])
               }
             >
@@ -588,7 +732,12 @@ function Notes({ link, url, open }: { link: Connection; url: string; open: (id: 
 }
 
 function Note({ url }: { url: string }) {
-  const [note, setNote] = useState<{ title: string; markdown: string; editable: boolean; revision: string }>();
+  const [note, setNote] = useState<{
+    title: string;
+    markdown: string;
+    editable: boolean;
+    revision: string;
+  }>();
   const [text, edit] = useState('');
   const [message, notify] = useState('');
   useEffect(() => {

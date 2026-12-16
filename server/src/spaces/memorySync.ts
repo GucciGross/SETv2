@@ -18,7 +18,9 @@ export const body = z
   .refine((text) => !!text.trim() && !text.includes('\0'));
 export const command = z.discriminatedUnion('op', [
   z.object({ op: z.literal('list') }).strict(),
-  z.object({ op: z.literal('put'), key: hash, title: name, markdown: body, expected: hash.nullable() }).strict(),
+  z
+    .object({ op: z.literal('put'), key: hash, title: name, markdown: body, expected: hash.nullable() })
+    .strict(),
   z.object({ op: z.literal('get'), key: hash, expected: hash }).strict(),
   z.object({ op: z.literal('ack'), key: hash, expected: hash }).strict(),
   z
@@ -40,7 +42,7 @@ export const command = z.discriminatedUnion('op', [
 
 export type Source =
   | { id: string; user: string; space: string; mode: 'browser' | 'notion' }
-  | { mode: 'windows'; tokenHash: string };
+  | { mode: 'paired'; tokenHash: string };
 export type Entry = { key: string; current: string; base: string };
 export class SyncError extends Error {
   constructor(readonly status: number) {
@@ -53,17 +55,17 @@ export async function exchange(source: Source, root: string, cmd: z.infer<typeof
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const win = source.mode === 'windows';
+    const paired = source.mode === 'paired';
     const {
       rows: [link],
     } = await client.query(
       `SELECT l.id,l.source_hash FROM memory_links l
       JOIN memberships m USING (space_id,user_id)
       JOIN users u ON u.id=m.user_id AND u.session_version=l.session_version
-      WHERE l.mode=$1 AND m.role IN ('owner','editor') AND ${activeSpaceSql('m.space_id')}
-        AND ${win ? 'l.key_hash=$2' : 'l.id=$2 AND l.user_id=$3 AND l.space_id=$4'}
+      WHERE m.role IN ('owner','editor') AND ${activeSpaceSql('m.space_id')}
+        AND ${paired ? "l.mode IN ('windows','obsidian','extension') AND l.key_hash=$1" : 'l.mode=$1 AND l.id=$2 AND l.user_id=$3 AND l.space_id=$4'}
       FOR UPDATE OF l FOR SHARE OF m`,
-      win ? ['windows', source.tokenHash] : [source.mode, source.id, source.user, source.space],
+      paired ? [source.tokenHash] : [source.mode, source.id, source.user, source.space],
     );
     if (!link) throw new SyncError(403);
     const { id } = link;

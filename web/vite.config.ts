@@ -4,8 +4,35 @@ import { resolve as pathResolve } from 'node:path';
 import { defineConfig, normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
 import basicSsl from '@vitejs/plugin-basic-ssl';
+import { buildSync } from 'esbuild';
 
 const nodeRequire = createRequire(import.meta.url);
+
+// Ship readable, standalone add-ons in the setup dialog. No web app, user
+// token, or remote scripts are included in either package.
+function memoryAddons() {
+  const name = 'virtual:memory-addons';
+  return {
+    name: 'memory-addons',
+    resolveId(id: string) {
+      if (id === name) return '\0' + name;
+    },
+    load(id: string) {
+      if (id !== '\0' + name) return;
+      return ['worker', 'options', 'obsidian'].map(entry => {
+        const output = buildSync({
+          entryPoints: [pathResolve(__dirname, 'memory', entry + '.js')],
+          bundle: true,
+          write: false,
+          target: 'es2022',
+          platform: entry === 'obsidian' ? 'node' : 'browser',
+          external: ['obsidian'],
+        });
+        return 'export const ' + entry + ' = ' + JSON.stringify(output.outputFiles[0].text);
+      }).join(';\n');
+    },
+  };
+}
 
 // CopilotKit v2's stylesheet is Tailwind v4 output (@layer …). Our Tailwind v3
 // PostCSS pipeline rejects it, and even ?raw imports of .css go through the
@@ -44,7 +71,7 @@ function copilotkitRawStyles() {
 // iOS ignores display:standalone over plain http on LAN IPs).
 // npm run dev              → plain http (local dev / tooling).
 export default defineConfig({
-  plugins: [react(), copilotkitRawStyles(), ...(process.env.HTTPS_DEV === '1' ? [basicSsl()] : [])],
+  plugins: [react(), copilotkitRawStyles(), memoryAddons(), ...(process.env.HTTPS_DEV === '1' ? [basicSsl()] : [])],
   server: {
     host: true, // expose on the LAN for phone / other-device testing
     port: 5173,

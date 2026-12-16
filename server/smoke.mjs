@@ -21,6 +21,15 @@ const spaces = (await call('GET', '/spaces')).json.spaces;
 check('spaces list', spaces.length >= 1, spaces.map(s => s.name).join(', '));
 const team = spaces.find(s => s.name === 'Robotics Lab');
 check('demo team space exists', !!team);
+const memoryUrl = '/spaces/' + team.id + '/memory-links';
+const memory = await call('POST', memoryUrl, { name: 'Example vault', mode: 'obsidian', provider: 'obsidian' });
+check('pair Obsidian', memory.status === 200 && !!memory.json.key);
+if (memory.json.id) {
+  const linked = memoryUrl + '/' + memory.json.id;
+  const rotated = await call('POST', linked + '/pair', { mode: 'extension' });
+  check('replace memory pairing', rotated.status === 200 && !!rotated.json.key && rotated.json.key !== memory.json.key);
+  check('disconnect memory', (await call('DELETE', linked)).status === 200);
+}
 const coverage = '/spaces/' + team.id + '/subscription';
 check('Community has no Cloud plan catalog', (await call('GET', '/cloud/plan')).status === 404);
 check('Community cannot link paid workspaces', (await call('POST', coverage + '/workspaces', { spaceId: team.id })).status === 404);
