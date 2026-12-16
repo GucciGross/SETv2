@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { config } from '../config.js';
+import { issuerUrl } from './oauth.js';
 import { isCloud } from '../lib/cloud-access.js';
 import { getRole, type Role } from '../lib/http.js';
 import { getSurfaces } from '../surfaces.js';
@@ -82,9 +83,10 @@ export const HANDOFF_TOOLS = [{
     if (target.selfHosted && isCloud()) throw new Error('This action requires self-hosted SET.');
     if (target.surface && (await getSurfaces(ctx.spaceId))[target.surface] !== true)
       throw new Error('This work surface is disabled.');
-    const app = new URL(config.appUrl);
-    if (!['http:', 'https:'].includes(app.protocol)) throw new Error('Workspace URL unavailable.');
-    const reviewUrl = app.origin + '/app/space/' + ctx.spaceId + '/' + target.path;
+    // Same origin rule as MCP OAuth: the configured APP_URL origin, else (empty APP_URL) the request's own host.
+    const configured = config.appUrl ? new URL(config.appUrl) : null;
+    if (configured ? !['http:', 'https:'].includes(configured.protocol) : !ctx.request) throw new Error('Workspace URL unavailable.');
+    const reviewUrl = (configured?.origin ?? issuerUrl(ctx.request!)) + '/app/space/' + ctx.spaceId + '/' + target.path;
     return { action, reviewUrl, nextStep: target.nextStep, changed: false };
   },
 }];

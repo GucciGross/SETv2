@@ -77,7 +77,7 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         } else if (!scopeIncludes(auth.scope, tool.scope)) {
           throw new Error(`Tool requires the ${tool.scope} scope (granted: ${auth.scope})`);
         }
-        const result = await tool.run(args, { userId: auth.userId, spaceId: auth.spaceId, role: auth.role, server: req.server });
+        const result = await tool.run(args, { userId: auth.userId, spaceId: auth.spaceId, role: auth.role, server: req.server, request: req });
         const duration = Date.now() - started;
         void q(
           `INSERT INTO mcp_calls (user_id, space_id, client_id, tool, ok, duration_ms) VALUES ($1,$2,$3,$4,true,$5)`,
@@ -123,7 +123,7 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
       const uri = String(params?.uri ?? '');
       if (uri === 'set://mytasks') {
         const tool = TOOLS.find((t) => t.name === 'list_my_tasks')!;
-        const result = await tool.run({}, { userId: auth.userId, spaceId: auth.spaceId, role: auth.role });
+        const result = await tool.run({}, { userId: auth.userId, spaceId: auth.spaceId, role: auth.role, request: req });
         return { jsonrpc: '2.0', id, result: { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(result) }] } };
       }
       if (uri === 'set://pages') {

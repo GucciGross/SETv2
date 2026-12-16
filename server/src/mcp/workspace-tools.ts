@@ -33,6 +33,7 @@ export interface ToolCtx {
   spaceId: string;
   role: string;
   server?: import('fastify').FastifyInstance;
+  request?: import('fastify').FastifyRequest;
 }
 
 interface ToolDef {
