@@ -28,6 +28,7 @@ export default function LibraryView() {
   const { spaceId } = useParams();
   const navigate = useNavigate();
   const { loadSurfaces } = useApp();
+  const [category,chooseCategory]=useState('');
   const [catalog, setCatalog] = useState<any[]>([]);
   const [selected, setSelected] = useState<any | null>(null);
   const [path, setPath] = useState('');
@@ -91,22 +92,25 @@ export default function LibraryView() {
   const crumbs = path ? path.split('/') : [];
 
   return (
-    <div className="h-full overflow-y-auto p-6 max-w-4xl mx-auto">
-      <h1 className="text-2xl font-bold text-white mb-1 flex items-center gap-2"><LibraryBig size={22} /> Library</h1>
+    <div className="set-view !max-w-[64rem]">
+      <h1 className="set-display text-4xl sm:text-[2.625rem] mb-3">Library</h1>
       <p className="text-set-dim text-sm mb-5">
-        Leverage what's already out there — curated open datasets from the HuggingFace Hub, importable straight into your notebooks, 3D viewer and files.
+        Browse open datasets from Hugging Face and import files into your workspace.
       </p>
 
       {!selected && (
-        <div className="grid md:grid-cols-2 gap-3">
-          {catalog.map((c) => (
-            <button key={c.id} className="set-card p-4 text-left hover:border-set-accent/40 transition-colors" onClick={() => openDataset(c)}>
+        <div className="divide-y divide-set-border border-y border-set-border">
+          <div className="flex gap-2 items-center py-3"><label htmlFor="library-category" className="text-sm text-set-dim">Category</label>
+          <select id="library-category" className="set-input" value={category} onChange={e=>chooseCategory(e.target.value)}>
+          <option value="">All datasets</option>{Array.from(new Set(catalog.map(c=>c.category))).map(c=><option key={c}>{c}</option>)}</select></div>
+          {catalog.filter(c=>!category||category===c.category).map((c) => (
+            <button key={c.id} className="block w-full py-5 sm:px-3 text-left hover:bg-set-panel transition-colors" onClick={() => openDataset(c)}>
               <div className="flex items-center justify-between mb-1.5">
-                <span className="font-semibold text-white">{c.name}</span>
+                <span className="font-semibold text-set-text">{c.name}</span>
                 <span className="text-[10px] uppercase tracking-wide text-set-dim border border-set-border rounded-full px-2 py-0.5">{c.category}</span>
               </div>
               <p className="text-xs text-set-dim leading-relaxed">{c.description}</p>
-              <div className="text-[11px] text-blue-300 mt-2 flex items-center gap-1">
+              <div className="text-sm text-set-accent mt-2 flex items-center gap-1">
                 Browse files <ChevronRight size={12} />
               </div>
             </button>
@@ -117,15 +121,15 @@ export default function LibraryView() {
 
       {selected && (
         <div>
-          <div className="flex items-center gap-2 mb-3">
+          <div className="flex flex-wrap items-center gap-2 mb-3">
             <button className="set-btn-ghost text-xs" onClick={() => { setSelected(null); setEntries(null); setPath(''); }}>&larr; Catalog</button>
-            <span className="font-semibold text-white">{selected.name}</span>
+            <span className="font-semibold text-set-text">{selected.name}</span>
             <code className="text-[11px] text-set-dim">{selected.id}</code>
           </div>
           <p className="text-xs text-set-dim mb-3">{selected.importHint}</p>
 
           {DOCS.length > 0 && (
-            <div className="flex items-center gap-2 mb-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2 mb-3 text-xs">
               <span className="text-set-dim">Import documents into:</span>
               <select className="set-input w-56 text-xs" value={notebookId} onChange={(e) => setNotebookId(e.target.value)}>
                 <option value="new">New notebook</option>

@@ -1,0 +1,97 @@
+# Opt in with both Compose files and --profile research. No published crawler ports.
+services:
+  server:
+    environment:
+      SET_CRAWL_HOSTS: ${SET_CRAWL_HOSTS:-}
+  research:
+    networks: [default, crawl-api]
+    environment:
+      SET_CRAWL_HOSTS: ${SET_CRAWL_HOSTS:-}
+      SET_FIRECRAWL_URL: http://firecrawl:3002
+    depends_on:
+      firecrawl:
+        condition: service_started
+
+  searxng:
+    networks: [default, crawl-api]
+
+  firecrawl:
+    profiles: [research]
+    image: ghcr.io/firecrawl/firecrawl:2.11.162@sha256:1b223ef18d410f67615f32ccaa3dcedfc26af4286f096247bddca3b624545e63
+    networks: [crawl-api, crawl-data, crawl-browser]
+    command: node dist/src/harness.js --start-docker
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3002"
+      ENV: local
+      USE_DB_AUTHENTICATION: "false"
+      REDIS_URL: redis://crawl-cache:6379
+      REDIS_RATE_LIMIT_URL: redis://crawl-cache:6379
+      NUQ_RABBITMQ_URL: amqp://crawl-queue:5672
+      POSTGRES_HOST: crawl-db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${SET_CRAWL_DB_PASSWORD:?Set a separate random SET_CRAWL_DB_PASSWORD}
+      PLAYWRIGHT_MICROSERVICE_URL: http://crawl-renderer:3000/scrape
+      SEARXNG_ENDPOINT: http://searxng:8080
+      NUM_WORKERS_PER_QUEUE: "2"
+      CRAWL_CONCURRENT_REQUESTS: "2"
+      MAX_CONCURRENT_JOBS: "2"
+      BROWSER_POOL_SIZE: "2"
+    depends_on:
+      crawl-cache: {condition: service_started}
+      crawl-queue: {condition: service_healthy}
+      crawl-db: {condition: service_healthy}
+      crawl-renderer: {condition: service_started}
+      searxng: {condition: service_started}
+    restart: unless-stopped
+
+  crawl-renderer:
+    profiles: [research]
+    build: https://github.com/firecrawl/firecrawl.git#7666c1f9ae8720a6bba271e0f60b6a217f8a5210:apps/playwright-service-ts
+    networks: [crawl-browser]
+    environment:
+      PORT: "3000"
+      MAX_CONCURRENT_PAGES: "2"
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    restart: unless-stopped
+
+  crawl-db:
+    profiles: [research]
+    build: https://github.com/firecrawl/firecrawl.git#7666c1f9ae8720a6bba271e0f60b6a217f8a5210:apps/nuq-postgres
+    networks: [crawl-data]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${SET_CRAWL_DB_PASSWORD:?Set a separate random SET_CRAWL_DB_PASSWORD}
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  crawl-cache:
+    profiles: [research]
+    image: redis:7-alpine
+    networks: [crawl-data]
+    command: redis-server --bind 0.0.0.0
+    restart: unless-stopped
+
+  crawl-queue:
+    profiles: [research]
+    image: rabbitmq:3-management
+    networks: [crawl-data]
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, check_running]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+networks:
+  crawl-api:
+  crawl-browser:
+  crawl-data:
+    internal: true

@@ -39,7 +39,7 @@ function StudioLibrary({ spaceId }: { spaceId: string }) {
   return <main className="h-full overflow-y-auto min-w-0 p-4 md:p-7" aria-label="H5P Studio">
     <div className="max-w-6xl mx-auto">
       <header className="flex items-start justify-between flex-wrap gap-4 mb-6">
-        <div><div className="text-xs uppercase tracking-widest text-set-dim mb-2">SET / Interactive learning</div><h1 className="text-2xl font-semibold flex gap-3 items-center"><Puzzle className="text-set-accent" />H5P Studio</h1><p className="text-sm text-set-dim mt-2 max-w-xl">Create once. Teach anywhere in your workspace. Real H5P authoring, reusable activities and a deliberate publish step.</p></div>
+        <div><div className="text-xs uppercase tracking-widest text-set-dim mb-2">Interactive learning</div><h1 className="set-display text-4xl flex gap-3 items-center"><Puzzle className="text-set-accent" />H5P Studio</h1><p className="text-sm text-set-dim mt-2 max-w-xl">Build a reusable activity, preview it and publish it to your workspace.</p></div>
         {status?.canEdit && <div className="flex gap-2 flex-wrap">
           <input ref={file} className="sr-only" type="file" accept=".h5p" aria-label="Import H5P package" onChange={(e) => { const selected = e.target.files?.[0]; e.target.value = ''; if (selected) void act(async () => { const r = await api.upload(`/spaces/${spaceId}/h5p/import`, [selected]); navigate(studioPath(spaceId, r.activity.id)); }); }} />
           <button className="set-btn flex items-center gap-2" disabled={busy} onClick={() => file.current?.click()}><Upload size={15} />Import .h5p</button>

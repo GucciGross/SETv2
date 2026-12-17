@@ -1,19 +1,22 @@
-export type Theme = 'dark' | 'light';
+export type Theme = 'dark' | 'light' | 'system';
+const scheme = window.matchMedia('(prefers-color-scheme: light)');
 
 /** Apply the theme to <html> and remember it on this device. */
 export function applyTheme(theme: Theme) {
-  document.documentElement.classList.toggle('light', theme === 'light');
+  const light = theme === 'light' || (theme === 'system' && scheme.matches);
+  document.documentElement.classList.toggle('light', light);
   try {
     localStorage.setItem('set_theme', theme);
   } catch {
     /* private mode */
   }
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#faf9f6' : '#171816');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', light ? '#f6f7f9' : '#121316');
 }
 
 export function currentTheme(): Theme {
   try {
-    return localStorage.getItem('set_theme') === 'light' ? 'light' : 'dark';
+    const stored = localStorage.getItem('set_theme');
+    return stored === 'light' || stored === 'dark' ? stored : 'system';
   } catch {
     return 'dark';
   }
@@ -21,6 +24,9 @@ export function currentTheme(): Theme {
 
 /** Boot-time: apply the remembered theme before first paint. */
 applyTheme(currentTheme());
+scheme.addEventListener('change', () => {
+  if (currentTheme() === 'system') applyTheme('system');
+});
 
 /** Persist the choice to the account so it follows the user across devices. */
 export function saveThemePreference(theme: Theme) {
@@ -46,7 +52,7 @@ export async function syncThemeFromAccount() {
     const res = await fetch('/api/users/preferences', { headers: { authorization: `Bearer ${token}` } });
     const data = await res.json();
     const theme = data?.preferences?.theme;
-    if (theme === 'light' || theme === 'dark') applyTheme(theme);
+    if (theme === 'light' || theme === 'dark' || theme === 'system') applyTheme(theme);
   } catch {
     /* offline / logged out — keep device theme */
   }

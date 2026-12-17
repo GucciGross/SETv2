@@ -10,7 +10,7 @@ import {
 /** Deep research (PLAN.md Phase 1): launch CrewAI research runs, watch progress,
  *  open the resulting notebook + cited report. */
 const STATUS_STYLE: Record<string, string> = {
-  pending: 'text-set-dim', planning: 'text-blue-300', researching: 'text-violet-300',
+  pending: 'text-set-dim', planning: 'text-blue-300', researching: 'text-set-accent',
   synthesizing: 'text-amber-300', synthesized: 'text-amber-300', ingesting: 'text-cyan-300',
   finished: 'text-green-400', error: 'text-red-400', cancelled: 'text-set-dim',
 };
@@ -21,6 +21,16 @@ export function ResearchList() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [runs, setRuns] = useState<any[]>([]);
+  const [crawlUrl, setCrawlUrl] = useState('');
+  const [hosts, setHosts] = useState<string[]>([]);
+  const [launchError, setLaunchError] = useState('');
+  useEffect(() => {
+    let current = true;
+    setHosts([]); setCrawlUrl('');
+    if (spaceId) api.get(`/spaces/${spaceId}/research/crawl-hosts`)
+      .then(r => { if (current) setHosts(r.hosts); }).catch(() => {});
+    return () => { current = false; };
+  }, [spaceId]);
   const [question, setQuestion] = useState(() => searchParams.get('q') ?? '');
   const [notebookId, setNotebookId] = useState('');
   const [notebooks, setNotebooks] = useState<any[]>([]);
@@ -55,15 +65,19 @@ export function ResearchList() {
 
   const launch = async (q = question) => {
     if (q.trim().length < 8) return;
+    setLaunchError('');
     setBusy(true);
     try {
       const { run } = await api.post(`/spaces/${spaceId}/research`, {
         question: q.trim(),
+        ...(crawlUrl.trim() && q === question ? { crawlUrl: crawlUrl.trim() } : {}),
         maxMinutes: minutes,
         style,
         ...(notebookId ? { notebookId } : {}),
       });
       navigate(`/app/space/${spaceId}/research/${run.id}`);
+    } catch (e: any) {
+      setLaunchError(e.message || 'Check recent runs before retrying.');
     } finally {
       setBusy(false);
     }
@@ -85,14 +99,13 @@ export function ResearchList() {
   };
 
   return (
-    <div className="p-4 sm:p-6 max-w-3xl mx-auto pb-24">
+    <div className="set-view !max-w-[60rem] pb-24">
       <div className="flex items-center gap-2 mb-1">
-        <Telescope size={20} className="text-violet-300" />
-        <h1 className="text-xl font-bold text-white">Deep research</h1>
+        <Telescope size={20} className="text-set-accent" />
+        <h1 className="set-display text-4xl sm:text-[2.625rem]">Deep research</h1>
       </div>
       <p className="text-sm text-set-dim mb-4">
-        A research crew plans sub-questions, reads the live web (Firecrawl), and writes a cited
-        report into a notebook — every page it reads becomes a searchable, citable source.
+        Ask a question to create a notebook with a report and searchable web sources.
       </p>
 
       <div className="set-card p-4 mb-6">
@@ -102,6 +115,12 @@ export function ResearchList() {
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
         />
+        {hosts.length > 0 && <label className="mt-3 block text-sm">Crawl a documentation page and up to four direct links
+          <input className="set-input mt-1 w-full" type="url" value={crawlUrl} onChange={e => setCrawlUrl(e.target.value)}
+            placeholder={'https://' + hosts[0] + '/'} />
+          <span className="text-xs text-set-dim">Optional · approved hosts {hosts.join(', ')}. Research can also search other sites.</span>
+        </label>}
+        {!!launchError && <p role="alert" className="text-set-err">{launchError}</p>}
         <div className="flex flex-wrap items-center gap-2 mt-2">
           <select
             className="set-input text-xs w-[190px]"
@@ -158,7 +177,7 @@ export function ResearchList() {
             to={`/app/space/${spaceId}/research/${r.id}`}
             className="set-card p-3 flex items-center gap-3 hover:border-set-accent/40 transition-colors"
           >
-            {ACTIVE.has(r.status) ? <Loader2 size={16} className="animate-spin text-violet-300 shrink-0" /> :
+            {ACTIVE.has(r.status) ? <Loader2 size={16} className="animate-spin text-set-accent shrink-0" /> :
               r.status === 'finished' ? <CheckCircle2 size={16} className="text-green-400 shrink-0" /> :
               r.status === 'error' ? <AlertTriangle size={16} className="text-red-400 shrink-0" /> :
               <XCircle size={16} className="text-set-dim shrink-0" />}
@@ -239,10 +258,10 @@ export function ResearchRun() {
   if (!run) return <div className="p-8 text-set-dim">Loading run…</div>;
 
   return (
-    <div className="p-4 sm:p-6 max-w-3xl mx-auto pb-24">
+    <div className="set-view !max-w-[60rem] pb-24">
       <div className="flex items-start gap-3 mb-4">
         <div className="flex-1">
-          <h1 className="text-lg font-bold text-white leading-snug">{run.question}</h1>
+          <h1 className="set-display text-3xl sm:text-4xl break-words">{run.question}</h1>
           <div className="text-xs text-set-dim mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className={STATUS_STYLE[run.status] ?? ''}>● {run.status}</span>
             {progress.pages_budget ? <span>{progress.pages_visited ?? 0}/{progress.pages_budget} pages</span> : null}

@@ -1,6 +1,9 @@
+import { assertEdit } from '../spaces/resource-rules.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import crypto from 'node:crypto';
+import { mergeRoutes } from './merges.js';
+import { pageActor } from '../mcp/actor.js';
 import { one, q } from '../db.js';
 import { activeSpaceSql } from '../lib/cloud-access.js';
 import { requireResourceSpace, requireSpace, rid } from '../lib/http.js';
@@ -35,58 +38,48 @@ export async function syncLinks(pageId: string, spaceId: string, markdown: strin
   }
 }
 
-const VERSIONS_KEPT = 50;
+
 // Same content fingerprint as My Tasks. Templates still use the original save flow.
 const pageFields = `*, CASE WHEN NOT is_template THEN md5(markdown) END AS revision`;
-
-/**
- * Snapshot the page's current content as a version before it gets overwritten.
- * Skips no-op saves (same markdown) and prunes the timeline to VERSIONS_KEPT.
- */
-async function snapshotVersion(pageId: string, spaceId: string, editedBy?: string) {
-  const page = await one<{ title: string; markdown: string | null }>(
-    `SELECT title, markdown FROM pages WHERE id = $1`,
-    [pageId]
-  );
-  if (!page) return;
-  const last = await one<{ markdown: string | null }>(
-    `SELECT markdown FROM page_versions WHERE page_id = $1 ORDER BY created_at DESC LIMIT 1`,
-    [pageId]
-  );
-  if (last && last.markdown === (page.markdown ?? '')) return;
-  await q(
-    `INSERT INTO page_versions (page_id, space_id, title, markdown, edited_by) VALUES ($1, $2, $3, $4, $5)`,
-    [pageId, spaceId, page.title, page.markdown ?? '', editedBy ?? null]
-  );
-  await q(
-    `DELETE FROM page_versions WHERE page_id = $1 AND id NOT IN (
-       SELECT id FROM page_versions WHERE page_id = $1 ORDER BY created_at DESC LIMIT $2)`,
-    [pageId, VERSIONS_KEPT]
-  );
-}
 
 export async function savePageContent(
   pageId: string,
   spaceId: string,
-  patch: { content?: any; markdown?: string; expectedMarkdown?: string },
+  patch: { content?: any; markdown?: string; expectedMarkdown?: string; markdownOnly?: boolean },
   editedBy?: string
 ) {
+  if(editedBy) await assertEdit(spaceId,editedBy,'pages',pageId);
   let markdown = patch.markdown;
   let content = patch.content;
   if (content !== undefined && markdown === undefined) markdown = docToMd(content as TNode);
   if (markdown !== undefined && content === undefined) content = mdToDoc(markdown);
-  const prior = await one<{ markdown: string | null }>(`SELECT markdown FROM pages WHERE id = $1`, [pageId]);
-  if (patch.expectedMarkdown !== undefined && prior?.markdown !== patch.expectedMarkdown) return false;
-  if (prior && prior.markdown !== (markdown ?? prior.markdown ?? '')) {
-    await snapshotVersion(pageId, spaceId, editedBy);
-  }
-  // Check the document again in the UPDATE, including edits made during version capture.
+  const actor = pageActor(spaceId, editedBy);
+  // Lock the exact base revision. A rejected write cannot create a history entry.
   const saved = await one(
-    `UPDATE pages SET content = $2, markdown = $3, updated_at = now()
-     WHERE id = $1 AND space_id = $4
-       AND ($5::text IS NULL OR (deleted_at IS NULL AND NOT is_template AND markdown = $5))
-     RETURNING id`,
-    [pageId, JSON.stringify(content ?? null), markdown ?? '', spaceId, patch.expectedMarkdown ?? null]
+    `WITH prior AS (
+       SELECT id, title, markdown FROM pages
+       WHERE id = $1 AND space_id = $4
+         AND ($5::text IS NULL OR (deleted_at IS NULL AND NOT is_template AND markdown = $5))
+         AND ($10::jsonb IS NULL OR content = 'null'::jsonb OR content = $10::jsonb)
+       FOR UPDATE
+     ), saved AS (
+       UPDATE pages SET content = $2, markdown = $3, updated_at = now()
+       FROM prior WHERE pages.id = prior.id RETURNING pages.id
+     ), history AS (
+       INSERT INTO page_versions (page_id, space_id, title, markdown, edited_by, agent_id, agent_name, agent_tool, result_markdown)
+       SELECT prior.id, $4, prior.title, COALESCE(prior.markdown, ''), $6, $7, $8, $9, $3
+       FROM prior JOIN saved USING (id) WHERE COALESCE(prior.markdown, '') <> $3
+       RETURNING id, page_id, space_id, title, edited_by, agent_id, agent_name, agent_tool
+     ), agent_event AS (
+       INSERT INTO activities (space_id, user_id, type, payload)
+       SELECT space_id, edited_by, 'agent_edit', jsonb_build_object(
+         'agentId', agent_id, 'agentName', agent_name, 'tool', agent_tool,
+         'pageId', page_id, 'title', title, 'versionId', id)
+       FROM history WHERE agent_id IS NOT NULL
+     ) SELECT id FROM saved`,
+    [pageId, JSON.stringify(content ?? null), markdown ?? '', spaceId, patch.expectedMarkdown ?? null,
+      editedBy ?? null, actor?.id ?? null, actor?.name ?? null, actor?.tool ?? null,
+      patch.markdownOnly ? JSON.stringify(mdToDoc(patch.expectedMarkdown ?? '')) : null]
   );
   if (!saved) return false;
   await syncLinks(pageId, spaceId, markdown ?? '');
@@ -137,19 +130,20 @@ export async function createPage(body: {
 
 // Missing, conflicting, and already-applied writes are different outcomes.
 // The final read covers a concurrent winner during version capture or relinking.
-export async function saveMarkdown(id: string, spaceId: string, userId: string, markdown: string, revision: string) {
+export async function saveMarkdown(id: string, spaceId: string, userId: string, markdown: string, revision: string, markdownOnly = false) {
   const activePage = `FROM pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL AND NOT is_template`;
   const prior = await one(`SELECT markdown, md5(markdown) AS revision ${activePage}`, [id, spaceId]);
   if (!prior) return null;
   if (prior.markdown !== markdown) {
     if (prior.revision !== revision) return false;
-    await savePageContent(id, spaceId, { markdown, expectedMarkdown: prior.markdown }, userId);
+    await savePageContent(id, spaceId, { markdown, expectedMarkdown: prior.markdown, markdownOnly }, userId);
   }
   const page = await one(`SELECT ${pageFields} ${activePage}`, [id, spaceId]);
   return page?.markdown === markdown ? page : false;
 }
 
 export async function pageRoutes(app: FastifyInstance) {
+  await mergeRoutes(app);
   app.get('/spaces/:spaceId/pages', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
@@ -241,7 +235,8 @@ export async function pageRoutes(app: FastifyInstance) {
       if (body.markdown === undefined || Object.keys(body).length !== 2) {
         return reply.code(400).send({ error: 'Send the revision with Markdown alone.' });
       }
-      const page = await saveMarkdown(id, ctx.spaceId, req.user!.id, body.markdown, body.revision);
+      const page = await saveMarkdown(id, ctx.spaceId, req.user!.id, body.markdown, body.revision,
+        (req.query as {markdownOnly?:string}).markdownOnly === '1');
       if (page === null) return reply.code(404).send({ error: 'Page not found' });
       if (!page) return reply.code(409).send({ error: 'Page changed. Review the latest version before saving.' });
       return { page };
@@ -309,11 +304,11 @@ export async function pageRoutes(app: FastifyInstance) {
     const ctx = await requireResourceSpace(req, reply, 'pages', id);
     if (!ctx) return;
     const rows = await q(
-      `SELECT v.id, v.title, v.edited_by, v.created_at, length(v.markdown) AS size,
+      `SELECT v.id, v.title, v.agent_id, v.agent_name, v.agent_tool, v.edited_by, v.created_at, length(v.markdown) AS size,
               COALESCE(u.name, '') AS edited_by_name
        FROM page_versions v LEFT JOIN users u ON u.id = v.edited_by
-       WHERE v.page_id = $1 ORDER BY v.created_at DESC LIMIT 100`,
-      [id]
+       WHERE v.page_id = $1 ORDER BY v.created_at DESC, v.id DESC LIMIT 100 OFFSET $2`,
+      [id, z.coerce.number().int().min(0).max(10000000).parse((req.query as any).offset ?? 0)]
     );
     return { versions: rows };
   });
@@ -323,7 +318,7 @@ export async function pageRoutes(app: FastifyInstance) {
     const ctx = await requireResourceSpace(req, reply, 'pages', id);
     if (!ctx) return;
     const version = await one<{ id: string; title: string; markdown: string; created_at: string }>(
-      `SELECT id, title, markdown, created_at FROM page_versions WHERE id = $1 AND page_id = $2`,
+      `SELECT id, title, markdown, result_markdown, created_at FROM page_versions WHERE id = $1 AND page_id = $2`,
       [rid((req.params as any).versionId), id]
     );
     if (!version) return reply.code(404).send({ error: 'Version not found' });
@@ -477,12 +472,9 @@ export async function pageRoutes(app: FastifyInstance) {
     if (!src || !tgt) return { ok: false, error: 'Page not found' };
     const next = applySuggestion(src.markdown ?? '', tgt.title);
     if (next === null) return { ok: false, error: 'No plain mention left to link' };
-    await q(`UPDATE pages SET markdown = $2, content = $3, updated_at = now() WHERE id = $1`, [
-      src.id,
-      next,
-      JSON.stringify(mdToDoc(next)),
-    ]);
-    await syncLinks(src.id, spaceId, next);
+    if (!await savePageContent(src.id, spaceId, { markdown: next, expectedMarkdown: src.markdown }, req.user!.id)) {
+      return reply.code(409).send({ error: 'Page changed. Review the suggestion again.' });
+    }
     return { ok: true, sourceId: src.id, targetId };
   });
 

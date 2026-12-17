@@ -20,7 +20,7 @@ const settingsGroups: { group: string; items: [id: string, label: string, icon: 
   { group: 'AI and automation', items: [
     ['providers', 'AI Providers', Cpu],
     ['skills', 'Skills', Sparkles],
-    ['mcp', 'MCP', Plug],
+    ['mcp', 'Connections & MCP', Plug],
     ['research', 'Deep Research', Telescope],
   ] },
   { group: 'Team', items: [
@@ -387,27 +387,28 @@ function AppearanceTab() {
     setTheme(t);
     applyTheme(t);
     saveThemePreference(t);
-    toast(`${t === 'light' ? 'Light' : 'Dark'} theme on`, 'ok');
+    toast(`${t[0].toUpperCase()+t.slice(1)} theme on`, 'ok');
   };
 
   return (
     <div>
       <p className="text-sm text-set-dim mb-4">The choice follows your account across devices.</p>
-      <div className="grid grid-cols-2 gap-3 max-w-md">
+      <div className="grid grid-cols-3 gap-2 max-w-lg">
         {([
-          { id: 'dark', label: 'Dark', swatch: 'bg-[#171816] text-[#f5f4ef]', accent: 'bg-[#ff9463]' },
-          { id: 'light', label: 'Light', swatch: 'bg-[#faf9f6] text-[#21231f]', accent: 'bg-[#ad3912]' },
+          { id: 'system', label: 'System', swatch: 'bg-set-bg text-set-text', accent: 'bg-set-accent' },
+          { id: 'dark', label: 'Dark', swatch: 'bg-[#121316] text-[#f7f7f9]', accent: 'bg-[#ff9c64]' },
+          { id: 'light', label: 'Light', swatch: 'bg-[#f6f7f9] text-[#1c1e22]', accent: 'bg-[#ad3912]' },
         ] as const).map((opt) => (
           <button
             key={opt.id}
             onClick={() => pick(opt.id)} aria-pressed={theme === opt.id}
             className={`set-card p-2.5 text-left sm:p-3 ${theme === opt.id ? 'ring-2 ring-set-accent' : 'hover:border-set-accent/40'}`}
           >
-            <div aria-hidden className={'mb-3 rounded-md border border-set-border px-4 py-6 ' + opt.swatch}>
+            <div aria-hidden className={'mb-3 rounded-md border border-set-border px-1 sm:px-4 py-6 ' + opt.swatch}>
               <div className="set-display text-2xl">SET</div>
               <div className="mb-1.5 mt-3 h-1 w-4/5 rounded bg-current opacity-40" />
               <div className="h-1 w-3/5 rounded bg-current opacity-40" />
-              <div className={'mt-4 h-3 w-9 rounded-sm ' + opt.accent} />
+              <div className={'mt-4 h-3 w-8 max-w-full rounded-sm ' + opt.accent} />
             </div>
             <div className="flex items-center justify-between">
               <span className="text-sm text-set-text">{opt.label}</span>
@@ -887,9 +888,16 @@ function MembersTab({ spaceId }: { spaceId: string }) {
               <div className="text-sm text-set-dim">{m.email}</div>
             </div>
             <select className="set-input col-start-2 min-h-11 w-32 sm:col-start-3" aria-label={`Role for ${m.email}`}
-              disabled={role_ !== 'owner'} value={m.role}
-              onChange={async e => { await api.patch(`/spaces/${spaceId}/members/${m.id}`, { role: e.target.value }); load(); }}>
-              <option value="owner">Owner</option>
+              disabled={role_ !== 'owner' || m.super_admin} value={m.role}
+              onChange={async e => {
+                try {
+                  await api.patch(`/spaces/${spaceId}/members/${m.id}`, { role: e.target.value });
+                  await load();
+                } catch (err: any) {
+                  setMsg({ ok: false, text: err.message || 'Could not update role.' });
+                }
+              }}>
+              <option value="owner">{m.super_admin ? 'Super admin' : 'Owner'}</option>
               <option value="editor">Editor</option>
               <option value="viewer">Viewer</option>
             </select>

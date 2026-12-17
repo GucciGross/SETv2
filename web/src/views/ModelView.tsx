@@ -36,10 +36,10 @@ export default function ModelView() {
 
   return (
     <div className="h-full flex flex-col">
-      <div className="p-3 border-b border-set-border flex items-center gap-3">
-        <span className="text-xl">{model.kind === 'urdf' ? '' : ''}</span>
+      <div className="p-3 bg-set-panel border-b border-set-border flex flex-wrap items-center gap-2">
+        <span className="text-xs tracking-wide uppercase text-set-dim">{model.kind}</span>
         <input
-          className="text-lg font-semibold bg-transparent outline-none text-white"
+          className="min-w-0 flex-1 basis-48 text-xl font-semibold bg-transparent text-set-text"
           value={model.name}
           onChange={(e) => setModel({ ...model, name: e.target.value })}
           onBlur={() => api.patch(`/models/${model.id}`, { name: model.name })}
@@ -48,10 +48,10 @@ export default function ModelView() {
           const r = await api.post(`/models/${model.id}/autolink`);
           setModel({ ...model, parts: r.parts });
         }}>
-          <Wand2 size={13} /> Auto-link parts to pages
+          <Wand2 size={13} /> Auto-link parts
         </button>
         <button className="set-btn flex items-center gap-1 text-xs" onClick={() => setEditParts(editableParts)}>
-          <Save size={13} /> Link parts manually
+          <Save size={13} /> Edit links
         </button>
       </div>
       <div className="flex-1 overflow-hidden">

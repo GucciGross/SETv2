@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { StartPageDraft } from '../components/PageDraftReview';
+import MediaIndex from '../components/MediaIndex';
+import Collections from '../components/Collections';
 import MemoryLinks from '../components/MemoryLinks';
 import { toast } from '../components/Toast';
 import { confirmDialog } from '../components/Confirm';
@@ -211,7 +213,7 @@ export function PagesList() {
   return (
     <PullToRefresh onRefresh={() => loadPages(spaceId!)}>
     <div className="set-view !max-w-[64rem]">
-      <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 max-md:sticky max-md:top-0 max-md:z-10 max-md:bg-set-bg max-md:py-2">
+      <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 max-md:py-2">
         <h1 className="set-display text-4xl sm:text-[2.625rem]">Pages</h1>
         <span className="mr-auto text-sm tabular-nums text-set-dim">{pages.length}</span>
         {canEdit && <StartPageDraft spaceId={spaceId!} />}
@@ -238,6 +240,8 @@ export function PagesList() {
           </button>
         </div>
       </div>
+      {spaceId&&<MediaIndex key={"media"+spaceId} spaceId={spaceId} editor={canEdit}/>}
+      {spaceId&&<Collections key={spaceId} spaceId={spaceId} owner={role==='owner'} />}
       {sorted.length === 0 && <div className="border-y border-set-border py-8">
         <p className="text-lg font-medium">No pages yet.</p>
         {canEdit && <p className="mt-2 text-sm text-set-dim">Create a page to start writing, or import an existing collection with Import ZIP.</p>}
@@ -283,7 +287,11 @@ export function DatabasesList() {
   const navigate = useNavigate();
   const [dbs, setDbs] = useState<any[]>([]);
 
-  const load = () => api.get(`/spaces/${spaceId}/databases`).then((r) => setDbs(r.dbs)).catch(() => {});
+  const [failed, setFailed] = useState(false);
+  const load = () => api.get(`/spaces/${spaceId}/databases`).then(({ databases }) => {
+    setDbs(databases);
+    setFailed(false);
+  }).catch(() => setFailed(true));
 
   useEffect(() => {
     if (!spaceId) return;
@@ -297,7 +305,7 @@ export function DatabasesList() {
         <h1 className="set-display text-4xl sm:text-[2.625rem]">Databases</h1>
         <span className="text-sm tabular-nums text-set-dim">{dbs.length}</span>
       </div>
-      {dbs.length === 0 && <p className="border-y border-set-border py-8 text-set-dim">No databases in this workspace yet.</p>}
+      {failed ? <button className="set-btn" onClick={load}>Retry loading databases</button> : dbs.length === 0 && <p className="border-y border-set-border py-8 text-set-dim">No databases in this workspace yet.</p>}
       <div className="divide-y divide-set-border border-y border-set-border empty:hidden">
         {dbs.map((d) => (
           <button

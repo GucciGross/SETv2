@@ -16,6 +16,7 @@ async function fixture(t: TestContext) {
   const lessons = [lesson, { ...lesson, pathId: crypto.randomUUID(), assigned: false }, { ...lesson, index: 0, done: true }];
   const state = { role: 'editor', writes: 0, versions: 0, concurrentEdit: '', enabled: false, deleted: false, lessons, lessonReads: 0 };
   t.mock.method(pool, 'query', (async (sql: string, params: string[]) => {
+    if (sql.startsWith('WITH targets(kind,id)')) return { rows: [] };
     if (sql.includes('FROM memberships')) {
       assert.deepEqual(params, [userId, spaceId]);
       return { rows: state.role ? [{ role: state.role }] : [] };
@@ -24,7 +25,7 @@ async function fixture(t: TestContext) {
       assert.doesNotMatch(sql, /learning_paths|path_progress|lessons/);
       return { rows: [{ id, markdown: page.markdown }] };
     }
-    if (sql.startsWith('UPDATE pages SET content')) {
+    if (sql.includes('UPDATE pages SET content')) {
       assert.equal(params[0], id);
       assert.equal(params[3], spaceId);
       if (params[4] !== null) {
@@ -33,6 +34,8 @@ async function fixture(t: TestContext) {
         if (state.concurrentEdit) page.markdown = state.concurrentEdit;
         if (page.markdown !== params[4]) return { rows: [] };
       }
+      assert.match(sql, /INSERT INTO page_versions/);
+      if (page.markdown !== params[2]) state.versions++;
       state.writes++;
       page.markdown = params[2];
       return { rows: [{ id }] };
@@ -60,7 +63,6 @@ async function fixture(t: TestContext) {
       }
       return { rows: [{ ...page, revision }] };
     }
-    if (sql.includes('INSERT INTO page_versions')) state.versions++;
     return { rows: [] };
   }) as any);
   const app = Fastify();

@@ -11,14 +11,14 @@
   --set-safe-bottom: env(safe-area-inset-bottom, 0px);
   --set-safe-left: env(safe-area-inset-left, 0px);
   color-scheme: dark;
-  --set-bg: 23 24 22;
-  --set-panel: 31 32 30;
-  --set-panel2: 41 42 39;
-  --set-border: 61 63 59;
+  --set-bg: 18 19 22;
+  --set-panel: 27 29 33;
+  --set-panel2: 38 40 45;
+  --set-border: 58 61 68;
   --set-field: 94 96 90;
-  --set-text: 245 244 239;
-  --set-dim: 179 181 173;
-  --set-accent: 255 148 99;
+  --set-text: 247 247 249;
+  --set-dim: 177 182 193;
+  --set-accent: 255 156 100;
   --set-on-accent: 35 22 14;
   --set-accent2: 178 186 255;
   --set-ok: 120 211 168;
@@ -27,20 +27,20 @@
   --set-live: 118 205 209;
   --set-shadow: 0 0 0;
   --set-ease: cubic-bezier(.23, 1, .32, 1);
-  --set-sans: 'DM Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --set-sans: -apple-system, BlinkMacSystemFont, 'DM Sans Variable', system-ui, sans-serif;
   --set-serif: 'Newsreader Variable', Georgia, serif;
 }
 
 html.light {
   color-scheme: light;
-  --set-bg: 250 249 246;
+  --set-bg: 246 247 249;
   --set-panel: 255 255 255;
-  --set-panel2: 240 239 234;
-  --set-border: 222 221 214;
-  --set-field: 175 174 165;
-  --set-text: 33 35 31;
-  --set-dim: 94 98 90;
-  --set-accent: 173 57 18;
+  --set-panel2: 235 237 241;
+  --set-border: 216 220 226;
+  --set-field: 153 159 170;
+  --set-text: 28 30 34;
+  --set-dim: 88 94 106;
+  --set-accent: 179 65 8;
   --set-on-accent: 255 255 255;
   --set-accent2: 73 76 156;
   --set-ok: 18 111 77;
@@ -128,8 +128,8 @@ body {
   padding: clamp(1.25rem, 3.1vw, 2.75rem) clamp(1rem, 4vw, 3.75rem) 6.5rem;
 }
 .set-display {
-  font-family: var(--set-serif);
-  font-weight: 500;
+  font-family: var(--set-sans);
+  font-weight: 680;
   letter-spacing: -.034em;
   line-height: 1.1;
   overflow-wrap: anywhere;
@@ -419,10 +419,10 @@ h1, h2, h3, h4 { letter-spacing: -.022em; text-wrap: balance; }
 /* Shared controls. Component-layer defaults leave view-specific sizing intact. */
 @layer components {
   .set-card {
-    @apply rounded-xl border border-set-border bg-set-panel shadow-card;
+    @apply rounded-2xl border border-set-border bg-set-panel;
   }
   .set-input {
-    @apply w-full rounded-lg border bg-set-panel px-3 py-2 text-sm text-set-text;
+    @apply w-full rounded-xl border bg-set-panel px-3 py-2 text-sm text-set-text;
     border-color: rgb(var(--set-field) / .78);
     transition: border-color 135ms var(--set-ease), box-shadow 135ms var(--set-ease);
   }
@@ -433,7 +433,7 @@ h1, h2, h3, h4 { letter-spacing: -.022em; text-wrap: balance; }
   }
   .set-input:disabled { opacity: .6; cursor: not-allowed; }
   .set-btn, .set-btn-primary, .set-btn-ghost {
-    @apply rounded-lg text-sm;
+    @apply rounded-xl text-sm;
     font-weight: 550;
     line-height: 1.35;
     transition-property: background-color, border-color, color, box-shadow, scale;
@@ -1175,4 +1175,23 @@ button, [role='button'], .set-btn, .set-btn-ghost, .set-btn-primary {
   /* Prevent focus-triggered iOS text-field zoom without disabling user zoom. */
   .app-shell input, .app-shell textarea, .app-shell select,
   [data-copilot-popup] textarea { font-size: 16px; }
+}
+
+/* Workspace controls share one hierarchy. Keep editors and presentation content independent. */
+.app-shell [data-scroll-root] :where(h1:not(.prose *)) { letter-spacing: -.035em; text-wrap: balance; }
+.app-shell :where(.set-card,.set-view) summary { padding-block: .28rem; }
+.app-shell :where(.set-card,.set-view) summary::marker { color: rgb(var(--set-dim)); }
+.app-shell :where(.set-card,.set-view) details[open] > summary::marker { color: rgb(var(--set-accent)); }
+.set-home-actions { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border-block:1px solid rgb(var(--set-border)); margin-bottom:2rem; }
+.set-home-actions a { display:flex; align-items:center; gap:.65rem; padding:1rem .5rem; font-weight:600; font-size:.93rem; }
+.set-home-actions svg { color:rgb(var(--set-accent)); flex-shrink:0; }
+.set-home-actions a:focus-visible { outline:2px solid rgb(var(--set-accent)); outline-offset:-2px; }
+@media(hover:hover) and (pointer:fine){ .set-home-actions a:hover { background:rgb(var(--set-panel2)); } }
+@media(max-width:767px){
+ .set-home-actions {grid-template-columns:1fr 1fr; margin-bottom:1.25rem;}
+ .set-home-actions a {font-size:.875rem;padding:.8rem .25rem;}
+ .app-shell .set-input {font-size:16px;}
+ .app-shell :is(.set-btn,.set-btn-primary) {min-height:44px;}
+ .app-shell .set-view {padding-top:1.25rem;}
+ .app-shell :is(.set-view,.set-card) summary {min-height:40px;}
 }

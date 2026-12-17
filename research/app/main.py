@@ -8,6 +8,7 @@ task, streaming progress into the run row; Node polls and handles ingestion
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import os
 
@@ -15,6 +16,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 from . import db
+from .endpoints import firecrawl_options
 from .flow import DeepResearchFlow, ResearchCancelled, ResearchState
 from .weblayer import WebLayer
 
@@ -27,6 +29,7 @@ app = FastAPI(title="SET Research Worker", version="0.1.0")
 class RunRequest(BaseModel):
     run_id: str
     question: str
+    crawl_url: str | None = None
     notebook_id: str | None = None
     max_pages: int = 40
     max_minutes: int = 25  # 5 min … 72 h; long runs are legitimate
@@ -47,6 +50,10 @@ def health() -> dict:
     return {"ok": True, "service": "set-research"}
 
 
+# CrewAI tools share module-level run state. Keep one active flow per worker process.
+_runs = ThreadPoolExecutor(max_workers=1)
+
+
 @app.post("/runs")
 async def create_run(req: RunRequest) -> dict:
     row = db.fetch_run(req.run_id)
@@ -54,7 +61,7 @@ async def create_run(req: RunRequest) -> dict:
         return {"ok": False, "error": "run not found"}
     if row["status"] not in ("pending",):
         return {"ok": False, "error": f"run is {row['status']}, not pending"}
-    asyncio.get_event_loop().run_in_executor(None, _execute, req)
+    asyncio.get_event_loop().run_in_executor(_runs, _execute, req)
     return {"ok": True, "accepted": req.run_id}
 
 
@@ -68,12 +75,13 @@ def _execute(req: RunRequest) -> None:
     llm_cfg = dict(req.llm_config)
     layer = None
     try:
+        if db.run_status(req.run_id) != "pending":
+            return
         layer = WebLayer(
             searxng_url=os.environ.get("SEARXNG_URL", ""),
             chrome_url=os.environ.get("CHROME_CDP_URL", ""),
             playwright_url=os.environ.get("PLAYWRIGHT_URL", ""),
-            firecrawl_url=req.firecrawl_url or "",
-            firecrawl_key=req.firecrawl_key,
+            **firecrawl_options(req.firecrawl_url, req.firecrawl_key, os.environ.get("SET_FIRECRAWL_URL", "")),
             # vision-tuned model reads unextractable pages by eye (mixed-model crews)
             vision_config=(
                 {"base_url": llm_cfg.get("base_url"), "api_key": llm_cfg.get("api_key"),
@@ -84,6 +92,7 @@ def _execute(req: RunRequest) -> None:
         state = ResearchState(
             run_id=req.run_id,
             question=req.question,
+            crawl_url=req.crawl_url or "",
             llm_config=req.llm_config,
             style_instructions=req.style_instructions or "",
             style=req.style or "ste",
@@ -105,5 +114,7 @@ def _execute(req: RunRequest) -> None:
         db.set_status(req.run_id, "error", error=str(e)[:800])
         db.log_event(req.run_id, "error", f"Run failed: {str(e)[:200]}")
     finally:
+        flow_mod.STATE = None
+        flow_mod.WEB = WebLayer()
         if layer is not None:
             layer.shutdown()

@@ -157,14 +157,14 @@ export default function DatabaseView() {
       <div className="p-3 sm:p-4 border-b border-set-border flex flex-wrap items-center gap-2 sm:gap-3">
         <span className="text-2xl">{db.icon}</span>
         <input
-          className="text-xl font-semibold bg-transparent outline-none text-white"
+          className="min-w-0 flex-1 basis-44 text-2xl font-semibold bg-transparent text-set-text focus-visible:outline-set-accent"
           value={db.name}
           onChange={(e) => setDb({ ...db, name: e.target.value })}
           onBlur={async () => {
             await api.patch(`/databases/${db.id}`, { name: db.name });
           }}
         />
-        <div className="ml-4 flex gap-1">
+        <div className="flex max-w-full overflow-x-auto gap-1 bg-set-panel2 rounded-xl p-1">
           {views.map((v) => (
             <button
               key={v.id}
@@ -208,7 +208,7 @@ export default function DatabaseView() {
           <button className="set-btn flex items-center gap-1" onClick={addRow}><Plus size={14} /> New</button>
         </div>
         {fillOpen && (
-          <div className="absolute right-3 top-14 z-20 set-card p-3 w-80 space-y-2 shadow-xl">
+          <div className="absolute right-3 top-14 z-20 set-card p-3 w-80 max-w-[calc(100%-1.5rem)] space-y-2 shadow-xl">
             <div className="text-sm font-medium text-white">Auto-fill with AI</div>
             <p className="text-xs text-set-dim">Generates rows that match your columns (select options, dates, numbers). Uses this workspace's default AI provider.</p>
             <label className="flex items-center gap-2 text-xs text-set-dim">
@@ -250,7 +250,7 @@ export default function DatabaseView() {
               <thead>
                 <tr className="bg-set-panel2 text-left">
                   {columns.map((c) => (
-                    <th key={c.id} className="px-3 py-2 font-medium text-set-dim border-b border-set-border">{c.name}</th>
+                    <th key={c.id} className="sticky top-0 bg-set-panel px-3 py-3 font-medium text-set-dim border-b border-set-border">{c.name}</th>
                   ))}
                   <th className="w-8 border-b border-set-border" />
                 </tr>

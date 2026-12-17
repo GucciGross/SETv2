@@ -1,3 +1,4 @@
+import { assertEdit } from '../spaces/resource-rules.js';
 import { H5P_TOOLS } from '../h5p/tools.js';
 import { z } from 'zod';
 import { one, q } from '../db.js';
@@ -430,6 +431,7 @@ export const TOOLS: ToolDef2[] = [
       const page = await findPageByTitleOrId(ctx, args.ref);
       if (!page) return { ok: false, result: { error: 'Page not found' } };
       const next = (page.markdown ? page.markdown + '\n\n' : '') + args.markdown;
+      await assertEdit(ctx.spaceId,ctx.userId,'pages',page.id);
       await q(`UPDATE pages SET markdown = $2, content = $3, updated_at = now() WHERE id = $1`, [page.id, next, JSON.stringify(mdToDoc(next))]);
       await syncLinks(page.id, ctx.spaceId, next);
       bus.publish({ spaceId: ctx.spaceId, type: 'page_updated', payload: { pageId: page.id } });

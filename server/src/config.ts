@@ -54,6 +54,7 @@ const env = z
     OIDC_ISSUER: z.string().optional(),
     OIDC_CLIENT_ID: z.string().optional(),
     OIDC_CLIENT_SECRET: z.string().optional(),
+    SLACK_TEAM_ID: z.string().trim().regex(/^(T[A-Z0-9]+)?$/).optional(),
     OIDC_NAME: z.string().optional(),
     // WandGx creation connector: delegate app generation to a WandGx instance.
     // url = its API base (dev default below); token = service credential
@@ -98,10 +99,11 @@ export const config = {
   researchServiceUrl: env.RESEARCH_SERVICE_URL,
   gatewayUrl: process.env.GATEWAY_ENABLED === '1' ? env.GATEWAY_URL : undefined,
   oidc: {
-    issuer: env.OIDC_ISSUER || '',
+    issuer: env.OIDC_ISSUER?.replace(/\/+$/, '') || (env.SLACK_TEAM_ID ? 'https://slack.com' : ''),
+    slackTeamId: env.SLACK_TEAM_ID || '',
     clientId: env.OIDC_CLIENT_ID || '',
     clientSecret: env.OIDC_CLIENT_SECRET || '',
-    displayName: env.OIDC_NAME || 'SSO',
+    displayName: env.SLACK_TEAM_ID ? 'Slack' : env.OIDC_NAME || 'SSO',
   },
   wandgx: {
     // WandGx dev API runs on :4001 (its prod port collides with SET's :4000)

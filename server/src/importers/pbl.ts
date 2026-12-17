@@ -1,3 +1,4 @@
+import { assertEdit } from '../spaces/resource-rules.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -237,6 +238,7 @@ export async function importPbl(opts: { spaceId: string; userId: string; refresh
     const doc = JSON.stringify(mdToDoc(markdown));
     const found = byTitle.get(norm(title));
     if (found) {
+      await assertEdit(spaceId,userId,'pages',found);
       await q(`UPDATE pages SET markdown = $2, content = $3, parent_id = $4, updated_at = now() WHERE id = $1`, [found, markdown, doc, parentId]);
       return { id: found, created: false };
     }
@@ -314,6 +316,7 @@ export async function importPbl(opts: { spaceId: string; userId: string; refresh
     db = await one<any>(`INSERT INTO databases (space_id, name, icon, schema) VALUES ($1, $2, NULL, $3) RETURNING id, schema`, [spaceId, DB_NAME, JSON.stringify(schema)]);
     await q(`INSERT INTO db_views (database_id, name, type, config) VALUES ($1, 'Table', 'table', '{}'), ($1, 'Board', 'kanban', '{"groupBy":"c5"}')`, [db!.id]);
   }
+  await assertEdit(spaceId, userId, 'databases', db!.id);
   const existingRows = new Set(
     (await q<{ page_id: string }>(`SELECT page_id FROM db_rows WHERE database_id = $1 AND page_id IS NOT NULL`, [db!.id])).map((r) => r.page_id)
   );

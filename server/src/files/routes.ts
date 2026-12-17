@@ -20,6 +20,7 @@ const upload = z.object({
 
 /** Upload/list stay space-scoped; reads are authorized by files/access.ts. */
 export async function fileRoutes(app: FastifyInstance) {
+  (await import('./indexing.js')).indexRoutes(app);
   app.get('/spaces/:spaceId/files/storage', async (req, reply) => {
     const { spaceId } = req.params as { spaceId: string };
     if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;

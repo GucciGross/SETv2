@@ -1,4 +1,4 @@
-import { Layers } from 'lucide-react';
+import { Layers, Plug } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useNavigate, useParams, Link, useLocation } from 'react-router-dom';
 import {
@@ -83,6 +83,7 @@ function NavGroup({ label, items, surfaces, railMode, onNavigate }: { label: str
       {(expanded || railMode || !label) && visible.map((item) => {
         const active = item.exact
           ? location.pathname === item.to
+          : item.to.includes('?') ? location.pathname + location.search === item.to
           : workspaceSection(location.pathname.replace(/^\/app\/space\/[^/]+\/?/, '')) === item.to.split('/').at(-1);
         return (
           <Link
@@ -556,6 +557,8 @@ export function AppShellInner() {
             {[
               { label: null, items: simple ? [
                 { icon: <LayoutDashboard size={17} />, label: 'Home', to: link(''), surface: null, exact: true },
+                { icon: <FileText size={17} />, label: 'Pages', to: link('/pages'), surface: null },
+                { icon: <Plug size={17} />, label: 'Connections', to: link('/settings?tab=mcp'), surface: null },
                 { icon: <ListTodo size={17} />, label: 'My Tasks', to: link('/tasks'), surface: null },
                 { icon: <Route size={17} />, label: 'Learning Paths', to: link('/paths'), surface: 'paths' },
                 { icon: <BookOpen size={17} />, label: 'Notebooks', to: link('/notebooks'), surface: null },
@@ -563,6 +566,8 @@ export function AppShellInner() {
               ] : [
                 { icon: <LayoutDashboard size={17} />, label: 'Home', to: link(''), surface: null, exact: true },
                 { icon: <FileText size={17} />, label: 'Pages', to: link('/pages'), surface: null },
+                { icon: <ActivityIcon size={17} />, label: 'Activity', to: link('/activity'), surface: null },
+                { icon: <Plug size={17} />, label: 'Connections', to: link('/settings?tab=mcp'), surface: null },
                 { icon: <BookOpen size={17} />, label: 'Notebooks', to: link('/notebooks'), surface: null },
                 { icon: <Layers size={17} />, label: 'H5P Studio', to: link('/h5p'), surface: null },
                 ...(!currentSpace?.cloud ? [{ icon: <Telescope size={17} />, label: 'Deep Research', to: link('/research'), surface: null }] : []),
@@ -572,7 +577,6 @@ export function AppShellInner() {
                   { icon: <Network size={17} />, label: 'Graph', to: link('/graph'), surface: null },
                   { icon: <Database size={17} />, label: 'Databases', to: link('/databases'), surface: null },
                   { icon: <ListTodo size={17} />, label: 'My Tasks', to: link('/tasks'), surface: null },
-                  { icon: <ActivityIcon size={17} />, label: 'Activity', to: link('/activity'), surface: null },
                 ]},
                 { label: 'Surfaces', items: [
                   { icon: <Code2 size={17} />, label: 'Coding', to: link('/coding'), surface: 'coding' },
@@ -737,6 +741,8 @@ export function AppShellInner() {
             <ChevronRight className="hidden shrink-0 text-set-dim md:block" size={14} aria-hidden />
             <span className="truncate font-medium">{headerTitle}</span>
           </div>
+          <button type="button" className="set-btn-ghost grid size-11 shrink-0 place-items-center p-0 md:hidden"
+            aria-label="Open Copilot" onClick={openCopilot}><MessageCircle size={19} /></button>
           {searchSpaceId && <CommandPalette key={searchSpaceId} spaceId={searchSpaceId} />}
           <div className="flex items-center gap-0.5 md:gap-1"><AIConnectionButton /><Notifications /></div>
         </header>
@@ -744,7 +750,7 @@ export function AppShellInner() {
           <Outlet />
         </div>
 
-        {/* One Copilot, two input modes. Existing navigation sits underneath. */}
+        {/* Phones use a single navigation row and open Copilot from the header. */}
         <CopilotDock>
         <nav className="set-copilot-taskbar" aria-label="Workspace navigation">
           {([
@@ -754,9 +760,17 @@ export function AppShellInner() {
               { icon: <ListTodo size={19} />, label: 'Tasks', to: link('/tasks'), active: subPath.startsWith('tasks') || subPath === 'practice' },
             ] : [
               { icon: <FileText size={19} />, label: 'Pages', to: link('/pages'), active: subPath.startsWith('pages') || subPath.startsWith('page/') },
-              { icon: <Network size={19} />, label: 'Graph', to: link('/graph'), active: subPath.startsWith('graph') },
+              ...(canEdit ? [{ icon: <Plus size={19} />, label: 'Create', to: link('/pages'), active: false }]
+                : [{ icon: <ListTodo size={19} />, label: 'Tasks', to: link('/tasks'), active: subPath.startsWith('tasks') }]),
+              { icon: <ActivityIcon size={19} />, label: 'Activity', to: link('/activity'), active: subPath === 'activity' },
+              { icon: <Plug size={19} />, label: 'Connect', to: link('/settings?tab=mcp'), active: subPath === 'settings' },
             ]),
-          ] as const).map((t) => (
+          ] as const).map((t) => t.label === 'Create' ? (
+            <button key="capture" type="button" onClick={() => { haptic(8); setCaptureOpen(true); }}
+              className="flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-set-accent">
+              {t.icon}{t.label}
+            </button>
+          ) : (
             <Link
               key={t.label}
               to={t.to}

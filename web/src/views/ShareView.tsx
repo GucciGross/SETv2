@@ -27,7 +27,7 @@ export default function ShareView() {
     return (
       <div className="h-screen flex flex-col items-center justify-center gap-3 text-center p-6">
         <Compass size={40} className="text-set-accent" strokeWidth={1.5} />
-        <h1 className="text-lg font-bold text-white">This link isn't available</h1>
+        <h1 className="text-xl font-semibold text-set-text">This link isn't available</h1>
         <p className="text-sm text-set-dim max-w-xs">{error}</p>
       </div>
     );
@@ -40,7 +40,7 @@ export default function ShareView() {
         <div className="flex items-start gap-3 mb-6">
           <span className="text-4xl">{page.icon ?? ''}</span>
           <div className="flex-1">
-            <h1 className="text-3xl font-bold text-white">{page.title}</h1>
+            <h1 className="set-display text-4xl sm:text-5xl break-words">{page.title}</h1>
             <div className="text-xs text-set-dim mt-1">
               shared read-only · updated {new Date(page.updated_at).toLocaleDateString()}
             </div>

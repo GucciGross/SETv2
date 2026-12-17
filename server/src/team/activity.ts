@@ -1,11 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import { q } from '../db.js';
 import { requireSpace } from '../lib/http.js';
+import { pageActor } from '../mcp/actor.js';
 import { bus } from '../lib/events.js';
 
 /** Fire-and-forget activity recording; never breaks the parent request. */
 export async function recordActivity(spaceId: string, userId: string, type: string, payload: Record<string, any> = {}) {
   try {
+    const actor = pageActor(spaceId, userId);
+    if (actor) payload = { ...payload, agentId: actor.id, agentName: actor.name, tool: actor.tool };
     await q(`INSERT INTO activities (space_id, user_id, type, payload) VALUES ($1, $2, $3, $4)`, [
       spaceId,
       userId,

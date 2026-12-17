@@ -1,3 +1,4 @@
+import { assertEdit } from '../spaces/resource-rules.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { createReadStream } from 'node:fs';
@@ -33,12 +34,18 @@ async function runSpace(req: any, reply: any, runId: string): Promise<string | n
 }
 
 export async function researchRoutes(app: FastifyInstance) {
+  const hosts = (process.env.SET_CRAWL_HOSTS ?? '').toLowerCase().split(',').map(h => h.trim()).filter(Boolean);
+  app.get('/spaces/:spaceId/research/crawl-hosts', async (req, reply) => {
+    if (!await requireSpace(req, reply, (req.params as any).spaceId, 'editor')) return;
+    return { hosts };
+  });
   app.post('/spaces/:spaceId/research', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
     const body = z
       .object({
         question: z.string().min(8).max(2000),
+        crawlUrl: z.string().max(2048).url().optional(),
         notebookId: z.string().uuid().optional(),
         maxPages: z.number().int().min(1).max(120).optional(),
         maxMinutes: z.number().int().min(5).max(4320).optional(), // 5 min … 72 h
@@ -46,6 +53,13 @@ export async function researchRoutes(app: FastifyInstance) {
       })
       .parse(req.body);
 
+    if (body.crawlUrl) {
+      const seed = new URL(body.crawlUrl);
+      if (seed.protocol !== 'https:' || !hosts.includes(seed.hostname) || seed.username || seed.password ||
+          seed.port || seed.search || seed.hash || body.crawlUrl !== seed.href && body.crawlUrl + '/' !== seed.href) {
+        return reply.code(400).send({ error: 'Choose an approved HTTPS documentation URL without credentials, query or fragment.' });
+      }
+    }
     const spaceRow = await one<{ name: string }>(`SELECT name FROM spaces WHERE id = $1`, [spaceId]);
 
     // target notebook: existing, or a fresh one per run
@@ -78,6 +92,7 @@ export async function researchRoutes(app: FastifyInstance) {
     const provider = await getProvider(spaceId);
     const payload = {
       run_id: run!.id,
+      crawl_url: body.crawlUrl ?? null,
       question: body.question,
       style: run!.style,
       // template placeholders resolved at queue time
@@ -170,6 +185,7 @@ Output only the rewritten markdown.`;
     const next = (result.content ?? '').trim();
     if (!next || next.length < 200) return reply.code(502).send({ error: 'Rewrite came back empty' });
 
+    if(run.report_page_id)await assertEdit(run.space_id,req.user!.id,'pages',run.report_page_id);
     await q(`UPDATE research_runs SET report_md = $2 WHERE id = $1`, [id, next]);
     if (run.report_page_id) {
       const title = (next.match(/^#\s+(.+)$/m)?.[1] ?? run.question).slice(0, 120);

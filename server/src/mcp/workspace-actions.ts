@@ -150,8 +150,9 @@ export const workspaceActions: Action[] = [
   {
     name: 'start_research_run', title: 'Start a deep research run',
     method: 'POST', path: '/spaces/:spaceId/research', external: true,
-    description: 'Send a question to the configured research worker, AI provider and web search services. This may incur costs. Creates a notebook unless notebookId is supplied. Check list_research_runs before retrying. Requires self-hosted research.',
+    description: 'Optionally set crawlUrl to an approved public HTTPS documentation URL to read it and up to four direct same-host links. Send a question to the configured research worker, AI provider and web search services. This may incur costs. Creates a notebook unless notebookId is supplied. Check list_research_runs before retrying. Requires self-hosted research.',
     input: z.object({
+      crawlUrl: z.string().max(2048).url().optional(),
       question: z.string().min(8).max(2_000), notebookId: z.string().uuid().optional(),
       maxPages: z.number().int().min(1).max(120).optional(),
       maxMinutes: z.number().int().min(5).max(4_320).optional(),

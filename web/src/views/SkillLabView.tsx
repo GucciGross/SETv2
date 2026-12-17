@@ -101,7 +101,7 @@ export default function SkillLabView() {
   return <main className="p-4 md:p-6 max-w-6xl mx-auto space-y-5">
     <header className="flex flex-wrap justify-between items-start gap-3">
       <div><p className="text-xs set-mono text-set-dim mb-2">KNOWLEDGE / PROCEDURE / ARTIFACT</p>
-        <h1 className="text-2xl font-bold text-set-text">Teach AI</h1>
+        <h1 className="set-display text-4xl text-set-text">Teach AI</h1>
         <p className="text-sm text-set-dim mt-2 max-w-2xl">Learn it. Show it. Make it reusable. Turn your evidence into skills an agent can follow to produce real work.</p></div>
       <Link className="set-btn" to={`/app/space/${spaceId}/notebooks`}>Back to notebooks</Link>
     </header>

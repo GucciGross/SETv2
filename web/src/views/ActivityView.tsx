@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import MergeReview from '../components/MergeReview';
+import { AgentReview } from '../components/RevisionComparison';
 import { api } from '../lib/api';
 import {
   Activity as ActivityIcon, FileText, MessageSquare, Users, BookOpen, Boxes, GraduationCap, UserPlus,
@@ -9,6 +11,7 @@ import {
 const ICONS: Record<string, any> = {
   page_created: FileText,
   page_updated: FileText,
+  agent_edit: FileText,
   page_restored: RotateCcw,
   comment: MessageSquare,
   mention: MessageSquare,
@@ -29,6 +32,7 @@ const ICONS: Record<string, any> = {
 
 const FILTERS: [string, string][] = [
   ['' , 'All events'],
+  ['agent_edit', 'Agent edits'],
   ['page_created', 'Pages created'],
   ['page_restored', 'Restores'],
   ['comment', 'Comments'],
@@ -47,6 +51,8 @@ function describe(a: any): string {
   switch (a.type) {
     case 'training_imported': return `imported a learning path with ${p.lessons} ${p.lessons === 1 ? 'lesson' : 'lessons'}`;
     case 'page_created': return `created the page "${p.title}"`;
+    case 'page_merge': return `${p.state} a merge of ${p.count} pages into “${p.title}”${p.proposedBy ? ' proposed by ' + p.proposedBy : ''}`;
+    case 'agent_edit':
     case 'page_updated': return `updated "${p.title}"`;
     case 'page_restored': return `restored an older version of "${p.title ?? 'a page'}"`;
     case 'comment': return `commented on "${p.pageTitle}"`;
@@ -71,6 +77,7 @@ function describe(a: any): string {
 export default function ActivityView() {
   const { spaceId } = useParams();
   const [items, setItems] = useState<any[] | null>(null);
+  const [refresh, setRefresh] = useState(0);
   const [type, setType] = useState('');
 
   useEffect(() => {
@@ -79,7 +86,7 @@ export default function ActivityView() {
     api.get(`/spaces/${spaceId}/activity?limit=100${type ? `&type=${type}` : ''}`)
       .then((r) => setItems(r.activities))
       .catch(() => setItems([]));
-  }, [spaceId, type]);
+  }, [spaceId, type, refresh]);
 
   const exportCsv = async () => {
     if (!spaceId) return;
@@ -94,11 +101,12 @@ export default function ActivityView() {
   };
 
   return (
-    <div className="p-4 sm:p-6 max-w-2xl mx-auto">
-      <h1 className="text-2xl font-bold text-white mb-1 flex items-center gap-2"><ActivityIcon size={22} /> Activity</h1>
-      <p className="text-set-dim text-sm mb-4">Everything that happened in this space — the audit trail.</p>
-      <div className="flex items-center gap-2 mb-6">
-        <select className="set-input text-sm flex-1" value={type} onChange={(e) => setType(e.target.value)}>
+    <div className="set-view !max-w-[64rem]">
+      <h1 className="set-display text-4xl sm:text-[2.625rem] mb-3">Activity</h1>
+      <p className="text-set-dim text-sm mb-4">Review changes by teammates and agents, or export the activity log.</p>
+      {spaceId && <MergeReview key={spaceId} spaceId={spaceId} onChange={() => setRefresh(v=>v+1)} />}
+      <div className="flex flex-wrap items-center gap-2 mb-6 border-y border-set-border py-3">
+        <select aria-label="Filter activity" className="set-input text-sm flex-1 min-w-36" value={type} onChange={(e) => setType(e.target.value)}>
           {FILTERS.map(([id, label]) => (
             <option key={id} value={id}>{label}</option>
           ))}
@@ -119,9 +127,10 @@ export default function ActivityView() {
               </span>
               <div className="flex-1 min-w-0">
                 <div className="text-sm">
-                  <span className="text-white font-medium">{a.actor_name}</span> <span className="text-set-dim">{describe(a)}</span>
+                  <span className="text-set-text font-medium">{a.payload?.agentName ? `${a.payload.agentName} (via ${a.actor_name})` : a.actor_name}</span> <span className="text-set-dim">{describe(a)}</span>
                 </div>
                 <div className="text-[11px] text-set-dim mt-0.5">{new Date(a.created_at).toLocaleString()}</div>
+                {a.type === 'agent_edit' && <AgentReview pageId={a.payload.pageId} versionId={a.payload.versionId} />}
               </div>
             </div>
           );

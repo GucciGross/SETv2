@@ -52,18 +52,18 @@ export default function TerminalView() {
   };
 
   return (
-    <div className="h-full flex flex-col bg-[#0a0c10]" onClick={() => inputRef.current?.focus()}>
-      <div className="h-11 border-b border-set-border flex items-center gap-2 px-4 shrink-0">
-        <SquareTerminal size={15} className="text-green-400" />
+    <div className="h-full flex flex-col bg-set-bg text-set-text" onClick={() => inputRef.current?.focus()}>
+      <div className="h-14 bg-set-panel border-b border-set-border flex items-center gap-2 px-4 shrink-0">
+        <SquareTerminal size={15} className="text-set-accent" />
         <span className="text-sm font-medium">Workspace console</span>
-        <span className="text-[10px] text-set-dim ml-2">pages · notebooks · grounded search · surfaces · runjs</span>
+        <span className="hidden sm:inline text-xs text-set-dim ml-2">pages · notebooks · grounded search · surfaces · runjs</span>
       </div>
-      <div className="flex-1 overflow-y-auto p-4 font-mono text-[13px] leading-relaxed">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 font-mono text-[13px] leading-relaxed">
         {lines.map((l, i) => (
           <pre
             key={i}
             className={`whitespace-pre-wrap break-words ${
-              l.kind === 'in' ? 'text-blue-300' : l.kind === 'err' ? 'text-red-400' : 'text-set-text/90'
+              l.kind === 'in' ? 'text-set-accent' : l.kind === 'err' ? 'text-red-400' : 'text-set-text/90'
             }`}
           >
             {l.text}
@@ -73,10 +73,10 @@ export default function TerminalView() {
         <div ref={bottomRef} />
       </div>
       <div className="border-t border-set-border p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-2 font-mono shrink-0">
-        <span className="text-green-400 text-sm">set&gt;</span>
+        <span className="text-set-accent text-sm">set&gt;</span>
         <input
           ref={inputRef}
-          className="flex-1 bg-transparent outline-none text-sm text-set-text font-mono"
+          aria-label="Workspace command" autoCapitalize="none" spellCheck={false} className="min-w-0 flex-1 bg-transparent outline-none text-sm text-set-text font-mono"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
@@ -104,6 +104,7 @@ export default function TerminalView() {
           placeholder='help'
           disabled={busy}
         />
+        <button className="set-btn" disabled={busy||!input.trim()} onClick={exec}>Run</button>
       </div>
     </div>
   );

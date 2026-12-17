@@ -45,7 +45,9 @@ export async function spaceRoutes(app: FastifyInstance) {
   app.get('/spaces/:spaceId/members', async (req, reply) => {
     if (!(await requireSpace(req, reply, (req.params as any).spaceId))) return;
     const rows = await q(
-      `SELECT u.id, u.name, u.email, m.role FROM memberships m JOIN users u ON u.id = m.user_id
+      `SELECT u.id, u.name, u.email, m.role,
+              (s.kind = 'team' AND s.owner_id = m.user_id AND m.role = 'owner') AS super_admin
+       FROM memberships m JOIN users u ON u.id = m.user_id JOIN spaces s ON s.id = m.space_id
        WHERE m.space_id = $1 ORDER BY m.created_at`,
       [(req.params as any).spaceId]
     );
@@ -116,16 +118,27 @@ export async function spaceRoutes(app: FastifyInstance) {
     if (isCloud() && body.role !== 'owner' && (req.params as any).userId === req.user!.id) {
       return reply.code(409).send({ error: 'Another workspace owner must change your billing access.' });
     }
-    const target = await one<{ email: string }>(`SELECT email FROM users WHERE id = $1`, [
-      (req.params as any).userId,
-    ]);
-    await q(`UPDATE memberships SET role = $1 WHERE user_id = $2 AND space_id = $3`, [
-      body.role,
-      (req.params as any).userId,
-      spaceId,
-    ]);
+    const targetId = (req.params as any).userId;
+    const target = await one<{ email: string; protected: boolean; changed: boolean }>(
+      `WITH target AS (
+         SELECT m.user_id, u.email, m.role,
+                (s.kind = 'team' AND s.owner_id = m.user_id AND m.role = 'owner') AS protected
+         FROM memberships m JOIN spaces s ON s.id = m.space_id JOIN users u ON u.id = m.user_id
+         WHERE m.space_id = $1 AND m.user_id = $2 FOR UPDATE OF m
+       ), changed AS (
+         UPDATE memberships m SET role = $3 FROM target t
+         WHERE m.space_id = $1 AND m.user_id = t.user_id AND NOT t.protected AND t.role <> $3
+         RETURNING m.user_id
+       ) SELECT email, protected, EXISTS (SELECT 1 FROM changed) AS changed FROM target`,
+      [spaceId, targetId, body.role]
+    );
+    if (!target) return reply.code(404).send({ error: 'Member not found.' });
+    if (target.protected && body.role !== 'owner') {
+      return reply.code(409).send({ error: 'The team super admin cannot be demoted.' });
+    }
+    if (!target.changed) return { ok: true };
     void recordActivity(String(spaceId), req.user!.id, 'member_role_changed', {
-      email: target?.email ?? (req.params as any).userId,
+      email: target.email,
       role: body.role,
     });
     return { ok: true };

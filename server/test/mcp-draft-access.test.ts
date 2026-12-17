@@ -14,8 +14,9 @@ test('draft tools require explicit consent, a current author role and the matchi
   let role = 'editor';
   const logs: string[] = [];
   t.mock.method(pool, 'query', async (sql: string, args: unknown[]) => {
+    if (sql.startsWith('WITH targets(kind,id)')) return { rows: [] };
     if (sql.includes('FROM memberships')) return { rows: [{ role }] };
-    if (sql.includes('SELECT status FROM mcp_tokens')) return { rows: [{ status: 'active' }] };
+    if (sql.includes('SELECT t.status, a.policy')) return { rows: [{ status: 'active', policy: 'granted' }] };
     if (sql.includes('INSERT INTO mcp_calls')) logs.push(JSON.stringify(args));
     return { rows: [] };
   });
@@ -63,4 +64,46 @@ test('draft tools require explicit consent, a current author role and the matchi
   await check('mcp:read mcp:write mcp:drafts', []);
   assert.ok(logs.length > 0);
   assert.ok(logs.every(line => !line.includes('private source fixture')));
+});
+
+test('paused connections cannot call tools, read-only blocks writes, active appends carry agent identity', async t => {
+  const user = randomUUID(), space = randomUUID(), page = randomUUID(), agent = randomUUID();
+  let policy = 'paused';
+  let writes = 0;
+  t.mock.method(pool, 'query', async (sql: string, values: unknown[]) => {
+    if (sql.startsWith('WITH targets(kind,id)')) return { rows: [] };
+    if (sql.includes('SELECT t.status, a.policy')) return { rows: [{ status: 'active', policy, agent_id: agent, agent_name: 'Hermes' }] };
+    if (sql.includes('FROM memberships')) return { rows: [{ role: 'editor' }] };
+    if (sql.includes('WITH prior AS')) {
+      assert.deepEqual(values.slice(4, 9), ['base', user, agent, 'Hermes', 'append_to_page']);
+      assert.match(sql, /INSERT INTO activities/);
+      writes++;
+      return { rows: [{ id: page }] };
+    }
+    if (sql.includes('SELECT id, title, markdown FROM pages')) return { rows: [{ id: page, title: 'Notes', markdown: 'base' }] };
+    return { rows: [] };
+  });
+  const app = Fastify(), enabled = config.mcpEnabled;
+  config.mcpEnabled = true;
+  t.after(async () => { config.mcpEnabled = enabled; await app.close(); });
+  await mcpRoutes(app);
+  const token = await issueTokenPair(user, space, 'fixture', 'mcp:read mcp:write');
+  const call = () => app.inject({
+    method: 'POST', url: '/mcp', headers: { authorization: 'Bearer ' + token.access_token },
+    payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+      name: 'append_to_page', arguments: { ref: page, markdown: 'new' },
+    } },
+  });
+  assert.equal((await call()).statusCode, 401);
+  policy = 'observe';
+  assert.match((await call()).body, /read-only/);
+  assert.equal(writes, 0);
+  policy = 'pages';
+  const denied = await app.inject({
+    method: 'POST', url: '/mcp', headers: { authorization: 'Bearer ' + token.access_token },
+    payload: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'trash_page', arguments: { id: page } } },
+  });
+  assert.match(denied.body, /policy does not allow/);
+  assert.equal((await call()).json().result.isError, false);
+  assert.equal(writes, 1);
 });

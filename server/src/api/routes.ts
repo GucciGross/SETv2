@@ -1,3 +1,4 @@
+import { allowEdit } from '../spaces/resource-rules.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
@@ -120,6 +121,7 @@ export async function contentRoutes(app: FastifyInstance) {
   route('PATCH', page, 'documents:write', 'Replace Markdown at a known revision',
     z.object({ revision, markdown: z.string().max(200000) }).strict(), document, async (actor, p, data) => {
       if (data.markdown) assertTrainingMarkdown(data.markdown);
+      if(!await allowEdit(actor.spaceId,actor.userId,'pages',p.documentId,true))throw new ContentError(403,'Collection edit permission required.');
       const saved = await saveMarkdown(p.documentId, actor.spaceId, actor.userId, data.markdown, data.revision);
       if (saved === null) throw new ContentError(404, 'Document not found.');
       if (!saved) throw new ContentError(409, 'Document changed. Review the latest version before saving.');

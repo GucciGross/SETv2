@@ -1,0 +1,8 @@
+# Optional private model mount. This is the only host path the extractor needs.
+services:
+  media-indexer:
+    volumes:
+      - type: bind
+        source: ${SET_WHISPER_DIRECTORY:?Choose a local faster-whisper model directory}
+        target: /model
+        read_only: true

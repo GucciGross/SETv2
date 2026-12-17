@@ -15,7 +15,7 @@ import LessonIllustration from '../components/LessonIllustration';
 import ErrorBoundary from '../components/ErrorBoundary';
 import Checklist from '../components/onboarding/Checklist';
 import {
-  FileText, BookOpen, Database, ArrowRight, TrendingUp, Zap, NotebookPen, Square, Flame, Route, Wrench,
+  Plug, Activity, FileText, BookOpen, Database, ArrowRight, TrendingUp, Zap, NotebookPen, Square, Flame, Route, Wrench,
 } from 'lucide-react';
 
 interface Suggestion {
@@ -240,6 +240,12 @@ function Dashboard({ spaceId }: { spaceId: string }) {
           </div>
         </div>
 
+        <nav aria-label="Workspace shortcuts" className="set-home-actions">
+          <Link to={base+'/pages'}><FileText size={19}/>Pages</Link>
+          <Link to={base+'/activity'}><Activity size={19}/>Activity</Link>
+          <Link to={base+'/settings?tab=mcp'}><Plug size={19}/>Connections</Link>
+          <Link to={base+(pathsEnabled?'/paths':'/notebooks')}><BookOpen size={19}/>{pathsEnabled?'Training':'Notebooks'}</Link>
+        </nav>
         <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1.9fr)_minmax(16rem,1fr)] xl:gap-12">
           <div className="min-w-0">
             {loading && !tasks && <p role="status" className="py-6 text-sm text-set-dim">Loading your assignments…</p>}

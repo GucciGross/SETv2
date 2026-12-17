@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ArrowUpRight, Check, Copy, Eye, EyeOff, Github } from 'lucide-react';
+import { LookoutPrint } from '../components/LookoutPrint';
 import SetMark from '../components/SetMark';
 
 export const repository = 'https://github.com/GucciGross/SETv2';
@@ -90,9 +91,20 @@ export function InstallCommands() {
 }
 
 export function AuthFrame({ children, stableTop = false }: { children: ReactNode; stableTop?: boolean }) {
+  if (stableTop) return (
+    <main className="min-h-[100dvh] bg-set-bg grid lg:grid-cols-[minmax(0,1fr)_minmax(29rem,38%)]">
+      <div aria-hidden="true" className="relative overflow-hidden bg-[#f3efdf] h-[clamp(9rem,41vw,18rem)] lg:sticky lg:top-0 lg:h-[100dvh]">
+        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 lg:w-[max(100%,227vh)] lg:left-auto lg:right-[-25%]"><LookoutPrint /></div>
+      </div>
+      <div className="w-full max-w-[28rem] mx-auto px-6 py-9 lg:my-auto lg:px-8">
+        <div className="mb-7 flex justify-center"><Brand /></div>
+        {children}
+      </div>
+    </main>
+  );
   return (
     <main className="flex min-h-[100dvh] bg-set-bg p-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(2rem,env(safe-area-inset-top))]">
-      <div className={'mx-auto w-full max-w-[24rem] ' + (stableTop ? 'mt-[max(0px,calc(50svh-21.5rem))]' : 'my-auto')}>
+      <div className="mx-auto w-full max-w-[24rem] my-auto">
         <div className="mb-9 flex justify-center"><Brand /></div>
         {children}
       </div>

@@ -1,3 +1,4 @@
+import { noteInput } from '../spaces/collections.js';
 import { z } from 'zod';
 import type { Action } from './actions.js';
 
@@ -23,6 +24,16 @@ function sourceSummary(s: Record<string, unknown>) {
 }
 
 export const knowledgeActions: Action[] = [
+  {name:'search_indexed_files',title:'Search indexed files and timestamped transcripts',method:'GET',path:'/spaces/:spaceId/media',
+   query:z.object({search:z.string().max(200),offset:z.number().int().min(0).optional()}).strict()},
+  {name:'index_workspace_file',title:'Index a shared attachment locally',method:'POST',path:'/spaces/:spaceId/media/:id',write:true},
+  {name:'list_collections',title:'List authorized collections',method:'GET',path:'/spaces/:spaceId/collections'},
+  {name:'search_collection',title:'Find notes in a collection',method:'GET',path:'/spaces/:spaceId/collections/:id/notes',
+   query:z.object({search:z.string().max(200).optional(),offset:z.number().int().min(0).optional()}).strict().optional()},
+  {name:'read_collection_note',title:'Read a collection note',method:'GET',path:'/spaces/:spaceId/collections/:id/notes/:noteId',
+   query:z.object({revision:z.number().int().positive().optional()}).strict().optional()},
+  {name:'save_collection_note',title:'Save a collection note',method:'POST',path:'/spaces/:spaceId/collections/:id/notes',
+   description:'Use a new note UUID and revision 0 to create, or the current revision to edit. Retry unchanged.',input:noteInput,write:true},
   {
     name: 'get_page_details', title: 'Read page content and revision', method: 'GET', path: '/pages/:id',
     description: 'Read a page by ID, including its rich content, Markdown, current Markdown revision and your lesson positions.',

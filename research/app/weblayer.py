@@ -146,6 +146,33 @@ class WebLayer:
             self.last_images = self._page_images(html, url)
         return self._direct_fetch(url)
 
+    def crawl_page(self, url: str):
+        """Use only the configured extractor, with no direct fallback on refusal."""
+        self._throttle(url)
+        try:
+            with httpx.stream(
+                "POST", f"{self.firecrawl_url.rstrip('/')}/v1/scrape",
+                headers={"Authorization": f"Bearer {self.firecrawl_key or 'self-hosted'}"},
+                json={"url": url, "formats": ["markdown", "links"], "onlyMainContent": True},
+                timeout=45,
+            ) as response:
+                response.raise_for_status()
+                raw = bytearray()
+                for chunk in response.iter_bytes():
+                    if len(raw) + len(chunk) > MAX_BYTES:
+                        return None
+                    raw.extend(chunk)
+            import json
+            data = json.loads(raw)["data"]
+            metadata = data.get("metadata") or {}
+            if metadata.get("url", url) != url or metadata.get("statusCode", 200) != 200:
+                return None
+            if isinstance(data.get("markdown"), str) and data["markdown"].strip():
+                links = data.get("links")
+                return str(metadata.get("title") or url), data["markdown"][:60000], links if isinstance(links, list) else []
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+            return None
+
     def _firecrawl_scrape(self, url: str) -> tuple[str, str] | None:
         try:
             r = httpx.post(

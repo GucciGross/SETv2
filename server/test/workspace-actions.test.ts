@@ -49,7 +49,7 @@ test('workspace action catalog and delegated API requests', async t => {
   let resourceLookups = 0;
   const audit: string[] = [];
   t.mock.method(pool, 'query', async (sql: string, params: unknown[]) => {
-    if (sql.includes('SELECT status FROM mcp_tokens')) return { rows: [{ status: 'active' }] };
+    if (sql.includes('SELECT t.status, a.policy')) return { rows: [{ status: 'active', policy: 'granted' }] };
     if (sql.includes('INSERT INTO mcp_calls')) audit.push(JSON.stringify(params));
     if (/^(INSERT INTO|UPDATE) mcp_/.test(sql.trim())) return { rows: [] };
     if (sql.includes('FROM memberships WHERE user_id')) {
@@ -95,7 +95,7 @@ test('workspace action catalog and delegated API requests', async t => {
   await server.register(async api => {
     await api.register(contentRoutes, { prefix: '/v1' });
     for (const register of [
-      spaceRoutes, pageRoutes, databaseRoutes, pathRoutes, practiceRoutes, revisionRoutes, draftRoutes,
+      (await import('../src/spaces/collections.js')).collectionRoutes, spaceRoutes, pageRoutes, databaseRoutes, pathRoutes, practiceRoutes, revisionRoutes, draftRoutes,
       studyNoteRoutes, ragRoutes, subjectRoutes, researchRoutes, studyRoutes, modelsRoutes, fileRoutes,
       codeRoutes, commentRoutes, pathProgressRoutes, myTasksRoutes, kitRoutes, activityRoutes, mcpRoutes,
       skillsRoutes, wandgxRoutes,

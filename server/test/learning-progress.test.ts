@@ -14,6 +14,7 @@ async function fixture(t: TestContext) {
   const headers = { authorization: 'Bearer ' + signToken({ id: userId, name: 'Manager', email: 'manager@example.invalid' }) };
   const state = { role: 'editor', enabled: true, reads: 0, rows: [] as object[] };
   t.mock.method(pool, 'query', (async (sql: string, args: string[]) => {
+    if (sql.startsWith('WITH targets(kind,id)')) return { rows: [] };
     if (sql.startsWith('SELECT space_id FROM learning_paths')) return { rows: [{ space_id: spaceId }] };
     if (sql.startsWith('SELECT role FROM memberships')) {
       assert.deepEqual(args, [userId, spaceId]);

@@ -306,20 +306,21 @@ function ChunkInspector({ notebookId, sources, selectedSource, setSelectedSource
   }, [selectedSource, notebookId]);
 
   return (
-    <div className="h-full flex">
-      <div className="w-56 border-r border-set-border overflow-y-auto p-2">
+    <div className="h-full flex flex-col md:flex-row">
+      <div className="md:w-60 max-md:max-h-40 shrink-0 bg-set-panel border-b md:border-r border-set-border overflow-y-auto p-3">
+        <h2 className="text-sm font-semibold mb-2">Sources · {sources.length}</h2>
         {sources.map((s: any) => (
           <button
             key={s.id}
             className={`w-full text-left px-2 py-1.5 rounded-md text-sm truncate ${selectedSource === s.id ? 'bg-set-accent/15 text-set-accent' : 'hover:bg-set-panel2 text-set-text'}`}
             onClick={() => setSelectedSource(s.id)}
           >
-            {s.kind === 'pdf' ? '' : s.kind === 'web' ? '' : ''} {s.name}
+            <span className="text-xs text-set-dim mr-2 uppercase">{s.kind}</span>{s.name}
           </button>
         ))}
         {sources.length === 0 && <p className="text-xs text-set-dim p-2">No sources yet.</p>}
       </div>
-      <div className="flex-1 overflow-y-auto p-4 space-y-2">
+      <div className="min-w-0 min-h-0 flex-1 overflow-y-auto p-4 md:p-6 space-y-3">
         <div className="text-xs text-set-dim mb-2">Inspect and correct chunks — edits clear the stale embedding; re-embed after editing.</div>
         {chunks.map((c) => (
           <div key={c.id} className="set-card p-3">

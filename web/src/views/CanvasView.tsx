@@ -256,7 +256,7 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
   }
 
   return <section className="canvas-workspace flex flex-col h-full min-w-0" aria-label="Shared canvas" onKeyDown={keyboard}>
-    <header className="canvas-tools">
+    <header className="canvas-tools bg-set-panel">
       {author && <>
         <select aria-label="Add to canvas" className="set-input" disabled={!!busy} value="" onChange={e => void insert(e.target.value)}>
           <option value="" disabled>Add</option>
@@ -300,7 +300,7 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
             {author && <button className="set-btn mt-4 pointer-events-auto" onPointerDown={e => e.stopPropagation()} onClick={() => void insert('study')}>Try a color study</button>}
           </div>}
         </div>
-        <footer className="canvas-tools border-t">
+        <footer className="canvas-tools border-t bg-set-panel">
           <select aria-label="Find a frame or object" className="set-input min-w-0 flex-1" value={selection} onChange={e => jump(e.target.value)}>
             <option value="" disabled>{board.frames.length ? `${board.frames.length} frames` : 'Find object'}</option>
             {!!board.frames.length && <optgroup label="Frames">{board.frames.map((f, i) => <option key={f.id} value={f.id}>{i + 1}. {f.title || 'Untitled frame'}</option>)}</optgroup>}
@@ -308,9 +308,9 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
           </select>
           {!author && selected && 'kind' in selected && selected.kind === 'page' && pages.has(selected.pageId) &&
             <a className="set-btn-ghost text-sm" href={`/app/space/${spaceId}/page/${selected.pageId}`}>Open</a>}
-          <button className="set-btn-ghost" aria-label="Zoom out" title="Zoom out" onClick={() => setView(zoom(view, center(), 1 / 1.25))}><Minus size={16} /></button>
+          <button className="set-btn-ghost min-h-11 min-w-11" aria-label="Zoom out" title="Zoom out" onClick={() => setView(zoom(view, center(), 1 / 1.25))}><Minus size={16} /></button>
           <span className="text-xs tabular-nums">{Math.round(view.k * 100)}%</span>
-          <button className="set-btn-ghost" aria-label="Zoom in" title="Zoom in" onClick={() => setView(zoom(view, center(), 1.25))}><Plus size={16} /></button>
+          <button className="set-btn-ghost min-h-11 min-w-11" aria-label="Zoom in" title="Zoom in" onClick={() => setView(zoom(view, center(), 1.25))}><Plus size={16} /></button>
           <button className="set-btn-ghost" aria-label="Fit all" title="Fit all" onClick={() => locate()}><Scan size={17} /></button>
         </footer>
       </div>

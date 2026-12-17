@@ -485,7 +485,7 @@ export default function DocsView({ standalone = false }: { standalone?: boolean 
   }, [active]);
 
   const nav = (
-    <div className="w-56 shrink-0 border-r border-set-border bg-set-panel overflow-y-auto p-3 space-y-0.5 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[max(0.75rem,env(safe-area-inset-left))] max-md:h-full">
+    <div className="w-64 shrink-0 border-r border-set-border bg-set-panel overflow-y-auto p-3 space-y-0.5 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[max(0.75rem,env(safe-area-inset-left))] max-md:h-full">
       {standalone && (
         <Link to="/login" className="set-btn-ghost text-xs mb-3 flex items-center gap-1.5">
           <BookOpen size={13} /> Open SET
@@ -528,7 +528,7 @@ export default function DocsView({ standalone = false }: { standalone?: boolean 
         <div className="max-w-3xl mx-auto px-5 sm:px-10 py-8 pb-24">
           {standalone && (
             <div className="mb-8">
-              <h1 className="text-3xl font-bold text-white">SET Documentation</h1>
+              <h1 className="set-display text-4xl sm:text-5xl">SET Documentation</h1>
               <p className="text-set-dim mt-2">
                 The open-source, self-hostable Knowledge + Learning OS — structured workspaces, a connected
                 knowledge graph, grounded AI research, an agent copilot, and optional work surfaces.

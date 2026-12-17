@@ -65,9 +65,12 @@ export async function touchToken(accessToken: string, userId: string, clientId: 
   await q(`UPDATE mcp_clients SET last_seen_at = now() WHERE client_id = $1`, [clientId]).catch(() => {});
 }
 
-export async function isRevoked(accessToken: string): Promise<boolean> {
-  const row = await one<{ status: string }>(`SELECT status FROM mcp_tokens WHERE token_hash = $1`, [sha(accessToken)]);
-  return !row || row.status !== 'active';
+export async function connectionForToken(accessToken: string) {
+  return one<{ status: string; policy: string; token_id: string; agent_id: string; agent_name: string }>(
+    `SELECT t.status, a.policy, t.id AS token_id, a.id AS agent_id, COALESCE(a.label, c.client_name, 'MCP client') AS agent_name
+     FROM mcp_tokens t JOIN workspace_agents a USING (space_id, user_id, client_id)
+     LEFT JOIN mcp_clients c ON c.client_id = t.client_id
+     WHERE t.token_hash = $1`, [sha(accessToken)]);
 }
 
 /** In-flight requests and codes are short lived and single process. Entries

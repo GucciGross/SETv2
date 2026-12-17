@@ -28,6 +28,7 @@ function ActionChip({ action }: { action: string }) {
 export default function CapturesView() {
   const { spaceId } = useParams();
   const [captures, setCaptures] = useState<any[] | null>(null);
+  const [filter,filterBy]=useState('');
   const [sel, setSel] = useState<any | null>(null);
 
   const load = () =>
@@ -56,10 +57,10 @@ export default function CapturesView() {
   };
 
   return (
-    <div className="p-4 sm:p-6 max-w-5xl mx-auto">
-      <h1 className="text-2xl font-bold text-white mb-1 flex items-center gap-2"><Camera size={22} /> Capture history</h1>
+    <div className="set-view !max-w-[64rem]">
+      <h1 className="set-display text-4xl sm:text-[2.625rem] mb-3">Capture history</h1>
       <p className="text-set-dim text-sm mb-6">
-        Every screenshot your copilot took on this machine — the reviewable log of what the agent saw and did.
+        Review the windows Copilot saw and the actions it took.
         Computer use is visible-actions-only and input requires your companion to run with <code className="text-violet-300">SET_ALLOW_INPUT=1</code>.
       </p>
 
@@ -75,15 +76,16 @@ export default function CapturesView() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-        {captures?.map((c) => (
+      {!!captures?.length && <div className="mb-4 flex items-center gap-3"><input type="search" className="set-input flex-1 min-w-0" placeholder="Find a window or action" aria-label="Find a window or action" value={filter} onChange={e=>filterBy(e.target.value)} /><span className="text-set-dim text-sm">{captures.length} captures</span></div>}
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-4">
+        {captures?.filter(c=>[c.window_title,c.action].join(' ').toLowerCase().includes(filter.trim().toLowerCase())).map((c) => (
           <div key={c.id} className="set-card overflow-hidden group">
             <button className="block w-full" onClick={() => setSel(c)} title="Open capture">
               <img
                 src={captureSrc(c)}
                 alt={`${c.action} — ${c.window_title ?? 'window'}`}
                 loading="lazy"
-                className="w-full h-32 object-cover object-top hover:opacity-90 transition-opacity bg-set-panel2"
+                className="w-full aspect-video object-cover object-top hover:opacity-90 transition-opacity bg-set-panel2"
               />
             </button>
             <div className="px-2.5 py-2 flex items-center gap-1.5">
@@ -93,7 +95,7 @@ export default function CapturesView() {
                 <div className="text-[10px] text-set-dim">{new Date(c.created_at).toLocaleString()}</div>
               </div>
               <button
-                className="set-btn-ghost opacity-0 group-hover:opacity-100 p-1 hover:text-red-400 shrink-0"
+                className="set-btn-ghost md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 p-1 hover:text-red-400 shrink-0"
                 title="Delete capture"
                 onClick={() => del(c)}
               >

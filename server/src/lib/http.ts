@@ -1,3 +1,4 @@
+import { allowEdit } from '../spaces/resource-rules.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { one } from '../db.js';
 import { delegatedUser, withinGrant } from './delegation.js';
@@ -132,6 +133,10 @@ export async function requireResourceSpace(
     return null;
   }
   const role = await checkRole(user.id, row.space_id, min, reply, 'Not found');
+  if(role && min==='editor' && !await allowEdit(row.space_id,user.id,table,id,!!delegatedUser(req))){
+    reply.code(403).send({error:'Collection edit permission required.'});
+    return null;
+  }
   return role ? { spaceId: row.space_id, role } : null;
 }
 

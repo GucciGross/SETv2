@@ -20,6 +20,8 @@ const STATE_COOKIE = 'set_oidc_state';
 export function oidcEnabled(): boolean {
   // Private preview: no alternate account-creation path — password login only.
   if (previewEnabled()) return false;
+  const { issuer, slackTeamId } = config.oidc;
+  if ((issuer === 'https://slack.com') !== Boolean(slackTeamId)) return false;
   return !!(config.oidc.issuer && config.oidc.clientId && config.oidc.clientSecret);
 }
 
@@ -73,6 +75,7 @@ export async function oidcRoutes(app: FastifyInstance) {
     url.searchParams.set('redirect_uri', callbackUrl());
     url.searchParams.set('response_type', 'code');
     url.searchParams.set('scope', 'openid email profile');
+    if (config.oidc.slackTeamId) url.searchParams.set('team', config.oidc.slackTeamId);
     url.searchParams.set('state', state);
     return reply.redirect(url.toString());
   });
@@ -112,13 +115,23 @@ export async function oidcRoutes(app: FastifyInstance) {
     if (!tokenRes.ok) return fail('token_exchange_failed');
     const tokens = (await tokenRes.json()) as any;
 
+    if (typeof tokens.access_token !== 'string' || !tokens.access_token) return fail('token_exchange_failed');
+
     // tokens → identity
     const infoRes = await fetch(disco.userinfo_endpoint, {
       headers: { authorization: `Bearer ${tokens.access_token}` },
       signal: AbortSignal.timeout(10_000),
     });
     if (!infoRes.ok) return fail('userinfo_failed');
-    const info = (await infoRes.json()) as { email?: string; name?: string; email_verified?: boolean };
+    const info = (await infoRes.json()) as {
+      email?: string; name?: string; email_verified?: boolean;
+      ok?: boolean; sub?: string; 'https://slack.com/team_id'?: string;
+    };
+    if (config.oidc.slackTeamId) {
+      if (info.ok !== true || !info.sub || info['https://slack.com/team_id'] !== config.oidc.slackTeamId)
+        return fail('slack_workspace_denied');
+      if (info.email_verified !== true) return fail('unverified_email');
+    }
     if (!info.email) return fail('no_email');
     if (isCloud() && info.email_verified !== true) return fail('unverified_email');
     const email = info.email.toLowerCase();
@@ -129,7 +142,7 @@ export async function oidcRoutes(app: FastifyInstance) {
       [email]
     );
     if (!user) {
-      if (isCloud() && !config.registrationOpen) return fail('registration_closed');
+      if ((isCloud() || config.oidc.slackTeamId) && !config.registrationOpen) return fail('registration_closed');
       user = await one<{ id: string; email: string; name: string; session_version: number }>(
         `INSERT INTO users (email, name, password_hash, onboarding)
          VALUES ($1, $2, $3, '{"via":"sso"}'::jsonb) RETURNING id, email, name, session_version`,

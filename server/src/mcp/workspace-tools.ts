@@ -1,3 +1,5 @@
+import { assertEdit } from '../spaces/resource-rules.js';
+import { mergeTool } from '../pages/merges.js';
 import { H5P_TOOLS } from '../h5p/tools.js';
 import { q, one } from '../db.js';
 import crypto from 'node:crypto';
@@ -73,6 +75,7 @@ const deckByRef = async (ctx: ToolCtx, ref: string) =>
   (await one<any>(`SELECT * FROM decks WHERE space_id = $1 AND lower(title) = lower($2) LIMIT 1`, [ctx.spaceId, ref]));
 
 export const TOOLS: ToolDef[] = [
+  mergeTool,
   ...H5P_TOOLS.map((tool): ToolDef => ({
     name: tool.name, title: tool.title ?? tool.name.replaceAll('_', ' '), description: tool.description,
     inputSchema: tool.parameters, annotations: {
@@ -386,9 +389,9 @@ export const TOOLS: ToolDef[] = [
       const page = await pageByRef(ctx, args.ref);
       if (!page) throw new Error(`Page not found: ${args.ref}`);
       const next = (page.markdown ? page.markdown + '\n\n' : '') + args.markdown;
-      await q(`UPDATE pages SET markdown = $2, content = $3, updated_at = now() WHERE id = $1`, [page.id, next, JSON.stringify(mdToDoc(next))]);
-      await syncLinks(page.id, ctx.spaceId, next);
-      bus.publish({ spaceId: ctx.spaceId, type: 'page_updated', payload: { pageId: page.id } });
+      if (!await savePageContent(page.id, ctx.spaceId, { markdown: next, expectedMarkdown: page.markdown }, ctx.userId)) {
+        throw new Error('Page changed. Read it again before appending.');
+      }
       return { pageId: page.id, title: page.title };
     },
   },
@@ -407,6 +410,7 @@ export const TOOLS: ToolDef[] = [
       if (!canWrite(ctx)) throw new Error('Viewer role cannot write');
       const page = await pageByRef(ctx, args.ref);
       if (!page) throw new Error(`Page not found: ${args.ref}`);
+      await assertEdit(ctx.spaceId,ctx.userId,'pages',page.id);
       if (args.title) await q(`UPDATE pages SET title = $2 WHERE id = $1`, [page.id, args.title]);
       if (args.icon) await q(`UPDATE pages SET icon = $2 WHERE id = $1`, [page.id, args.icon]);
       if (args.title) await relinkSpace(ctx.spaceId);
@@ -453,6 +457,7 @@ export const TOOLS: ToolDef[] = [
       if (!canWrite(ctx)) throw new Error('Viewer role cannot write');
       const db = await one<any>(`SELECT * FROM databases WHERE id = $1 AND space_id = $2`, [args.databaseId, ctx.spaceId]);
       if (!db) throw new Error('Database not found');
+      await assertEdit(ctx.spaceId,ctx.userId,'databases',args.databaseId);
       const page = await one<any>(`INSERT INTO pages (space_id, title, created_by) VALUES ($1, $2, $3) RETURNING id`, [ctx.spaceId, args.title ?? 'New item', ctx.userId]);
       const byName = new Map<string, string>((db.schema ?? []).map((c: any) => [String(c.name).toLowerCase(), String(c.id)] as [string, string]));
       const cells: any = {};
@@ -485,6 +490,7 @@ export const TOOLS: ToolDef[] = [
         [args.rowId, ctx.spaceId]
       );
       if (!row) throw new Error('Row not found');
+      await assertEdit(ctx.spaceId,ctx.userId,'db_rows',args.rowId);
       const db = await one<any>(`SELECT schema FROM databases WHERE id = $1`, [row.database_id]);
       const byName = new Map<string, string>((db?.schema ?? []).map((c: any) => [String(c.name).toLowerCase(), String(c.id)] as [string, string]));
       const cells: any = {};
@@ -631,17 +637,17 @@ export const TOOLS: ToolDef[] = [
     name: 'list_page_versions',
     title: 'List page versions',
     description: 'List the version history of a page (every save snapshots the prior state). Each entry has an id you can read or restore.',
-    inputSchema: { type: 'object', properties: { ref: { type: 'string', description: 'Page id or exact title' } }, required: ['ref'] },
+    inputSchema: { type: 'object', properties: { offset: { type:'integer',minimum:0,description:'Skip this many versions to read older history.' }, ref: { type: 'string', description: 'Page id or exact title' } }, required: ['ref'] },
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(args, ctx) {
       const page = await pageByRef(ctx, args.ref);
       if (!page) throw new Error(`Page not found: ${args.ref}`);
       const versions = await q(
-        `SELECT v.id, v.title, v.created_at, length(v.markdown) AS size, COALESCE(u.name, '') AS edited_by_name
+        `SELECT v.id, v.title, v.agent_id, v.agent_name, v.agent_tool, v.created_at, length(v.markdown) AS size, COALESCE(u.name, '') AS edited_by_name
          FROM page_versions v LEFT JOIN users u ON u.id = v.edited_by
-         WHERE v.page_id = $1 ORDER BY v.created_at DESC LIMIT 50`,
-        [page.id]
+         WHERE v.page_id = $1 ORDER BY v.created_at DESC,v.id DESC LIMIT 50 OFFSET $2`,
+        [page.id, Number.isSafeInteger(args.offset)&&args.offset>0?args.offset:0]
       );
       return { versions };
     },

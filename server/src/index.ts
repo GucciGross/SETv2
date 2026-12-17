@@ -110,8 +110,10 @@ async function main() {
         registrationOpen: config.registrationOpen && !previewEnabled(), sso: { enabled: oidcEnabled(), name: config.oidc.displayName } };
     });
     await spaceRoutes(api);
+    await (await import('./spaces/collections.js')).collectionRoutes(api);
     await onboardingRoutes(api);
     await pageRoutes(api);
+    (await import('./team/mobile.js')).mobileRoutes(api);
     await pageDraftRoutes(api);
     await canvasRoutes(api);
     await databaseRoutes(api);

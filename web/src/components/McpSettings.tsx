@@ -5,11 +5,17 @@ import { api } from '../lib/api';
 import { Plug, Activity, ScrollText, KeyRound, Ban, Copy, Check } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip } from './DitherChart';
 import { mcpEndpoint } from '../lib/mcpUrl';
+import { useApp } from '../stores/app';
+import MemoryLinks from './MemoryLinks';
+import { Link } from 'react-router-dom';
 import AgentMemorySetup from './AgentMemorySetup';
 
 /** Settings → MCP: endpoint info, connected clients, tokens, analytics, logs. */
 export default function McpSettings() {
   const { spaceId } = useParams();
+  const role = useApp(s => s.spaces.find(space => space.id === spaceId)?.role);
+  const owner = role === 'owner';
+  const canEdit = owner || role === 'editor';
   const [stats, setStats] = useState<any>(null);
   const [logs, setLogs] = useState<any[]>([]);
   const [tokens, setTokens] = useState<any[]>([]);
@@ -40,6 +46,13 @@ export default function McpSettings() {
 
   return (
     <div>
+      {spaceId && <section className="set-card mb-4 space-y-2 p-4">
+        <h3 className="font-semibold">Knowledge sources</h3>
+        <p className="text-sm text-set-dim">Open Memory to connect Miyo, an Obsidian vault, Dropbox, Notion or a local folder.</p>
+        <MemoryLinks key={spaceId} spaceId={spaceId} canEdit={canEdit} />
+        {canEdit && <p className="text-sm">For Google Docs, Sheets or Slides, <Link className="text-set-accent underline"
+          to={`/app/space/${spaceId}/pages?draft=new`}>open a private draft</Link> and choose a file in Sources. Requires Google Workspace setup.</p>}
+      </section>}
       <p className="text-sm text-set-dim mb-4">
         Connect AI clients (Claude, ChatGPT, Cursor, custom agents) to this workspace over the Model Context Protocol.
         Each user chooses a workspace and access level. Private page drafts require separate approval.
@@ -61,6 +74,7 @@ export default function McpSettings() {
         <AgentMemorySetup />
       </div>
 
+      {owner && spaceId && <AgentControls key={spaceId} spaceId={spaceId} />}
       {/* Summary */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
         <div className="set-card p-3 text-center">
@@ -182,4 +196,47 @@ export default function McpSettings() {
       )}
     </div>
   );
+}
+
+type Agent = {
+  id: string; label: string | null; client_name: string; sponsor: string;
+  grants: string; policy: 'granted' | 'observe' | 'pages' | 'paused';
+};
+
+function AgentControls({ spaceId }: { spaceId: string }) {
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const url = `/spaces/${spaceId}/mcp/agents`;
+  useEffect(() => {
+    let active = true;
+    api.get(url).then(r => { if (active) setAgents(r.agents); })
+      .catch(() => { if (active) setMessage('Could not load agents.'); });
+    return () => { active = false; };
+  }, [url]);
+  return <section className="set-card mb-4 p-4">
+    <h3 className="font-semibold">Workspace agents</h3>
+    <p className="mb-3 text-sm text-set-dim">Each policy applies to all grants for one client and sponsor. A policy can only narrow existing access.</p>
+    {agents.length === 0 && !message && <p className="text-sm">Agents appear here after authorization.</p>}
+    {agents.map(a => <form key={a.id} className="grid gap-2 border-t border-set-border py-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+      onSubmit={async e => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        setBusy(true); setMessage('');
+        try {
+          await api.patch(url + '/' + a.id, { label: data.get('label'), policy: data.get('policy') });
+          setMessage('Saved access for ' + (data.get('label') || a.client_name) + '.');
+        } catch { setMessage('Could not save permissions. Try again.'); }
+        finally { setBusy(false); }
+      }}>
+      <div className="text-xs text-set-dim sm:col-span-3 break-words">{a.client_name} · {a.sponsor} · {a.grants} active grants · {a.id.slice(0, 8)}</div>
+      <label className="text-sm">Display name<input className="set-input mt-1 w-full" name="label" maxLength={80}
+        defaultValue={a.label ?? ''} placeholder={a.client_name} disabled={busy} /></label>
+      <label className="text-sm">Access<select name="policy" defaultValue={a.policy} className="set-input mt-1 w-full" disabled={busy}>
+        <option value="granted">As authorized</option><option value="pages">Read + page edits and merge proposals</option><option value="observe">Read only</option><option value="paused">Paused</option>
+      </select></label>
+      <button className="set-btn" disabled={busy}>Save</button>
+    </form>)}
+    <p role="status" className="text-sm">{message}</p>
+  </section>;
 }

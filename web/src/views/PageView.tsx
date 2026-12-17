@@ -1,6 +1,6 @@
 import H5PCollection from '../components/h5p/H5PCollection';
 import PathLessonBar from '../components/PathLessonBar';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Link2, ArrowUpRight, Download, MailQuestion, History, RotateCcw, Share2, Copy, Check, ExternalLink, Ban, Rocket, GraduationCap, Flag, Play, Waypoints } from 'lucide-react';
@@ -12,7 +12,7 @@ import { MessageSquare, Send } from 'lucide-react';
 import { api } from '../lib/api';
 import { usePageDraft } from '../lib/usePageDraft';
 import { useApp } from '../stores/app';
-import { collapseContext, diffLines } from '../lib/diff';
+import RevisionComparison from '../components/RevisionComparison';
 import { toast } from '../components/Toast';
 import PageActionMenu from '../components/PageActionMenu';
 import PageDraftReview from '../components/PageDraftReview';
@@ -109,18 +109,26 @@ function Comments({ pageId, canEdit }: { pageId: string; canEdit: boolean }) {
 function VersionHistory({ pageId, currentMarkdown, onRestored }: { pageId: string; currentMarkdown: string; onRestored?: () => void }) {
   const [versions, setVersions] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
-  const [preview, setPreview] = useState<{ title: string; markdown: string } | null>(null);
+  const [preview, setPreview] = useState<{ title: string; markdown: string; result_markdown?: string | null } | null>(null);
   const [restoring, setRestoring] = useState(false);
 
-  const load = () => api.get(`/pages/${pageId}/versions`).then((r) => setVersions(r.versions)).catch(() => {});
+  const [more,setMore]=useState(false);
+  const load = (offset=0) => api.get(`/pages/${pageId}/versions?offset=${offset}`).then((r) => {
+    setMore(r.versions.length===100);
+    setVersions(previous=>offset?[...previous,...r.versions]:r.versions);
+  }).catch(()=>{});
   useEffect(() => {
     load();
   }, [pageId, currentMarkdown]);
 
+  const selection = useRef('');
+  const [compareNow, setCompareNow] = useState(false);
   const open = (v: any) => {
+    selection.current = v.id;
+    setCompareNow(false);
     setSelected(v);
     setPreview(null);
-    api.get(`/pages/${pageId}/versions/${v.id}`).then((r) => setPreview(r.version)).catch(() => {});
+    api.get(`/pages/${pageId}/versions/${v.id}`).then((r) => { if (selection.current === v.id) setPreview(r.version); }).catch(() => {});
   };
 
   const restore = async () => {
@@ -150,37 +158,27 @@ function VersionHistory({ pageId, currentMarkdown, onRestored }: { pageId: strin
         >
           <div className="text-set-text truncate">{new Date(v.created_at).toLocaleString()}</div>
           <div className="text-[10px] text-set-dim">
-            {v.edited_by_name || 'unknown'} · {v.size} chars
+            {v.agent_name ? <><strong className="text-set-text">{v.agent_name}</strong> via {v.edited_by_name} · {v.agent_tool}</> : v.edited_by_name || 'unknown'} · {v.size} chars
           </div>
         </button>
       ))}
+      {more&&<button className="set-btn w-full" onClick={()=>load(versions.length)}>Load older revisions</button>}
       {selected && onRestored && (
         <div className="pt-2 mt-2 border-t border-set-border">
           <button className="set-btn-primary w-full text-xs flex items-center justify-center gap-1.5" onClick={restore} disabled={restoring}>
-            <RotateCcw size={12} /> {restoring ? 'Restoring…' : 'Restore this version'}
+            <RotateCcw size={12} /> {restoring ? 'Restoring…' : 'Restore before this edit'}
           </button>
         </div>
       )}
       {preview && (
         <div className="mt-2 border border-set-border rounded-lg overflow-hidden">
-          <div className="px-2 py-1 text-[10px] uppercase text-set-dim bg-set-panel2">Changes vs. now</div>
-          <div className="max-h-72 overflow-auto font-mono text-[11px] leading-4">
-            {collapseContext(diffLines(preview.markdown, currentMarkdown), 1).map((l, i) =>
-              l.kind === 'gap' ? (
-                <div key={i} className="text-set-dim/60 px-2">{l.text}</div>
-              ) : (
-                <div
-                  key={i}
-                  className={`px-2 whitespace-pre-wrap break-words ${
-                    l.kind === 'add' ? 'bg-green-500/10 text-green-300' : l.kind === 'del' ? 'bg-red-500/10 text-red-300' : 'text-set-dim'
-                  }`}
-                >
-                  {l.kind === 'add' ? '+ ' : l.kind === 'del' ? '- ' : '  '}
-                  {l.text || '\u00A0'}
-                </div>
-              )
-            )}
+          <div className="space-y-1 bg-set-panel2 p-2 text-xs">
+            {preview.result_markdown != null ? <select aria-label="Compare version" className="set-input w-full"
+              value={compareNow ? 'now' : 'edit'} onChange={e => setCompareNow(e.target.value === 'now')}>
+              <option value="edit">This edit</option><option value="now">Compare with current page</option>
+            </select> : <div>Compare with current page</div>}
           </div>
+          <RevisionComparison before={preview.markdown} after={compareNow ? currentMarkdown : preview.result_markdown ?? currentMarkdown} />
         </div>
       )}
     </div>

@@ -74,6 +74,9 @@ services:
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      SET_MOBILE_PUSH: ${SET_MOBILE_PUSH:-0}
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+      SLACK_TEAM_ID: ${SLACK_TEAM_ID:-}
       OIDC_NAME: ${OIDC_NAME:-SSO}
       SET_GOOGLE_CLIENT_ID: ${SET_GOOGLE_CLIENT_ID:-}
       SET_DROPBOX_APP_KEY: ${SET_DROPBOX_APP_KEY:-}
@@ -117,10 +120,8 @@ services:
 
   # Metasearch (JSON API) — the research crew's search engine
   searxng:
-    image: searxng/searxng:latest
+    build: ./research/searxng
     profiles: ["research"]
-    volumes:
-      - ./research/searxng/settings.yml:/etc/searxng/settings.yml:ro
     restart: unless-stopped
 
   # Real Chrome for JS-page rendering — driven over raw CDP by the research

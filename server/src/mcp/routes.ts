@@ -1,10 +1,13 @@
+import {subscribeRoutes,subscribe,stamp,knowledgeUri} from './subscriptions.js';
+import { z } from 'zod';
+import { mcpActor } from './actor.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { one, q } from '../db.js';
 import { config } from '../config.js';
 import { requireSpace, getRole } from '../lib/http.js';
 import { isDraftTool } from '../drafts/tools.js';
 import { TOOLS, toolList } from './tools.js';
-import { issuerUrl, verifyMcpToken, isRevoked, touchToken, MCP_SCOPES, scopeIncludes } from './oauth.js';
+import { issuerUrl, verifyMcpToken, connectionForToken, touchToken, MCP_SCOPES, scopeIncludes } from './oauth.js';
 import { mcpDiscovery, authorizationRoutes } from './authorization.js';
 
 /**
@@ -31,7 +34,13 @@ const rpcError = (id: any, code: number, message: string) => ({
   error: { code, message },
 });
 
-async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any, auth: { userId: string; spaceId: string; clientId: string; scope: string; role: string; token: string }) {
+const pageWrites = new Set(['create_page', 'append_to_page', 'replace_page_markdown', 'propose_page_merge', 'save_collection_note']);
+function allowsTool(policy: string, name: string, read: boolean) {
+  return policy === 'granted' || (policy === 'observe' && read) ||
+    (policy === 'pages' && (read || pageWrites.has(name)));
+}
+
+async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any, auth: { userId: string; spaceId: string; clientId: string; scope: string; role: string; token: string; tokenId: string; agentId: string; agentName: string; policy: string }) {
   const { method, id, params } = message ?? {};
   switch (method) {
     case 'initialize':
@@ -42,7 +51,7 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
           protocolVersion: PROTOCOL_VERSION,
           capabilities: {
             tools: { listChanged: false },
-            resources: { subscribe: false, listChanged: false },
+            resources: { subscribe: true, listChanged: false },
             prompts: { listChanged: false },
             logging: {},
           },
@@ -59,7 +68,7 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
     case 'logging/setLevel':
       return { jsonrpc: '2.0', id, result: {} };
     case 'tools/list': {
-      const tools = toolList().filter(tool => !isDraftTool(tool.name) || !draftDenied(auth, tool.annotations.readOnlyHint));
+      const tools = toolList().filter(tool => allowsTool(auth.policy, tool.name, tool.annotations.readOnlyHint) && (!isDraftTool(tool.name) || !draftDenied(auth, tool.annotations.readOnlyHint)));
       return { jsonrpc: '2.0', id, result: { tools } };
     }
     case 'tools/call': {
@@ -78,7 +87,12 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         } else if (!scopeIncludes(auth.scope, tool.scope)) {
           throw new Error(`Tool requires the ${tool.scope} scope (granted: ${auth.scope})`);
         }
-        const result = await tool.run(args, { userId: auth.userId, spaceId: auth.spaceId, role: auth.role, server: req.server, request: req });
+        if (!allowsTool(auth.policy, name, tool.scope === 'mcp:read' && tool.annotations?.readOnlyHint !== false)) {
+          throw new Error(auth.policy === 'observe' ? 'This agent has read-only access.' : 'Agent policy does not allow this tool.');
+        }
+        const result = await mcpActor.run({
+          id: auth.agentId, name: auth.agentName, tool: name, userId: auth.userId, spaceId: auth.spaceId,
+        }, () => tool.run(args, { userId: auth.userId, spaceId: auth.spaceId, role: auth.role, server: req.server, request: req }));
         const duration = Date.now() - started;
         void q(
           `INSERT INTO mcp_calls (user_id, space_id, client_id, tool, ok, duration_ms) VALUES ($1,$2,$3,$4,true,$5)`,
@@ -109,12 +123,18 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         };
       }
     }
+    case 'resources/subscribe':
+    case 'resources/unsubscribe':
+      if(params?.uri!==knowledgeUri || !scopeIncludes(auth.scope,'mcp:read'))return rpcError(id,-32002,'Resource unavailable');
+      await subscribe(auth.tokenId,method==='resources/subscribe');
+      return {jsonrpc:'2.0',id,result:{}};
     case 'resources/list':
       return {
         jsonrpc: '2.0',
         id,
         result: {
           resources: [
+            {uri:knowledgeUri,name:'Knowledge updates',description:'Subscribe for invalidation and reread authorized pages and collections on update.',mimeType:'application/json'},
             { uri: 'set://mytasks', name: 'My tasks', description: 'My assignments, other courses in progress, practice and open workspace checkboxes', mimeType: 'application/json' },
             { uri: 'set://pages', name: 'Pages index', description: 'All workspace pages (id, title)', mimeType: 'application/json' },
           ],
@@ -122,6 +142,10 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
       };
     case 'resources/read': {
       const uri = String(params?.uri ?? '');
+      if(uri===knowledgeUri){
+        const revision=await stamp(auth.spaceId,auth.userId,auth.agentId);
+        return {jsonrpc:'2.0',id,result:{contents:[{uri,mimeType:'application/json',text:JSON.stringify({revision})}]}};
+      }
       if (uri === 'set://mytasks') {
         const tool = TOOLS.find((t) => t.name === 'list_my_tasks')!;
         const result = await tool.run({}, { userId: auth.userId, spaceId: auth.spaceId, role: auth.role, request: req });
@@ -242,7 +266,8 @@ export async function mcpRoutes(app: FastifyInstance) {
       return { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Unauthorized: MCP requires a Bearer access token' } };
     }
     const claims = verifyMcpToken(token);
-    if (!claims || (await isRevoked(token))) {
+    const connection = claims && await connectionForToken(token);
+    if (!claims || !connection || connection.status !== 'active' || connection.policy === 'paused') {
       reply.status(401).header('www-authenticate', challenge + ', error="invalid_token"');
       return { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Invalid or revoked access token' } };
     }
@@ -251,7 +276,8 @@ export async function mcpRoutes(app: FastifyInstance) {
       reply.status(403);
       return { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'No access to this workspace' } };
     }
-    const auth = { userId: claims.sub, spaceId: claims.space, clientId: claims.client_id, scope: claims.scope, role, token };
+    const auth = { userId: claims.sub, spaceId: claims.space, clientId: claims.client_id, scope: claims.scope, role, token,
+      tokenId: connection.token_id, agentId: connection.agent_id, agentName: connection.agent_name, policy: connection.policy };
 
     const body: any = req.body;
     if (Array.isArray(body)) {
@@ -266,6 +292,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     return res ?? reply.status(202).send();
   });
 
+  subscribeRoutes(app);
   await mcpDiscovery(app); // Keep the original /api/.well-known/ aliases.
   await app.register(authorizationRoutes);
 
@@ -328,6 +355,31 @@ export async function mcpRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  app.get('/spaces/:spaceId/mcp/agents', async (req, reply) => {
+    const { spaceId } = req.params as { spaceId: string };
+    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    const agents = await q(
+      `SELECT a.id, a.label, a.policy, c.client_name, u.name AS sponsor,
+              count(t.id) FILTER (WHERE t.status = 'active') AS grants, max(t.last_used_at) AS last_used
+       FROM workspace_agents a JOIN users u ON u.id = a.user_id
+       LEFT JOIN mcp_clients c ON c.client_id = a.client_id
+       LEFT JOIN mcp_tokens t ON t.space_id = a.space_id AND t.user_id = a.user_id AND t.client_id = a.client_id
+       WHERE a.space_id = $1 GROUP BY a.id, c.client_name, u.name ORDER BY last_used DESC NULLS LAST, a.id`,
+      [spaceId]);
+    return { agents };
+  });
+
+  app.patch('/spaces/:spaceId/mcp/agents/:id', async (req, reply) => {
+    const { spaceId, id } = req.params as { spaceId: string; id: string };
+    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    const body = z.object({ label: z.string().trim().max(80), policy: z.enum(['granted', 'observe', 'pages', 'paused']) }).strict().parse(req.body);
+    const saved = await one(
+      `UPDATE workspace_agents SET label = NULLIF($3, ''), policy = $4 WHERE id = $1 AND space_id = $2 RETURNING id`,
+      [z.string().uuid().parse(id), spaceId, body.label, body.policy]);
+    if (!saved) return reply.code(404).send({ error: 'Agent not found' });
+    return { ok: true };
+  });
+
   // Machine-readable tool manifest (store review material)
   app.get('/mcp/docs.json', async (req) => ({
     server: SERVER_INFO,
@@ -343,6 +395,6 @@ export async function mcpRoutes(app: FastifyInstance) {
       ? { ...tool, requiredScopes: draftScopes(tool.annotations.readOnlyHint) }
       : tool),
     prompts: ['set/daily-brief', 'set/research-brief', 'set/page-outline'],
-    resources: ['set://pages', 'set://pages/{id}', 'set://mytasks'],
+    resources: [knowledgeUri, 'set://pages', 'set://pages/{id}', 'set://mytasks'],
   }));
 }

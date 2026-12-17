@@ -123,7 +123,9 @@ body.set-command-dock [data-slot='chat-toggle-button'] { display: none !importan
     border-top: 1px solid rgb(var(--set-border));
     padding: 0 6px var(--set-safe-bottom, 0px);
   }
-  .set-copilot-command-dock .set-copilot-rocker { box-shadow: none; }
+  .set-copilot-command-dock > .set-copilot-mode { display: none; }
+  .set-copilot-taskbar > a { flex-direction: column; min-width: 0; min-height: 54px; font-size: 11px; gap: 4px; }
+  .set-copilot-taskbar svg { width: 19px; height: 19px; }
   .set-copilot-taskbar { display: flex; box-shadow: inset 0 1px rgb(var(--set-border)); }
   .set-chat-header { gap: 0; padding: 12px 4px 4px 12px; }
 }

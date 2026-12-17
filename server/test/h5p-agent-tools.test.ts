@@ -115,7 +115,7 @@ test('the agent and MCP share the same training receipt and return the latest sa
 });
 
 test('every MCP batch call checks the grant before dispatch, even for a current editor', async t => {
-  fixture(t, sql => sql.includes('SELECT status FROM mcp_tokens') ? [{ status: 'active' }] : []);
+  fixture(t, sql => sql.includes('SELECT t.status, a.policy') ? [{ status: 'active', policy: 'granted' }] : []);
   const app = Fastify();
   const enabled = config.mcpEnabled;
   config.mcpEnabled = true;

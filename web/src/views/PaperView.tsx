@@ -69,7 +69,7 @@ export default function PaperView() {
           <div className="set-mono set-mono-dim mb-3">
             SET Deep Research · {new Date(run.created_at).toLocaleDateString()} · {paper.duration}
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-white leading-tight tracking-tight">
+          <h1 className="set-display text-3xl sm:text-[2.625rem] break-words">
             {paper.title}
           </h1>
           <p className="mt-3 text-sm text-set-dim leading-relaxed italic">{run.question}</p>

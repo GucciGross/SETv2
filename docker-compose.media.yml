@@ -1,0 +1,20 @@
+services:
+  server:
+    networks: [default, extraction]
+    environment:
+      SET_LOCAL_INDEXER: "1"
+  media-indexer:
+    build: ./media
+    networks: [extraction]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:size=768m,noexec,nosuid"]
+    mem_limit: 3g
+    cpus: 2
+    pids_limit: 96
+    restart: unless-stopped
+
+networks:
+  extraction:
+    internal: true

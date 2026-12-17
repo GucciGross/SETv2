@@ -370,7 +370,7 @@ export default function GraphView() {
       <div className="absolute top-3 left-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2">
         <div ref={searchWrapRef} className="relative">
           <input
-            className="set-input w-56"
+            className="set-input w-56 max-w-[calc(100vw-3rem)] shadow-sm"
             aria-label="Search the map"
             placeholder="Search the map…"
             value={filter}
@@ -398,7 +398,7 @@ export default function GraphView() {
             </button>
           )}
           {searchOpen && matches.length > 0 && (
-            <div className="absolute top-full left-0 mt-1 w-72 overflow-hidden rounded-xl border border-set-border bg-set-panel shadow-pop">
+            <div className="absolute top-full left-0 mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-set-border bg-set-panel shadow-pop">
               <div className="px-3 pt-2 pb-1 text-[10px] tracking-[0.15em] text-set-dim uppercase">
                 Jump to a page
               </div>
@@ -472,7 +472,7 @@ export default function GraphView() {
         )}
       </div>
       {colorMode === 'clique' && cliques && cliques.cliques.length > 0 && (
-        <div className="absolute top-3 right-3 z-10 w-44 rounded-xl border border-set-border bg-set-panel/95 p-2 shadow-pop backdrop-blur">
+        <div className="absolute top-16 sm:top-3 right-3 z-10 w-44 rounded-xl border border-set-border bg-set-panel/95 p-2 shadow-pop backdrop-blur">
           <button
             className="flex w-full items-center gap-1.5 px-1 pb-1 text-[10px] tracking-[0.15em] text-set-dim uppercase"
             onClick={() => setLegendOpen((o) => !o)}
@@ -567,7 +567,7 @@ export default function GraphView() {
             <Sparkles size={13} /> Suggestions · {suggestions.length}
           </button>
           {suggestOpen && (
-            <div className="absolute bottom-full left-0 mb-1 w-72 overflow-hidden rounded-xl border border-set-border bg-set-panel shadow-pop">
+            <div className="absolute bottom-full left-0 mb-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-set-border bg-set-panel shadow-pop">
               <div className="px-3 pt-2 pb-1 text-[10px] tracking-[0.15em] text-set-dim uppercase">
                 The map can grow itself
               </div>

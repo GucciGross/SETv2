@@ -70,19 +70,19 @@ export default function CodingView() {
   };
 
   return (
-    <div className="h-full flex">
-      <div className="w-56 shrink-0 border-r border-set-border bg-set-panel/60 overflow-y-auto p-2">
+    <div className="h-full flex flex-col md:flex-row">
+      <div className="md:w-60 max-md:max-h-[28%] shrink-0 border-b md:border-r border-set-border bg-set-panel overflow-y-auto p-3">
         <div className="flex items-center justify-between px-1 mb-2">
           <span className="text-[11px] uppercase tracking-wider text-set-dim font-semibold">Code files</span>
           <button className="set-btn-ghost p-1" title="New file" onClick={newFile}><FilePlus size={14} /></button>
         </div>
         {files.map((f) => (
           <div key={f.path} className="group flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-set-panel2 text-sm">
-            <button className={`flex-1 text-left truncate ${path === f.path ? 'text-blue-200' : 'text-set-text'}`} onClick={() => open(f.path)}>
+            <button className={`flex-1 text-left truncate ${path === f.path ? 'text-set-accent' : 'text-set-text'}`} onClick={() => open(f.path)}>
               {f.path}
             </button>
             <button
-              className="opacity-0 group-hover:opacity-100 text-set-dim hover:text-red-400"
+              className="md:opacity-0 focus:opacity-100 md:group-hover:opacity-100 p-2 text-set-dim hover:text-red-400"
               onClick={async () => {
                 if (!(await confirmDialog({ title: `Delete ${f.path}?`, danger: true, confirmLabel: 'Delete' }))) return;
                 await api.del(`/spaces/${spaceId}/code/file?path=${encodeURIComponent(f.path)}`);
@@ -97,9 +97,9 @@ export default function CodingView() {
         {files.length === 0 && <p className="text-xs text-set-dim p-2">No files yet — create one with +.</p>}
       </div>
 
-      <div className="flex-1 flex flex-col min-w-0">
-        <div className="h-11 border-b border-set-border flex items-center gap-2 px-3">
-          <span className="text-sm font-mono text-set-dim truncate">{path ?? 'no file selected'}</span>
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        <div className="min-h-14 flex-wrap border-b border-set-border flex items-center gap-2 px-3">
+          <span className="text-sm font-mono text-set-dim min-w-0 truncate">{path ?? 'no file selected'}</span>
           {dirty && <span className="text-[10px] text-amber-300">unsaved</span>}
           <div className="ml-auto flex gap-2">
             <button className="set-btn text-xs flex items-center gap-1" onClick={save} disabled={!path || !dirty}>Save</button>
