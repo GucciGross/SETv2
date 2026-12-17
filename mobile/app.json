@@ -9,10 +9,16 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
+      "infoPlist": {
+        "NSBonjourServices": ["_set-connect._tcp"],
+        "NSLocalNetworkUsageDescription": "Find your SET server on this network.",
+        "NSAppTransportSecurity": {"NSAllowsLocalNetworking": true}
+      },
       "bundleIdentifier": "org.setknowledge.mobile"
     },
     "plugins": [
       "expo-router",
+      ["expo-camera",{"cameraPermission":"Scan a pairing QR from your SET dashboard.","recordAudioAndroid":false}],
       "expo-secure-store",
       "expo-notifications",
       [

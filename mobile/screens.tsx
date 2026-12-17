@@ -1,3 +1,4 @@
+import {linkLabel} from './connect';
 import { phoneHost } from './servers';
 import { File } from 'expo-file-system';
 import { go, demoOrigin } from './demo';
@@ -295,7 +296,7 @@ export function Create() {
     try {
       const path = '/spaces/' + space.id + '/files';
       let file;
-      if (phoneHost && session.origin === phoneHost) {
+      if (session.connection || (phoneHost && session.origin === phoneHost)) {
         const source = new File(attachment.uri);
         if (source.size > 5 * 1024 * 1024) {
           setMessage('Choose a test file up to 5 MiB.');
@@ -464,11 +465,11 @@ export function Activity() {
 type Agent = { id: string; client_name: string; label?: string; policy: string; sponsor: string };
 export function Connect() {
   const s = useTheme(),
-    { space, spaces, session, switchTo, logout } = useWorkspace();
+    { space, spaces, session, switchTo, switchServer, logout } = useWorkspace();
   const { data, status } = useResource<{ agents: Agent[] }>(space.role === 'owner' ? '/mcp/agents' : '');
   return (
     <Screen title="Connect">
-      <Text style={s.note}>{session.origin}</Text>
+      <Text style={s.note}>{linkLabel(session)}</Text>
       <Text style={s.title}>Workspaces</Text>
       {spaces.map((w) => (
         <Pressable style={s.row} key={w.id} disabled={space.id === w.id} onPress={() => switchTo(w)}>
@@ -503,11 +504,12 @@ export function Connect() {
           <Text style={s.action}>Manage connections in browser ↗</Text>
         </Pressable>
       )}
-      {go ? (
+      {session.connection?<Text style={s.note}>Paired with this workspace. Sign out here or revoke access from Connect iPhone on the dashboard.</Text>:go ? (
         <Text style={s.note}>Expo Go · Offline sync, push and incoming shares require a native build.</Text>
       ) : (
         <PushSettings />
       )}
+      {session.connection&&<Pressable onPress={switchServer}><Text style={s.action}>Switch or add server</Text></Pressable>}
       <Pressable onPress={logout}>
         <Text style={s.action}>Sign out</Text>
       </Pressable>

@@ -1,0 +1,15 @@
+# Optional standalone relay. Usually run this on a separate host, behind HTTPS.
+services:
+  connect-relay:
+    build: ./server
+    command: ["node","dist/connect/relay.js"]
+    environment:
+      SET_RELAY_BIND: 0.0.0.0
+      SET_CONNECT_ROUTES: ${SET_CONNECT_ROUTES:?Provide approved route hashes}
+    ports:
+      - "${SET_RELAY_BIND_IP:-127.0.0.1}:${SET_RELAY_PORT:-8787}:8787"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    restart: unless-stopped

@@ -56,8 +56,8 @@ export async function checkServer(raw: string, cloud: boolean) {
     clearTimeout(timer);
   }
 }
-export async function discover() {
-  const hosts = [...new Set([phoneHost, configuredHost, 'https://set.local'].filter(Boolean))];
+export async function discover(nearby:string[]=[]) {
+  const hosts = [...new Set([phoneHost, configuredHost, 'https://set.local',...nearby.filter(v=>/^https:\/\/[a-z0-9.-]+\.local(:[0-9]+)?$/i.test(v)).slice(0,10)].filter(Boolean))];
   const results = await Promise.allSettled(hosts.map((host) => checkServer(host, false)));
   return results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
 }

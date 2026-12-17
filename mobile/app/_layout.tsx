@@ -1,3 +1,6 @@
+import { requireOptionalNativeModule } from 'expo-modules-core';
+import { AppState } from 'react-native';
+import { ConnectPhone } from '../ConnectPhone';
 import { requestCode } from '../pairCode';
 import { phoneHost, cloudHost, configuredHost, checkServer, discover } from '../servers';
 import { Image, View, useWindowDimensions } from 'react-native';
@@ -50,12 +53,61 @@ export default function Layout() {
     setCloud(isCloud);
     setHost(address);
   }
+  const [remembered, remember] = useState<{ device: string; name: string }[]>([]);
+  const indexKey = 'set.devices.v1';
+  const secure = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
+  async function updateDevices(device: string, name?: string) {
+    const list: { device: string; name: string }[] = JSON.parse(
+      (await SecureStore.getItemAsync(indexKey)) || '[]',
+    );
+    const next = list.filter((d) => d.device !== device);
+    if (name) next.unshift({ device, name });
+    else await SecureStore.deleteItemAsync('set.phone.' + device);
+    await SecureStore.setItemAsync(indexKey, JSON.stringify(next), secure);
+    remember(next);
+  }
+  async function switchServer() {
+    await SecureStore.deleteItemAsync(key);
+    setSession(null);
+    setSpaces([]);
+    setSpace(undefined);
+    setPassword('');
+    setError('');
+  }
+  useEffect(() => {
+    if (!session?.connection) return;
+    let live = true;
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'active')
+        void request(session, '/spaces').catch(async (e) => {
+          if (live && e.status === 401) {
+            await switchServer();
+            await updateDevices(session.connection!.device);
+            if (!go) await clearCache(session);
+            setError('Device access ended. Pair again from your dashboard.');
+          }
+        });
+    });
+    return () => {
+      live = false;
+      listener.remove();
+    };
+  }, [session]);
   async function find() {
     setError('');
     setMatches([]);
     setBusy(true);
     try {
-      const found = await discover();
+      const nearby =
+        (await requireOptionalNativeModule<{ nearby: () => Promise<string[]> }>('SetDiscovery')
+          ?.nearby()
+          .catch(() => [])) || [];
+      const found = await discover(nearby);
+      if (nearby.some((url) => url.startsWith('http://'))) {
+        setMatches(found);
+        setError('SET found nearby. Scan the QR from Connect iPhone on your dashboard.');
+        return;
+      }
       setMatches(found);
       if (!found.length)
         setError('No local SET server found. Enter its HTTPS address or connect to your VPN.');
@@ -63,7 +115,7 @@ export default function Layout() {
       setBusy(false);
     }
   }
-  async function connect(saved?: Session) {
+  async function connect(saved?: Session, pairing = false) {
     setBusy(true);
     setError('');
     try {
@@ -89,15 +141,24 @@ export default function Layout() {
       if (!next.userId) next = { ...next, userId: (await request(next, '/auth/me')).user.id };
       const { spaces: available } = await cached(next, '/spaces');
       if (!available?.length) throw new Error('No workspaces available.');
-      if (next.origin !== phoneHost && (!saved || !saved.userId))
+      if (next.origin !== phoneHost && (pairing || !saved || !saved.userId))
         await SecureStore.setItemAsync(key, JSON.stringify(next), {
           keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
         });
+      if (next.connection) {
+        await SecureStore.setItemAsync('set.phone.' + next.connection.device, JSON.stringify(next), secure);
+        await updateDevices(next.connection.device, available[0].name);
+      }
       setSpaces(available);
       setSpace(available[0]);
       setSession(next);
       setPassword('');
     } catch (e) {
+      if (saved?.connection && (e as { status?: number }).status === 401) {
+        await SecureStore.deleteItemAsync(key);
+        await updateDevices(saved.connection.device);
+        if (!go) await clearCache(saved);
+      }
       if (testServer) setPassword('');
       setError(e instanceof Error ? e.message : 'Unable to sign in.');
     } finally {
@@ -107,14 +168,8 @@ export default function Layout() {
   useEffect(() => {
     SecureStore.getItemAsync(key)
       .then(async (s) => {
+        remember(JSON.parse((await SecureStore.getItemAsync(indexKey)) || '[]'));
         if (s) return connect(JSON.parse(s));
-        if (phoneHost && !configuredHost && !cloudHost) {
-          try {
-            choose(await checkServer(phoneHost, false));
-          } catch {
-            setError('Phone test server unavailable. Check local network access or enter your HTTPS server.');
-          }
-        }
         setBusy(false);
       })
       .catch(() => setBusy(false));
@@ -129,6 +184,7 @@ export default function Layout() {
     setBusy(true);
     try {
       await SecureStore.deleteItemAsync(key);
+      if (old.connection) await updateDevices(old.connection.device);
       if (!go) await clearCache(old).catch(() => {});
       if (!go) await disable(old).catch(() => {});
       await request(old, '/auth/logout', {});
@@ -141,7 +197,10 @@ export default function Layout() {
   return (
     <SafeAreaProvider>
       {session && space ? (
-        <Workspace.Provider key={space.id} value={{ space, spaces, session, switchTo: setSpace, logout }}>
+        <Workspace.Provider
+          key={space.id}
+          value={{ space, spaces, session, switchTo: setSpace, switchServer, logout }}
+        >
           {!go && <Sync />}
           <NativeTabs tintColor={dark ? '#ff9c62' : '#ae440e'}>
             <NativeTabs.Trigger name="index">
@@ -225,6 +284,23 @@ export default function Layout() {
                   );
                 })}
               </View>
+              {!cloud &&
+                remembered.map((d) => (
+                  <Pressable
+                    key={d.device}
+                    disabled={busy}
+                    onPress={async () => {
+                      const data = await SecureStore.getItemAsync('set.phone.' + d.device);
+                      if (data) await connect(JSON.parse(data), true);
+                      else await updateDevices(d.device);
+                    }}
+                  >
+                    <Text style={styles.action}>Open {d.name}</Text>
+                  </Pressable>
+                ))}
+              {!cloud && (
+                <ConnectPhone key={host} host={host} disabled={busy} accept={(s) => connect(s, true)} />
+              )}
               {!cloud && !testServer && (
                 <Pressable disabled={busy} onPress={find}>
                   <Text style={[styles.action, { paddingVertical: 4 }]}>Find a server nearby</Text>
@@ -232,7 +308,7 @@ export default function Layout() {
               )}
               {matches.map((m) => (
                 <Pressable key={m} onPress={() => choose(m)} style={styles.row}>
-                  <Text style={styles.body}>{m === phoneHost ? 'Phone test server' : m}</Text>
+                  <Text style={styles.body}>{m === phoneHost ? 'Legacy phone test' : m}</Text>
                   <Text style={styles.note}>{m === phoneHost ? m : 'Use this server'}</Text>
                 </Pressable>
               ))}
@@ -240,7 +316,7 @@ export default function Layout() {
                 <Text style={styles.note}>{cloudHost}</Text>
               ) : testServer ? (
                 <View>
-                  <Text style={styles.body}>Pair with your PC</Text>
+                  <Text style={styles.body}>Legacy test pairing</Text>
                   <Text style={styles.note}>
                     {challenge
                       ? 'Enter the eight digits shown on your PC. The code expires in two minutes.'

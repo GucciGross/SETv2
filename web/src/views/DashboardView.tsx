@@ -1,3 +1,4 @@
+import ConnectDevices from '../components/ConnectDevices';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { Link, useParams, useNavigate } from 'react-router-dom';
@@ -240,6 +241,7 @@ function Dashboard({ spaceId }: { spaceId: string }) {
           </div>
         </div>
 
+        {spaceId && <ConnectDevices key={spaceId} spaceId={spaceId} workspace={space?.name||"this workspace"}/>}
         <nav aria-label="Workspace shortcuts" className="set-home-actions">
           <Link to={base+'/pages'}><FileText size={19}/>Pages</Link>
           <Link to={base+'/activity'}><Activity size={19}/>Activity</Link>

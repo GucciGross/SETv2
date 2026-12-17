@@ -1,3 +1,4 @@
+import {encrypted,type Connection} from './connect';
 import { paired } from './paired';
 import { phoneHost } from './servers';
 import { demoOrigin, preview } from './demo';
@@ -5,12 +6,13 @@ import { createContext, useContext } from 'react';
 import { useColorScheme, StyleSheet } from 'react-native';
 
 export type Space = { id: string; name: string; role: 'owner' | 'editor' | 'viewer' };
-export type Session = { userId?: string; origin: string; token: string };
+export type Session = { connection?:Connection; userId?: string; origin: string; token: string };
 export const Workspace = createContext<{
   session: Session;
   space: Space;
   spaces: Space[];
   switchTo: (s: Space) => void;
+  switchServer:()=>Promise<void>;
   logout: () => void;
 } | null>(null);
 export const useWorkspace = () => useContext(Workspace)!;
@@ -21,6 +23,7 @@ export async function request(
   body?: unknown,
   method = body ? 'POST' : 'GET',
 ) {
+  if(session.connection)return encrypted(session,path,method,body);
   if (session.origin === demoOrigin) return preview(path, body, method) as any;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
