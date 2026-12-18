@@ -112,8 +112,8 @@ export default function ConnectDevices({ spaceId, workspace }: { spaceId: string
           <Smartphone size={17} />
           Connect iPhone
         </button>
-        {!!state.devices.length && (
-          <span className="text-sm text-set-dim">{state.devices.length} paired</span>
+        {!!state.devices?.length && (
+          <span className="text-sm text-set-dim">{state.devices?.length} paired</span>
         )}
       </div>
       <dialog
@@ -138,11 +138,11 @@ export default function ConnectDevices({ spaceId, workspace }: { spaceId: string
           Pair your iPhone with <strong>{workspace}</strong>. It will have your permissions in this workspace.
         </p>
         <p className="mt-2 text-sm text-set-dim">
-          {state.server.relay
+          {state.server?.relay
             ? state.online
               ? 'Relay connected'
               : 'Waiting for relay'
-            : state.server.remote
+            : state.server?.remote
               ? 'Direct HTTPS enabled'
               : 'Direct connection'}
         </p>
@@ -194,8 +194,8 @@ export default function ConnectDevices({ spaceId, workspace }: { spaceId: string
           </p>
         )}
         <h3 className="border-t border-set-border pt-4 font-semibold">Trusted devices</h3>
-        {!state.devices.length && <p className="mt-2 text-sm text-set-dim">No phones paired yet.</p>}
-        {state.devices.map((d) => (
+        {!state.devices?.length && <p className="mt-2 text-sm text-set-dim">No phones paired yet.</p>}
+        {(state.devices ?? []).map((d) => (
           <div className="flex flex-wrap items-center justify-between gap-2 py-3" key={d.id}>
             <div className="min-w-0">
               <div className="flex items-center gap-1 break-all">
