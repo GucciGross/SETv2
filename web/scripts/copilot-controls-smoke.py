@@ -267,7 +267,7 @@ with sync_playwright() as p:
             box = dock.bounding_box(); assert box and box['x'] >= 0 and box['x'] + box['width'] <= width + 1
             # In this fixture the safe inset is zero. Allow two touch rows on phones, one on desktop.
             assert box['height'] <= (92 if width < 768 else 48), 'Workspace controls crowd the main reading area'
-            for b in dock.locator('button').all():
+            for b in dock.locator('button:visible').all():  # phones keep the rocker in the DOM, hidden
                 bounds = b.bounding_box(); assert bounds['height'] >= 44 and bounds['width'] >= 44
                 assert b.inner_text().strip(), 'Closed-dock actions need visible labels'
             if width < 768:
