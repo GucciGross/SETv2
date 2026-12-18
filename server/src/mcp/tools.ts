@@ -1,3 +1,9 @@
+import { documentTools } from '../operations/documents.js';
+import { trainingTools } from '../operations/training.js';
+import { workTools } from '../operations/work.js';
+import { alertTools } from '../operations/alerts.js';
+import { slackTools } from '../operations/slack.js';
+import { presentation } from '../operations/cards.js';
 import { TOOLS as WORKSPACE_TOOLS } from './workspace-tools.js';
 import type { ToolCtx } from './workspace-tools.js';
 import { SKILL_LAB_TOOLS } from '../skills/lab-tools.js';
@@ -16,18 +22,40 @@ import { isCloud } from '../lib/cloud-access.js';
 export type { ToolCtx } from './workspace-tools.js';
 
 /** Preserve the existing catalog unchanged; new domains share the same transport. */
-export const actions = [...knowledgeActions, ...learningActions, ...privateActions,
-  ...workspaceActions.filter(action => !isCloud() || !action.path.includes('/research'))];
-export const TOOLS = [...WORKSPACE_TOOLS, ...SKILL_LAB_TOOLS, ...CANVAS_TOOLS, ...LEARNING_TOOLS,
-  ...DRAFT_TOOLS, ...BILLING_TOOLS, ...FILE_TOOLS, ...HANDOFF_TOOLS, ...actions.map(actionTool)];
+export const actions = [
+  ...knowledgeActions,
+  ...learningActions,
+  ...privateActions,
+  ...workspaceActions.filter((action) => !isCloud() || !action.path.includes('/research')),
+];
+export const TOOLS = [
+  ...WORKSPACE_TOOLS,
+  ...SKILL_LAB_TOOLS,
+  ...CANVAS_TOOLS,
+  ...LEARNING_TOOLS,
+  ...DRAFT_TOOLS,
+  ...BILLING_TOOLS,
+  ...FILE_TOOLS,
+  ...HANDOFF_TOOLS,
+  ...actions.map(actionTool),
+  ...documentTools,
+  ...trainingTools,
+  ...workTools,
+  ...alertTools,
+  ...slackTools,
+  presentation,
+];
 export function toolList() {
-  return TOOLS.map(t => ({
-    name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema,
+  return TOOLS.map((t) => ({
+    name: t.name,
+    title: t.title,
+    description: t.description,
+    inputSchema: t.inputSchema,
     annotations: Object.assign({ title: t.title, readOnlyHint: t.scope === 'mcp:read' }, t.annotations ?? {}),
   }));
 }
 export async function callTool(name: string, args: any, ctx: ToolCtx) {
-  const tool = TOOLS.find(t => t.name === name);
+  const tool = TOOLS.find((t) => t.name === name);
   if (!tool) throw new Error(`Unknown tool: ${name}`);
   return { scope: tool.scope, result: await tool.run(args ?? {}, ctx) };
 }

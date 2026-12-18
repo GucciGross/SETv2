@@ -1,0 +1,5 @@
+name: hermes-set
+version: 1.0.0
+description: Deliver SET cards and verified decisions using the existing Hermes Slack adapter.
+author: SET
+provides_hooks: []

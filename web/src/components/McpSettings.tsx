@@ -1,3 +1,4 @@
+import { AgentOperations } from './AgentOperations';
 import { useEffect, useState } from 'react';
 import { confirmDialog } from './Confirm';
 import { useParams } from 'react-router-dom';
@@ -74,6 +75,7 @@ export default function McpSettings() {
         <AgentMemorySetup />
       </div>
 
+      {canEdit && spaceId && <AgentOperations key={'ops'+spaceId} spaceId={spaceId} owner={owner} />}
       {owner && spaceId && <AgentControls key={spaceId} spaceId={spaceId} />}
       {/* Summary */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
@@ -200,17 +202,19 @@ export default function McpSettings() {
 
 type Agent = {
   id: string; label: string | null; client_name: string; sponsor: string;
+  allowed_tools?:string[]|null;review_tools?:string[];
   grants: string; policy: 'granted' | 'observe' | 'pages' | 'paused';
 };
 
 function AgentControls({ spaceId }: { spaceId: string }) {
   const [agents, setAgents] = useState<Agent[]>([]);
+  const [reviewable,setReviewable]=useState<string[]>([]),[names,setNames]=useState<string[]>([]);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const url = `/spaces/${spaceId}/mcp/agents`;
   useEffect(() => {
     let active = true;
-    api.get(url).then(r => { if (active) setAgents(r.agents); })
+    api.get(url).then(r => { if (active) {setAgents(r.agents??[]);setReviewable(r.reviewable??[]);setNames(r.tools??[]);} })
       .catch(() => { if (active) setMessage('Could not load agents.'); });
     return () => { active = false; };
   }, [url]);
@@ -224,7 +228,11 @@ function AgentControls({ spaceId }: { spaceId: string }) {
         const data = new FormData(e.currentTarget);
         setBusy(true); setMessage('');
         try {
-          await api.patch(url + '/' + a.id, { label: data.get('label'), policy: data.get('policy') });
+          const allowedTools=data.has('restrict')?String(data.get('allowed')||'').split(/[\s,]+/).filter(Boolean):null;
+          if(allowedTools?.some(name=>!names.includes(name))){setMessage('Check the tool names in the catalog.');return;}
+          const reviewTools=data.getAll('review');
+          if(reviewTools.length&&allowedTools&&(!allowedTools.includes('request_approval')||reviewTools.some(name=>!allowedTools.includes(String(name))))){setMessage('Allow request_approval and each tool that requires approval.');return;}
+          await api.patch(url + '/' + a.id, { label: data.get('label'), policy: data.get('policy'),allowedTools,reviewTools });
           setMessage('Saved access for ' + (data.get('label') || a.client_name) + '.');
         } catch { setMessage('Could not save permissions. Try again.'); }
         finally { setBusy(false); }
@@ -236,6 +244,14 @@ function AgentControls({ spaceId }: { spaceId: string }) {
         <option value="granted">As authorized</option><option value="pages">Read + page edits and merge proposals</option><option value="observe">Read only</option><option value="paused">Paused</option>
       </select></label>
       <button className="set-btn" disabled={busy}>Save</button>
+      <details className="sm:col-span-3 text-sm"><summary className="cursor-pointer">Tool permissions and approvals</summary>
+        <label className="mt-3 block"><input type="checkbox" name="restrict" defaultChecked={a.allowed_tools!=null}/> Allow only these tools</label>
+        <textarea className="set-input my-2 w-full font-mono text-xs" aria-label="Allowed tool names" name="allowed" rows={3} defaultValue={a.allowed_tools?.join(', ')} placeholder="read_document, update_document, request_approval"/>
+        <p className="text-xs text-set-dim">Use comma-separated names from the catalog. An empty list with the box checked blocks every tool.</p>
+        <p className="mt-3 font-medium">Require my approval for these operations</p>
+        <p className="text-xs text-set-dim">Approval applies to the selected tool names. Use the allowlist to exclude other ways of editing the same content.</p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">{reviewable.map(n=><label key={n}><input type="checkbox" name="review" value={n} defaultChecked={a.review_tools?.includes(n)}/> {n.replaceAll('_',' ')}</label>)}</div>
+      </details>
     </form>)}
     <p role="status" className="text-sm">{message}</p>
   </section>;

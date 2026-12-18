@@ -170,7 +170,7 @@ function ChannelsTab({ spaceId }: { spaceId: string }) {
       await api.post(`/spaces/${spaceId}/channels`, { platform: 'slack', platformId, platformName: platformName || undefined });
       setPlatformId('');
       setPlatformName('');
-      setMsg({ ok: true, text: 'Workspace linked — mention the bot in Slack to talk to SET.' });
+      setMsg({ ok: true, text: 'Workspace linked. Connect your Slack DM under Connections & MCP.' });
       load();
     } catch (e: any) {
       setMsg({ ok: false, text: e.message });
@@ -182,7 +182,7 @@ function ChannelsTab({ spaceId }: { spaceId: string }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-set-dim">
-        Let teammates talk to this workspace from Slack — capture notes, search pages and pull answers without leaving the chat.
+        Use the optional read-only Slack assistant in a linked direct message. For Hermes cards and approvals, open Connections &amp; MCP.
         Runs through the CopilotKit Channels listener (<code className="text-set-accent">channels</code> service in docker compose, profile <code className="text-set-accent">channels</code>).
       </p>
 
@@ -208,7 +208,7 @@ function ChannelsTab({ spaceId }: { spaceId: string }) {
           Link workspace
         </button>
         <p className="text-xs text-set-dim mt-2">
-          The team ID is in your Slack workspace URL/“About this workspace” — messages from that workspace will read and write <em>this</em> SET space, attributed to you as the linking owner.
+          Enter the team ID from your Slack workspace. The assistant checks the sender and private conversation against your linked DM.
         </p>
         {msg && <p className={`text-xs mt-2 ${msg.ok ? 'text-set-ok' : 'text-set-err'}`}>{msg.text}</p>}
       </div>

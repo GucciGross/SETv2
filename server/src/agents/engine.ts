@@ -209,7 +209,8 @@ export async function runAgentLoop(opts: RunAgentLoopOptions): Promise<void> {
 
   const toolLog: any[] = [];
   const extraToolDefs = opts.extraTools?.length ? opts.extraTools : [];
-  const allTools = [...TOOL_DEFS, ...extraToolDefs];
+  const slackReads = new Set(['search_workspace','read_page','list_pages']);
+  const allTools = opts.source==='slack' ? TOOL_DEFS.filter(t=>slackReads.has(t.function.name)) : [...TOOL_DEFS, ...extraToolDefs];
   const extraNames = new Set(extraToolDefs.map((t) => t.function.name));
 
   const persist = async (status: string) => {
@@ -301,7 +302,7 @@ Workflow integrity:
       } as ChatMessage);
 
       for (const tc of result.tool_calls) {
-        const tool = getTool(tc.function.name);
+        const tool = opts.source==='slack'&&!slackReads.has(tc.function.name)?undefined:getTool(tc.function.name);
         let args: any = {};
         try {
           args = JSON.parse(tc.function.arguments || '{}');

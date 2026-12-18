@@ -34,6 +34,7 @@ import { canGrantCredits } from '../lib/privileged-actions.js';
  */
 
 export interface ToolCtx {
+  personal?: boolean;
   userId: string;
   spaceId: string;
   role: string;

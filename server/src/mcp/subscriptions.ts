@@ -1,3 +1,5 @@
+import { opsStamp, opsUri } from '../operations/alerts.js';
+import { allowed } from '../operations/core.js';
 import type { FastifyInstance } from 'fastify';
 import { config } from '../config.js';
 import { one, q } from '../db.js';
@@ -57,6 +59,7 @@ export function subscribeRoutes(app: FastifyInstance) {
     });
     stream.write(': connected\n\n');
     let last = '',
+      lastOps = '',
       closed = false,
       timer: ReturnType<typeof setTimeout>;
     stream.on('close', () => {
@@ -71,9 +74,31 @@ export function subscribeRoutes(app: FastifyInstance) {
           return;
         }
         const { conn, claims } = active;
-        const sub = await one('SELECT subscribed_at FROM mcp_subscriptions WHERE token_id=$1', [
-          conn.token_id,
-        ]);
+        const watching =
+          allowed(conn, 'get_agent_updates', true) &&
+          (await one('SELECT 1 FROM operations_subscriptions WHERE token_id=$1', [conn.token_id]));
+        const ops = watching ? await opsStamp(claims.space, claims.sub, conn.agent_id) : '';
+        if (
+          !closed &&
+          ops &&
+          ops !== lastOps &&
+          !stream.write(
+            'event: message\ndata: ' +
+              JSON.stringify({
+                jsonrpc: '2.0',
+                method: 'notifications/resources/updated',
+                params: { uri: opsUri },
+              }) +
+              '\n\n',
+          )
+        ) {
+          stream.end();
+          return;
+        }
+        lastOps = ops;
+        const sub =
+          allowed(conn, 'search_intelligence', true) &&
+          (await one('SELECT subscribed_at FROM mcp_subscriptions WHERE token_id=$1', [conn.token_id]));
         if (!sub) last = '';
         const next = sub ? await stamp(claims.space, claims.sub, conn.agent_id) : '';
         if (closed) return;

@@ -79,6 +79,9 @@ export async function contentRoutes(app: FastifyInstance) {
         const p = req.params;
         if (Object.values(p).some(id => !uuid.safeParse(id).success)) throw new ContentError(400, 'Invalid identifier.');
         const actor = await authorize(req, p.spaceId, scope, p.documentId ?? p.pathId);
+        if (method !== 'GET' && p.pathId && (scope === 'courses:publish' || scope === 'courses:assign')
+          && !await allowEdit(actor.spaceId,actor.userId,'learning_paths',p.pathId,!actor.session))
+          throw new ContentError(403, 'Collection edit permission required.');
         const parsed = input.safeParse(method === 'GET' ? req.query : req.body);
         if (!parsed.success || /\\u(?:0000|[dD][89a-fA-F][0-9a-fA-F]{2})/.test(JSON.stringify(parsed.data))) {
           throw new ContentError(400, 'Check the request fields and content limits.');

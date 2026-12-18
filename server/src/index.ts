@@ -50,6 +50,8 @@ import { startNotionSync } from './spaces/notionSync.js';
 import { memoryConnectRoutes } from './spaces/memoryConnect.js';
 import { startCloudSync } from './spaces/memoryCloudSync.js';
 import { codegraphRoutes } from './team/codegraph.js';
+import {slackRoutes} from './operations/slack.js';
+import {schedule} from './operations/alerts.js';
 import { mcpRoutes } from './mcp/routes.js';
 import { mcpDiscovery } from './mcp/authorization.js';
 import { skillsRoutes } from './skills/routes.js';
@@ -154,6 +156,8 @@ async function main() {
     await api.register(memoryConnectRoutes);
     await codegraphRoutes(api);
     await mcpRoutes(api);
+    await slackRoutes(api);
+    schedule(api);
     await billingRoutes(api);
     await skillsRoutes(api);
     await copilotKitRoutes(api);

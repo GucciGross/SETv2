@@ -53,6 +53,7 @@ export async function heartbeat(online = true): Promise<void> {
 }
 
 export interface AgentRunOptions {
+  identity: {team:string;member:string;channel:string};
   spaceId: string;
   message: string;
   threadId?: string;
@@ -68,7 +69,7 @@ export async function runSetAgent(opts: AgentRunOptions): Promise<string | null>
   const res = await fetch(`${channelsConfig.setApiUrl}/api/channels/agent/run`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...authHeaders() },
-    body: JSON.stringify({ spaceId: opts.spaceId, message: opts.message, threadId: opts.threadId }),
+    body: JSON.stringify({ spaceId: opts.spaceId, identity: opts.identity, message: opts.message, threadId: opts.threadId }),
     signal: opts.signal,
   });
   if (!res.ok || !res.body) {

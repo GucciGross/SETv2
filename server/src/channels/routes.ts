@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { one, q } from '../db.js';
-import { requireSpace, requireService, rid } from '../lib/http.js';
+import { getRole, requireSpace, requireService, rid } from '../lib/http.js';
 import { isCloud } from '../lib/cloud-access.js';
 import { runAgentLoop } from '../agents/engine.js';
 
@@ -94,20 +94,23 @@ export async function channelRoutes(app: FastifyInstance) {
   });
 
   // Service-only agent run over the shared engine (used by the channels
-  // listener). Executes as the owner who linked the workspace; approvals off —
-  // Slack-triggered writes are audited in agent_runs like any other run.
+  // listener). Only mapped private conversations may use the read-only assistant.
   app.post('/channels/agent/run', async (req, reply) => {
     if (!(await requireService(req, reply))) return;
     const body = z
       .object({
-        spaceId: z.string(),
+        spaceId: z.string().uuid(),
+        identity: z.object({ team:z.string(),member:z.string(),channel:z.string().regex(/^D[A-Z0-9]+$/) }),
         message: z.string().min(1),
         threadId: z.string().optional(),
         context: z.record(z.any()).optional(),
       })
       .parse(req.body);
-    const link = await one<any>(`SELECT linked_by FROM channel_links WHERE space_id = $1 LIMIT 1`, [body.spaceId]);
-    if (!link?.linked_by) return reply.code(404).send({ error: 'Space is not linked to a channel' });
+    const link = await one(`SELECT b.user_id FROM slack_bindings b JOIN channel_links l ON l.space_id=b.space_id
+      AND l.platform='slack' AND l.platform_id=b.team
+      WHERE b.space_id=$1 AND b.team=$2 AND b.member=$3 AND b.channel=$4`,
+      [body.spaceId,body.identity.team,body.identity.member,body.identity.channel]);
+    if (!link || !(await getRole(link.user_id,body.spaceId))) return reply.code(403).send({ error: 'Link your Slack DM in SET.' });
 
     reply.raw.writeHead(200, {
       'content-type': 'text/event-stream',
@@ -117,11 +120,11 @@ export async function channelRoutes(app: FastifyInstance) {
     });
     await runAgentLoop({
       spaceId: body.spaceId,
-      userId: link.linked_by,
+      userId: link.user_id,
       threadId: body.threadId,
       message: body.message,
       context: { ...(body.context as any), view: 'slack' },
-      requireApprovals: false,
+      requireApprovals: true,
       source: 'slack',
       emit: (type, payload) => reply.raw.write(`event: ${type}\ndata: ${JSON.stringify(payload)}\n\n`),
     });

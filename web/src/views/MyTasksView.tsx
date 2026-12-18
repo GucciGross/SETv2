@@ -1,14 +1,32 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowUpRight, CheckSquare, Loader2, RotateCcw, Search, Square } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import PracticeLink from '../components/PracticeLink';
-import { partitionEditions, type PageTask, type TaskList } from '../lib/learningPaths';
+import { editionUrl, partitionEditions, type PageTask, type TaskList } from '../lib/learningPaths';
 import { useApiResource } from '../lib/useApiResource';
 import AssignmentLink from '../components/AssignmentLink';
 import { EditionAssignments } from '../components/EditionAssignmentLink';
 import { StudyNotes } from '../components/StudyNotes';
 import { useApp } from '../stores/app';
+
+type Exam={rule:string;path_id:string;edition:string;quiz:string|null;title:string;cycle:number;pass:number;due:string;score:string|null;completed:boolean};
+function TrainingExams({spaceId}:{spaceId:string}){
+ const [items,set]=useState<Exam[]>([]);
+ useEffect(()=>{
+ let active=true;
+ api.post('/v1/spaces/'+spaceId+'/tools/get_my_training',{arguments:{}}).then(r=>{
+ if(active)set((r.result?.assignments??[]).filter((x:Exam)=>x.quiz&&!x.completed));
+ }).catch(()=>{});
+ return ()=>{active=false};
+ },[spaceId]);
+ if(!items.length)return null;
+ return <section className="mb-5 space-y-3"><h2 className="font-semibold">Assigned exams</h2>{items.map(x=><div className="set-card flex flex-wrap items-center gap-3 p-4" key={x.rule}>
+ <div className="flex-1"><Link className="font-medium underline" to={editionUrl(spaceId,x.path_id,x.edition)}>{x.title}</Link>
+ <p className="text-sm text-set-dim">Cycle {x.cycle} · Due {new Date(x.due).toLocaleDateString()} · Pass at {x.pass}%{x.score!=null?' · Best '+x.score+'%':''}</p></div>
+ <Link className="set-btn" to={'/app/space/'+spaceId+'/notebook/none/deck/'+x.quiz}>Open exam</Link>
+ </div>)}</section>;
+}
 
 export default function MyTasksView() {
   const { spaceId } = useParams();
@@ -81,6 +99,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
         <h1 className="set-display text-4xl sm:text-[2.625rem]">My Tasks</h1>
         {pathsEnabled && <StudyNotes spaceId={spaceId} />}
       </header>
+      {pathsEnabled && <TrainingExams spaceId={spaceId} />}
       {loading && !data && <p role="status" className="mt-4 text-sm text-set-dim">Loading tasks…</p>}
       {error && <p role="alert" className="mt-4 text-sm">Could not load tasks.
         <button className="set-btn-ghost underline ml-1" disabled={loading} onClick={reload}>Retry</button>

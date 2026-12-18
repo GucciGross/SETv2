@@ -66,8 +66,8 @@ export async function touchToken(accessToken: string, userId: string, clientId: 
 }
 
 export async function connectionForToken(accessToken: string) {
-  return one<{ status: string; policy: string; token_id: string; agent_id: string; agent_name: string }>(
-    `SELECT t.status, a.policy, t.id AS token_id, a.id AS agent_id, COALESCE(a.label, c.client_name, 'MCP client') AS agent_name
+  return one<{ status: string; policy: string; token_id: string; agent_id: string; agent_name: string; allowed_tools: string[] | null; review_tools: string[] }>(
+    `SELECT t.status, a.policy, a.allowed_tools, a.review_tools, t.id AS token_id, a.id AS agent_id, COALESCE(a.label, c.client_name, 'MCP client') AS agent_name
      FROM mcp_tokens t JOIN workspace_agents a USING (space_id, user_id, client_id)
      LEFT JOIN mcp_clients c ON c.client_id = t.client_id
      WHERE t.token_hash = $1`, [sha(accessToken)]);

@@ -3,7 +3,7 @@ import { createChannel } from '@copilotkit/channels';
 import { CopilotKitIntelligence, CopilotRuntime } from '@copilotkit/runtime/v2';
 import { createCopilotNodeListener } from '@copilotkit/runtime/v2/node';
 import { channelsConfig } from './config.js';
-import { SetChannelAgent } from './agent.js';
+import { SetChannelAgent, slackIdentity } from './agent.js';
 import { heartbeat } from './setApi.js';
 
 /**
@@ -23,7 +23,11 @@ function required(name: string): string {
 
 const channel = createChannel({
   name: required('CHANNEL_CODE'),
-  identifyUser: 'platform',
+  identifyUser: ({provider, tenant, actor, conversation}) => {
+    const channel = conversation.id.split('::')[0];
+    if (provider !== 'slack' || actor.kind !== 'human' || !/^D[A-Z0-9]+$/.test(channel)) return null;
+    return { id: [tenant.id, actor.id, channel].join(':'), name: actor.name || actor.id };
+  },
   agent: (threadId: string) => new SetChannelAgent(threadId),
 });
 
@@ -34,13 +38,15 @@ channel.onMessage(async ({ thread, message }) => {
         ...message.contentParts,
       ]
     : message.text;
-  await thread.runAgent({
+  const [team,member,channelId] = (message.user?.id ?? '').split(':');
+  if (!team || !member || !channelId || message.actor.id !== member) return;
+  await slackIdentity.run({team,member,channel:channelId},()=>thread.runAgent({
     prompt,
     context: [
       { description: 'Originating platform', value: message.platform },
       { description: 'Message author', value: message.actor?.name ?? message.actor?.id ?? 'unknown' },
     ],
-  });
+  }));
 });
 
 const intelligence = new CopilotKitIntelligence({

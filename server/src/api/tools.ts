@@ -49,9 +49,14 @@ export function workspaceToolRoutes(app: FastifyInstance, paths: Record<string, 
     validateToolGrant(actor, [toolName]);
     const input = request.safeParse(req.body);
     if (!input.success) throw new ContentError(400, 'Supply the tool arguments object.');
+    if(toolName==='request_approval'&&!actor.session){
+      const target=(input.data.arguments.action as {tool?:string})?.tool;
+      if(!target)throw new ContentError(400,'Specify the action.');
+      await authorize(req,spaceId,'tools:call',target);
+    }
     try {
       const result = await tool.run(input.data.arguments, {
-        spaceId, userId: actor.userId, role: actor.role, server: req.server,
+        spaceId, userId: actor.userId, role: actor.role, server: req.server, personal: !!actor.session,
       });
       return { result };
     } catch (error) {

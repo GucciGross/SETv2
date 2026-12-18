@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+export const slackIdentity = new AsyncLocalStorage<{team:string;member:string;channel:string}>();
 import { Observable } from 'rxjs';
 import { EventType, type BaseEvent, type RunAgentInput } from '@ag-ui/core';
 import { AbstractAgent } from '@ag-ui/client';
@@ -39,7 +41,9 @@ export class SetChannelAgent extends AbstractAgent {
 
           // Resolve the SET space for this Slack workspace (channel_links, or the
           // deployment's fallback space).
-          const platformKey = channelsConfig.fallbackSpaceId ? '' : slackThreadId;
+          const identity=slackIdentity.getStore();
+          if(!identity) throw Error('Linked Slack identity required.');
+          const platformKey = identity.team;
           let spaceId: string | null = null;
           if (platformKey) {
             const res = await resolveSpace(platformKey);
@@ -66,6 +70,7 @@ export class SetChannelAgent extends AbstractAgent {
 
           await runSetAgent({
             spaceId,
+            identity,
             message: text,
             threadId: setThreads.get(slackThreadId) ?? undefined,
             onEvent: (type, payload) => {
