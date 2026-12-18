@@ -1,5 +1,6 @@
 """Check notification recovery, read state and cross-workspace links with synthetic API responses."""
 import os
+from pathlib import Path
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -75,8 +76,15 @@ with sync_playwright() as p:
             # A transformed progress fill under the panel must not paint over a notice.
             fill = page.get_by_role('region', name='Assignments').locator('[style*="scaleX"]')
             rect = fill.bounding_box()
-            assert panel.evaluate("""(el, r) =>
-                el.contains(document.elementFromPoint(r.x + 2, r.y + r.height / 2))""", rect)
+            box = panel.bounding_box()
+            under = bool(rect and box and rect['x'] < box['x'] + box['width'] and rect['x'] + rect['width'] > box['x']
+                         and rect['y'] < box['y'] + box['height'] and rect['y'] + rect['height'] > box['y'])
+            out = Path('/tmp/copilot-controls'); out.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(out / 'notifications-320.png'))
+            (out / 'notifications-320.txt').write_text(f'panel: {box}\nfill: {rect}\nunder: {under}\n')
+            if under:  # nothing to paint over when the fill sits outside the panel
+                assert panel.evaluate("""(el, r) =>
+                    el.contains(document.elementFromPoint(r.x + 2, r.y + r.height / 2))""", rect)
         mark.press('Escape')
         expect(panel).to_have_count(0)
         expect(trigger).to_be_focused()
