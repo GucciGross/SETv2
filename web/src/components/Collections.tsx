@@ -15,7 +15,7 @@ export default function Collections({ spaceId, owner }: { spaceId: string; owner
     [name, setName] = useState(''),
     [error, fail] = useState('');
   const current = list.find((c) => c.id === selected);
-  const load = async () => update((await api.get(url)).collections);
+  const load = async () => update((await api.get(url)).collections ?? []); // a response without the list must not blank the page
   useEffect(() => {
     load().catch(() => fail('Cannot load collections.'));
   }, [url]);
