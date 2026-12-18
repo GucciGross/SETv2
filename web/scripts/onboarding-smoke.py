@@ -1,5 +1,6 @@
 """Exercise first-run AI choices with synthetic SET accounts and no provider calls."""
 import os
+from pathlib import Path
 import re
 from urllib.parse import urlparse
 
@@ -111,6 +112,13 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
 
     if flow == 'team':
         team = dialog.get_by_role('button', name='Team enablement')
+        if team.count() == 0:
+            # Record which dialog is open so a mismatch can be read from the CI artifact.
+            out = Path('/tmp/copilot-controls'); out.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(out / 'onboarding-team-failure.png'), full_page=True)
+            (out / 'onboarding-team-failure.txt').write_text(
+                f'dialogs: {page.get_by_role("dialog").count()}\n' + '\n'.join(page.get_by_role('dialog').all_inner_texts())[:4000]
+                + '\n--- body ---\n' + page.locator('body').inner_text()[:4000])
         expect(button('Set up my workspace')).to_be_disabled()
         team.press('Enter')
         expect(team).to_have_attribute('aria-pressed', 'true')
