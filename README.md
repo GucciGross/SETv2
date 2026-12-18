@@ -144,6 +144,10 @@ For files stored only on your computer, **Choose local folder** syncs while SET 
 
 Connect an MCP client with read-only access and copy the instructions from **Settings → MCP**. Try asking “What are the steps for closing the returns desk? Check the latest procedure and link to it.”
 
+Choose **Enable SET Local** during onboarding for bundled CPU embeddings and reranking. The image build downloads two pinned model files. Choose separate providers in **Settings → Intelligence**. See the [answer and status API](docs/SET_INTELLIGENCE.md#versioned-api).
+
+Open **Home → SET Intelligence** for ranked evidence, conflict warnings and a page review queue. Copilot and MCP clients can call `search_intelligence` and MCP clients can call `review_knowledge`. See [SET Intelligence](docs/SET_INTELLIGENCE.md) for model setup, source access and evaluation.
+
 Copilot and connected agents can use [`recall_memory`](docs/WORKSPACE_ACTIONS.md#recall-workspace-memory) to find saved pages and related lessons. When someone edits an SOP, the next lookup reads the change directly from SET. No embedding service, export or sync job is required. An external client receives what it reads and may retain earlier answers. Ask it to check again before acting.
 
 ### Local game builder

@@ -1,3 +1,4 @@
+import ModelSettings from '../components/ModelSettings';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
@@ -18,6 +19,7 @@ import { AI_CONNECTION_CHANGED } from '../components/copilot/voiceCapabilities';
 
 const settingsGroups: { group: string; items: [id: string, label: string, icon: LucideIcon][] }[] = [
   { group: 'AI and automation', items: [
+    ['intelligence', 'Intelligence', Sparkles],
     ['providers', 'AI Providers', Cpu],
     ['skills', 'Skills', Sparkles],
     ['mcp', 'Connections & MCP', Plug],
@@ -120,6 +122,7 @@ export default function SettingsView() {
           {tab === 'mcp' && <McpSettings />}
           {tab === 'channels' && <ChannelsTab spaceId={spaceId!} />}
           {tab === 'mascot' && <MascotTab />}
+          {tab === 'intelligence' && <ModelSettings key={spaceId} spaceId={spaceId!}/>}
           {tab === 'providers' && <><CodexSettings /><ProvidersTab key={spaceId} spaceId={spaceId!} /><VoiceSettings /></>}
           {tab === 'members' && <MembersTab spaceId={spaceId!} />}
           {tab === 'workspace' && <WorkspaceTab key={spaceId} spaceId={spaceId!} />}
@@ -608,8 +611,8 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
   const create = async () => {
     if (savingProvider) return;
     setProviderError('');
-    if (!form.name.trim() || !form.baseUrl.trim() || !form.chatModel.trim()) {
-      setProviderError('Enter a provider name, base URL, and chat model.'); return;
+    if (!form.name.trim() || !form.baseUrl.trim()) {
+      setProviderError('Enter a provider name and base URL.'); return;
     }
     try {
       const url = new URL(form.baseUrl.trim());
@@ -619,8 +622,8 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
     try {
       await api.post(`/spaces/${spaceId}/providers`, {
         ...form, name: form.name.trim(), baseUrl: form.baseUrl.trim().replace(/\/$/, ''),
-        apiKey: form.apiKey || null, chatModel: form.chatModel.trim(), embedModel: form.embedModel.trim() || null,
-        isDefault: providers.length === 0 || form.isDefault,
+        apiKey: form.apiKey || null, chatModel: form.chatModel.trim() || null, embedModel: form.embedModel.trim() || null,
+        isDefault: !!form.chatModel.trim() && (!providers.some(p=>p.chat_model) || form.isDefault),
       });
       setForm({ name: '', baseUrl: '', apiKey: '', chatModel: '', embedModel: '', isDefault: false });
       await load();
@@ -647,7 +650,7 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
       {owner && <LocalGameBuilder spaceId={spaceId} />}
       <h3 className="mb-2 mt-8 text-lg font-semibold tracking-tight">Workspace providers</h3>
       <p className="mb-4 text-sm leading-relaxed text-set-dim">
-        Connect Ollama or an OpenAI-compatible chat model. Use an address the SET server can reach, such as <code className="text-[.9em]">http://192.168.1.50:11434/v1</code>.
+        Connect a chat, embedding or reranking provider. Set each role in Intelligence. Use an address the SET server can reach, such as <code className="text-[.9em]">http://192.168.1.50:11434/v1</code>.
         In Docker, localhost points to the container. Configure <code className="text-[.9em]">host.docker.internal</code> before using it. Speech transcription has its own setup below.
       </p>
       {/* managed platform provider — only offered when the server has a gateway configured */}
@@ -687,7 +690,7 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
             <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Provider API key" type="password" autoComplete="new-password"
               placeholder="API key (optional for local)" value={form.apiKey} onChange={e => setForm(f => ({ ...f, apiKey: e.target.value }))} />
           </label>
-          <label>Chat model
+          <label>Chat model (optional)
             <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Chat model" autoCapitalize="none" spellCheck={false}
               placeholder="Exact chat model name" value={form.chatModel} onChange={e => setForm(f => ({ ...f, chatModel: e.target.value }))} />
           </label>
@@ -724,14 +727,14 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
                 )}
               </div>
               <button className="set-btn flex min-h-11 items-center gap-1" onClick={() => test(p.id)}><Zap size={12} /> Test</button>
-              {!p.is_default && (
+              {p.chat_model && !p.is_default && (
                 <button className="set-btn flex min-h-11 items-center gap-1" onClick={async () => { try { await api.patch(`/providers/${p.id}`, { isDefault: true }); await load(); window.dispatchEvent(new Event(AI_CONNECTION_CHANGED)); } catch (e: any) { setProviderError(e.message); } }}><Check size={12} /> Default</button>
               )}
               <button aria-label={`Remove ${p.name}`} className="set-btn-ghost grid size-11 place-items-center hover:text-set-err" onClick={async () => { if (await confirmDialog({ title: 'Remove provider?', danger: true, confirmLabel: 'Remove' })) { try { await api.del(`/providers/${p.id}`); await load(); window.dispatchEvent(new Event(AI_CONNECTION_CHANGED)); } catch (e: any) { setProviderError(e.message); } } }}><Trash2 size={14} /></button>
             </div>
           );
         })}
-        {providers.length === 0 && <p className="text-sm text-set-dim">No workspace providers connected. Search uses built-in hashing until you add an embedding model.</p>}
+        {providers.length === 0 && <p className="text-sm text-set-dim">No additional providers connected. Manage local search in Settings → Intelligence.</p>}
       </div>
       {/* usage & spend — metered by the LLM gateway (SET Cloud); caps are enforced per calendar month */}
       <div className="set-card p-4 mb-4">

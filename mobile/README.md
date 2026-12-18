@@ -11,7 +11,7 @@ npm run export:ios
 
 ## Server selection
 
-Set EXPO_PUBLIC_SET_CLOUD_URL to the official HTTPS origin for a cloud build. Without that value, users must provide their trusted Cloud address. SET checks /api/meta for the selected edition before submitting a password. Only password sign-in is implemented here. Browser SSO still requires the web client.
+Set EXPO_PUBLIC_SET_CLOUD_URL to the official HTTPS origin for a cloud build. Cloud sign-in asks only for email and password. If the origin is missing or invalid, the app starts on Self-hosted and explains how to pair when someone selects Cloud. SET checks /api/meta for the selected edition before submitting a password. Browser SSO still requires the web client.
 
 Self-hosted clients can use a manually entered HTTPS origin or EXPO_PUBLIC_SET_SERVER_URL. Find a server nearby checks that origin and https://set.local for a SET metadata response. Configure local DNS and a certificate trusted by the phone for automatic lookup. No subnet sweep or Bonjour service enumeration occurs. Use private HTTPS over a VPN for remote access. Never forward the database, Expo or test ports to the Internet.
 

@@ -1,3 +1,4 @@
+import IntelligenceEntry from './IntelligenceSheet';
 import {linkLabel} from './connect';
 import { phoneHost } from './servers';
 import { File } from 'expo-file-system';
@@ -151,6 +152,7 @@ export function Library({ home = false }: { home?: boolean }) {
     <Screen title={home ? 'Home' : 'Library'}>
       {home ? (
         <>
+          <IntelligenceEntry key={space.id} home/>
           <Text style={s.title}>Assigned training</Text>
           {tasks.status}
           {tasks.data?.paths.length === 0 && <Text style={s.note}>No assigned paths.</Text>}
@@ -179,6 +181,7 @@ export function Library({ home = false }: { home?: boolean }) {
           onChangeText={search}
         />
       )}
+      {!home&&<IntelligenceEntry key={space.id} initial="Search" query={query}/>}
       {status}
       {data && !pages.length && <Text style={s.note}>No pages found.</Text>}
       {(home ? pages.slice(0, 6) : pages).map((p) => (
@@ -470,6 +473,7 @@ export function Connect() {
   return (
     <Screen title="Connect">
       <Text style={s.note}>{linkLabel(session)}</Text>
+      <IntelligenceEntry key={space.id} initial="Index"/>
       <Text style={s.title}>Workspaces</Text>
       {spaces.map((w) => (
         <Pressable style={s.row} key={w.id} disabled={space.id === w.id} onPress={() => switchTo(w)}>

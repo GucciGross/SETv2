@@ -24,6 +24,7 @@ import { revisionRoutes } from './learning/revision.js';
 import { contentRoutes } from './api/routes.js';
 import { draftRoutes } from './learning/drafts.js';
 import { studyNoteRoutes } from './learning/notes.js';
+import { intelligenceRoutes } from './intelligence/routes.js';
 import { ragRoutes } from './rag/routes.js';
 import { subjectRoutes } from './subjects/routes.js';
 import { researchRoutes } from './research/routes.js';
@@ -125,6 +126,7 @@ async function main() {
     await api.register(contentRoutes, { prefix: '/v1' });
     await draftRoutes(api);
     await studyNoteRoutes(api);
+    intelligenceRoutes(api);
     await ragRoutes(api);
     await subjectRoutes(api);
     if (deployment.edition !== 'cloud') await researchRoutes(api);

@@ -4,16 +4,24 @@ import Constants from 'expo-constants';
 const lan = Constants.expoConfig?.hostUri?.split(':')[0] || '';
 export const phoneHost =
   __DEV__ && go && /^192\.168\.\d{1,3}\.\d{1,3}$/.test(lan) ? 'http://' + lan + ':47962' : '';
-export const cloudHost = process.env.EXPO_PUBLIC_SET_CLOUD_URL?.trim() || '';
+function configuredCloud(raw?: string) {
+  if (!raw) return '';
+  try {
+    return httpsOrigin(raw);
+  } catch {
+    return '';
+  }
+}
+export const cloudHost = configuredCloud(process.env.EXPO_PUBLIC_SET_CLOUD_URL);
 export const configuredHost = process.env.EXPO_PUBLIC_SET_SERVER_URL?.trim() || '';
-export function serverOrigin(raw: string, cloud: boolean) {
+function httpsOrigin(raw: string, allowFixture = false) {
   let url: URL;
   try {
     url = new URL(raw.trim());
   } catch {
     throw Error('Enter a server address starting with https://.');
   }
-  const test = !cloud && phoneHost && url.origin === phoneHost;
+  const test = allowFixture && phoneHost && url.origin === phoneHost;
   if (
     (!test && url.protocol !== 'https:') ||
     url.username ||
@@ -23,9 +31,13 @@ export function serverOrigin(raw: string, cloud: boolean) {
     url.hash
   )
     throw Error('Enter the HTTPS address without a path or credentials.');
-  if (cloud && cloudHost && url.origin !== new URL(cloudHost).origin)
-    throw Error('Use the configured SET Cloud address.');
   return url.origin;
+}
+export function serverOrigin(raw: string, cloud: boolean) {
+  if (!cloud) return httpsOrigin(raw, true);
+  if (!cloudHost || httpsOrigin(raw) !== cloudHost)
+    throw Error('SET Cloud is unavailable in this build.');
+  return cloudHost;
 }
 export async function checkServer(raw: string, cloud: boolean) {
   const origin = serverOrigin(raw, cloud);
@@ -51,6 +63,7 @@ export async function checkServer(raw: string, cloud: boolean) {
     return origin;
   } catch (e) {
     if (e instanceof RangeError) throw e;
+    if (cloud) throw Error('Could not reach SET Cloud. Check your connection and try again.');
     throw Error('Could not verify SET. Check the address, network and certificate.');
   } finally {
     clearTimeout(timer);

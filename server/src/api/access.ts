@@ -10,7 +10,7 @@ import { delegatedUser } from '../lib/delegation.js';
 import { getSurfaces } from '../surfaces.js';
 
 const audience = 'set-content-v1';
-export const scopes = ['documents:read', 'documents:write', 'courses:impact', 'courses:read', 'courses:create', 'courses:publish', 'courses:assign', 'progress:write', 'canvas:read', 'canvas:write',
+export const scopes = ['intelligence:read','intelligence:ask','documents:read', 'documents:write', 'courses:impact', 'courses:read', 'courses:create', 'courses:publish', 'courses:assign', 'progress:write', 'canvas:read', 'canvas:write',
   'drafts:read', 'drafts:write', 'drafts:suggest', 'drafts:publish', 'tools:call'] as const;
 export type Scope = typeof scopes[number];
 export const grantSchema = z.object({

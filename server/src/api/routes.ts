@@ -1,3 +1,5 @@
+import {progress,answer,answerSchema,progressSchema} from '../intelligence/answers.js';
+import {input as question} from '../intelligence/engine.js';
 import { allowEdit } from '../spaces/resource-rules.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -89,6 +91,10 @@ export async function contentRoutes(app: FastifyInstance) {
   }
 
   const empty = z.object({}).strict();
+  route('GET','/intelligence','intelligence:read','Read SET Intelligence indexing and model status',empty,progressSchema,
+    actor=>progress(actor.spaceId));
+  route('POST','/intelligence/ask','intelligence:ask','Answer from shared evidence with sources, confidence and indexing percentages',question,answerSchema,
+    (actor,_p,data)=>answer(data,actor));
   await pageDraftRoutes(app, paths);
   workspaceToolRoutes(app, paths);
   const reference = z.object({ id: uuid, title: z.string() });

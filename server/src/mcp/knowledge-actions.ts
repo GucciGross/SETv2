@@ -24,6 +24,8 @@ function sourceSummary(s: Record<string, unknown>) {
 }
 
 export const knowledgeActions: Action[] = [
+  {name:'review_knowledge',title:'Find duplicate pages, possible versions and stale or missing content',method:'GET',path:'/spaces/:spaceId/intelligence/maintenance',
+   query:z.object({offset:z.number().int().min(0).optional()}).strict().optional()},
   {name:'search_indexed_files',title:'Search indexed files and timestamped transcripts',method:'GET',path:'/spaces/:spaceId/media',
    query:z.object({search:z.string().max(200),offset:z.number().int().min(0).optional()}).strict()},
   {name:'index_workspace_file',title:'Index a shared attachment locally',method:'POST',path:'/spaces/:spaceId/media/:id',write:true},

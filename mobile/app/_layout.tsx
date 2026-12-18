@@ -25,12 +25,14 @@ export default function Layout() {
   const [space, setSpace] = useState<Space>();
   const [cloud, setCloud] = useState(!!cloudHost && !configuredHost);
   const [matches, setMatches] = useState<string[]>([]);
-  const [host, setHost] = useState(configuredHost || cloudHost),
+  const [host, setHost] = useState(configuredHost),
     [email, setEmail] = useState(''),
     [password, setPassword] = useState('');
   const [busy, setBusy] = useState(true),
     [error, setError] = useState('');
   const testServer = !!phoneHost && host === phoneHost && !cloud;
+  const loginHost = cloud ? cloudHost : host;
+  const cloudUnavailable = cloud && !cloudHost;
   async function showCode() {
     setBusy(true);
     setError('');
@@ -121,7 +123,7 @@ export default function Layout() {
     try {
       let next = saved;
       if (!next) {
-        const origin = await checkServer(host, cloud);
+        const origin = await checkServer(loginHost, cloud);
         if (origin === phoneHost && !testServer) throw Error('Select the phone test server first.');
         if (testServer && !challenge) throw Error('Request a code first.');
         const code = testServer ? await challenge!(password) : '';
@@ -266,7 +268,7 @@ export default function Layout() {
                       disabled={busy}
                       key={label}
                       onPress={() => {
-                        if (!active) choose(i === 0 ? cloudHost : configuredHost, i === 0);
+                        if (!active) choose(configuredHost, i === 0);
                       }}
                       style={{
                         flex: 1,
@@ -312,9 +314,19 @@ export default function Layout() {
                   <Text style={styles.note}>{m === phoneHost ? m : 'Use this server'}</Text>
                 </Pressable>
               ))}
-              {cloud && cloudHost ? (
-                <Text style={styles.note}>{cloudHost}</Text>
-              ) : testServer ? (
+              {cloudUnavailable && (
+                <View style={{ gap: 6 }}>
+                  <Text style={styles.body}>SET Cloud isn’t available in this build.</Text>
+                  <Text style={styles.note}>
+                    To connect to your own server, open Connect iPhone on your SET dashboard and scan its QR
+                    code under Self-hosted.
+                  </Text>
+                  <Pressable accessibilityRole="button" disabled={busy} onPress={() => choose(configuredHost)}>
+                    <Text style={styles.action}>Use Self-hosted</Text>
+                  </Pressable>
+                </View>
+              )}
+              {testServer ? (
                 <View>
                   <Text style={styles.body}>Legacy test pairing</Text>
                   <Text style={styles.note}>
@@ -326,7 +338,7 @@ export default function Layout() {
                     <Text style={[styles.action, { paddingVertical: 5 }]}>Use another server</Text>
                   </Pressable>
                 </View>
-              ) : (
+              ) : !cloud && (
                 <TextInput
                   style={styles.field}
                   editable={!busy}
@@ -334,7 +346,7 @@ export default function Layout() {
                   autoCapitalize="none"
                   autoCorrect={false}
                   keyboardType="url"
-                  placeholder={cloud ? 'SET Cloud HTTPS address' : 'https://set.example.org'}
+                  placeholder="https://set.example.org"
                   value={host}
                   onChangeText={(v) => {
                     setHost(v);
@@ -364,7 +376,7 @@ export default function Layout() {
                     {busy ? 'Connecting...' : challenge ? 'Show a new code on PC' : 'Show code on PC'}
                   </Text>
                 </Pressable>
-              ) : (
+              ) : !cloudUnavailable && (
                 <TextInput
                   style={styles.field}
                   editable={!busy}
@@ -377,7 +389,7 @@ export default function Layout() {
                   onChangeText={setEmail}
                 />
               )}
-              {(!testServer || challenge) && (
+              {!cloudUnavailable && (!testServer || challenge) && (
                 <TextInput
                   key={testServer ? 'fixture' : 'password'}
                   style={[
@@ -411,11 +423,11 @@ export default function Layout() {
                   {error}
                 </Text>
               )}
-              {(!testServer || challenge) && (
+              {!cloudUnavailable && (!testServer || challenge) && (
                 <Pressable
                   accessibilityRole="button"
                   disabled={
-                    busy || !password || !host || (testServer ? password.length !== 8 : !email.trim())
+                    busy || !password || !loginHost || (testServer ? password.length !== 8 : !email.trim())
                   }
                   style={{
                     backgroundColor: dark ? '#ffa06d' : '#ad430d',

@@ -21,7 +21,7 @@ function Setup({ spaceId, owner, onDone }: Props & { owner: boolean }) {
   const title = useId(), consent = useId();
   const base = '/spaces/' + spaceId;
   const providers = useApiResource<Providers>(base + '/providers');
-  const existing = providers.data?.providers?.find(p => p.is_default) ?? providers.data?.providers?.[0];
+  const existing = providers.data?.providers?.find(p => p.is_default && p.chat_model) ?? providers.data?.providers?.find(p=>p.chat_model);
   const [scan, setScan] = useState(false);
   const [selected, setSelected] = useState('');
   const [failed, setFailed] = useState(false);
@@ -54,7 +54,7 @@ function Setup({ spaceId, owner, onDone }: Props & { owner: boolean }) {
       // have succeeded even though its response was lost.
       const current = await api.get<Providers>(url, controller.signal);
       if (controller.signal.aborted) return;
-      if (current.providers.length) {
+      if (current.providers.some(p=>p.chat_model)) {
         providers.update(() => current);
         return;
       }

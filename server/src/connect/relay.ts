@@ -34,7 +34,7 @@ export function createRelay(routes: string[]) {
     lane.polls.delete(poll);
     const id = randomUUID();
     lane.jobs.set(id, reply);
-    wait(reply, () => lane.jobs.delete(id), 22000, 504);
+    wait(reply, () => lane.jobs.delete(id), 62000, 504);
     poll.send({ id, packet: req.body });
   });
   for (const action of ['poll', 'reply']) {

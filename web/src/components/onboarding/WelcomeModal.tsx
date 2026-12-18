@@ -5,6 +5,7 @@ import { useApiResource } from '../../lib/useApiResource';
 import { useApp, type User } from '../../stores/app';
 import Mascot, { DEFAULT_MASCOT, type MascotConfig } from '../Mascot';
 import CodexSettings from '../copilot/CodexSettings';
+import ModelSettings from '../ModelSettings';
 import LocalSetup from './LocalSetup';
 
 const starters = [
@@ -131,6 +132,7 @@ export default function WelcomeModal({ user, spaceId, role, onDone }: Props) {
           <h2 id="welcome-heading" tabIndex={-1} className={heading}>Choose how to use AI</h2>
           <p className="mb-5 mt-2 text-sm text-set-dim">AI is optional. Manage connections later in Settings.</p>
           <div className="space-y-2.5">
+            {role==='owner' && <ModelSettings key={spaceId} spaceId={spaceId} onboarding/>}
             {codex.loading && <p role="status" className="text-sm text-set-dim">Checking ChatGPT availability…</p>}
             {codex.error && <button type="button" className="set-btn min-h-11" onClick={codex.reload}>Retry ChatGPT availability check</button>}
             {options.map(({ icon: Icon, name, detail, action }, index) => (

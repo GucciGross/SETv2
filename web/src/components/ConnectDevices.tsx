@@ -2,7 +2,13 @@ import { useEffect, useState, useRef } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Smartphone, X, Check } from 'lucide-react';
 import { api } from '../lib/api';
-type Device = { id: string; label: string; last_seen: string; expires_at: string };
+type Device = {
+  full_intelligence: boolean;
+  id: string;
+  label: string;
+  last_seen: string;
+  expires_at: string;
+};
 type State = {
   pending: boolean;
   online: boolean;
@@ -19,6 +25,7 @@ export default function ConnectDevices({ spaceId, workspace }: { spaceId: string
   const [busy, lock] = useState(false),
     [message, status] = useState(''),
     [seconds, tick] = useState(120);
+  const [full, allow] = useState(false);
   const [confirm, select] = useState('');
   const load = () => api.get<State>(path).then(setState);
   useEffect(() => {
@@ -76,7 +83,7 @@ export default function ConnectDevices({ spaceId, workspace }: { spaceId: string
   }
   function issue() {
     void run(async () => {
-      const result = await api.post(path, {});
+      const result = await api.post(path, { full });
       if (!dialog.current?.open) {
         await api.del(path + '/invite');
         return;
@@ -95,6 +102,7 @@ export default function ConnectDevices({ spaceId, workspace }: { spaceId: string
   function close() {
     if (invite) void api.del(path + '/invite').catch(() => {});
     setInvite(undefined);
+    allow(false);
     select('');
     status('');
   }
@@ -146,6 +154,16 @@ export default function ConnectDevices({ spaceId, workspace }: { spaceId: string
               ? 'Direct HTTPS enabled'
               : 'Direct connection'}
         </p>
+        <p className="mt-2 text-xs text-set-dim">
+          Full Intelligence includes your restricted search results and reviews. Owners can also change
+          providers and send shared content to them.
+        </p>
+        {!invite && (
+          <label className="mt-3 flex min-h-11 items-center gap-2 text-sm">
+            <input type="checkbox" checked={full} disabled={busy} onChange={(e) => allow(e.target.checked)} />
+            Full Intelligence for this invitation
+          </label>
+        )}
         {invite ? (
           <div className="my-4 text-center">
             {enabled ? (
@@ -200,10 +218,26 @@ export default function ConnectDevices({ spaceId, workspace }: { spaceId: string
             <div className="min-w-0">
               <div className="flex items-center gap-1 break-all">
                 <Check size={15} />
-                {d.label}
+                {d.label} · {d.id.slice(0, 8)}
               </div>
               <div className="text-xs text-set-dim">Last seen {new Date(d.last_seen).toLocaleString()}</div>
             </div>
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                disabled={busy}
+                checked={d.full_intelligence}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  void run(async () => {
+                    await api.patch(path + '/devices/' + d.id + '/intelligence', { full: next });
+                    await load();
+                    status('Device permissions updated.');
+                  });
+                }}
+              />
+              Full Intelligence
+            </label>
             <button
               disabled={busy}
               className="set-btn text-sm"

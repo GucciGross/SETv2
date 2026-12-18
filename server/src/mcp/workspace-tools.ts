@@ -19,6 +19,8 @@ import { ContentError } from '../learning/editions.js';
 import { getRole } from '../lib/http.js';
 import { ingestSource } from '../rag/search.js';
 import { searchWorkspace } from '../spaces/search.js';
+import {answer,progress} from '../intelligence/answers.js';
+import { intelligence, intelligenceTool } from '../intelligence/engine.js';
 import { memoryTool, recallMemory } from '../spaces/memory.js';
 import { listMyTasks } from '../team/tasks.js';
 import { notificationFeed } from '../team/notifications.js';
@@ -76,6 +78,11 @@ const deckByRef = async (ctx: ToolCtx, ref: string) =>
 
 export const TOOLS: ToolDef[] = [
   mergeTool,
+  {name:'ask_intelligence',title:'Ask SET Intelligence',description:'Get a cited answer from shared evidence, confidence percentage and indexing status. May call configured workspace models.',inputSchema:intelligenceTool.parameters,annotations:{readOnlyHint:true,openWorldHint:true},scope:'mcp:read',run:answer},
+  {name:'intelligence_status',title:'Read indexing progress',description:'Current SET Intelligence indexing percentage, models, queue and estimated remaining time.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,openWorldHint:false},scope:'mcp:read',run:(_args,ctx)=>progress(ctx.spaceId)},
+  {name:intelligenceTool.name,title:'Search SET Intelligence',description:intelligenceTool.description,
+   inputSchema:intelligenceTool.parameters,annotations:{readOnlyHint:true,openWorldHint:true},
+   scope:'mcp:read',run:(args,ctx)=>intelligence(args,ctx,'mcp') },
   ...H5P_TOOLS.map((tool): ToolDef => ({
     name: tool.name, title: tool.title ?? tool.name.replaceAll('_', ' '), description: tool.description,
     inputSchema: tool.parameters, annotations: {

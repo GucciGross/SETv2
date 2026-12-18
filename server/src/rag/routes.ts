@@ -11,6 +11,8 @@ import { getProvider, chatCompletionStream, ensureBootstrapProvider } from '../l
 import { ingestSource, buildGroundedPrompt, type SearchHit } from './search.js';
 import { recordActivity } from '../team/activity.js';
 import { transcriptionConfigured, transcribeBuffer } from '../copilotkit/transcribe.js';
+import {models as intelligenceModels} from '../intelligence/models.js';
+import { intelligence } from '../intelligence/engine.js';
 import { retrieve } from './provider.js';
 import { extractDates } from './chunker.js';
 import { sourcesToBibTeX } from './cite.js';
@@ -371,7 +373,7 @@ export async function ragRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
     await ensureBootstrapProvider(spaceId);
-    const provider = await getProvider(spaceId);
+    const provider = (await intelligenceModels(spaceId))?.chat ?? await getProvider(spaceId);
     const body = z
       .object({
         sessionId: z.string().optional(),
@@ -380,6 +382,8 @@ export async function ragRoutes(app: FastifyInstance) {
       })
       .parse(req.body);
 
+    if(body.notebookId && !await one('SELECT 1 FROM notebooks WHERE space_id=$1 AND id=$2',[spaceId,body.notebookId]))
+      return reply.code(404).send({error:'Notebook not found'});
     let session = body.sessionId
       ? await one<any>(`SELECT * FROM chat_sessions WHERE id = $1 AND space_id = $2 AND user_id = $3`, [body.sessionId, spaceId, req.user!.id])
       : null;
@@ -390,6 +394,17 @@ export async function ragRoutes(app: FastifyInstance) {
       );
     }
 
+    let hits: SearchHit[] = [];
+    let evidence:unknown;
+    if(body.notebookId){
+      hits=await retrieve(body.notebookId,body.message,8);
+      evidence=hits[0]?.evidence;
+    }else if(provider&&body.message.trim().length>=2){
+      const result=await intelligence({query:body.message.trim().slice(0,500)},{spaceId,userId:req.user!.id},'chat');
+      evidence=result.evidence;
+      hits=result.hits.filter(r=>!r.superseded).map(r=>({chunkId:r.id,sourceId:r.parent_id,sourceName:r.title,
+        heading:r.locator,content:r.excerpt,pageLabel:null,score:r.score,vectorScore:r.semantic,keywordScore:r.keyword}));
+    }
     // SSE stream
     reply.raw.writeHead(200, {
       'content-type': 'text/event-stream',
@@ -401,11 +416,7 @@ export async function ragRoutes(app: FastifyInstance) {
 
     await q(`INSERT INTO messages (session_id, role, content) VALUES ($1, 'user', $2)`, [session.id, body.message]);
 
-    let hits: SearchHit[] = [];
-    if (body.notebookId) {
-      hits = await retrieve(body.notebookId, body.message, 8);
-    }
-
+    if(evidence)sseSend(reply,'evidence',evidence);
     if (!provider) {
       const msg = 'No LLM provider configured. Add one in **Settings  AI Providers** (e.g. Ollama at `http://localhost:11434/v1`) to enable grounded chat.';
       sseSend(reply, 'text', { delta: msg });
@@ -428,10 +439,10 @@ export async function ragRoutes(app: FastifyInstance) {
       system = prompt.system;
       user = prompt.user;
     } else if (body.notebookId) {
-      system = 'You are SET Research. The current notebook has no indexed sources yet — tell the user to add sources first.';
+      system = 'You are SET Research. No matching evidence was found in the notebook. Ask for a clarification or another source.';
       user = body.message;
     } else {
-      system = 'You are SET, a helpful knowledge assistant. Be concise.';
+      system = 'No supporting workspace evidence was retrieved. Say so explicitly. Do not invent workspace facts or citations.';
       user = body.message;
     }
 
@@ -488,7 +499,7 @@ export async function ragRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'notebooks', id);
     if (!ctx) return;
-    const body = z.object({ query: z.string().min(1), limit: z.number().optional() }).parse(req.body);
+    const body = z.object({ query: z.string().min(1), limit: z.number().int().min(1).max(40).optional() }).parse(req.body);
     return { hits: await retrieve(id, body.query, body.limit ?? 8) };
   });
 

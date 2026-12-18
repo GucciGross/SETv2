@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { one, pool, q } from '../db.js';
 import { requireResourceSpace, requireSpace, rid } from '../lib/http.js';
-import { customAllowed, MANAGED, managedUrl, protectedProvider, providerPresets, testProvider, type Provider } from './router.js';
+import { embedTexts,customAllowed, MANAGED, managedUrl, protectedProvider, providerPresets, testProvider, type Provider } from './router.js';
 import { isCloud } from '../lib/cloud-access.js';
 import { gameBuilderRoutes } from './gameBuilder.js';
 
@@ -27,7 +27,7 @@ export async function llmRoutes(app: FastifyInstance) {
   async function probeLocal(kind: 'ollama' | 'lmstudio', base: string): Promise<{ kind: string; baseUrl: string; models: string[] } | null> {
     try {
       const url = kind === 'ollama' ? `${base}/api/tags` : `${base}/v1/models`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
+      const res = await fetch(url, { redirect:'error',signal: AbortSignal.timeout(1500) });
       if (!res.ok) return null;
       const j: any = await res.json();
       const models: string[] = (kind === 'ollama' ? j?.models?.map((m: any) => m?.name) : j?.data?.map((m: any) => m?.id)) ?? [];
@@ -216,6 +216,11 @@ export async function llmRoutes(app: FastifyInstance) {
     if (!ctx) return;
     const p = await one<Provider>('SELECT * FROM providers WHERE id = $1 AND space_id = $2', [id, ctx.spaceId]);
     if (!p) return reply.code(404).send({ error: 'Provider not found' });
+    if(!p.chat_model&&p.embed_model){
+      try{const result=await embedTexts(p,['Connection test']);return {ok:true,detail:'Embeddings ready · '+result.dim+' dimensions'}}
+      catch{return {ok:false,detail:'Embedding test failed. Check the model ID and endpoint.'}}
+    }
+    if(!p.chat_model)return {ok:false,detail:'Choose and test this model in Settings → Intelligence.'};
     return testProvider(p, p.chat_model);
   });
 

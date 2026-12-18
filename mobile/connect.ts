@@ -98,7 +98,7 @@ export async function encrypted(session: Session, path: string, method: string, 
     const controller = new AbortController();
     const timer = setTimeout(
       () => controller.abort(),
-      urls.length > 1 && url !== c.relay && method === 'GET' ? 3500 : 20000,
+      urls.length > 1 && url !== c.relay && method === 'GET' ? 3500 : path.includes("/intelligence/")?60000:20000,
     );
     try {
       if (method !== 'GET' && url !== c.relay && urls.length > 1) {

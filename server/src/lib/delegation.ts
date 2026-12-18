@@ -4,7 +4,7 @@ import type { JwtUser } from './tokens.js';
 
 // Only internal dispatch of a named, allowlisted operation can establish this
 // context. It is never serialized, passed in a header or minted as a login.
-type Dispatch = { user: JwtUser; spaceId: string; method: string; route: string };
+type Dispatch = { fullPhoneIntelligence?:boolean; user: JwtUser; spaceId: string; method: string; route: string };
 const current = new AsyncLocalStorage<Dispatch>();
 
 export function runDelegated<T>(dispatch: Dispatch, run: () => Promise<T>) {
@@ -15,6 +15,11 @@ export function delegatedUser(req: FastifyRequest) {
   const call = current.getStore();
   if (!call || call.method !== req.method || call.route !== req.routeOptions.url) return null;
   return call.user;
+}
+
+// This flag comes only from the authenticated phone's database row.
+export function hasPhoneIntelligence(req:FastifyRequest){
+  return !!delegatedUser(req)&&current.getStore()?.fullPhoneIntelligence===true;
 }
 
 // Check the resource's actual workspace even if the author owns both.

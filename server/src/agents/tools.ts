@@ -5,7 +5,7 @@ import { one, q } from '../db.js';
 import { mdToDoc } from '../lib/markdown.js';
 import { bus } from '../lib/events.js';
 import { syncLinks } from '../pages/routes.js';
-import { hybridSearch } from '../rag/search.js';
+import { retrieve } from '../rag/provider.js';
 import { generateDeck, createDeckRecord } from '../study/generate.js';
 import type { Provider } from '../llm/router.js';
 import type { ToolDef } from '../llm/router.js';
@@ -15,6 +15,7 @@ import { mkdir, writeFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config } from '../config.js';
 import { searchWorkspace } from '../spaces/search.js';
+import { intelligence, intelligenceTool } from '../intelligence/engine.js';
 import { memoryTool, recallMemory } from '../spaces/memory.js';
 import { listMyTasks } from '../team/tasks.js';
 
@@ -319,6 +320,16 @@ export const TOOLS: ToolDef2[] = [
     },
   },
   {
+    ...intelligenceTool, write:false,
+    async run(args,ctx){
+      const result=await intelligence(args,ctx,'copilot');
+      return {ok:true,result:{evidence:result.evidence,hits:result.hits.slice(0,8).map(h=>({
+        marker:h.marker,title:h.title.slice(0,160),kind:h.kind,id:h.id,revision:h.revision,
+        locator:h.locator.slice(0,160),url:h.url,excerpt:h.excerpt.slice(0,600),reasons:h.reasons
+      }))}}
+    }
+  },
+  {
     ...memoryTool,
     write: false,
     async run(args, ctx) {
@@ -456,8 +467,8 @@ export const TOOLS: ToolDef2[] = [
         return { ok: false, result: { error: 'Notebook not found' } };
       }
       if (!notebookId) return { ok: false, result: { error: 'No notebook available' } };
-      const hits = await hybridSearch(notebookId, args.query, ctx.provider, 6);
-      return { ok: true, result: { hits: hits.map((h) => ({ source: h.sourceName, page: h.pageLabel, heading: h.heading, excerpt: h.content.slice(0, 600), score: Math.round(h.score * 1000) / 1000 })) } };
+      const hits = await retrieve(notebookId, args.query, 6,ctx);
+      return { ok: true, result: { ...(hits[0]?.evidence?{evidence:hits[0].evidence}:{}),hits: hits.map((h) => ({ source: h.sourceName, page: h.pageLabel, heading: h.heading, excerpt: h.content.slice(0, 600), score: Math.round(h.score * 1000) / 1000 })) } };
     },
   },
   {

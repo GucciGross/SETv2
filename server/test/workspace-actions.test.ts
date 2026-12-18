@@ -96,7 +96,7 @@ test('workspace action catalog and delegated API requests', async t => {
     await api.register(contentRoutes, { prefix: '/v1' });
     for (const register of [
       (await import('../src/spaces/collections.js')).collectionRoutes, spaceRoutes, pageRoutes, databaseRoutes, pathRoutes, practiceRoutes, revisionRoutes, draftRoutes,
-      studyNoteRoutes, ragRoutes, subjectRoutes, researchRoutes, studyRoutes, modelsRoutes, fileRoutes,
+      (await import("../src/intelligence/routes.js")).intelligenceRoutes, studyNoteRoutes, ragRoutes, subjectRoutes, researchRoutes, studyRoutes, modelsRoutes, fileRoutes,
       codeRoutes, commentRoutes, pathProgressRoutes, myTasksRoutes, kitRoutes, activityRoutes, mcpRoutes,
       skillsRoutes, wandgxRoutes,
     ]) await register(api);

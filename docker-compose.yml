@@ -20,7 +20,21 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
 
+  intelligence-local:
+    build: ./intelligence-local
+    networks: [inference]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/v1/models',timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
   server:
+    networks: [default, inference]
     # The normal Docker path is self-hosted, so include the official Codex CLI
     # and enable personal ChatGPT/Codex sign-in out of the box. Cloud deployments
     # remain fail-closed because they use SET_DEPLOYMENT_MODE=cloud instead.
@@ -34,6 +48,7 @@ services:
       DATA_DIR: /app/data
       WEB_ORIGIN: ${WEB_ORIGIN:-*}
       SET_DEPLOYMENT_MODE: self-hosted
+      SET_LOCAL_INTELLIGENCE: "1"
       SET_LOCAL_GAME_SPACES: ${SET_LOCAL_GAME_SPACES:-}
       SET_GAME_OLLAMA: ${SET_GAME_OLLAMA:-compose}
       REGISTRATION_OPEN: ${REGISTRATION_OPEN:-1}
@@ -94,6 +109,8 @@ services:
       # LM Studio :1234) during first-run "connect the brain" detection
       - "host.docker.internal:host-gateway"
     depends_on:
+      intelligence-local:
+        condition: service_started
       db:
         condition: service_healthy
       redis:
@@ -183,6 +200,10 @@ services:
     ports:
       - "${SET_BIND_IP:-0.0.0.0}:11434:11434"
     restart: unless-stopped
+
+networks:
+  inference:
+    internal: true
 
 volumes:
   db_data:

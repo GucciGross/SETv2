@@ -1,0 +1,5 @@
+The image includes quantized ONNX weights and tokenizers for
+sentence-transformers/all-MiniLM-L6-v2 and cross-encoder/ms-marco-MiniLM-L-6-v2.
+Both are distributed under Apache License 2.0. See LICENSE and download.py for source revisions.
+https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2
+https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2

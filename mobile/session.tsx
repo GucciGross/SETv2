@@ -26,7 +26,7 @@ export async function request(
   if(session.connection)return encrypted(session,path,method,body);
   if (session.origin === demoOrigin) return preview(path, body, method) as any;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
+  const timer = setTimeout(() => controller.abort(), path.includes("/intelligence/")?60000:20000);
   try {
     if (phoneHost && session.origin === phoneHost)
       return await paired(session.origin, session.token, path, method, body, controller.signal);
@@ -41,7 +41,11 @@ export async function request(
       },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (!res.ok)
+    if (!res.ok) {
+      if(path.includes('/intelligence')&&[400,409,422,503].includes(res.status)){
+        const message=(await res.json().catch(()=>null))?.error;
+        if(typeof message==='string')throw Object.assign(Error(message.slice(0,240)),{status:res.status});
+      }
       throw Object.assign(
         new Error(
           res.status === 401
@@ -52,6 +56,7 @@ export async function request(
         ),
         { status: res.status },
       );
+    }
     return await res.json();
   } finally {
     clearTimeout(timer);

@@ -34,6 +34,21 @@ test('cloud and self-hosted passwords require matching editions',async()=>{
  await assert.rejects(api.checkServer('https://other.example.test',true));
  assert.equal(api.calls.length,2);
 });
+test('Cloud never falls back to a user-entered address when the build has no valid endpoint',async()=>{
+ for (const url of [undefined, ' ', 'http://192.168.2.13:47962', 'https://cloud.example.test/path', 'https://name@cloud.example.test']) {
+  const api=fixture(true,{EXPO_PUBLIC_SET_CLOUD_URL:url});
+  assert.equal(api.cloudHost,'');
+  await assert.rejects(api.checkServer('https://cloud.example.test',true), /unavailable/);
+  assert.deepEqual(api.calls,[]);
+  assert.equal(await api.checkServer('https://home.example.test',false),'https://home.example.test');
+ }
+});
+test('Cloud uses the HTTPS origin embedded in the app',async()=>{
+ const api=fixture(false,{EXPO_PUBLIC_SET_CLOUD_URL:' https://cloud.example.test/ '});
+ assert.equal(api.cloudHost,'https://cloud.example.test');
+ await api.checkServer(api.cloudHost,true);
+ assert.deepEqual(api.calls,['https://cloud.example.test/api/meta']);
+});
 test('nearby lookup is restricted to configured endpoints and the Expo test host',async()=>{
  const api=fixture(true,{EXPO_PUBLIC_SET_SERVER_URL:'https://home.example.test'});
  assert.deepEqual(await api.discover(),['http://192.168.2.13:47962','https://home.example.test','https://set.local']);

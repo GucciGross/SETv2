@@ -1,6 +1,6 @@
 import { one, q } from '../db.js';
 import { getProvider, chatCompletion, type Provider, type ChatMessage } from '../llm/router.js';
-import { hybridSearch } from '../rag/search.js';
+import { retrieve } from '../rag/provider.js';
 
 export interface Flashcard { front: string; back: string }
 export interface QuizItem { question: string; options: string[]; answerIndex: number; explanation: string }
@@ -16,7 +16,7 @@ async function notebookContext(notebookId: string, provider: Provider | null, to
   const nameOf = new Map(sources.map((s) => [s.id, s.name]));
   let ctx = chunks.map((c) => `[${nameOf.get(c.source_id) ?? ''}${c.heading ? ' — ' + c.heading : ''}]\n${c.content}`).join('\n\n');
   if (topic) {
-    const hits = await hybridSearch(notebookId, topic, provider, 10);
+    const hits = await retrieve(notebookId, topic, 10);
     ctx = hits.map((h) => `[${h.sourceName}${h.heading ? ' — ' + h.heading : ''}]\n${h.content}`).join('\n\n') + '\n\n' + ctx.slice(0, 6000);
   }
   return ctx.slice(0, 24000);

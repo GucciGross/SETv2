@@ -8,6 +8,7 @@ import { requireSpace, getRole } from '../lib/http.js';
 import { runDelegated, delegatedUser } from '../lib/delegation.js';
 import { presentedSession } from '../auth/session.js';
 import { saveAttachment } from '../files/attachments.js';
+import { phoneIntelligenceRoute } from './intelligence.js';
 import { relayConfig, startRelay } from './relay-client.js';
 
 const digest = (s: string) =>
@@ -86,9 +87,9 @@ export function connectRoutes(app: FastifyInstance) {
     DELETE FROM connect_invites i USING users u,memberships m WHERE u.id=i.user_id AND u.session_version=i.version
     AND m.user_id=u.id AND m.space_id=i.space_id AND i.expires_at>now()
     AND (i.code_hash=$1 OR i.qr_hash=$1)
-    RETURNING i.space_id,i.user_id,i.version)
-    INSERT INTO connect_devices(space_id,user_id,version,public_key,label)
-    SELECT space_id,user_id,version,$2,$3 FROM used RETURNING id,user_id,space_id`,
+    RETURNING i.space_id,i.user_id,i.version,i.full_intelligence)
+    INSERT INTO connect_devices(space_id,user_id,version,public_key,label,full_intelligence)
+    SELECT space_id,user_id,version,$2,$3,full_intelligence FROM used RETURNING id,user_id,space_id`,
         [digest('ticket/' + data.ticket), key, data.label],
       );
       return row
@@ -96,7 +97,7 @@ export function connectRoutes(app: FastifyInstance) {
         : error(401, 'Code unavailable or expired. Generate another on the dashboard.');
     }
     const user = await one(
-      `SELECT d.id AS device_id,d.space_id,u.id,u.name,u.email FROM connect_devices d JOIN users u ON u.id=d.user_id AND u.session_version=d.version WHERE d.public_key=$1 AND d.expires_at>now()`,
+      `SELECT d.id AS device_id,d.full_intelligence,d.space_id,u.id,u.name,u.email FROM connect_devices d JOIN users u ON u.id=d.user_id AND u.session_version=d.version WHERE d.public_key=$1 AND d.expires_at>now()`,
       [key],
     );
     if (!user) return expired();
@@ -141,7 +142,11 @@ export function connectRoutes(app: FastifyInstance) {
       return ok({ files: [{ id: saved.id, name: saved.name }] });
     }
     const page = /^\/pages\/([0-9a-f-]{36})$/.test(path.split('?')[0]);
-    let route = '';
+    let route = phoneIntelligenceRoute(spaceId, method, path, user.full_intelligence, role === 'owner') ?? '';
+    if (route.endsWith('/providers') || route.endsWith('/providers/platform')) {
+      if (!body || typeof body !== 'object' || Array.isArray(body) || (body as any).isDefault !== false)
+        return error(400, 'Add a provider without changing default chat.');
+    }
     if (
       method === 'GET' &&
       [
@@ -162,7 +167,13 @@ export function connectRoutes(app: FastifyInstance) {
       route = '/pages/:id';
     if (!route) return error(403, 'Operation unavailable on paired devices.');
     const result = await runDelegated(
-      { user: { id: user.id, email: user.email, name: user.name }, spaceId, method, route: '/api' + route },
+      {
+        fullPhoneIntelligence: user.full_intelligence,
+        user: { id: user.id, email: user.email, name: user.name },
+        spaceId,
+        method,
+        route: '/api' + route,
+      },
       async () =>
         await app.inject({
           method,
@@ -236,7 +247,7 @@ export function connectRoutes(app: FastifyInstance) {
       server: settings(),
       online: !!relay?.online(),
       devices: await q(
-        'SELECT id,label,paired_at,last_seen,expires_at FROM connect_devices WHERE space_id=$1 AND user_id=$2 AND version=$3 AND expires_at>now() ORDER BY paired_at DESC',
+        'SELECT id,label,paired_at,last_seen,expires_at,full_intelligence FROM connect_devices WHERE space_id=$1 AND user_id=$2 AND version=$3 AND expires_at>now() ORDER BY paired_at DESC',
         [a.spaceId, a.user, a.version],
       ),
     };
@@ -244,12 +255,16 @@ export function connectRoutes(app: FastifyInstance) {
   app.post(base, async (req, reply) => {
     const a = await personal(req, reply);
     if (!a) return;
+    const { full } = z
+      .object({ full: z.boolean().default(false) })
+      .strict()
+      .parse(req.body ?? {});
     const code = String(randomInt(100000000)).padStart(8, '0'),
       ticket = randomBytes(32).toString('hex');
     await q(
-      `INSERT INTO connect_invites(space_id,user_id,version,code_hash,qr_hash) VALUES($1,$2,$3,$4,$5)
-     ON CONFLICT(space_id,user_id) DO UPDATE SET version=$3,code_hash=$4,qr_hash=$5,expires_at=excluded.expires_at`,
-      [a.spaceId, a.user, a.version, digest('ticket/' + code), digest('ticket/' + ticket)],
+      `INSERT INTO connect_invites(space_id,user_id,version,code_hash,qr_hash,full_intelligence) VALUES($1,$2,$3,$4,$5,$6)
+     ON CONFLICT(space_id,user_id) DO UPDATE SET full_intelligence=$6,version=$3,code_hash=$4,qr_hash=$5,expires_at=excluded.expires_at`,
+      [a.spaceId, a.user, a.version, digest('ticket/' + code), digest('ticket/' + ticket), full],
     );
     return { code, qr: { ...settings(), ticket }, ttl: 120 };
   });
@@ -257,6 +272,21 @@ export function connectRoutes(app: FastifyInstance) {
     const a = await personal(req, reply);
     if (!a) return;
     await q('DELETE FROM connect_invites WHERE space_id=$1 AND user_id=$2', [a.spaceId, a.user]);
+    return { ok: true };
+  });
+  app.patch(base + '/devices/:id/intelligence', async (req, reply) => {
+    const a = await personal(req, reply);
+    if (!a) return;
+    const { full } = z.object({ full: z.boolean() }).strict().parse(req.body);
+    const id = z
+      .string()
+      .uuid()
+      .parse((req.params as { id: string }).id);
+    const row = await one(
+      'UPDATE connect_devices SET full_intelligence=$1 WHERE id=$2 AND space_id=$3 AND user_id=$4 AND version=$5 AND expires_at>now() RETURNING id',
+      [full, id, a.spaceId, a.user, a.version],
+    );
+    if (!row) return reply.code(404).send({ error: 'Device unavailable.' });
     return { ok: true };
   });
   app.delete(base + '/devices/:id', async (req, reply) => {

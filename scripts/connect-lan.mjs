@@ -50,7 +50,7 @@ if (tcp) {
       },
     );
     target.on('error', () => fail(502));
-    target.setTimeout(25000, () => target.destroy());
+    target.setTimeout(65000, () => target.destroy());
     req.pipe(target);
   });
   listener.maxConnections = 32;

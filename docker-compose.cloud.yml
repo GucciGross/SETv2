@@ -46,6 +46,7 @@ services:
       GATEWAY_URL: http://gateway:4100/v1
       GATEWAY_ENABLED: ${GATEWAY_ENABLED:-0}
       GATEWAY_CHAT_MODEL: ${GATEWAY_CHAT_MODEL:-}
+      GATEWAY_EMBED_MODEL: ${GATEWAY_EMBED_MODEL:-}
 
   gateway:
     build: ./gateway

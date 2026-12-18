@@ -45,7 +45,7 @@ export function customAllowed(p: Target) {
 
 // Also validate existing rows on use, including saved provider tests. Never
 // forward a managed bearer credential to a user-selected URL or redirect.
-function providerHeaders(p: Target): Record<string, string> {
+export function providerHeaders(p: Target): Record<string, string> {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (p.name === MANAGED && managedUrl() && p.base_url.replace(/\/+$/, '') === managedUrl()
     && /^sk-set-[a-f0-9]{48}$/.test(p.api_key ?? '')) {
@@ -60,7 +60,7 @@ function providerHeaders(p: Target): Record<string, string> {
 
 export async function getProvider(spaceId: string, providerId?: string | null): Promise<Provider | null> {
   const provider = await one<Provider>(
-    `SELECT * FROM providers WHERE space_id = $1 AND ($2::uuid IS NULL OR id = $2)
+    `SELECT * FROM providers WHERE space_id = $1 AND (($2::uuid IS NULL AND nullif(chat_model,'') IS NOT NULL) OR id = $2)
      ORDER BY is_default DESC, created_at LIMIT 1`, [spaceId, providerId ?? null]);
   if (!provider) return null;
   try { providerHeaders(provider); } catch { return null; }
@@ -231,6 +231,7 @@ export async function embedTexts(p: Provider | null, texts: string[]): Promise<{
     method: 'POST',
     headers: providerHeaders(p),
     redirect: 'error',
+    signal: AbortSignal.timeout(20000),
     body: JSON.stringify({ model: p.embed_model, input: texts }),
   });
   if (!res.ok) {
@@ -238,7 +239,15 @@ export async function embedTexts(p: Provider | null, texts: string[]): Promise<{
     throw new Error(`Embedding error ${res.status}: ${text.slice(0, 300)}`);
   }
   const json: any = await res.json();
-  const vectors: number[][] = json.data.map((d: any) => d.embedding as number[]);
+  const data = json.data;
+  if (!Array.isArray(data) || data.length !== texts.length) throw Error('Incomplete embeddings');
+  if (data.some(d => d.index !== undefined)) {
+    data.sort((a,b) => a.index-b.index);
+    if (data.some((d,i) => d.index !== i)) throw Error('Invalid embedding order');
+  }
+  const vectors: number[][] = data.map(d => d.embedding);
+  if (vectors.some(v => !Array.isArray(v) || !v.length || v.length > 16000 || v.length !== vectors[0].length ||
+    !v.every(Number.isFinite) || !v.some(Boolean))) throw Error('Invalid embedding dimensions');
   return { vectors, dim: vectors[0]?.length ?? HASH_EMBED_DIM, model: p.embed_model };
 }
 

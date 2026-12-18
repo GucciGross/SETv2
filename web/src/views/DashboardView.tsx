@@ -1,3 +1,4 @@
+import Intelligence from '../components/Intelligence';
 import ConnectDevices from '../components/ConnectDevices';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PullToRefresh } from '../components/PullToRefresh';
@@ -241,6 +242,7 @@ function Dashboard({ spaceId }: { spaceId: string }) {
           </div>
         </div>
 
+        {spaceId && <Intelligence key={"intel"+spaceId} spaceId={spaceId}/>}
         {spaceId && <ConnectDevices key={spaceId} spaceId={spaceId} workspace={space?.name||"this workspace"}/>}
         <nav aria-label="Workspace shortcuts" className="set-home-actions">
           <Link to={base+'/pages'}><FileText size={19}/>Pages</Link>
