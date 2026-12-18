@@ -27,6 +27,9 @@ export default function AgentMemorySetup() {
         {status === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
         <span aria-live="polite">{status === 'copied' ? 'Instructions copied' : 'Copy agent instructions'}</span>
       </button>
+      <a href="/SET-AGENT.md" download="SET-AGENT.md" className="ml-3 inline-block text-xs text-set-accent hover:underline">
+        Download full agent guide (.md)
+      </a>
       {status === 'manual' && <p role="status" className="mt-2 text-set-dim">Select the instructions above and copy them manually.</p>}
     </section>
   );

@@ -126,6 +126,8 @@ Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/
 
 ### Connect agents with MCP
 
+Give your agent the [SET agent instructions](web/public/SET-AGENT.md) and your MCP endpoint. The file includes Hermes and Codex setup, a read-only permission check, example workflows and a searchable tool index. Download it from `/SET-AGENT.md` on your SET web server.
+
 See [Hermes on Slack and agent workflows](docs/HERMES_SLACK.md) for the optional gateway plugin, individual tool permissions, work handoffs, signed decisions, training automation and proactive alerts.
 
 With the Model Context Protocol (MCP), a client such as Claude can request permission to search or edit a SET workspace. The person authorizes that client in SET. Their subscription stays with the client.
