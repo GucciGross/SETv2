@@ -98,7 +98,8 @@ with sync_playwright() as p:
             expect(page.get_by_role('button', name='AI connection settings')).to_be_visible()
 
             # Full height from the first welcome frame, before a message is sent.
-            dock.get_by_role('button', name='Type to Copilot', exact=True).click()
+            # Phones open Copilot from the header; the popup starts on the text welcome frame.
+            page.get_by_role('button', name='Open Copilot', exact=True).click()
             popup = page.locator('[data-copilot-popup]'); expect(popup).to_be_visible()
             page.wait_for_function('(height) => Math.abs(document.querySelector("[data-copilot-popup]").getBoundingClientRect().height-height)<2', arg=height)
             assert abs(popup.bounding_box()['y']) < 2
