@@ -86,10 +86,10 @@ with sync_playwright() as p:
         main.get_by_role('button', name='Cancel').click()
 
         page.set_viewport_size({'width': 375, 'height': 844})
-        # Keep a single action above the list. The bottom dock must remain tappable.
+        # Keep a single action above the list. On phones Copilot opens from the header; it must stay tappable.
         expect(main.get_by_role('button', name='New page', exact=True)).to_have_count(editable)
         assert main.evaluate('el => el.clientWidth >= el.scrollWidth - 1')
-        text_mode = page.get_by_role('button', name='Type to Copilot', exact=True)
+        text_mode = page.get_by_role('button', name='Open Copilot', exact=True)
         assert text_mode.evaluate("""el => {
             const r = el.getBoundingClientRect();
             return el.contains(document.elementFromPoint(r.right - 28, r.top + r.height / 2));

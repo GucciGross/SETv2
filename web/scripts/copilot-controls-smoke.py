@@ -76,8 +76,20 @@ with sync_playwright() as p:
             page.goto(base + '/scripts/fixtures/copilot-controls.html' + ('?settings=1' if settings else ''), wait_until='domcontentloaded')
             dock = page.locator('.set-copilot-command-dock')
             expect(dock).to_be_visible(timeout=60000)
-            mic = dock.get_by_role('button', name='Talk to Copilot', exact=True)
-            expect(mic).to_be_enabled()
+            # Phones have no dock rocker: Copilot opens from the header and the popup carries the compact rocker.
+            phone = width < 768
+            popup = page.locator('[data-copilot-popup]')
+            header = popup.locator('.set-copilot-mode--compact')
+            def open_copilot():
+                if phone and popup.count() == 0:
+                    page.get_by_role('button', name='Open Copilot', exact=True).click()
+                expect(popup).to_be_visible()
+            mic = header.get_by_role('button', name='Talk to Copilot', exact=True) if phone else dock.get_by_role('button', name='Talk to Copilot', exact=True)
+            if phone:
+                open_copilot(); expect(mic).to_be_enabled()
+                popup.locator('[data-testid="copilot-close-button"]').click(); expect(popup).to_have_count(0)
+            else:
+                expect(mic).to_be_enabled()
             if settings:
                 card = page.get_by_role('region', name='Codex · Sign in with ChatGPT')
                 if name in ('voice-settings', 'voice-catalog-unavailable'):
@@ -106,7 +118,8 @@ with sync_playwright() as p:
                     assert voice_deletes == [], 'Picking a voice must not create or delete an audio session'
                     # The REAL production path: mic click → provider start() → client reads the
                     # store choice → POST carries the voice. No synthetic client re-creation.
-                    mic = dock.get_by_role('button', name='Talk to Copilot', exact=True)
+                    open_copilot()
+                    mic = header.get_by_role('button', name='Talk to Copilot', exact=True) if phone else dock.get_by_role('button', name='Talk to Copilot', exact=True)
                     expect(mic).to_be_enabled()
                     with page.expect_response('**/api/copilot/voice/codex/sessions') as session_response:
                         mic.click()
@@ -155,6 +168,7 @@ with sync_playwright() as p:
                     expect(picker.locator('option[value="fresh-voice"]')).to_have_count(1)
                     defer_voices = False
                     # Default (no choice): the production POST omits voice entirely.
+                    open_copilot()
                     with page.expect_response('**/api/copilot/voice/codex/sessions') as default_response:
                         mic.click()
                     expect(page.locator('[data-copilot-popup]')).to_be_visible()
@@ -259,10 +273,12 @@ with sync_playwright() as p:
             if width < 768:
                 nav = dock.get_by_role('navigation', name='Workspace navigation')
                 expect(nav).to_be_visible()
-                rocker_box = dock.locator('.set-copilot-rocker').bounding_box()
-                nav_box = nav.bounding_box()
-                assert rocker_box and nav_box
-                assert nav_box['y'] >= rocker_box['y'] + rocker_box['height'], 'Mobile navigation must render below the rocker without overlap'
+                # One navigation row: the rocker is hidden and Copilot opens from the header.
+                expect(dock.locator('.set-copilot-mode')).to_be_hidden()
+                opener = page.get_by_role('button', name='Open Copilot', exact=True)
+                expect(opener).to_be_visible()
+                opener_box = opener.bounding_box(); nav_box = nav.bounding_box()
+                assert opener_box and nav_box and min(opener_box['width'], opener_box['height']) >= 44
                 nav.get_by_role('link', name='Tasks').click()
                 expect(nav.get_by_role('link', name='Tasks')).to_have_attribute('aria-current', 'page')
                 nav.get_by_role('link', name='Home').click()
@@ -272,6 +288,7 @@ with sync_playwright() as p:
             page.screenshot(path=str(artifacts / (name + '-workspace.png')))
             dock.screenshot(path=str(artifacts / (name + '-dock.png')))
             # Voice from the CLOSED dock opens the orb directly, not a welcome/text flash.
+            open_copilot()
             mic.click()
             popup = page.locator('[data-copilot-popup]'); expect(popup).to_be_visible()
             orb = popup.locator('[data-set-voice-orb]')
@@ -379,7 +396,8 @@ with sync_playwright() as p:
             page.wait_for_function('(n) => window.controlsFixture.stoppedTracks > n', arg=before)
             assert len(uploads) == 1, 'Closing recording must not send it'
             if width < 768:
-                dock.get_by_role('button', name='Type to Copilot').click()
+                open_copilot()
+                header.get_by_role('button', name='Type to Copilot', exact=True).click()
                 text.fill('Keep this draft')
                 zone = popup.locator('.set-drag-zone')
                 zone.dispatch_event('pointerdown', dict(pointerId=81, clientY=20, pointerType='touch', button=0))
