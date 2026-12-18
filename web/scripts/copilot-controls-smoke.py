@@ -81,7 +81,9 @@ with sync_playwright() as p:
             popup = page.locator('[data-copilot-popup]')
             header = popup.locator('.set-copilot-mode--compact')
             def open_copilot():
-                if phone and popup.count() == 0:
+                if phone:
+                    # A reopen right after a close is swallowed while the panel is still tearing down.
+                    page.wait_for_function("() => !document.querySelector('[data-copilot-popup]') && document.querySelector(\"[data-slot='chat-toggle-button']\")?.getAttribute('data-state') !== 'open'", timeout=15000)
                     page.get_by_role('button', name='Open Copilot', exact=True).click()
                 expect(popup).to_be_visible()
             mic = header.get_by_role('button', name='Talk to Copilot', exact=True) if phone else dock.get_by_role('button', name='Talk to Copilot', exact=True)
