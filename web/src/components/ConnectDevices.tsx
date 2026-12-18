@@ -13,7 +13,8 @@ type Invite = { code: string; qr: State['server'] & { key: string; ticket: strin
 export default function ConnectDevices({ spaceId, workspace }: { spaceId: string; workspace: string }) {
   const path = '/spaces/' + spaceId + '/connect';
   const dialog = useRef<HTMLDialogElement>(null);
-  const [state, setState] = useState<State>(),
+  // Rendered before the first load answers (and when the route is absent on Cloud); never undefined.
+  const [state, setState] = useState<State>({ pending: false, online: false, server: { local: '', remote: '', relay: '' }, devices: [] }),
     [invite, setInvite] = useState<Invite>();
   const [busy, lock] = useState(false),
     [message, status] = useState(''),
