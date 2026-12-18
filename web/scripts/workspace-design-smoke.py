@@ -138,6 +138,11 @@ with sync_playwright() as p:
         memory = main.get_by_role('region', name='Workspace memory')
         copy = memory.get_by_role('button', name='Copy agent instructions')
         expect(copy).to_be_visible(timeout=30000)
+        guide = memory.get_by_role('link', name='Download full agent guide (.md)')
+        with page.expect_download() as download:
+            guide.click()
+        assert download.value.suggested_filename == 'SET-AGENT.md'
+        assert download.value.path().read_bytes() == (Path(__file__).resolve().parents[1] / 'public' / 'SET-AGENT.md').read_bytes()
         assert memory.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
         # Never touch the system clipboard. A denied copy still leaves selectable text.
         page.evaluate("""() => Object.defineProperty(navigator, 'clipboard', {value: {

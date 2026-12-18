@@ -94,6 +94,13 @@ with sync_playwright() as p:
             else:
                 expect(mic).to_be_enabled()
             if settings:
+                # Open the provider section explicitly, regardless of the default tab.
+                sections = page.get_by_role('navigation', name='Settings sections')
+                picker = sections.locator('button[aria-controls="settings-sections"]')
+                if picker.is_visible() and picker.inner_text().strip() != 'AI Providers':
+                    picker.click()
+                sections.get_by_role('button', name='AI Providers', exact=True).click()
+                expect(page.get_by_role('region', name='AI Providers', exact=True)).to_be_visible()
                 card = page.get_by_role('region', name='Codex · Sign in with ChatGPT')
                 if name in ('voice-settings', 'voice-catalog-unavailable'):
                     voice_card = page.get_by_role('region', name='Voice setup')
