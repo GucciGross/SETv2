@@ -111,10 +111,10 @@ export default function ModelSettings({
             .then(setInfo)
             .catch(() => {});
       },
-      info.state.remaining ? 5000 : 30000,
+      info.state?.remaining ? 5000 : 30000,
     );
     return () => clearInterval(id);
-  }, [path, info?.enabled, info?.state.remaining, busy]);
+  }, [path, info?.enabled, info?.state?.remaining, busy]);
   const s = info?.state;
   if (onboarding && !catalog?.local && !message) return null;
   function activate(preset = false, test = false) {
