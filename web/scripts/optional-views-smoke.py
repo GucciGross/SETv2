@@ -3,6 +3,7 @@ import os
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
+from training_fixture import serve_training_read
 
 base = os.environ.get('SET_WEB_TEST_BASE', 'http://127.0.0.1:5173').rstrip('/')
 if urlparse(base).hostname not in {'localhost', '127.0.0.1'}:
@@ -27,6 +28,8 @@ def transport(route):
             return
     if not url.path.startswith('/api/'):
         return route.continue_()
+    if serve_training_read(route, url, space):
+        return
     if request.method != 'GET':
         writes.append(url.path)
         return route.fulfill(json={})

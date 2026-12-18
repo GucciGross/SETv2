@@ -3,6 +3,8 @@ import os
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
+from training_fixture import serve_training_read
+from settings_navigation import open_ai_providers
 
 base = os.environ.get('SET_WEB_TEST_BASE', 'http://127.0.0.1:5173').rstrip('/')
 if urlparse(base).hostname not in {'localhost', '127.0.0.1'}:
@@ -32,6 +34,8 @@ def exercise(browser, mobile, role):
             return route.abort()
         if not url.path.startswith('/api/'):
             return route.continue_()
+        if serve_training_read(route, url, space):
+            return
         if url.path == endpoint and req.method == 'GET':
             reads.append(state['access'])
             return route.fulfill(json=state)
@@ -69,6 +73,7 @@ def exercise(browser, mobile, role):
         settings = page.get_by_role('button', name='Settings', exact=True)
         expect(settings).to_be_visible(timeout=60000)
         settings.tap() if mobile else settings.press('Enter')
+        open_ai_providers(page)
     expect(page.get_by_role('heading', name='Workspace providers')).to_be_visible(timeout=60000)
     builder = page.get_by_role('region', name='Local game builder')
     if role != 'owner':

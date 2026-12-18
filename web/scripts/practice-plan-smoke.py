@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qsl, urlparse
 
 from playwright.sync_api import expect, sync_playwright
+from training_fixture import serve_training_read
 
 base = os.environ.get('SET_WEB_TEST_BASE', 'http://127.0.0.1:5173').rstrip('/')
 if urlparse(base).hostname not in {'localhost', '127.0.0.1'}:
@@ -44,6 +45,8 @@ def exercise(browser, mobile):
             return route.abort()
         if not url.path.startswith('/api/'):
             return route.continue_()
+        if serve_training_read(route, url, space):
+            return
         if req.method != 'GET':
             errors.append((req.method, url.path))
         if url.path == endpoint:

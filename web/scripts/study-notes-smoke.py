@@ -4,6 +4,7 @@ from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
+from training_fixture import serve_training_read
 
 base = os.environ.get('SET_WEB_TEST_BASE', 'http://127.0.0.1:5173').rstrip('/')
 if urlparse(base).hostname not in {'localhost', '127.0.0.1'}:
@@ -39,6 +40,8 @@ def exercise(browser, mobile):
             return route.abort()
         if not url.path.startswith('/api/'):
             return route.continue_()
+        if serve_training_read(route, url, space):
+            return
         if url.path == endpoint and request.method == 'PUT':
             assert not url.query
             writes.append(request.post_data_json)
