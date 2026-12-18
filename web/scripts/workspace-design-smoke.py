@@ -50,6 +50,8 @@ def transport(route):
                 'practice': {'due': 3, 'upcoming': 5, 'nextDueAt': None}}
     if url.path.endswith('/graph'):
         data = {'nodes': pages, 'edges': [{'source': 'page-0', 'target': 'page-1'}]}
+    if url.path.endswith('/connect'):
+        data = {'pending': False, 'online': False, 'server': {'local': '', 'remote': '', 'relay': ''}, 'devices': []}
     if url.path.endswith('/brief'):
         data = {'brief': {'next': [{'pageId': 'page-1', 'title': 'Handling a return', 'reason': 'Customer care'},
                                   {'pageId': 'page-2', 'title': 'Before opening', 'reason': 'Daily routine'}]}}
@@ -74,7 +76,14 @@ with sync_playwright() as p:
         expect(main.get_by_role('heading', level=1)).to_be_visible(timeout=60000)
         if fail:
             retry = main.get_by_role('button', name='Retry', exact=True)
-            expect(retry).to_be_visible()
+            try:
+                expect(retry).to_be_visible()
+            except AssertionError:
+                out = Path('/tmp/copilot-controls'); out.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(out / 'workspace-design-retry-failure.png'), full_page=True)
+                (out / 'workspace-design-retry-failure.txt').write_text(
+                    f'url: {page.url}\npageerrors: {errors}\n\n' + page.locator('body').inner_text(timeout=2000)[:4000])
+                raise
             expect(main.get_by_text('Browse paths')).to_have_count(0)
             fail = False
             retry.click()
