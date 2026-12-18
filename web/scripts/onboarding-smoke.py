@@ -110,17 +110,23 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
     def fits():
         assert dialog.evaluate('el => el.scrollWidth <= el.clientWidth + 1 && el.clientWidth <= innerWidth')
 
+    def snapshot():
+        dialogs = page.get_by_role('dialog')
+        return (f'dialogs: {dialogs.count()}\n' + '\n'.join(t[:1500] for t in dialogs.all_inner_texts())
+                + '\n--- body ---\n' + page.locator('body').inner_text()[:2500])
+
     if flow == 'team':
         team = dialog.get_by_role('button', name='Team enablement')
-        if team.count() == 0:
-            # Record which dialog is open so a mismatch can be read from the CI artifact.
+        before = snapshot()
+        try:
+            expect(button('Set up my workspace')).to_be_disabled()
+            team.press('Enter')
+        except Exception:
+            # Record what the dialogs showed before and at the failure.
             out = Path('/tmp/copilot-controls'); out.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(out / 'onboarding-team-failure.png'), full_page=True)
-            (out / 'onboarding-team-failure.txt').write_text(
-                f'dialogs: {page.get_by_role("dialog").count()}\n' + '\n'.join(page.get_by_role('dialog').all_inner_texts())[:4000]
-                + '\n--- body ---\n' + page.locator('body').inner_text()[:4000])
-        expect(button('Set up my workspace')).to_be_disabled()
-        team.press('Enter')
+            (out / 'onboarding-team-failure.txt').write_text(f'--- before ---\n{before}\n\n--- at failure ---\n' + snapshot())
+            raise
         expect(team).to_have_attribute('aria-pressed', 'true')
         choose('Set up my workspace')
     elif role != 'viewer':
