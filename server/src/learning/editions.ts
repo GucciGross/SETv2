@@ -94,10 +94,11 @@ async function inspect(actor: Actor, pathId: string, expected?: string) {
       return { ...candidate, activities, changed: latest ? changedLessons(candidate.snapshot, latest.snapshot) : [],
         latest: latest?.number ?? null, current: candidate.digest === latest?.digest };
     }
-    await requireUnmanagedPath(client,pathId);
+    await requireUnmanagedPath(client, pathId);
     // Identical retries return the original edition, including after another
     // publisher wins the same race. Reverting live text can reuse an older edition.
     const { edition, created } = await freezeEdition(client, actor, pathId, candidate, (latest?.number ?? 0) + 1);
+    if (!created) await requireUnmanagedPath(client, pathId, edition.id);
     await client.query('COMMIT');
     if (created) void recordActivity(actor.spaceId, actor.userId, 'course_published',
       { pathId, editionId: edition.id, number: edition.number });
@@ -108,8 +109,9 @@ async function inspect(actor: Actor, pathId: string, expected?: string) {
   } finally { client.release(); }
 }
 
-export async function requireUnmanagedPath(client: PoolClient, pathId: string) {
-  const held = await client.query(`SELECT 1 FROM (${procedurePaths}) managed WHERE path_id=$1 LIMIT 1`, [pathId]);
+export async function requireUnmanagedPath(client: PoolClient, pathId: string, editionId?: string) {
+  const held = await client.query(`SELECT 1 FROM (${procedurePaths}) managed WHERE path_id=$1
+    UNION ALL SELECT 1 FROM procedure_retired WHERE kind='edition' AND target_id=$2 LIMIT 1`, [pathId,editionId]);
   if (held.rowCount) throw new ContentError(409, 'Review this procedure with the owner before publishing or assigning it.');
 }
 
@@ -128,8 +130,10 @@ export async function listEditions(actor: Actor, pathId: string, before: number)
 export async function readEdition(actor: Actor, pathId: string, editionId: string) {
   const edition = await one(
     `SELECT ${metadata}, snapshot,
-       (SELECT CASE WHEN g.edition_id=e.id THEN 'current' ELSE 'superseded' END
-          FROM (${procedurePaths}) g WHERE g.path_id=e.path_id ORDER BY g.edition_id NULLS LAST LIMIT 1) AS "procedureState",
+       CASE WHEN EXISTS (SELECT 1 FROM procedure_guidance g WHERE g.path_id=e.path_id AND g.edition_id=e.id) THEN 'current'
+         WHEN EXISTS (SELECT 1 FROM (${procedurePaths}) g WHERE g.path_id=e.path_id)
+           OR EXISTS (SELECT 1 FROM procedure_retired t WHERE t.kind='edition' AND t.target_id=e.id)
+         THEN 'superseded' END AS "procedureState",
        (SELECT json_build_object('assignedAt', to_char(a.assigned_at AT TIME ZONE 'UTC',
           'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) FROM edition_assignments a
         WHERE a.edition_id = e.id AND a.user_id = $4) AS assignment,
@@ -156,6 +160,7 @@ export async function acknowledge(actor: Actor, pathId: string, editionId: strin
     `INSERT INTO edition_receipts(edition_id, user_id, lesson_index)
      SELECT e.id, $2, $3 ${owned}
      AND NOT EXISTS (SELECT 1 FROM (${procedurePaths}) managed WHERE managed.path_id=p.id)
+     AND NOT EXISTS (SELECT 1 FROM procedure_retired t WHERE t.kind='edition' AND t.target_id=e.id)
      ON CONFLICT DO NOTHING RETURNING ${fields}`, args)
     ?? await one(`SELECT ${fields} FROM edition_receipts WHERE edition_id = $1 AND user_id = $2
       AND lesson_index = $3 AND EXISTS (SELECT 1 ${owned})`, args);

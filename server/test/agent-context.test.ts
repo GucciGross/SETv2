@@ -48,7 +48,13 @@ for (const clientThreadId of ['client-thread', crypto.randomUUID()]) {
         priorLoaded = true;
         return { rows: [{ thread: prior }] };
       }
-      if (sql.includes('FROM pages') || sql.includes('FROM notebooks')) {
+      if (sql.includes('FROM guidance_pages')) {
+        assert.match(sql, /space_id=\$1/);
+        assert.deepEqual(params, [spaceId, pageId]);
+        resourceReads++;
+        return { rows: [] };
+      }
+      if (sql.includes('FROM notebooks')) {
         assert.match(sql, /space_id = \$2/);
         assert.equal(params[1], spaceId);
         resourceReads++;
@@ -74,3 +80,42 @@ for (const clientThreadId of ['client-thread', crypto.randomUUID()]) {
     } finally { query.mock.restore(); network.mock.restore(); }
   });
 }
+
+test('Copilot context follows approved guidance and omits superseded or mismatched pages', async t => {
+  const spaceId = crypto.randomUUID(), userId = crypto.randomUUID(), pageId = crypto.randomUUID();
+  const releaseId = crypto.randomUUID();
+  let page = { id: pageId, title: 'Dock', markdown: 'Inspect carts at noon.', releaseId,
+    url: '/app/space/' + spaceId + '/paths?path=' + crypto.randomUUID() + '&edition=' + crypto.randomUUID(),
+    superseded: false };
+  t.mock.method(pool, 'query', async (sql: string, params: string[]) => {
+    if (sql.includes('FROM guidance_pages')) {
+      assert.deepEqual(params, [spaceId, pageId]);
+      return { rows: [page] };
+    }
+    assert.doesNotMatch(sql, /FROM pages/);
+    return { rows: sql.includes('INSERT INTO agent_runs') ? [{ id: crypto.randomUUID() }]
+      : sql.includes('FROM providers') ? [{ base_url: 'http://fixture.invalid', chat_model: 'fixture' }]
+        : sql.includes('FROM settings') ? [{ data: {} }] : [] };
+  });
+  let input = '';
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, options: any) => {
+    input = JSON.parse(options.body).messages.map((m: { content: string }) => m.content).join('\n');
+    return new Response('data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n');
+  });
+  const run = async () => {
+    input = '';
+    await runAgentLoop({ spaceId, userId, context: { pageId }, message: 'What is the rule?', emit: () => {},
+      systemPrompt: 'Fixture instructions' });
+    assert.match(input, /Alignment overview/);
+    assert.match(input, /My Tasks/);
+  };
+  await run();
+  for (const field of [page.markdown, page.url, releaseId]) assert.ok(input.includes(field));
+  page = { ...page, superseded: true, markdown: 'Retired copy' };
+  await run();
+  assert.match(input, /open page is superseded/);
+  assert.doesNotMatch(input, /Retired copy/);
+  page = { ...page, id: crypto.randomUUID(), title: pageId, markdown: 'UUID title collision', superseded: false };
+  await run();
+  assert.doesNotMatch(input, /UUID title collision/);
+});

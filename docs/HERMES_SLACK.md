@@ -39,9 +39,13 @@ Slack OIDC sign-in and the optional CopilotKit Channels service are separate. Th
 
 Discover input schemas at `GET /api/mcp/docs.json` and `GET /api/v1/tools`. Use MCP `tools/call` or send the same arguments in a POST to `/api/v1/spaces/{spaceId}/tools/{toolName}`. REST clients should use a short-lived `tools:call` grant with explicit names. A request for approval under a REST grant also requires the target name. Check `isError` for MCP and the status code for REST. Keep OAuth and signing secrets outside messages.
 
+### Approved procedure changes
+
+A signed Slack decision for `update_document` changes authoring text. Only an owner in SET can activate a procedure or restore paused material. Verify current instructions with `read_page`, check `superseded`, and cite the approved `releaseId` and edition link when available. Use [procedure handoffs](WORKSPACE_ACTIONS.md#approved-procedures) to direct editors to Prepare update or Alignment overview and owners to pending reviews and repairs. Learners open My Tasks and submit their own decisions. Keep questions, keys and individual responses out of shared messages.
+
 ### Training report
 
-Use this REST body for `get_training_report`. The response includes structured results and a Slack preview.
+Use this REST body for `get_training_report`. The response includes training rule results and a Slack preview. To compare procedure participation and first and day-seven decisions, open **Alignment overview → View report** in SET.
 
 ```json
 {"arguments":{"department":"Estimating","format":"slack_blocks"}}

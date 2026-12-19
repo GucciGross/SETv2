@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StaticRouter } from 'react-router-dom/server';
 import { expect, it, vi } from 'vitest';
-import ProcedureTasks, { ProcedureReport } from './ProcedureTasks';
+import ProcedureTasks, { ProcedureReport, taskWindowKey } from './ProcedureTasks';
 
 const fixture = vi.hoisted(() => ({ data: {} as Record<string, unknown> }));
 vi.mock('../lib/useApiResource', () => ({ useApiResource: () => fixture }));
@@ -22,6 +22,18 @@ it('opens the requested assignment, pins the edition link and keeps old assignme
   expect(render('old')).not.toContain('Acknowledge this update');
 });
 
+it('refreshes an expanded task when a later check opens and keeps choices in the same window', () => {
+  const first = { stage: 'immediate', state: 'done' } as const;
+  const practice = { stage: 'practice', state: 'open' } as const;
+  const feedback = taskWindowKey([first, { ...practice, state: 'upcoming' }]);
+  const dayTwo = taskWindowKey([first, practice]);
+  expect(dayTwo).not.toBe(feedback);
+  expect(taskWindowKey([{ ...first }, { ...practice }])).toBe(dayTwo);
+  const daySeven = taskWindowKey([first, { ...practice, state: 'done' }, { stage: 'delayed', state: 'open' }]);
+  expect(daySeven).not.toBe(dayTwo);
+  expect(daySeven).not.toBe(feedback);
+});
+
 it('does not show the procedure while a decision form is open', () => {
   const form = { stage: 'delayed', items: [{ question: 'Which cart?', options: ['A', 'B'] }] };
   fixture.data = { tasks: [current], task: { ...current, acknowledgedAt: current.assignedAt, markdown: 'Use cart B.', form } };
@@ -30,6 +42,21 @@ it('does not show the procedure while a decision form is open', () => {
   expect(html).toContain('Which cart?');
   expect(html).toContain('Submit decisions');
   expect(html).not.toContain('Use cart B.');
+});
+
+it('offers extra rehearsal only for decisions missed twice', () => {
+  const task = { ...current, acknowledgedAt: current.assignedAt };
+  const item = { question: 'Which cart?', options: ['A', 'B'] };
+  fixture.data = { tasks: [current], task: { ...task, form: { stage: 'practice', focused: true, items: [item] } } };
+  expect(render('new')).toContain('Revisit the decisions you missed');
+  const feedback = { stage: 'practice', items: [
+    { question: 'When?', correct: true, action: 'Now', explanation: 'At expiry' },
+    { question: item.question, correct: false, action: 'B', explanation: 'Use cart B', retryOptions: item.options },
+  ] };
+  fixture.data = { tasks: [current], task: { ...task, feedback } };
+  const html = render('new');
+  expect(html.match(/Practice this decision again/g)).toHaveLength(1);
+  expect(html).not.toContain('Submit decisions');
 });
 
 it('reports first decisions separately from missing and acknowledgement counts', () => {

@@ -1,5 +1,6 @@
 import { q } from '../db.js';
 import { livePath } from '../learning/procedureScope.js';
+import { dueProcedure } from '../learning/followups.js';
 import { activeSpaceSql } from '../lib/cloud-access.js';
 
 interface Notice {
@@ -33,6 +34,14 @@ export async function notificationFeed(userId: string, scope: 'all' | { spaceId:
        JOIN memberships m ON m.space_id = n.space_id AND m.user_id = n.user_id
        WHERE n.user_id = $1::uuid ${all ? '' : 'AND n.space_id = $2::uuid'}
          AND ${activeSpaceSql('s.id')}
+         AND (NOT (n.payload ? 'releaseId') OR (${all} AND EXISTS (
+           SELECT 1 FROM procedure_heads current_release
+           JOIN settings flags ON flags.space_id=current_release.space_id AND flags.data @> '{"surfaces":{"paths":true}}'
+           WHERE current_release.space_id=n.space_id AND current_release.release_id::text=n.payload->>'releaseId')))
+         AND (NOT (n.payload ? 'procedureStage') OR EXISTS (
+           SELECT 1 FROM procedure_enrollments e ${dueProcedure}
+             AND h.space_id=n.space_id AND e.user_id=n.user_id AND e.release_id::text=n.payload->>'releaseId'
+             AND due.stage=n.payload->>'procedureStage'))
          AND (n.type <> 'procedure_review' OR (${all ? "m.role='owner'" : 'false'} AND EXISTS (
            SELECT 1 FROM procedure_proposals p WHERE p.space_id=n.space_id AND p.id::text=n.payload->>'proposalId'
              AND p.decided_at IS NULL)))

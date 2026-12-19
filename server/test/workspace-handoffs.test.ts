@@ -47,11 +47,43 @@ test('workspace handoffs return only fixed, read-only review steps for the conne
   assert.equal((await run('training_import')).reviewUrl, base + 'paths?import');
 });
 
+test('procedure handoffs send people to permitted personal views without exposing a task or making a decision', async t => {
+  const { base, run, ctx, member, surfaces } = setup(t, 'viewer');
+  const targets = [
+    ['procedure_tasks', 'tasks', 'My Tasks', 'viewer'],
+    ['procedure_update', 'paths', 'Prepare update', 'editor'],
+    ['alignment', 'paths?alignment', 'View report', 'editor'],
+    ['procedure_review', 'paths?alignment=pending', 'Review proposal', 'owner'],
+    ['procedure_repair', 'paths?alignment=materials', 'paused material', 'owner'],
+  ];
+  const roles = ['viewer', 'editor', 'owner'];
+  for (const role of roles) {
+    member.role = ctx.role = role;
+    for (const [action, path, next, minimum] of targets) {
+      if (roles.indexOf(role) < roles.indexOf(minimum)) {
+        await assert.rejects(run(action), /access/);
+        continue;
+      }
+      const result = await run(action);
+      assert.equal(result.reviewUrl, base + path);
+      assert.ok(result.nextStep.includes(next));
+      assert.equal(result.changed, false);
+    }
+  }
+  member.role = 'editor';
+  await assert.rejects(run('procedure_review'), /access/);
+  member.role = 'owner';
+  surfaces.paths = false;
+  for (const [action] of targets) await assert.rejects(run(action), /disabled/);
+});
+
 test('clients cannot override destinations, pass decisions or supply another workspace', async t => {
   const { ctx, db } = setup(t);
   for (const args of [{}, { action: 'constructor' }, { action: 'https://example.invalid' },
     { action: 'workspace', spaceId: randomUUID() }, { action: 'mcp', url: '/other' },
-    { action: 'terminal', command: 'help' }, { action: 'skill_approval', approve: true }])
+    { action: 'terminal', command: 'help' }, { action: 'skill_approval', approve: true },
+    { action: 'procedure_review', approve: true }, { action: 'procedure_repair', releaseId: randomUUID() },
+    { action: 'procedure_tasks', answers: [1] }])
     await assert.rejects(tool.run(args, ctx), /listed action/);
   await assert.rejects(tool.run({ action: 'workspace' }, { ...ctx, spaceId: '../other' }), /unavailable/);
   assert.equal(db.mock.callCount(), 0);

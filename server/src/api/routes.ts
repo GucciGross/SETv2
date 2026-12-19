@@ -31,6 +31,8 @@ const errorBody = z.object({ error: z.string() });
 const authoring = trainingSchema.omit({ draftVersion: true });
 const base = '/spaces/:spaceId';
 const course = '/courses/:pathId';
+const version = '1.1.0';
+const guide = '/SET-AGENT.md';
 const editions = course + '/editions';
 const item = editions + '/:editionId';
 const page = '/documents/:documentId';
@@ -101,7 +103,7 @@ export async function contentRoutes(app: FastifyInstance) {
   await pageDraftRoutes(app, paths);
   workspaceToolRoutes(app, paths);
   const reference = z.object({ id: uuid, title: z.string() });
-  route('GET', page + '/impact', 'courses:impact', 'Find courses and activities linked to this page', empty,
+  route('GET', page + '/impact', 'courses:impact', 'Find direct course and activity links only. Use Prepare update in SET for procedure dependencies and conflicts.', empty,
     z.object({ courses: z.array(reference.extend({ latest: z.number().int().nullable(), changed: z.boolean().nullable() })),
       activities: z.array(reference), truncated: z.boolean() }), (actor, p) => sourceImpact(actor, p.documentId));
   route('POST', '/grants', 'session', 'Delegate a subset of your access for up to 15 minutes', grantSchema,
@@ -121,7 +123,7 @@ export async function contentRoutes(app: FastifyInstance) {
       if (data.markdown) assertTrainingMarkdown(data.markdown);
       return createPage({ ...data, spaceId: actor.spaceId }, actor.userId);
     });
-  route('GET', page, 'documents:read', 'Read live authoring text and its Markdown revision', empty,
+  route('GET', page, 'documents:read', 'Read live authoring text. For current instructions use the approved procedure or read_page.', empty,
     document.extend({ workingCopy: z.boolean().optional(), superseded: z.boolean().optional() }), async (actor, p) => {
     const row = await one(`SELECT p.id,p.title,p.markdown,md5(p.markdown) AS revision,
       g.working_copy AS "workingCopy",g.superseded FROM pages p JOIN guidance_pages g ON g.id=p.id AND g.space_id=p.space_id
@@ -148,17 +150,33 @@ export async function contentRoutes(app: FastifyInstance) {
       if (!result.path) throw new ContentError(409, 'Import ID already used. Check your previous request.');
       return result.path;
     });
+  // A path grant may read the approved text it already covers. Never fall back
+  // to a live draft, a withdrawn page or the highest numbered edition.
+  route('GET', course + '/procedure', 'courses:read',
+    'Read the current approved procedure and edition link. On 404, stop and request human review.', empty,
+    z.object({ procedure: z.object({
+      releaseId: uuid, editionId: uuid, pageId: uuid, title: z.string(), markdown: z.string(), url: z.string(),
+    }) }), async (actor, p) => {
+      const procedure = await one(`SELECT g.release_id AS "releaseId",g.edition_id AS "editionId",
+        g.page_id AS "pageId",p.title,p.markdown,p.edition_url AS url
+        FROM procedure_guidance g JOIN guidance_pages p
+          ON p.space_id=g.space_id AND p.id=g.page_id AND p.release_id=g.release_id
+        WHERE g.space_id=$1 AND g.path_id=$2 AND NOT p.is_template
+          AND NOT p.superseded AND p.edition_url IS NOT NULL`, [actor.spaceId, p.pathId]);
+      if (!procedure) throw new ContentError(404, 'Current approved procedure unavailable.');
+      return { procedure };
+    });
   route('GET', course + '/review', 'courses:publish', 'Review live text, changed positions and linked activities',
     empty, z.object({ snapshot: snapshotSchema, digest: digestSchema, changed: z.array(z.number().int()),
       latest: z.number().int().nullable(), current: z.boolean(), activities: z.array(z.object({ id: uuid, title: z.string() })) }),
     (actor, p) => reviewCourse(actor, p.pathId));
   route('POST', editions, 'courses:publish', 'Publish reviewed text to this workspace only',
     z.object({ digest: digestSchema }).strict(), z.object({ edition }), (actor, p, data) => publishCourse(actor, p.pathId, data.digest));
-  route('GET', editions, 'courses:read', 'List up to 20 editions, newest first',
+  route('GET', editions, 'courses:read', 'List up to 20 editions, newest first. Use /procedure to resolve the current approval after a rollback.',
     z.object({ before: z.string().regex(/^[1-9]\d{0,9}$/).transform(Number).pipe(z.number().max(2147483647)).optional() }).strict(),
     z.object({ editions: z.array(edition), next: z.number().int().nullable() }),
     (actor, p, data) => listEditions(actor, p.pathId, data.before ?? 2147483647));
-  route('GET', item, 'courses:read', 'Read published text and your own receipts', empty,
+  route('GET', item, 'courses:read', 'Read published text and personal receipts. Treat superseded editions as history. Use My Tasks for procedure acknowledgements.', empty,
     z.object({ edition: edition.extend({ snapshot: snapshotSchema, receipts: z.array(receipt), assignment: assignment.nullable(),
       procedureState: z.enum(['current','superseded']).optional() }) }),
     (actor, p) => readEdition(actor, p.pathId, p.editionId));
@@ -171,9 +189,15 @@ export async function contentRoutes(app: FastifyInstance) {
     z.object({ index: z.number().int().min(0).max(39) }).strict(), z.object({ receipt }),
     (actor, p, data) => acknowledge(actor, p.pathId, p.editionId, data.index));
 
-  app.get('/', async () => ({ version: '1.0.0', openapi: '/api/v1/openapi.json', tools: '/api/v1/tools', scopes }));
+  app.get('/', async () => ({
+    version, openapi: '/api/v1/openapi.json', tools: '/api/v1/tools', scopes, agentGuide: guide,
+    currentProcedure: '/api/v1/spaces/{spaceId}/courses/{pathId}/procedure',
+  }));
   app.get('/openapi.json', async () => ({
-    openapi: '3.1.0', info: { title: 'SET Content API', version: '1.0.0' }, servers: [{ url: '/api/v1' }],
+    openapi: '3.1.0', info: { title: 'SET Content API', version,
+      description: 'For current instructions, read the approved procedure by path or use read_page by page ID. ' +
+        'Withhold superseded and conflicting instructions. Use review_workspace_action for personal reviews, repairs and learner tasks.' },
+    externalDocs: { url: guide, description: 'SET agent workflows and role boundaries' }, servers: [{ url: '/api/v1' }],
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } }, paths,
   }));
 }

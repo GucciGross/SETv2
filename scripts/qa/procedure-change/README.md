@@ -6,7 +6,7 @@ The benchmark asks whether one approved North library change reaches the right m
 
 ## Run
 
-The baseline API was `17426f73d2ae394ac18f550b7fa1edaf0caf3f7c`. The nearest tag `v2.2.0-rc.1` at `0bcb35d55660382beb1892584555fef6c3746d13` predates the baseline by 51 commits. The release run used that same detached base plus this checkout's patch, including migrations 137–139. For the release run build a clean copy **with the patch**. To repeat the old measurement, build the unmodified baseline separately and add `--legacy` to the Node probe. Leave `SET_TEST_PROCEDURE_RELEASE` unset for the old browser test. Keep the QA directory in the checkout you run the probes from. Source pins leave base images unpinned. Record image digests for comparisons.
+The baseline API was `17426f73d2ae394ac18f550b7fa1edaf0caf3f7c`. The nearest tag `v2.2.0-rc.1` at `0bcb35d55660382beb1892584555fef6c3746d13` predates the baseline by 51 commits. The first release implementation at `1574d3be243bc80e498cb232140ce24a386f178c` added migrations 137–139. The extended run used that detached commit with this checkout's alignment changes and migrations 140–142. To reproduce it, build a clean copy **including those changes**. To repeat the old measurement, build the unmodified baseline separately and add `--legacy` to the Node probe. Leave `SET_TEST_PROCEDURE_RELEASE` unset for the old browser test. Keep the QA directory in the checkout you run the probes from. Source pins leave base images unpinned. Record image digests for comparisons.
 
 Use Node 22.24, the committed server lockfile and Python 3 with Playwright and Chromium. From the checkout containing the probes, the following commands need no running SET server.
 
@@ -56,6 +56,14 @@ docker compose -p "$project" stop
 - **Access.** Editor and viewer use distinct OAuth clients. A personal session simulates the sponsor for test purposes. The runner checks denied writes and decisions, successful retries, role-gated impact and reporting, a foreign workspace and a real restricted collection. Only both sponsor and agent grants allow restricted search. Remove the agent grant after a successful query, repeat and pause the client. Scan returned JSON for planted IDs, title and body markers on denial. The positive control must return the authorized note. Shared Ask must abstain even with both grants. These checks do not prove absence of all leaks.
 - **Learning.** The first release submission scores 3/4. An identical retry succeeds and a changed submission fails. A separate unmanaged control course exercises the legacy report with 3, 4 and 3 points and a best-score pass. The [decision tests](../../../server/test/procedure-decisions.test.ts) use synthetic assignments to check the time windows. No humans or real seven-day wait are involved.
 
+## Additional alignment gate
+
+[alignment.mjs](alignment.mjs) creates a second workspace after the North checks. Its warehouse inspection example leaves the original 20 positive and 20 negative labels unchanged. The owner approves a six-hour inspection rule and future viewer enrollment. An eight-hour instruction for the same action must be blocked for both an editor and the owner. A 360-minute instruction must pass. Concurrent task reads must produce one assignment and one notice for the new viewer, and none for an existing editor.
+
+The same scenario verifies score denominators, withheld keys, denial of learner access to management data and owner-only repair decisions. An incorrect duration remains blocked after an unrelated edit. A stale approval must fail. Restoring a corrected page and path must preserve the earlier edition and receipt. Editing the page back must pause both again. A replacement quiz must survive retries with one ID and leave the old quiz closed. The shared agent reader must return the approved text and edition link by both ID and title even after a live edit.
+
+The [ingress workflow](../../../.github/workflows/ingress-contract.yml) runs the scorer checks, study self-test, gated HTTP/MCP benchmark and live Chromium journey on main pushes and same-repository pull requests. The [web workflow](../../../.github/workflows/ci.yml) also runs the mocked proposal and alignment regressions. These checks use synthetic material and no AI provider.
+
 ## Release tests
 
 The current runner checks refusal, dependency drift, parallel approval, retries, old and new tasks, acknowledgements, immediate scoring and rollback. The following broader requirements include cases still outstanding, particularly interrupted delivery, restore, high fan-out, new procedure families, every channel and independent learning outcomes.
@@ -72,9 +80,11 @@ The current runner checks refusal, dependency drift, parallel approval, retries,
 
 ### Verification record
 
-The release probe produced identical [aggregate results](release.json) across repeated runs with fresh identities. The Chromium release probe exercised a private editor proposal, owner notification and approval, learner receipt, wrong first response, feedback and manager report. The old and current edition links and working-copy warning passed. The Linux Node 22 checks passed clean installs, H5P setup, type checks, 461 server tests, 277 web tests and both builds. The four stock live probes passed. The separate seeded demo smoke also passed during development.
+The release probe produced identical [aggregate results](release.json) across repeated runs with fresh identities. Chromium exercised a private editor proposal, owner notification and approval, learner receipt, wrong first response, feedback, reporting and owner correction of a paused page. The old and current edition links, working-copy warning and agent lookup check passed. Clean Linux Node 22 installs, H5P setup, type checks, 473 server tests, 284 web tests and both builds passed. The separate seeded demo smoke also passed.
 
-A separate local restart check retained the authenticated test sessions in memory after restoration. It compared the active release, first edition with its original receipt, task list and first-response report before and after restarting only the disposable API container. Those objects matched and MCP returned A again. The standard runner never restarts services. Backup restoration, independent study and blind evaluation remain outstanding.
+The agent checks exercise all five role-specific handoff actions over MCP or HTTP. The SDK checks a single-path `courses:read` grant during a live edit and after rollback. It must return the exact current approval and link, deny access to the other path and the live document, and refuse ungranted tools. The standalone `python3 examples/content/procedure_smoke.py` test checks managed edition notices and receipt controls on Chromium and WebKit without a server.
+
+The live learning path, content, training game, MCP consent and edition checks passed. After the extended scenario a separate local check restarted only the disposable API container. The overview, learner tasks, guidance verdicts, original edition and receipt, and first-response report matched the pre-restart values. Replaying the quiz correction returned the same replacement ID. The standard runner never restarts services. Encrypted backup restoration, independent study and blind evaluation remain outstanding.
 
 #### Baseline evidence
 

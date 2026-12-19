@@ -27,9 +27,11 @@ const ids = (limit: number) =>
 const planSchema = z
   .object({
     markdown: z.string().min(1).max(200000),
-    assignees: ids(100),
+    // Request size is bounded at the route. Cap additions after resolving the current roster.
+    assignees: ids(50000),
     excludeIds: ids(300),
     forms: decisionSchema.optional(),
+    onboardViewers: z.boolean().optional(),
   })
   .strict();
 const command = z
@@ -64,8 +66,11 @@ async function sourceFor(db: PoolClient, c: Context, write: boolean) {
   const {
     rows: [head],
   } = await db.query(
-    `SELECT g.*,r.assignees,e.number FROM procedure_guidance g
-      JOIN procedure_releases r ON r.id=g.release_id JOIN path_editions e ON e.id=g.edition_id
+    `SELECT g.*,e.number,
+       ARRAY(SELECT user_id FROM procedure_enrollments WHERE release_id=g.release_id) assignees,
+       EXISTS (SELECT 1 FROM procedure_onboarding WHERE release_id=g.release_id) onboard_viewers
+       FROM procedure_guidance g
+      JOIN path_editions e ON e.id=g.edition_id
       WHERE g.space_id=$1 AND (g.page_id=$2 OR g.path_id=$3)`,
     [c.spaceId, page.id, c.pathId],
   );
@@ -74,7 +79,8 @@ async function sourceFor(db: PoolClient, c: Context, write: boolean) {
   const retired = await db.query(
     `SELECT 1 FROM procedure_retired WHERE space_id=$1 AND
       ((kind='path' AND target_id=$2) OR (kind='page' AND target_id=$3)) LIMIT 1`,
-    [c.spaceId,c.pathId,page.id]);
+    [c.spaceId, c.pathId, page.id],
+  );
   if (retired.rowCount) throw new ContentError(409, 'Review this material in its source procedure first.');
   const {
     rows: [latest],
@@ -100,9 +106,16 @@ async function sourceFor(db: PoolClient, c: Context, write: boolean) {
 }
 type Source = Awaited<ReturnType<typeof sourceFor>>;
 
+export function validateAudience(ids: string[], members: { id: string; assigned: boolean }[]) {
+  const eligible = new Map(members.map((m) => [m.id, m.assigned]));
+  if (ids.some((id) => !eligible.has(id))) throw stale();
+  if (ids.filter((id) => !eligible.get(id)).length > 100)
+    throw new ContentError(400, 'Add up to 100 new learners per update.');
+}
+
 async function preview(db: PoolClient, c: Context, s: Source, plan: Plan) {
   const { page, path, before, members, head, latest } = s;
-  if (plan.assignees.some((id) => !members.some((m) => m.id === id))) throw stale();
+  validateAudience(plan.assignees, members);
   if (page.markdown !== plan.markdown && page.content !== null) {
     const check = await db.query('SELECT $1::jsonb=$2::jsonb same', [
       JSON.stringify(page.content),
@@ -116,10 +129,10 @@ async function preview(db: PoolClient, c: Context, s: Source, plan: Plan) {
   const snapshot = previewSnapshot({ title: path.title, description: '', items: [{ pageId: page.id }] }, [
     { id: page.id, title: page.title, markdown: plan.markdown },
   ]);
-  const { materials, truncated } = await mapImpact(
+  const { materials, dependencies, truncated } = await mapImpact(
     db,
     c.spaceId,
-    { id: page.id, title: page.title, before, after: plan.markdown },
+    { id: page.id, title: page.title, approvedTitle: head?.title, before, after: plan.markdown },
     head?.release_id ?? null,
     plan.excludeIds,
   );
@@ -136,6 +149,7 @@ async function preview(db: PoolClient, c: Context, s: Source, plan: Plan) {
     members,
     snapshot.digest,
     materials,
+    dependencies,
     plan,
   ]);
   const changes = compareProcedure(before, plan.markdown);
@@ -147,6 +161,7 @@ async function preview(db: PoolClient, c: Context, s: Source, plan: Plan) {
       digest,
       before,
       materials,
+      dependencies,
       truncated,
       changes,
       ...(page.markdown !== before ? { liveMarkdown: page.markdown } : {}),
@@ -235,7 +250,7 @@ async function activate(
     SELECT $1,u,$2 FROM unnest($3::uuid[]) u ON CONFLICT DO NOTHING`,
     [edition.id, userId, plan.assignees],
   );
-  await enrollDecisions(db, release.id, plan.assignees, plan.forms);
+  await enrollDecisions(db, release.id, plan.assignees, plan.forms, plan.onboardViewers);
   await db.query(
     `INSERT INTO notifications(space_id,user_id,type,payload)
     SELECT $1,u,'assigned',jsonb_build_object('pathId',$2::text,'editionId',$3::text,'title',$4::text,'releaseId',$5::text)
@@ -272,6 +287,7 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
             number: head.number,
             markdown: head.markdown,
             approvedAt: head.approved_at,
+            onboardViewers: head.onboard_viewers,
           }
         : null,
       eligible: members.map(({ id, name, assigned }) => ({ id, name, assigned })),
@@ -327,6 +343,8 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
     throw stale();
   const prepared = await preview(db, c, s, plan);
   if (prepared.review.digest !== digest || prepared.review.truncated) throw stale();
+  if (prepared.review.dependencies.some((d) => d.conflict))
+    throw new ContentError(409, 'Resolve the disagreement with the other approved procedure first.');
   if (submit) {
     const result = await db.query(
       `INSERT INTO procedure_proposals(space_id,path_id,author,request_id,fingerprint,plan,preview)
@@ -336,7 +354,8 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
     await db.query(
       `INSERT INTO notifications(space_id,user_id,type,payload)
        SELECT space_id,user_id,'procedure_review',$2 FROM memberships WHERE space_id=$1 AND role='owner'`,
-      [c.spaceId, {pathId:c.pathId,proposalId:result.rows[0].id,title:s.path.title}]);
+      [c.spaceId, { pathId: c.pathId, proposalId: result.rows[0].id, title: s.path.title }],
+    );
     return result.rows[0];
   }
   const release = await activate(db, c, s, prepared, input, fingerprint);
@@ -368,7 +387,11 @@ export function procedureRoutes(app: FastifyInstance) {
         try {
           for (let attempt = 0; ; attempt++) {
             try {
-              await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+              await db.query(
+                action === 'activate'
+                  ? 'BEGIN ISOLATION LEVEL SERIALIZABLE'
+                  : 'BEGIN ISOLATION LEVEL REPEATABLE READ',
+              );
               const result = await apply(
                 db,
                 { spaceId: access.spaceId, pathId, userId, owner: access.role === 'owner' },

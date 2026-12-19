@@ -1,9 +1,10 @@
-import { one } from '../db.js';
+import type { PoolClient } from 'pg';
+import { pool } from '../db.js';
 
 // The caller authorizes access first. Title lookup is operational. Only an
 // explicit ID may retrieve historical text, always with a machine-readable flag.
-export async function readGuidance(space: string, ref: string) {
-  const row = await one<{
+export async function readGuidance(space: string, ref: string, db: Pick<PoolClient, 'query'> = pool) {
+  const { rows: [row] } = await db.query<{
     id: string; title: string; markdown: string; superseded: boolean;
     releaseId: string | null; url: string | null;
   }>(

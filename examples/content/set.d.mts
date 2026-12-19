@@ -1,11 +1,15 @@
 export type Lesson = { title: string; markdown: string; note?: string; recall?: { question: string; answer: string } };
 export type Course = { title: string; description?: string; lessons: Lesson[] };
 export type Snapshot = Course & { lessons: (Lesson & { pageId: string })[] };
-export type Document = { id: string; title: string; markdown: string; revision: string };
+export type Document = { id: string; title: string; markdown: string; revision: string;
+  workingCopy?: boolean; superseded?: boolean };
+export type ApprovedProcedure = { releaseId: string; editionId: string; pageId: string;
+  title: string; markdown: string; url: string };
 export type Metadata = { id: string; number: number; digest: string; publishedAt: string };
 export type Receipt = { index: number; completedAt: string };
 export type Assignment = { userId: string; assignedAt: string };
-export type Edition = Metadata & { snapshot: Snapshot; receipts: Receipt[]; assignment?: { assignedAt: string } | null };
+export type Edition = Metadata & { snapshot: Snapshot; receipts: Receipt[]; assignment?: { assignedAt: string } | null;
+  procedureState?: 'current' | 'superseded' };
 export type TextPackage = { format: 'set-course-text/1'; course: Course };
 export type Path = { id: string; title: string; items: { pageId: string }[] };
 export type DraftSource = {
@@ -54,6 +58,8 @@ export function contentClient(origin: string, spaceId: string, token: string): {
     current: boolean; activities: { id: string; title: string }[] }>;
   publish(path: string, digest: string): Promise<{ edition: Metadata }>;
   list(path: string, before?: number): Promise<{ editions: Metadata[]; next: number | null }>;
+  /** Resolves current approval even after rollback. A 404 must never fall back to live text. */
+  procedure(path: string): Promise<{ procedure: ApprovedProcedure }>;
   read(path: string, edition: string): Promise<{ edition: Edition }>;
   listAssignments(path: string, edition: string): Promise<{ assignments: Assignment[] }>;
   /** Adds 1–100 current workspace members, preserving existing assignments. */

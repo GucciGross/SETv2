@@ -6,7 +6,7 @@ Open **Home → SET Intelligence** to search. Try a phrase such as “safety tra
 
 | Source | Retrieval and access |
 | --- | --- |
-| Current workspace pages | Saved text and titles, excluding templates and trash. Inbound links contribute to ranking. |
+| Current workspace pages | Approved title and text for managed procedures, saved text for other pages. Templates and trash are excluded. Inbound links contribute to ranking. |
 | Notebooks | Titles, descriptions and ready chunks. Scoped notebook searches stay inside the selected notebook. |
 | Databases and training | Database names, stored row cells and path descriptions. Search results do not establish completion or the edition assigned to a learner. |
 | Attachments | Committed file metadata. Indexed segments include available page numbers or timestamps. Run the media indexer first for OCR and transcripts. |
@@ -15,9 +15,13 @@ Open **Home → SET Intelligence** to search. Try a phrase such as “safety tra
 
 Imports become searchable after the connector writes into a supported source. External drives, raw media bytes, private drafts, account messages, provider secrets and arbitrary application tables are outside this index. Access to a connected client allows that client to retain results. Changing roles cannot erase previously delivered copies.
 
+### Verify a procedure
+
+Check the full rule, including exceptions, with `read_page`. Cite the returned approved edition and `releaseId` when available. A superseded source is historical. When active instructions conflict, withhold the disputed step and direct a manager to **Learning Paths → Alignment overview**. Its agent check tests the shared page reader by title and ID. To test ranking or a particular grant, use an authorized query with known expected sources. See [agent and API workflows](WORKSPACE_ACTIONS.md#approved-procedures).
+
 ## Models and storage
 
-Plain PostgreSQL works. The Docker PostgreSQL image also supports pgvector. The migration selects the available cosine implementation. Shared search reads live text, combining literal matches, English full-text ranks, title and phrase matches, optional semantic similarity, revision reviews, inbound links, recency and feedback. A bounded shortlist is reranked. This is an exact scan with a shortlist, so benchmark large libraries before deployment.
+Plain PostgreSQL works. The Docker PostgreSQL image also supports pgvector. The migration selects the available cosine implementation. Shared search combines literal matches, English full-text ranks, title and phrase matches, optional semantic similarity, revision reviews, inbound links, recency and feedback. A bounded shortlist is reranked. This is an exact scan with a shortlist, so benchmark large libraries before deployment.
 
 On self-hosted Docker, choose **Enable SET Local** during onboarding or in **Settings → Intelligence**. The image bundles the CPU versions of all-MiniLM-L6-v2 and ms-marco-MiniLM-L-6-v2. The image build downloads pinned model files and checks their SHA-256 digests. See intelligence-local/NOTICE and LICENSE. The inference container has no public port and runs on an internal Docker network. It has a 1 GiB memory limit. On smaller CPU allocations onboarding recommends embeddings alone. The bundled models target English. There is no bundled text generator.
 

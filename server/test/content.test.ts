@@ -62,6 +62,13 @@ test('OpenAPI declares the enforced scope and only bearer access on every conten
   const manifest = (await app.inject('/api/v1/')).json();
   const spec = (await app.inject(manifest.openapi)).json();
   assert.equal(spec.info.version, manifest.version);
+  assert.equal(manifest.agentGuide, '/SET-AGENT.md');
+  assert.equal(spec.externalDocs.url, manifest.agentGuide);
+  const current = spec.paths[manifest.currentProcedure.slice('/api/v1'.length)];
+  assert.deepEqual(Object.keys(current), ['get']);
+  assert.equal(current.get['x-set-scope'], 'courses:read');
+  const response = current.get.responses[200].content['application/json'].schema.properties.procedure;
+  assert.deepEqual(response.required.sort(), ['editionId', 'markdown', 'pageId', 'releaseId', 'title', 'url']);
   const covered = new Set<string>();
   for (const [path, operations] of Object.entries<Record<string, any>>(spec.paths)) {
     for (const [method, operation] of Object.entries(operations)) {

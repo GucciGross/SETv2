@@ -9,6 +9,7 @@ export interface UpdatePlan {
   markdown: string;
   assignees: string[];
   excludeIds: string[];
+  onboardViewers?: boolean;
   forms?: { immediate: DecisionItem[]; delayed: DecisionItem[] };
 }
 
@@ -18,6 +19,10 @@ export interface ImpactPreview {
   liveMarkdown?: string;
   changes: string[];
   truncated: boolean;
+  dependencies?: {
+    pageId: string; pathId: string; releaseId: string; editionId: string;
+    title: string; reason: string; excerpt: string; conflict: boolean;
+  }[];
   materials: {
     kind: 'page' | 'path' | 'activity' | 'quiz' | 'rule';
     id: string;
@@ -29,17 +34,18 @@ export interface ImpactPreview {
 
 export interface Procedure {
   source: { pageId: string; title: string; markdown: string };
-  active: { id: string; editionId: string; number: number; markdown: string; approvedAt: string } | null;
+  active: { id: string; editionId: string; number: number; markdown: string; approvedAt: string; onboardViewers?: boolean } | null;
   eligible: { id: string; name: string; assigned: boolean }[];
   canApprove: boolean;
   pending: { id: string; author: string; plan: UpdatePlan; preview: ImpactPreview } | null;
 }
 
-export function startPlan({ pending, source, eligible }: Procedure): UpdatePlan {
+export function startPlan({ pending, source, eligible, active }: Procedure): UpdatePlan {
   return pending?.plan ?? {
     markdown: source.markdown,
     assignees: eligible.filter(m => m.assigned).map(m => m.id),
     excludeIds: [],
+    ...(active?.onboardViewers && { onboardViewers: true }),
   };
 }
 
@@ -47,9 +53,10 @@ export function blankDecision(): DecisionItem {
   return { question: '', options: ['', ''], answerIndex: -1, explanation: '' };
 }
 
-export function checkPlan(plan: UpdatePlan) {
+export function checkPlan(plan: UpdatePlan, eligible: Procedure['eligible'] = []) {
   if (!plan.markdown.trim()) return 'Enter the full procedure text.';
-  if (plan.assignees.length > 100) return 'Select up to 100 learners.';
+  const prior = new Set(eligible.filter(m => m.assigned).map(m => m.id));
+  if (plan.assignees.filter(id => !prior.has(id)).length > 100) return 'Add up to 100 new learners per update.';
   if (!plan.forms) return;
   const seen = new Set<string>();
   const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');

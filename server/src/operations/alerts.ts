@@ -5,6 +5,7 @@ import { getRole } from '../lib/http.js';
 import { rank, inspect } from '../intelligence/evidence.js';
 import { actor, hash, operation, checkAgent, tx, id, type Ctx } from './core.js';
 import { scheduledRules } from './training.js';
+import { followUpProcedures } from '../learning/followups.js';
 import { inbox } from './work.js';
 export const opsUri = 'set://operations';
 export async function opsStamp(space: string, user: string, agent: string) {
@@ -59,6 +60,7 @@ export async function tick() {
   await q(
     "UPDATE agent_work SET state='expired',updated_at=now(),version=version+1 WHERE kind='approval' AND state='pending' AND due_at<=now()",
   );
+  await followUpProcedures().catch(() => console.warn('Procedure follow-up deferred'));
   await scheduledRules();
   for (const w of await q('SELECT * FROM agent_watches')) {
     try {

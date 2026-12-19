@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import Fastify from 'fastify';
+import type { PoolClient } from 'pg';
 import { PGlite } from '@electric-sql/pglite';
 import { pool } from '../src/db.js';
 import { signToken } from '../src/lib/tokens.js';
@@ -12,6 +13,9 @@ import { pageRoutes } from '../src/pages/routes.js';
 import { getTool } from '../src/agents/tools.js';
 import { callTool } from '../src/mcp/workspace-tools.js';
 import { trainingTools } from '../src/operations/training.js';
+import { acknowledge, readEdition } from '../src/learning/editions.js';
+import { assignedEditions, editionRoster } from '../src/learning/assignments.js';
+import { repair } from '../src/learning/repairs.js';
 
 test('approved guidance survives live edits, filters retired copies and respects review decisions', async t => {
   const db = new PGlite();
@@ -56,7 +60,7 @@ test('approved guidance survives live edits, filters retired copies and respects
   const ctx = { spaceId, userId, role: 'editor', provider: null };
   const headers = { authorization: 'Bearer ' + signToken({ id: userId, name: 'Reviewer', email: 'reviewer@example.invalid' }) };
   const tool = async (name: string, args: object) => (await callTool(name, args, ctx)).result;
-  const approved = 'Route parcels to the new counter.';
+  const approved = 'Route outbound parcels to the new counter.';
   await db.query('INSERT INTO spaces VALUES ($1),($2)', [spaceId, other]);
   await db.query('INSERT INTO users VALUES ($1)', [userId]);
   await db.query("INSERT INTO memberships VALUES ($1,$2,'editor','{}','{}','{}')", [spaceId, userId]);
@@ -82,6 +86,15 @@ test('approved guidance survives live edits, filters retired copies and respects
   assert.equal(hit.sources[0].releaseId, release);
   assert.equal(hit.sources[0].revision, original.revision);
   assert.equal(hit.sources[0].url, '/app/space/' + spaceId + '/paths?path=' + path + '&edition=' + edition);
+  const currentProcedure = () => app.inject({ url: '/v1/spaces/' + spaceId + '/courses/' + path + '/procedure', headers });
+  const response = await currentProcedure();
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.json(), { procedure: { releaseId: release, editionId: edition, pageId: current,
+    title: 'Shipping', markdown: approved, url: hit.sources[0].url } });
+  await db.exec('BEGIN');
+  await db.query("INSERT INTO procedure_materials VALUES ($1,'page',$2,'revision','withheld',false)", [release, current]);
+  assert.equal((await currentProcedure()).statusCode, 404);
+  await db.exec('ROLLBACK');
   assert.equal((await tool('read_page', { ref: 'Shipping' })).markdown, approved);
   assert.equal((await getTool('read_page')!.run({ ref: current }, ctx)).result.markdown, approved);
   assert.equal((await tool('read_page', { ref: retired })).superseded, true);
@@ -119,7 +132,22 @@ test('approved guidance survives live edits, filters retired copies and respects
   const revised = await tool('search_intelligence', query);
   assert.equal(revised.hits.length, 1);
   assert.equal(revised.hits[0].superseded, false);
+  // An existing disagreement can predate preview checks. Answering should
+  // recognize the same destination conflict even across different verbs.
+  await db.exec('BEGIN');
+  const peerPath = randomUUID(), peerEdition = randomUUID(), peerRelease = randomUUID();
+  await db.query("INSERT INTO learning_paths VALUES ($1,$2,'Sorting','[]')", [peerPath, spaceId]);
+  await db.query(`INSERT INTO path_editions(id,path_id,number,digest,snapshot,published_by)
+    VALUES ($1,$2,1,repeat('d',64),'{"lessons":[{}]}',$3)`, [peerEdition, peerPath, userId]);
+  await db.query(`INSERT INTO procedure_releases
+    (id,space_id,page_id,path_id,edition_id,title,markdown,digest,request_id,fingerprint,approved_by,assignees)
+    VALUES ($1,$2,$3,$4,$5,'Sorting','Move outbound parcels to the old counter.','digest',gen_random_uuid(),'fingerprint',$6,'{}')`,
+    [peerRelease, spaceId, note, peerPath, peerEdition, userId]);
+  await db.query('INSERT INTO procedure_heads VALUES ($1,$2,$3,$4)', [spaceId, note, peerPath, peerRelease]);
+  assert.equal((await tool('ask_intelligence', { query: 'outbound parcels' })).mode, 'conflicting');
+  await db.exec('ROLLBACK');
   await db.query('UPDATE pages SET deleted_at=now() WHERE id=$1', [current]);
+  assert.equal((await currentProcedure()).statusCode, 404);
   assert.equal((await tool('ask_intelligence', { query: 'parcels' })).mode, 'insufficient');
 
   await t.test('procedure enrollment blocks legacy work while preserving the historical report', async () => {
@@ -134,10 +162,14 @@ test('approved guidance survives live edits, filters retired copies and respects
       CREATE TABLE agent_events(space_id uuid,user_id uuid,agent uuid,action text,work_id uuid,note text);
       CREATE TABLE notifications(space_id uuid,user_id uuid,type text,payload jsonb);
       CREATE TABLE agent_alerts(space_id uuid,sponsor uuid,agent uuid,category text,summary text,reference uuid);
+      CREATE TABLE h5p_activities(id uuid,space_id uuid,published_revision integer);
       UPDATE memberships SET role='owner';
     `);
     ctx.role = 'owner';
     await db.exec(sql('114_edition_assignments'));
+    await db.exec(sql('139_procedure_decisions'));
+    await db.exec(sql('141_procedure_repairs'));
+    await db.exec(sql('142_restored_path_lessons'));
     const migration = sql('132_agent_operations');
     await db.exec(migration.slice(migration.indexOf('CREATE TABLE training_rules'), migration.indexOf('CREATE TABLE agent_watches')));
     t.mock.method(pool, 'connect', async () => ({
@@ -150,15 +182,17 @@ test('approved guidance survives live edits, filters retired copies and respects
     const invoke = async (name: string, args = {}): Promise<any> =>
       trainingTools.find(a => a.name === name)!.run(args, { ...ctx, role: 'owner', personal: true });
     const legacyPath = randomUUID(), legacyEdition = randomUUID(), quiz = randomUUID();
-    await db.query("INSERT INTO learning_paths VALUES ($1,$2,'Backup','[]')", [legacyPath, spaceId]);
+    await db.query("INSERT INTO learning_paths VALUES ($1,$2,'Backup',$3)",
+      [legacyPath, spaceId, JSON.stringify([{ pageId: note }])]);
     await db.query(`INSERT INTO path_editions(id,path_id,number,digest,snapshot,published_by)
-      VALUES ($1,$2,1,repeat('b',64),'{"lessons":[{}]}',$3)`, [legacyEdition, legacyPath, userId]);
+      VALUES ($1,$2,1,repeat('b',64),'{"lessons":[{},{}]}',$3)`, [legacyEdition, legacyPath, userId]);
     const args = { requestId: randomUUID(), editionId: legacyEdition, audience: 'owner', dueDays: 7 };
     await assert.rejects(invoke('create_training_rule', { ...args, editionId: edition }), /procedure release/);
     const { ruleId, assigned } = await invoke('create_training_rule', args);
     assert.equal(assigned, 1);
     assert.equal((await invoke('create_training_rule', args)).assigned, 0);
     assert.equal((await invoke('get_my_training')).assignments.length, 1);
+    const receipt = await acknowledge(ctx, legacyPath, legacyEdition, 0);
     await db.query("INSERT INTO decks VALUES ($1,$2,'quiz')", [quiz, spaceId]);
     await db.query("INSERT INTO procedure_materials VALUES ($1,'quiz',$2,'revision','retired',false)", [release, quiz]);
     await assert.rejects(invoke('create_training_rule', { ...args, requestId: randomUUID(), quizId: quiz }), /procedure release/);
@@ -171,5 +205,35 @@ test('approved guidance survives live edits, filters retired copies and respects
     await invoke('set_training_rule_enabled', { ruleId, enabled: false });
     await assert.rejects(invoke('set_training_rule_enabled', { ruleId, enabled: true }), /procedure release/);
     assert.equal((await db.query('SELECT * FROM notifications')).rows.length, 1);
+
+    // Restore the corrected path, keeping all pre-repair editions historical.
+    const target = { spaceId, releaseId: release, kind: 'path' as const, id: legacyPath };
+    const review = await repair(db as unknown as PoolClient, target, userId, false, undefined);
+    assert.ok('digest' in review && review.action === 'restore');
+    const restore = () => repair(db as unknown as PoolClient, target, userId, true,
+      { digest: review.digest, action: 'restore' });
+    assert.deepEqual(await restore(), await restore());
+    const history = (await readEdition(ctx, legacyPath, legacyEdition)).edition;
+    assert.equal(history.procedureState, 'superseded');
+    assert.equal(history.receipts.length, 1);
+    assert.deepEqual(await acknowledge(ctx, legacyPath, legacyEdition, 0), receipt);
+    await assert.rejects(acknowledge(ctx, legacyPath, legacyEdition, 1), { status: 404 });
+    assert.equal((await editionRoster(ctx, legacyPath, legacyEdition)).assignments.length, 1);
+    await assert.rejects(editionRoster(ctx, legacyPath, legacyEdition, [userId]), { status: 409 });
+    await assert.rejects(invoke('set_training_rule_enabled', { ruleId, enabled: true }), /procedure release/);
+    await assert.rejects(invoke('create_training_rule', { ...args, requestId: randomUUID() }), /procedure release/);
+    assert.equal((await invoke('get_my_training')).assignments.length, 0);
+    assert.deepEqual(await assignedEditions(spaceId, userId), []);
+    const revised = randomUUID();
+    await db.query(`INSERT INTO path_editions(id,path_id,number,digest,snapshot,published_by)
+      VALUES ($1,$2,2,repeat('c',64),'{"lessons":[{}]}',$3)`, [revised, legacyPath, userId]);
+    await editionRoster(ctx, legacyPath, revised, [userId]);
+    assert.deepEqual((await assignedEditions(spaceId, userId)).map(a => a.editionId), [revised]);
+    await acknowledge(ctx, legacyPath, revised, 0);
+    await invoke('create_training_rule', { ...args, requestId: randomUUID(), editionId: revised });
+    assert.deepEqual((await invoke('get_my_training')).assignments.map(a => a.edition), [revised]);
+    await db.query("UPDATE learning_paths SET title='Unreviewed change' WHERE id=$1", [legacyPath]);
+    assert.deepEqual(await assignedEditions(spaceId, userId), []);
+    assert.equal((await invoke('get_my_training')).assignments.length, 0);
   });
 });

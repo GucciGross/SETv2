@@ -41,11 +41,11 @@ export const learningActions: Action[] = [
   },
   {
     name: 'list_learning_paths', title: 'List live learning paths and my progress', method: 'GET', path: '/spaces/:spaceId/paths',
-    description: 'List paths, live steps, my completed positions and my assigned editions. Check can_edit_steps before editing.',
+    description: 'List live steps, my completed positions and assigned course editions. Check can_edit_steps before editing. When procedure is present, procedure.editionId identifies the approved edition or is null for a paused path.',
   },
   {
     name: 'get_learning_path', title: 'Read a live learning path and my progress', method: 'GET', path: '/paths/:id',
-    description: 'Get the current live roster, due date, ordered steps and my progress. Positions start at zero.',
+    description: 'Get the live roster, due date, ordered steps and my progress. Positions start at zero. For a procedure use procedure.editionId to read the approved edition. If null, the path is paused.',
   },
   {
     name: 'create_learning_path', title: 'Create a path from existing pages', method: 'POST', path: '/spaces/:spaceId/paths',
@@ -90,16 +90,16 @@ export const learningActions: Action[] = [
   {
     name: 'publish_course_edition', title: 'Publish a reviewed course edition', method: 'POST', path: editions,
     input: z.object({ digest: digestSchema }).strict(), write: true,
-    description: 'Publish the text snapshot to this workspace only after explicit confirmation. Use the digest from review_course_changes. If the text changes, review it again first.',
+    description: 'Publish an unmanaged course snapshot only after explicit confirmation. Use the digest from review_course_changes. Review changes again if the text changes. For a procedure use the procedure_update handoff.',
   },
   {
     name: 'list_course_editions', title: 'List published course editions', method: 'GET', path: editions,
     query: z.object({ before: z.number().int().min(1).max(2147483647).optional() }).strict().optional(),
-    description: 'Read up to 20 editions, newest first. Supply the returned next value as before to continue.',
+    description: 'Read up to 20 editions, newest first. Supply the returned next value as before to continue. A rollback can make an earlier edition current. Verify the procedure with read_page.',
   },
   {
     name: 'read_course_edition', title: 'Read a published course edition', method: 'GET', path: edition,
-    description: 'Read the frozen text of a specific edition, my own assignment and my existing lesson receipts.',
+    description: 'Read frozen text, my assignment and my receipts. When present, edition.procedureState is current or superseded. Keep superseded text historical. A receipt cannot prove a new release was acknowledged.',
   },
   {
     name: 'list_course_edition_assignments', title: 'List members assigned to a course edition', method: 'GET', path: edition + '/assignments',
@@ -108,7 +108,7 @@ export const learningActions: Action[] = [
   {
     name: 'assign_course_edition', title: 'Add members to a published edition', method: 'PUT', path: edition + '/assignments',
     input: z.object({ assignees: assignees.min(1) }).strict(), write: true,
-    description: 'Add current workspace members to this exact edition. Existing assignments and original assignment times are preserved.',
+    description: 'Add current members to an unmanaged course edition. Preserve previous assignments and times. For a procedure, review the audience and future viewers in Prepare update.',
   },
   {
     name: 'get_practice_queue', title: 'Read my due recall cards', method: 'GET', path: '/spaces/:spaceId/practice',

@@ -17,6 +17,19 @@ describe('Preparing a procedure update', () => {
     expect(checkPlan({ ...plan, assignees: Array.from({ length: 101 }, (_, i) => String(i)) })).toMatch(/100/);
   });
 
+  it('keeps learners who joined after approval when the roster grows beyond 100', () => {
+    const eligible = Array.from({ length: 120 }, (_, i) => ({ id: String(i), name: 'Learner ' + i, assigned: true }));
+    const plan = startPlan({ ...data, eligible });
+    expect(plan.assignees).toHaveLength(120);
+    expect(checkPlan(plan, eligible)).toBeUndefined();
+  });
+
+  it('preserves onboarding only when the previous approval opted in', () => {
+    const active = { id: 'r', editionId: 'e', number: 1, markdown: 'Original', approvedAt: '2026-01-01' };
+    expect(startPlan({ ...data, active }).onboardViewers).toBeUndefined();
+    expect(startPlan({ ...data, active: { ...active, onboardViewers: true } }).onboardViewers).toBe(true);
+  });
+
   it('requires deliberate keys, distinct options and a fresh delayed scenario', () => {
     const item = { ...blankDecision(), question: 'On expiry?', options: ['A', 'B'], explanation: 'Use cart B.' };
     const next = { ...item, question: 'On outage?', answerIndex: 0 };

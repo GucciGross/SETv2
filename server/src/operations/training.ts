@@ -19,16 +19,16 @@ const legacyRule = `NOT EXISTS (SELECT 1 FROM procedure_heads h
   WHERE h.space_id=r.space_id AND h.path_id=e.path_id)
  AND NOT EXISTS (SELECT 1 FROM procedure_retired t WHERE t.space_id=r.space_id
    AND ((t.kind='path' AND t.target_id=e.path_id) OR (t.kind='quiz' AND t.target_id=r.quiz)
-     OR (t.kind='rule' AND t.target_id=r.id)))`;
+     OR (t.kind='edition' AND t.target_id=e.id) OR (t.kind='rule' AND t.target_id=r.id)))`;
 
-async function checkLegacyRule(db: PoolClient, space: string, path: string, quiz?: string, rule?: string) {
+async function checkLegacyRule(db: PoolClient, space: string, path: string, edition: string, quiz?: string, rule?: string) {
   // Take the path lock before the rule lock, in the same order as approval.
   const locked = await db.query('SELECT id FROM learning_paths WHERE id=$1 AND space_id=$2 FOR SHARE', [path, space]);
   if (!locked.rowCount) fail('Training path unavailable.', 404);
   const valid = await db.query(
-    `SELECT 1 FROM (VALUES ($1::uuid)) e(path_id)
+    `SELECT 1 FROM (VALUES ($1::uuid,$5::uuid)) e(path_id,id)
      CROSS JOIN (VALUES ($2::uuid,$3::uuid,$4::uuid)) r(space_id,quiz,id) WHERE ${legacyRule}`,
-    [path, space, quiz ?? null, rule ?? null],
+    [path, space, quiz ?? null, rule ?? null, edition],
   );
   if (!valid.rowCount) fail('This training is managed by a procedure release. Review its approved audience.');
 }
@@ -93,7 +93,7 @@ async function processRule(c: Ctx, ruleId: string, manual = false) {
   const r = await find(c, ruleId);
   if (!r.enabled) fail('Rule is paused.');
   return tx(async (db) => {
-    await checkLegacyRule(db, c.spaceId, r.path_id, r.quiz, r.id);
+    await checkLegacyRule(db, c.spaceId, r.path_id, r.edition, r.quiz, r.id);
     const lock = await db.query('SELECT id FROM training_rules WHERE id=$1 AND enabled FOR UPDATE', [r.id]);
     if (!lock.rowCount) fail('Rule unavailable.');
     const enrolled = manual
@@ -331,7 +331,7 @@ export const trainingTools = [
       await permission(c, edition);
       const fingerprint = hash([a, actor(c)?.id]);
       const rule = await tx(async db => {
-        await checkLegacyRule(db, c.spaceId, edition.path_id, a.quizId);
+        await checkLegacyRule(db, c.spaceId, edition.path_id, a.editionId, a.quizId);
         const { rows } = await db.query(
           `INSERT INTO training_rules(space_id,sponsor,agent,request_id,fingerprint,edition,quiz,pass,audience,department,due_days,repeat_days,reminder_days)
            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
@@ -345,7 +345,7 @@ export const trainingTools = [
       if (!rule) fail('Request ID already used.');
       return processRule(c, rule.id);
     },
-    'Activates immediately with SET notifications. Recurrence requires a new graded attempt each cycle. Use a confirmed audience and an identical requestId on retries.',
+    'Activates immediately with SET notifications. Recurrence requires a new graded attempt each cycle. Use a confirmed audience and an identical requestId on retries. For managed procedures use the procedure_update handoff for future viewers instead.',
   ),
   operation(
     'list_training_rules',
@@ -370,7 +370,7 @@ export const trainingTools = [
     async (a, c) => {
       const r = await find(c, a.ruleId);
       return tx(async db => {
-        if (a.enabled) await checkLegacyRule(db, c.spaceId, r.path_id, r.quiz, r.id);
+        if (a.enabled) await checkLegacyRule(db, c.spaceId, r.path_id, r.edition, r.quiz, r.id);
         const { rows } = await db.query(
           'UPDATE training_rules SET enabled=$3 WHERE id=$1 AND space_id=$2 RETURNING id,enabled',
           [a.ruleId, c.spaceId, a.enabled],
@@ -388,7 +388,7 @@ export const trainingTools = [
   ),
   operation(
     'send_training_reminders',
-    'Remind incomplete learners in SET at most once per day',
+    'Remind incomplete learners on a training rule in SET at most once per day. Procedure reminders run automatically.',
     'owner',
     { ruleId: id },
     async (a, c) => processRule(c, a.ruleId, true),
@@ -413,5 +413,6 @@ export const trainingTools = [
         slack: formatCard(trainingCard(result, '/app/space/' + c.spaceId, a.offset)).slack,
       };
     },
+    'Read training rule cycles, deadlines and best exam percentages. For procedure acknowledgements, first decisions and day-seven results hand off to a manager via review_workspace_action with alignment.',
   ),
 ];

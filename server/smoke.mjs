@@ -322,6 +322,12 @@ check('mastery: untested page omitted', !(freshPage.id in masteryAfter));
     (await call('GET', procedure)).json.active === null);
   const tasks = await call('GET', '/spaces/' + team.id + '/procedure-tasks');
   check('personal procedure task list', tasks.status === 200 && Array.isArray(tasks.json.tasks));
+  const alignment = await call('GET', '/spaces/' + team.id + '/alignment');
+  check('alignment keeps approvals separate from open reviews',
+    alignment.status === 200 && Array.isArray(alignment.json.procedures) && Array.isArray(alignment.json.materials));
+  const current = await call('GET', '/v1/spaces/' + team.id + '/courses/' + source.id + '/procedure');
+  check('an unapproved course cannot supply approved instructions', current.status === 404 && !current.json.procedure);
+  // The disposable benchmark also reviews and repairs real held items, including replay and stale decisions.
   // scripts/qa/procedure-change/run.mjs covers confirmation, refusal, retries and first responses
   // in a separate opt-in fixture with independent owner, editor, learner and agent sessions.
 }

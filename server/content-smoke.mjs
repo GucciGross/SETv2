@@ -150,6 +150,8 @@ const learnerGrant = await grant(member.token, ['courses:read', 'progress:write'
 const learner = contentClient(base, space.id, learnerGrant.token);
 await assert.rejects(learner.review(path.id), { status: 403 });
 await assert.rejects(learner.list(randomUUID()), { status: 403 });
+await assert.rejects(learner.procedure(randomUUID()), { status: 403 });
+await assert.rejects(learner.procedure(path.id), { status: 404 });
 await assert.rejects(learner.acknowledge(path.id, edition, 2), { status: 404 });
 await assert.rejects(client.acknowledge(path.id, edition, 0), { status: 403 });
 
@@ -169,6 +171,7 @@ for (const actor of [learner, client, contentClient(base, space.id, member.token
 await deniedRoster(manager, 403, randomUUID());
 await deniedRoster(manager, 404, path.id, randomUUID());
 await assert.rejects(manager.read(path.id, edition), { status: 403 });
+await assert.rejects(manager.procedure(path.id), { status: 403 });
 for (const invalid of [[], [student, randomUUID()], Array.from({ length: 101 }, () => randomUUID())]) {
   await assert.rejects(manager.assign(path.id, edition, invalid), { status: 400 });
   assert.deepEqual(await manager.listAssignments(path.id, edition), { assignments: [] });

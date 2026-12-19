@@ -24,7 +24,7 @@ export async function editionRoster(actor: Actor, pathId: string, editionId: str
     }
     if (members.rowCount !== ids.length) throw new ContentError(400, 'Choose current members of this workspace.');
     if (add) {
-      await requireUnmanagedPath(client, pathId);
+      await requireUnmanagedPath(client, pathId, editionId);
       // An identical retry neither changes the first assignment time nor
       // removes people another editor has added in the meantime.
       await client.query(
@@ -69,5 +69,6 @@ export function assignedEditions(spaceId: string, userId: string) {
      ) progress
      WHERE a.user_id = $2
        AND NOT EXISTS (SELECT 1 FROM (${procedurePaths}) managed WHERE managed.path_id=p.id)
+       AND NOT EXISTS (SELECT 1 FROM procedure_retired t WHERE t.kind='edition' AND t.target_id=e.id)
      ORDER BY (progress.next IS NULL), a.assigned_at DESC, e.id`, [spaceId, userId]);
 }

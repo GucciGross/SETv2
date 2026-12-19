@@ -19,7 +19,7 @@ async function requireAuthor(ctx: ToolCtx) {
 export const LEARNING_TOOLS = [
   {
     name: 'inspect_training_impact', title: 'Inspect training dependencies', scope: 'mcp:read' as const,
-    description: 'For editors, find courses and H5P activities linked to a page. Compare its text to the latest edition of each course. Returns up to 100 of each.',
+    description: 'For editors, compare live page text to the latest edition on directly linked courses. Returns up to 100 courses and 100 H5P activities. Check truncated. For procedure dependencies and conflicts, use review_workspace_action with procedure_update.',
     inputSchema: zodToJsonSchema(page),
     annotations: { readOnlyHint: true, openWorldHint: false },
     async run(args: unknown, ctx: ToolCtx) {
@@ -50,7 +50,7 @@ export const LEARNING_TOOLS = [
   },
   {
     name: 'review_course_changes', title: 'Review changes since publication', scope: 'mcp:read' as const,
-    description: 'For editors, inspect the current text snapshot, changed zero-based positions since the latest text edition and attached H5P activities. Does not publish.',
+    description: 'For editors, inspect the live draft, changed zero-based positions since the latest text edition and attached H5P activities. Use read_page to verify approved instructions. This preview does not publish or approve.',
     inputSchema: zodToJsonSchema(path),
     annotations: { readOnlyHint: true, openWorldHint: false },
     async run(args: unknown, ctx: ToolCtx) {

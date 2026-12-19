@@ -109,7 +109,7 @@ function claims(text: string) {
   return result.slice(0, 20);
 }
 
-export function inspect(rows: Ranked[]) {
+export function inspect(rows: Ranked[], approved: { scope: string; value: string }[][] = []) {
   const flags: { type: string; left: number; right: number; reason: string }[] = [];
   const parsed = rows.map((r) => ({ tokens: terms(r.excerpt), claims: claims(r.excerpt) }));
   const groups = new Set<string>();
@@ -123,12 +123,15 @@ export function inspect(rows: Ranked[]) {
         x.unit === y.unit && x.value !== y.value && (x.unit === 'destination'
           ? x.context[0] === y.context[0]
           : x.context.length >= 2 && similarity(x.context, y.context) >= 0.7)));
-      if (conflict && !a.superseded && !b.superseded) {
+      const disagreement = approved[i]?.some(x => approved[j]?.some(y =>
+        x.scope === y.scope && x.value !== y.value));
+      if ((conflict || disagreement) && !a.superseded && !b.superseded) {
         flags.push({
           type: 'possible conflict',
           left: j + 1,
           right: i + 1,
-          reason: 'Different ' + conflict.unit + ' claims in similar passages',
+          reason: disagreement ? 'Approved procedures give different instructions for the same action'
+            : 'Different ' + conflict!.unit + ' claims in similar passages',
         });
       } else if ((same || similar) && (a.parent_id !== b.parent_id || a.kind !== b.kind)) {
         duplicates.add(i);

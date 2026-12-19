@@ -5,12 +5,12 @@ const keys = ['immediate', 'delayed'] as const;
 const secondary = 'min-h-11 underline underline-offset-4';
 const field = 'set-input mt-1 block w-full max-md:text-base';
 
-function Scenario({ label, item, onChange }: {
-  label: string; item: DecisionItem; onChange: (next: DecisionItem) => void;
+export function ChoiceQuestion<T extends Omit<DecisionItem, 'explanation'> & { explanation?: string }>({ label, item, onChange }: {
+  label: string; item: T; onChange: (next: T) => void;
 }) {
   return <fieldset className="min-w-0 space-y-3">
     <legend className="font-semibold">{label}</legend>
-    <label className="block">What should the learner do?
+    <label className="block">{item.explanation === undefined ? 'Question text' : 'What should the learner do?'}
       <textarea className={field} rows={3} maxLength={2000} value={item.question}
         onChange={e => onChange({ ...item, question: e.target.value })} />
     </label>
@@ -32,10 +32,10 @@ function Scenario({ label, item, onChange }: {
             answerIndex: item.answerIndex === item.options.length - 1 ? -1 : item.answerIndex })}>Remove last choice</button>}
       </div>
     </fieldset>
-    <label className="block">Explain the decision
+    {item.explanation !== undefined && <label className="block">Explain the decision
       <textarea className={field} rows={2} maxLength={2000} value={item.explanation}
         onChange={e => onChange({ ...item, explanation: e.target.value })} />
-    </label>
+    </label>}
   </fieldset>;
 }
 
@@ -68,7 +68,7 @@ export default function ProcedureScenarios({ forms, onChange }: { forms: Forms; 
         const save = (next: DecisionItem[]) => onChange({ ...forms, [round]: next });
         return <div key={round} className="min-w-0">
           {items.map((item, i) => <div className="border-t border-set-border py-4" key={i}>
-            <Scenario label={rounds[round] + ' ' + (i + 1)} item={item}
+            <ChoiceQuestion label={rounds[round] + ' ' + (i + 1)} item={item}
               onChange={v => save(items.map((q, j) => i === j ? v : q))} />
             {items.length > 1 && <button type="button" className={secondary}
               onClick={() => save(items.filter((_, j) => i !== j))}>Remove scenario {i + 1}</button>}

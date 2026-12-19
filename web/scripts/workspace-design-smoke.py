@@ -160,6 +160,9 @@ with sync_playwright() as p:
         instructions = page.evaluate('window.copied')
         assert instructions == memory.locator('blockquote').inner_text()
         assert 'recall_memory' in instructions and 'read_page' in instructions
+        assert all(field in instructions for field in ('releaseId', 'superseded', 'review_workspace_action'))
+        assert all(action in guide_text for action in ('procedure_update', 'alignment', 'procedure_review',
+                                                       'procedure_repair', 'procedure_tasks'))
         assert setup_request in instructions and '/SET-AGENT.md' in instructions
         assert not errors, errors
         page.close()

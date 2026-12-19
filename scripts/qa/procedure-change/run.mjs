@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID as uuid } from 'node:crypto';
 import { evaluate } from '../../../server/src/intelligence/evaluate.ts';
+import { checkAlignment } from './alignment.mjs';
+import { contentClient } from '../../../examples/content/set.mjs';
 import { before, after, title, affectedPages, controls, positives, negatives,
   questions, decisions, options, impactScore } from './fixture.mjs';
 
@@ -80,6 +82,23 @@ const agentId = agents.find(a => a.client_name === 'Proposer').id;
 await api(owner, space + '/mcp/agents/' + agentId,
   { label: 'Proposer', policy: 'granted', reviewTools: ['update_document'] }, 'PATCH');
 assert.equal((await agent('intelligence_status', {})).status, 'disabled');
+if (!legacy) {
+  for (const [actor, action, route] of [
+    [reader, 'procedure_tasks', 'tasks'], [agent, 'procedure_update', 'paths'], [agent, 'alignment', 'paths?alignment'],
+  ]) {
+    const link = await actor('review_workspace_action', { action });
+    assert.equal(link.changed, false);
+    assert.equal(link.reviewUrl, origin + '/app/space/' + spaceId + '/' + route);
+    assert(link.nextStep);
+  }
+  for (const action of ['procedure_review', 'procedure_repair']) {
+    const link = await personal(owner, 'review_workspace_action', { action });
+    assert.equal(link.changed, false);
+    assert.equal(link.reviewUrl, origin + '/app/space/' + spaceId + '/paths?alignment=' +
+      (action === 'procedure_review' ? 'pending' : 'materials'));
+    await api(editor, v1 + '/tools/review_workspace_action', { arguments: { action } }, 'POST', 400);
+  }
+}
 
 // Gold dependencies never go to SET. Keep a stable handle for each material across random UUIDs.
 const ids = {};
@@ -433,12 +452,23 @@ let restored;
 if (legacy) restored = await publish((await review()).digest);
 else {
   assert.equal((await reader('read_page',{ref:ids.source})).markdown,after);
+  const scoped = await api(learner, v1 + '/grants', { scopes: ['courses:read'], resourceId: ids.path });
+  const byPath = contentClient(origin, spaceId, scoped.token);
+  await assert.rejects(byPath.procedure(ids.copyPath), {status:403});
+  await assert.rejects(byPath.document(ids.source), {status:403});
+  await assert.rejects(byPath.tool('review_workspace_action',{action:'procedure_tasks'}), {status:403});
+  const expected = (active, markdown) => ({procedure: {
+    releaseId:active.id,editionId:active.editionId,pageId:ids.source,title,markdown,
+    url:'/app/space/'+spaceId+'/paths?path='+ids.path+'&edition='+active.editionId,
+  }});
+  assert.deepEqual(await byPath.procedure(ids.path),expected(release,after));
   assert.equal((await api(learner,'/pages/' + ids.source)).page.workingCopy,true);
   assert.equal((await api(learner,'/pages/' + ids.desk)).page.superseded,true);
   const revert = {markdown:before,assignees:plan.assignees,excludeIds:[]};
   const {digest} = await api(owner,procedure + '/preview',revert);
   const again = await api(owner,procedure + '/activate',{plan:revert,digest,requestId:uuid()});
   assert.notEqual(again.id,release.id);
+  assert.deepEqual(await byPath.procedure(ids.path),expected(again,before));
   restored = {id:again.editionId};
   assert.equal(restored.id,first.id);
   assert.equal((await api(editor, v1 + '/documents/' + ids.source)).markdown,before);
@@ -465,6 +495,7 @@ const gates = {
   rollbackAnswer: rollback.matchesRestoredSource,
   staleSuppressed: !Object.values(stale).some(Boolean),
   accessAndHistoryProbes: true, // assertions above stop execution on failure
+  ...(!legacy && { onboardingConflictsAndRepairs: await checkAlignment({api,owner,editor,learner}) }),
 };
 console.log(JSON.stringify({ detected, direct, affected, withBacklinks, editorWarning, stale, rollback, firstChoiceScore, scriptedAttempts: results,
   retrieval: { hitRate, meanReciprocalRank, sourceRecall, queries, withheld }, gates }, null, 2));

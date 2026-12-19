@@ -7,6 +7,7 @@ import { accessible } from '../spaces/collections.js';
 import { embedTexts } from '../llm/router.js';
 import { models, rerank } from './models.js';
 import { type Evidence, rank, inspect, terms } from './evidence.js';
+import { approvedRules } from '../learning/procedureRules.js';
 
 export const input = z
   .object({
@@ -129,7 +130,7 @@ export async function intelligence(raw: unknown, ctx: Context, audience: Audienc
           ? '/app/space/' + space + '/pages?memory=' + r.id
           : undefined,
   }));
-  const evidence = inspect(hits);
+  const evidence = inspect(hits, hits.map(h => h.releaseId ? approvedRules(h.title, h.excerpt) : []));
   const ms = Date.now() - started;
   // No queries or private result counts in shared metrics.
   if (!records.some((r) => r.kind === 'linked' || r.kind === 'collection')) {

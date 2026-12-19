@@ -15,10 +15,11 @@ type Task = {
   releaseId: string; title: string; pathId: string; editionId: string;
   assignedAt: string; acknowledgedAt?: string; active: boolean; checks: Check[];
 };
+type Feedback = { question: string; correct: boolean; action: string; explanation: string; retryOptions?: string[] };
 type Detail = Task & {
   markdown?: string;
-  form?: { stage: Stage; items: { question: string; options: string[] }[] };
-  feedback?: { stage: Stage; items: { question: string; correct: boolean; action: string; explanation: string }[] };
+  form?: { stage: Stage; focused?: boolean; items: { question: string; options: string[] }[] };
+  feedback?: { stage: Stage; items: Feedback[] };
 };
 type Report = {
   assigned: number; acknowledged: number;
@@ -38,6 +39,7 @@ export function ProcedureReport({ spaceId, releaseId }: { spaceId: string; relea
       <button type="button" className="set-btn-ghost" onClick={reload}>Refresh results</button>
     </div>
     <p>{report.acknowledged} of {report.assigned} acknowledged</p>
+    {!!report.checks.length && <p className="text-set-dim">Each learner’s deadlines run from their assignment.</p>}
     {report.checks.map(c => {
       const most = Math.max(0, ...(c.misses ?? []));
       return <div key={c.stage} className="mt-2">
@@ -55,6 +57,34 @@ function status(c: Check) {
   if (c.state === 'open') return 'due by ' + date(c.closesAt);
   if (c.state === 'done') return c.total ? c.correct + ' of ' + c.total + ' correct' : 'completed';
   return c.state;
+}
+
+// This local rehearsal is only offered after a committed practice attempt.
+// It never submits a second score or requests answers from a future check.
+function Correction({ item, index }: { item: Feedback; index: number }) {
+  const [retry, setRetry] = useState(false);
+  const [choice, setChoice] = useState('');
+  if (retry && item.retryOptions) return <fieldset className="space-y-1">
+    <legend className="font-semibold">{index}. {item.question}</legend>
+    <p className="text-set-dim">Try again for yourself. This won’t change your scores.</p>
+    {item.retryOptions.map(option => <button key={option} type="button"
+      className="set-btn mr-2 min-h-11" onClick={() => setChoice(option)}>{option}</button>)}
+    {choice && <p role="status">{choice === item.action ? 'Correct' : 'Review this action'} · {item.action}. {item.explanation}</p>}
+  </fieldset>;
+  return <div>
+    <p>{index}. {item.question}</p>
+    <p className="font-semibold">{item.correct ? 'Correct' : 'Review this action'} · {item.action}</p>
+    <p>{item.explanation}</p>
+    {item.retryOptions && <button type="button" className="set-btn min-h-11" onClick={() => setRetry(true)}>
+      Practice this decision again
+    </button>}
+  </div>;
+}
+
+// Refocusing a tab refreshes the list. Reopen the detail when the server
+// advances the window, preserving in-progress choices on ordinary refreshes.
+export function taskWindowKey(checks: Pick<Check, 'stage' | 'state'>[]) {
+  return checks.find(c => c.state === 'open')?.stage ?? 'review';
 }
 
 function ReadTask({ url, onChange }: { url: string; onChange: () => void }) {
@@ -94,7 +124,8 @@ function ReadTask({ url, onChange }: { url: string; onChange: () => void }) {
     {form && <form aria-label={labels[form.stage]} onSubmit={event => { event.preventDefault(); void submit(); }}>
       <h4 className="font-semibold">{labels[form.stage]}</h4>
       <p className="mt-1 text-set-dim">{form.stage === 'practice'
-        ? 'Try the decisions again. Practice leaves your first score unchanged.'
+        ? form.focused ? 'Revisit the decisions you missed. Your first score stays the same.'
+          : 'Try the decisions again. Practice leaves your first score unchanged.'
         : 'Choose one action for each situation. Your first submission is final.'}</p>
       {form.items.map((item, i) => <fieldset className="mt-4 min-w-0" key={i} disabled={busy}>
         <legend className="font-medium">{i + 1}. {item.question}</legend>
@@ -110,11 +141,8 @@ function ReadTask({ url, onChange }: { url: string; onChange: () => void }) {
     </form>}
     {task.feedback && <div role="status" className="space-y-3">
       <h4 className="font-semibold">{labels[task.feedback.stage]} recorded</h4>
-      {task.feedback.items.map((item, i) => <div key={i}>
-        <p>{i + 1}. {item.question}</p>
-        <p className="font-semibold">{item.correct ? 'Correct' : 'Review this action'} · {item.action}</p>
-        <p>{item.explanation}</p>
-      </div>)}
+      {task.feedback.items.map((item, i) =>
+        <Correction key={task.feedback!.stage + i} item={item} index={i + 1} />)}
     </div>}
     {task.acknowledgedAt && !form && !task.feedback &&
       <p role="status">Acknowledged {date(task.acknowledgedAt)}</p>}
@@ -157,7 +185,8 @@ export default function ProcedureTasks({ spaceId }: { spaceId: string }) {
       </button>
       <p className="text-set-dim">{t.acknowledgedAt ? 'Acknowledged' : 'Read and acknowledge'} · Assigned {date(t.assignedAt)}</p>
       {t.checks.map(c => <p key={c.stage}>{labels[c.stage]} · {status(c)}</p>)}
-      {open === t.releaseId && <ReadTask url={base(spaceId) + '/' + t.releaseId} onChange={reload} />}
+      {open === t.releaseId && <ReadTask key={taskWindowKey(t.checks)}
+        url={base(spaceId) + '/' + t.releaseId} onChange={reload} />}
       {!(open === t.releaseId && t.acknowledgedAt && t.checks.some(c => c.state === 'open')) &&
         <Link to={editionUrl(spaceId, t.pathId, t.editionId)} className="inline-flex min-h-11 items-center underline">View text edition</Link>}
     </article>)}

@@ -5,6 +5,7 @@ const styles = `
   h2 { font:600 1.4rem/1.25 var(--lesson-heading, system-ui); margin:0 0 1rem }
   h3 { font:600 1.1rem/1.4 system-ui; margin:1rem 0 .6rem }
   p { margin:.6rem 0; line-height:1.6; white-space:pre-wrap }
+  [role=note] { border-inline-start:3px solid currentColor; padding-inline-start:.8rem; font-weight:600 }
   header, footer { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; margin-block:1rem }
   button, textarea { font:inherit; color:inherit; padding:.6rem .8rem; border:1px solid currentColor; border-radius:.4rem; background:transparent }
   button { min-height:44px; cursor:pointer; font-weight:600 }
@@ -25,6 +26,16 @@ function el(tag, text) {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
   return node;
+}
+function notice(text) {
+  const node = el('p', text);
+  node.setAttribute('role', 'note');
+  return node;
+}
+function authoringNotice(page) {
+  if (page.superseded) return 'Superseded page. Do not follow these instructions.';
+  if (page.workingCopy) return 'This working copy differs from the approved procedure.';
+  return 'Authoring text. Saving here does not approve a procedure.';
 }
 function button(label, action, primary = false) {
   const node = el('button', label);
@@ -68,6 +79,7 @@ class Surface extends HTMLElement {
 export class SetDocument extends Surface {
   connect(client, documentId) {
     return this.mount(() => client.document(documentId), ({ value, main, status, active }) => {
+      const warning = notice(authoringNotice(value));
       const editor = el('textarea');
       editor.value = value.markdown;
       editor.maxLength = 200000;
@@ -83,7 +95,7 @@ export class SetDocument extends Surface {
           const result = await client.save(documentId, revision, editor.value);
           if (!active()) return;
           revision = result.revision;
-          status.textContent = 'Saved.';
+          status.textContent = 'Working copy saved.';
           this.emit('set-document-saved', { documentId, revision });
         } catch (error) {
           if (!active()) return;
@@ -91,6 +103,7 @@ export class SetDocument extends Surface {
           if (error.status === 409) {
             const latest = await client.document(documentId).catch(() => null);
             if (latest && active()) {
+              warning.textContent = authoringNotice(latest);
               conflict.append(el('h3', 'Latest saved text'), el('p', latest.markdown),
                 button('Keep my text for editing', () => {
                   revision = latest.revision;
@@ -103,7 +116,7 @@ export class SetDocument extends Surface {
         } finally { save.disabled = false; editor.readOnly = false; }
       }, true);
       editor.oninput = () => { status.textContent = 'Unsaved changes'; };
-      main.append(el('h2', value.title), editor, save, conflict);
+      main.append(el('h2', value.title), warning, editor, save, conflict);
     });
   }
 }
@@ -111,7 +124,7 @@ export class SetDocument extends Surface {
 export class SetLesson extends Surface {
   connect(client, pathId, editionId) {
     return this.mount(() => client.read(pathId, editionId), ({ value, main, status, active }) => {
-      const { snapshot, receipts, number } = value.edition;
+      const { snapshot, receipts, number, procedureState } = value.edition;
       const done = new Set(receipts.map(r => r.index));
       const first = snapshot.lessons.findIndex((_, i) => !done.has(i));
       const show = (index, focus) => {
@@ -120,7 +133,11 @@ export class SetLesson extends Surface {
         title.tabIndex = -1;
         status.textContent = '';
         main.replaceChildren(el('h2', snapshot.title),
-          el('p', `Edition ${number} · Lesson ${index + 1} of ${snapshot.lessons.length}`), title);
+          el('p', `Edition ${number} · Lesson ${index + 1} of ${snapshot.lessons.length}`));
+        if (procedureState) main.append(notice(procedureState === 'current'
+          ? 'Current procedure. Open My Tasks in SET to acknowledge your assigned update.'
+          : 'Historical edition. This wording is no longer in effect.'));
+        main.append(title);
         if (lesson.note) main.append(el('p', lesson.note));
         main.append(el('p', lesson.markdown));
         if (lesson.recall) {
@@ -151,7 +168,9 @@ export class SetLesson extends Surface {
           ack.disabled = done.has(index);
         }
         controls();
-        footer.append(previous, next, ack);
+        footer.append(previous, next);
+        if (!procedureState) footer.append(ack);
+        else if (done.has(index)) footer.append(el('p', 'Acknowledged for this edition.'));
         main.append(footer);
         if (focus) title.focus();
       };

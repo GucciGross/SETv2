@@ -48,9 +48,9 @@ This setup is for a trusted local machine. Read [Operating SET](#operating-set) 
 
 ### Keep a procedure current
 
-For a single text lesson, choose **Learning Paths → Prepare update**. Review the proposed wording and affected materials, check the audience and optionally add decision checks. Editors send the proposal to an owner. Only an owner can activate it. Learners open the approved edition from **My Tasks**. Another release is needed to change the approved text or audience.
+For a single text lesson, choose **Learning Paths → Prepare update**. Compare the proposed wording with approved procedures and check affected materials and learners. Optionally include future viewers and add decision checks. Editors send the proposal to an owner for approval. Learners use **My Tasks** to read the approved edition, practise missed decisions and take a separate day-seven check.
 
-This opt-in workflow works without an AI provider. Activation pauses affected training, including linked quizzes and enrollment rules. Review the [scope, limits and test results](docs/PROCEDURE_CHANGES.md) before using it.
+Open **Learning Paths → Alignment overview** to see pending decisions, conflicting rules, paused materials and learner results. Open a report to check which edition the shared agent reader returns. Owners can review corrections without resetting the team's acknowledgements. This opt-in workflow runs without an AI provider. Review the [scope, limits and test results](docs/PROCEDURE_CHANGES.md) before using it.
 
 ### Bring your own material
 
@@ -137,6 +137,8 @@ Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/
 ### Connect agents with MCP
 
 Give your agent the [SET agent instructions](web/public/SET-AGENT.md) and your MCP endpoint. The file includes Hermes and Codex setup, a read-only permission check, example workflows and a searchable tool index. Download it from `/SET-AGENT.md` on your SET web server.
+
+For procedure questions, have the agent verify the approved text and cite its edition. The [agent workflow](docs/WORKSPACE_ACTIONS.md#approved-procedures) explains how to hand decisions back to people in SET. A course-scoped integration can [resolve the current approved procedure](docs/CONTENT_API.md#look-up-an-approved-procedure) even after a rollback.
 
 See [Hermes on Slack and agent workflows](docs/HERMES_SLACK.md) for the optional gateway plugin, individual tool permissions, work handoffs, signed decisions, training automation and proactive alerts.
 

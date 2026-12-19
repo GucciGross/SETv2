@@ -1,6 +1,6 @@
 # SET agent instructions
 
-Give this file and the trusted SET endpoint to your agent. Keep credentials in the client's secure configuration. The first part covers connection and daily work. The [tool index](#tool-index) is a lookup table for specific tasks.
+Give this file and the trusted SET endpoint to your agent. Keep credentials in the client's secure configuration. For changes to workplace instructions, follow [approved procedures](#approved-procedures). Use the [tool index](#tool-index) to look up specific tasks.
 
 ## First message to the agent
 
@@ -124,7 +124,7 @@ Check HTTP status, JSON-RPC `error` and `result.isError` before reading `result.
 
 Use an independently authorized, workspace-specific `tools:call` grant. The operator selects 1–32 exact tool names for up to 15 minutes. A proposal requires both `request_approval` and its target. Keep the grant in a secret store. An MCP token, a SET login session and a tool grant serve different purposes.
 
-- Discover schemas with `GET /api/v1/tools` or `GET /api/v1/openapi.json`. Check the actual grant's names separately. Over REST, `get_agent_permissions` returns role and transport information only.
+- Start with `GET /api/v1/` for discovery. Check `agentGuide` and `currentProcedure` when present. Find schemas with `GET /api/v1/tools` or `GET /api/v1/openapi.json`. Check the actual grant's names separately. Over REST, `get_agent_permissions` returns role and transport information only.
 - Call `POST /api/v1/spaces/{spaceId}/tools/{toolName}` with the grant as a bearer header. Supply the operator's workspace UUID. Read `result` on success. For example, the body for `recall_memory` is shown below. Run it only for an authorized lookup.
 
 ```json
@@ -142,12 +142,48 @@ The examples below use synthetic IDs and content. They show MCP `tools/call` par
 ### Find an answer and show the evidence
 
 1. For a known document, start with `recall_memory`. Recheck known IDs with `pageId`. For a broader question, use `search_intelligence` for ranked sources or `ask_intelligence` for an answer. Check `intelligence_status` for indexing coverage.
-2. Read the source before relying on a snippet. Use `read_page` with the page ID as `ref`, `read_document` for revision-bound Markdown, `search_knowledge` for notebook passages and `search_indexed_files` for files or transcript timestamps. Check authorized collections separately.
+2. Read the source before relying on a snippet. Use `read_page` with the page ID as `ref` for current guidance, `read_document` for the editable copy, `search_knowledge` for notebook passages and `search_indexed_files` for files or transcript timestamps. Check authorized collections separately.
 3. Cite the source title, returned link, revision or update time and locator when available. Distinguish indexing progress from answer confidence. Report percentages only when grounded in the result. If sources conflict, show the disagreement and what remains uncertain. A live page can differ from an assigned course edition.
 
 ```json
 {"name":"search_intelligence","arguments":{"query":"opening checklist","limit":5}}
 ```
+
+### Approved procedures
+
+**Verify what applies now.** Find the workspace page with `recall_memory`. Recheck a known ID with `pageId`, then use that ID as `ref` in `read_page`. Read the full rule and exceptions. These lookups work without an AI provider.
+
+```json
+{"name":"read_page","arguments":{"ref":"10000000-0000-4000-8000-000000000002"}}
+```
+
+With a `tools:call` grant allowing `read_page`, the REST equivalent is `POST /api/v1/spaces/{spaceId}/tools/read_page` with `{"arguments":{"ref":"10000000-0000-4000-8000-000000000002"}}`. Read `result`. The MCP resource `set://pages/{pageId}` supplies Markdown only. Use the tool for approval metadata.
+
+For an integration authorized with `courses:read` on a known path, use `GET /api/v1/spaces/{spaceId}/courses/{pathId}/procedure`. The `procedure` object contains `releaseId`, `editionId`, `pageId`, `title`, `markdown` and `url` for the current approval. A 404 can mean the path is unavailable, withheld or an ordinary course. Never substitute an earlier edition or a draft.
+
+- Check `superseded` first. Treat `superseded: true` and `read_course_edition` results with `edition.procedureState: "superseded"` as history only. Never use them to tell someone what to do now.
+- A current managed page returns `releaseId`. Cite the approved title, release and returned `url` when available. If the release changed, discard the prior answer. A rollback can reuse an edition with a new release ID. A high edition number, recent edit, old receipt or missing release ID cannot establish approval.
+- Use `read_document` only for authoring. A `workingCopy` can differ from the approved text. If the source is unavailable, two approved instructions disagree or a title resolves to the wrong page, withhold the disputed instruction. Report the uncertainty and direct an authorized editor or owner to **Alignment overview**.
+
+**When a rule changes**, an editor or owner can use `inspect_training_impact` with `pageId` for direct course and activity placements. Flag `truncated` results. The full **Prepare update** preview also checks dependent copies, quizzes, enrollment rules and other approved procedures. Help the person draft the change, exceptions and distinct first and delayed scenarios. Leave the proposal, audience selection, approval and repair decisions to people in SET. A document edit, course publication or `request_approval` for another action cannot activate a procedure.
+
+**Hand off in SET.** Check the deployed `review_workspace_action` schema for these actions. Learning Paths must be enabled. Return the verified `reviewUrl` and `nextStep` to the person. A response with `changed: false` means only a link was created. The paths below are relative to `/app/space/{spaceId}/` on the trusted SET origin.
+
+| Action | Who opens it | Destination and decision |
+| --- | --- | --- |
+| `procedure_update` | Editor or owner | `paths` → **Prepare update** on a single text lesson. Review affected materials, conflicting rules, existing learners, optional future viewers and decision checks. Use `paths?procedure={pathId}` for a verified path. |
+| `alignment` | Editor or owner | `paths?alignment` → **Conflicts** or **View report**. Compare submissions and missed windows with first and day-seven accuracy. The agent check verifies approved text and links by title and ID. Check this agent's actual permissions separately. |
+| `procedure_review` | Owner | `paths?alignment=pending` → review the exact proposal and approve or reject it. Refresh a stale review. |
+| `procedure_repair` | Owner | `paths?alignment=materials` → compare saved corrections with the approved text. Restore eligible pages and paths, create a replacement quiz or close a retired item. Keep earlier editions, attempts and receipts intact. |
+| `procedure_tasks` | Member | `tasks` → **Procedure updates**. The assigned learner acknowledges and answers personally. A known personal assignment opens at `tasks?release={releaseId}`. |
+
+```json
+{"name":"review_workspace_action","arguments":{"action":"alignment"}}
+```
+
+**New viewers.** Owners can opt into enrollment for viewers who join after approval. The release must remain current and its approver must still be an owner. Existing members need explicit selection. Avoid creating a separate training rule for the same audience.
+
+**Learners.** The personal **My Tasks** screen shows each learner's actual schedule. `list_my_tasks` alone cannot establish whether a procedure check is due. When checks are enabled, the first window runs until hour 48 after assignment. Practice then focuses on missed decisions until hour 156. A repeated miss offers ungraded rehearsal. A different check opens at hour 156 through hour 180. SET issues in-app reminders for unfinished stages. Never send duplicate reminders, disclose answer keys, complete a learner's work or treat acknowledgement as demonstrated understanding.
 
 ### Edit, consolidate or restore documents
 
@@ -205,6 +241,8 @@ Find the agent and sponsor with `list_workspace_agents`. Use `create_handoff` wi
 
 ### Build training and report progress
 
+Use this workflow for ordinary courses. For a managed procedure, follow [approved procedures](#approved-procedures) and leave paused delivery off.
+
 1. Confirm the source, intended learners, due date, passing threshold and whether enrollment should recur. For private human review, use `prepare_course_draft` and return its review URL. This creates an unassigned draft and needs no access to existing private drafts.
 2. Use `create_learning_path` for linked pages or `create_course` for independent lessons. Use `review_course_changes` to obtain the digest. After confirmation, publish the exact reviewed snapshot with `publish_course_edition`. Verify the returned edition ID.
 3. Use `create_training_exam` for multiple-choice and manually graded open questions. Keep answer keys out of learner messages. Employees complete their own exams and acknowledgments.
@@ -236,7 +274,7 @@ Finish with what changed, the verified source or resource link, relevant revisio
 
 ## Tool index
 
-This snapshot covers all 220 names in the self-hosted registry at revision `79e1b80`. Cloud editions, older versions, enabled features and individual grants can differ. Always follow the live schema and permissions. The index lists required top-level keys only. A dash means the schema declares none. Nested fields, alternatives, role checks and other runtime requirements still apply.
+This snapshot covers all 220 names in the self-hosted registry. Cloud editions, older versions, enabled features and individual grants can differ. Always follow the live schema and permissions. The index lists required top-level keys only. A dash means the schema declares none. Nested fields, alternatives, role checks and other runtime requirements still apply.
 
 **R** requires `mcp:read`. **W** requires write access. **D** additionally requires `mcp:drafts`. These marks describe scopes only. Human decisions and verified gateway callbacks remain reserved for their respective callers.
 
@@ -263,7 +301,7 @@ This snapshot covers all 220 names in the self-hosted registry at revision `79e1
 | Tool | Scope | Purpose | Required keys |
 | --- | --- | --- | --- |
 | `propose_page_merge` | W | Propose a page consolidation | `requestId`, `sources`, `title`, `markdown`, `explanation` |
-| `read_document` | R | Read Markdown and revision | `documentId` |
+| `read_document` | R | Read editable Markdown and its revision for authoring | `documentId` |
 | `create_document` | W | Create a Markdown document with a revision | `body` |
 | `update_document` | W | Replace Markdown at a reviewed revision | `documentId`, `body` |
 | `bulk_update_documents` | W | Preview or atomically apply up to 25 Markdown edits | `edits` |
@@ -279,7 +317,7 @@ This snapshot covers all 220 names in the self-hosted registry at revision `79e1
 | Tool | Scope | Purpose | Required keys |
 | --- | --- | --- | --- |
 | `list_pages` | R | List pages | — |
-| `read_page` | R | Read page | `ref` |
+| `read_page` | R | Read guidance by ID or exact title. Check `superseded` and `releaseId` | `ref` |
 | `read_page_backlinks` | R | Read page backlinks and mentions | `ref` |
 | `create_page` | W | Create page | `title` |
 | `append_to_page` | W | Append to page | `ref`, `markdown` |
@@ -392,7 +430,7 @@ This snapshot covers all 220 names in the self-hosted registry at revision `79e1
 | Tool | Scope | Purpose | Required keys |
 | --- | --- | --- | --- |
 | `clone_learning_path` | W | Clone learning path | `ref` |
-| `inspect_training_impact` | R | Inspect training dependencies | `pageId` |
+| `inspect_training_impact` | R | Inspect direct course and activity placements | `pageId` |
 | `prepare_course_draft` | W | Prepare a private course draft | `requestId`, `title`, `lessons` |
 | `review_course_changes` | R | Review changes since publication | `pathId` |
 | `list_learning_paths` | R | List live learning paths and my progress | — |
@@ -407,7 +445,7 @@ This snapshot covers all 220 names in the self-hosted registry at revision `79e1
 | `create_course` | W | Create an independent course and lesson pages | `body` |
 | `publish_course_edition` | W | Publish a reviewed course edition | `pathId`, `body` |
 | `list_course_editions` | R | List published course editions | `pathId` |
-| `read_course_edition` | R | Read a published course edition | `pathId`, `editionId` |
+| `read_course_edition` | R | Read frozen text and check `edition.procedureState` where present | `pathId`, `editionId` |
 | `list_course_edition_assignments` | R | List members assigned to a course edition | `pathId`, `editionId` |
 | `assign_course_edition` | W | Add members to a published edition | `pathId`, `editionId`, `body` |
 
@@ -470,7 +508,7 @@ This snapshot covers all 220 names in the self-hosted registry at revision `79e1
 | `get_credit_balance` | R | Get credit balance | — |
 | `grant_credits` | W | Grant credits | `amountUsd` |
 | `daily_brief` | R | Get daily brief | — |
-| `review_workspace_action` | R | Review an action in SET | `action` |
+| `review_workspace_action` | R | Get a human review link, including [procedure actions](#approved-procedures) | `action` |
 | `list_work_surfaces` | R | List available work surfaces | — |
 | `list_workspace_members` | R | List workspace members | — |
 | `get_activity_heatmap` | R | Get workspace activity by day | — |

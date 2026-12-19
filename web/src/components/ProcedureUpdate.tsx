@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
-import { pathUrl, type PathSummary } from '../lib/learningPaths';
+import { editionUrl, pathUrl, type PathSummary } from '../lib/learningPaths';
 import { checkPlan, startPlan, type ImpactPreview, type Procedure, type UpdatePlan } from '../lib/procedureUpdate';
 import { useApiResource } from '../lib/useApiResource';
 import { uuid } from '../lib/utils';
@@ -55,6 +55,8 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
   const alert = useRef<HTMLDivElement>(null);
   const count = plan.assignees.length;
   const live = preview?.liveMarkdown ?? source.markdown;
+  const dependencies = preview?.dependencies ?? [];
+  const blocked = dependencies.some(d => d.conflict);
   const selected = new Map(eligible.map(m => [m.id, m.name]));
   const learners = plan.assignees.map(id => selected.get(id) ?? 'Member unavailable');
   const matches = eligible.filter(m => m.name.toLowerCase().includes(query.trim().toLowerCase()));
@@ -63,7 +65,7 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
   useLayoutEffect(() => { if (problem) alert.current?.focus(); }, [problem]);
 
   async function inspect() {
-    const invalid = checkPlan(plan);
+    const invalid = checkPlan(plan, eligible);
     if (invalid) return setProblem(invalid);
     setBusy(true);
     setProblem('');
@@ -109,6 +111,7 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
     </header>
     {result ? <div role="status" className="space-y-4">
       <p>{result === 'activate' ? (count ? `The approved text was assigned to ${count} ${count === 1 ? 'learner' : 'learners'}.` :
+        plan.onboardViewers ? 'The approved text will be assigned to new viewers when they join.' :
         'The approved text is available. No learners were assigned.') : result === 'submit' ?
         'An owner can review this proposal by opening Prepare update on this path. No lessons have changed.' :
         'The proposal was closed. No lessons have changed.'}</p>
@@ -133,7 +136,7 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
           </label>
           <fieldset className="min-w-0">
             <legend className={heading}>Assign to learners ({count})</legend>
-            <p className="my-1 max-w-prose text-set-dim">Check the suggested list. Select up to 100 people or leave it empty to publish without assigning.</p>
+            <p className="my-1 max-w-prose text-set-dim">Check the suggested list. You can keep the current learners and add up to 100 more. Leave it empty to skip current members.</p>
             {eligible.length > 8 && <input type="search" className="set-input my-2 max-md:text-base" placeholder="Find a learner"
               aria-label="Find a learner" value={query} onChange={e => setQuery(e.target.value)} />}
             <div className="max-h-56 divide-y divide-set-border overflow-y-auto border-y border-set-border">
@@ -147,6 +150,14 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
             {!!count && <button className="min-h-11 underline underline-offset-4"
               onClick={() => setPlan({ ...plan, assignees: [] })}>Clear selection</button>}
           </fieldset>
+          <div>
+            <label className="flex min-h-11 items-center gap-2 font-medium">
+              <input type="checkbox" className="size-4 accent-set-accent" checked={!!plan.onboardViewers}
+                onChange={e => setPlan({ ...plan, onboardViewers: e.target.checked })} />
+              Assign to new viewers who join later
+            </label>
+            <p className="max-w-prose text-set-dim">While this release is current, each new viewer gets their own assignment and assessment dates. Choose existing members above.</p>
+          </div>
           <ProcedureScenarios forms={plan.forms} onChange={forms => {
             if (!forms) savedForms.current = plan.forms;
             setPlan({ ...plan, forms: forms && !plan.forms ? savedForms.current ?? forms : forms });
@@ -185,9 +196,22 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
             </ul>
             {preview.truncated && <p role="alert" className="mt-2 text-set-warn">The materials list is incomplete. Resolve the outstanding matches before approval.</p>}
           </section>
+          {!!dependencies.length && <section aria-label="Related approved procedures">
+            <h2 className={heading}>Related approved procedures</h2>
+            {blocked && <p role="alert" className="my-2 text-set-err">Resolve conflicting instructions before submitting this update. Edit the proposal or review the other procedure.</p>}
+            <ul className="divide-y divide-set-border">
+              {dependencies.map(d => <li key={d.releaseId} className="py-3">
+                <Link className="font-medium underline underline-offset-4" target="_blank" rel="noopener noreferrer"
+                  to={editionUrl(spaceId,d.pathId,d.editionId)}>{d.title} (opens in a new tab)</Link>
+                <p className={d.conflict ? 'text-set-err' : 'text-set-dim'}>{d.reason}</p>
+                <p className="mt-1 whitespace-pre-wrap">{d.excerpt}</p>
+              </li>)}
+            </ul>
+          </section>}
           <section>
             <h2 className={heading}>Learners to notify ({count})</h2>
             <p>{learners.join(', ') || 'No learners selected.'}</p>
+            <p className="mt-1 font-medium">{plan.onboardViewers ? 'New viewers will also receive this procedure when they join.' : 'New viewers will not be enrolled automatically.'}</p>
           </section>
           <ProcedureScenarios forms={plan.forms} />
           <p className="max-w-prose border-l-2 border-set-accent pl-3">Approval updates the source page and publishes a fixed edition to the workspace. Previous acknowledgements stay on record.</p>
@@ -208,10 +232,10 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
           {!preview || dirty ? <button className={primary} disabled={busy} onClick={() => void inspect()}>
             {busy ? 'Checking…' : dirty ? 'Refresh preview' : 'Preview update'}
           </button> : <>
-            {(!pending || canApprove) && <button className={primary} disabled={busy || preview.truncated}
+            {(!pending || canApprove) && <button className={primary} disabled={busy || preview.truncated || blocked}
               onClick={() => void send({ action: canApprove ? 'activate' : 'submit',
                 body: { plan, digest: preview.digest, requestId: uuid(), proposalId: pending?.id } })}>
-              {busy ? 'Saving…' : !canApprove ? 'Send for owner review' : count ? 'Approve and assign' : 'Approve and publish'}
+              {busy ? 'Saving…' : !canApprove ? 'Send for owner review' : count || plan.onboardViewers ? 'Approve and assign' : 'Approve and publish'}
             </button>}
           </>}
         </>}

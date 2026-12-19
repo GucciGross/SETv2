@@ -62,6 +62,7 @@ export function contentClient(origin, spaceId, token) {
     review: path => request('/courses/' + id(path) + '/review'),
     publish: (path, digest) => request(editions(path), 'POST', { digest }),
     list: (path, before) => request(editions(path) + (before ? '?before=' + encodeURIComponent(before) : '')),
+    procedure: path => request('/courses/' + id(path) + '/procedure'),
     read: (path, edition) => request(item(path, edition)),
     listAssignments: (path, edition) => request(item(path, edition) + '/assignments'),
     // Append members. Sending an earlier roster again never removes later assignments.

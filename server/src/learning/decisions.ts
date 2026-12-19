@@ -9,6 +9,8 @@ import { requireSpace } from '../lib/http.js';
 import { mcpActor } from '../mcp/actor.js';
 import { gradeAttempt, normalizeQuizItems, stripAnswers } from '../study/quiz.js';
 import { requireSurface } from '../surfaces.js';
+import { followUpProcedures, windows } from './followups.js';
+export { windows };
 
 const unique = (values: string[]) =>
   new Set(values.map(s => s.toLowerCase().replace(/\s+/g, ' '))).size === values.length;
@@ -25,7 +27,8 @@ type Forms = z.infer<typeof decisionSchema>;
 
 // Runs once inside approval. Reuse an edition receipt on rollback, but never
 // infer acknowledgement of this release from a previous assignment.
-export async function enrollDecisions(db: PoolClient, releaseId: string, learners: string[], forms?: Forms) {
+export async function enrollDecisions(db: PoolClient, releaseId: string, learners: string[], forms?: Forms, onboardViewers = false) {
+  if (onboardViewers) await db.query('INSERT INTO procedure_onboarding(release_id) VALUES($1)', [releaseId]);
   if (forms) {
     const json = JSON.stringify(decisionSchema.parse(forms));
     await db.query('INSERT INTO procedure_decision_forms(release_id,digest,forms) VALUES($1,$2,$3)',
@@ -38,7 +41,6 @@ export async function enrollDecisions(db: PoolClient, releaseId: string, learner
 
 const stages = ['immediate', 'practice', 'delayed'] as const;
 type Stage = typeof stages[number];
-const windows = { immediate: [0, 48], practice: [48, 156], delayed: [156, 180] };
 const submission = z.union([
   z.object({ stage: z.literal('ack') }).strict(),
   z.object({ stage: z.enum(stages), answers: z.array(z.number().int().nonnegative()).min(1).max(8) }).strict(),
@@ -56,7 +58,17 @@ function period(row: Row, stage: Stage) {
   const expired = stage === 'delayed' ? time > closes : time >= closes;
   return { opensAt: new Date(opens), closesAt: new Date(closes), expired, open: time >= opens && !expired };
 }
-const cases = (forms: Forms, stage: Stage) => stage === 'delayed' ? forms.delayed : forms.immediate;
+// Retest missed decisions. Use the full set for learners who missed the
+// first session or answered everything correctly. Older full-set attempts
+// retain their original indexes when reopened.
+function cases(forms: Forms, stage: Stage, results: Row['results']) {
+  if (stage === 'delayed') return forms.delayed;
+  const first = results.immediate;
+  if (stage !== 'practice' || !first || results.practice?.answers.length === forms.immediate.length)
+    return forms.immediate;
+  const misses = forms.immediate.filter((q, i) => first.answers[i] !== q.answerIndex);
+  return misses.length ? misses : forms.immediate;
+}
 
 // Explicit projections only. A list, closed window or historical read must
 // never include a question bank, the learner's selected options or a key.
@@ -75,12 +87,16 @@ function task(row: Row) {
   if (!row.forms || !row.results.ack) return detail;
   const stage = stages.find(s => period(row, s).open);
   if (!stage) return detail;
-  const questions = cases(row.forms, stage);
+  const questions = cases(row.forms, stage, row.results);
   const result = row.results[stage];
-  if (!result) return { ...summary, form: { stage, items: stripAnswers(normalizeQuizItems(questions)) } };
+  if (!result) return { ...summary, form: { stage, focused: questions !== row.forms.immediate && stage === 'practice',
+    items: stripAnswers(normalizeQuizItems(questions)) } };
+  const first = row.results.immediate;
   return { ...detail, feedback: { stage, items: questions.map((q, i) => ({
     question: q.question, correct: result.answers[i] === q.answerIndex,
     action: q.options[q.answerIndex], explanation: q.explanation,
+    ...(stage === 'practice' && first && first.answers[row.forms!.immediate.indexOf(q)] !== q.answerIndex &&
+      result.answers[i] !== q.answerIndex ? { retryOptions: q.options } : {}),
   })) } };
 }
 
@@ -118,7 +134,7 @@ async function record(db: PoolClient, row: Row, user: string, body: z.infer<type
       VALUES($1,$2,0) ON CONFLICT DO NOTHING`, [row.edition_id, user]);
   } else {
     if (!row.results.ack || !row.forms || !period(row, stage).open) return 'This check is not open.';
-    const questions = cases(row.forms, stage);
+    const questions = cases(row.forms, stage, row.results);
     if (answers.length !== questions.length || answers.some((answer, i) => answer >= questions[i].options.length))
       return 'Choose one of the available actions for each decision.';
     correct = gradeAttempt(normalizeQuizItems(questions), { ...answers }).autoScore;
@@ -134,6 +150,7 @@ export async function decisionRoutes(app: FastifyInstance) {
   app.get<{ Params: Scope }>(base, async (req, reply) => {
     const { spaceId } = req.params;
     if (!await personal(req, reply, spaceId)) return;
+    await followUpProcedures({ spaceId, userId: req.user!.id });
     const rows = await pool.query<Row>(selection + source + ' ORDER BY active DESC,e.assigned_at DESC,r.id',
       [spaceId, req.user!.id]);
     return { tasks: rows.rows.map(task) };
@@ -184,23 +201,30 @@ export async function decisionRoutes(app: FastifyInstance) {
     const { spaceId, releaseId } = req.params;
     if (!await personal(req, reply, spaceId, true)) return;
     if (!uuid.safeParse(releaseId).success) return missing(reply);
-    const { rows: [row] } = await pool.query(`SELECT f.forms,r.approved_at AS assigned_at,
-      statement_timestamp() AS current_time_db,
+    const { rows: [row] } = await pool.query(`SELECT f.forms,
       (SELECT count(*)::int FROM procedure_enrollments WHERE release_id=r.id) AS assigned,
       (SELECT count(*)::int FROM procedure_responses WHERE release_id=r.id AND stage='ack') AS acknowledged,
-      (SELECT jsonb_object_agg(stage,answers) FROM (
-        SELECT stage,jsonb_agg(answers) AS answers FROM procedure_responses
-        WHERE release_id=r.id AND stage<>'ack' GROUP BY stage
+      (SELECT jsonb_object_agg(stage,stats) FROM (
+        SELECT checks.stage,jsonb_build_object(
+          'answers',jsonb_agg(p.answers) FILTER (WHERE p.answers IS NOT NULL),
+          'missing',count(*) FILTER (WHERE p.answers IS NULL AND
+            CASE WHEN checks.stage='delayed' THEN statement_timestamp() > e.assigned_at + checks.duration
+              ELSE statement_timestamp() >= e.assigned_at + checks.duration END)) AS stats
+        FROM procedure_enrollments e CROSS JOIN (VALUES
+          ${stages.map(stage => "('" + stage + "',interval '" + windows[stage][1] + " hours')").join(',')}
+        ) AS checks(stage,duration)
+        LEFT JOIN procedure_responses p ON p.release_id=e.release_id AND p.user_id=e.user_id AND p.stage=checks.stage
+        WHERE e.release_id=r.id GROUP BY checks.stage
       ) scores) AS responses
       FROM procedure_releases r LEFT JOIN procedure_decision_forms f ON f.release_id=r.id
       WHERE r.space_id=$1 AND r.id=$2`, [spaceId, releaseId]);
     if (!row) return missing(reply);
     const checks = row.forms ? stages.map(stage => {
-      const responses: number[][] = row.responses?.[stage] ?? [];
+      const responses: number[][] = row.responses?.[stage]?.answers ?? [];
       const completed = responses.length;
-      const missing = period(row, stage).expired ? row.assigned - completed : 0;
+      const missing = row.responses?.[stage]?.missing ?? 0;
       if (stage === 'practice') return { stage, completed, missing };
-      const questions = cases(row.forms, stage);
+      const questions: Forms['immediate'] = row.forms[stage];
       const misses = questions.map((q, i) => responses.filter(answers => answers[i] !== q.answerIndex).length);
       const total = completed * questions.length;
       return { stage, completed, missing, misses, total, correct: total - misses.reduce((a,b) => a+b, 0) };

@@ -50,3 +50,11 @@ jobs:
           test -s "$RUNNER_TEMP/set-entry.js"
           SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 node server/learning-path-smoke.mjs
           SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 python3 web/scripts/mcp-consent-smoke.py
+          # Same isolated build, independent synthetic workspaces. Install only
+          # locked dependencies needed by SET's scoring code on the runner.
+          npm ci --prefix server --ignore-scripts --no-audit --no-fund
+          export SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 SET_TEST_PROCEDURE_RELEASE=1
+          node --experimental-strip-types --test scripts/qa/procedure-change/checks.test.mjs
+          python3 scripts/qa/procedure-change/study.py --self-test
+          node --experimental-strip-types scripts/qa/procedure-change/run.mjs --gate
+          python3 scripts/qa/procedure-change/links.py

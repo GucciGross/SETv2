@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, CalendarPlus, Check, Copy, Download, FileDiff, FileUp, Files, Loader2, Pencil, Plus, Puzzle, Search, Users } from 'lucide-react';
+import { ArrowRight, CalendarPlus, Check, ClipboardList, Copy, Download, FileDiff, FileUp, Files, Loader2, Pencil, Plus, Puzzle, Search, Users } from 'lucide-react';
+import AlignmentOverview from '../components/AlignmentOverview';
 import H5PCollection from '../components/h5p/H5PCollection';
 import type { TrainingPreview } from '../lib/trainingImport';
 import { refresherTitle } from '../lib/sopChanges';
@@ -37,6 +38,8 @@ async function download(spaceId: string, file: 'gradebook.csv' | 'assignments.ic
 export default function PathsView() {
   const { spaceId } = useParams();
   const userId = useApp(s => s.user?.id);
+  const role = useApp(s => s.spaces.find(item => item.id === spaceId)?.role);
+  const pathsEnabled = useApp(s => s.currentSpaceId === spaceId && s.surfaces.paths);
   const params = new URLSearchParams(useLocation().search);
   if (!spaceId || !userId) return null;
   // An assigned task must never fall through to the current live path, even
@@ -49,10 +52,13 @@ export default function PathsView() {
     }
     return <AssignedEdition key={spaceId + userId} spaceId={spaceId} pathId={pathId} editionId={editionId} />;
   }
-  return <PathList key={spaceId + userId} spaceId={spaceId} userId={userId} />;
+  if (params.has('alignment') && pathsEnabled && (role === 'owner' || role === 'editor')) {
+    return <AlignmentOverview key={spaceId + userId + role + (params.get('review') ?? '')} spaceId={spaceId} owner={role === 'owner'} />;
+  }
+  return <PathList key={spaceId + userId} spaceId={spaceId} userId={userId} pathsEnabled={pathsEnabled} />;
 }
 
-function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
+function PathList({ spaceId, userId, pathsEnabled }: { spaceId: string; userId: string; pathsEnabled: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
   const pages = useApp(s => s.pages);
@@ -169,6 +175,11 @@ function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
       <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 sm:mb-8">
         <h1 className="set-display text-4xl sm:text-[2.625rem]">Learning Paths</h1>
         <div className="flex flex-wrap items-center gap-2">
+          {builtIn && pathsEnabled && <Link className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5 aria-disabled:opacity-50"
+            aria-disabled={!!editing || !!assigning} tabIndex={editing || assigning ? -1 : undefined}
+            onClick={event => { if (editing || assigning) event.preventDefault(); }} to={pathUrl(spaceId) + '?alignment'}>
+            <ClipboardList size={16} aria-hidden /> Alignment overview
+          </Link>}
           {!!mine.length && <button className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5 text-sm"
             onClick={() => void download(spaceId, 'assignments.ics')} title="Download due dates as an .ics file">
             <CalendarPlus size={15} /> Calendar

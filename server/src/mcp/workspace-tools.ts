@@ -22,6 +22,7 @@ import { searchWorkspace } from '../spaces/search.js';
 import {answer,progress} from '../intelligence/answers.js';
 import { intelligence, intelligenceTool } from '../intelligence/engine.js';
 import { readGuidance } from '../intelligence/guidance.js';
+import { readPageDescription, taskDescription } from '../agents/procedures.js';
 import { memoryTool, recallMemory } from '../spaces/memory.js';
 import { listMyTasks } from '../team/tasks.js';
 import { notificationFeed } from '../team/notifications.js';
@@ -120,7 +121,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'list_pages',
     title: 'List pages',
-    description: 'List all non-deleted pages (id, title, icon, hierarchy) in the workspace.',
+    description: 'List current workspace pages (id, title, icon, hierarchy). Omits templates and superseded material.',
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
@@ -131,7 +132,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'read_page',
     title: 'Read page',
-    description: 'Read current guidance by ID or exact title. A managed procedure returns its approved text. An ID may return superseded history, never use that text for current actions.',
+    description: readPageDescription,
     inputSchema: { type: 'object', properties: { ref: { type: 'string', description: 'Page id or exact title' } }, required: ['ref'] },
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
@@ -293,7 +294,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'list_my_tasks',
     title: 'List my tasks',
-    description: 'Find what I can resume. The paths list contains live assignments and their due dates. For editionAssignments use /app/space/<spaceId>/paths?path=<pathId>&edition=<editionId> to read the assigned text. The optional started list contains other courses I began. Includes my progress, next lessons, practice counts, next review time and open workspace checkboxes. For early rehearsal, link to /app/space/<spaceId>/practice?view=plan in the current workspace.',
+    description: taskDescription,
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
@@ -327,7 +328,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'list_notifications',
     title: 'List my notifications',
-    description: 'List my assignments, upcoming deadlines, mentions and comments in this workspace.',
+    description: 'List my assignments, upcoming deadlines, mentions and comments in this workspace. Procedure assignments, reminders and owner reviews stay in the personal SET inbox.',
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',

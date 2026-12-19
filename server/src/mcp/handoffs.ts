@@ -44,6 +44,14 @@ const destinations: Record<string, Destination> = {
     nextStep: 'Review any command yourself before entering it in the workspace console.' },
   training_import: { role: 'editor', path: 'paths?import', surface: 'paths',
     nextStep: 'Choose training files and check the lesson preview before publishing.' },
+  procedure_update: { role: 'editor', path: 'paths', surface: 'paths',
+    nextStep: 'Find the single-lesson path and choose Prepare update. Check dependencies, current learners, future viewers and decision checks before sending it to the owner.' },
+  alignment: { role: 'editor', path: 'paths?alignment', surface: 'paths',
+    nextStep: 'Review conflicts and paused materials. Choose View report for first decisions, day-seven results and the agent lookup by title and ID.' },
+  procedure_review: { role: 'owner', path: 'paths?alignment=pending', surface: 'paths',
+    nextStep: 'Choose Review proposal. Check the proposed wording, affected materials, audience and decision checks before approving or rejecting in SET.' },
+  procedure_repair: { role: 'owner', path: 'paths?alignment=materials', surface: 'paths',
+    nextStep: 'Compare the paused material with the approved procedure. Recheck saved changes before deciding whether to restore a revision, replace a quiz or close a review.' },
   page_import: { role: 'editor', path: 'pages',
     nextStep: 'Check the destination workspace and ZIP contents before using Import ZIP.' },
   model_upload: { role: 'editor', path: 'models', surface: 'threeD',
@@ -54,6 +62,8 @@ const destinations: Record<string, Destination> = {
     nextStep: 'Open the notebook, select Study and choose a quiz to answer yourself.' },
   receipts: { role: 'viewer', path: 'paths', surface: 'paths',
     nextStep: 'Open your assigned edition and read the lesson before acknowledging it.' },
+  procedure_tasks: { role: 'viewer', path: 'tasks', surface: 'paths',
+    nextStep: 'Open Procedure updates in My Tasks. Read and acknowledge your update, answer your own first decisions and return for practice and the day-seven check when assigned.' },
   practice: { role: 'viewer', path: 'practice', surface: 'paths',
     nextStep: 'Review your scheduled questions and submit your own answers.' },
   workspace_export: { role: 'viewer', path: 'settings?tab=workspace',
@@ -68,7 +78,7 @@ const levels: Record<Role, number> = { viewer: 0, editor: 1, owner: 2 };
 
 export const HANDOFF_TOOLS = [{
   name: 'review_workspace_action', title: 'Review an action in SET',
-  description: 'Get a link and next step for a decision a person must make in SET. No change, approval, upload or execution occurs.',
+  description: 'Get a fixed SET link for a human action. With Learning Paths enabled, use procedure_tasks for learners, procedure_update or alignment for editors and owners, and procedure_review or procedure_repair for owners. No change, approval, upload or execution occurs.',
   scope: 'mcp:read' as const, inputSchema: zodToJsonSchema(input),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   async run(args: unknown, ctx: ToolCtx) {

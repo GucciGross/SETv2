@@ -42,6 +42,8 @@ Recruit 368 eligible learners, 184 per arm, for individually isolated sessions. 
 
 Match update wording, contact times, reminder count, access window, allocated study time and devices. Log actual time and exposure as secondary measures. Use a fixed delivery clock. Disable cross-arm sharing, other practice and agent assistance for the fictional content. The estimate is for the full learning package against rereading. It cannot isolate the contribution of one component.
 
+Use a fixed study roster and leave future-viewer enrollment off. The production scheduler sends reminders based on unfinished work and day-two practice reuses first-session cases, focusing on errors. Run the protocol's matched contacts and fresh day-two examples in an isolated study environment under independent control. Verify delivery logs and prevent additional automated reminders or rehearsals during the trial. Report any deviation before interpreting the result.
+
 ### Transfer assessment
 
 The independent evaluator writes two unseen, difficulty-matched forms with eight decisions each. Use different actors, schedules and phrasing from training. Give each learner one form. No search, notes, prompts, explanations or answer disclosure until the whole form is locked. Each decision requires the action and destination or escalation, with one keyed response, credible old-rule and overgeneralization distractors, and an “unsure” option scored zero. Rotate answer positions. Record the first committed response with server time. The evaluator verifies immutable first attempts and claim-to-clause keys before making the scorer file.

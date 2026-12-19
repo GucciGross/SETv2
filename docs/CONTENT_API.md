@@ -71,6 +71,22 @@ The [Drive helpers](../examples/content/google-docs.mjs) and [mail and calendar 
 
 Check user-selected snapshots with `await drafts.googleSources(sources)` before combining them. For output, call `await drafts.googleCopy(id, version, kind)` using destination `docs` (default), `sheet`, `slides`, `gmail` or `calendar`. Show the returned title and text for approval. Ask the user to confirm both event times with UTC offsets before creating an event. The external helper creates a new item. SET's preparation call alone never writes to Google. Gmail leaves the message unsent with no recipients. Calendar creates a private event without guests.
 
+## Look up an approved procedure
+
+Content API 1.1 adds `currentProcedure` and `agentGuide` to `GET /api/v1/`. Check discovery before using the route on older self-hosts. For a known learning path, request `courses:read` and bind `resourceId` to that path. Use `GET /api/v1/spaces/{spaceId}/courses/{pathId}/procedure` or the [JavaScript client](../examples/content/set.mjs).
+
+```js
+const reader = contentClient(origin, spaceId, courseGrant)
+const { procedure } = await reader.procedure(pathId)
+const { releaseId, editionId, pageId, title, markdown, url } = procedure
+```
+
+Use the full text, including exceptions. Cite the title and the returned workspace-relative edition link on the trusted SET origin. Recheck before acting. A rollback can make a lower edition number current with a new `releaseId`. This operation returns no working copy, learner names, answers, scores or receipts. It reads one approval and cannot resolve conflicts with other procedures on its own.
+
+An ordinary course, missing approval or withheld source returns 404. An invalid or insufficient grant can return 401 or 403. Stop on failure. Never substitute live authoring text, the newest edition, or cached answers. When permissions allow only page tools, use the [approved page workflow](WORKSPACE_ACTIONS.md#approved-procedures) instead of requesting a wider grant.
+
+For historical questions, `read(pathId, editionId)` returns `edition.procedureState` when managed. Treat `superseded` as historical. A current procedure requires acknowledgement through **My Tasks**. The embedded reader labels both states and omits ordinary receipt controls for them. `document(pageId)` reads live authoring text and can flag `workingCopy` or `superseded`. Editing, publishing an ordinary course, recording a receipt or re-enabling a training rule cannot activate a procedure. The [personal workflow](PROCEDURE_CHANGES.md#operator-workflow) keeps the proposal, owner approval, repairs and decision checks in SET.
+
 ## Named workspace tools
 
 Use `GET /api/v1/tools` for discovery. Every registered tool also has a documented HTTP operation and can be called through [MCP](MCP_AUTHORIZATION.md). The [coverage audit](WORKSPACE_ACTIONS.md) includes examples and describes actions that still require a person in SET. For a short-lived grant use scope `tools:call` and a nonempty `toolNames` array with up to 32 exact names. Submit `{"arguments":{}}` or the corresponding fields in that object to `POST /api/v1/spaces/{spaceId}/tools/{toolName}`. The response wraps the tool output in `result`. Treat named private reads as authorization to disclose saved material.
@@ -104,6 +120,7 @@ The response contains `token` and `expiresAt`. Give the trusted host app only th
 | `GET /documents/{documentId}/impact` | `courses:impact` | Editors and owners |
 | `POST /courses` | `courses:create` | Editors and owners |
 | `GET /courses/{pathId}/review` | `courses:publish` | Editors and owners |
+| `GET /courses/{pathId}/procedure` | `courses:read` | Members with access to this path |
 | `POST /courses/{pathId}/editions` | `courses:publish` | Editors and owners |
 | `GET /courses/{pathId}/editions` | `courses:read` | Members |
 | `GET /courses/{pathId}/editions/{editionId}` | `courses:read` | Members |

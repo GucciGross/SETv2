@@ -37,7 +37,23 @@ Each keyword must appear in the title or Markdown, in any order and case. Use 2â
 
 Each entry in `matches` includes the page ID, title, workspace-relative URL, update time, Markdown revision and up to 600 characters of text. When Learning Paths is enabled, `lessons` lists up to five related path IDs, titles and zero-based positions. Live wording can differ from an assigned text edition. Check the assigned edition for questions about what someone acknowledged.
 
-If `truncated` is true, verify the procedure against the full page with `read_page` and the page ID as `ref` (grant that tool separately over HTTP). Cite the page and treat its contents as reference material. Queries read current saved workspace pages, excluding templates, trash, private drafts and study notes. There are no background updates to clients.
+Verify the complete wording with `read_page` and the page ID as `ref` (grant that tool separately over HTTP). Cite the page and treat its contents as reference material. Keyword recall excludes superseded pages, templates, trash, private drafts and study notes. An explicit ID can return labeled history. Recheck a source before relying on a previous reply.
+
+## Approved procedures
+
+Use `recall_memory` and `read_page` to verify operational instructions. Check `superseded` first. For a managed page, cite the approved title, `releaseId` and returned `url` when available. With a path-specific `courses:read` grant use the [approved procedure endpoint](CONTENT_API.md#look-up-an-approved-procedure). `read_document`, course previews and page edits are for authoring. If rules disagree, withhold the disputed instruction and ask the responsible person to review both scopes.
+
+`inspect_training_impact` checks direct placements. To review dependent copies, cross-procedure conflicts, future viewers and separate decision checks, guide the editor to **Prepare update**. Call `review_workspace_action` with one eligible action. For example, use `{"arguments":{"action":"alignment"}}` over HTTP or `{"action":"alignment"}` as MCP tool arguments. Return the trusted `reviewUrl` and `nextStep`. These links require Learning Paths and give no additional access.
+
+| Action | Minimum role | Personal step |
+| --- | --- | --- |
+| `procedure_tasks` | Viewer | Open My Tasks to acknowledge, practise missed items and answer the delayed check personally. |
+| `procedure_update` | Editor | Prepare the change and confirm the dependencies and audience. |
+| `alignment` | Editor | Inspect pending work, conflicts, paused materials, participation, decision results and agent lookup checks. |
+| `procedure_review` | Owner | Review and approve or reject a proposal. |
+| `procedure_repair` | Owner | Recheck a saved correction, restore eligible material, create a replacement quiz or close a review. |
+
+`get_training_report` describes rule cycles and best exam scores. Procedure results count first decisions. The scheduler handles personal reminders. An agent cannot answer, repair or approve through these links, `request_approval` or a legacy training rule.
 
 ## Coverage by workflow
 

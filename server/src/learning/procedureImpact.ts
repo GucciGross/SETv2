@@ -1,4 +1,6 @@
 import type { PoolClient } from 'pg';
+import { dependenciesFor, type ApprovedProcedure, type ProcedureDependency, type ProcedureSource as Source } from './procedureRules.js';
+export { procedureConflicts, type ApprovedProcedure } from './procedureRules.js';
 
 export type Material = {
   kind: 'page' | 'path' | 'activity' | 'quiz' | 'rule';
@@ -8,7 +10,6 @@ export type Material = {
   reason: string;
   required: boolean;
 };
-type Source = { id: string; title: string; before: string; after: string };
 type Page = { id: string; title: string; markdown: string; revision: string; links: string[] };
 
 // Local candidate generation, never a decision to rewrite another document.
@@ -158,6 +159,20 @@ export function relatedPages(source: Source, pages: Page[]) {
   return selected;
 }
 
+// Links, excerpts and conflicts must all come from the same approved revision.
+export async function approvedProcedures(db: PoolClient, space: string, except?: string) {
+  const { rows: approved } = await db.query<ApprovedProcedure>(
+    `SELECT g.page_id AS "pageId",g.path_id AS "pathId",g.release_id AS "releaseId",
+       g.edition_id AS "editionId",g.title,
+       CASE WHEN sum(octet_length(g.markdown)) OVER (ORDER BY g.page_id) <= 12000000 THEN g.markdown END markdown
+     FROM procedure_guidance g JOIN pages p ON p.id=g.page_id AND p.space_id=g.space_id
+     WHERE g.space_id=$1 AND g.page_id IS DISTINCT FROM $2 AND NOT p.is_template AND p.deleted_at IS NULL
+     ORDER BY g.page_id LIMIT 2001`,
+    [space, except ?? null],
+  );
+  return approved;
+}
+
 // Bound work on the synchronous preview. Never let an incomplete review activate.
 export async function mapImpact(
   db: PoolClient,
@@ -166,6 +181,11 @@ export async function mapImpact(
   prior: string | null,
   excluded: string[],
 ) {
+  const incomplete = { materials: [] as Material[], dependencies: [] as ProcedureDependency[], truncated: true };
+  const approved = await approvedProcedures(db, space, source.id);
+  if (approved.length > 2000 || approved.some((p) => p.markdown === null)) return incomplete;
+  const dependencies = dependenciesFor(source, approved, !prior);
+  if (dependencies.length > 300) return incomplete;
   const { rows: pages } = await db.query<Page>(
     `SELECT p.id,p.title,CASE WHEN sum(octet_length(p.markdown)) OVER (ORDER BY p.id) <= 12000000 THEN p.markdown END markdown,
        md5(jsonb_build_array(p.title,p.markdown)::text) revision,
@@ -175,13 +195,11 @@ export async function mapImpact(
      ORDER BY p.id LIMIT 2001`,
     [space, source.id],
   );
-  if (pages.length > 2000 || pages.some((p) => p.markdown === null))
-    return { materials: [] as Material[], truncated: true };
+  if (pages.length > 2000 || pages.some((p) => p.markdown === null)) return incomplete;
   const related = relatedPages(source, pages);
   if (prior) {
     const carried = await db.query(
-      `SELECT target_id FROM procedure_materials
-      WHERE release_id=$1 AND kind='page' AND NOT excluded`,
+      `SELECT target_id FROM procedure_retired WHERE release_id=$1 AND kind='page'`,
       [prior],
     );
     for (const row of carried.rows)
@@ -200,11 +218,16 @@ export async function mapImpact(
   const { rows } = await db.query<Material>(
     `WITH paths AS (
       SELECT p.id,p.title,md5(jsonb_build_array(p.title,p.items,p.assignees)::text) revision
-      FROM learning_paths p WHERE p.space_id=$1 AND EXISTS (
+      FROM learning_paths p WHERE p.space_id=$1 AND NOT EXISTS (
+        SELECT 1 FROM procedure_heads h WHERE h.space_id=p.space_id AND h.path_id=p.id AND h.page_id<>$3)
+      AND EXISTS (
         SELECT 1 FROM jsonb_array_elements(p.items) i WHERE lower(i->>'pageId')=ANY($2::text[]))
     ), exams AS (
-      SELECT id,title,md5(jsonb_build_array(title,items,settings)::text) revision
-      FROM decks WHERE space_id=$1 AND page_id=ANY($2::uuid[]) AND kind='quiz'
+      SELECT d.id,d.title,md5(jsonb_build_array(d.title,d.items,d.settings)::text) revision
+      FROM decks d WHERE d.space_id=$1 AND d.page_id=ANY($2::uuid[]) AND d.kind='quiz'
+        AND NOT EXISTS (SELECT 1 FROM procedure_repairs r WHERE r.space_id=d.space_id AND r.kind='quiz'
+          AND ((r.target_id=d.id AND r.action IN ('replace','retire'))
+            OR (r.replacement_id=d.id AND r.release_id=$4 AND $5)))
     ), effects AS (
       SELECT 'path' kind,*, 'Contains an affected lesson' reason,true required FROM paths
       UNION ALL SELECT 'quiz',*, 'Exam linked to an affected page',true FROM exams
@@ -212,6 +235,8 @@ export async function mapImpact(
         'Active enrollment · edition '||e.number,true
         FROM training_rules r JOIN path_editions e ON e.id=r.edition
         WHERE r.space_id=$1 AND r.enabled AND (e.path_id IN (SELECT id FROM paths) OR r.quiz IN (SELECT id FROM exams))
+        AND NOT EXISTS (SELECT 1 FROM procedure_repairs f WHERE f.space_id=r.space_id AND f.kind='rule'
+          AND f.target_id=r.id AND f.action='retire')
       UNION ALL SELECT 'activity',a.id,a.title,a.draft_revision::text || ':' || md5(jsonb_build_array(a.title,a.published_revision,a.draft_revision,t.source_path_id)::text),
         CASE WHEN t.source_path_id IS NULL AND a.source_deck_id IS NULL THEN 'Placed here · check relevance' ELSE 'Built from affected training' END,
         t.source_path_id IS NOT NULL OR a.source_deck_id IS NOT NULL
@@ -222,8 +247,8 @@ export async function mapImpact(
             SELECT 1 FROM h5p_placements x WHERE x.activity_id=a.id AND
               (x.path_id IN (SELECT id FROM paths) OR x.page_id=ANY($2::uuid[])))))
     ) SELECT * FROM effects ORDER BY kind,id LIMIT 301`,
-    [space, pageIds],
+    [space, pageIds, source.id, prior, source.before === source.after],
   );
   materials.push(...rows);
-  return { materials: materials.slice(0, 300), truncated: materials.length > 300 };
+  return { materials: materials.slice(0, 300), dependencies, truncated: materials.length > 300 };
 }

@@ -206,6 +206,7 @@
     "abstention": true,
     "rollbackAnswer": true,
     "staleSuppressed": true,
-    "accessAndHistoryProbes": true
+    "accessAndHistoryProbes": true,
+    "onboardingConflictsAndRepairs": true
   }
 }

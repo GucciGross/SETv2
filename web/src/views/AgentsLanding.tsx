@@ -39,8 +39,8 @@ export default function AgentsLanding() {
           </h1>
           <p className="mt-4 text-set-dim text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
             Connect Claude, ChatGPT, Cursor, Claude Code or any MCP client to a SET workspace.
-            When you edit a document, your agent can read the changes on its next lookup
-            and link you to the page your team uses.
+            Your agent can check the current approved procedure, cite its edition
+            and link you to the next review in SET.
           </p>
 
           <div className="mt-8 max-w-xl mx-auto text-left">
@@ -101,6 +101,7 @@ export default function AgentsLanding() {
             <a href="/api/mcp/docs.json" target="_blank" rel="noreferrer" className="set-btn-ghost text-xs flex items-center gap-1.5">
               Machine-readable manifest
             </a>
+            <a href="/api/v1/openapi.json" className="set-btn-ghost text-xs">Content API schema</a>
           </div>
           <AgentMemorySetup />
         </div>

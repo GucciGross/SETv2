@@ -17,6 +17,7 @@ import { config } from '../config.js';
 import { searchWorkspace } from '../spaces/search.js';
 import { intelligence, intelligenceTool } from '../intelligence/engine.js';
 import { readGuidance } from '../intelligence/guidance.js';
+import { readPageDescription, taskDescription } from './procedures.js';
 import { memoryTool, recallMemory } from '../spaces/memory.js';
 import { listMyTasks } from '../team/tasks.js';
 
@@ -360,7 +361,7 @@ export const TOOLS: ToolDef2[] = [
   },
   {
     name: 'list_my_tasks',
-    description: 'Find what I can resume. The paths list contains live assignments and their due dates. For editionAssignments use /app/space/<spaceId>/paths?path=<pathId>&edition=<editionId> to read the assigned text. The optional started list contains other courses I began. Includes my progress, next lessons, practice counts, next review time and open workspace checkboxes. For early rehearsal, link to /app/space/<spaceId>/practice?view=plan in the current workspace. Large lists return a preview with counts and a route to My Tasks.',
+    description: taskDescription + ' Large lists return a preview with counts and a route to My Tasks.',
     parameters: { type: 'object', properties: {} },
     write: false,
     async run(_args, ctx) {
@@ -369,7 +370,7 @@ export const TOOLS: ToolDef2[] = [
   },
   {
     name: 'read_page',
-    description: 'Read current guidance by ID or exact title. A managed procedure returns approved text. Never use superseded history for current actions.',
+    description: readPageDescription + ' Returns the first 8,000 characters. Check the original for omitted details.',
     parameters: { type: 'object', properties: { ref: { type: 'string', description: 'Page id or title' } }, required: ['ref'] },
     write: false,
     async run(args, ctx) {
