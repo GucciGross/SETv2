@@ -42,7 +42,7 @@ def exercise(browser, mobile):
 
     page.route('**/*', transport)
     page.goto(f'{base}/app/space/{space}/paths', wait_until='domcontentloaded', timeout=60000)
-    start = page.get_by_role('button', name='Import SOP')
+    start = page.get_by_role('button', name='Import training')
     expect(start).to_be_enabled(timeout=60000)
     start.press('Enter')
     form = page.get_by_role('form', name='Import training')

@@ -77,15 +77,15 @@ def exercise(browser, role):
     page.goto(paths + ('?compare=' + course if role == 'viewer' else ''), wait_until='domcontentloaded', timeout=60000)
     card = page.get_by_role('region', name='Library', exact=True)
     expect(card).to_be_visible(timeout=60000)
-    link = card.get_by_role('link', name='Compare SOP')
+    link = card.get_by_role('link', name='Compare versions')
     if role == 'viewer':
         expect(link).to_have_count(0)
-        expect(page.get_by_role('form', name='Compare SOP')).to_have_count(0)
+        expect(page.get_by_role('form', name='Compare versions')).to_have_count(0)
         assert not reads and not uploads and not errors
         page.close()
         return
     link.press('Enter')
-    form = page.get_by_role('form', name='Compare SOP')
+    form = page.get_by_role('form', name='Compare versions')
     document = form.get_by_label('Training document', exact=True)
     preview = form.get_by_role('button', name='Preview lessons')
     review = page.get_by_role('button', name='Review refresher')

@@ -1,6 +1,6 @@
 # SET
 
-SET is an open-source, self-hosted workspace for team learning. Turn a standard operating procedure (SOP) into lessons, let employees practice a handover, and assign a short refresher when the procedure changes.
+SET is an open-source workspace for shared knowledge and learning. Organize notes in notebooks, collaborate on documents, and turn your materials into learning paths and quizzes.
 
 See the [shared knowledge roadmap and setup notes](docs/SHARED_KNOWLEDGE.md) for team administration, Slack sign-in and optional self-hosted Firecrawl with SearXNG.
 
@@ -40,7 +40,7 @@ This setup is for a trusted local machine. Read [Operating SET](#operating-set) 
 ## Create your first learning path
 
 1. **Enable Learning Paths.** An owner turns this on under **Settings → Work surfaces**. New workspaces have it disabled by default.
-2. **Try the example.** As an editor or owner, open **Learning Paths → Import SOP → Try an example → Preview lessons**. The sample uses a library handover, so you can try the workflow without uploading company material.
+2. **Try the example.** As an editor or owner, open **Learning Paths → Import training → Try an example → Preview lessons**. The sample uses a library handover, so you can try the workflow without uploading company material.
 3. **Review the lessons.** Check the order, headings, and proposed recall questions. Edit the answer key and use **Preview as learner**. **Save draft** keeps the import private.
 4. **Choose a practice game.** Leave **Choose from the lessons** selected, choose a specific format, or skip the game. **Create path** makes the lesson pages visible to the workspace. The game stays in draft.
 5. **Play before publishing.** Select **Review game**, try a wrong answer, check the correction and use the phone preview. Choose **Publish saved draft** when ready. If game creation fails, the path is still saved. Retry from **Activities → Make a game**.
@@ -77,9 +77,9 @@ Completing a lesson with a recall question puts it in the learner's practice que
 
 Difficulty follows the learner’s own ratings. H5P results are practice feedback and do not affect assessed grades or mark lessons complete.
 
-### Update an SOP
+### Update a learning path
 
-Open **Compare SOP** on the current path and supply the replacement. SET highlights changes side by side. Select the new or changed lessons, choose **Review refresher**, then **Create refresher**. The new path starts unassigned. The original pages, assignments and progress stay intact.
+Open **Compare versions** on the current path and supply the replacement. SET highlights changes side by side. Select the new or changed lessons, choose **Review refresher**, then **Create refresher**. The new path starts unassigned. The original pages, assignments and progress stay intact.
 
 ![The editor compares a changed cart location and selects one lesson for a refresher.](docs/assets/learning-sop-comparison.png)
 
@@ -150,13 +150,13 @@ For files stored only on your computer, **Choose local folder** syncs while SET 
 
 ### Use SET as agent memory
 
-Connect an MCP client with read-only access and copy the instructions from **Settings → MCP**. Try asking “What are the steps for closing the returns desk? Check the latest procedure and link to it.”
+Connect an MCP client with read-only access and copy the instructions from **Settings → MCP**. Try asking “When is the project due? Check the latest meeting notes and link to the page.”
 
 Choose **Enable SET Local** during onboarding for bundled CPU embeddings and reranking. The image build downloads two pinned model files. Choose separate providers in **Settings → Intelligence**. See the [answer and status API](docs/SET_INTELLIGENCE.md#versioned-api).
 
 Open **Home → SET Intelligence** for ranked evidence, conflict warnings and a page review queue. Copilot and MCP clients can call `search_intelligence` and MCP clients can call `review_knowledge`. See [SET Intelligence](docs/SET_INTELLIGENCE.md) for model setup, source access and evaluation.
 
-Copilot and connected agents can use [`recall_memory`](docs/WORKSPACE_ACTIONS.md#recall-workspace-memory) to find saved pages and related lessons. When someone edits an SOP, the next lookup reads the change directly from SET. No embedding service, export or sync job is required. An external client receives what it reads and may retain earlier answers. Ask it to check again before acting.
+Copilot and connected agents can use [`recall_memory`](docs/WORKSPACE_ACTIONS.md#recall-workspace-memory) to find saved pages and related lessons. When someone edits a page, the next lookup reads the change directly from SET. No embedding service, export or sync job is required. An external client receives what it reads and may retain earlier answers. Ask it to check again before acting.
 
 ### Local game builder
 

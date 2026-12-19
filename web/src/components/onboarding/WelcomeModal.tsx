@@ -10,7 +10,7 @@ import LocalSetup from './LocalSetup';
 
 const starters = [
   { id: 'personal', icon: Brain, title: 'Personal knowledge', detail: 'Notes, reading and projects' },
-  { id: 'team', icon: Users, title: 'Team enablement', detail: 'SOPs and onboarding plans' },
+  { id: 'team', icon: Users, title: 'Team enablement', detail: 'Team guides and onboarding plans' },
   { id: 'study', icon: GraduationCap, title: 'Study & research', detail: 'Notebook and sample reading' },
   { id: 'builder', icon: Wrench, title: 'Engineering', detail: 'Runbooks and technical docs' },
 ] as const;

@@ -237,7 +237,7 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
             )}
           </div>
           <textarea id="training-text" ref={paste} value={text} rows={6} className="set-input mt-1 block resize-y px-4 py-3 text-base leading-relaxed"
-            placeholder="Paste a procedure or Markdown here" aria-describedby="import-format"
+            placeholder="Paste text or Markdown here" aria-describedby="import-format"
             onChange={e => { setText(e.target.value); setError(''); }} />
         </div>
         <p id="import-format" className="!mt-2 text-sm leading-relaxed text-set-dim">

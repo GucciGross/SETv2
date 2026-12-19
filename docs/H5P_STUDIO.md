@@ -6,7 +6,7 @@ Open **H5P Studio** in either shell mode. SET includes 53 reviewed content types
 
 ## Training games
 
-1. Open **Learning Paths → Import SOP** and upload your documents. Check the extracted lessons and any prepared recall questions. Complete numbered procedures, checklists, labeled facts and explicit question-and-answer pairs can supply recall prompts. Edit or remove any you don't want.
+1. Open **Learning Paths → Import training** and upload your documents. Check the extracted lessons and any prepared recall questions. Complete numbered procedures, checklists, labeled facts and explicit question-and-answer pairs can supply recall prompts. Edit or remove any you don't want.
 2. Under **Practice game**, leave **Choose from the lessons** selected, pick a format or choose **Skip the game**. Creating a path makes its lesson pages visible in the workspace. Assignments are separate. The game stays an editor-only draft.
 3. Select **Review game** to play through the draft, check the answer key and try the phone preview. Edit in Studio, save, and select **Publish saved draft** when ready. If game creation fails, the path still exists. Open **Activities → Make a game** to try another format on this or any existing path.
 
@@ -28,7 +28,7 @@ Choose either handover format explicitly in **Practice game**. Both work offline
 
 ### Updating a procedure
 
-An editor or owner can open **Compare SOP** on a learning path and upload or paste a replacement. Check the highlighted differences and the list of removed lessons. Select the lessons to include and use **Review refresher** to edit them, choose a game and create a separate, unassigned path. The existing pages, assignments and progress are preserved. Comparison runs on demand. If both the title and text change, a replacement may appear as a removal and an addition. Check the order and any omitted exceptions before assigning.
+An editor or owner can open **Compare versions** on a learning path and upload or paste a replacement. Check the highlighted differences and the list of removed lessons. Select the lessons to include and use **Review refresher** to edit them, choose a game and create a separate, unassigned path. The existing pages, assignments and progress are preserved. Comparison runs on demand. If both the title and text change, a replacement may appear as a removal and an addition. Check the order and any omitted exceptions before assigning.
 
 ### Local game builder
 

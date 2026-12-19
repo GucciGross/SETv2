@@ -309,12 +309,12 @@ export async function workspaceBlocks(c: Ctx, row: Delivery, position: Screen, n
       title = 'SET · ' + space.name;
       say('Choose what to work on in this private conversation.');
       if ((await getSurfaces(c.spaceId)).paths) buttons(['Learning paths', { screen: 'paths', offset: 0 }]);
-      buttons(['Quizzes', { screen: 'quizzes', offset: 0 }], ['Docs & SOPs', { screen: 'docs', offset: 0 }]);
+      buttons(['Quizzes', { screen: 'quizzes', offset: 0 }], ['Documents', { screen: 'docs', offset: 0 }]);
       if (c.role === 'owner') buttons(['Review requests', { screen: 'reviews', offset: 0 }]);
       break;
     }
     case 'docs': {
-      title = 'Docs & SOPs';
+      title = 'Documents';
       const docs = await q(
         'SELECT id,title FROM pages WHERE space_id=$1 AND deleted_at IS NULL AND NOT is_template ORDER BY updated_at DESC,id LIMIT $2 OFFSET $3',
         [c.spaceId, batch + 1, p.offset],
@@ -344,7 +344,7 @@ export async function workspaceBlocks(c: Ctx, row: Delivery, position: Screen, n
         );
       } else {
         read(d.markdown, p.part, (part) => ({ ...p, part }));
-        if (await canEdit(c, p.id)) buttons(['Edit SOP', { ...p, screen: 'edit' }]);
+        if (await canEdit(c, p.id)) buttons(['Edit document', { ...p, screen: 'edit' }]);
         buttons(['All documents', { screen: 'docs', offset: 0 }]);
       }
       break;

@@ -109,10 +109,10 @@ function Tasks({ spaceId }: { spaceId: string }) {
         {data.practice && <PracticeLink spaceId={spaceId} practice={data.practice} />}
         {!hasLearning && canEdit && (pathsEnabled || role === 'owner') &&
           <p className="flex flex-wrap items-center gap-x-3 border-y border-set-border py-2 text-sm text-set-dim">
-            {pathsEnabled ? 'Turn an SOP into lessons for your team. ' : 'To import SOPs and assign lessons, turn on Learning Paths in '}
+            {pathsEnabled ? 'Turn your notes or slides into lessons. ' : 'To import materials and assign lessons, turn on Learning Paths in '}
             <Link className="inline-flex min-h-11 items-center gap-1 font-semibold text-set-text underline-offset-4 hover:underline"
               to={`/app/space/${spaceId}/` + (pathsEnabled ? 'paths?import' : 'settings?tab=surfaces')}>
-              {pathsEnabled ? 'Import SOP' : 'Work surfaces'} <ArrowUpRight size={15} aria-hidden />
+              {pathsEnabled ? 'Import training' : 'Work surfaces'} <ArrowUpRight size={15} aria-hidden />
             </Link>
           </p>}
         <div className="mt-7 grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-8 sm:gap-12">

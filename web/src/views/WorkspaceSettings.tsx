@@ -154,7 +154,7 @@ const SURFACES: { key: string; name: string; description: string; core?: boolean
   { key: 'core', name: 'Core tools', description: 'Pages, Graph, Databases, Notebooks and Copilot are always available.', core: true },
   { key: 'coding', name: 'Coding', description: 'Code files with an editor and a sandboxed JavaScript runner' },
   { key: 'terminal', name: 'Terminal', description: 'Workspace console: search pages, query notebooks, run snippets' },
-  { key: 'paths', name: 'Learning Paths', description: 'Import SOPs and documents, assign lessons and schedule recall practice' },
+  { key: 'paths', name: 'Learning Paths', description: 'Import documents and slides, assign lessons and schedule recall practice' },
   { key: 'threeD', name: '3D & CAD', description: 'Interactive 3D learning: GLB/STL/OBJ models, URDF robotics, STEP import' },
   { key: 'library', name: 'Library', description: 'Browse and import open datasets from the HuggingFace Hub (CAD corpora, textbooks, 3D models)' },
   { key: 'canvas', name: 'Canvas', description: 'Arrange pages and artwork on a shared canvas and present ordered frames' },

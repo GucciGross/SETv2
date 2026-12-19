@@ -60,8 +60,8 @@ export default function SopChanges({ endpoint, original, name, title, onChange, 
     heading.current?.scrollIntoView({ block: 'start' });
   }, [upload]);
 
-  if (!upload) return <form aria-label="Compare SOP" className="mx-auto max-w-3xl text-sm text-set-text" onSubmit={e => e.preventDefault()}>
-    <h1 className="set-display text-4xl sm:text-[2.625rem]">Compare SOP</h1>
+  if (!upload) return <form aria-label="Compare versions" className="mx-auto max-w-3xl text-sm text-set-text" onSubmit={e => e.preventDefault()}>
+    <h1 className="set-display text-4xl sm:text-[2.625rem]">Compare versions</h1>
     <p className="mt-2 max-w-prose break-words text-[0.9375rem] leading-relaxed text-set-dim">
       Upload the full replacement for <strong className="font-medium text-set-text">{name}</strong> to compare it with the current lessons.
       You can make a separate refresher from the changes. The original pages and progress stay unchanged.

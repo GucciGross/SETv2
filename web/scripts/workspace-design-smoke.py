@@ -89,7 +89,7 @@ with sync_playwright() as p:
             retry.click()
         lesson = main.get_by_role('link', name='Resume Shift handover')
         expect(lesson).to_have_attribute('href', f'/app/space/{space}/page/page-0?path=welcome&step=2')
-        expect(main.get_by_role('link', name='Import SOP')).to_have_count(int(role == 'editor'))
+        expect(main.get_by_role('link', name='Import training')).to_have_count(int(role == 'editor'))
         expect(sidebar.get_by_role('link', name='Home', exact=True)).to_have_attribute('aria-current', 'page')
         expect(sidebar.get_by_role('link', name='Learning Paths')).to_be_visible()
         expect(main.get_by_text('Before opening')).to_be_visible()
@@ -130,7 +130,7 @@ with sync_playwright() as p:
             expect(menu).to_be_focused()
         page.route('**/api/spaces/*/mytasks', lambda r: r.fulfill(json={'tasks': [], 'paths': []}))
         page.reload(wait_until='domcontentloaded')
-        action = 'Browse paths' if role == 'viewer' else 'Import SOP'
+        action = 'Browse paths' if role == 'viewer' else 'Import training'
         target = '/paths' if role == 'viewer' else '/paths?import'
         expect(main.get_by_role('link', name=action).first).to_have_attribute(
             'href', f'/app/space/{space}{target}', timeout=30000)

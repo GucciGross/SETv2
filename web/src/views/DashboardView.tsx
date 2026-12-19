@@ -267,13 +267,13 @@ function Dashboard({ spaceId }: { spaceId: string }) {
                 <div className="min-w-0">
                   <h2 className="text-xl font-semibold">{importReady ? 'Create a learning path' : pathsEnabled ? 'Explore learning paths' : 'Explore your notebooks'}</h2>
                   <p className="mb-4 mt-2 max-w-sm text-sm leading-relaxed text-set-dim">
-                    {importReady ? 'Start with an SOP or a document. Review the lessons before assigning them to your team.'
+                    {importReady ? 'Start with notes, slides or a document. Review the lessons before assigning them to your team.'
                       : pathsEnabled ? 'Choose a path to study at your own pace. Your next lesson will appear here.'
                       : 'Keep reading material, notes and study tools together by subject.'}
                   </p>
                   <Link className="set-btn-primary inline-flex min-h-11 items-center gap-3"
                     to={base + (importReady ? '/paths?import' : pathsEnabled ? '/paths' : '/notebooks')}>
-                    {importReady ? 'Import SOP' : pathsEnabled ? 'Browse paths' : 'Open notebooks'} <ArrowRight size={16} aria-hidden />
+                    {importReady ? 'Import training' : pathsEnabled ? 'Browse paths' : 'Open notebooks'} <ArrowRight size={16} aria-hidden />
                   </Link>
                 </div>
                 <LessonIllustration />
@@ -346,7 +346,7 @@ function Dashboard({ spaceId }: { spaceId: string }) {
                 </Link>
               ))}
               {importReady && hasLearning && <Link className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-set-accent hover:underline" to={base + '/paths?import'}>
-                Import SOP <ArrowRight size={15} aria-hidden />
+                Import training <ArrowRight size={15} aria-hidden />
               </Link>}
             </section>
             <Checklist spaceId={spaceId} role={space?.role} />

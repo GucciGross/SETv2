@@ -39,7 +39,7 @@ export default function AgentsLanding() {
           </h1>
           <p className="mt-4 text-set-dim text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
             Connect Claude, ChatGPT, Cursor, Claude Code or any MCP client to a SET workspace.
-            When you edit an SOP, your agent can read the new steps on its next lookup
+            When you edit a document, your agent can read the changes on its next lookup
             and link you to the page your team uses.
           </p>
 

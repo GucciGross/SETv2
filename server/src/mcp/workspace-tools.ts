@@ -621,7 +621,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'create_page_template',
     title: 'Create page template',
-    description: 'Save a Markdown template that users can create pages from (meeting notes, SOPs, onboarding checklists).',
+    description: 'Save a Markdown template that users can create pages from (meeting notes, project briefs, study guides).',
     inputSchema: {
       type: 'object',
       properties: { title: { type: 'string', description: 'Template title' }, markdown: { type: 'string', description: 'Template body in Markdown' } },
@@ -790,7 +790,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'clone_learning_path',
     title: 'Clone learning path',
-    description: 'Clone a learning path for a new cohort using the same pages. Edits to those pages affect both paths. Assignments, due dates and progress start empty. For independent SOP changes use New revision in Learning Paths.',
+    description: 'Clone a learning path for a new cohort using the same pages. Edits to those pages affect both paths. Assignments, due dates and progress start empty. For independent changes use New revision in Learning Paths.',
     inputSchema: { type: 'object', properties: { ref: { type: 'string', description: 'Path id or title' } }, required: ['ref'] },
     scope: 'mcp:write',
     async run(args, ctx) {

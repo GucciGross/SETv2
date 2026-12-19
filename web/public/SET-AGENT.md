@@ -37,7 +37,7 @@ When the user asks for this or equivalent wording, carry out the steps below. A 
 
 For an explicit request to use SET inside Slack, check the active profile has the bundled `hermes-set` plugin version 1.1 or later. Update an older plugin and restart that gateway, keeping its signed binding. Use one profile per person. Guide the user to **Settings → Connections & MCP → Hermes on Slack → Send workspace card to my DM**. Only the person can opt in. Explain that Slack can retain content and the gateway can act for them. Never open a session, submit a quiz, mark a lesson complete or click a human decision on their behalf.
 
-Owners have access. Other members need **Role studio → Integrations → Use SET in Slack**. For a remote gateway also check **Use Slack through Relay**. The DM supports learning paths, assigned editions, quizzes and shared docs. Editors and owners can save eligible Markdown SOPs. Owners can review their pending requests. **End session** closes the card. Sessions expire after eight hours. See [the Slack workspace guide](https://github.com/GucciGross/SETv2/blob/main/docs/HERMES_SLACK.md#work-inside-a-slack-dm).
+Owners have access. Other members need **Role studio → Integrations → Use SET in Slack**. For a remote gateway also check **Use Slack through Relay**. The DM supports learning paths, assigned editions, quizzes and shared docs. Editors and owners can edit shared Markdown pages where permitted. Owners can review their pending requests. **End session** closes the card. Sessions expire after eight hours. See [the Slack workspace guide](https://github.com/GucciGross/SETv2/blob/main/docs/HERMES_SLACK.md#work-inside-a-slack-dm).
 
 ## Optional SET Cloud Relay
 
@@ -139,7 +139,7 @@ The examples below use synthetic IDs and content. They show MCP `tools/call` par
 
 ### Find an answer and show the evidence
 
-1. For a known procedure, start with `recall_memory`. Recheck known IDs with `pageId`. For a broader question, use `search_intelligence` for ranked sources or `ask_intelligence` for an answer. Check `intelligence_status` for indexing coverage.
+1. For a known document, start with `recall_memory`. Recheck known IDs with `pageId`. For a broader question, use `search_intelligence` for ranked sources or `ask_intelligence` for an answer. Check `intelligence_status` for indexing coverage.
 2. Read the source before relying on a snippet. Use `read_page` with the page ID as `ref`, `read_document` for revision-bound Markdown, `search_knowledge` for notebook passages and `search_indexed_files` for files or transcript timestamps. Check authorized collections separately.
 3. Cite the source title, returned link, revision or update time and locator when available. Distinguish indexing progress from answer confidence. Report percentages only when grounded in the result. If sources conflict, show the disagreement and what remains uncertain. A live page can differ from an assigned course edition.
 

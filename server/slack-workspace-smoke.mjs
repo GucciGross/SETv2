@@ -22,23 +22,23 @@ const register = (name) =>
   api(null, '/auth/register', { name, email: randomUUID() + '@example.test', password: randomUUID() });
 const owner = await register('Slack test owner'),
   learner = await register('Slack test learner');
-const space = '/spaces/' + (await api(owner, '/spaces', { name: 'Field training' })).space.id;
+const space = '/spaces/' + (await api(owner, '/spaces', { name: 'Astronomy club' })).space.id;
 const spaceId = space.split('/')[2],
   path = space + '/hermes';
 const tool = (name, args) => api(owner, '/v1' + space + '/tools/' + name, { arguments: args });
 await api(owner, space + '/settings', { settings: { surfaces: { paths: true } } }, 'PATCH');
-const title = 'Opening checklist',
-  markdown = 'Check the radio battery.';
+const title = 'Moon phases',
+  markdown = 'The Moon reflects sunlight.';
 const page = (await api(owner, '/pages', { spaceId, title, markdown })).page;
-const course = (await api(owner, space + '/paths', { title: 'First shift', items: [{ pageId: page.id }] }))
+const course = (await api(owner, space + '/paths', { title: 'The night sky', items: [{ pageId: page.id }] }))
   .path;
 await tool('create_training_exam', {
-  title: 'Radio basics',
+  title: 'Moonlight',
   items: [
     {
       type: 'mcq',
-      question: 'What should you check first?',
-      options: ['The channel', 'The battery'],
+      question: 'Where does moonlight come from?',
+      options: ['City lights', 'The Sun'],
       answerIndex: 1,
     },
   ],
@@ -54,7 +54,7 @@ await tool('create_training_exam', {
   items: [
     {
       type: 'open',
-      question: 'What would you do next?',
+      question: 'Why does the Moon appear to change shape?',
       answerReference: 'Private grading reference',
       points: 2,
     },
@@ -124,16 +124,16 @@ await grant(true);
 await api(learner, path, { team, member: 'UMEMBER2', channel: 'CCHANNEL2' }, 'POST', 403);
 const student = await connect(learner, '2');
 assert(!student.choices().some((b) => b.text.text === 'Review requests'));
-await student.press('Docs & SOPs');
+await student.press('Documents');
 await student.press(title);
-assert(!student.choices().some((b) => b.text.text === 'Edit SOP'));
+assert(!student.choices().some((b) => b.text.text === 'Edit document'));
 await student.press('Workspace');
 await student.press('Learning paths');
 await student.press('Edition 1');
 await student.press('Mark complete');
 assert.equal((await api(learner, editionUrl)).edition.receipts.length, 1);
 assert.equal((await api(learner, '/paths/' + course.id)).progress.length, 0);
-const lesson = await student.press('0/1 · First shift');
+const lesson = await student.press('0/1 · The night sky');
 assert.ok(JSON.stringify(lesson).includes(markdown));
 const done = student.click('Mark complete');
 await student.send({ ...done, member: 'UWRONG1' }, 403);
@@ -143,30 +143,30 @@ await student.send(done, 409);
 assert.equal((await api(learner, '/paths/' + course.id)).progress[0].done, true);
 await student.press('Workspace');
 await student.press('Quizzes');
-await student.press('Radio basics');
-await student.press('The battery');
+await student.press('Moonlight');
+await student.press('The Sun');
 const score = await student.press('Submit quiz');
 assert.ok(JSON.stringify(score).includes('Score · 1 of 1'));
 await student.press('All quizzes');
 const question = await student.press('Open response');
 assert(!JSON.stringify(question).includes('Private grading reference'));
-await student.press('Save answer', 'Ask the shift lead.');
+await student.press('Save answer', 'We see different parts of its sunlit half.');
 const submitted = await student.press('Submit quiz');
 assert.ok(JSON.stringify(submitted).includes('Submitted for grading'));
 await grant(false);
 await student.send(student.click('Workspace'), 403);
 console.log('PASS signed Slack lessons and quiz grading, DM isolation, retries, viewer and revoked access');
 const editor = await connect(owner, '1');
-await editor.press('Docs & SOPs');
+await editor.press('Documents');
 await editor.press(title);
-await editor.press('Edit SOP');
-const changed = 'Check the radio battery and confirm the channel with the shift lead before opening.';
+await editor.press('Edit document');
+const changed = 'The Moon reflects sunlight. Its phases change as it orbits Earth.';
 const save = editor.click('Save changes');
 await editor.press('Save changes', changed);
 await editor.send({ ...save, input: 'Repeated' }, 409);
 const current = async () => (await api(owner, '/pages/' + page.id)).page;
 assert.equal((await current()).markdown, changed);
-await editor.press('Edit SOP');
+await editor.press('Edit document');
 await api(
   owner,
   '/pages/' + page.id,
@@ -187,9 +187,9 @@ const proposal = async (name) =>
       },
     },
   });
-await proposal('Review opening checklist');
+await proposal('Review Moon notes');
 await editor.press('Review requests');
-await editor.press('Review opening checklist');
+await editor.press('Review Moon notes');
 await editor.press('Reject');
 assert.equal((await current()).markdown, 'Concurrent edit');
 await proposal('Final review');
@@ -200,4 +200,4 @@ await editor.press('Approve');
 assert.equal((await current()).markdown, 'Approved update');
 await editor.press('End session');
 assert.equal(editor.choices().length, 0);
-console.log('PASS Slack SOP edits, stale revision protection, human rejection, approval and session close');
+console.log('PASS Slack document edits, stale revision protection, human rejection, approval and session close');

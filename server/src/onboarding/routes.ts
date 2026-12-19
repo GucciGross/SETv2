@@ -184,9 +184,9 @@ export async function onboardingRoutes(app: FastifyInstance) {
       await mkRow(db, { Name: 'Set up my workspace', Status: 'Active' }, 0);
       await mkRow(db, { Name: 'Migrate my old notes', Status: 'Idea' }, 1);
     } else if (persona === 'team') {
-      await mkPage('Team Home', `# Team Home\n\nThe front door for the team.\n\n- New here? Follow [[Onboarding Path]]\n- How we work: [[SOPs]]\n- Weekly sync notes live under this page as subpages\n`);
-      await mkPage('Onboarding Path', `# Onboarding Path\n\nDay one:\n\n- [ ] Read the [[SOPs]]\n- [ ] Get access to the tools\n- [ ] Meet your onboarding buddy\n\nWeek one:\n\n- [ ] Ship something small\n- [ ] Skim the [[Team Home]] notes\n`);
-      await mkPage('SOPs', `# SOPs\n\n## How we release\n\n1. Branch from main\n2. Review, approve, merge\n3. Tag and ship\n\n## How we write docs\nEvery doc links back to [[Team Home]]. Keep it short.\n\n## Who follows these\nEveryone starting [[Onboarding Path]], and anyone touching production.\n`);
+      await mkPage('Team Home', `# Team Home\n\nThe front door for the team.\n\n- New here? Follow [[Onboarding Path]]\n- How we work: [[Team handbook]]\n- Weekly sync notes live under this page as subpages\n`);
+      await mkPage('Onboarding Path', `# Onboarding Path\n\nDay one:\n\n- [ ] Read the [[Team handbook]]\n- [ ] Get access to the tools\n- [ ] Meet your onboarding buddy\n\nWeek one:\n\n- [ ] Ship something small\n- [ ] Skim the [[Team Home]] notes\n`);
+      await mkPage('Team handbook', `# Team handbook\n\n## How we release\n\n1. Branch from main\n2. Review, approve, merge\n3. Tag and ship\n\n## How we write docs\nEvery doc links back to [[Team Home]]. Keep it short.\n\n## Who follows these\nEveryone starting [[Onboarding Path]], and anyone touching production.\n`);
       const db = await mkDb('Team Tasks', [col('Name', 'text'), col('Owner', 'text'), col('Status', 'select', ['Todo', 'Doing', 'Done'])]);
       await mkRow(db, { Name: 'Invite the team', Owner: 'you', Status: 'Doing' }, 0);
       await mkRow(db, { Name: 'Import existing docs', Status: 'Todo' }, 1);

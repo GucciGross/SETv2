@@ -153,7 +153,7 @@ with sync_playwright() as p:
     resume = personal.get_by_role('link', name='Resume First report')
     expect(resume).to_be_visible()
     expect(personal.get_by_role('region', name='Assignments')).to_have_count(0)
-    expect(personal.get_by_role('link', name='Import SOP')).to_have_count(0)
+    expect(personal.get_by_role('link', name='Import training')).to_have_count(0)
     resume.press('Enter')
     expect(personal.locator('[data-fixture-route]')).to_have_text(f'{workspace}/page/report')
     personal.close()

@@ -18,7 +18,7 @@ Use the bundled Hermes plugin version 1.1 or newer. For an existing connection, 
 | --- | --- |
 | Learning paths | Read live lessons or assigned editions. Mark a lesson complete after reading it. Edition receipts and live progress stay separate. Enable Learning Paths in SET first. |
 | Quizzes | Start or resume an attempt. Choose an option or enter text and press **Save answer**. Check the saved count before submitting. Time and attempt limits apply. Open responses wait for a grader. |
-| Docs & SOPs | Browse shared pages and read section by section. Editors and owners can change Markdown with **Edit SOP → Save changes**. A changed revision or restricted collection blocks the save. Use SET for rich content. |
+| Documents | Browse shared pages and read section by section. Editors and owners can change Markdown with **Edit document → Save changes**. A changed revision or restricted collection blocks the save. Use SET for rich content. |
 | Review requests | Owners can inspect pending approvals. Confirm or reject the exact request. If the edit is too long to show in full, review it in SET before approving. |
 
 An agent cannot start a workspace session. The gateway signs the team, member, DM, message timestamp, card ID, version and selected action. SET checks current membership and grants on each interaction. Check the result of a timed-out write before retrying.

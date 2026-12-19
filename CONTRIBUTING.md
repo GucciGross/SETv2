@@ -67,7 +67,7 @@ The browser requests `activity: "auto"` by default when creating a path. Omittin
 
 Keep local game inference outside database transactions. The server checks the source again before review and before saving the game. Tests for `game-builder`, `game-ollama`, `game-coach` and `game-review` use synthetic inputs without pulling a model. Run `web/scripts/local-games-smoke.py` against Vite to exercise owner controls. Do not set `SET_LOCAL_GAME_SPACES` for general smoke tests.
 
-For **Compare SOP**, use the editor-only revision preview and compare the replacement locally. Pass only the selected lessons to a fresh import. Keep existing pages, assignments and learner records intact. Exercise the flow with `web/scripts/sop-changes-smoke.py`.
+For **Compare versions**, use the editor-only revision preview and compare the replacement locally. Pass only the selected lessons to a fresh import. Keep existing pages, assignments and learner records intact. Exercise the flow with `web/scripts/sop-changes-smoke.py`.
 
 Scheduled practice cards can include a `mode`. Use `retry` for an optional hint, `guided` for help before recall and `apply` for a workplace example. Default to ordinary recall. The server derives this from consecutive self-ratings and clears it on undo. Cues, typed responses and private replays never count as additional scheduled ratings.
 

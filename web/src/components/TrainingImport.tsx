@@ -276,7 +276,7 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
         ? 'Create a separate path with new lesson pages. Check each copied question against your edits. The original path and progress stay unchanged.'
         : draft
         ? 'Review the lessons and check the text against the source.'
-        : 'Turn procedures or guides into one learning path. You can edit the lessons before sharing.'}</p>
+        : 'Turn notes, slides or documents into a learning path. You can edit the lessons before sharing.'}</p>
       {!draft || !lesson || adding ? (
         <TrainingSources endpoint={endpoint} existing={draft && { draft, warnings }} onChange={setSelecting}
           onCancel={draft ? () => { setSelecting(false); setAdding(false); focus('addDocuments'); } : cancel}

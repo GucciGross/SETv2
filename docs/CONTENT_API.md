@@ -6,7 +6,7 @@ See [workspace actions](WORKSPACE_ACTIONS.md) for the complete HTTP and MCP tool
 
 Open a learning path and choose **Text editions**. As an editor or owner, choose **Review current lessons** or **Review changes**. Check the wording, order, notes, recall answers and related activity titles. Choose **Publish text to workspace** to save that exact text. A concurrent edit requires a new review.
 
-Members can open a numbered edition, acknowledge individual lessons and **Export text**. Each person sees their own acknowledgements. Edits to a source page leave earlier editions unchanged. Use **Check training impact** on a linked lesson page to find affected paths and activities. Use **Compare SOP** to prepare a separate refresher.
+Members can open a numbered edition, acknowledge individual lessons and **Export text**. Each person sees their own acknowledgements. Edits to a source page leave earlier editions unchanged. Use **Check training impact** on a linked lesson page to find affected paths and activities. Use **Compare versions** to prepare a separate refresher.
 
 ### Assign a particular edition
 

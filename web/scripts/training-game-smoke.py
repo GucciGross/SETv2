@@ -92,7 +92,7 @@ def exercise(browser, case, mobile):
 
     page.route('**/*', transport)
     page.goto(base + root + '/paths' + ('' if editor else '?import'), wait_until='domcontentloaded', timeout=60000)
-    start = page.get_by_role('button', name='Import SOP')
+    start = page.get_by_role('button', name='Import training')
     picker = page.get_by_role('combobox', name='Practice game')
     make = page.get_by_role('button', name='Make a game')
     review = page.get_by_role('link', name='Review game')

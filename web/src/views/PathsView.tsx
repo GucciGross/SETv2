@@ -178,7 +178,7 @@ function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
             </button>}
             {canTrain && <button id="import-training" className="set-btn-primary inline-flex min-h-11 items-center gap-1.5"
               disabled={!data || !!editing || !!assigning} onClick={() => navigate(pathUrl(spaceId) + '?import')}>
-              <FileUp size={16} aria-hidden /> Import SOP
+              <FileUp size={16} aria-hidden /> Import training
             </button>}
         </div>
       </div>
@@ -221,7 +221,7 @@ function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
             <button type="button" className="mt-2 min-h-11 text-sm font-medium underline underline-offset-4"
               onClick={() => { setMineOnly(false); setQuery(''); }}>Clear filters</button>
           ) : <p className="mt-2 max-w-lg text-sm leading-relaxed text-set-dim">{canManage
-            ? 'Use Import SOP to turn documents and slides into lessons, or choose New path to start with pages in this workspace.'
+            ? 'Use Import training to turn documents and slides into lessons, or choose New path to start with pages in this workspace.'
             : 'When a trainer adds a path, you can start lessons and track your progress here.'}</p>}
         </div>
       )}
@@ -395,7 +395,7 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
             aria-disabled={disabled} tabIndex={disabled ? -1 : undefined}
             onClick={e => { if (disabled) e.preventDefault(); }}
             to={pathUrl(spaceId) + '?compare=' + id}>
-            <FileDiff size={15} aria-hidden /> Compare SOP
+            <FileDiff size={15} aria-hidden /> Compare versions
           </Link>}
           {!showActivities && <button type="button" className="set-btn-ghost flex items-center gap-1.5 min-h-11"
             aria-expanded={activitiesOpen} onClick={() => setActivitiesOpen(value => !value)}>

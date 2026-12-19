@@ -53,7 +53,7 @@ def combine_documents(page):
         route.fulfill(json=result)
 
     page.route(f'**{api}/training/preview', preview)
-    start = page.get_by_role('button', name='Import SOP')
+    start = page.get_by_role('button', name='Import training')
     expect(start).to_be_enabled(timeout=60000)
     start.press('Enter')
     form = page.get_by_role('form', name='Import training')
@@ -358,9 +358,9 @@ def exercise(browser, role, *, combine=False):
         switch.press('Space')
         expect(switch).to_be_checked()
         page.get_by_role('link', name='Open Learning Paths').press('Enter')
-        expect(page.get_by_role('button', name='Import SOP')).to_be_enabled()
+        expect(page.get_by_role('button', name='Import training')).to_be_enabled()
         assert enabled and not uploads and not imports
-        page.get_by_role('button', name='Import SOP').press('Enter')
+        page.get_by_role('button', name='Import training').press('Enter')
         form = page.get_by_role('form', name='Import training')
         form.get_by_role('textbox', name='Paste text').fill(source)
         form.get_by_role('button', name='Preview lessons').press('Enter')
@@ -401,7 +401,7 @@ def exercise(browser, role, *, combine=False):
         expect(resume).to_be_focused()
         assert len(drafts) == 1 and not imports
     elif not learner:
-        start = page.get_by_role('button', name='Import SOP')
+        start = page.get_by_role('button', name='Import training')
         expect(start).to_be_enabled(timeout=60000)
         start.press('Enter')
         form = page.get_by_role('form', name='Import training')
@@ -493,7 +493,7 @@ def exercise(browser, role, *, combine=False):
         link = page.get_by_role('link', name='Practice now')
         expect(link).to_contain_text('1 question ready', timeout=60000)
         expect(link).to_have_attribute('href', f'/app/space/{space}/practice')
-        expect(page.get_by_text('Import SOP')).to_have_count(0)
+        expect(page.get_by_text('Import training')).to_have_count(0)
         link.tap()
         expect(page.get_by_role('heading', name=card['question'])).to_be_focused()
         expect(page.get_by_text(card['answer'])).to_have_count(0)
