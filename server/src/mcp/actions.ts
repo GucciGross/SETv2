@@ -4,6 +4,7 @@ import { one } from '../db.js';
 import { runDelegated } from '../lib/delegation.js';
 import { getRole } from '../lib/http.js';
 import type { JwtUser } from '../lib/tokens.js';
+import { collectionEditDenied } from '../spaces/resource-rules.js';
 import type { ToolCtx } from './workspace-tools.js';
 
 // Only reviewed JSON routes belong here. There is no generic HTTP tool.
@@ -68,7 +69,11 @@ export function actionTool(action: Action) {
       // version locks, surface settings and events from the original API.
       const response = await runDelegated({ user, spaceId: ctx.spaceId, method, route }, async () =>
         server.inject({ method, url: url + (query.size ? '?' + query : ''), payload }));
-      if (response.statusCode >= 300 || !String(response.headers['content-type']).includes('application/json')) {
+      const json = String(response.headers['content-type']).includes('application/json');
+      if (response.statusCode >= 300 || !json) {
+        // Only expose this known denial. Other API errors may contain private details.
+        if (name === 'update_document' && response.statusCode === 403 && json &&
+            response.json()?.error === collectionEditDenied) throw new Error(collectionEditDenied);
         throw new Error(failure(response.statusCode));
       }
       if (response.rawPayload.length > 2 * 1024 * 1024) throw new Error('Result is too large. Narrow the request or open SET.');

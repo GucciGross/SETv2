@@ -84,7 +84,7 @@ async function create(
   recipient: string,
   agent: string | null,
   due: string,
-  detail: unknown,
+  detail: z.infer<typeof target> | { instructions: string; sources: z.infer<typeof references> },
 ) {
   const fingerprint = hash({ a, creator: actor(c)?.id, kind });
   return tx(async (db) => {
@@ -114,6 +114,19 @@ async function create(
         [c.spaceId, c.userId, a.requestId, fingerprint],
       );
       return old ?? fail('Request ID already used.');
+    }
+    // Only validate new requests. A retry must still find the original after approval
+    // changes the page. A conflict rolls back both the work and any queued Slack card.
+    if ('tool' in detail && detail.tool === 'update_document') {
+      const { documentId, body } = detail.arguments;
+      const { rows: [page] } = await db.query(
+        `SELECT md5(markdown) AS revision FROM pages
+         WHERE space_id=$1 AND id=$2 AND deleted_at IS NULL AND NOT is_template FOR SHARE`,
+        [c.spaceId, documentId],
+      );
+      if (!page) fail('Document unavailable.', 404);
+      if (page.revision !== body.revision)
+        fail('Document changed. Read the latest revision before requesting approval.', 409);
     }
     await audit(db, c, kind + '_requested', work.id);
     return work;

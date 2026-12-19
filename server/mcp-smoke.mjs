@@ -193,6 +193,45 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('add_notebook_source queued', src.json?.result?.isError === false);
 }
 
+// Workspace write scope alone cannot edit a document in a restricted collection.
+{
+  const call = async (name, args = {}) =>
+    (await mcp(rpc(28, 'tools/call', { name, arguments: args }))).json.result;
+  const agent = (await call('get_agent_permissions')).structuredContent;
+  const { id, revision } = (await call('create_document', {
+    body: { title: 'Project notes', markdown: 'First draft' },
+  })).structuredContent;
+  const collections = `/spaces/${team.id}/collections`;
+  const collection = (await http('POST', collections, { name: 'Project editors' })).json;
+  const post = (path, data) => http('POST', collections + '/' + collection.id + path, data);
+  const invalid = await post('/resources', { kind: 'learning_paths', id: null, protect: true });
+  check('invalid collection resource returns 400', invalid.status === 400);
+  const resource = await post('/resources', { kind: 'pages', id, protect: true });
+  check('owner can protect a document', resource.status === 200);
+  const edit = { documentId: id, body: { revision, markdown: 'Second draft' } };
+  const denied = await call('update_document', edit);
+  check('missing agent collection grant explains the denial',
+    denied.isError && denied.content[0].text === 'Error: Collection edit permission required.');
+  const role = (await post('/roles', { name: 'Editors', create: false, edit: true })).json;
+  await post('/grants', { kind: 'agent', principal: agent.id, roleId: role.id });
+  const saved = await call('update_document', edit);
+  check('grant permits the same edit', saved.structuredContent?.markdown === 'Second draft');
+
+  const request = {
+    requestId: crypto.randomUUID(), summary: 'Review project notes ' + id,
+    action: { tool: 'update_document', arguments: edit },
+  };
+  const stale = await call('request_approval', request);
+  check('stale approval requests tell the agent to refresh',
+    stale.isError && stale.content[0].text.includes('Document changed'));
+  const rest = await http('POST', `/v1/spaces/${team.id}/tools/request_approval`, {
+    arguments: { ...request, requestId: crypto.randomUUID() },
+  });
+  check('same stale proposal conflicts via REST', rest.status === 409 && rest.json.error.includes('Document changed'));
+  check('stale proposal leaves no pending approval',
+    !(await call('get_agent_inbox')).structuredContent.items.some(item => item.summary === request.summary));
+}
+
 // ---------- 9. scope enforcement: read-only token cannot write ----------
 {
   const c4 = await http('POST', '/oauth/consent', { clientId, spaceId: team.id, scope: 'mcp:read', redirectUri, codeChallenge: challenge, state: '' });

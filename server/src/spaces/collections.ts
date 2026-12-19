@@ -99,10 +99,13 @@ export async function collectionRoutes(app: FastifyInstance) {
   app.post(base + '/:id/resources', async (req, reply) => {
     const a = await auth(req, reply, true);
     if (!a) return;
-    const { kind, id, protect } = z
+    const parsed = z
       .object({ kind: kinds, id: uuid, protect: z.boolean() })
       .strict()
-      .parse(req.body);
+      .safeParse(req.body);
+    if (!parsed.success)
+      return reply.code(400).send({ error: 'Provide a resource kind, a valid resource ID and a boolean protect flag.' });
+    const { kind, id, protect } = parsed.data;
     const params = [a.spaceId, kind, id, a.collection!.id];
     if (!protect) {
       await q(

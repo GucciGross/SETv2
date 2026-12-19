@@ -1,6 +1,6 @@
 import {progress,answer,answerSchema,progressSchema} from '../intelligence/answers.js';
 import {input as question} from '../intelligence/engine.js';
-import { allowEdit } from '../spaces/resource-rules.js';
+import { allowEdit, collectionEditDenied } from '../spaces/resource-rules.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
@@ -81,7 +81,7 @@ export async function contentRoutes(app: FastifyInstance) {
         const actor = await authorize(req, p.spaceId, scope, p.documentId ?? p.pathId);
         if (method !== 'GET' && p.pathId && (scope === 'courses:publish' || scope === 'courses:assign')
           && !await allowEdit(actor.spaceId,actor.userId,'learning_paths',p.pathId,!actor.session))
-          throw new ContentError(403, 'Collection edit permission required.');
+          throw new ContentError(403, collectionEditDenied);
         const parsed = input.safeParse(method === 'GET' ? req.query : req.body);
         if (!parsed.success || /\\u(?:0000|[dD][89a-fA-F][0-9a-fA-F]{2})/.test(JSON.stringify(parsed.data))) {
           throw new ContentError(400, 'Check the request fields and content limits.');
@@ -130,7 +130,8 @@ export async function contentRoutes(app: FastifyInstance) {
   route('PATCH', page, 'documents:write', 'Replace Markdown at a known revision',
     z.object({ revision, markdown: z.string().max(200000) }).strict(), document, async (actor, p, data) => {
       if (data.markdown) assertTrainingMarkdown(data.markdown);
-      if(!await allowEdit(actor.spaceId,actor.userId,'pages',p.documentId,true))throw new ContentError(403,'Collection edit permission required.');
+      if (!await allowEdit(actor.spaceId, actor.userId, 'pages', p.documentId, true))
+        throw new ContentError(403, collectionEditDenied);
       const saved = await saveMarkdown(p.documentId, actor.spaceId, actor.userId, data.markdown, data.revision);
       if (saved === null) throw new ContentError(404, 'Document not found.');
       if (!saved) throw new ContentError(409, 'Document changed. Review the latest version before saving.');

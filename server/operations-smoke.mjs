@@ -162,11 +162,12 @@ try {
   await q("UPDATE workspace_agents SET review_tools=ARRAY['update_document'] WHERE id=$1", [h.id]);
   const edit = { documentId, body: { revision, markdown: 'Reviewed policy' } };
   await rpc('update_document', edit, hermes, true);
-  const approval = await rpc('request_approval', {
+  const proposal = {
     requestId: uuid(),
     summary: 'Review',
     action: { tool: 'update_document', arguments: edit },
-  });
+  };
+  const approval = await rpc('request_approval', proposal);
   await rpc('decide_approval', { id: approval.id, version: 1, decision: 'approve' }, hermes, true);
   const msg = { requestId: uuid(), card: { kind: 'work', id: approval.id } };
   const card = await rpc('share_to_slack', msg);
@@ -184,22 +185,31 @@ try {
   await post('/api/hermes/relay', { ...proof, signature: '0'.repeat(64) }, '', 403);
   assert.equal((await post('/api/hermes/relay', proof, '')).state, 'completed');
   await post('/api/hermes/relay', proof, '', 409);
-  assert.equal((await rpc('read_document', { documentId })).markdown, edit.body.markdown);
+  const reviewed = await rpc('read_document', { documentId });
+  assert.equal(reviewed.markdown, edit.body.markdown);
+  const retry = await rpc('request_approval', proposal);
+  assert.equal(retry.id, approval.id);
+  assert.equal(retry.state, 'completed');
   const updated = (await relay({ type: 'next' })).delivery;
   assert.equal(updated.ts, ts);
   await relay({ type: 'sent', id: updated.id, lease: updated.lease, version: updated.version, ts });
   await rpc('subscribe_handoffs', { topics: ['approval', 'knowledge', 'training', 'conflict'] });
-  const stale = await rpc('request_approval', {
-    requestId: uuid(),
-    summary: 'Old revision',
-    action: { tool: 'update_document', arguments: { documentId, body: { revision, markdown: 'Outdated' } } },
+  const requestId = uuid();
+  await rpc('request_approval', { ...proposal, requestId }, hermes, true);
+  assert.equal((await relay({ type: 'next' })).delivery, null);
+  // A later edit can still invalidate an approval that was current when submitted.
+  const pending = await rpc('request_approval', {
+    requestId,
+    summary: 'Follow-up',
+    action: { tool: 'update_document', arguments: { documentId, body: { revision: reviewed.revision, markdown: 'Follow-up' } } },
   });
   const queued = (await relay({ type: 'next' })).delivery;
-  assert.ok(JSON.stringify(queued.blocks).includes(stale.id));
+  assert.ok(JSON.stringify(queued.blocks).includes(pending.id));
   const secondTs = '1234567890.00002';
   await relay({ type: 'sent', id: queued.id, lease: queued.lease, version: queued.version, ts: secondTs });
-  assert.equal((await relay({ ...click, workId: stale.id, ts: secondTs })).state, 'failed');
-  assert.equal((await rpc('read_document', { documentId })).markdown, 'Reviewed policy');
+  await rpc('update_document', { documentId, body: { revision: reviewed.revision, markdown: 'Newer edit' } }, codex);
+  assert.equal((await relay({ ...click, workId: pending.id, ts: secondTs })).state, 'failed');
+  assert.equal((await rpc('read_document', { documentId })).markdown, 'Newer edit');
   const queuedUpdate = (await relay({ type: 'next' })).delivery;
   await relay({
     type: 'sent',
@@ -279,7 +289,7 @@ try {
   );
   await q('UPDATE workspace_agents SET allowed_tools=$2 WHERE id=$1', [h.id, ['read_document']]);
   await rpc('create_document', { title: 'Blocked', markdown: 'Blocked' }, hermes, true);
-  assert.equal((await rpc('read_document', { documentId })).markdown, 'Reviewed policy');
+  assert.equal((await rpc('read_document', { documentId })).markdown, 'Newer edit');
   console.log('Training enrollment, recurrence, reminders, exam results, alerts and scoped tools passed');
 } finally {
   await app.close();

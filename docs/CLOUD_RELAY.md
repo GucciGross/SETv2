@@ -12,9 +12,28 @@ node scripts/ops/relay.mjs on https://trainwithset.com
 docker compose up -d --no-deps server
 ```
 
-Keep the same project name, environment and overrides on the Compose command. Use an up-to-date server image. The check makes two public requests. It reads the Cloud service status and verifies that a random hostname reaches a TLS listener that rejects unknown routes. The on command repeats the check before adding two settings in a marked block to an existing local `.env`. It never pairs, grants permissions, or enables a channel. It refuses existing manually managed Relay settings. For a standard installation continue with step 2 below.
+Keep the same project name, environment and overrides on every Compose command. Use an up-to-date server image. The check makes two public requests from the host. It reads the Cloud service status and verifies that a random hostname reaches a TLS listener that rejects unknown routes. The on command repeats the check before adding two settings in a marked block to an existing local `.env`. It never pairs, grants permissions, or enables a channel. It refuses existing manually managed Relay settings.
 
 Run `node scripts/ops/relay.mjs off` followed by the same Compose command to pause the connector on this installation. This removes the helper's block. Existing workspace pairings can resume when re-enabled. Disconnect in Settings first for permanent revocation.
+
+## Check the server connection
+
+The connector polls from the `server` container. A host check can pass while the workspace stays **Connecting**. After recreating the server, check the configured Cloud origin from inside that container.
+
+```sh
+docker compose exec -T server node --input-type=module -e '
+  const response = await fetch(process.env.SET_RELAY_CLOUD_URL + "/api/relay/status", {
+    redirect: "error", signal: AbortSignal.timeout(15000)
+  })
+  if (!response.ok || (await response.json()).available !== true)
+    throw Error("Cloud Relay unavailable (HTTP " + response.status + ")")
+  console.log("Cloud Relay reachable from server")
+'
+```
+
+If DNS fails (`EAI_AGAIN`) or the request times out, check the container's DNS and outbound HTTPS access to both the Cloud origin and the wildcard Relay hosts. Stock Compose gives `server` a default network and a private inference network. If your overrides make **all** its networks `internal: true`, an operator can attach only `server` to an additional non-internal bridge. Keep its existing networks, leave the database and Redis isolated, and publish no new ports. Recreate only `server` and repeat the check. Once it succeeds, continue at step 2 below if already configured.
+
+Only **Cloud** serves `GET /api/relay/status`. A 404 there on a self-host is expected. For local status, open **Settings → Remote access** or use a signed-in member's session for `GET /api/spaces/:spaceId/relay`. An unpaired workspace returns `link: null`. After pairing, wait for `link.state` to become `Online`.
 
 ## Pair a workspace
 
@@ -99,4 +118,4 @@ When using a Cloudflare Tunnel, publish the wildcard to the separate Relay liste
 
 Cloudflare [Universal SSL coverage](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/) on a full zone includes first-level subdomains. A route under `*.relay.example.org` needs matching certificate coverage beyond `*.example.org`. Before using a zone-wide wildcard, review all existing names and get approval for routing unmatched subdomains. Keep explicit DNS records and named tunnel routes intact. Avoid parent-domain session cookies.
 
-Check `/api/ready` and `/api/meta` on the account site before and after the release. Verify the pinned revision and `/api/relay/status`. Check a new pairing from a separate authorized test installation, a signed-in read, rejection after revocation and ordinary downloads. A successful DNS lookup alone cannot verify pairing. If verification fails, remove only the newly added wildcard route and record, restore the previous private forwarding configuration and redeploy the saved Compose configuration and image versions. Preserve the database, secrets and existing services. Confirm the ordinary site and downloads still work.
+Check `/api/ready` and `/api/meta` on the account site before and after the release. Verify the pinned revision and `/api/relay/status` on Cloud. Check a new pairing from a separate authorized test installation, a signed-in read, rejection after revocation and ordinary downloads. A successful DNS lookup alone cannot verify pairing. If verification fails, remove only the newly added wildcard route and record, restore the previous private forwarding configuration and redeploy the saved Compose configuration and image versions. Preserve the database, secrets and existing services. Confirm the ordinary site and downloads still work.

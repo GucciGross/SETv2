@@ -1,6 +1,8 @@
 import { one } from '../db.js';
 import { pageActor } from '../mcp/actor.js';
 
+export const collectionEditDenied = 'Collection edit permission required.';
+
 // A row's backing page and its database can each impose a restriction.
 const targets: Record<string, string> = {
   pages: "SELECT 'pages', $1::uuid UNION SELECT 'databases',database_id FROM db_rows WHERE page_id=$1",
@@ -36,5 +38,5 @@ export async function allowEdit(space: string, user: string, kind: string, id: s
 }
 export async function assertEdit(space: string, user: string, kind: string, id: string, delegated = false) {
   if (!(await allowEdit(space, user, kind, id, delegated)))
-    throw Object.assign(new Error('Collection edit permission required.'), { statusCode: 403 });
+    throw Object.assign(new Error(collectionEditDenied), { statusCode: 403 });
 }
