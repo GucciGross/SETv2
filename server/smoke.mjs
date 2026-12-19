@@ -367,8 +367,13 @@ check('page markdown export', exportMd.status === 200 && (await exportMd.text())
 // 16. providers management
 const presets = (await call('GET', '/providers/presets')).json.presets;
 check('provider presets', presets.length >= 5);
-const createdProv = await call('POST', '/spaces/' + team.id + '/providers', { name: 'Test Ollama', baseUrl: 'http://localhost:11434/v1', chatModel: 'llama3.1' });
-check('create provider', createdProv.status === 200);
+const providerPath = '/spaces/' + team.id + '/providers';
+const beforeProviders = (await call('GET', providerPath)).json.providers;
+const failedProvider = await call('POST', providerPath, {
+  name: 'Offline fixture', baseUrl: 'http://127.0.0.1:1/v1', chatModel: 'offline', isDefault: true,
+});
+check('failed local provider test leaves saved settings unchanged', failedProvider.status === 422 &&
+  JSON.stringify((await call('GET', providerPath)).json.providers) === JSON.stringify(beforeProviders));
 
 // 17. auth: register new user + invite + permission enforcement
 const reg = await call('POST', '/auth/register', { email: 'smoke@test.local', name: 'Smoke', password: 'password123' });

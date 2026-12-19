@@ -47,8 +47,9 @@ model IDs and pricing match this table.
 
 ## Request and spending boundaries
 
-Cloud BYOK requests use SET's public HTTPS provider presets. Community retains
-custom endpoints, host discovery and environment bootstrap. Managed credentials
+Cloud BYOK connections accept custom public HTTPS endpoints. SET checks the
+destination at connection time and refuses redirects. Self-hosted deployments
+also support local HTTP endpoints, host discovery and environment bootstrap. Managed credentials
 cannot be used in custom provider forms. Removing a managed provider revokes its
 workspace key. Each managed request carries the server's workspace ID and a
 workspace bearer key. The gateway checks both, the current provider binding and

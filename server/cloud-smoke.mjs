@@ -109,6 +109,27 @@ await api(owner, 'DELETE', '/users/me', undefined, 409);
 await api(owner, 'POST', path + '/invite', { email: member.email, role: 'viewer' });
 await api(member, 'GET', path + '/members');
 await api(member, 'GET', path + '/access', undefined, 403);
+const providerPath = path + '/providers';
+const connection = { name: 'Custom', baseUrl: 'https://models.example.invalid/api/coding/paas/v4/',
+  apiKey: 'fixture-user-key', chatModel: 'fixture-chat', isDefault: true };
+await api(member, 'POST', providerPath, connection, 403);
+await api(owner, 'POST', providerPath, { ...connection, baseUrl: 'https://127.0.0.1/v1' }, 400);
+const saved = await api(owner, 'POST', providerPath, connection);
+assert.equal(saved.test.ok, true);
+assert.equal(saved.provider.base_url, connection.baseUrl.slice(0, -1));
+assert.ok(!JSON.stringify(saved).includes(connection.apiKey));
+const providerUrl = '/providers/' + saved.provider.id;
+await api(owner, 'PATCH', providerUrl, { baseUrl: 'https://different.example.invalid/v1' }, 400);
+await api(owner, 'PATCH', providerUrl, { chatModel: 'incorrect' }, 422);
+await api(owner, 'POST', providerPath, { ...connection, name: 'Bad default', embedModel: 'wrong' }, 422);
+const unchanged = (await api(owner, 'GET', providerPath)).providers;
+assert.equal(unchanged.length, 1);
+assert.equal(unchanged[0].is_default, true);
+assert.equal(unchanged[0].chat_model, connection.chatModel);
+assert.equal((await api(owner, 'PATCH', providerUrl, { embedModel: 'fixture-vector' })).test.ok, true);
+assert.equal((await api(owner, 'POST', providerUrl + '/test')).ok, true);
+await api(owner, 'DELETE', providerUrl);
+console.log('PASS custom Cloud provider, model tests, role checks and preservation of the previous default');
 const access = await api(owner, 'GET', path + '/access');
 const custom = { id: randomUUID(), name: 'Reviewer', color: '#336699', rules: { comment: true } };
 await api(owner, 'PUT', path + '/access', { version: access.version, policy: { roles: [custom], defaults: {} },

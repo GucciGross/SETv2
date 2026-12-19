@@ -17,6 +17,18 @@ assert.equal(env.SMTP_HOST, '');
 const sessions = new Map();
 const fetchLocal = globalThis.fetch;
 globalThis.fetch = async (url, options) => {
+  if (url.startsWith('https://models.example.invalid/api/coding/paas/v4/')) {
+    assert.equal(options.headers.authorization, 'Bearer fixture-user-key');
+    assert.equal(options.headers['x-set-space-id'], undefined);
+    assert.equal(options.redirect, 'error');
+    assert.ok(options.dispatcher);
+    const body = JSON.parse(options.body);
+    if (url.endsWith('/chat/completions') && body.model === 'fixture-chat')
+      return Response.json({ choices: [{ message: { content: 'OK' } }] });
+    if (url.endsWith('/embeddings') && body.model === 'fixture-vector')
+      return Response.json({ data: [{ embedding: [1, 0, 1] }] });
+    return new Response('Unsupported model', { status: 404 });
+  }
   if (url === 'https://api.forwardemail.net/v1/emails') {
     const { to, text } = JSON.parse(options.body);
     assert.match(to, /^[a-z0-9-]+@example\.invalid$/);

@@ -1,7 +1,7 @@
 import { fingerprint, resolve, choiceSchema } from './choices.js';
 export { fingerprint } from './choices.js';
 import { one, q } from '../db.js';
-import { getProvider, providerHeaders, embedTexts, type Provider } from '../llm/router.js';
+import { getProvider, providerRequest, embedTexts, type Provider } from '../llm/router.js';
 import { spaceActive } from '../lib/cloud-access.js';
 
 export async function models(space: string) {
@@ -32,11 +32,8 @@ export type Models = NonNullable<Awaited<ReturnType<typeof models>>>;
 export async function rerank(m: Models, query: string, documents: string[]) {
   const p = m.rankProvider;
   if (!p) throw Error('No reranker selected');
-  const response = await fetch(p.base_url.replace(/\/+$/, '') + '/rerank', {
-    method: 'POST',
-    redirect: 'error',
+  const response = await providerRequest(p, '/rerank', {
     signal: AbortSignal.timeout(6000),
-    headers: providerHeaders(p),
     body: JSON.stringify({ model: m.reranker, query, documents, top_n: documents.length }),
   });
   if (!response.ok) throw Error('Reranker unavailable');

@@ -306,7 +306,7 @@ Settings → Workspace → **Export kit** downloads all your templates as a shar
     id: 'llm',
     title: 'LLM providers (BYOK)',
     md: `
-Bring your own key — any **OpenAI-compatible** endpoint works. Settings → **AI Providers**:
+In **Settings → AI Providers**, choose **OpenAI** or **Custom** and enter your OpenAI-compatible endpoint. Cloud requires public HTTPS. Self-hosted SET also accepts local HTTP servers.
 
 | Field | Example |
 |---|---|
@@ -315,7 +315,7 @@ Bring your own key — any **OpenAI-compatible** endpoint works. Settings → **
 | Chat model | \`llama3.1\`, \`glm-5v-turbo\`, \`gpt-4o-mini\`, … |
 | Embedding model | \`nomic-embed-text\` (optional) |
 
-Presets for Ollama, LM Studio, vLLM, OpenAI, OpenRouter and Grok are one click away. **Test** verifies the connection instantly.
+Select **Test and save**. SET checks each model with a short sample request before saving. Providers may charge for tests. For chat only, leave **Embedding model** blank. If neither model is set, SET checks the model list. A failed test leaves your current default unchanged.
 
 Without an embedding model, retrieval uses a built-in deterministic index — search works with zero LLM. Chat and generation need a provider. You can also bootstrap one via env vars (\`LLM_BASE_URL\`, \`LLM_API_KEY\`, \`LLM_CHAT_MODEL\`, \`LLM_EMBED_MODEL\`).
 `,

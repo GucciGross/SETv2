@@ -568,6 +568,7 @@ function WandgxCard({ spaceId }: { spaceId: string }) {
 
 function ProvidersTab({ spaceId }: { spaceId: string }) {
   const owner = useApp(s => s.spaces.some(space => space.id === spaceId && space.role === 'owner'));
+  const cloud = useApp(s => !!s.spaces.find(space => space.id === spaceId)?.cloud);
   const [providers, setProviders] = useState<any[]>([]);
   const [presets, setPresets] = useState<any[]>([]);
   const [gatewayEnabled, setGatewayEnabled] = useState(false);
@@ -618,6 +619,18 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
     }
   };
 
+  const changeEndpoint = (baseUrl: string) => {
+    setProviderError('');
+    setForm(f => {
+      const preset = presets.find(p => p.baseUrl === f.baseUrl);
+      return {
+        ...f, baseUrl, apiKey: '',
+        chatModel: preset?.chatModel === f.chatModel ? '' : f.chatModel,
+        embedModel: preset?.embedModel === f.embedModel ? '' : f.embedModel,
+      };
+    });
+  };
+
   const create = async () => {
     if (savingProvider) return;
     setProviderError('');
@@ -626,17 +639,22 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
     }
     try {
       const url = new URL(form.baseUrl.trim());
-      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error();
-    } catch { setProviderError('Use an http:// or https:// base URL without credentials in the URL.'); return; }
+      if (cloud && url.protocol !== 'https:') {
+        setProviderError('Cloud needs a public HTTPS endpoint.'); return;
+      }
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error();
+    } catch { setProviderError('Enter the API base URL without credentials, a query string or a fragment.'); return; }
     setSavingProvider(true);
     try {
-      await api.post(`/spaces/${spaceId}/providers`, {
+      const { provider, test } = await api.post(`/spaces/${spaceId}/providers`, {
         ...form, name: form.name.trim(), baseUrl: form.baseUrl.trim().replace(/\/$/, ''),
-        apiKey: form.apiKey || null, chatModel: form.chatModel.trim() || null, embedModel: form.embedModel.trim() || null,
+        apiKey: form.apiKey.trim() || null, chatModel: form.chatModel.trim() || null, embedModel: form.embedModel.trim() || null,
         isDefault: !!form.chatModel.trim() && (!providers.some(p=>p.chat_model) || form.isDefault),
       });
       setForm({ name: '', baseUrl: '', apiKey: '', chatModel: '', embedModel: '', isDefault: false });
-      await load();
+      setProviders(current => [...current.map(p => provider.is_default ? { ...p, is_default: false } : p), provider]);
+      setTestResults(current => ({ ...current, [provider.id]: test }));
+      toast(`${provider.name} saved. ${test?.detail ?? ''}`, 'ok');
       window.dispatchEvent(new Event(AI_CONNECTION_CHANGED));
     } catch (e: any) { setProviderError(e.message || 'Could not save the provider.'); }
     finally { setSavingProvider(false); }
@@ -660,8 +678,8 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
       {owner && <LocalGameBuilder spaceId={spaceId} />}
       <h3 className="mb-2 mt-8 text-lg font-semibold tracking-tight">Workspace providers</h3>
       <p className="mb-4 text-sm leading-relaxed text-set-dim">
-        Connect a chat, embedding or reranking provider. Set each role in Intelligence. Use an address the SET server can reach, such as <code className="text-[.9em]">http://192.168.1.50:11434/v1</code>.
-        In Docker, localhost points to the container. Configure <code className="text-[.9em]">host.docker.internal</code> before using it. Speech transcription has its own setup below.
+        Connect any OpenAI-compatible provider. Choose a preset or enter your own base URL and model IDs.
+        {cloud ? ' Cloud requires a public HTTPS address.' : ' Use an address the SET server can reach. In Docker, localhost points to the container.'}
       </p>
       {/* managed platform provider — only offered when the server has a gateway configured */}
       {gatewayEnabled && !hasCloud && (
@@ -676,15 +694,24 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
         </div>
       )}
 
-      <div className="set-card mb-5 p-4 sm:p-5">
-        <h3 className="mb-3 font-semibold">Connect a provider</h3>
+      <form className="set-card mb-5 p-4 sm:p-5" onSubmit={event => { event.preventDefault(); void create(); }}>
+        <fieldset disabled={savingProvider} className="min-w-0">
+        <legend className="mb-3 font-semibold">Connect a provider</legend>
         {presets.length > 0 && <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Provider presets">
           {presets.map(p => (
-            <button key={p.name} className="set-btn min-h-10 px-3 text-[.8125rem]"
-              onClick={() => setForm(f => ({ ...f, name: p.name, baseUrl: p.baseUrl, chatModel: p.chatModel ?? '', embedModel: p.embedModel ?? '' }))}>
+            <button key={p.name} type="button" className="set-btn min-h-10 px-3 text-[.8125rem]"
+              onClick={() => {
+                setProviderError('');
+                setForm(f => ({ ...f, name: p.name, baseUrl: p.baseUrl, apiKey: f.baseUrl === p.baseUrl ? f.apiKey : '',
+                  chatModel: p.chatModel ?? '', embedModel: p.embedModel ?? '' }));
+              }}>
               {p.name}
             </button>
           ))}
+          <button type="button" className="set-btn min-h-10 px-3 text-[.8125rem]" onClick={() => {
+            setProviderError('');
+            setForm({ name: '', baseUrl: '', apiKey: '', chatModel: '', embedModel: '', isDefault: false });
+          }}>Custom</button>
         </div>}
         <div className="grid grid-cols-1 gap-4 text-sm font-medium sm:grid-cols-2">
           <label>Provider name
@@ -694,7 +721,7 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
           <label>Provider base URL
             <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Provider base URL" inputMode="url" autoCapitalize="none"
               autoCorrect="off" spellCheck={false} placeholder="Base URL (https://…/v1)" value={form.baseUrl}
-              onChange={e => setForm(f => ({ ...f, baseUrl: e.target.value }))} />
+              onChange={e => changeEndpoint(e.target.value)} />
           </label>
           <label>Provider API key
             <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Provider API key" type="password" autoComplete="new-password"
@@ -705,7 +732,7 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
               placeholder="Exact chat model name" value={form.chatModel} onChange={e => setForm(f => ({ ...f, chatModel: e.target.value }))} />
           </label>
           <label>Embedding model <span className="font-normal text-set-dim">(optional)</span>
-            <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Embedding model" placeholder="Embedding model (optional)"
+            <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Embedding model" placeholder="Leave blank for chat only"
               value={form.embedModel} onChange={e => setForm(f => ({ ...f, embedModel: e.target.value }))} />
           </label>
           <label className="flex min-h-11 items-center gap-2 self-end font-normal">
@@ -713,11 +740,15 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
             Set as default
           </label>
         </div>
+        <p className="mt-4 text-sm leading-relaxed text-set-dim">
+          SET tests each model before saving. Leave embeddings blank for chat only. Test requests may incur a small charge.
+        </p>
         {providerError && <p role="alert" className="mt-4 text-sm text-set-err">{providerError}</p>}
-        <button className="set-btn-primary mt-4 flex min-h-11 items-center gap-1.5" disabled={savingProvider} onClick={() => void create()}>
-          <Plus size={16} aria-hidden /> {savingProvider ? 'Saving…' : 'Add provider'}
+        <button type="submit" className="set-btn-primary mt-4 flex min-h-11 items-center gap-1.5">
+          <Zap size={16} aria-hidden /> {savingProvider ? 'Testing connection…' : 'Test and save'}
         </button>
-      </div>
+        </fieldset>
+      </form>
 
       <div className="mb-5 space-y-2">
         {providers.map((p) => {
@@ -729,14 +760,14 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
                   {p.name}
                   {p.is_default && <span className="set-chip border-set-ok/40 bg-set-ok/10 text-set-ok">default</span>}
                 </div>
-                <div className="mt-1 text-[.8125rem] text-set-dim">{p.base_url} · {p.chat_model ?? '—'} · embed: {p.embed_model ?? 'builtin hash'}</div>
+                <div className="mt-1 break-all text-[.8125rem] text-set-dim">{p.base_url} · {p.chat_model ?? '—'} · embed: {p.embed_model ?? 'builtin hash'}</div>
                 {t && (
                   <div role="status" className={`text-sm mt-1 ${t.ok ? 'text-set-ok' : typeof t === 'string' ? 'text-set-warn' : 'text-set-err'}`}>
                     {typeof t === 'string' ? t : t.detail}
                   </div>
                 )}
               </div>
-              <button className="set-btn flex min-h-11 items-center gap-1" onClick={() => test(p.id)}><Zap size={12} /> Test</button>
+              <button className="set-btn flex min-h-11 items-center gap-1" disabled={typeof t === 'string'} onClick={() => test(p.id)}><Zap size={12} /> Test</button>
               {p.chat_model && !p.is_default && (
                 <button className="set-btn flex min-h-11 items-center gap-1" onClick={async () => { try { await api.patch(`/providers/${p.id}`, { isDefault: true }); await load(); window.dispatchEvent(new Event(AI_CONNECTION_CHANGED)); } catch (e: any) { setProviderError(e.message); } }}><Check size={12} /> Default</button>
               )}

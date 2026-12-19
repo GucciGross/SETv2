@@ -52,12 +52,17 @@ with sync_playwright() as p:
                 route.fulfill(json={'available': mode['codex'] == 'enabled', 'deploymentMode': 'self-hosted'})
             elif path.endswith('/codex/account'): route.fulfill(json=state)
             elif path.endswith('/codex/selection'): route.fulfill(status=503, json={'error': 'Selection failed'})
-            elif path.endswith('/providers/presets'): route.fulfill(json={'presets': []})
+            elif path.endswith('/providers/presets'):
+                route.fulfill(json={'presets': [{'name': 'OpenAI', 'baseUrl': 'https://api.openai.com/v1',
+                    'chatModel': 'preset-chat', 'embedModel': 'preset-embedding'}]})
             elif '/spaces/' in path and path.endswith('/providers'):
                 if request.method == 'POST':
                     data = request.post_data_json; created.append(data)
+                    if data['chatModel'] == 'invalid-model':
+                        route.fulfill(status=422, json={'error': 'Chat test failed. Check the model ID.'})
+                        return
                     providers.append({'id': 'local-model', 'name': data['name'], 'is_default': data['isDefault'], 'base_url': data['baseUrl'], 'chat_model': data['chatModel']})
-                    route.fulfill(json={'provider': providers[-1]})
+                    route.fulfill(json={'provider': providers[-1], 'test': {'ok': True, 'detail': 'Chat verified.'}})
                 else: route.fulfill(json={'providers': providers})
             elif path.endswith('/providers/local-model/test'): route.fulfill(status=503, json={'error': 'Endpoint unreachable'})
             else: route.fulfill(json={'settings': {}, 'pages': [], 'notebooks': [], 'databases': [], 'subjects': [], 'notifications': [], 'members': [], 'providers': [], 'presets': []})
@@ -154,17 +159,28 @@ with sync_playwright() as p:
             expect(checkbox).not_to_be_checked()
 
             # Reachable LLM form, first provider default, masked/cleared key, visible errors.
-            page.get_by_role('button', name='Add provider', exact=True).click()
+            page.get_by_role('button', name='Test and save', exact=True).click()
             expect(page.get_by_role('alert').filter(has_text='Enter a provider name')).to_be_visible()
+            page.get_by_role('button', name='OpenAI', exact=True).click()
             page.get_by_role('textbox', name='Provider name', exact=True).fill('My Ollama')
             page.get_by_role('textbox', name='Provider base URL').fill('http://192.168.1.50:11434/v1')
-            page.get_by_role('textbox', name='Chat model', exact=True).fill('local-model')
+            expect(page.get_by_label('Embedding model', exact=True)).to_have_value('')
+            model = page.get_by_role('textbox', name='Chat model', exact=True)
+            model.fill('invalid-model')
             key = page.get_by_label('Provider API key'); expect(key).to_have_attribute('type', 'password'); key.fill('synthetic-not-a-secret')
-            page.get_by_role('button', name='Add provider', exact=True).click()
+            save = page.get_by_role('button', name='Test and save', exact=True)
+            save.click()
+            expect(page.get_by_role('alert').filter(has_text='Chat test failed')).to_be_visible()
+            assert not providers
+            expect(key).to_have_value('synthetic-not-a-secret')
+            model.fill('local-model')
+            save.click()
             saved_provider = page.locator('.set-card').filter(has=page.get_by_role('button', name='Remove My Ollama', exact=True))
             expect(saved_provider).to_contain_text('My Ollama')
             expect(saved_provider).to_contain_text('default')
-            assert created[0]['isDefault'] is True; expect(key).to_have_value('')
+            expect(saved_provider).to_contain_text('Chat verified.')
+            assert len(created) == 2 and created[1]['isDefault'] and created[1]['embedModel'] is None
+            expect(key).to_have_value('')
             page.get_by_role('button', name='Test', exact=True).click()
             expect(page.get_by_text('Endpoint unreachable', exact=True)).to_be_visible()
             voice = page.get_by_role('region', name='Voice setup'); expect(voice).to_be_visible()

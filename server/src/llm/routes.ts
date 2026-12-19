@@ -3,9 +3,60 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { one, pool, q } from '../db.js';
 import { requireResourceSpace, requireSpace, rid } from '../lib/http.js';
-import { embedTexts,customAllowed, MANAGED, managedUrl, protectedProvider, providerPresets, testProvider, type Provider } from './router.js';
+import { normalizeBaseUrl } from './endpoint.js';
+import { customAllowed, MANAGED, managedUrl, protectedProvider, providerPresets, testConnection, type Provider } from './router.js';
 import { isCloud } from '../lib/cloud-access.js';
 import { gameBuilderRoutes } from './gameBuilder.js';
+
+const optionalValue = z.string().trim().nullish().transform(value => value || null);
+const providerForm = z.object({
+  name: z.string().trim().min(1),
+  baseUrl: z.string().trim().url().transform(normalizeBaseUrl),
+  apiKey: optionalValue,
+  chatModel: optionalValue,
+  embedModel: optionalValue,
+  isDefault: z.boolean().optional(),
+});
+
+function invalidProvider() {
+  return { error: isCloud()
+    ? 'Use a public HTTPS base URL without credentials, query or fragment. Use your own provider name and API key.'
+    : 'Use an HTTP or HTTPS base URL without credentials, query or fragment. Use your own provider name and API key.' };
+}
+
+type Settings = Omit<Provider, 'id'>;
+
+// Probe before starting the transaction. Keep the previous default intact
+// on network or database failure and reject edits to a stale connection.
+async function saveProvider(p: Settings, previous?: { id: string; version: string }) {
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    await db.query('SELECT id FROM spaces WHERE id=$1 FOR UPDATE', [p.space_id]);
+    const args = [p.space_id, p.name, p.base_url, p.api_key, p.chat_model, p.embed_model, p.is_default];
+    if (p.is_default) await db.query(
+      'UPDATE providers SET is_default=false WHERE space_id=$1 AND id IS DISTINCT FROM $2::uuid AND is_default',
+      [p.space_id, previous?.id ?? null]);
+    const returning = ' RETURNING id, name, base_url, chat_model, embed_model, is_default';
+    const result = previous ? await db.query(
+      `UPDATE providers SET name=$2, base_url=$3, api_key=$4, chat_model=$5, embed_model=$6, is_default=$7
+       WHERE space_id=$1 AND id=$8 AND xmin::text=$9` + returning, [...args, previous.id, previous.version])
+      : await db.query(
+        `INSERT INTO providers (space_id, name, base_url, api_key, chat_model, embed_model, is_default)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)` + returning, args);
+    if (!result.rowCount) {
+      await db.query('ROLLBACK');
+      return null;
+    }
+    await db.query('COMMIT');
+    return result.rows[0];
+  } catch (error) {
+    await db.query('ROLLBACK');
+    throw error;
+  } finally {
+    db.release();
+  }
+}
 
 export async function llmRoutes(app: FastifyInstance) {
   await gameBuilderRoutes(app);
@@ -61,7 +112,7 @@ export async function llmRoutes(app: FastifyInstance) {
     return { providers: rows, gatewayEnabled: !!managedUrl() };
   });
 
-  // SET Cloud (PLAN.md Phase 5): enable the managed provider — issues a
+  // SET Cloud (PLAN.md Phase 5): enable the managed provider â€” issues a
   // gateway key and stores an ordinary provider row pointing at the LLM
   // gateway, so chat/embeddings routing, default selection and the test
   // button all work through the existing machinery. Metered per space;
@@ -134,67 +185,46 @@ export async function llmRoutes(app: FastifyInstance) {
   app.post('/spaces/:spaceId/providers', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'editor', 'providers'))) return;
-    const body = z
-      .object({
-        name: z.string().min(1),
-        baseUrl: z.string().url(),
-        apiKey: z.string().optional().nullable(),
-        chatModel: z.string().optional().nullable(),
-        embedModel: z.string().optional().nullable(),
-        isDefault: z.boolean().optional(),
-      })
-      .parse(req.body);
-    if (!customAllowed({ space_id: spaceId, name: body.name, base_url: body.baseUrl, api_key: body.apiKey ?? null }))
-      return reply.code(400).send({ error: 'Use an allowed provider URL, name and personal API key' });
-    if (body.isDefault) await q(`UPDATE providers SET is_default = false WHERE space_id = $1`, [spaceId]);
-    const provider = await one<any>(
-      `INSERT INTO providers (space_id, name, base_url, api_key, chat_model, embed_model, is_default)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, name, base_url, chat_model, embed_model, is_default`,
-      [spaceId, body.name, body.baseUrl, body.apiKey ?? null, body.chatModel ?? null, body.embedModel ?? null, body.isDefault ?? false]
-    );
-    return { provider };
+    const body = providerForm.parse(req.body);
+    const candidate = {
+      space_id: spaceId, name: body.name, base_url: body.baseUrl, api_key: body.apiKey,
+      chat_model: body.chatModel, embed_model: body.embedModel, is_default: !!body.chatModel && !!body.isDefault,
+    };
+    if (!customAllowed(candidate)) return reply.code(400).send(invalidProvider());
+    const test = await testConnection(candidate);
+    if (!test.ok) return reply.code(422).send({ error: test.detail });
+    return { provider: await saveProvider(candidate), test };
   });
 
   app.patch('/providers/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'providers', id, 'editor', 'providers');
     if (!ctx) return;
-    const body = z
-      .object({
-        name: z.string().optional(),
-        baseUrl: z.string().url().optional(),
-        apiKey: z.string().nullable().optional(),
-        chatModel: z.string().nullable().optional(),
-        embedModel: z.string().nullable().optional(),
-        isDefault: z.boolean().optional(),
-      })
-      .parse(req.body);
-    const p = await one<Provider>('SELECT * FROM providers WHERE id = $1 AND space_id = $2', [id, ctx.spaceId]);
+    const body = providerForm.partial().parse(req.body);
+    const p = await one<Provider & { version: string }>(
+      'SELECT *, xmin::text AS version FROM providers WHERE id=$1 AND space_id=$2', [id, ctx.spaceId]);
     if (!p) return reply.code(404).send({ error: 'Provider not found' });
-    if (protectedProvider(p)) {
-      if (ctx.role !== 'owner' || body.name !== undefined || body.baseUrl !== undefined || body.apiKey !== undefined)
-        return reply.code(403).send({ error: 'Managed provider credentials and endpoints are fixed by the server' });
-    } else {
-      if (body.baseUrl && body.baseUrl !== p.base_url && p.api_key && body.apiKey === undefined)
-        return reply.code(400).send({ error: 'Supply a new key or clear it when changing the provider URL' });
-      if (!customAllowed({ ...p, name: body.name ?? p.name, base_url: body.baseUrl ?? p.base_url,
-        api_key: body.apiKey === undefined ? p.api_key : body.apiKey }))
-        return reply.code(400).send({ error: 'Use an allowed provider URL, name and personal API key' });
-    }
-    if (body.isDefault) await q(`UPDATE providers SET is_default = false WHERE space_id = $1`, [ctx.spaceId]);
-    const sets: string[] = [];
-    const vals: any[] = [id];
-    const map: Record<string, string> = {
-      name: 'name', baseUrl: 'base_url', apiKey: 'api_key', chatModel: 'chat_model', embedModel: 'embed_model', isDefault: 'is_default',
+    const managed = protectedProvider(p);
+    if (managed && (ctx.role !== 'owner' || body.name !== undefined || body.baseUrl !== undefined || body.apiKey !== undefined))
+      return reply.code(403).send({ error: 'Managed provider credentials and endpoints are fixed by the server' });
+    if (body.baseUrl && body.baseUrl !== p.base_url && p.api_key && body.apiKey === undefined)
+      return reply.code(400).send({ error: 'Supply a new key or clear it when changing the provider URL' });
+    const candidate = {
+      ...p, name: body.name ?? p.name, base_url: body.baseUrl ?? p.base_url,
+      api_key: body.apiKey === undefined ? p.api_key : body.apiKey,
+      chat_model: body.chatModel === undefined ? p.chat_model : body.chatModel,
+      embed_model: body.embedModel === undefined ? p.embed_model : body.embedModel,
+      is_default: body.isDefault ?? p.is_default,
     };
-    for (const [k, col] of Object.entries(map)) {
-      if ((body as any)[k] !== undefined) {
-        vals.push((body as any)[k]);
-        sets.push(`${col} = $${vals.length}`);
-      }
-    }
-    if (sets.length) await q(`UPDATE providers SET ${sets.join(', ')} WHERE id = $1`, vals);
-    return { ok: true };
+    if (!candidate.chat_model) candidate.is_default = false;
+    if (!managed && !customAllowed(candidate)) return reply.code(400).send(invalidProvider());
+    const changed = body.baseUrl !== undefined || body.apiKey !== undefined ||
+      body.chatModel !== undefined || body.embedModel !== undefined;
+    const test = changed || (body.isDefault && !managed) ? await testConnection(candidate) : undefined;
+    if (test && !test.ok) return reply.code(422).send({ error: test.detail });
+    if (!await saveProvider(candidate, p))
+      return reply.code(409).send({ error: 'The provider changed during the test. Refresh and retry.' });
+    return { ok: true, test };
   });
 
   app.delete('/providers/:id', async (req, reply) => {
@@ -216,20 +246,16 @@ export async function llmRoutes(app: FastifyInstance) {
     if (!ctx) return;
     const p = await one<Provider>('SELECT * FROM providers WHERE id = $1 AND space_id = $2', [id, ctx.spaceId]);
     if (!p) return reply.code(404).send({ error: 'Provider not found' });
-    if(!p.chat_model&&p.embed_model){
-      try{const result=await embedTexts(p,['Connection test']);return {ok:true,detail:'Embeddings ready · '+result.dim+' dimensions'}}
-      catch{return {ok:false,detail:'Embedding test failed. Check the model ID and endpoint.'}}
-    }
-    if(!p.chat_model)return {ok:false,detail:'Choose and test this model in Settings → Intelligence.'};
-    return testProvider(p, p.chat_model);
+    return testConnection(p);
   });
 
   app.post('/spaces/:spaceId/providers/test', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'editor', 'providers'))) return;
-    const body = z.object({ baseUrl: z.string().url(), apiKey: z.string().optional().nullable(), model: z.string().optional().nullable() }).parse(req.body);
-    const target = { space_id: spaceId, name: '', base_url: body.baseUrl, api_key: body.apiKey ?? null };
-    if (!customAllowed(target)) return reply.code(400).send({ error: 'Use an allowed provider URL and personal API key' });
-    return testProvider(target, body.model ?? null);
+    const body = providerForm.omit({ name: true, isDefault: true }).extend({ model: optionalValue }).parse(req.body);
+    const target = { space_id: spaceId, name: '', base_url: body.baseUrl, api_key: body.apiKey,
+      chat_model: body.chatModel ?? body.model, embed_model: body.embedModel };
+    if (!customAllowed(target)) return reply.code(400).send(invalidProvider());
+    return testConnection(target);
   });
 }

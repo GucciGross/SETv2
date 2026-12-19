@@ -1,5 +1,6 @@
 import { one } from '../db.js';
 import { config, HASH_EMBED_DIM } from '../config.js';
+import { allowedEndpoint, normalizeBaseUrl, publicProviderAgent } from './endpoint.js';
 import { isCloud } from '../lib/cloud-access.js';
 
 export interface Provider {
@@ -34,13 +35,7 @@ export function protectedProvider(p: Target) {
 }
 
 export function customAllowed(p: Target) {
-  if (protectedProvider(p)) return false;
-  const base = p.base_url.replace(/\/+$/, '');
-  if (isCloud()) return providerPresets().some(v => v.baseUrl === base) && base !== managedUrl();
-  try {
-    const url = new URL(base);
-    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password;
-  } catch { return false; }
+  return !protectedProvider(p) && allowedEndpoint(p.base_url, isCloud(), config.gatewayUrl);
 }
 
 // Also validate existing rows on use, including saved provider tests. Never
@@ -56,6 +51,17 @@ export function providerHeaders(p: Target): Record<string, string> {
   }
   if (p.api_key) headers.authorization = 'Bearer ' + p.api_key;
   return headers;
+}
+
+export function providerRequest(p: Target, path: '/chat/completions' | '/embeddings' | '/rerank' | '/models',
+  options: Pick<RequestInit, 'body' | 'signal'>) {
+  return fetch(normalizeBaseUrl(p.base_url) + path, {
+    method: path === '/models' ? 'GET' : 'POST',
+    headers: providerHeaders(p),
+    redirect: 'error',
+    ...(isCloud() && p.name !== MANAGED ? { dispatcher: publicProviderAgent } : {}),
+    ...options,
+  });
 }
 
 export async function getProvider(spaceId: string, providerId?: string | null): Promise<Provider | null> {
@@ -108,10 +114,7 @@ export interface ChatResult {
 }
 
 export async function chatCompletion(p: Provider, model: string | null, opts: ChatOpts): Promise<ChatResult> {
-  const res = await fetch(`${p.base_url.replace(/\/$/, '')}/chat/completions`, {
-    method: 'POST',
-    headers: providerHeaders(p),
-    redirect: 'error',
+  const res = await providerRequest(p, '/chat/completions', {
     body: JSON.stringify({
       model: model ?? p.chat_model ?? 'gpt-4o-mini',
       messages: opts.messages,
@@ -129,17 +132,14 @@ export async function chatCompletion(p: Provider, model: string | null, opts: Ch
   return { content: choice.content ?? null, tool_calls: choice.tool_calls ?? [], raw: json };
 }
 
-/** Streamed chat — yields content deltas and tool_calls. */
+/** Streamed chat â€” yields content deltas and tool_calls. */
 export async function chatCompletionStream(
   p: Provider,
   model: string | null,
   opts: ChatOpts,
   onDelta: (text: string) => void
 ): Promise<ChatResult> {
-  const res = await fetch(`${p.base_url.replace(/\/$/, '')}/chat/completions`, {
-    method: 'POST',
-    headers: providerHeaders(p),
-    redirect: 'error',
+  const res = await providerRequest(p, '/chat/completions', {
     body: JSON.stringify({
       model: model ?? p.chat_model ?? 'gpt-4o-mini',
       messages: opts.messages,
@@ -201,7 +201,7 @@ export async function chatCompletionStream(
 }
 
 /**
- * Deterministic hashed bag-of-words embedding — lets semantic search work with
+ * Deterministic hashed bag-of-words embedding â€” lets semantic search work with
  * zero LLM configured. Replaced by real provider embeddings when available.
  */
 export function hashEmbed(text: string, dim = HASH_EMBED_DIM): number[] {
@@ -227,10 +227,7 @@ export async function embedTexts(p: Provider | null, texts: string[]): Promise<{
   if (!p?.embed_model) {
     return { vectors: texts.map((t) => hashEmbed(t)), dim: HASH_EMBED_DIM, model: 'builtin-hash' };
   }
-  const res = await fetch(`${p.base_url.replace(/\/$/, '')}/embeddings`, {
-    method: 'POST',
-    headers: providerHeaders(p),
-    redirect: 'error',
+  const res = await providerRequest(p, '/embeddings', {
     signal: AbortSignal.timeout(20000),
     body: JSON.stringify({ model: p.embed_model, input: texts }),
   });
@@ -251,19 +248,58 @@ export async function embedTexts(p: Provider | null, texts: string[]): Promise<{
   return { vectors, dim: vectors[0]?.length ?? HASH_EMBED_DIM, model: p.embed_model };
 }
 
-export async function testProvider(p: Target, model: string | null): Promise<{ ok: boolean; detail: string }> {
+
+type Probe = { ok: boolean; detail: string };
+type Connection = Target & Pick<Provider, 'chat_model' | 'embed_model'>;
+
+// Only send synthetic input. Never echo a provider's response body, which
+// could contain the bearer credential, into the settings page.
+async function probe(p: Target, kind: 'Chat' | 'Embedding' | 'Model list', model?: string): Promise<Probe> {
+  const path = kind === 'Chat' ? '/chat/completions' : kind === 'Embedding' ? '/embeddings' : '/models';
+  const body = kind === 'Chat' ? { model, messages: [{ role: 'user', content: 'Reply with only the word OK.' }] }
+    : kind === 'Embedding' ? { model, input: ['Connection test'] } : undefined;
+  const failed = (reason: string) => ({ ok: false, detail: kind + ' test failed. ' + reason });
   try {
-    const res = await fetch(`${p.base_url.replace(/\/$/, '')}/chat/completions`, {
-      method: 'POST',
-      headers: providerHeaders(p),
-      redirect: 'error',
-      body: JSON.stringify({ model: model ?? 'gpt-4o-mini', messages: [{ role: 'user', content: 'Reply with the single word: ok' }], max_tokens: 5 }),
-      signal: AbortSignal.timeout(20000),
-    });
-    if (!res.ok) return { ok: false, detail: `HTTP ${res.status}: ${(await res.text()).slice(0, 200)}` };
-    const json: any = await res.json();
-    return { ok: true, detail: json.choices?.[0]?.message?.content ?? 'connected' };
-  } catch (e: any) {
-    return { ok: false, detail: e.message ?? String(e) };
+    const res = await providerRequest(p, path, { body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+    if (!res.ok) {
+      await res.body?.cancel();
+      const hint = [401, 403].includes(res.status) ? 'Check the API key and model access.'
+        : res.status === 429 ? 'Check your quota or try again later.'
+        : kind === 'Model list' ? 'Enter a chat or embedding model to test it directly.'
+        : 'Check the base URL and model ID.';
+      return failed(`HTTP ${res.status}. ${hint}`);
+    }
+    const json = await res.json().catch(() => null) as any;
+    if (kind === 'Chat') {
+      const content = json?.choices?.[0]?.message?.content;
+      if (typeof content !== 'string' || !content.trim()) return failed('Expected a chat reply from /chat/completions. Check the base URL and model ID.');
+      return { ok: true, detail: 'Chat verified.' };
+    }
+    if (kind === 'Embedding') {
+      const vector = json?.data?.[0]?.embedding;
+      if (json?.data?.length !== 1 || !Array.isArray(vector) || vector.length > 16000 ||
+        !vector.every(Number.isFinite) || !vector.some(Boolean)) return failed('Expected a valid vector from /embeddings.');
+      return { ok: true, detail: `Embeddings verified (${vector.length} dimensions).` };
+    }
+    return Array.isArray(json?.data) && json.data.some((m: any) => typeof m?.id === 'string' && m.id)
+      ? { ok: true, detail: 'Model list verified. Select and test a model in Intelligence.' }
+      : failed('Enter a chat or embedding model to test it directly.');
+  } catch (error) {
+    return failed(error instanceof Error && error.name === 'TimeoutError'
+      ? 'No response within 20 seconds. Try again.'
+      : 'SET could not connect. Check the base URL and server access.');
   }
+}
+
+export function testProvider(p: Target, model: string | null) {
+  return probe(p, 'Chat', model ?? 'gpt-4o-mini');
+}
+
+export async function testConnection(p: Connection): Promise<Probe> {
+  const chat = p.chat_model ? await testProvider(p, p.chat_model) : null;
+  if (chat && !chat.ok) return chat;
+  if (!p.embed_model) return chat ?? probe(p, 'Model list');
+  const embedding = await probe(p, 'Embedding', p.embed_model);
+  const hint = embedding.ok ? '' : ' Use an embedding model or leave that field blank for chat only.';
+  return { ok: embedding.ok, detail: (chat ? chat.detail + ' ' : '') + embedding.detail + hint };
 }

@@ -166,7 +166,9 @@ Game drafts use selected lesson excerpts. SET derives the answer key from the so
 
 ### Workspace providers
 
-Owners and editors can add an OpenAI-compatible Chat Completions endpoint under **Workspace providers**. Enter a base URL the API server can reach, a model ID and the provider's API key if required. The first provider becomes the default. Use **Test** to check the connection. Configure an embedding model separately or keep the built-in search index.
+Under **Settings → AI Providers → Workspace providers**, choose **OpenAI** or **Custom** for any OpenAI-compatible Chat Completions service. Cloud accepts public HTTPS endpoints. Self-hosted SET also supports local HTTP servers. Enter the provider’s API base URL, exact chat model ID and API key if required. Paths such as `/api/coding/paas/v4` work as entered. Leave the embedding model blank for chat only.
+
+**Test and save** sends a short sample request for each model you enter. These tests may incur a charge. If both model fields are blank, SET checks the model list instead. A failed test leaves your saved providers and default unchanged. The first chat provider becomes the default. Choose **Test** to check it again later.
 
 For Ollama in the same Compose project use `http://ollama:11434/v1`. Inside the API container, `localhost` refers to that container. Other options include LM Studio, vLLM or a remote API. Check what content your provider receives before enabling it for private material. Selecting a game model does not change workspace chat.
 
