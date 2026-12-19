@@ -1,12 +1,14 @@
 # SET agents and Hermes on Slack
 
+On a self-host with the current [SET agent guide](../web/public/SET-AGENT.md#hermes-setup-for-relay-and-slack-approvals), tell Hermes **“Enable SET Cloud Relay and set up Slack approvals.”** Hermes should use the existing installation and bot, walk the owner through pairing and verify new cards in the owner's DM. Keep the self-host's local `APP_URL` when using Relay for links.
+
 For a machine without a public address, see [SET Cloud Relay](CLOUD_RELAY.md). Enable Slack and Browser for HTTPS links on newly delivered cards. Hermes can stay local. A remote Hermes installation can use the paired HTTPS address as its `SET_ORIGIN` while keeping the same owner binding and signed actions.
 
 Hermes uses the same workspace actions as other MCP clients. An optional gateway plugin posts SET cards through the Slack bot already connected to Hermes. SET never needs your Slack bot token. No inbound Internet endpoint or second Slack app is required. Hermes must be able to reach SET and Slack.
 
 ## First connection
 
-1. Deploy the matching web and API revision together after a backup. The API runs migrations 132 and 133. Set `APP_URL` to the trusted HTTPS origin reachable by the people opening SET links. Only HTTPS origins produce Slack link buttons. A private network or VPN can provide that origin.
+1. Deploy the matching web and API revision together after a backup. The API runs migrations 132 and 133. Only HTTPS origins produce Slack link buttons. For direct access without Relay, set `APP_URL` to the trusted HTTPS origin reachable by the people opening SET links. A private network or VPN can provide that origin.
 2. In **Settings → Connections & MCP**, authorize Hermes with its own OAuth client at `/api/mcp`. Give Codex a separate client so actions are attributed independently. Use read access for exploration. Changes and delivery require write access. Private drafts require separate consent. Inspect `get_agent_permissions` and authenticated `tools/list` before acting.
 3. In **Workspace agents → Tool permissions and approvals**, restrict each connection. A checked, empty allowlist denies every tool. For a document review pilot allow `get_agent_permissions`, `read_document`, `update_document`, `request_approval`, `get_agent_inbox`, `get_handoff_history`, `share_to_slack` and `list_slack_deliveries`. Require approval for `update_document`. The approved tool must remain in the allowlist. A review requirement applies to one named operation. Exclude alternative edit, restore and bulk operations when a document must always be reviewed.
 4. As a workspace owner, open **Hermes on Slack**. Enter the Slack workspace ID, your Slack member ID and the conversation ID of your DM with the existing Hermes bot. Use the IDs from Slack, never display names. A binding covers one destination per owner and SET workspace. A channel destination only accepts explicitly queued summaries. Everyone in that channel can read the summary. Use a DM for reports, decisions and subscriptions.

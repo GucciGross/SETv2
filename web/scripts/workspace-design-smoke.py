@@ -143,6 +143,9 @@ with sync_playwright() as p:
             guide.click()
         assert download.value.suggested_filename == 'SET-AGENT.md'
         assert download.value.path().read_bytes() == (Path(__file__).resolve().parents[1] / 'public' / 'SET-AGENT.md').read_bytes()
+        setup_request = 'Enable SET Cloud Relay and set up Slack approvals'
+        guide_text = download.value.path().read_text(encoding='utf-8')
+        assert setup_request in guide_text and 'hermes plugins enable hermes-set' in guide_text
         assert memory.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
         # Never touch the system clipboard. A denied copy still leaves selectable text.
         page.evaluate("""() => Object.defineProperty(navigator, 'clipboard', {value: {
@@ -157,6 +160,7 @@ with sync_playwright() as p:
         instructions = page.evaluate('window.copied')
         assert instructions == memory.locator('blockquote').inner_text()
         assert 'recall_memory' in instructions and 'read_page' in instructions
+        assert setup_request in instructions and '/SET-AGENT.md' in instructions
         assert not errors, errors
         page.close()
     # Use browser touch input. A canvas pan must never pull the surrounding

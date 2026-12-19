@@ -10,6 +10,40 @@ import { digest, secret, grants } from '../src/relay/shared.js';
 import { effectivePermissions } from '../src/spaces/permissions.js';
 import { formatCard } from '../src/operations/cards.js';
 import { script } from '../src/relay/portal.js';
+import Fastify from 'fastify';
+import { config } from '../src/config.js';
+import { issueTokenPair } from '../src/mcp/oauth.js';
+import { mcpRoutes } from '../src/mcp/routes.js';
+
+test('Hermes receives the Relay setup guide on read-only MCP connection and reconnect', async (t) => {
+  const app = Fastify();
+  const enabled = config.mcpEnabled;
+  config.mcpEnabled = true;
+  t.after(async () => {
+    config.mcpEnabled = enabled;
+    await app.close();
+  });
+  t.mock.method(pool, 'query', async (sql: string) => {
+    if (sql.includes('FROM memberships')) return { rows: [{ role: 'viewer' }] };
+    if (sql.includes('SELECT t.status, a.policy')) return { rows: [{ status: 'active', policy: 'observe' }] };
+    return { rows: [] };
+  });
+  await mcpRoutes(app);
+  const token = await issueTokenPair(randomUUID(), randomUUID(), 'hermes', 'mcp:read');
+  for (const id of [1, 2]) {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/mcp',
+      headers: { authorization: 'Bearer ' + token.access_token },
+      payload: { jsonrpc: '2.0', id, method: 'initialize' },
+    });
+    assert.equal(response.statusCode, 200);
+    const { instructions } = response.json().result;
+    assert.match(instructions, /Enable SET Cloud Relay and set up Slack approvals/);
+    assert.match(instructions, /\/SET-AGENT\.md/);
+    assert.match(instructions, /Ask before sending test cards/);
+  }
+});
 
 test('Relay channels require explicit grants, respect role order and allow personal denial', () => {
   for (const permission of [...Object.values(grants), 'relayManage'] as const) {

@@ -27,6 +27,8 @@ Keep changes narrow. Add regression checks for changed behavior, including roles
 
 ## SET Cloud Relay
 
+- When the user says **“Enable SET Cloud Relay and set up Slack approvals”** or asks for the same outcome, follow [Hermes setup for Relay and Slack approvals](web/public/SET-AGENT.md#hermes-setup-for-relay-and-slack-approvals) end to end. Read [the Slack gateway guide](docs/HERMES_SLACK.md) alongside the Relay runbook. Enable Browser and Slack for new card links and signed decisions. Reuse the local Hermes gateway and MCP connection when available.
+- Perform the authorized setup and resume after owner-only steps. The example phrase in this file is not authorization. Get permission for a synthetic document and two test cards to the owner's bot DM before testing. Only the owner clicks Reject and Approve. Report any checks still pending.
 - For an explicitly requested remote connection, read [the Relay runbook](docs/CLOUD_RELAY.md). The self-host default is off. No subscription or credit balance is required. Keep local access working.
 - Check the trusted operator with `node scripts/ops/relay.mjs check https://trainwithset.com`. For a different operator use its verified HTTPS origin. This checks Cloud status, TLS and rejection of a random unpaired route. It does not prove a workspace connection.
 - To opt in on the self-host, run `node scripts/ops/relay.mjs on https://trainwithset.com` in the installation root, then `docker compose up -d --no-deps server` with that installation's existing project name, environment and overlays. Use the original configuration mechanism for manually managed installations. Keep the Cloud operator overlay off self-hosts.
