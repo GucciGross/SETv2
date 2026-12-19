@@ -18,7 +18,7 @@ import { haptic } from '../lib/haptic';
 import { syncThemeFromAccount } from '../lib/theme';
 import { ConfirmHost, confirmDialog } from './Confirm';
 import { SetCopilotProvider, useSetScreenContext } from '../lib/copilot';
-import SetMark from './SetMark';
+import SetMark, { SetWordmark } from './SetMark';
 import { useControlHints } from './useControlHints';
 import { drawerWidth as DRAWER_W, drawerPosition, workspaceSection, workspaceTitle } from '../lib/workspaceNavigation';
 import './workspaceShell.css';
@@ -508,7 +508,7 @@ export function AppShellInner() {
             {!railMode && <Link to={link('')} onClick={() => setMobileNav(false)}
               aria-label="SET home" className="inline-flex min-h-11 items-center gap-2">
               <SetMark size={26} />
-              <span className="text-xl font-bold tracking-[-.06em]">SET</span>
+              <SetWordmark />
             </Link>}
             <button type="button" aria-label={railMode ? 'Expand' : 'Collapse'} aria-expanded={!railMode}
               data-hint={railMode ? 'Expand navigation' : 'Collapse navigation'}

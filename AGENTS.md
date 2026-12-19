@@ -25,6 +25,15 @@ git diff --check
 
 Keep changes narrow. Add regression checks for changed behavior, including roles and retries. Add migrations rather than editing previously applied SQL. Report tests run, skipped checks and outstanding risks. Review staged files, including untracked additions. Follow branch rules and CI; do not publish, tag, deploy or change a live instance without specific authorization.
 
+## SET Cloud Relay
+
+- For an explicitly requested remote connection, read [the Relay runbook](docs/CLOUD_RELAY.md). The self-host default is off. No subscription or credit balance is required. Keep local access working.
+- Check the trusted operator with `node scripts/ops/relay.mjs check https://trainwithset.com`. For a different operator use its verified HTTPS origin. This checks Cloud status, TLS and rejection of a random unpaired route. It does not prove a workspace connection.
+- To opt in on the self-host, run `node scripts/ops/relay.mjs on https://trainwithset.com` in the installation root, then `docker compose up -d --no-deps server` with that installation's existing project name, environment and overlays. Use the original configuration mechanism for manually managed installations. Keep the Cloud operator overlay off self-hosts.
+- The workspace owner pairs under **Settings → Remote access** with a code generated in Cloud. Let the owner enter it privately. Enable only the requested channels and grant the corresponding Role studio permissions. Verify Online, one permitted read and a denied or revoked device in a test workspace. Never request secrets in chat or let an MCP client authorize itself.
+- To pause the connector run `node scripts/ops/relay.mjs off` and recreate only the server. To revoke access disconnect the workspace first and confirm the public route is rejected. Keep the private setup and stored volumes intact.
+- For an authorized Cloud rollout, use the pinned Cloud source with `docker-compose.cloud.yml` and `docker-compose.relay.yml`. Check port 8790 on loopback, trusted wildcard TLS, Host preservation, cache bypass and normal site health. See the runbook for rollback. Keep host addresses, key paths and credentials out of this public repository.
+
 ## Data and release boundaries
 
 - Only synthetic fixtures belong in this repo. Keep real SOPs, staff information, course materials, completions, backups, logs, credentials and .env files inside the operator's private infrastructure. Never upload them to issues, CI, releases, model providers or other systems automatically.

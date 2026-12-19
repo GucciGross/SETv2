@@ -18,3 +18,5 @@ for name, size in [("apple-touch-icon", 180), ("favicon-16", 16), ("favicon-32",
     assert path.name in html
     assert unpack(">II", path.read_bytes()[16:24]) == (size, size), path
 assert (public / "lookout.svg").is_file()
+assert (public / "lookout-small.svg").is_file()
+assert unpack(">II", (web.parent / "mobile" / "icon.png").read_bytes()[16:24]) == (1024, 1024)

@@ -2,6 +2,7 @@
   "expo": {
     "name": "SET",
     "slug": "set-knowledge",
+    "icon": "./icon.png",
     "scheme": "setknowledge",
     "platforms": [
       "ios"

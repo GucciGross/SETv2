@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { ArrowUpRight, Check, Copy, Eye, EyeOff, Github } from 'lucide-react';
 import { LookoutPrint } from '../components/LookoutPrint';
-import SetMark from '../components/SetMark';
+import SetMark, { SetWordmark } from '../components/SetMark';
 
 export const repository = 'https://github.com/GucciGross/SETv2';
 export const pageWidth = 'mx-auto w-full max-w-[78rem] px-5 sm:px-9 lg:px-12';
@@ -10,7 +10,7 @@ export const textLink = 'font-medium text-set-text underline decoration-set-dim/
 function Brand() {
   return (
     <a href="/" aria-label="SET home" className="flex min-h-11 shrink-0 items-center gap-2 text-[1.375rem] font-bold tracking-[-.05em]">
-      <SetMark size={30} /> SET
+      <SetMark size={32} /><SetWordmark height={18} />
     </a>
   );
 }

@@ -2,6 +2,20 @@
 
 Relay is free and optional. Leave the two Relay variables empty to keep local, VPN or direct HTTPS access. A workspace can use Relay without an active Cloud subscription, prepaid credit or a payment method. The self-hosted server must be running and online. Sleep, shutdown or a network outage stops remote access.
 
+## Quick toggle for a self-host
+
+An authorized operator can run these commands from the SET checkout using Node 22 and the existing Compose project. For another Cloud deployment, replace the origin with its trusted HTTPS address.
+
+```sh
+node scripts/ops/relay.mjs check https://trainwithset.com
+node scripts/ops/relay.mjs on https://trainwithset.com
+docker compose up -d --no-deps server
+```
+
+Keep the same project name, environment and overrides on the Compose command. Use an up-to-date server image. The check makes two public requests. It reads the Cloud service status and verifies that a random hostname reaches a TLS listener that rejects unknown routes. The on command repeats the check before adding two settings in a marked block to an existing local `.env`. It never pairs, grants permissions, or enables a channel. It refuses existing manually managed Relay settings. For a standard installation continue with step 2 below.
+
+Run `node scripts/ops/relay.mjs off` followed by the same Compose command to pause the connector on this installation. This removes the helper's block. Existing workspace pairings can resume when re-enabled. Disconnect in Settings first for permanent revocation.
+
 ## Pair a workspace
 
 1. Ask your Cloud operator for the account origin and the dedicated Relay domain. Use only an operator you trust. Add both values to the self-hosted `.env` and recreate the server with your usual Compose files. Keep your existing `APP_URL` and `WEB_ORIGIN`. Example values follow.
@@ -78,3 +92,11 @@ server {
 ```
 
 Disable request recording, caching, analytics and automatic retries at other proxies too. Only the fixed Relay endpoints are served. The listener has no arbitrary target URL, general API forwarding, login, shell or admin endpoint. Long polls and in-flight jobs are process-local. Use one instance until there is shared routing or deterministic host affinity. Validate on disposable installations first, including a blocked role, a revoked device, a replayed decision and a disconnected server. No DNS, certificate or live proxy changes happen when you pull the code.
+
+## Tunnel routing and rollback
+
+When using a Cloudflare Tunnel, publish the wildcard to the separate Relay listener on the connector's loopback interface. If the app and tunnel run on separate machines, provide an authenticated, encrypted private hop between them. Preserve the original hostname and ensure the catch-all follows existing named routes. Bypass caching and disable request replay and body logging. Keep private management ports inaccessible publicly.
+
+Cloudflare [Universal SSL coverage](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/) on a full zone includes first-level subdomains. A route under `*.relay.example.org` needs matching certificate coverage beyond `*.example.org`. Before using a zone-wide wildcard, review all existing names and get approval for routing unmatched subdomains. Keep explicit DNS records and named tunnel routes intact. Avoid parent-domain session cookies.
+
+Check `/api/ready` and `/api/meta` on the account site before and after the release. Verify the pinned revision and `/api/relay/status`. Check a new pairing from a separate authorized test installation, a signed-in read, rejection after revocation and ordinary downloads. A successful DNS lookup alone cannot verify pairing. If verification fails, remove only the newly added wildcard route and record, restore the previous private forwarding configuration and redeploy the saved Compose configuration and image versions. Preserve the database, secrets and existing services. Confirm the ordinary site and downloads still work.

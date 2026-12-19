@@ -13,8 +13,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title || 'SET', {
       body: data.body || '',
-      icon: '/icon-192.png?v=3',
-      badge: '/favicon-32.png?v=3',
+      icon: '/icon-192.png?v=4',
+      badge: '/favicon-32.png?v=4',
       tag: data.url || 'set',
       data: { url: data.url || '/app' },
     })

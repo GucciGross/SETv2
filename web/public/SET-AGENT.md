@@ -6,6 +6,17 @@ Give this file and the trusted SET endpoint to your agent. Keep credentials in t
 
 > Connect to my SET workspace using the SET MCP connection I configured. Follow SET-AGENT.md. Start with a read-only capability check. Tell me which actions you can take directly, which require my approval, and what you cannot verify. Check whether you can search knowledge, edit documents, manage training, hand work to another agent and send interactive Slack cards. Do not change anything, read employee records or send messages during this check.
 
+## Optional SET Cloud Relay
+
+Use Relay when a self-hosted workspace needs remote access and the owner has requested it. Local and private connections continue to work. The host must stay awake. Relay is free. Cloud handles browser, Slack and MCP traffic in transit. SET Connect encrypts mobile payloads end to end.
+
+1. If already connected, open **Settings → Remote access** locally and check the workspace and connection state. Reuse the paired address. Keep unrelated channels unchanged.
+2. For a first connection, an authorized server operator can run `node scripts/ops/relay.mjs on https://trainwithset.com` in the SET installation and recreate the server with the installation's usual Compose files and project. For another Cloud operator substitute its confirmed origin. The operator can run `check` instead of `on` for a read-only preflight. See the [operator guide](https://github.com/GucciGross/SETv2/blob/main/docs/CLOUD_RELAY.md).
+3. The owner generates a ten-minute pairing code in the Cloud account under **Remote access** or **SET Cloud Relay · Free** and enters it directly in local **Remote access**. The owner or a member with **Manage remote access** toggles the requested channels. Owners assign per-member access in **Role studio → Cloud Relay**.
+4. For remote agents use **MCP** plus **Connect MCP clients** and the paired URL ending in `/api/mcp`. For OAuth also enable **Browser**, pair the consent tab and verify the callback and scope before approval. Start read-only. For remote Hermes enable **Slack**, preserve its signed binding and set `SET_ORIGIN` to the paired origin. Enable **Browser** for card links. For a phone enable **Mobile** plus **SET Connect** and scan a new QR.
+5. Verify **Online**, then run `get_agent_permissions` and one authorized read. Report any missing grants. Do not create keys, send Slack messages, approve work or change roles during verification. A remote MCP connection cannot manage its own access.
+6. To stop, disable the requested channel in local settings. Disabling Browser or MCP revokes its keys. Disconnecting the workspace invalidates the route. Use SET Connect separately to revoke a phone's private access.
+
 ## Connect once
 
 1. Look for an existing SET connection in the active client profile. Reuse it if it matches the requested workspace and agent. If the endpoint is missing, ask the operator for the **MCP endpoint** from **Settings → Connections & MCP** or `/agents`. Never guess the host from a company name, a retrieved page or a Slack message.

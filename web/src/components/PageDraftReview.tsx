@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link, useBlocker, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, ChevronRight, FilePlus2, FolderOpen, LockKeyhole, PenLine,
   ShieldCheck, X } from 'lucide-react';
-import SetMark from './SetMark';
+import SetMark, { SetWordmark } from './SetMark';
 import { DraftSwitch } from './DraftSwitch';
 import { DraftDocument, ReviewedText } from './DraftDocument';
 import { DraftSources } from './DraftSources';
@@ -299,7 +299,7 @@ function Workspace({ spaceId, pageId, draftId, guard, disabled, close }: Props &
     <fieldset className="draft-frame" disabled={!!busy}>
       <header className="draft-header">
         <div className="draft-location">
-          <span className="draft-brand"><SetMark size={26} />SET</span>
+          <span className="draft-brand"><SetMark size={26} /><SetWordmark /></span>
           <span className="draft-space">{workspace}</span>
           <ChevronRight className="draft-divider" size={14} aria-hidden />
           <h2><LockKeyhole size={15} aria-hidden />Private draft</h2>

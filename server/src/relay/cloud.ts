@@ -3,12 +3,16 @@ import { z } from 'zod';
 import { presentedSession } from '../auth/session.js';
 import { one, q } from '../db.js';
 import { tx } from '../operations/core.js';
-import { digest, hex, origin, secret, validDomain } from './shared.js';
+import { digest, domain, hex, origin, secret, validDomain } from './shared.js';
 import { createEdge } from './edge.js';
 
 export function cloudRelay(app: FastifyInstance) {
   const available = process.env.SET_RELAY_EDGE === '1';
   const account = (req: FastifyRequest) => req.headers.authorization && presentedSession(req)?.userId;
+  app.get('/relay/status', async (_req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return { available, domain: available ? domain : null };
+  });
   app.get('/relay', async (req, reply) => {
     reply.header('Cache-Control', 'no-store');
     const id = account(req);

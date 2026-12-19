@@ -3,12 +3,16 @@
 export const portal = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SET · Remote workspace</title><link rel="stylesheet" href="/relay.css"><script defer src="/relay.js"></script></head>
-<body><header><a href="#home">SET <span>Cloud Relay</span></a><button id="exit" hidden>Disconnect browser</button></header>
+<body><header><a href="#home"><svg width="30" height="30" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect x="-64" y="-64" width="384" height="384" fill="#f3efdf"/>
+  <path fill="#ff935e" d="M92 55A67 67 0 0 1 176 30V43L126 69L133 95Z"/>
+  <path fill="#282a24" fill-rule="evenodd" d="M12 144L74 48L143 130L173 119V111H153V81H142V72L192 48V16H226L218 29L226 40H208V48L252 72V81H242V111H226L238 145A113 113 0 0 1 22 173H132L96 198L188 150H13ZM49 119L74 92L101 119L74 68ZM177 80V96H218V80Z"/>
+</svg>SET <span>Cloud Relay</span></a><button id="exit" hidden>Disconnect browser</button></header>
 <main><div id="alert" role="alert"></div><section id="content" aria-live="polite"></section></main></body></html>`;
 export const styles = `
 *{box-sizing:border-box}body{margin:0;background:#131518;color:#f5f5f6;font:16px/1.5 system-ui,sans-serif}
 header,main{width:min(100% - 36px,800px);margin:auto}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-header{padding:20px 0;border-bottom:1px solid #35383f}header a{font-weight:750;font-size:20px}header span{font-size:15px;color:#ffac7e}
+header{padding:20px 0;border-bottom:1px solid #35383f}header svg{border-radius:5px}header a{display:inline-flex;align-items:center;gap:8px;font-weight:750;font-size:20px}header span{font-size:15px;color:#ffac7e}
 main{padding:24px 0 80px}a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}
 h1,h2,h3,p,pre,a,section{overflow-wrap:anywhere}h1{font-size:28px;line-height:1.2;letter-spacing:-.6px}h2{font-size:19px;margin:32px 0 12px}
 p,small{color:#bfc3ca}button,input,textarea,.link{border:1px solid #42464f;border-radius:11px;background:#1d2025;color:inherit;font:inherit;padding:11px 14px;min-height:46px}
