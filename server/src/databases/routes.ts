@@ -5,6 +5,7 @@ import { requireResourceSpace, requireSpace, rid } from '../lib/http.js';
 import { bus } from '../lib/events.js';
 import { requireSurface } from '../surfaces.js';
 import { assignedEditions } from '../learning/assignments.js';
+import { livePath, procedurePaths } from '../learning/procedureScope.js';
 import { recallSchema } from '../learning/practice.js';
 import { recordActivity } from '../team/activity.js';
 import { notifyUser } from '../team/push.js';
@@ -324,6 +325,26 @@ async function validPages(spaceId: string, items: z.infer<typeof pathItems>) {
 }
 
 export async function pathRoutes(app: FastifyInstance) {
+  // Keep historical steps in storage. A local session must not replay retired keys.
+  async function labelProcedures(spaceId: string, paths: {
+    id: string; items: { pageId: string; note?: string; recall?: unknown }[];
+    procedure?: { editionId: string | null };
+  }[]) {
+    if (!paths.length) return;
+    const held = await q<{ path_id: string; edition_id: string | null }>(
+      `SELECT path_id, edition_id FROM (${procedurePaths}) managed WHERE space_id=$1 AND path_id=ANY($2::uuid[])`,
+      [spaceId, paths.map(p => p.id)]);
+    const status = new Map(held.map(r => [r.path_id, r.edition_id]));
+    for (const path of paths) {
+      if (!status.has(path.id)) continue;
+      path.procedure = { editionId: status.get(path.id) ?? null };
+      for (const step of path.items) {
+        delete step.note;
+        delete step.recall;
+      }
+    }
+  }
+
   app.get('/spaces/:spaceId/paths', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     const role = await requireSpace(req, reply, spaceId);
@@ -338,7 +359,8 @@ export async function pathRoutes(app: FastifyInstance) {
         count(*) FILTER (WHERE pp.user_id = $2 AND pp.done) AS done_count,
         COALESCE(array_agg(pp.item_index ORDER BY pp.item_index)
           FILTER (WHERE pp.user_id = $2 AND pp.done), '{}'::int[]) AS done_indices,
-        ($3::boolean AND lp.assignees = '[]'::jsonb AND count(pp.path_id) = 0) AS can_edit_steps,
+        ($3::boolean AND lp.assignees = '[]'::jsonb AND count(pp.path_id) = 0
+          AND NOT EXISTS (SELECT 1 FROM procedure_heads h WHERE h.path_id=lp.id)) AS can_edit_steps,
         EXISTS (
           SELECT 1 FROM h5p_placements x JOIN h5p_activities a ON a.id = x.activity_id
           WHERE x.path_id = lp.id AND a.space_id = lp.space_id AND NOT a.archived
@@ -349,6 +371,7 @@ export async function pathRoutes(app: FastifyInstance) {
        WHERE lp.space_id = $1 GROUP BY lp.id ORDER BY lp.created_at`,
       [spaceId, req.user!.id, role === 'owner' || role === 'editor']
     );
+    await labelProcedures(spaceId, rows);
     const editionAssignments = await assignedEditions(spaceId, req.user!.id);
     return { paths: rows, ...(editionAssignments.length ? { editionAssignments } : {}) };
   });
@@ -394,6 +417,7 @@ export async function pathRoutes(app: FastifyInstance) {
       `SELECT item_index, done FROM path_progress WHERE path_id = $1 AND user_id = $2`,
       [id, req.user!.id]
     );
+    if (path) await labelProcedures(ctx.spaceId, [path]);
     return { path, progress };
   });
 
@@ -418,7 +442,8 @@ export async function pathRoutes(app: FastifyInstance) {
         `UPDATE learning_paths SET title = COALESCE($2, title), description = COALESCE($3, description),
            items = COALESCE($4::jsonb, items)
          WHERE id = $1 AND ($4::jsonb IS NULL OR items = $4::jsonb OR
-           (assignees = '[]'::jsonb AND NOT EXISTS (SELECT 1 FROM path_progress WHERE path_id = $1)))`,
+           (assignees = '[]'::jsonb AND NOT EXISTS (SELECT 1 FROM path_progress WHERE path_id = $1)
+             AND NOT EXISTS (SELECT 1 FROM procedure_heads WHERE path_id=$1)))`,
         [id, body.title, body.description, body.items && JSON.stringify(body.items)]
       );
       await client.query('COMMIT');
@@ -441,7 +466,8 @@ export async function pathRoutes(app: FastifyInstance) {
       await client.query('BEGIN');
       await client.query('SELECT id FROM learning_paths WHERE id = $1 AND space_id = $2 FOR UPDATE', [id, ctx.spaceId]);
       const removed = await client.query(
-        `DELETE FROM learning_paths WHERE id = $1 AND space_id = $2 AND NOT EXISTS (
+        `DELETE FROM learning_paths WHERE id = $1 AND space_id = $2
+         AND NOT EXISTS (SELECT 1 FROM procedure_heads WHERE path_id=$1) AND NOT EXISTS (
            SELECT 1 FROM path_editions e JOIN edition_assignments a ON a.edition_id = e.id WHERE e.path_id = $1
          )`, [id, ctx.spaceId]);
       await client.query('COMMIT');
@@ -488,7 +514,7 @@ export async function pathRoutes(app: FastifyInstance) {
        ), changed AS (
          UPDATE learning_paths lp SET assignees = $2::jsonb,
            due_date = CASE WHEN $3::boolean THEN $4::date ELSE lp.due_date END
-         FROM previous p WHERE lp.id = p.id AND NOT p.unchanged
+         FROM previous p WHERE lp.id = p.id AND NOT p.unchanged AND ${livePath}
            AND ($7::jsonb IS NULL OR (p.assignees @> $7::jsonb AND p.assignees <@ $7::jsonb
              AND p.due_date IS NOT DISTINCT FROM $8::date))
          RETURNING lp.id, lp.space_id, lp.title, lp.due_date::text AS due, lp.assignees, p.assignees AS prior
@@ -532,7 +558,7 @@ export async function pathRoutes(app: FastifyInstance) {
        INSERT INTO path_progress (user_id, path_id, item_index, done, updated_at)
        SELECT $1, lp.id, $3::int, $4, now() FROM current_path lp
        JOIN pages p ON p.space_id = lp.space_id AND p.id::text = (lp.items -> $3::int ->> 'pageId')
-       WHERE p.deleted_at IS NULL AND ($5::uuid IS NULL OR p.id = $5)
+       WHERE p.deleted_at IS NULL AND ($5::uuid IS NULL OR p.id = $5) AND ${livePath}
        ON CONFLICT (user_id, path_id, item_index) DO UPDATE SET done = EXCLUDED.done, updated_at = now(),
          practice_due_at = CASE WHEN EXCLUDED.done THEN path_progress.practice_due_at END,
          practice_minutes = CASE WHEN EXCLUDED.done THEN path_progress.practice_minutes END,

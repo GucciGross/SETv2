@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PoolClient } from 'pg';
 import { q, one } from '../db.js';
 import { getRole } from '../lib/http.js';
 import { getSurfaces } from '../surfaces.js';
@@ -11,6 +12,27 @@ const days = z.number().int().min(1).max(3650);
 async function enabled(c: Ctx) {
   if (!(await getSurfaces(c.spaceId)).paths) fail('Enable Learning Paths first.', 403);
 }
+
+// A procedure release owns its audience. Keep past cycles in the reports,
+// while removing retired work from the inbox and all enrollment entry points.
+const legacyRule = `NOT EXISTS (SELECT 1 FROM procedure_heads h
+  WHERE h.space_id=r.space_id AND h.path_id=e.path_id)
+ AND NOT EXISTS (SELECT 1 FROM procedure_retired t WHERE t.space_id=r.space_id
+   AND ((t.kind='path' AND t.target_id=e.path_id) OR (t.kind='quiz' AND t.target_id=r.quiz)
+     OR (t.kind='rule' AND t.target_id=r.id)))`;
+
+async function checkLegacyRule(db: PoolClient, space: string, path: string, quiz?: string, rule?: string) {
+  // Take the path lock before the rule lock, in the same order as approval.
+  const locked = await db.query('SELECT id FROM learning_paths WHERE id=$1 AND space_id=$2 FOR SHARE', [path, space]);
+  if (!locked.rowCount) fail('Training path unavailable.', 404);
+  const valid = await db.query(
+    `SELECT 1 FROM (VALUES ($1::uuid)) e(path_id)
+     CROSS JOIN (VALUES ($2::uuid,$3::uuid,$4::uuid)) r(space_id,quiz,id) WHERE ${legacyRule}`,
+    [path, space, quiz ?? null, rule ?? null],
+  );
+  if (!valid.rowCount) fail('This training is managed by a procedure release. Review its approved audience.');
+}
+
 const results = `SELECT t.rule,t.learner,t.cycle,t.starts,t.due,t.reminded,r.space_id,r.quiz,r.pass,e.path_id,
  e.snapshot->>'title' title,e.number,r.edition,u.name,g.department,
  round(score.pct,1) score,
@@ -71,6 +93,7 @@ async function processRule(c: Ctx, ruleId: string, manual = false) {
   const r = await find(c, ruleId);
   if (!r.enabled) fail('Rule is paused.');
   return tx(async (db) => {
+    await checkLegacyRule(db, c.spaceId, r.path_id, r.quiz, r.id);
     const lock = await db.query('SELECT id FROM training_rules WHERE id=$1 AND enabled FOR UPDATE', [r.id]);
     if (!lock.rowCount) fail('Rule unavailable.');
     const enrolled = manual
@@ -203,7 +226,7 @@ export const trainingTools = [
         assignments: await q(
           `SELECT * FROM (` +
             results +
-            ` AND t.learner=$2 AND NOT EXISTS(
+            ` AND t.learner=$2 AND ${legacyRule} AND NOT EXISTS(
  SELECT 1 FROM training_cycles n WHERE n.rule=t.rule AND n.learner=t.learner AND n.cycle>t.cycle)) a ORDER BY completed,due,rule LIMIT 50 OFFSET $3`,
           [c.spaceId, c.userId, a.offset],
         ),
@@ -307,25 +330,18 @@ export const trainingTools = [
         fail('Edition or exam unavailable.', 404);
       await permission(c, edition);
       const fingerprint = hash([a, actor(c)?.id]);
-      const rule = await one(
-        `INSERT INTO training_rules(space_id,sponsor,agent,request_id,fingerprint,edition,quiz,pass,audience,department,due_days,repeat_days,reminder_days)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(space_id,sponsor,request_id) DO UPDATE SET request_id=excluded.request_id WHERE training_rules.fingerprint=excluded.fingerprint RETURNING id`,
-        [
-          c.spaceId,
-          c.userId,
-          actor(c)?.id,
-          a.requestId,
-          fingerprint,
-          a.editionId,
-          a.quizId,
-          a.passingPercent,
-          a.audience,
-          a.department,
-          a.dueDays,
-          a.repeatDays,
-          a.remindDaysBefore,
-        ],
-      );
+      const rule = await tx(async db => {
+        await checkLegacyRule(db, c.spaceId, edition.path_id, a.quizId);
+        const { rows } = await db.query(
+          `INSERT INTO training_rules(space_id,sponsor,agent,request_id,fingerprint,edition,quiz,pass,audience,department,due_days,repeat_days,reminder_days)
+           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+           ON CONFLICT(space_id,sponsor,request_id) DO UPDATE SET request_id=excluded.request_id
+           WHERE training_rules.fingerprint=excluded.fingerprint RETURNING id`,
+          [c.spaceId,c.userId,actor(c)?.id,a.requestId,fingerprint,a.editionId,a.quizId,
+            a.passingPercent,a.audience,a.department,a.dueDays,a.repeatDays,a.remindDaysBefore],
+        );
+        return rows[0];
+      });
       if (!rule) fail('Request ID already used.');
       return processRule(c, rule.id);
     },
@@ -352,12 +368,15 @@ export const trainingTools = [
     'owner',
     { ruleId: id, enabled: z.boolean() },
     async (a, c) => {
-      await find(c, a.ruleId);
-      return one('UPDATE training_rules SET enabled=$3 WHERE id=$1 AND space_id=$2 RETURNING id,enabled', [
-        a.ruleId,
-        c.spaceId,
-        a.enabled,
-      ]);
+      const r = await find(c, a.ruleId);
+      return tx(async db => {
+        if (a.enabled) await checkLegacyRule(db, c.spaceId, r.path_id, r.quiz, r.id);
+        const { rows } = await db.query(
+          'UPDATE training_rules SET enabled=$3 WHERE id=$1 AND space_id=$2 RETURNING id,enabled',
+          [a.ruleId, c.spaceId, a.enabled],
+        );
+        return rows[0];
+      });
     },
   ),
   operation(

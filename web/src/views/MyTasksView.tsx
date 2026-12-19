@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowUpRight, CheckSquare, Loader2, RotateCcw, Search, Square } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import PracticeLink from '../components/PracticeLink';
+import ProcedureTasks from '../components/ProcedureTasks';
 import { editionUrl, partitionEditions, type PageTask, type TaskList } from '../lib/learningPaths';
 import { useApiResource } from '../lib/useApiResource';
 import AssignmentLink from '../components/AssignmentLink';
@@ -100,6 +101,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
         <h1 className="set-display text-4xl sm:text-[2.625rem]">My Tasks</h1>
         {pathsEnabled && <StudyNotes spaceId={spaceId} />}
       </header>
+      {pathsEnabled && <ProcedureTasks spaceId={spaceId} />}
       {pathsEnabled && <TrainingExams spaceId={spaceId} />}
       {loading && !data && <p role="status" className="mt-4 text-sm text-set-dim">Loading tasks…</p>}
       {error && <p role="alert" className="mt-4 text-sm">Could not load tasks.

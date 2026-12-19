@@ -55,6 +55,16 @@ test('Competing quantities and negation are flagged for review', () => {
     0,
   );
 });
+test('parallel routing instructions can conflict even within the same source', () => {
+  const first = hit('a', 'Move returns to cart A.');
+  for (const text of ['Move returns to cart B.', 'Move returns to the blue bin.', '1. Move returns to cart C.\n2. Sign out.']) {
+    const other = hit('b', text, { parent_id: first.parent_id });
+    assert.equal(inspect(rank('returns', [first, other])).confidence, 'conflicting');
+  }
+  for (const text of ['Move repairs to cart B.', 'Move returns to the cart A.']) {
+    assert.equal(inspect(rank('training', [first, hit('b', text)])).flags.length, 0);
+  }
+});
 test('A pronoun or partial word cannot introduce unrelated policy conflicts', () => {
   const found = rank('How should I check the radio?', [
     hit('policy', text),

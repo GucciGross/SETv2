@@ -37,13 +37,16 @@ interface PracticeCard {
   repeated: boolean;
 }
 
-// Also used by the personal mastery map. Keep prompt text in the queue.
+// Also used by the personal mastery map. An old step can retain a prompt
+// after a procedure changes. Keep its ratings but stop teaching that answer.
 export const validRecallSql = `jsonb_typeof(step.item -> 'recall' -> 'question') = 'string'
     AND jsonb_typeof(step.item -> 'recall' -> 'answer') = 'string'
     AND length(step.item -> 'recall' ->> 'question') BETWEEN 1 AND 400
     AND length(step.item -> 'recall' ->> 'answer') BETWEEN 1 AND 1500
     AND (step.item -> 'recall' ->> 'question') ~ '[^[:space:]]'
-    AND (step.item -> 'recall' ->> 'answer') ~ '[^[:space:]]'`;
+    AND (step.item -> 'recall' ->> 'answer') ~ '[^[:space:]]'
+    AND NOT EXISTS (SELECT 1 FROM procedure_heads h WHERE h.space_id=p.space_id AND h.page_id=p.id)
+    AND NOT EXISTS (SELECT 1 FROM procedure_retired r WHERE r.space_id=p.space_id AND r.kind='page' AND r.target_id=p.id)`;
 
 // The same scope applies to personal task counts, the queue and each rating.
 // Use progress as the starting point, including steps passed via checkpoints.

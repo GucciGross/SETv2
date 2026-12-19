@@ -121,10 +121,14 @@ export async function contentRoutes(app: FastifyInstance) {
       if (data.markdown) assertTrainingMarkdown(data.markdown);
       return createPage({ ...data, spaceId: actor.spaceId }, actor.userId);
     });
-  route('GET', page, 'documents:read', 'Read a page and its Markdown revision', empty, document, async (actor, p) => {
-    const row = await one(`SELECT id, title, markdown, md5(markdown) AS revision FROM pages
-      WHERE space_id = $1 AND id = $2 AND deleted_at IS NULL AND NOT is_template`, [actor.spaceId, p.documentId]);
+  route('GET', page, 'documents:read', 'Read live authoring text and its Markdown revision', empty,
+    document.extend({ workingCopy: z.boolean().optional(), superseded: z.boolean().optional() }), async (actor, p) => {
+    const row = await one(`SELECT p.id,p.title,p.markdown,md5(p.markdown) AS revision,
+      g.working_copy AS "workingCopy",g.superseded FROM pages p JOIN guidance_pages g ON g.id=p.id AND g.space_id=p.space_id
+      WHERE p.space_id=$1 AND p.id=$2 AND NOT p.is_template`, [actor.spaceId, p.documentId]);
     if (!row) throw new ContentError(404, 'Document not found.');
+    if (!row.workingCopy) delete row.workingCopy;
+    if (!row.superseded) delete row.superseded;
     return row;
   });
   route('PATCH', page, 'documents:write', 'Replace Markdown at a known revision',
@@ -155,7 +159,8 @@ export async function contentRoutes(app: FastifyInstance) {
     z.object({ editions: z.array(edition), next: z.number().int().nullable() }),
     (actor, p, data) => listEditions(actor, p.pathId, data.before ?? 2147483647));
   route('GET', item, 'courses:read', 'Read published text and your own receipts', empty,
-    z.object({ edition: edition.extend({ snapshot: snapshotSchema, receipts: z.array(receipt), assignment: assignment.nullable() }) }),
+    z.object({ edition: edition.extend({ snapshot: snapshotSchema, receipts: z.array(receipt), assignment: assignment.nullable(),
+      procedureState: z.enum(['current','superseded']).optional() }) }),
     (actor, p) => readEdition(actor, p.pathId, p.editionId));
   route('GET', item + '/assignments', 'courses:assign', 'List members assigned this exact edition', empty, roster,
     (actor, p) => editionRoster(actor, p.pathId, p.editionId));

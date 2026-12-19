@@ -31,11 +31,8 @@ export const builtinProvider: RetrievalProvider = {
     if (!hits.length) return [];
     const m = await models(space.space_id);
     const details = await q(
-      `SELECT d.id,d.updated_at,d.revision,
-       (SELECT decision FROM intelligence_reviews r JOIN memberships m ON m.user_id=r.reviewer AND m.space_id=r.space_id
-        WHERE r.space_id=d.space_id AND r.kind=d.kind AND r.id=d.id AND r.revision=d.revision
-        AND r.authority AND m.role='owner' ORDER BY reviewed_at DESC LIMIT 1) decision
-       FROM intelligence_documents d WHERE d.space_id=$1 AND kind='source' AND id=ANY($2::uuid[])`,
+      `SELECT d.id,d.updated_at,d.revision,d.verified
+       FROM intelligence_documents d WHERE d.space_id=$1 AND kind='source' AND id=ANY($2::uuid[]) AND NOT d.superseded`,
       [space.space_id, hits.map((h) => h.chunkId)],
     );
     const info = new Map(details.map((d) => [d.id, d]));
@@ -44,7 +41,7 @@ export const builtinProvider: RetrievalProvider = {
       query,
       hits.flatMap((h) => {
         const d = info.get(h.chunkId);
-        if (!d || d.decision === 'superseded') return [];
+        if (!d) return [];
         return [
           {
             kind: 'source',
@@ -55,7 +52,7 @@ export const builtinProvider: RetrievalProvider = {
             updated_at: d.updated_at,
             locator: h.pageLabel || '',
             revision: d.revision,
-            verified: d.decision === 'verified',
+            verified: d.verified,
             superseded: false,
             links: 0,
             feedback: 0,

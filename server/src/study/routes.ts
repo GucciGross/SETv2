@@ -82,6 +82,14 @@ export async function buildGradebookCsv(spaceId: string): Promise<{ csv: string;
   return { csv: lines.join('\n'), memberCount: members.length, deckCount: decks.length, pathCount: paths.length };
 }
 
+// Keep gradebooks and closed attempts available, but do not launch, export
+// or resume a quiz withheld by an approved procedure change.
+const availableDeck = `NOT EXISTS (SELECT 1 FROM procedure_retired r
+  WHERE r.space_id=decks.space_id AND r.kind='quiz' AND r.target_id=decks.id)`;
+const retiredAttempt = `EXISTS (SELECT 1 FROM procedure_retired r
+  WHERE r.space_id=quiz_attempts.space_id AND r.kind='quiz' AND r.target_id=quiz_attempts.deck_id)`;
+const retiredMessage = 'This quiz has been retired. Check My Tasks for the current assignment.';
+
 export function listStudyDecks(spaceId: string, notebookId?: string) {
   return q(
     `SELECT id, notebook_id, kind, title,
@@ -91,7 +99,8 @@ export function listStudyDecks(spaceId: string, notebookId?: string) {
              WHEN jsonb_typeof(items->'segments') = 'array' THEN jsonb_array_length(items->'segments')
              ELSE 0 END) AS item_count,
        created_at
-     FROM decks WHERE space_id = $1 AND ($2::uuid IS NULL OR notebook_id = $2::uuid) ORDER BY created_at DESC`,
+     FROM decks WHERE space_id = $1 AND ($2::uuid IS NULL OR notebook_id = $2::uuid)
+       AND ${availableDeck} ORDER BY created_at DESC`,
     [spaceId, notebookId ?? null]
   );
 }
@@ -102,7 +111,7 @@ export async function studyRoutes(app: FastifyInstance) {
     const id = (req.params as any).id;
     const ctx = await requireResourceSpace(req, reply, 'decks', id);
     if (!ctx) return;
-    const deck = await one<any>(`SELECT * FROM decks WHERE id = $1`, [id]);
+    const deck = await one<any>(`SELECT * FROM decks WHERE id = $1 AND ${availableDeck}`, [id]);
     if (!deck) return reply.code(404).send({ error: 'Deck not found' });
     try {
       const buf = await deckToH5P(deck, req.user!, ctx.role);
@@ -241,7 +250,7 @@ export async function studyRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'decks', id);
     if (!ctx) return;
-    const deck = await one<any>(`SELECT * FROM decks WHERE id = $1`, [id]);
+    const deck = await one<any>(`SELECT * FROM decks WHERE id = $1 AND ${availableDeck}`, [id]);
     if (!deck) return reply.code(404).send({ error: 'Deck not found' });
     const reviews = await q(
       `SELECT item_index, ease, interval_days, reps, due_at, last_grade FROM reviews WHERE deck_id = $1 AND user_id = $2`,
@@ -296,9 +305,10 @@ export async function studyRoutes(app: FastifyInstance) {
     const ctx = await requireResourceSpace(req, reply, 'decks', id);
     if (!ctx) return;
     const deck = await one<{ kind: string; items: any; settings: QuizSettings }>(
-      `SELECT kind, items, settings FROM decks WHERE id = $1`, [id]
+      `SELECT kind, items, settings FROM decks WHERE id = $1 AND ${availableDeck}`, [id]
     );
-    if (!deck || deck.kind !== 'quiz') return reply.code(400).send({ error: 'Not a quiz deck' });
+    if (!deck) return reply.code(409).send({ error: retiredMessage });
+    if (deck.kind !== 'quiz') return reply.code(400).send({ error: 'Not a quiz deck' });
 
     const settings = deck.settings ?? {};
     if (settings.attemptLimit) {
@@ -322,9 +332,11 @@ export async function studyRoutes(app: FastifyInstance) {
     const deadline = settings.timeLimitSec ? new Date(Date.now() + settings.timeLimitSec * 1000) : null;
     const attempt = await one<any>(
       `INSERT INTO quiz_attempts (deck_id, space_id, user_id, items_snapshot, deadline)
-       VALUES ($1, $2, $3, $4, $5) RETURNING id, deadline, started_at`,
+       SELECT id,space_id,$3,$4,$5 FROM decks WHERE id=$1 AND space_id=$2 AND ${availableDeck}
+       RETURNING id, deadline, started_at`,
       [id, ctx.spaceId, req.user!.id, JSON.stringify(items), deadline]
     );
+    if (!attempt) return reply.code(409).send({ error: retiredMessage });
     return { attempt: { ...attempt, items: stripAnswers(items) } };
   });
 
@@ -332,17 +344,19 @@ export async function studyRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'quiz_attempts', id);
     if (!ctx) return;
-    const a = await one<any>(`SELECT * FROM quiz_attempts WHERE id = $1`, [id]);
+    const a = await one<any>(`SELECT *, ${retiredAttempt} AS historical FROM quiz_attempts WHERE id = $1`, [id]);
     if (!a) return reply.code(404).send({ error: 'Attempt not found' });
     const mine = a.user_id === req.user!.id;
     const grader = ctx.role !== 'viewer' || await hasGrant(ctx.spaceId, req.user!.id, 'grading');
     if (!mine && !grader) return reply.code(403).send({ error: 'Requires editor access' });
+    if (a.historical && a.status === 'in_progress') return reply.code(409).send({ error: retiredMessage });
     const items = normalizeQuizItems(a.items_snapshot);
     // students never see answers mid-attempt; editors grading a submitted attempt do
     const showAnswers = a.status !== 'in_progress' || grader;
     return {
       attempt: {
         id: a.id,
+        ...(a.historical ? { historical: true } : {}),
         deck_id: a.deck_id,
         user_id: a.user_id,
         status: a.status,
@@ -371,7 +385,9 @@ export async function studyRoutes(app: FastifyInstance) {
     if (a.deadline && new Date(a.deadline).getTime() < Date.now()) {
       return reply.code(409).send({ error: 'Time is up', closed: true });
     }
-    await q(`UPDATE quiz_attempts SET answers = $2 WHERE id = $1`, [id, JSON.stringify(body.answers)]);
+    const saved = await one(`UPDATE quiz_attempts SET answers = $2 WHERE id = $1
+      AND NOT ${retiredAttempt} RETURNING id`, [id, JSON.stringify(body.answers)]);
+    if (!saved) return reply.code(409).send({ error: retiredMessage });
     return { ok: true };
   });
 
@@ -387,13 +403,14 @@ export async function studyRoutes(app: FastifyInstance) {
     const late = !!(a.deadline && Date.now() > new Date(a.deadline).getTime());
     const items = normalizeQuizItems(a.items_snapshot);
     const graded = gradeAttempt(items, answers, []);
-    await q(
+    const submitted = await one(
       `UPDATE quiz_attempts SET status = $2, answers = $3, total_points = $4, auto_score = $5,
          final_score = CASE WHEN $6 THEN $7::numeric ELSE NULL END, late = $8, submitted_at = now(),
          graded_at = CASE WHEN $6 THEN now() END
-       WHERE id = $1`,
+       WHERE id = $1 AND NOT ${retiredAttempt} RETURNING id`,
       [id, graded.complete ? 'graded' : 'submitted', JSON.stringify(answers), graded.totalPoints, graded.autoScore, graded.complete, graded.finalScore, late]
     );
+    if (!submitted) return reply.code(409).send({ error: retiredMessage });
     return {
       attempt: {
         id,

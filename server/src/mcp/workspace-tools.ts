@@ -21,6 +21,7 @@ import { ingestSource } from '../rag/search.js';
 import { searchWorkspace } from '../spaces/search.js';
 import {answer,progress} from '../intelligence/answers.js';
 import { intelligence, intelligenceTool } from '../intelligence/engine.js';
+import { readGuidance } from '../intelligence/guidance.js';
 import { memoryTool, recallMemory } from '../spaces/memory.js';
 import { listMyTasks } from '../team/tasks.js';
 import { notificationFeed } from '../team/notifications.js';
@@ -124,18 +125,18 @@ export const TOOLS: ToolDef[] = [
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(_a, ctx) {
-      return { pages: await q(`SELECT id, parent_id, title, icon, is_daily FROM pages WHERE space_id = $1 AND deleted_at IS NULL AND is_template = false ORDER BY title`, [ctx.spaceId]) };
+      return { pages: await q(`SELECT id, parent_id, title, icon, is_daily FROM guidance_pages WHERE space_id = $1 AND NOT superseded AND NOT is_template ORDER BY title`, [ctx.spaceId]) };
     },
   },
   {
     name: 'read_page',
     title: 'Read page',
-    description: 'Read a page as Markdown by its id or exact title, including wiki links and front matter.',
+    description: 'Read current guidance by ID or exact title. A managed procedure returns its approved text. An ID may return superseded history, never use that text for current actions.',
     inputSchema: { type: 'object', properties: { ref: { type: 'string', description: 'Page id or exact title' } }, required: ['ref'] },
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(args, ctx) {
-      const page = await pageByRef(ctx, args.ref);
+      const page = await readGuidance(ctx.spaceId, args.ref);
       if (!page) throw new Error(`Page not found: ${args.ref}`);
       return page;
     },
@@ -281,7 +282,10 @@ export const TOOLS: ToolDef[] = [
     scope: 'mcp:read',
     async run(args, ctx) {
       const role = await studyAccess(ctx);
-      const deck = await one<any>(`SELECT * FROM decks WHERE id = $1 AND space_id = $2`, [args.deckId, ctx.spaceId]);
+      const deck = await one<any>(
+        `SELECT * FROM decks WHERE id = $1 AND space_id = $2 AND NOT EXISTS (
+           SELECT 1 FROM procedure_retired t WHERE t.space_id=$2 AND t.kind='quiz' AND t.target_id=decks.id)`,
+        [args.deckId, ctx.spaceId]);
       if (!deck) throw new Error('Deck not found');
       return visibleDeck(deck, role);
     },

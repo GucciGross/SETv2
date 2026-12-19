@@ -1,5 +1,6 @@
 import { pool, q } from '../db.js';
-import { ContentError, type Actor } from './editions.js';
+import { procedurePaths } from './procedureScope.js';
+import { ContentError, requireUnmanagedPath, type Actor } from './editions.js';
 
 // A roster is visible only with edition assignment permission. In particular,
 // this query must never return other members' receipts or live progress.
@@ -23,6 +24,7 @@ export async function editionRoster(actor: Actor, pathId: string, editionId: str
     }
     if (members.rowCount !== ids.length) throw new ContentError(400, 'Choose current members of this workspace.');
     if (add) {
+      await requireUnmanagedPath(client, pathId);
       // An identical retry neither changes the first assignment time nor
       // removes people another editor has added in the meantime.
       await client.query(
@@ -66,5 +68,6 @@ export function assignedEditions(spaceId: string, userId: string) {
          AND r.lesson_index = i
      ) progress
      WHERE a.user_id = $2
+       AND NOT EXISTS (SELECT 1 FROM (${procedurePaths}) managed WHERE managed.path_id=p.id)
      ORDER BY (progress.next IS NULL), a.assigned_at DESC, e.id`, [spaceId, userId]);
 }

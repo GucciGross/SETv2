@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { one, pool, q } from '../db.js';
 import { recordActivity } from '../team/activity.js';
 import { trainingSchema, prepare } from './import.js';
+import { procedurePaths } from './procedureScope.js';
 
 export class ContentError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -45,6 +47,19 @@ export function changedLessons(current: Snapshot, previous: Snapshot) {
 const metadata = 'id, number, digest, published_at AS "publishedAt"';
 const missing = () => new ContentError(404, 'Course or edition not found.');
 
+// Caller holds the path lock. A new rollout can reuse the same immutable text.
+export async function freezeEdition(client: PoolClient, actor: Actor, pathId: string,
+  candidate: ReturnType<typeof previewSnapshot>, next: number) {
+  const values = [pathId, candidate.digest];
+  const saved = await client.query(
+    `INSERT INTO path_editions(path_id, digest, number, snapshot, published_by)
+     VALUES ($1, $2, $3, $4, $5) ON CONFLICT (path_id, digest) DO NOTHING RETURNING ${metadata}`,
+    [...values, next, JSON.stringify(candidate.snapshot), actor.userId]);
+  const edition = saved.rows[0] ?? (await client.query(
+    `SELECT ${metadata} FROM path_editions WHERE path_id = $1 AND digest = $2`, values)).rows[0];
+  return { edition, created: !!saved.rowCount };
+}
+
 // Lock in a fixed order. A publication recomputes the candidate after taking
 // the locks, so an edit after preview cannot silently enter the frozen version.
 async function inspect(actor: Actor, pathId: string, expected?: string) {
@@ -79,23 +94,23 @@ async function inspect(actor: Actor, pathId: string, expected?: string) {
       return { ...candidate, activities, changed: latest ? changedLessons(candidate.snapshot, latest.snapshot) : [],
         latest: latest?.number ?? null, current: candidate.digest === latest?.digest };
     }
+    await requireUnmanagedPath(client,pathId);
     // Identical retries return the original edition, including after another
     // publisher wins the same race. Reverting live text can reuse an older edition.
-    const values = [pathId, candidate.digest];
-    const saved = await client.query(
-      `INSERT INTO path_editions(path_id, digest, number, snapshot, published_by)
-       VALUES ($1, $2, $3, $4, $5) ON CONFLICT (path_id, digest) DO NOTHING RETURNING ${metadata}`,
-      [...values, (latest?.number ?? 0) + 1, JSON.stringify(candidate.snapshot), actor.userId]);
-    const edition = saved.rows[0] ?? (await client.query(
-      `SELECT ${metadata} FROM path_editions WHERE path_id = $1 AND digest = $2`, values)).rows[0];
+    const { edition, created } = await freezeEdition(client, actor, pathId, candidate, (latest?.number ?? 0) + 1);
     await client.query('COMMIT');
-    if (saved.rowCount) void recordActivity(actor.spaceId, actor.userId, 'course_published',
+    if (created) void recordActivity(actor.spaceId, actor.userId, 'course_published',
       { pathId, editionId: edition.id, number: edition.number });
     return { edition };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
   } finally { client.release(); }
+}
+
+export async function requireUnmanagedPath(client: PoolClient, pathId: string) {
+  const held = await client.query(`SELECT 1 FROM (${procedurePaths}) managed WHERE path_id=$1 LIMIT 1`, [pathId]);
+  if (held.rowCount) throw new ContentError(409, 'Review this procedure with the owner before publishing or assigning it.');
 }
 
 export function reviewCourse(actor: Actor, pathId: string) { return inspect(actor, pathId); }
@@ -113,6 +128,8 @@ export async function listEditions(actor: Actor, pathId: string, before: number)
 export async function readEdition(actor: Actor, pathId: string, editionId: string) {
   const edition = await one(
     `SELECT ${metadata}, snapshot,
+       (SELECT CASE WHEN g.edition_id=e.id THEN 'current' ELSE 'superseded' END
+          FROM (${procedurePaths}) g WHERE g.path_id=e.path_id ORDER BY g.edition_id NULLS LAST LIMIT 1) AS "procedureState",
        (SELECT json_build_object('assignedAt', to_char(a.assigned_at AT TIME ZONE 'UTC',
           'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) FROM edition_assignments a
         WHERE a.edition_id = e.id AND a.user_id = $4) AS assignment,
@@ -124,6 +141,7 @@ export async function readEdition(actor: Actor, pathId: string, editionId: strin
      AND EXISTS (SELECT 1 FROM learning_paths WHERE id = e.path_id AND space_id = $3)`,
     [editionId, pathId, actor.spaceId, actor.userId]);
   if (!edition) throw missing();
+  if (!edition.procedureState) delete edition.procedureState;
   return { edition };
 }
 
@@ -136,7 +154,9 @@ export async function acknowledge(actor: Actor, pathId: string, editionId: strin
   const fields = 'lesson_index AS index, completed_at AS "completedAt"';
   const receipt = await one(
     `INSERT INTO edition_receipts(edition_id, user_id, lesson_index)
-     SELECT e.id, $2, $3 ${owned} ON CONFLICT DO NOTHING RETURNING ${fields}`, args)
+     SELECT e.id, $2, $3 ${owned}
+     AND NOT EXISTS (SELECT 1 FROM (${procedurePaths}) managed WHERE managed.path_id=p.id)
+     ON CONFLICT DO NOTHING RETURNING ${fields}`, args)
     ?? await one(`SELECT ${fields} FROM edition_receipts WHERE edition_id = $1 AND user_id = $2
       AND lesson_index = $3 AND EXISTS (SELECT 1 ${owned})`, args);
   if (!receipt) throw missing();

@@ -12,8 +12,9 @@ export async function searchWorkspace(spaceId: string, term: string, options: Se
   const like = `%${term}%`;
   const [pages, notebooks, databases] = await Promise.all([
     q<PageMatch>(
-      `SELECT id, title, icon${web ? ', updated_at' : ''} FROM pages
-       WHERE space_id = $1 AND deleted_at IS NULL AND (title ILIKE $2 OR markdown ILIKE $2) LIMIT $3`,
+      `SELECT id, title, icon${web ? ', updated_at' : ''} FROM ${web ? 'pages' : 'guidance_pages'}
+       WHERE space_id = $1 AND ${web ? 'deleted_at IS NULL' : 'NOT superseded'}
+         AND (title ILIKE $2 OR markdown ILIKE $2) LIMIT $3`,
       [spaceId, like, pageLimit]
     ),
     q<{ id: string; title: string }>(

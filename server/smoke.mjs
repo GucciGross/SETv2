@@ -312,6 +312,18 @@ check('mastery: untested page omitted', !(freshPage.id in masteryAfter));
   const preview = await call('GET', '/paths/' + source.id + '/revision-preview');
   check('revision preview contains ordered text without page IDs',
     preview.status === 200 && preview.json.lessons[0].markdown === freshPage.markdown && !preview.json.lessons[0].pageId);
+  const procedure = '/paths/' + source.id + '/procedure';
+  const release = await call('GET', procedure);
+  const previewUpdate = await call('POST', procedure + '/preview', {
+    markdown: 'Check the sample after ten minutes.', assignees: [], excludeIds: [],
+  });
+  check('procedure preview stays private and leaves the original untouched',
+    release.json.source?.pageId === freshPage.id && previewUpdate.json.before === freshPage.markdown &&
+    (await call('GET', procedure)).json.active === null);
+  const tasks = await call('GET', '/spaces/' + team.id + '/procedure-tasks');
+  check('personal procedure task list', tasks.status === 200 && Array.isArray(tasks.json.tasks));
+  // scripts/qa/procedure-change/run.mjs covers confirmation, refusal, retries and first responses
+  // in a separate opt-in fixture with independent owner, editor, learner and agent sessions.
 }
 const pageGen = await call('POST', `/pages/${freshPage.id}/generate`, { kind: 'quiz' });
 check('page quiz without LLM fails gracefully', pageGen.status === 502 && /provider/i.test(pageGen.json.error ?? ''), `${pageGen.status} ${String(pageGen.json.error ?? '').slice(0, 60)}`);

@@ -1,0 +1,173 @@
+import { useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { api, ApiError } from '../lib/api';
+import { editionUrl } from '../lib/learningPaths';
+import { useApiResource } from '../lib/useApiResource';
+import { lessonBody } from './TrainingPreview';
+
+const labels = { immediate: 'First decisions', practice: 'Day two practice', delayed: 'Day seven check' };
+type Stage = keyof typeof labels;
+type Check = {
+  stage: Stage; opensAt: string; closesAt: string;
+  state: 'done' | 'open' | 'upcoming' | 'missed' | 'closed'; correct?: number; total?: number;
+};
+type Task = {
+  releaseId: string; title: string; pathId: string; editionId: string;
+  assignedAt: string; acknowledgedAt?: string; active: boolean; checks: Check[];
+};
+type Detail = Task & {
+  markdown?: string;
+  form?: { stage: Stage; items: { question: string; options: string[] }[] };
+  feedback?: { stage: Stage; items: { question: string; correct: boolean; action: string; explanation: string }[] };
+};
+type Report = {
+  assigned: number; acknowledged: number;
+  checks: { stage: Stage; completed: number; missing: number; correct?: number; total?: number; misses?: number[] }[];
+};
+const base = (spaceId: string) => '/spaces/' + spaceId + '/procedure-tasks';
+const date = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+export function ProcedureReport({ spaceId, releaseId }: { spaceId: string; releaseId: string }) {
+  const { data, error, reload } = useApiResource<{ report: Report }>(base(spaceId) + '/' + releaseId + '/report');
+  if (error) return <p role="alert">Could not load results. <button className="set-btn" onClick={reload}>Retry</button></p>;
+  const report = data?.report;
+  if (!report) return <p role="status">Loading results…</p>;
+  return <section className="mt-4 border-t border-set-border pt-3 text-sm tabular-nums" aria-label="Release results">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-semibold">Release results</h3>
+      <button type="button" className="set-btn-ghost" onClick={reload}>Refresh results</button>
+    </div>
+    <p>{report.acknowledged} of {report.assigned} acknowledged</p>
+    {report.checks.map(c => {
+      const most = Math.max(0, ...(c.misses ?? []));
+      return <div key={c.stage} className="mt-2">
+        <p>{labels[c.stage]} · {c.completed} of {report.assigned} submitted
+          {c.missing > 0 && <> · {c.missing} missed</>}</p>
+        {!!c.total && <p className="text-set-dim">{c.correct} of {c.total} first decisions correct
+          {most > 0 && <> · Most missed was question {c.misses!.indexOf(most) + 1} ({most} missed)</>}</p>}
+      </div>;
+    })}
+  </section>;
+}
+
+function status(c: Check) {
+  if (c.state === 'upcoming') return 'opens ' + date(c.opensAt);
+  if (c.state === 'open') return 'due by ' + date(c.closesAt);
+  if (c.state === 'done') return c.total ? c.correct + ' of ' + c.total + ' correct' : 'completed';
+  return c.state;
+}
+
+function ReadTask({ url, onChange }: { url: string; onChange: () => void }) {
+  const { data, error, loading, update, reload } = useApiResource<{ task: Detail }>(url);
+  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const task = data?.task;
+  const form = task?.form;
+  useEffect(() => { setAnswers({}); }, [form?.stage]);
+  if (error) return <p role="alert">Could not open the task. <button className="set-btn" onClick={reload}>Retry</button></p>;
+  if (!task || loading) return <p role="status">Loading procedure…</p>;
+  if (!task.active) return <p>This assignment is closed. Open the current procedure before acting.</p>;
+  async function submit() {
+    if (busy) return;
+    setBusy(true);
+    setProblem('');
+    try {
+      const result = await api.put<{ task: Detail }>(url, form
+        ? { stage: form.stage, answers: form.items.map((_, i) => answers[i]) } : { stage: 'ack' });
+      update(() => result);
+      onChange();
+    } catch (e) {
+      if (e instanceof ApiError && [403, 404, 409].includes(e.status)) {
+        setProblem(e.message);
+        reload();
+        onChange();
+      } else setProblem('Could not confirm your response. Submit the same choices again.');
+    } finally { setBusy(false); }
+  }
+  return <div className="mt-2 max-w-prose space-y-3">
+    {!form && task.markdown && <div className="prose-set text-base">{lessonBody(task.markdown)}</div>}
+    {problem && <p className="text-set-err" role="alert">{problem}</p>}
+    {!task.acknowledgedAt && <button className="set-btn-primary min-h-11" disabled={busy} onClick={submit}>
+      Acknowledge this update
+    </button>}
+    {form && <form aria-label={labels[form.stage]} onSubmit={event => { event.preventDefault(); void submit(); }}>
+      <h4 className="font-semibold">{labels[form.stage]}</h4>
+      <p className="mt-1 text-set-dim">{form.stage === 'practice'
+        ? 'Try the decisions again. Practice leaves your first score unchanged.'
+        : 'Choose one action for each situation. Your first submission is final.'}</p>
+      {form.items.map((item, i) => <fieldset className="mt-4 min-w-0" key={i} disabled={busy}>
+        <legend className="font-medium">{i + 1}. {item.question}</legend>
+        {item.options.map((option, n) => <label key={n} className="flex min-h-11 cursor-pointer items-center gap-3 py-1">
+          <input type="radio" name={'decision-' + i} checked={answers[i] === n} required
+            onChange={() => setAnswers(current => ({ ...current, [i]: n }))} />{option}
+        </label>)}
+      </fieldset>)}
+      <button className="set-btn-primary mt-3 min-h-11" type="submit"
+        disabled={busy || form.items.some((_, i) => answers[i] === undefined)}>
+        {busy ? 'Saving…' : form.stage === 'practice' ? 'Check practice' : 'Submit decisions'}
+      </button>
+    </form>}
+    {task.feedback && <div role="status" className="space-y-3">
+      <h4 className="font-semibold">{labels[task.feedback.stage]} recorded</h4>
+      {task.feedback.items.map((item, i) => <div key={i}>
+        <p>{i + 1}. {item.question}</p>
+        <p className="font-semibold">{item.correct ? 'Correct' : 'Review this action'} · {item.action}</p>
+        <p>{item.explanation}</p>
+      </div>)}
+    </div>}
+    {task.acknowledgedAt && !form && !task.feedback &&
+      <p role="status">Acknowledged {date(task.acknowledgedAt)}</p>}
+  </div>;
+}
+
+export default function ProcedureTasks({ spaceId }: { spaceId: string }) {
+  const { search } = useLocation();
+  const requested = new URLSearchParams(search).get('release');
+  const [open, setOpen] = useState(requested);
+  const { data, error, reload } = useApiResource<{ tasks: Task[] }>(base(spaceId));
+  useEffect(() => { setOpen(requested); }, [requested]);
+  useEffect(() => {
+    function changed(event: Event) {
+      const pathId = (event as CustomEvent).detail?.pathId;
+      if (!pathId) return;
+      if (data?.tasks?.some(t => t.pathId === pathId && t.releaseId === open)) setOpen(null);
+      reload();
+    }
+    window.addEventListener('set:remote-page-update', changed);
+    window.addEventListener('set:space-meta-changed', reload);
+    window.addEventListener('focus', reload);
+    return () => {
+      window.removeEventListener('set:remote-page-update', changed);
+      window.removeEventListener('set:space-meta-changed', reload);
+      window.removeEventListener('focus', reload);
+    };
+  }, [data, open, reload]);
+  if (error) return <p role="alert">Could not load procedure updates. <button className="set-btn" onClick={reload}>Retry</button></p>;
+  const tasks = data?.tasks?.filter(t => t.releaseId);
+  if (!tasks?.length) return null;
+  const current = tasks.filter(t => t.active);
+  const history = tasks.filter(t => !t.active);
+  return <section aria-label="Procedure updates" className="mb-6 text-sm [overflow-wrap:anywhere]">
+    <h2 className="text-lg font-semibold">Procedure updates</h2>
+    {current.map(t => <article key={t.releaseId} className="border-b border-set-border py-3">
+      <button className="min-h-11 text-left text-base font-semibold underline underline-offset-4"
+        aria-expanded={open === t.releaseId} onClick={() => setOpen(open === t.releaseId ? null : t.releaseId)}>
+        {t.title}
+      </button>
+      <p className="text-set-dim">{t.acknowledgedAt ? 'Acknowledged' : 'Read and acknowledge'} · Assigned {date(t.assignedAt)}</p>
+      {t.checks.map(c => <p key={c.stage}>{labels[c.stage]} · {status(c)}</p>)}
+      {open === t.releaseId && <ReadTask url={base(spaceId) + '/' + t.releaseId} onChange={reload} />}
+      {!(open === t.releaseId && t.acknowledgedAt && t.checks.some(c => c.state === 'open')) &&
+        <Link to={editionUrl(spaceId, t.pathId, t.editionId)} className="inline-flex min-h-11 items-center underline">View text edition</Link>}
+    </article>)}
+    {!!history.length && <details className="mt-3" open={history.some(t => t.releaseId === requested)}>
+      <summary className="min-h-11 cursor-pointer">Previous assignments ({history.length})</summary>
+      {history.map(t => <div className="mb-3" key={t.releaseId}>
+        <Link className="underline" to={editionUrl(spaceId, t.pathId, t.editionId)}>History · {t.title}</Link>
+        <p>Assigned {date(t.assignedAt)} · {t.acknowledgedAt ? 'Acknowledged' : 'Closed'}</p>
+        {t.checks.map(c => <p key={c.stage}>{labels[c.stage]} · {status(c)}</p>)}
+      </div>)}
+    </details>}
+  </section>;
+}

@@ -30,13 +30,15 @@ type Audience = 'web' | 'mcp' | 'copilot' | 'paired' | 'chat';
 
 const candidates = `
 WITH docs AS (
- SELECT d.* FROM intelligence_documents d WHERE d.space_id=$1
+ SELECT d.* FROM intelligence_documents d WHERE d.space_id=$1 AND ($9 OR NOT d.superseded)
  UNION ALL
- SELECT $1,'collection',n.id,n.collection_id,n.title,n.markdown,n.updated_at,c.name,md5(n.markdown)
+ SELECT $1,'collection',n.id,n.collection_id,n.title,n.markdown,n.updated_at,c.name,md5(n.markdown),
+   NULL,NULL,false,false
  FROM collection_notes n JOIN knowledge_collections c ON c.id=n.collection_id
  WHERE c.space_id=$1 AND n.collection_id=ANY($4::uuid[])
  UNION ALL
- SELECT $1,'linked',p.page_id,p.page_id,p.title,p.markdown,p.updated_at,'Linked memory',md5(p.markdown)
+ SELECT $1,'linked',p.page_id,p.page_id,p.title,p.markdown,p.updated_at,'Linked memory',md5(p.markdown),
+   NULL,NULL,false,false
  FROM memory_access($1,$2) a JOIN memory_links l ON l.id=a.link_id
  JOIN memory_link_pages p ON p.link_id=l.id WHERE $5::boolean AND l.agents
 ), scored AS (
@@ -59,12 +61,11 @@ WITH docs AS (
 SELECT d.kind,d.id,d.parent_id,d.title,d.updated_at,d.revision,d.locator,d.keyword,d.semantic,
  substr(coalesce(d.body,''),greatest(1,CASE WHEN d.semantic>=.45 THEN coalesce(d.pos,0)+1 ELSE
  (SELECT min(nullif(strpos(lower(d.body),term),0)) FROM unnest($3::text[]) term)-180 END),1100) excerpt,
- coalesce(r.decision='verified',false) verified,coalesce(r.decision='superseded',false) superseded,
+  d.verified,d.superseded,d.release_id AS "releaseId",d.edition_url AS url,
  coalesce(r.feedback,0)::int feedback,
  (SELECT count(distinct source_id)::int FROM links WHERE space_id=$1 AND target_id=d.id AND d.kind='page') links
 FROM best d LEFT JOIN LATERAL (
- SELECT (array_agg(decision ORDER BY reviewed_at DESC) FILTER(WHERE m.role='owner' AND decision IN ('verified','superseded')))[1] decision,
- sum(CASE decision WHEN 'useful' THEN 1 WHEN 'irrelevant' THEN -1 ELSE 0 END) feedback
+ SELECT sum(CASE decision WHEN 'useful' THEN 1 WHEN 'irrelevant' THEN -1 ELSE 0 END) feedback
  FROM intelligence_reviews r JOIN memberships m ON m.space_id=r.space_id AND m.user_id=r.reviewer
  WHERE r.space_id=$1 AND r.id=d.id AND r.kind=d.kind AND r.revision=d.revision
 ) r ON true`;
@@ -96,10 +97,11 @@ export async function intelligence(raw: unknown, ctx: Context, audience: Audienc
     query,
     vector ? JSON.stringify(vector) : null,
     m?.stamp ?? null,
+    audience === 'web', // Keep labeled historical evidence available for human review.
   ]);
   const ranked = rank(query, records);
   let reranked = false;
-  const publicHits = ranked.filter((r) => !['collection', 'linked'].includes(r.kind)).slice(0, 20);
+  const publicHits = ranked.filter((r) => !r.superseded && !['collection', 'linked'].includes(r.kind)).slice(0, 20);
   if (m?.reranker && publicHits.length) {
     try {
       const values = await rerank(
@@ -122,7 +124,7 @@ export async function intelligence(raw: unknown, ctx: Context, audience: Audienc
     marker: i + 1,
     url:
       r.kind === 'page'
-        ? '/app/space/' + space + '/page/' + r.id
+        ? r.releaseId ? r.url ?? undefined : '/app/space/' + space + '/page/' + r.id
         : r.kind === 'linked'
           ? '/app/space/' + space + '/pages?memory=' + r.id
           : undefined,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dueInfo, editionUrl, lessonUrl, nextLesson, partitionEditions, pathUrl, practiceUrl, reviewPlanUrl } from './learningPaths';
+import { assignmentUrl, dueInfo, editionUrl, lessonUrl, nextLesson, partitionEditions, pathUrl, practiceUrl, reviewPlanUrl } from './learningPaths';
 import { resolveCopilotRoute } from './copilotRoutes';
 
 describe('learning path dates', () => {
@@ -14,6 +14,14 @@ describe('learning path dates', () => {
 });
 
 describe('learning path navigation', () => {
+  it('keeps release and edition notices attached to the assigned wording', () => {
+    const notice = { pathId: 'p', editionId: 'e' };
+    expect(assignmentUrl('lab', { ...notice, releaseId: 'r&b' })).toBe('/app/space/lab/tasks?release=r%26b');
+    expect(assignmentUrl('lab', notice)).toBe(editionUrl('lab', 'p', 'e'));
+    expect(assignmentUrl('lab', { editionId: 'e' })).toBe(editionUrl('lab', '', 'e'));
+    expect(assignmentUrl('lab', { pathId: 'p' })).toBe(pathUrl('lab', 'p'));
+  });
+
   it('allows the task tool to open only a complete edition link in the current workspace', () => {
     const path = '10000000-0000-4000-8000-000000000001';
     const id = '20000000-0000-4000-8000-000000000002';

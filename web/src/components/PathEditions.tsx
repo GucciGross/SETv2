@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, BookOpen, Check, ChevronDown, ChevronRight, Download } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
@@ -11,7 +11,8 @@ type Props = { spaceId: string; pathId: string; canManage: boolean; onWorkChange
 type Snapshot = { title: string; description: string; lessons: Lesson[] };
 type Metadata = { id: string; number: number; publishedAt: string };
 type Receipt = { index: number; completedAt: string };
-type Edition = Metadata & { snapshot: Snapshot; receipts: Receipt[]; assignment?: { assignedAt: string } | null };
+type Edition = Metadata & { snapshot: Snapshot; receipts: Receipt[]; assignment?: { assignedAt: string } | null;
+  procedureState?: 'current' | 'superseded' };
 type Review = { snapshot: Snapshot; digest: string; latest: number | null; changed: number[];
   activities: { id: string; title: string }[]; current: boolean };
 
@@ -37,7 +38,24 @@ function useEdition(url: string | null, onWorkChanged?: () => void) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [problem, setProblem] = useState('');
-  const edition = saved.data?.edition;
+  // A frozen edition keeps its text, but approval can change its status while
+  // this reader is open. Hide the old status until a refresh succeeds.
+  const edition = saved.loading || saved.error ? undefined : saved.data?.edition;
+  const refresh = saved.reload;
+  const managed = !!saved.data?.edition.procedureState;
+  useEffect(() => {
+    if (!url) return;
+    function changed(event: Event) {
+      const id = (event as CustomEvent).detail?.pathId;
+      if (id && url?.includes('/courses/' + id + '/')) refresh();
+    }
+    window.addEventListener('set:remote-page-update', changed);
+    if (managed) window.addEventListener('focus', refresh);
+    return () => {
+      window.removeEventListener('set:remote-page-update', changed);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [url, refresh, managed]);
   async function acknowledge(index: number) {
     if (!edition || saving || !url) return;
     setSaving(true);
@@ -61,20 +79,32 @@ export function AssignedEdition({ spaceId, pathId, editionId }: AssignmentProps)
   const url = `/v1/spaces/${encodeURIComponent(spaceId)}/courses/${encodeURIComponent(pathId)}/editions/${encodeURIComponent(editionId)}`;
   return <div className="set-view">
     <Link className={action} to={`/app/space/${spaceId}/tasks`}><ArrowLeft size={16} aria-hidden /> Back to My Tasks</Link>
-    <AssignmentReader key={url} url={url} editionId={editionId} />
+    <AssignmentReader key={url} url={url} editionId={editionId} spaceId={spaceId} />
   </div>;
 }
 
-function AssignmentReader({ url, editionId }: { url: string; editionId: string }) {
+function ProcedureNotice({ edition, spaceId }: { edition: Edition; spaceId: string }) {
+  return <p className="mt-3 border-l-2 border-set-warn pl-3 text-sm leading-relaxed">
+    {edition.procedureState === 'superseded'
+      ? 'Historical edition. This wording is no longer in effect.'
+      : 'Current procedure. Check My Tasks for any assigned updates.'}
+    {' '}<Link className="font-medium underline underline-offset-4" to={`/app/space/${spaceId}/tasks`}>Open My Tasks</Link>
+  </p>;
+}
+
+function AssignmentReader({ url, editionId, spaceId }: { url: string; editionId: string; spaceId: string }) {
   const { saved, edition, saving, message, problem, acknowledge } = useEdition(url);
   if (saved.loading) return <p role="status" className="mt-4">Loading assigned edition…</p>;
   if (saved.error) return <p role="alert" className="mt-4">Could not open this assignment.{' '}
     <button className={action + ' underline'} onClick={saved.reload}>Retry</button></p>;
-  if (!edition?.assignment?.assignedAt || edition.id !== editionId)
+  // Approved guidance is workspace-readable. Historical assignment links
+  // still require the caller's own assignment.
+  if (edition?.id !== editionId || (!edition.assignment?.assignedAt && edition.procedureState !== 'current'))
     return <p role="alert" className="mt-4">This edition is not assigned to you.</p>;
   return <div className="mt-4 max-w-prose">
-    <p className="text-sm text-set-dim">Edition {edition.number} · Assigned {date(edition.assignment.assignedAt)}</p>
-    <p role="status" className="mt-2 font-medium tabular-nums">{edition.receipts.length} of {edition.snapshot.lessons.length} lessons acknowledged</p>
+    <p className="text-sm text-set-dim">Edition {edition.number}{edition.assignment?.assignedAt && <> · Assigned {date(edition.assignment.assignedAt)}</>}</p>
+    {edition.procedureState ? <ProcedureNotice edition={edition} spaceId={spaceId} /> :
+      <p role="status" className="mt-2 font-medium tabular-nums">{edition.receipts.length} of {edition.snapshot.lessons.length} lessons acknowledged</p>}
     {problem && <p role="alert" className="mt-3 text-set-err">{problem}</p>}
     {message && <p role="status" className="mt-3 text-set-ok">{message}</p>}
     <LessonText standalone snapshot={edition.snapshot} edition={edition} saving={saving} acknowledge={acknowledge} />
@@ -91,6 +121,9 @@ function Editions({ spaceId, pathId, canManage, onWorkChanged }: Props) {
   const review = useApiResource<Review>(selected === 'review' ? base + '/review' : null);
   const { saved, edition, saving, setSaving, message, setMessage, problem, setProblem, acknowledge } =
     useEdition(selected && selected !== 'review' ? base + '/editions/' + selected : null, onWorkChanged);
+  // Saving an assignment reloads the edition. Preserve the roster's local
+  // confirmation while the reader waits for a fresh authority decision.
+  const roster = !saved.error && saved.data?.edition;
   const snapshot = edition?.snapshot ?? review.data?.snapshot;
   const error = list.error || review.error || saved.error;
   const loading = list.loading || review.loading || saved.loading;
@@ -139,11 +172,11 @@ function Editions({ spaceId, pathId, canManage, onWorkChanged }: Props) {
           : 'The title or description changed.'}</p>}
       {!!review.data.activities.length && <p>Check related activities before assigning this path. {review.data.activities.map(a => a.title).join(', ')}</p>}
     </div>}
-    {canManage && edition && !saved.error && <EditionAssignment key={'assign-' + edition.id} spaceId={spaceId} number={edition.number}
-      url={base + '/editions/' + edition.id + '/assignments'} onAssigned={() => { onWorkChanged(); saved.reload(); }} />}
-    {edition && <p className="mt-3 max-w-prose leading-relaxed text-set-dim">
+    {canManage && roster && !roster.procedureState && <EditionAssignment key={'assign-' + roster.id} spaceId={spaceId} number={roster.number}
+      url={base + '/editions/' + roster.id + '/assignments'} onAssigned={() => { onWorkChanged(); saved.reload(); }} />}
+    {edition && (edition.procedureState ? <ProcedureNotice edition={edition} spaceId={spaceId} /> : <p className="mt-3 max-w-prose leading-relaxed text-set-dim">
       Acknowledgements count only for this edition. Your live path progress and practice schedule stay separate.
-    </p>}
+    </p>)}
     {snapshot && <LessonText key={selected} snapshot={snapshot} edition={edition} saving={saving} acknowledge={acknowledge} />}
     {review.data && !review.data.current && <button className="set-btn-primary mt-4 min-h-11" disabled={saving || loading || !!problem || !!error}
       onClick={() => void publish()}>{saving ? 'Publishing…' : 'Publish text to workspace'}</button>}
@@ -174,7 +207,7 @@ function LessonText({ snapshot, edition, saving, acknowledge, standalone }: {
           </details>}
           {edition && (receipt ? <p className="flex min-h-11 items-center gap-2 text-set-ok">
             <Check aria-hidden size={16} /> Acknowledged {date(receipt.completedAt)}
-          </p> : <button className="set-btn min-h-11" disabled={saving} onClick={() => void acknowledge(index)}>
+          </p> : !edition.procedureState && <button className="set-btn min-h-11" disabled={saving} onClick={() => void acknowledge(index)}>
             Acknowledge lesson {index + 1}
           </button>)}
         </section>;

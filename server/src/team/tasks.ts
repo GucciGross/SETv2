@@ -1,5 +1,6 @@
 import { q } from '../db.js';
 import { assignedEditions } from '../learning/assignments.js';
+import { livePath } from '../learning/procedureScope.js';
 import { practiceSummary } from '../learning/practice.js';
 
 interface Checkbox {
@@ -61,7 +62,7 @@ export async function listLearningWork(spaceId: string, userId: string) {
          AND pp.item_index >= 0 AND pp.item_index < jsonb_array_length(lp.items)
        LEFT JOIN pages p ON p.space_id = lp.space_id AND p.id::text = (lp.items -> pp.item_index ->> 'pageId')
          AND p.deleted_at IS NULL AND NOT p.is_template
-       WHERE lp.space_id = $1 AND (lp.assignees ? m.user_id::text OR p.id IS NOT NULL)
+       WHERE lp.space_id = $1 AND ${livePath} AND (lp.assignees ? m.user_id::text OR p.id IS NOT NULL)
        GROUP BY lp.id, m.user_id
      )
      SELECT w.id, w.title, w.assigned, CASE WHEN w.assigned THEN w.due_date::text END AS due_date,
@@ -103,6 +104,7 @@ export async function listMyTasks(spaceId: string, userId: string, { includeRevi
     q<TaskPage>(
       `SELECT id, title, markdown${includeRevision ? ', md5(markdown) AS revision' : ''} FROM pages
        WHERE space_id = $1 AND deleted_at IS NULL AND is_template = false
+         AND NOT EXISTS (SELECT 1 FROM guidance_pages g WHERE g.id=pages.id AND (g.superseded OR g.working_copy))
          AND (markdown LIKE '%[ ]%' OR markdown ILIKE '%[x]%')
        ORDER BY title, id`,
       [spaceId]

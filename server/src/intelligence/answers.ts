@@ -91,6 +91,7 @@ export const answerSchema = z.object({
       title: z.string(),
       locator: z.string(),
       revision: z.string(),
+      releaseId: z.string().uuid().nullish(),
       excerpt: z.string(),
       url: z.string().nullable(),
       score: z.number(),
@@ -120,6 +121,7 @@ export async function answer(raw: unknown, ctx: { spaceId: string; userId: strin
     title: h.title,
     locator: h.locator,
     revision: h.revision,
+    releaseId: h.releaseId,
     excerpt: h.excerpt,
     url: h.url ?? null,
     score: h.score,
@@ -142,7 +144,7 @@ export async function answer(raw: unknown, ctx: { spaceId: string; userId: strin
       text =
         'Sources disagree. Review both passages.\n' +
         [issue.left, issue.right].map((i) => '[' + i + '] ' + sources[i - 1].excerpt).join('\n');
-    } else if (m?.chat && !m.localOnly) {
+    } else if (!top.releaseId && m?.chat && !m.localOnly) {
       try {
         const output = await chatCompletion(m.chat, m.chat.chat_model, {
           signal: AbortSignal.timeout(25000),

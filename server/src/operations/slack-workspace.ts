@@ -110,6 +110,7 @@ async function lesson(c: Ctx, p: Lesson) {
   if (!(await getSurfaces(c.spaceId)).paths) fail('Learning paths disabled.', 403);
   if (p.edition) {
     const { edition } = await readEdition(c, p.path, p.edition);
+    if (edition.procedureState) fail('Open My Tasks in SET for the current procedure.');
     const item = edition.snapshot.lessons[p.index];
     if (!edition.assignment || !item) fail('Assignment unavailable.');
     return {
@@ -121,8 +122,10 @@ async function lesson(c: Ctx, p: Lesson) {
     };
   }
   const { path, progress } = await call(c, 'GET', '/paths/:id', p.path);
+  if (path.procedure) fail('Open My Tasks in SET for the current procedure.');
   const item = path.items[p.index];
   const doc = await page(c, item.pageId);
+  if (doc.workingCopy || doc.superseded) fail('This page is not current guidance.');
   return {
     title: path.title,
     total: path.items.length,
@@ -331,6 +334,7 @@ export async function workspaceBlocks(c: Ctx, row: Delivery, position: Screen, n
       const d = await page(c, p.id);
       title = d.title || 'Untitled';
       if (!d.revision) fail('Unavailable.');
+      if (d.workingCopy || d.superseded) say('This is an authoring copy. Open SET for current guidance.');
       if (p.screen === 'edit') {
         if (!(await canEdit(c, p.id))) fail('Editing unavailable.', 403);
         field('Edit this section in Markdown', chunks(d.markdown)[p.part]);

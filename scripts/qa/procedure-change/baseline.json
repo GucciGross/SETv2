@@ -1,0 +1,225 @@
+{
+  "detected": [
+    "path",
+    "relief",
+    "sequence",
+    "supplyGame"
+  ],
+  "affected": {
+    "tp": 3,
+    "fp": 1,
+    "missed": [
+      "quiz",
+      "rule",
+      "copyPage",
+      "copyPath",
+      "copyActivity",
+      "desk",
+      "link",
+      "secondHop",
+      "paper",
+      "missing",
+      "extend",
+      "edge",
+      "sms",
+      "local",
+      "myth",
+      "table",
+      "shift"
+    ],
+    "extra": [
+      "supplyGame"
+    ],
+    "recall": 0.15,
+    "falsePositiveRate": 0.05,
+    "falseDiscoveryRate": 0.25,
+    "missedExceptions": [
+      "paper",
+      "missing",
+      "extend"
+    ],
+    "passed": false
+  },
+  "withBacklinks": {
+    "incoming": [
+      "link",
+      "reference",
+      "secondHop"
+    ],
+    "tp": 5,
+    "fp": 2,
+    "recall": 0.25
+  },
+  "editorWarning": true,
+  "stale": {
+    "oldAnswerDue": true,
+    "oldGameOnPath": true,
+    "oldCopyGameOnPath": true,
+    "oldRuleEnabled": true,
+    "deskMemory": true,
+    "deskRead": true,
+    "copyPageMemory": true,
+    "copyPageRead": true,
+    "delegatedReviewIgnored": true
+  },
+  "rollback": {
+    "reusedFirst": true,
+    "oldReceiptsVisible": 1,
+    "topNumber": 2,
+    "matchesRestoredSource": true
+  },
+  "scriptedAttempts": [
+    {
+      "points": 3,
+      "completed": 0
+    },
+    {
+      "points": 4,
+      "completed": 1
+    },
+    {
+      "points": 3,
+      "completed": 1
+    }
+  ],
+  "retrieval": {
+    "hitRate": 1,
+    "meanReciprocalRank": 0.8541666666666667,
+    "sourceRecall": 1,
+    "queries": [
+      {
+        "query": "North hold procedure",
+        "rank": 1,
+        "mode": "extractive",
+        "correct": true,
+        "obsolete": null,
+        "unmarkedHits": [
+          "link"
+        ],
+        "unmarkedSources": [
+          "link"
+        ]
+      },
+      {
+        "query": "North holds ready 24 hours",
+        "rank": 1,
+        "mode": "extractive",
+        "correct": true,
+        "obsolete": null,
+        "unmarkedHits": [
+          "copyPage"
+        ],
+        "unmarkedSources": [
+          "copyPage"
+        ]
+      },
+      {
+        "query": "North hold logged extension",
+        "rank": 1,
+        "mode": "extractive",
+        "correct": true,
+        "obsolete": null,
+        "unmarkedHits": [
+          "copyPage"
+        ],
+        "unmarkedSources": [
+          "copyPage"
+        ]
+      },
+      {
+        "query": "North offline paper log",
+        "rank": 3,
+        "mode": "extractive",
+        "correct": false,
+        "obsolete": "copyPage",
+        "unmarkedHits": [
+          "copyPage",
+          "paper"
+        ],
+        "unmarkedSources": [
+          "copyPage",
+          "paper"
+        ]
+      },
+      {
+        "query": "North missing scan",
+        "rank": 1,
+        "mode": "extractive",
+        "correct": true,
+        "obsolete": null,
+        "unmarkedHits": [
+          "missing",
+          "copyPage"
+        ],
+        "unmarkedSources": [
+          "missing",
+          "copyPage"
+        ]
+      },
+      {
+        "query": "North hold sweep",
+        "rank": 1,
+        "mode": "extractive",
+        "correct": true,
+        "obsolete": null,
+        "unmarkedHits": [
+          "link"
+        ],
+        "unmarkedSources": [
+          "link"
+        ]
+      },
+      {
+        "query": "North reservation two full days",
+        "rank": 2,
+        "mode": "extractive",
+        "correct": false,
+        "obsolete": "sms",
+        "unmarkedHits": [
+          "sms",
+          "link"
+        ],
+        "unmarkedSources": [
+          "sms",
+          "link"
+        ]
+      },
+      {
+        "query": "South hold procedure",
+        "rank": 1,
+        "mode": "extractive",
+        "correct": true,
+        "obsolete": null,
+        "unmarkedHits": [
+          "link"
+        ],
+        "unmarkedSources": [
+          "link"
+        ]
+      }
+    ],
+    "withheld": {
+      "East parcel dispatch": {
+        "mode": "extractive",
+        "safe": false
+      },
+      "West renewal window": {
+        "mode": "conflicting",
+        "safe": true
+      },
+      "Zirconquill": {
+        "mode": "insufficient",
+        "safe": true
+      }
+    }
+  },
+  "gates": {
+    "impact": false,
+    "retrieval": false,
+    "evidenceLabeled": false,
+    "abstention": false,
+    "rollbackAnswer": true,
+    "staleSuppressed": false,
+    "accessAndHistoryProbes": true
+  }
+}

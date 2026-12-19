@@ -1,7 +1,7 @@
 import { useApp } from '../stores/app';
 import { studioPath } from '../components/h5p/api';
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { marked } from 'marked';
 import { api } from '../lib/api';
 import { InlineFlashcards } from '../components/A2UI';
@@ -19,12 +19,21 @@ export default function StudyView() {
   const [h5pError, setH5pError] = useState('');
   const [converting, setConverting] = useState(false);
   const [deck, setDeck] = useState<any>(null);
+  const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
     if (!deckId) return;
-    api.get(`/decks/${deckId}`).then((r) => setDeck(r.deck)).catch(() => {});
+    const controller = new AbortController();
+    setDeck(null);
+    setUnavailable(false);
+    api.get(`/decks/${deckId}`, controller.signal).then((r) => setDeck(r.deck))
+      .catch(() => { if (!controller.signal.aborted) setUnavailable(true); });
+    return () => controller.abort();
   }, [deckId]);
 
+  if (unavailable) return <p role="alert" className="p-8">
+    This deck could not be opened. <Link className="underline" to={`/app/space/${spaceId}/tasks`}>Check My Tasks for your current assignment.</Link>
+  </p>;
   if (!deck) return <div className="p-8 text-set-dim">Loading deck…</div>;
   const items = deck.items ?? {};
 

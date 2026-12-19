@@ -1,4 +1,5 @@
 import { assertEdit } from '../spaces/resource-rules.js';
+import { livePath } from '../learning/procedureScope.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import crypto from 'node:crypto';
@@ -193,7 +194,10 @@ export async function pageRoutes(app: FastifyInstance) {
     // Only authenticated reads include personal lesson positions. The same
     // page can occur more than once, even within a single path.
     const page = await one(
-      `SELECT ${pageFields}, CASE WHEN NOT p.is_template AND EXISTS (
+      `SELECT p.*, CASE WHEN NOT p.is_template THEN md5(p.markdown) END AS revision,
+       g.working_copy AS "workingCopy", g.superseded,
+       CASE WHEN g.working_copy OR g.superseded THEN g.edition_url END AS "editionUrl",
+       CASE WHEN NOT p.is_template AND EXISTS (
          SELECT 1 FROM settings s WHERE s.space_id = p.space_id AND s.data @> '{"surfaces":{"paths":true}}'
        ) THEN (
          SELECT json_agg(lesson ORDER BY lesson.done, lesson.assigned DESC, lesson.title, lesson."pathId", lesson."index")
@@ -205,13 +209,19 @@ export async function pageRoutes(app: FastifyInstance) {
            CROSS JOIN LATERAL jsonb_array_elements(lp.items) WITH ORDINALITY AS step(item, pos)
            LEFT JOIN path_progress pp ON pp.path_id = lp.id AND pp.user_id = m.user_id AND pp.item_index = step.pos - 1
            WHERE lp.space_id = p.space_id AND lp.items @> jsonb_build_array(jsonb_build_object('pageId', p.id))
-             AND step.item ->> 'pageId' = p.id::text
+             AND step.item ->> 'pageId' = p.id::text AND ${livePath}
          ) lesson
        ) END AS lessons
-       FROM pages p WHERE p.id = $1 AND p.space_id = $2 AND p.deleted_at IS NULL`,
+       FROM pages p JOIN guidance_pages g ON g.id = p.id AND g.space_id = p.space_id
+       WHERE p.id = $1 AND p.space_id = $2 AND p.deleted_at IS NULL`,
       [id, ctx.spaceId, req.user!.id]
     );
-    if (page && !page.lessons?.length) delete page.lessons;
+    if (page) {
+      if (!page.lessons?.length) delete page.lessons;
+      if (!page.workingCopy) delete page.workingCopy;
+      if (!page.superseded) delete page.superseded;
+      if (!page.editionUrl) delete page.editionUrl;
+    }
     return { page };
   });
 

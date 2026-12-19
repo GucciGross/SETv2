@@ -14,6 +14,7 @@ export type Evidence = {
   title: string;
   excerpt: string;
   revision: string;
+  releaseId?: string | null;
   updated_at: Date;
   locator: string;
   verified: boolean;
@@ -42,7 +43,8 @@ export function rank(query: string, rows: Evidence[], now = Date.now()) {
         phrase && 'Exact phrase',
         coverage > 0 && 'Keyword match',
         d.semantic >= 0.45 && 'Semantic match',
-        d.verified && 'Owner verified this revision',
+        d.releaseId && 'Approved procedure',
+        d.verified && 'Reviewer verified this revision',
         d.superseded && 'Marked superseded',
         stale && 'Over a year old',
         d.links > 0 && 'Linked by other pages',
@@ -56,7 +58,7 @@ export function rank(query: string, rows: Evidence[], now = Date.now()) {
         0.38 * Math.max(0, d.semantic);
       const score =
         relevance +
-        0.14 * Number(d.verified) +
+        0.14 * Number(d.verified || !!d.releaseId) +
         0.05 * Math.exp(-age / 180) +
         0.04 * Math.min(1, d.links / 4) +
         0.04 * Math.tanh(d.feedback) -
@@ -78,6 +80,12 @@ function claims(text: string) {
     .split(/[.!?\n]+/)
     .slice(0, 40)) {
     const tokens = terms(sentence);
+    // Parallel commands can disagree on a place, not just a number. Preserve
+    // single-letter destinations that the general tokenizer treats as articles.
+    const route = sentence.trim().match(
+      /^((?:move|send|take|route|deliver|return|release|place|put|transfer) .{1,180}? (?:to|into|in|on|at)) (?:the )?([\p{L}\p{N}-]+(?: [\p{L}\p{N}-]+){0,3})$/u,
+    );
+    if (route) result.push({ value: route[2], unit: 'destination', context: [route[1]] });
     for (const match of sentence.matchAll(
       /\b(\d+)\s*(days?|weeks?|months?|years?|hours?|minutes?|%|dollars?)(?!\w)/g,
     )) {
@@ -100,6 +108,7 @@ function claims(text: string) {
   }
   return result.slice(0, 20);
 }
+
 export function inspect(rows: Ranked[]) {
   const flags: { type: string; left: number; right: number; reason: string }[] = [];
   const parsed = rows.map((r) => ({ tokens: terms(r.excerpt), claims: claims(r.excerpt) }));
@@ -108,16 +117,12 @@ export function inspect(rows: Ranked[]) {
   rows.forEach((a, i) => {
     for (let j = 0; j < i; j++) {
       const b = rows[j];
-      if (a.parent_id === b.parent_id && a.kind === b.kind) continue;
       const same = a.excerpt.trim().length >= 15 && a.excerpt.trim() === b.excerpt.trim();
       const similar = parsed[i].tokens.length >= 8 && similarity(parsed[i].tokens, parsed[j].tokens) > 0.78;
-      const conflict = parsed[i].claims.find(
-        (x) =>
-          x.context.length >= 2 &&
-          parsed[j].claims.some(
-            (y) => x.unit === y.unit && x.value !== y.value && similarity(x.context, y.context) >= 0.7,
-          ),
-      );
+      const conflict = parsed[i].claims.find(x => parsed[j].claims.some(y =>
+        x.unit === y.unit && x.value !== y.value && (x.unit === 'destination'
+          ? x.context[0] === y.context[0]
+          : x.context.length >= 2 && similarity(x.context, y.context) >= 0.7)));
       if (conflict && !a.superseded && !b.superseded) {
         flags.push({
           type: 'possible conflict',
@@ -125,7 +130,7 @@ export function inspect(rows: Ranked[]) {
           right: i + 1,
           reason: 'Different ' + conflict.unit + ' claims in similar passages',
         });
-      } else if (same || similar) {
+      } else if ((same || similar) && (a.parent_id !== b.parent_id || a.kind !== b.kind)) {
         duplicates.add(i);
         flags.push({
           type: same ? 'matching excerpts' : 'possible duplicate',

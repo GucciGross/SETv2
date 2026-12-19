@@ -1,4 +1,5 @@
 import { noteInput } from '../spaces/collections.js';
+import { readGuidance } from '../intelligence/guidance.js';
 import { z } from 'zod';
 import type { Action } from './actions.js';
 
@@ -38,7 +39,18 @@ export const knowledgeActions: Action[] = [
    description:'Use a new note UUID and revision 0 to create, or the current revision to edit. Retry unchanged.',input:noteInput,write:true},
   {
     name: 'get_page_details', title: 'Read page content and revision', method: 'GET', path: '/pages/:id',
-    description: 'Read a page by ID, including its rich content, Markdown, current Markdown revision and your lesson positions.',
+    description: 'Read live authoring content, revision and lesson positions by ID. For current guidance use read_page.',
+    project: async ({ page }) => {
+      const approved = await readGuidance(page.space_id, page.id);
+      return {
+        purpose: 'authoring',
+        page: {
+          ...(approved?.superseded && { superseded: true }),
+          ...(!approved || approved.title !== page.title || approved.markdown !== page.markdown ? { workingCopy: true } : {}),
+          ...page,
+        },
+      };
+    },
   },
   {
     name: 'replace_page_markdown', title: 'Replace page Markdown', method: 'PATCH', path: '/pages/:id',

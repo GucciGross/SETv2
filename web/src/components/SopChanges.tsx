@@ -21,7 +21,7 @@ interface Props {
   onReview: (result: Replacement) => void;
 }
 
-function Passage({ field, before = '', after = '' }: { field: string; before?: string; after?: string }) {
+export function Passage({ field, before = '', after = '' }: { field: string; before?: string; after?: string }) {
   if (before === after) return null;
   const range = changedPassage(before, after);
   return <div className="grid gap-3 sm:grid-cols-2 sm:gap-6">

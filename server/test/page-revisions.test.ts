@@ -46,7 +46,7 @@ async function fixture(t: TestContext) {
         assert.deepEqual(params, [id, spaceId]);
         if (page.is_template) return { rows: [] };
       }
-      const revision = sql.includes('md5(markdown)') && !page.is_template ? revisionOf(page.markdown) : null;
+      const revision = /md5\((?:p\.)?markdown\)/.test(sql) && !page.is_template ? revisionOf(page.markdown) : null;
       if (sql.includes('AS lessons')) {
         state.lessonReads++;
         assert.deepEqual(params, [id, spaceId, userId]);

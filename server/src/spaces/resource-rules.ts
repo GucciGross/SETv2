@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { one } from '../db.js';
 import { pageActor } from '../mcp/actor.js';
 
@@ -14,11 +15,12 @@ const targets: Record<string, string> = {
   files: "SELECT 'files',$1::uuid",
   share_links: "SELECT 'pages',page_id FROM share_links WHERE id=$1",
 };
-export async function allowEdit(space: string, user: string, kind: string, id: string, delegated = false) {
+export async function allowEdit(space: string, user: string, kind: string, id: string, delegated = false, client?: PoolClient) {
   const target = targets[kind];
   if (!target) return true;
   const agent = pageActor(space, user)?.id;
-  const denied = await one(
+  const read = client ? async (sql: string, args: unknown[]) => (await client.query(sql, args)).rows[0] : one;
+  const denied = await read(
     `WITH targets(kind,id) AS (${target})
  SELECT 1 AS blocked FROM targets t JOIN resource_rules b ON b.resource_id=t.id AND b.kind=t.kind
  JOIN knowledge_collections c ON c.id=b.collection_id

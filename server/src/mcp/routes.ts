@@ -4,6 +4,7 @@ import {opsUri,opsStamp} from '../operations/alerts.js';
 import {subscribeRoutes,subscribe,stamp,knowledgeUri} from './subscriptions.js';
 import { z } from 'zod';
 import { mcpActor } from './actor.js';
+import { readGuidance } from '../intelligence/guidance.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { one, q } from '../db.js';
 import { config } from '../config.js';
@@ -164,13 +165,13 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         return { jsonrpc: '2.0', id, result: { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(result) }] } };
       }
       if (uri === 'set://pages') {
-        const rows = await q(`SELECT id, title FROM pages WHERE space_id = $1 AND deleted_at IS NULL AND is_template = false ORDER BY title`, [auth.spaceId]);
+        const rows = await q(`SELECT id, title FROM guidance_pages WHERE space_id = $1 AND NOT superseded AND NOT is_template ORDER BY title`, [auth.spaceId]);
         return { jsonrpc: '2.0', id, result: { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify({ pages: rows }) }] } };
       }
       const pageMatch = uri.match(/^set:\/\/pages\/([0-9a-f-]{36})$/);
       if (pageMatch) {
-        const page = await one<any>(`SELECT title, markdown FROM pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL`, [pageMatch[1], auth.spaceId]);
-        if (!page) return rpcError(id, -32002, 'Resource not found');
+        const page = await readGuidance(auth.spaceId, pageMatch[1]);
+        if (!page || page.id !== pageMatch[1] || page.superseded) return rpcError(id, -32002, 'Resource not found');
         return { jsonrpc: '2.0', id, result: { contents: [{ uri, mimeType: 'text/markdown', text: `# ${page.title}\n\n${page.markdown}` }] } };
       }
       return rpcError(id, -32002, 'Unknown resource URI');

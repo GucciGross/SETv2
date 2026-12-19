@@ -46,6 +46,12 @@ This setup is for a trusted local machine. Read [Operating SET](#operating-set) 
 5. **Play before publishing.** Select **Review game**, try a wrong answer, check the correction and use the phone preview. Choose **Publish saved draft** when ready. If game creation fails, the path is still saved. Retry from **Activities → Make a game**.
 6. **Assign the path.** Pick members and an optional due date. They find the assignment in **My Tasks**. Use **Team progress** to see completion by learner or by lesson.
 
+### Keep a procedure current
+
+For a single text lesson, choose **Learning Paths → Prepare update**. Review the proposed wording and affected materials, check the audience and optionally add decision checks. Editors send the proposal to an owner. Only an owner can activate it. Learners open the approved edition from **My Tasks**. Another release is needed to change the approved text or audience.
+
+This opt-in workflow works without an AI provider. Activation pauses affected training, including linked quizzes and enrollment rules. Review the [scope, limits and test results](docs/PROCEDURE_CHANGES.md) before using it.
+
 ### Bring your own material
 
 | Source | How to prepare it |

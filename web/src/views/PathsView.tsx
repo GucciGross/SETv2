@@ -10,13 +10,14 @@ import { GameReceipt, type GameResult } from '../components/h5p/TrainingGame';
 import TrainingImport from '../components/TrainingImport';
 import LessonMeter from '../components/LessonMeter';
 import PathAssignment from '../components/PathAssignment';
+import ProcedureUpdate from '../components/ProcedureUpdate';
 import PathEditions, { AssignedEdition } from '../components/PathEditions';
 import { EditionAssignments, type EditionAssignment } from '../components/EditionAssignmentLink';
 import PathEditor, { type PathDraft } from '../components/PathEditor';
 import { toast } from '../components/Toast';
 import { api, ApiError } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
-import { dueInfo, lessonUrl, nextLesson, pathUrl, practiceUrl, saveStep, type LearningPath, type PathSummary } from '../lib/learningPaths';
+import { dueInfo, editionUrl, lessonUrl, nextLesson, pathUrl, practiceUrl, saveStep, type LearningPath, type PathSummary } from '../lib/learningPaths';
 import { useApp } from '../stores/app';
 
 async function download(spaceId: string, file: 'gradebook.csv' | 'assignments.ics') {
@@ -106,6 +107,7 @@ function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
   const importing = canTrain && (params.has('import') || sourceId !== null || draftId !== null);
   // Only fetch a draft from a path the current workspace actually listed.
   const source = sourceId && paths.find(path => path.id === sourceId);
+  const procedure = builtIn && paths.find(path => path.id === params.get('procedure'));
   const revision = useApiResource<TrainingPreview>(source ? '/paths/' + source.id + '/revision-preview' : null);
   const saved = useApiResource<{ draft: SavedTrainingDraft }>(
     draftId && data ? '/spaces/' + spaceId + '/training/drafts/' + encodeURIComponent(draftId) : null
@@ -128,6 +130,8 @@ function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
     }
     setEditing(null);
   };
+
+  if (procedure) return <ProcedureUpdate key={procedure.id + role} path={procedure} onActivated={reload} />;
 
   if (importing && data) {
     const request = draftId !== null ? saved : revision;
@@ -259,8 +263,9 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
   const [error, setError] = useState('');
   const { id, space_id: spaceId, items, due_date: due } = path;
   const permissions = useApp(s => s.spaces.find(item => item.id === spaceId)?.permissions);
+  const role = useApp(s => s.spaces.find(item => item.id === spaceId)?.role);
   const canPublish = permissions?.includes('editions') ?? canManage;
-  const canAssign = permissions?.includes('assign') ?? canManage;
+  const canAssign = !path.procedure && (permissions?.includes('assign') ?? canManage);
   const canReport = permissions?.includes('progress') ?? canManage;
   const done = new Set(path.done_indices);
   const next = nextLesson(items, done, titles);
@@ -306,19 +311,24 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
       <header className="flex flex-wrap gap-3 justify-between items-start">
         <div className="flex-1 min-w-[min(100%,12rem)]">
           <h2 id={`title-${id}`} className="break-words text-xl font-semibold leading-snug">{path.title}</h2>
-          {path.description && <p className="mt-1.5 max-w-prose whitespace-pre-line break-words text-sm leading-relaxed text-set-dim">{path.description}</p>}
-          {(assigned || date) && <div className="mt-1.5 flex gap-x-3 gap-y-1 flex-wrap text-xs text-set-dim">
+          {path.procedure ? <p className="mt-2 text-sm text-set-dim">
+            {path.procedure.editionId ? 'Approved procedure. Acknowledge assigned updates in My Tasks.'
+              : 'Paused after a procedure change. Check My Tasks for current instructions.'}
+          </p> : path.description && <p className="mt-1.5 max-w-prose whitespace-pre-line break-words text-sm leading-relaxed text-set-dim">{path.description}</p>}
+          {!path.procedure && (assigned || date) && <div className="mt-1.5 flex gap-x-3 gap-y-1 flex-wrap text-xs text-set-dim">
             {assigned && <span>Assigned to you</span>}
             {date && <time dateTime={due || ''} className={date.overdue ? 'font-medium text-set-err' : ''}>{date.label}</time>}
           </div>}
         </div>
-        {next >= 0 && <Link className="set-btn inline-flex min-h-11 items-center gap-2"
+        {path.procedure?.editionId && <Link className="set-btn inline-flex min-h-11 items-center gap-2"
+          to={editionUrl(spaceId, id, path.procedure.editionId)}>Read approved edition <ArrowRight size={15} /></Link>}
+        {!path.procedure && next >= 0 && <Link className="set-btn inline-flex min-h-11 items-center gap-2"
           aria-label={`${done.size ? 'Resume' : 'Start'} ${titles.get(items[next].pageId)}`}
           to={lessonUrl(spaceId, id, items[next].pageId, next)}>
           {done.size ? 'Resume' : 'Start'} <ArrowRight size={15} />
         </Link>}
       </header>
-      {items.length > 0 && (
+      {!path.procedure && items.length > 0 && (
         <div className="my-4 flex items-center gap-4">
           <LessonMeter title={path.title} count={done.size} total={items.length} />
           <span role="status" className="inline-flex items-center gap-1.5 text-xs tabular-nums text-set-dim">
@@ -331,7 +341,7 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
         <button type="button" className="set-btn-ghost underline" disabled={disabled} onClick={() => { setError(''); reload(); }}>Refresh</button>
       </p>}
       {canManage && gameResult && <GameReceipt spaceId={spaceId} {...gameResult} />}
-      <ol className="set-path-steps border-t border-set-border">
+      {!path.procedure && <ol className="set-path-steps border-t border-set-border">
         {items.map((item, i) => {
           const title = titles.get(item.pageId);
           const completed = done.has(i);
@@ -366,7 +376,7 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
             </li>
           );
         })}
-      </ol>
+      </ol>}
       {items.some((step, index) => step.recall && done.has(index)) &&
         <Link className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium hover:underline underline-offset-4"
           to={practiceUrl(spaceId, id)}>Open practice <ArrowRight size={14} aria-hidden /></Link>}
@@ -377,6 +387,13 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
             <Users size={15} /> {canAssign ? 'Assign' : 'Team progress'}{path.assignees.length ? ` (${path.assignees.length})` : ''}
           </button>
           {canManage && <>
+          {path.procedure?.editionId !== null && items.length === 1 && (role === 'editor' || role === 'owner') && <Link
+            className="set-btn-ghost flex items-center gap-1.5 min-h-11 aria-disabled:opacity-50"
+            aria-disabled={disabled} tabIndex={disabled ? -1 : undefined}
+            onClick={e => { if (disabled) e.preventDefault(); }}
+            to={pathUrl(spaceId) + '?procedure=' + id}>
+            <FileDiff size={15} aria-hidden /> Prepare update
+          </Link>}
           {path.can_edit_steps && <button className="set-btn-ghost flex items-center gap-1.5 min-h-11" disabled={disabled} onClick={onEdit}>
             <Pencil size={14} /> Edit steps
           </button>}
@@ -404,8 +421,8 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
           </>}
         </div>
       )}
-      {(path.has_editions || (canPublish && items.length > 0)) &&
-        <PathEditions spaceId={spaceId} pathId={id} canManage={canPublish} onWorkChanged={reload} />}
+      {(path.has_editions || (!path.procedure && canPublish && items.length > 0)) &&
+        <PathEditions spaceId={spaceId} pathId={id} canManage={canPublish && !path.procedure} onWorkChanged={reload} />}
       {(canAssign || canReport) && assigning && (
         <PathAssignment canAssign={canAssign} canReport={canReport} path={path} onCancel={() => onAssign(false)} onReload={() => {
           onAssign(false);

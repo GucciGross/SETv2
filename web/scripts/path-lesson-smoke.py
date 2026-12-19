@@ -21,6 +21,8 @@ path = {
 }
 plain = f'{base}/app/space/{space}/page/{intro}'
 start = f'{plain}?path={course}&step=0'
+edition = '40000000-0000-4000-8000-000000000001'
+approved = f'/app/space/{space}/paths?path={course}&edition={edition}'
 
 
 def exercise(browser, role, width):
@@ -52,6 +54,9 @@ def exercise(browser, role, width):
             if unavailable:
                 return route.fulfill(status=503, json={'error': 'Offline'})
             return route.fulfill(json={'path': detail, 'progress': progress})
+        if url.path.endswith('/editions/' + edition):
+            return route.fulfill(json={'edition': dict(id=edition, number=1, procedureState='current', assignment=None,
+                receipts=[], snapshot=dict(title='Approved edition', lessons=[dict(title='Lab', markdown='Use cart A.')]))})
         if url.path.endswith('/checkpoints/0/run'):
             # The first occurrence of this page is already complete.
             progress.append({'item_index': 3, 'done': True})
@@ -59,6 +64,8 @@ def exercise(browser, role, width):
         for item in pages:
             if url.path == '/api/pages/' + item['id']:
                 data = {**item, 'space_id': space, 'markdown': 'Prepare for your first shift.', 'updated_at': '2026-01-12'}
+                if item['id'] == lab:
+                    data.update(dict(workingCopy=True, editionUrl=approved) if role == 'viewer' else dict(superseded=True))
                 if item['id'] == intro:
                     data['lessons'] = [{'pathId': course, 'title': path['title'], 'index': i, 'total': 4,
                                         'assigned': role == 'viewer', 'done': False} for i in steps]
@@ -82,9 +89,20 @@ def exercise(browser, role, width):
     expect(content).to_be_visible(timeout=60000)
     expect(choices).to_have_count(0)
     expect(links).to_have_count(0)
+    notice = page.get_by_role('link', name='Open approved edition')
+    if role == 'viewer':
+        expect(page.get_by_text('This working copy differs', exact=False)).to_be_visible()
+        expect(notice).to_have_attribute('href', approved)
+        notice.click()
+        expect(page.get_by_role('article')).to_contain_text('Use cart A.')
+        expect(page.get_by_role('button', name='Acknowledge lesson 1')).to_have_count(0)
+    else:
+        expect(page.get_by_text('This page is superseded.', exact=False)).to_be_visible()
+        expect(notice).to_have_count(0)
 
     page.goto(plain, wait_until='domcontentloaded')
     expect(content).to_be_visible()
+    expect(notice).to_have_count(0)
     if len(steps) > 1:
         expect(choices).to_have_text('Choose a lesson (2)')
         choices.press('Enter')

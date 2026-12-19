@@ -1,4 +1,5 @@
 import { q } from '../db.js';
+import { livePath } from '../learning/procedureScope.js';
 import { activeSpaceSql } from '../lib/cloud-access.js';
 
 interface Notice {
@@ -32,6 +33,9 @@ export async function notificationFeed(userId: string, scope: 'all' | { spaceId:
        JOIN memberships m ON m.space_id = n.space_id AND m.user_id = n.user_id
        WHERE n.user_id = $1::uuid ${all ? '' : 'AND n.space_id = $2::uuid'}
          AND ${activeSpaceSql('s.id')}
+         AND (n.type <> 'procedure_review' OR (${all ? "m.role='owner'" : 'false'} AND EXISTS (
+           SELECT 1 FROM procedure_proposals p WHERE p.space_id=n.space_id AND p.id::text=n.payload->>'proposalId'
+             AND p.decided_at IS NULL)))
        ORDER BY n.created_at DESC LIMIT ${all ? 50 : 25}`,
       params
     ),
@@ -45,7 +49,7 @@ export async function notificationFeed(userId: string, scope: 'all' | { spaceId:
        JOIN memberships m ON m.space_id = lp.space_id AND m.user_id = $1::uuid
        WHERE lp.assignees ? ($1::uuid::text) ${all ? '' : 'AND lp.space_id = $2::uuid'}
          AND ${activeSpaceSql('s.id')}
-         AND lp.due_date BETWEEN current_date AND current_date + 7
+         AND ${livePath} AND lp.due_date BETWEEN current_date AND current_date + 7
        ORDER BY lp.due_date, lp.id`,
       params
     ),

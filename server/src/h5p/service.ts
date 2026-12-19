@@ -72,6 +72,8 @@ export async function listActivities(spaceId: string, userId: string, options: {
 export async function createActivity(spaceId: string, user: JwtUser, title: string, placement?: Placement, sourceDeckId?: string) {
   await spaceRole(spaceId, user.id, 'editor');
   if (placement) await assertPlacement(spaceId, placement);
+  if (sourceDeckId && await one("SELECT 1 FROM procedure_retired WHERE space_id=$1 AND kind='quiz' AND target_id=$2",
+    [spaceId, sourceDeckId])) throw new StudioError(409, 'This quiz has been retired. Choose a current source.');
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -122,6 +124,13 @@ export async function publishActivity(id: string, user: JwtUser, expected: numbe
   await editLocked(id, user, async (row, client) => {
     expectRevision(row, expected);
     if (publish && !row.draft_revision) throw new StudioError(409, 'Save the native H5P editor before publishing.');
+    // Later releases need not list a game already withdrawn. Check the
+    // specific frozen revision across all approvals, under the activity lock.
+    if (publish && (await client.query(`SELECT 1 FROM procedure_materials m
+      JOIN procedure_releases r ON r.id=m.release_id
+      WHERE r.space_id=$1 AND m.kind='activity' AND m.target_id=$2 AND NOT m.excluded
+        AND split_part(m.revision,':',1)=$3 LIMIT 1`, [row.space_id, id, String(row.draft_revision)])).rows.length)
+      throw new StudioError(409, 'A procedure changed. Review and save a new revision before publishing.');
     if (publish) await client.query('UPDATE h5p_revisions SET published_at=COALESCE(published_at,now()) WHERE activity_id=$1 AND revision=$2', [id, row.draft_revision]);
     await client.query('UPDATE h5p_activities SET published_revision=$2,access_epoch=access_epoch+$3,updated_at=now() WHERE id=$1', [id, publish ? row.draft_revision : null, publish ? 0 : 1]);
   });

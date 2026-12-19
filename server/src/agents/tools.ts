@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { config } from '../config.js';
 import { searchWorkspace } from '../spaces/search.js';
 import { intelligence, intelligenceTool } from '../intelligence/engine.js';
+import { readGuidance } from '../intelligence/guidance.js';
 import { memoryTool, recallMemory } from '../spaces/memory.js';
 import { listMyTasks } from '../team/tasks.js';
 
@@ -324,7 +325,7 @@ export const TOOLS: ToolDef2[] = [
     async run(args,ctx){
       const result=await intelligence(args,ctx,'copilot');
       return {ok:true,result:{evidence:result.evidence,hits:result.hits.slice(0,8).map(h=>({
-        marker:h.marker,title:h.title.slice(0,160),kind:h.kind,id:h.id,revision:h.revision,
+        marker:h.marker,title:h.title.slice(0,160),kind:h.kind,id:h.id,revision:h.revision,releaseId:h.releaseId,
         locator:h.locator.slice(0,160),url:h.url,excerpt:h.excerpt.slice(0,600),reasons:h.reasons
       }))}}
     }
@@ -368,13 +369,13 @@ export const TOOLS: ToolDef2[] = [
   },
   {
     name: 'read_page',
-    description: 'Read a page by id or exact title. Returns its markdown content.',
+    description: 'Read current guidance by ID or exact title. A managed procedure returns approved text. Never use superseded history for current actions.',
     parameters: { type: 'object', properties: { ref: { type: 'string', description: 'Page id or title' } }, required: ['ref'] },
     write: false,
     async run(args, ctx) {
-      const page = await findPageByTitleOrId(ctx, args.ref);
+      const page = await readGuidance(ctx.spaceId, args.ref);
       return page
-        ? { ok: true, result: { id: page.id, title: page.title, markdown: page.markdown.slice(0, 8000) } }
+        ? { ok: true, result: { ...page, markdown: page.markdown.slice(0, 8000) } }
         : { ok: false, result: { error: 'Page not found' } };
     },
   },

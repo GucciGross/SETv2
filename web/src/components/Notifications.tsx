@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Bell, Users, CalendarClock, MessageSquare, CheckCheck } from 'lucide-react';
 import { api } from '../lib/api';
-import { dueInfo, pathUrl } from '../lib/learningPaths';
+import { assignmentUrl, dueInfo } from '../lib/learningPaths';
 import { useApiResource } from '../lib/useApiResource';
 
 interface Notification {
@@ -11,6 +11,8 @@ interface Notification {
   payload: {
     spaceId?: string;
     pathId?: string;
+    editionId?: string;
+    releaseId?: string;
     pageId?: string;
     fromName?: string;
     pageTitle?: string;
@@ -77,7 +79,8 @@ export default function Notifications() {
   function openTarget(n: Notification) {
     const target = n.payload.spaceId ?? spaceId;
     if (!target) return;
-    if (n.type === 'assigned' || n.type === 'due_soon') navigate(pathUrl(target, n.payload.pathId));
+    if (n.type === 'assigned' || n.type === 'due_soon') navigate(assignmentUrl(target, n.payload));
+    else if (n.type === 'procedure_review' && n.payload.pathId) navigate(`/app/space/${target}/paths?procedure=${n.payload.pathId}`);
     else if (n.payload.pageId) navigate(`/app/space/${target}/page/${n.payload.pageId}`);
     setOpen(false);
   }
@@ -114,7 +117,11 @@ export default function Notifications() {
           {items.map(n => {
             const Icon = icons[n.type] ?? Bell;
             const p = n.payload;
-            const label = n.type === 'assigned'
+            const label = n.type === 'procedure_review'
+              ? `Review procedure · ${p.title}`
+              : n.type === 'assigned' && p.releaseId
+              ? `Procedure update · ${p.title}`
+              : n.type === 'assigned'
               ? `${p.fromName ?? 'Someone'} assigned you “${p.title}”`
               : n.type === 'due_soon'
                 ? `${p.title} · ${p.done}/${p.total} complete`

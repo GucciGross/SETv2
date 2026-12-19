@@ -20,6 +20,8 @@ import { canvasRoutes } from './canvas/routes.js';
 import { databaseRoutes, pathRoutes } from './databases/routes.js';
 import { trainingRoutes } from './learning/import.js';
 import { practiceRoutes } from './learning/practice.js';
+import { procedureRoutes } from './learning/procedures.js';
+import { decisionRoutes } from './learning/decisions.js';
 import { revisionRoutes } from './learning/revision.js';
 import { contentRoutes } from './api/routes.js';
 import { draftRoutes } from './learning/drafts.js';
@@ -125,6 +127,8 @@ async function main() {
     await pathRoutes(api);
     await trainingRoutes(api);
     await practiceRoutes(api);
+    procedureRoutes(api);
+    await decisionRoutes(api);
     await revisionRoutes(api);
     await api.register(contentRoutes, { prefix: '/v1' });
     await draftRoutes(api);

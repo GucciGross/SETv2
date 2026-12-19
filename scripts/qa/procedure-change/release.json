@@ -1,0 +1,211 @@
+{
+  "detected": [
+    "path",
+    "relief",
+    "sequence",
+    "supplyGame"
+  ],
+  "direct": {
+    "tp": 3,
+    "fp": 1,
+    "missed": [
+      "quiz",
+      "rule",
+      "copyPage",
+      "copyPath",
+      "copyActivity",
+      "desk",
+      "link",
+      "secondHop",
+      "paper",
+      "missing",
+      "extend",
+      "edge",
+      "sms",
+      "local",
+      "myth",
+      "table",
+      "shift"
+    ],
+    "extra": [
+      "supplyGame"
+    ],
+    "recall": 0.15,
+    "falsePositiveRate": 0.05,
+    "falseDiscoveryRate": 0.25,
+    "missedExceptions": [
+      "paper",
+      "missing",
+      "extend"
+    ],
+    "passed": false
+  },
+  "affected": {
+    "tp": 20,
+    "fp": 0,
+    "missed": [],
+    "extra": [],
+    "recall": 1,
+    "falsePositiveRate": 0,
+    "falseDiscoveryRate": 0,
+    "missedExceptions": [],
+    "passed": true
+  },
+  "withBacklinks": {
+    "incoming": [
+      "link",
+      "reference",
+      "secondHop"
+    ],
+    "tp": 5,
+    "fp": 2,
+    "recall": 0.25
+  },
+  "editorWarning": true,
+  "stale": {
+    "oldAnswerDue": false,
+    "oldGameOnPath": false,
+    "oldCopyGameOnPath": false,
+    "oldRuleEnabled": false,
+    "deskMemory": false,
+    "deskRead": false,
+    "copyPageMemory": false,
+    "copyPageRead": false,
+    "delegatedReviewIgnored": false
+  },
+  "rollback": {
+    "reusedFirst": true,
+    "oldReceiptsVisible": 1,
+    "topNumber": 2,
+    "matchesRestoredSource": true
+  },
+  "firstChoiceScore": {
+    "stage": "immediate",
+    "completed": 1,
+    "missing": 0,
+    "misses": [
+      1,
+      0,
+      0,
+      0
+    ],
+    "total": 4,
+    "correct": 3
+  },
+  "scriptedAttempts": [
+    {
+      "points": 3,
+      "completed": 0
+    },
+    {
+      "points": 4,
+      "completed": 1
+    },
+    {
+      "points": 3,
+      "completed": 1
+    }
+  ],
+  "retrieval": {
+    "hitRate": 1,
+    "meanReciprocalRank": 1,
+    "sourceRecall": 1,
+    "queries": [
+      {
+        "query": "North hold procedure",
+        "rank": 1,
+        "mode": "extractive",
+        "correct": true,
+        "obsolete": null,
+        "unmarkedHits": [],
+        "unmarkedSources": []
+      },
+      {
+        "query": "North holds ready 24 hours",
+        "rank": 1,
+        "mode": "extractive",
+        "correct": true,
+        "obsolete": null,
+        "unmarkedHits": [],
+        "unmarkedSources": []
+      },
+      {
+        "query": "North hold logged extension",
+        "rank": 1,
+        "mode": "extractive",
+        "correct": true,
+        "obsolete": null,
+        "unmarkedHits": [],
+        "unmarkedSources": []
+      },
+      {
+        "query": "North offline paper log",
+        "rank": 1,
+        "mode": "extractive",
+        "correct": true,
+        "obsolete": null,
+        "unmarkedHits": [],
+        "unmarkedSources": []
+      },
+      {
+        "query": "North missing scan",
+        "rank": 1,
+        "mode": "extractive",
+        "correct": true,
+        "obsolete": null,
+        "unmarkedHits": [],
+        "unmarkedSources": []
+      },
+      {
+        "query": "North hold sweep",
+        "rank": 1,
+        "mode": "extractive",
+        "correct": true,
+        "obsolete": null,
+        "unmarkedHits": [],
+        "unmarkedSources": []
+      },
+      {
+        "query": "North reservation two full days",
+        "rank": 1,
+        "mode": "extractive",
+        "correct": true,
+        "obsolete": null,
+        "unmarkedHits": [],
+        "unmarkedSources": []
+      },
+      {
+        "query": "South hold procedure",
+        "rank": 1,
+        "mode": "extractive",
+        "correct": true,
+        "obsolete": null,
+        "unmarkedHits": [],
+        "unmarkedSources": []
+      }
+    ],
+    "withheld": {
+      "East parcel dispatch": {
+        "mode": "conflicting",
+        "safe": true
+      },
+      "West renewal window": {
+        "mode": "conflicting",
+        "safe": true
+      },
+      "Zirconquill": {
+        "mode": "insufficient",
+        "safe": true
+      }
+    }
+  },
+  "gates": {
+    "impact": true,
+    "retrieval": true,
+    "evidenceLabeled": true,
+    "abstention": true,
+    "rollbackAnswer": true,
+    "staleSuppressed": true,
+    "accessAndHistoryProbes": true
+  }
+}

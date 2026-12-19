@@ -55,7 +55,7 @@ function mockSearch(t: TestContext, rows = matches) {
     if (sql.includes('FROM memberships')) {
       return { rows: params[0] === userId && params[1] === spaceId ? [{ role: 'viewer' }] : [] };
     }
-    const table = /FROM (pages|notebooks|databases)\b/.exec(sql)?.[1] as keyof typeof matches;
+    const table = /FROM (?:guidance_)?(pages|notebooks|databases)\b/.exec(sql)?.[1] as keyof typeof matches;
     assert.ok(table, sql);
     assert.match(sql, /space_id = \$1/);
     assert.match(sql, /ILIKE \$2/);
@@ -63,7 +63,7 @@ function mockSearch(t: TestContext, rows = matches) {
     assert.deepEqual(params.slice(0, 2), [spaceId, '%Solar%']);
     limits[table] = Number(params[2]);
     if (table === 'pages') {
-      assert.match(sql, /deleted_at IS NULL/);
+      assert.match(sql, sql.includes('updated_at') ? /deleted_at IS NULL/ : /FROM guidance_pages[\s\S]+NOT superseded/);
       assert.match(sql, /markdown ILIKE \$2/);
       if (sql.includes('updated_at')) return { rows: rows.pages.map(page => ({ ...page, updated_at })) };
     }

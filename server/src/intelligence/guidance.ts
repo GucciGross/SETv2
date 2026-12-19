@@ -1,0 +1,23 @@
+import { one } from '../db.js';
+
+// The caller authorizes access first. Title lookup is operational. Only an
+// explicit ID may retrieve historical text, always with a machine-readable flag.
+export async function readGuidance(space: string, ref: string) {
+  const row = await one<{
+    id: string; title: string; markdown: string; superseded: boolean;
+    releaseId: string | null; url: string | null;
+  }>(
+    `SELECT id,title,markdown,superseded,release_id AS "releaseId",edition_url AS url
+     FROM guidance_pages WHERE space_id=$1 AND
+       (id::text=$2 OR (NOT superseded AND lower(title)=lower($2)))
+     ORDER BY (id::text=$2) DESC, (release_id IS NOT NULL) DESC, id LIMIT 1`,
+    [space, ref],
+  );
+  if (!row) return null;
+  const { superseded, releaseId, url, ...page } = row;
+  return {
+    ...(superseded && { superseded: true }),
+    ...(releaseId && { releaseId, url }),
+    ...page,
+  };
+}

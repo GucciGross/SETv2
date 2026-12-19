@@ -2,7 +2,7 @@ import H5PCollection from '../components/h5p/H5PCollection';
 import PathLessonBar from '../components/PathLessonBar';
 import { useEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Link2, ArrowUpRight, Download, MailQuestion, History, RotateCcw, Share2, Copy, Check, ExternalLink, Ban, Rocket, GraduationCap, Flag, Play, Waypoints } from 'lucide-react';
 import Editor from '../components/Editor';
 import LocalGraph from '../components/LocalGraph';
@@ -479,10 +479,12 @@ function PageContent() {
   const [mentions, setMentions] = useState<any[]>([]);
   const [checkpoints, setCheckpoints] = useState<any[]>([]);
 
-  // give the guide/copilot agents the note being edited (outline for context)
+  const notice = page?.superseded ? 'This page is superseded. Do not follow these instructions.'
+    : page?.workingCopy ? 'This working copy differs from the approved procedure.' : null;
+  // Never supply superseded or unapproved page text as current Copilot context.
   useAgentContext({
     description: 'The note currently open in the editor',
-    value: page ? JSON.stringify({ title: page.title, markdown: page.markdown.slice(0, 3000) }) : '(no note open)',
+    value: notice ?? (page ? JSON.stringify({ title: page.title, markdown: page.markdown.slice(0, 3000) }) : '(no note open)'),
   });
 
   const onPassed = () => {
@@ -564,6 +566,11 @@ function PageContent() {
     <div className="relative flex h-full min-w-0">
       <div data-reading-page className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
         <div className="set-view !max-w-[53rem] xl:!px-8">
+          {notice && <p role="status" className="mb-4 border-l-2 border-set-warn pl-3 text-sm leading-relaxed">
+            {notice}{' '}
+            {surfaces.paths && page.editionUrl && <Link className="font-medium underline underline-offset-4"
+              to={page.editionUrl}>Open approved edition</Link>}
+          </p>}
           {spaceId && pageId === page.id && <PathLessonBar spaceId={spaceId} pageId={page.id} noteGuard={noteGuard}
             progressRevision={progressRevision} lessons={surfaces.paths ? page.lessons : undefined} onProgress={updateLesson} />}
           <header className="border-b border-set-border pb-3">

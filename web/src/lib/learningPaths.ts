@@ -42,6 +42,7 @@ export interface PathSummary extends LearningPath {
   can_edit_steps: boolean;
   has_activities?: boolean;
   has_editions?: boolean;
+  procedure?: { editionId: string | null };
 }
 
 export interface PageTask { pageId: string; pageTitle: string; index: number; text: string; revision: string }
@@ -97,6 +98,15 @@ export function pathUrl(spaceId: string, pathId?: string) {
 export function editionUrl(spaceId: string, pathId: string, editionId: string) {
   return '/app/space/' + encodeURIComponent(spaceId) + '/paths?path=' + encodeURIComponent(pathId)
     + '&edition=' + encodeURIComponent(editionId);
+}
+
+// Preserve the same assignment target as My Tasks, even after another release.
+export function assignmentUrl(spaceId: string, notice: { pathId?: string; editionId?: string; releaseId?: string }) {
+  if (notice.releaseId !== undefined) {
+    return '/app/space/' + encodeURIComponent(spaceId) + '/tasks?release=' + encodeURIComponent(notice.releaseId);
+  }
+  if (notice.editionId !== undefined) return editionUrl(spaceId, notice.pathId ?? '', notice.editionId);
+  return pathUrl(spaceId, notice.pathId);
 }
 
 export function practiceUrl(spaceId: string, pathId?: string) {

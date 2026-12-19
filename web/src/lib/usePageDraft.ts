@@ -16,6 +16,9 @@ interface PageData {
   updated_at: string;
   is_daily: boolean;
   lessons?: PageLesson[];
+  workingCopy?: boolean;
+  superseded?: boolean;
+  editionUrl?: string;
 }
 
 type Change = { markdown: string } | { title: string };
