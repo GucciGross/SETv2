@@ -53,7 +53,7 @@ test('workspace action catalog and delegated API requests', async t => {
     if (sql.includes('INSERT INTO mcp_calls')) audit.push(JSON.stringify(params));
     if (/^(INSERT INTO|UPDATE) mcp_/.test(sql.trim())) return { rows: [] };
     if (sql.includes('FROM memberships WHERE user_id')) {
-      assert.deepEqual(params, [user.id, spaceId]);
+      assert.deepEqual(params, sql.includes('access_rules') ? [user.id, spaceId, 'mcpUse'] : [user.id, spaceId]);
       return { rows: [{ role, active: true }] };
     }
     if (sql.includes('FROM users WHERE id')) {
@@ -78,8 +78,8 @@ test('workspace action catalog and delegated API requests', async t => {
         paths: true, terminal: false, coding: 'private-fixture', hidden: true,
       } } }] };
     }
-    if (sql.includes('FROM memberships m JOIN users')) {
-      assert.deepEqual(params, [spaceId]);
+    if (sql.includes('FROM workspace_members m JOIN users')) {
+      assert.deepEqual(params, [spaceId, role === 'owner']);
       return { rows: [{ ...user, role }] };
     }
     throw Error('Unexpected SQL in workspace action test');

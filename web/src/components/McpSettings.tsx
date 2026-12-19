@@ -16,6 +16,8 @@ export default function McpSettings() {
   const { spaceId } = useParams();
   const role = useApp(s => s.spaces.find(space => space.id === spaceId)?.role);
   const owner = role === 'owner';
+  const grants = useApp(s => s.spaces.find(space => space.id === spaceId)?.permissions);
+  const inspect = owner || !!grants?.includes('mcpAudit');
   const canEdit = owner || role === 'editor';
   const [stats, setStats] = useState<any>(null);
   const [logs, setLogs] = useState<any[]>([]);
@@ -25,7 +27,7 @@ export default function McpSettings() {
   const mcpUrl = mcpEndpoint();
 
   const load = async () => {
-    if (!spaceId) return;
+    if (!spaceId || !inspect) { setStats(null); setLogs([]); setTokens([]); return; }
     const s = await api.get(`/spaces/${spaceId}/mcp/stats`).catch(() => null);
     setStats(s);
     const l = await api.get(`/spaces/${spaceId}/mcp/logs`).catch(() => ({ logs: [] }));
@@ -36,7 +38,7 @@ export default function McpSettings() {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spaceId]);
+  }, [spaceId, inspect]);
 
   const copy = async () => {
     await navigator.clipboard.writeText(mcpUrl);
@@ -50,7 +52,7 @@ export default function McpSettings() {
       {spaceId && <section className="set-card mb-4 space-y-2 p-4">
         <h3 className="font-semibold">Knowledge sources</h3>
         <p className="text-sm text-set-dim">Open Memory to connect Miyo, an Obsidian vault, Dropbox, Notion or a local folder.</p>
-        <MemoryLinks key={spaceId} spaceId={spaceId} canEdit={canEdit} />
+        <MemoryLinks key={spaceId} spaceId={spaceId} canEdit={canEdit || !!grants?.includes('memoryLinks')} />
         {canEdit && <p className="text-sm">For Google Docs, Sheets or Slides, <Link className="text-set-accent underline"
           to={`/app/space/${spaceId}/pages?draft=new`}>open a private draft</Link> and choose a file in Sources. Requires Google Workspace setup.</p>}
       </section>}
@@ -76,7 +78,7 @@ export default function McpSettings() {
       </div>
 
       {canEdit && spaceId && <AgentOperations key={'ops'+spaceId} spaceId={spaceId} owner={owner} />}
-      {owner && spaceId && <AgentControls key={spaceId} spaceId={spaceId} />}
+      {inspect && (owner || grants?.includes('mcpAgents')) && spaceId && <AgentControls key={spaceId} spaceId={spaceId} />}
       {/* Summary */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
         <div className="set-card p-3 text-center">
@@ -182,7 +184,7 @@ export default function McpSettings() {
                   last used {t.last_used_at ? new Date(t.last_used_at).toLocaleString() : 'never'}
                 </div>
               </div>
-              <button
+              <button disabled={!owner && !grants?.includes("mcpRevoke")}
                 className="set-btn text-xs flex items-center gap-1 text-red-300 shrink-0"
                 onClick={async () => {
                   if (!(await confirmDialog({ title: `Revoke access for ${t.client_name ?? 'this client'}?`, body: 'Connected agents stop working immediately.', confirmLabel: 'Revoke', danger: true }))) return;

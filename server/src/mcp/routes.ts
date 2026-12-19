@@ -279,7 +279,7 @@ export async function mcpRoutes(app: FastifyInstance) {
       reply.status(401).header('www-authenticate', challenge + ', error="invalid_token"');
       return { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Invalid or revoked access token' } };
     }
-    const role = await getRole(claims.sub, claims.space);
+    const role = await getRole(claims.sub, claims.space, 'mcpUse');
     if (!role) {
       reply.status(403);
       return { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'No access to this workspace' } };
@@ -307,7 +307,7 @@ export async function mcpRoutes(app: FastifyInstance) {
   // ---- Management: stats, logs, token revoke (owner role via session JWT) ----
   app.get('/spaces/:spaceId/mcp/stats', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpAudit'))) return;
     const perTool = await q(
       `SELECT tool, count(*)::int AS calls, round(100.0 * count(*) FILTER (WHERE ok) / greatest(count(*),1))::int AS success_rate,
         percentile_disc(0.5) WITHIN GROUP (ORDER BY duration_ms) AS p50,
@@ -333,7 +333,7 @@ export async function mcpRoutes(app: FastifyInstance) {
 
   app.get('/spaces/:spaceId/mcp/logs', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpAudit'))) return;
     const rows = await q(
       `SELECT l.tool, l.ok, l.duration_ms, l.error, l.created_at, c.client_name, u.name AS user_name
        FROM mcp_calls l LEFT JOIN mcp_clients c ON c.client_id = l.client_id
@@ -346,7 +346,7 @@ export async function mcpRoutes(app: FastifyInstance) {
 
   app.get('/spaces/:spaceId/mcp/tokens', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpAudit'))) return;
     const rows = await q(
       `SELECT t.id, t.client_id, c.client_name, t.scope, t.status, t.created_at, t.last_used_at
        FROM mcp_tokens t LEFT JOIN mcp_clients c ON c.client_id = t.client_id
@@ -358,14 +358,14 @@ export async function mcpRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/mcp/tokens/:tokenId/revoke', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpRevoke'))) return;
     await q(`UPDATE mcp_tokens SET status = 'revoked' WHERE id = $1 AND space_id = $2`, [(req.params as any).tokenId, spaceId]);
     return { ok: true };
   });
 
   app.get('/spaces/:spaceId/mcp/agents', async (req, reply) => {
     const { spaceId } = req.params as { spaceId: string };
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpAudit'))) return;
     const agents = await q(
       `SELECT a.id, a.label, a.policy,a.allowed_tools,a.review_tools, c.client_name, u.name AS sponsor,
               count(t.id) FILTER (WHERE t.status = 'active') AS grants, max(t.last_used_at) AS last_used
@@ -379,7 +379,7 @@ export async function mcpRoutes(app: FastifyInstance) {
 
   app.patch('/spaces/:spaceId/mcp/agents/:id', async (req, reply) => {
     const { spaceId, id } = req.params as { spaceId: string; id: string };
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpAgents'))) return;
     const body = z.object({ label: z.string().trim().max(80), policy: z.enum(['granted', 'observe', 'pages', 'paused']),allowedTools:z.array(z.string().refine(n=>TOOLS.some(t=>t.name===n))).max(512).nullable().optional(),reviewTools:z.array(z.string().refine(n=>reviewable.includes(n))).max(10).optional() }).strict().parse(req.body);
     const saved = await one(
       `UPDATE workspace_agents SET label = NULLIF($3, ''), policy = $4,allowed_tools=CASE WHEN $5 THEN $6 ELSE allowed_tools END,review_tools=coalesce($7,review_tools) WHERE id = $1 AND space_id = $2 RETURNING id`,

@@ -1,3 +1,5 @@
+import { hasGrant, type Permission } from '../spaces/permissions.js';
+import { presentedSession } from '../auth/session.js';
 import { allowEdit } from '../spaces/resource-rules.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { one } from '../db.js';
@@ -45,38 +47,47 @@ export type Role = 'owner' | 'editor' | 'viewer';
 const ROLE_RANK: Record<Role, number> = { viewer: 0, editor: 1, owner: 2 };
 
 /** Billing and account recovery only. This does not authorize workspace use. */
-export async function getMembershipRole(userId: string, spaceId: string): Promise<Role | null> {
+export async function getMembershipRole(userId: string, spaceId: string, feature?: Permission): Promise<Role | null> {
   if (!withinGrant(userId, spaceId)) return null;
   const row = await one<{ role: Role }>(
-    'SELECT role FROM memberships WHERE user_id = $1 AND space_id = $2',
-    [userId, spaceId]
+    'SELECT role FROM memberships WHERE user_id = $1 AND space_id = $2' + featureFilter(feature),
+    feature ? [userId, spaceId, feature] : [userId, spaceId]
   );
   return row?.role ?? null;
 }
 
-async function membership(userId: string, spaceId: string) {
+// Features open to readers by default can be disabled without changing
+// a member's base role. Apply the same policy to already issued tokens.
+function featureFilter(feature?: Permission) {
+  return feature ? " AND (role='owner' OR COALESCE((access_rules->>$3::text)::boolean, true))" : '';
+}
+
+async function membership(userId: string, spaceId: string, feature?: Permission) {
   if (!withinGrant(userId, spaceId)) return null;
   if (!isCloud()) {
-    const role = await getMembershipRole(userId, spaceId);
+    const role = await getMembershipRole(userId, spaceId, feature);
     return role ? { role, active: true } : null;
   }
   return one<{ role: Role; active: boolean }>(
-    `SELECT role, ${activeSpaceSql('space_id')} AS active FROM memberships WHERE user_id = $1 AND space_id = $2`,
-    [userId, spaceId]);
+    `SELECT role, ${activeSpaceSql('space_id')} AS active FROM memberships WHERE user_id = $1 AND space_id = $2` + featureFilter(feature),
+    feature ? [userId, spaceId, feature] : [userId, spaceId]);
 }
 
-export async function getRole(userId: string, spaceId: string): Promise<Role | null> {
-  const member = await membership(userId, spaceId);
+export async function getRole(userId: string, spaceId: string, feature?: Permission): Promise<Role | null> {
+  const member = await membership(userId, spaceId, feature);
   return member?.active ? member.role : null;
 }
 
-async function checkRole(userId: string, spaceId: string, min: Role, reply: FastifyReply, missing: string) {
-  const member = await membership(userId, spaceId);
+async function checkRole(userId: string, spaceId: string, min: Role, reply: FastifyReply, missing: string,
+  req: FastifyRequest, permission?: Permission) {
+  const member = await membership(userId, spaceId, min === 'viewer' ? permission : undefined);
   if (!member) {
     reply.code(404).send({ error: missing });
     return null;
   }
-  if (ROLE_RANK[member.role] < ROLE_RANK[min]) {
+  if (ROLE_RANK[member.role] < ROLE_RANK[min] &&
+      !(permission && member.active && !delegatedUser(req) && presentedSession(req)?.userId === userId &&
+        await hasGrant(spaceId, userId, permission))) {
     reply.code(403).send({ error: `Requires ${min} access` });
     return null;
   }
@@ -92,7 +103,8 @@ export async function requireSpace(
   req: FastifyRequest,
   reply: FastifyReply,
   spaceId: unknown,
-  min: Role = 'viewer'
+  min: Role = 'viewer',
+  permission?: Permission
 ): Promise<Role | null> {
   if (typeof spaceId !== 'string' || !/^[0-9a-f-]{36}$/i.test(spaceId)) {
     reply.code(400).send({ error: 'Invalid space id' });
@@ -100,7 +112,7 @@ export async function requireSpace(
   }
   const user = await requireUser(req, reply);
   if (!user) return null;
-  return checkRole(user.id, spaceId, min, reply, 'Space not found');
+  return checkRole(user.id, spaceId, min, reply, 'Space not found', req, permission);
 }
 
 /** Resolve the owning space of a resource (some tables need a join). */
@@ -118,7 +130,8 @@ export async function requireResourceSpace(
   reply: FastifyReply,
   table: string,
   id: unknown,
-  min: Role = 'viewer'
+  min: Role = 'viewer',
+  permission?: Permission
 ): Promise<{ spaceId: string; role: Role } | null> {
   if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) {
     reply.code(400).send({ error: 'Invalid id' });
@@ -132,7 +145,7 @@ export async function requireResourceSpace(
     reply.code(404).send({ error: 'Not found' });
     return null;
   }
-  const role = await checkRole(user.id, row.space_id, min, reply, 'Not found');
+  const role = await checkRole(user.id, row.space_id, min, reply, 'Not found', req, permission);
   if(role && min==='editor' && !await allowEdit(row.space_id,user.id,table,id,!!delegatedUser(req))){
     reply.code(403).send({error:'Collection edit permission required.'});
     return null;

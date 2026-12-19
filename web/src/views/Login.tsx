@@ -110,6 +110,7 @@ export default function Login() {
   return (
     <AuthFrame stableTop>
       <h1 className="set-display mb-7 text-balance text-center text-[clamp(2.25rem,11vw,2.65rem)]">{preview ? 'Private tester sign in' : cloud ? 'Welcome to SET Cloud' : 'Welcome to SET Community'}</h1>
+      {params.get('changed') === '1' && <p role="status" className="mb-5 text-center text-sm text-set-ok">Password saved. Sign in with your new password.</p>}
       {request && <p className="mb-5 text-center text-sm text-set-dim">Sign in to review an MCP access request. You can approve or deny it next.</p>}
       <form onSubmit={submit} className="space-y-5" aria-busy={busy}>
         {!preview && registration && <div className="pb-1 text-sm">

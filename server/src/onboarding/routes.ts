@@ -85,7 +85,7 @@ export async function onboardingRoutes(app: FastifyInstance) {
   /** Seed persona-shaped starter content into a space. Idempotent per user. */
   app.post<{ Params: { spaceId: string } }>('/spaces/:spaceId/onboarding/seed', async (req, reply) => {
     const spaceId = req.params.spaceId.toLowerCase();
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'onboarding'))) return;
     const userId = req.user!.id;
     const { persona } = z.object({ persona: z.enum(['personal', 'team', 'study', 'builder']) }).parse(req.body);
 

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { getRole, getUser, rid } from '../lib/http.js';
-import { isCloud } from '../lib/cloud-access.js';
+import { presentedSession, sessionActive } from '../auth/session.js';
 import { bus } from '../lib/events.js';
 
 interface PresenceEntry {
@@ -13,7 +13,8 @@ const presence = new Map<string, Map<string, PresenceEntry>>(); // spaceId -> (s
 export async function collabRoutes(app: FastifyInstance) {
   app.get('/ws', { websocket: true }, (socket: any, req: any) => {
     const user = getUser(req);
-    if (!user) {
+    const session = presentedSession(req);
+    if (!user || !session) {
       socket.close(4001, 'Unauthorized');
       return;
     }
@@ -21,10 +22,14 @@ export async function collabRoutes(app: FastifyInstance) {
     let unsub: (() => void) | null = null;
     const socketId = Math.random().toString(36).slice(2);
 
-    // A socket can outlive a paid period. Re-check both directions, and
+    const authorized = async (target: string) => {
+      const [role, active] = await Promise.all([getRole(user.id, target), sessionActive(session)]);
+      return !!role && active;
+    };
+    // A socket can outlive a password reset or paid period. Re-check both directions, and
     // discard delayed events if the socket joined another space meanwhile.
     const stillJoined = async (target: string) => {
-      const role = await getRole(user.id, target).catch(() => null);
+      const role = await authorized(target).catch(() => false);
       if (spaceId !== target || socket.readyState !== 1) return false;
       if (!role) socket.close(4003, 'Workspace access unavailable');
       return !!role;
@@ -40,7 +45,7 @@ export async function collabRoutes(app: FastifyInstance) {
       switch (msg.type) {
         case 'join': {
           const target = rid(msg.spaceId);
-          const role = target && await getRole(user.id, target).catch(() => null);
+          const role = target && await authorized(target).catch(() => false);
           if (socket.readyState !== 1) return;
           if (!role) {
             socket.send(JSON.stringify({ type: 'error', message: 'Not a member of this space' }));
@@ -53,7 +58,7 @@ export async function collabRoutes(app: FastifyInstance) {
           }
           spaceId = target;
           unsub = bus.subscribe(spaceId, async (ev) => {
-            if (isCloud() && !(await stillJoined(target))) return;
+            if (!(await stillJoined(target))) return;
             socket.send(JSON.stringify({ type: 'event', event: ev }));
           });
           if (!presence.has(spaceId)) presence.set(spaceId, new Map());
@@ -63,7 +68,7 @@ export async function collabRoutes(app: FastifyInstance) {
           break;
         }
         case 'presence': {
-          if (!spaceId || (isCloud() && !(await stillJoined(spaceId)))) return;
+          if (!spaceId || !(await stillJoined(spaceId))) return;
           const entry = presence.get(spaceId)?.get(socketId);
           if (entry) {
             entry.pageId = msg.pageId;
@@ -72,7 +77,7 @@ export async function collabRoutes(app: FastifyInstance) {
           break;
         }
         case 'refresh_page': {
-          if (!spaceId || (isCloud() && !(await stillJoined(spaceId)))) return;
+          if (!spaceId || !(await stillJoined(spaceId))) return;
           bus.publish({ spaceId, type: 'page_updated', payload: { pageId: msg.pageId, by: user.id } });
           break;
         }

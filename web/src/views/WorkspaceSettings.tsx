@@ -1,3 +1,6 @@
+import AccountSecurity from '../components/AccountSecurity';
+import RoleStudio from '../components/RoleStudio';
+import { KeyRound, UserCog } from 'lucide-react';
 import ModelSettings from '../components/ModelSettings';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
@@ -28,10 +31,12 @@ const settingsGroups: { group: string; items: [id: string, label: string, icon: 
   { group: 'Team', items: [
     ['surfaces', 'Work surfaces', LayoutGrid],
     ['members', 'Members', Users],
+    ['roles', 'Role studio', UserCog],
     ['workspace', 'Workspace', ShieldCheck],
     ['billing', 'Billing', CreditCard],
   ] },
   { group: 'Personal', items: [
+    ['security', 'Account security', KeyRound],
     ['appearance', 'Appearance', Sun],
     ['notifications', 'Notifications', Bell],
     ['mascot', 'Mascot', Cat],
@@ -124,7 +129,9 @@ export default function SettingsView() {
           {tab === 'mascot' && <MascotTab />}
           {tab === 'intelligence' && <ModelSettings key={spaceId} spaceId={spaceId!}/>}
           {tab === 'providers' && <><CodexSettings /><ProvidersTab key={spaceId} spaceId={spaceId!} /><VoiceSettings /></>}
-          {tab === 'members' && <MembersTab spaceId={spaceId!} />}
+          {tab === 'members' && <MembersTab key={spaceId} spaceId={spaceId!} />}
+          {tab === 'security' && <AccountSecurity />}
+          {tab === 'roles' && <RoleStudio key={spaceId} spaceId={spaceId!} initialMember={search.get('member') ?? undefined} />}
           {tab === 'workspace' && <WorkspaceTab key={spaceId} spaceId={spaceId!} />}
           {tab === 'research' && <ResearchTab spaceId={spaceId!} />}
           {tab === 'companion' && <CompanionTab spaceId={spaceId!} />}
@@ -426,13 +433,16 @@ function AppearanceTab() {
 
 function SurfacesTab({ spaceId }: { spaceId: string }) {
   const { surfaces, loadSurfaces, spaces } = useApp();
-  const owner = spaces.some(space => space.id === spaceId && space.role === 'owner');
+  const space = spaces.find(space => space.id === spaceId);
+  const owner = space?.role === 'owner';
+  const manager = space?.permissions?.includes('surfaces');
+  const development = space?.permissions?.includes('developmentTools');
   const [busy, setBusy] = useState<string | null>(null);
 
   const toggle = async (key: string) => {
     setBusy(key);
     try {
-      const { settings } = await api.get(`/spaces/${spaceId}/settings`);
+      const settings = owner ? (await api.get(`/spaces/${spaceId}/settings`)).settings : null;
       const next = { ...(settings?.surfaces ?? {}), [key]: !surfaces[key] };
       await api.patch(`/spaces/${spaceId}/settings`, { settings: { surfaces: next } });
       await loadSurfaces(spaceId);
@@ -446,7 +456,7 @@ function SurfacesTab({ spaceId }: { spaceId: string }) {
   return (
     <div>
       <p className="mb-4 text-sm leading-relaxed text-set-dim">
-        {owner ? 'Choose the tools available to everyone in this workspace.' : 'Only workspace owners can change which tools are available.'}
+        {owner ? 'Choose the tools available to everyone in this workspace.' : manager || development ? 'Changes to the available tools apply to everyone in this workspace.' : 'Only workspace owners and authorized members can change these tools.'}
       </p>
       <div className="divide-y divide-set-border border-y border-set-border">
         {SURFACES.map(s => {
@@ -460,7 +470,7 @@ function SurfacesTab({ spaceId }: { spaceId: string }) {
                   to={`/app/space/${spaceId}/paths`}>Open Learning Paths</Link>}
               </div>
               <button type="button" role="switch" aria-checked={on} aria-label={s.name} aria-describedby={'surface-' + s.key}
-                aria-busy={busy === s.key} disabled={!owner || s.core || busy !== null} onClick={() => toggle(s.key)}
+                aria-busy={busy === s.key} disabled={(!owner && !(['paths','canvas','library','threeD'].includes(s.key) ? manager : development)) || s.core || busy !== null} onClick={() => toggle(s.key)}
                 className="flex min-h-11 shrink-0 items-center justify-end gap-3 rounded-lg disabled:cursor-default">
                 <span className="hidden text-sm text-set-dim sm:inline">{s.core ? 'Always on' : busy === s.key ? 'Saving…' : on ? 'On' : 'Off'}</span>
                 <span className={`relative h-6 w-11 rounded-full motion-safe:transition-colors ${on ? 'bg-set-accent' : 'bg-set-panel2 ring-1 ring-inset ring-set-dim'}`}>
@@ -777,33 +787,74 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
 }
 
 function MembersTab({ spaceId }: { spaceId: string }) {
-  const { spaces, user } = useApp();
-  const [members, setMembers] = useState<any[]>([]);
+  const { spaces, user, loadSpaces } = useApp();
+  type Member = { id: string; name: string; email: string; role: string; super_admin: boolean;
+    membership_version: string; suspended_at?: string };
+  const [members, setMembers] = useState<Member[]>([]);
+  const [pending, setPending] = useState(false);
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState('editor');
+  const [role, setRole] = useState('viewer');
+  const [filter, setFilter] = useState('');
+  const [sending, setSending] = useState('');
+  const space = spaces.find(s => s.id === spaceId);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  // Real abilities, not just labels: during private preview only a site admin
-  // who owns this workspace can invite at all (the server enforces the same
-  // rule), so the controls are hidden from everyone else. Outside the preview
-  // the classic self-host behavior holds — any workspace owner invites.
   const isSiteAdmin = !!user?.isSiteAdmin;
-  const role_ = spaces.find((s) => s.id === spaceId)?.role ?? 'viewer';
-  const [preview, setPreview] = useState(false);
+  const [mail, setMail] = useState(false);
+  const [preview, setPreview] = useState<boolean | null>(null);
   useEffect(() => {
-    api.get('/meta').then((r) => setPreview(!!r.privatePreview)).catch(() => {});
+    api.get('/meta').then(r => {
+      setPreview(!!r.privatePreview);
+      setMail(r.resetEmail === true);
+    }).catch(() => setMsg({ ok: false, text: 'Could not load invitation options. Reload to try again.' }));
   }, []);
-  const canInvite = (preview ? isSiteAdmin : true) && role_ === 'owner';
+  const owner = space?.role === 'owner';
+  const canInvite = preview === false ? owner || !!space?.permissions?.includes('invite') : preview && owner && isSiteAdmin;
+  const reset = async (m: { id: string; email: string }) => {
+    if (!await confirmDialog({ title: 'Send password reset?', body: `SET will email a one-hour link to ${m.email}. Their password stays the same until they use it.`, confirmLabel: 'Send link' })) return;
+    setSending(m.id); setMsg(null);
+    try {
+      await api.post(`/spaces/${spaceId}/members/${m.id}/reset`, {});
+      toast('Password reset email sent.', 'ok');
+    } catch (err: any) { toast(err.message, 'error'); }
+    finally { setSending(''); }
+  };
 
-  const load = async () => setMembers((await api.get(`/spaces/${spaceId}/members`)).members);
+  const primary = members.some(m => m.id === user?.id && m.super_admin);
+  const load = async () => {
+    const result = await api.get<{ members: Member[]; suspended?: Member[] }>(`/spaces/${spaceId}/members`);
+    setMembers([...result.members, ...result.suspended ?? []]);
+  };
+  const actions = {
+    suspend: ['Suspend member', 'They lose access to this workspace until an owner restores them. Their roles and private work are kept.'],
+    restore: ['Restore access', 'They regain access with their saved roles and the current workspace rules.'],
+    remove: ['Remove member', 'They lose access. This permanently deletes their private drafts, study notes, memory connections and device pairings here. Shared content and their account remain.'],
+    transfer: ['Transfer ownership', 'They become super admin and gain control of access and workspace billing. You become an editor. Custom roles and overrides for both accounts are cleared. Only the new super admin can transfer ownership back.'],
+  };
+  const changeMembership = async (m: Member, action: keyof typeof actions) => {
+    const [label, body] = actions[action];
+    if (pending || !await confirmDialog({ title: label + '?', body: m.name + ' (' + m.email + ') · ' + body,
+      confirmLabel: label, danger: action !== 'restore' })) return;
+    setPending(true);
+    try {
+      await api.post(`/spaces/${spaceId}/members/${m.id}/lifecycle`, { action, version: m.membership_version });
+      toast(({ suspend: 'Member suspended.', restore: 'Access restored.', remove: 'Member removed.', transfer: 'Ownership transferred.' })[action], 'ok');
+      setMsg(null);
+      await Promise.all([load(), loadSpaces()]);
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : 'Refresh the roster to check membership.' });
+      await load().catch(() => {});
+    } finally { setPending(false); }
+  };
   useEffect(() => {
-    load();
+    load().catch(() => setMsg({ ok: false, text: 'Could not load members. Reload to try again.' }));
   }, [spaceId]);
 
   const invite = async () => {
     setMsg(null);
     try {
       const res = await api.post(`/spaces/${spaceId}/invite`, { email, role });
-      if (res.added) setMsg({ ok: true, text: `${email} was added to the workspace` });
+      if (!res.added && !res.invited) setMsg({ ok: true, text: 'Already a workspace member.' });
+      else if (res.added) setMsg({ ok: true, text: `${email} was added to the workspace` });
       else if (res.emailed) setMsg({ ok: true, text: `Invite email sent to ${email}` });
       else if (res.link) setMsg({ ok: true, text: `Email isn't configured on this server — share this invite link: ${res.link}` });
       else setMsg({ ok: true, text: `Invite recorded for ${email}, but email isn't configured on this server. They can use "Forgot password" on the sign-in page once it is.` });
@@ -820,7 +871,7 @@ function MembersTab({ spaceId }: { spaceId: string }) {
     setRosterBusy(true);
     try {
       const csv = await file.text();
-      const res = await api.post(`/spaces/${spaceId}/invite-bulk`, { csv, defaultRole: 'editor' });
+      const res = await api.post(`/spaces/${spaceId}/invite-bulk`, { csv, defaultRole: 'viewer' });
       const s = res.summary;
       setMsg({
         ok: true,
@@ -852,49 +903,61 @@ function MembersTab({ spaceId }: { spaceId: string }) {
               </label>
               <label>Role
                 <select className="set-input mt-1.5 block min-h-11 w-32 font-normal" value={role} onChange={e => setRole(e.target.value)}>
-                  <option value="editor">Editor</option>
+                  {owner && <option value="editor">Editor</option>}
                   <option value="viewer">Viewer</option>
                 </select>
               </label>
               <button className="set-btn-primary min-h-11" onClick={invite}>Invite</button>
             </div>
           </div>
-          <div className="set-card mb-4 flex flex-wrap items-center gap-4 p-4 sm:p-5">
+          {owner && <div className="set-card mb-4 flex flex-wrap items-center gap-4 p-4 sm:p-5">
             <div className="min-w-0 flex-auto basis-60">
               <h3 className="font-semibold">Import a whole roster</h3>
               <p className="mt-2 text-sm leading-relaxed text-set-dim">
-                Upload a CSV with an email column. Include a role column to choose <code>editor</code> or <code>viewer</code> for each person.
+                Upload a CSV with an email column. Include a role column to choose <code>editor</code> or <code>viewer</code>. Missing roles default to Viewer.
               </p>
             </div>
             <label className="set-btn flex min-h-11 cursor-pointer items-center gap-2 has-[:focus-visible]:outline has-[:focus-visible]:outline-set-accent">
               <Upload size={15} aria-hidden /> {rosterBusy ? 'Importing…' : 'Upload CSV'}
               <input type="file" className="sr-only" accept=".csv,text/csv" disabled={rosterBusy} onChange={e => e.target.files?.[0] && importRoster(e.target.files[0])} />
             </label>
-          </div>
+          </div>}
         </>
-      ) : (
+      ) : preview !== null && (
         <p className="set-card p-4 mb-4 text-xs text-set-dim">
-          {isSiteAdmin
-            ? 'You are this server\u2019s site admin, but only the workspace owner can invite members here.'
-            : role_ === 'owner'
-              ? (preview ? 'Inviting is reserved for the site admin during private preview.' : 'Only the workspace owner can invite members (you are an owner).')
-              : 'Only the workspace owner (and, during private preview, the site admin) can invite members.'}
+          {preview ? 'During private preview, invitations require a site admin who owns this workspace.'
+            : 'Ask an owner for permission to invite viewers.'}
         </p>
       )}
+      {!mail && preview !== null && (owner || space?.permissions?.includes('reset')) &&
+        <p className="mb-4 text-sm text-set-dim">Reset emails are off. Members can save a recovery code under <Link className="underline" to="?tab=security">Account security</Link>.</p>}
       {msg && <p role={msg.ok ? 'status' : 'alert'} className={`mb-4 text-sm ${msg.ok ? 'text-set-ok' : 'text-set-err'}`}>{msg.text}</p>}
+      <div className="flex flex-wrap items-center gap-3">
+        <input type="search" className="set-input min-h-11 min-w-0 flex-[1_1_14rem]" placeholder="Search members" aria-label="Search members"
+          value={filter} onChange={e => setFilter(e.target.value)} />
+        <Link className="set-btn inline-flex min-h-11 items-center gap-2" to="?tab=roles"><UserCog size={16} />Role studio</Link>
+      </div>
       <ul className="divide-y divide-set-border">
-        {members.map(m => (
+        {members.filter(m => (m.name + ' ' + m.email + ' ' + m.role + (m.suspended_at ? ' suspended' : '')).toLowerCase().includes(filter.toLowerCase())).map(m => (
           <li key={m.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 py-4 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
             <span aria-hidden className="grid size-9 place-items-center rounded-full bg-set-panel2 text-sm font-semibold">{m.name[0]?.toUpperCase()}</span>
             <div>
-              <div className="text-sm font-medium">{m.name}</div>
-              <div className="text-sm text-set-dim">{m.email}</div>
+              <div className="text-sm font-medium">{m.name}{m.suspended_at && <span className="ml-2 text-set-err">Suspended</span>}</div>
+              <div className="break-all text-sm text-set-dim">{m.email}</div>
             </div>
-            <select className="set-input col-start-2 min-h-11 w-32 sm:col-start-3" aria-label={`Role for ${m.email}`}
-              disabled={role_ !== 'owner' || m.super_admin} value={m.role}
+            <div className="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-1 sm:col-start-3 sm:justify-end">
+            {owner && <Link className="set-btn-ghost py-3 text-sm" to={`?tab=roles&member=${m.id}`}>Access</Link>}
+            {mail && !m.suspended_at && m.role !== 'owner' && (owner || space?.permissions?.includes('reset')) && <button className="set-btn-ghost min-h-11 text-sm"
+              onClick={() => reset(m)} disabled={!!sending}>{sending === m.id ? 'Sending…' : 'Send reset'}</button>}
+            <select className="set-input min-h-11 !w-32" aria-label={`Role for ${m.email}`}
+              disabled={!owner || pending || !!m.suspended_at || m.super_admin || m.id === user?.id} value={m.role}
               onChange={async e => {
                 try {
-                  await api.patch(`/spaces/${spaceId}/members/${m.id}`, { role: e.target.value });
+                  const next = e.target.value;
+                  if (!await confirmDialog({ title: `Change ${m.name}’s role to ${next}?`,
+                    body: 'Changing the base role clears custom roles and personal overrides.' + (next === 'owner' ? ' Owners can manage workspace access and billing.' : ''),
+                    confirmLabel: 'Change role' })) return;
+                  await api.patch(`/spaces/${spaceId}/members/${m.id}`, { role: next });
                   await load();
                 } catch (err: any) {
                   setMsg({ ok: false, text: err.message || 'Could not update role.' });
@@ -904,6 +967,15 @@ function MembersTab({ spaceId }: { spaceId: string }) {
               <option value="editor">Editor</option>
               <option value="viewer">Viewer</option>
             </select>
+            {owner && !m.super_admin && m.id !== user?.id && (m.role !== 'owner' || primary) &&
+              <select aria-label={'Actions for ' + m.email} className="set-input min-h-11 !w-32" disabled={pending} value=""
+                onChange={e => void changeMembership(m, e.target.value as keyof typeof actions)}>
+                <option value="" disabled>Actions</option>
+                {m.role !== 'owner' && (m.suspended_at ? <option value="restore">Restore access</option> : <option value="suspend">Suspend member</option>)}
+                {m.role !== 'owner' && <option value="remove">Remove member</option>}
+                {primary && !m.suspended_at && <option value="transfer">Transfer ownership</option>}
+              </select>}
+            </div>
           </li>
         ))}
       </ul>
@@ -986,10 +1058,10 @@ function WorkspaceTab({ spaceId }: { spaceId: string }) {
   const [configured, setConfigured] = useState<boolean | null>();
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    if (space?.role !== 'owner') return;
+    if (space?.role !== 'owner' && !space?.permissions?.includes('google')) return;
     void pageDrafts(spaceId).config().then(c => setConfigured(c.googleConfigured))
       .catch(() => setConfigured(null));
-  }, [spaceId, space?.role]);
+  }, [spaceId, space?.role, space?.permissions]);
   const [settings, setSettings] = useState<any>({});
   const [templates, setTemplates] = useState<any[]>([]);
   const [tplTitle, setTplTitle] = useState('');
@@ -1040,7 +1112,7 @@ function WorkspaceTab({ spaceId }: { spaceId: string }) {
         <button className="set-btn text-sm flex items-center gap-1.5" onClick={exportZip}><Download size={13} /> Export workspace (.zip)</button>
       </div>
       <div className="set-card p-4">
-        {space?.role === 'owner' && <GoogleWorkspaceSettings configured={configured} settings={settings} saving={saving} patch={patch} />}
+        {(space?.role === 'owner' || space?.permissions?.includes('google')) && <GoogleWorkspaceSettings configured={configured} settings={settings} saving={saving} patch={patch} />}
         <div className="font-semibold mb-2">Agent behavior</div>
         <label className="flex items-center gap-2 text-sm">
           <input

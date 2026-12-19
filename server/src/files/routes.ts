@@ -23,12 +23,12 @@ export async function fileRoutes(app: FastifyInstance) {
   (await import('./indexing.js')).indexRoutes(app);
   app.get('/spaces/:spaceId/files/storage', async (req, reply) => {
     const { spaceId } = req.params as { spaceId: string };
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'files'))) return;
     return storageCapabilities(spaceId);
   });
   app.post('/spaces/:spaceId/files/uploads', async (req, reply) => {
     const { spaceId } = req.params as { spaceId: string };
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'files'))) return;
     const parsed = upload.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Invalid file name, MIME type, size or SHA-256 digest.' });
     reply.header('Cache-Control', 'private, no-store');
@@ -36,13 +36,13 @@ export async function fileRoutes(app: FastifyInstance) {
   });
   app.post('/spaces/:spaceId/files/uploads/:id/complete', async (req, reply) => {
     const { spaceId, id } = req.params as { spaceId: string; id: string };
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'files'))) return;
     if (!z.string().uuid().safeParse(id).success) return reply.code(400).send({ error: 'Invalid upload ID' });
     return { files: [await completeUpload(spaceId, req.user!.id, id)] };
   });
   app.post('/spaces/:spaceId/files', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'files'))) return;
     const files = req.files ? await req.files() : [];
     const created: any[] = [];
     for await (const file of files) {

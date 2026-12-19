@@ -196,6 +196,31 @@ Use a trusted TLS reverse proxy or private network. Set `APP_URL` and `WEB_ORIGI
 
 For organization sign-in, configure `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. Register `<SET origin>/api/auth/oidc/callback` with the identity provider and restrict who can join there. This signs people into SET. Personal Codex sign-in is a separate choice.
 
+### Account security and recovery
+
+In SET Cloud and Community, open **Settings → Account security** to change your SET password, create or revoke a recovery code, or sign out everywhere. Enter your current password to confirm. A paused Cloud workspace also has **Account security** below the subscription controls. Manage your single sign-on password with your identity provider.
+
+- **By email** — Choose **Forgot password?** on the sign-in page. The one-time link lasts one hour. Self-hosted operators must configure `APP_URL` and SMTP or ForwardEmail for delivery. The public form gives the same response for registered and unknown addresses.
+- **Without email** — While signed in, choose **Create recovery code** and store the code privately offline. It appears once, works once and expires after one year. A new code replaces the old one. Choose **Forgot password? → Use a recovery code** to redeem it. If you have neither a code nor email delivery, ask the operator to configure mail.
+- **Helping a teammate** — In **Settings → Members**, owners and members with reset permission can send a link to a non-owner’s registered address. Only the recipient can use the link. Owners recover their own accounts from sign-in.
+
+Changing or resetting a password ends SET sign-ins across workspaces and invalidates outstanding links and codes. Review connected apps and their grants separately.
+
+### Workspace roles
+
+Open **Settings → Role studio** as an owner. For example, give a reviewer the **Viewer** base role, create a **Reviewer** role, allow **Post comments** and **View team progress**, select the reviewer under **Assign members** and save. This lets them check live training progress without editing pages or changing assignments.
+
+1. **Everyone** sets workspace defaults for current and future members.
+2. Assign one or more roles. Move a role up for higher priority. For each permission the first explicit **Allow** or **Deny** wins. **Inherit** skips that role.
+3. **Member access** previews the result, shows where each decision comes from and lets owners set personal overrides. Choose **Save changes** to apply the edits together. Other members can review their own access.
+4. **Restricted collections** has separate grants for users and agents. A workspace grant cannot bypass collection edit restrictions or disabled work surfaces.
+
+Use **Feature group** or **Search permissions** to find individual actions for notebooks, sources, databases, views, rows, files, media, code, training, AI providers, MCP clients, integrations and workspace settings. The studio shows which features are on by default. For example, turn off **Connect MCP clients** to block new authorizations and requests with existing tokens. Turning off AI chat leaves separately authorized generation and model management actions available. Agent and API write scopes remain separate. The Viewer base role can read shared workspace content. Owners retain administrative rights. Editors retain their built-in capabilities. For more limited access start with Viewer. Changing a base role under **Members** clears that member’s custom assignments and overrides. Private preview retains its site admin invitation requirement.
+
+In **Settings → Members**, open **Actions** beside a teammate. Suspend to block workspace access while retaining private work and role assignments. Restore to apply the current rules. Removal deletes private drafts, study notes, memory connections and device pairings in this workspace. Shared content and the user account remain. An owner can add them again with a fresh role. Change other owners to Editor or Viewer before suspension or removal.
+
+Only the super admin can transfer primary ownership to an active member. The recipient becomes super admin and the sender becomes Editor. Both lose custom assignments. In Cloud this changes who can manage workspace billing. The subscription and payment details stay in place. Review these actions in **Activity**.
+
 ### Backups and upgrades
 
 1. Record your current commit, Compose project name, profiles and overrides. Pause writes for a consistent snapshot.

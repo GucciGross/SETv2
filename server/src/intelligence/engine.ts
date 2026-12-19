@@ -73,7 +73,7 @@ export async function intelligence(raw: unknown, ctx: Context, audience: Audienc
   const started = Date.now();
   const { query, limit } = input.parse(raw);
   const { spaceId: space, userId: user } = ctx;
-  if (!(await getRole(user, space))) throw Error('Workspace access unavailable.');
+  if (!(await getRole(user, space, 'aiUse'))) throw Error('Workspace access unavailable.');
   const agent = pageActor(space, user)?.id;
   const privateAccess = audience === 'web' || (audience === 'mcp' && !!agent);
   const grants = privateAccess ? await accessible(space, user, agent) : [];

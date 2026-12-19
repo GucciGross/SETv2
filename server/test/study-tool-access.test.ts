@@ -50,7 +50,7 @@ test('browser, named HTTP and read-only MCP tools consistently scope quiz result
     if (sql.includes('SELECT t.status, a.policy')) return { rows: [{ status: 'active', policy: 'granted' }] };
     if (/^(INSERT INTO|UPDATE) (mcp_|activities)/.test(sql.trim())) return { rows: [] };
     if (sql.includes('FROM memberships WHERE user_id')) {
-      assert.deepEqual(args, [user.id, spaceId]);
+      assert.deepEqual(args, sql.includes('access_rules') ? [user.id, spaceId, 'mcpUse'] : [user.id, spaceId]);
       return { rows: [{ role, active: true }] };
     }
     if (sql.startsWith('SELECT space_id FROM decks')) return { rows: [{ space_id: spaceId }] };

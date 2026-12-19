@@ -1,7 +1,7 @@
 import { pool, q } from '../db.js';
 import { ContentError, type Actor } from './editions.js';
 
-// A roster is visible only to current editors with courses:assign. In particular,
+// A roster is visible only with edition assignment permission. In particular,
 // this query must never return other members' receipts or live progress.
 export async function editionRoster(actor: Actor, pathId: string, editionId: string, add?: string[]) {
   const client = await pool.connect();
@@ -15,10 +15,10 @@ export async function editionRoster(actor: Actor, pathId: string, editionId: str
       [actor.spaceId, pathId, editionId]);
     if (!target.rowCount) throw new ContentError(404, 'Course or edition not found.');
     const ids = [...new Set([actor.userId, ...(add ?? [])])].sort();
-    const members = await client.query<{ user_id: string; role: string }>(
-      `SELECT user_id, role FROM memberships WHERE space_id = $1 AND user_id = ANY($2::uuid[])
+    const members = await client.query<{ user_id: string; role: string; editions: boolean }>(
+      `SELECT user_id, role, (access_rules->>'editions')::boolean AS editions FROM memberships WHERE space_id = $1 AND user_id = ANY($2::uuid[])
        ORDER BY user_id FOR SHARE`, [actor.spaceId, ids]);
-    if (!members.rows.some(m => m.user_id === actor.userId && ['editor', 'owner'].includes(m.role))) {
+    if (!members.rows.some(m => m.user_id === actor.userId && (['editor', 'owner'].includes(m.role) || m.editions))) {
       throw new ContentError(403, 'Assigning editions requires editor access.');
     }
     if (members.rowCount !== ids.length) throw new ContentError(400, 'Choose current members of this workspace.');

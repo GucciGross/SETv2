@@ -224,6 +224,44 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('remaining token still works', after.status === 200);
 }
 
+// A live connection must follow current workspace rules, including member exceptions.
+{
+  const email = crypto.randomUUID() + '@example.invalid';
+  const member = (await http('POST', '/auth/register', { email, name: 'Reader', password: crypto.randomUUID() })).json;
+  const spaceId = (await http('POST', '/spaces', { name: 'Access policy test' })).json.space.id;
+  const url = '/spaces/' + spaceId;
+  await http('POST', url + '/invite', { email, role: 'viewer' });
+  const consent = () => http('POST', '/oauth/consent', {
+    clientId, spaceId, scope: 'mcp:read', redirectUri, codeChallenge: challenge, state: '',
+  }, { authorization: 'Bearer ' + member.token });
+  const code = new URL((await consent()).json.redirect_to).searchParams.get('code');
+  const grant = (await http('POST', '/oauth/token',
+    { grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: verifier })).json;
+  const run = () => http('POST', '/mcp', rpc(43, 'tools/list', {}), { authorization: 'Bearer ' + grant.access_token });
+  const access = (await http('GET', url + '/access')).json;
+  const role = { id: crypto.randomUUID(), color: '#442277', name: 'Offline', rules: { mcpUse: false } };
+  const update = (version, overrides) => http('PUT', url + '/access', {
+    version, policy: { defaults: {}, roles: [role] },
+    assignments: [{ id: member.user.id, roles: [role.id], overrides }],
+  });
+  check('viewer can connect before a restriction', (await run()).status === 200);
+  const restricted = await update(access.version, {});
+  check('MCP deny blocks current token and new consent',
+    restricted.status === 200 && (await run()).status === 403 && (await consent()).status === 403);
+  check('member exception restores MCP within existing scope',
+    (await update(restricted.json.version, { mcpUse: true })).status === 200 && (await run()).status === 200);
+  const change = async (action) => {
+    const roster = (await http('GET', url + '/members')).json;
+    const version = [...roster.members, ...roster.suspended].find(m => m.id === member.user.id).membership_version;
+    return http('POST', url + '/members/' + member.user.id + '/lifecycle', { action, version });
+  };
+  check('suspended connections pause until restored', (await change('suspend')).status === 200 &&
+    (await run()).status === 403 && (await change('restore')).status === 200 && (await run()).status === 200);
+  await change('remove');
+  await http('POST', url + '/invite', { email, role: 'viewer' });
+  check('readmission does not revive removed tokens', (await run()).status === 401);
+}
+
 // ---------- 11. manifest ----------
 {
   const doc = await fetch(BASE + '/mcp/docs.json').then((r) => r.json());

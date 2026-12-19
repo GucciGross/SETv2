@@ -472,6 +472,74 @@ token = reg.json.token;
 const viewerComment = await call('POST', `/pages/${home.id}/comments`, { body: 'viewer tries' });
 check('viewer cannot comment (403)', viewerComment.status === 403);
 
+// A custom role grants only the selected actions. Older edits must not overwrite it.
+const accessPath = `/spaces/${team.id}/access`;
+const resetPath = `/spaces/${team.id}/members/${smokeId}/reset`;
+check('viewer cannot edit access or send reset emails',
+  (await call('GET', accessPath)).status === 403 && (await call('POST', resetPath, {})).status === 403);
+token = demoToken2;
+const studio = (await call('GET', accessPath)).json;
+const coach = { id: crypto.randomUUID(), name: 'Coach', color: '#4488cc', rules: { progress: true, comment: true, notebooks: true, rows: true, files: true, mcpAudit: true, aiUse: false, google: true } };
+const access = { version: studio.version, policy: { defaults: {}, roles: [coach] },
+  assignments: studio.members.filter(m => m.role !== 'owner').map(m => ({
+    id: m.id, roles: m.id === smokeId ? [coach.id] : [], overrides: m.id === smokeId ? { comment: false } : {},
+  })) };
+const saveAccess = body => call('PUT', accessPath, body);
+check('reject unknown permissions', (await saveAccess({ ...access, policy: { ...access.policy, defaults: { owner: true } } })).status === 400);
+check('reject assigning a nonmember', (await saveAccess({ ...access, assignments: [...access.assignments,
+  { id: crypto.randomUUID(), roles: [], overrides: {} }] })).status === 409);
+check('save and retry scoped role', (await saveAccess(access)).status === 200 && (await saveAccess(access)).status === 200);
+check('reject stale role overwrite', (await saveAccess({ ...access, policy: { ...access.policy, defaults: { pages: true } } })).status === 409);
+check('owner cannot receive a member reset', (await call('POST', `/spaces/${team.id}/members/${user.id}/reset`, {})).status === 404);
+token = reg.json.token;
+check('viewer cannot save roles', (await saveAccess(access)).status === 403);
+check('role grants progress without assignment or comment access',
+  (await call('GET', `/paths/${pathId0}/progress/all`)).status === 200 &&
+  (await call('PATCH', `/paths/${pathId0}/assign`, { assignees: [] })).status === 403 &&
+  (await call('POST', `/pages/${home.id}/comments`, { body: 'Member exception' })).status === 403);
+check('custom role does not grant billing or settings access',
+  (await call('PATCH', `/spaces/${team.id}/settings`, { settings: { surfaces: { coding: true } } })).status === 403);
+
+check('custom role separates notebooks, files, database creation and AI chat',
+  (await call('POST', `/spaces/${team.id}/notebooks`, { title: 'Review' })).status === 200 &&
+  (await call('GET', `/spaces/${team.id}/files/storage`)).status === 200 &&
+  (await call('POST', '/databases', { spaceId: team.id, name: 'Review' })).status === 403 &&
+  (await call('POST', `/spaces/${team.id}/chat`, { message: 'test' })).status === 404);
+const scopedRow = (await call('POST', `/databases/${dbs[0].id}/rows`, { createPage: false })).json.row;
+check('edit database rows without schema access', !!scopedRow &&
+  (await call('PATCH', `/databases/${dbs[0].id}`, { name: 'Unapproved' })).status === 403 &&
+  (await call('DELETE', `/rows/${scopedRow.id}`)).status === 200);
+check('integration settings grant cannot change unrelated settings',
+  (await call('PATCH', `/spaces/${team.id}/settings`, { settings: { googleDrive: false } })).status === 200 &&
+  (await call('PATCH', `/spaces/${team.id}/settings`, { settings: { googleDrive: true, unrelated: true } })).status === 403);
+check('MCP inspection does not grant revocation',
+  (await call('GET', `/spaces/${team.id}/mcp/stats`)).status === 200 &&
+  (await call('POST', `/spaces/${team.id}/mcp/tokens/${crypto.randomUUID()}/revoke`)).status === 403);
+
+token = demoToken2;
+const temporary = (await call('POST', '/spaces', { name: 'Membership test' })).json.space;
+const tempPath = '/spaces/' + temporary.id;
+const tempMember = tempPath + '/members/' + smokeId;
+const membership = async () => {
+  const list = (await call('GET', tempPath + '/members')).json;
+  return [...list.members, ...list.suspended].find(m => m.id === smokeId);
+};
+const lifecycle = (action, version) => call('POST', tempMember + '/lifecycle', { action, version });
+const addMember = () => call('POST', tempPath + '/invite', { email: reg.json.user.email, role: 'viewer' });
+await addMember();
+const firstVersion = (await membership()).membership_version;
+check('suspend and reject stale retry', (await lifecycle('suspend', firstVersion)).status === 200 &&
+  (await lifecycle('suspend', firstVersion)).status === 409 && (await addMember()).status === 403);
+token = reg.json.token;
+check('suspension is local to one workspace', (await call('GET', tempPath + '/pages')).status === 404 &&
+  (await call('GET', `/spaces/${team.id}/pages`)).status === 200);
+token = demoToken2;
+check('restore and remove', (await lifecycle('restore', (await membership()).membership_version)).status === 200 &&
+  (await lifecycle('remove', (await membership()).membership_version)).status === 200 && !await membership());
+await addMember();
+check('old removal cannot affect a new membership', (await lifecycle('remove', firstVersion)).status === 409);
+check('transfer primary ownership', (await lifecycle('transfer', (await membership()).membership_version)).status === 200 &&
+  (await membership()).super_admin && (await call('GET', tempPath + '/access')).status === 403);
 // upgrade to editor, comment, owner gets a notification
 token = demoToken2;
 await call('PATCH', `/spaces/${team.id}/members/${smokeId}`, { role: 'editor' });
@@ -653,5 +721,23 @@ check('H5P workspace library is permission-scoped', h5pList.status === 200 && Ar
     (await discard()).status === 200 && (await call('PUT', item, initial)).status === 409 && (await call('GET', item)).status === 404);
   token = demoToken2;
 }
+
+// Exercise recovery without a mail provider using only the synthetic account.
+token = reg.json.token;
+const security = (action, currentPassword, password) => call('POST', '/auth/security', { action, currentPassword, password });
+check('reject wrong current password', (await security('code', 'incorrect')).status === 403);
+const firstCode = (await security('code', 'password123')).json.code;
+const nextCode = (await security('code', 'password123')).json.code;
+const resetCode = code => call('POST', '/auth/reset', { token: code, password: 'replacement-pass' });
+check('replacing a recovery code revokes the previous code', firstCode && nextCode && (await resetCode(firstCode)).status === 400);
+const race = await Promise.all([resetCode(nextCode), resetCode(nextCode)]);
+check('concurrent code use succeeds once', race.map(r => r.status).sort().join() === '200,400');
+check('reset signs out old session', (await call('GET', '/auth/me')).status === 401);
+const signIn = password => call('POST', '/auth/login', { email: 'smoke@test.local', password });
+token = (await signIn('replacement-pass')).json.token;
+check('signed-in password change', (await security('password', 'replacement-pass', 'updated-password')).status === 200);
+check('old session and old password fail', (await call('GET', '/auth/me')).status === 401 && (await signIn('replacement-pass')).status === 401);
+token = (await signIn('updated-password')).json.token;
+check('sign out everywhere', (await security('logout', 'updated-password')).status === 200 && (await call('GET', '/auth/me')).status === 401);
 
 console.log(process.exitCode ? 'SMOKE TEST FAILED' : 'ALL SMOKE TESTS PASSED');

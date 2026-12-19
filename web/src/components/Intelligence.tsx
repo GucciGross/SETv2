@@ -5,6 +5,8 @@ import { api } from '../lib/api';
 
 type Status = {
   owner: boolean;
+  manageModels?: boolean;
+  verifySources?: boolean;
   enabled: boolean;
   model?: string;
   provider?: string;
@@ -219,7 +221,7 @@ export default function Intelligence({ spaceId }: { spaceId: string }) {
                 <p className="mb-2 text-xs text-set-dim">{h.reasons.join(' · ')}</p>
                 {!['collection', 'linked'].includes(h.kind) && (
                   <div className="flex flex-wrap gap-2">
-                    {['useful', 'irrelevant', ...(status?.owner ? ['verified', 'superseded'] : [])].map(
+                    {['useful', 'irrelevant', ...(status?.owner || status?.verifySources ? ['verified', 'superseded'] : [])].map(
                       (v) => (
                         <button
                           key={v}
@@ -300,7 +302,7 @@ export default function Intelligence({ spaceId }: { spaceId: string }) {
                 {status.metrics.latency || 0} ms average · {status.metrics.reranked || 0} reranked
               </p>
             )}
-            {status.owner && (
+            {(status.owner || status.manageModels) && (
               <Link className="set-btn" to={'/app/space/' + spaceId + '/settings?tab=intelligence'}>
                 Manage models
               </Link>

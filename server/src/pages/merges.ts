@@ -137,7 +137,7 @@ export const mergeTool = {
 export async function mergeRoutes(app: FastifyInstance) {
   app.get('/spaces/:spaceId/merges', async (req, reply) => {
     const { spaceId } = req.params as { spaceId: string };
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'merge'))) return;
     const merges = await q(
       `SELECT m.id,m.title,m.explanation,m.sources,m.markdown,m.agent_name,m.state,m.result_id,u.name AS sponsor
       FROM page_merges m LEFT JOIN users u ON u.id=m.sponsor
@@ -149,7 +149,7 @@ export async function mergeRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/merges/:id', async (req, reply) => {
     const { spaceId, id } = req.params as { spaceId: string; id: string };
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'merge'))) return;
     const user = req.user!.id;
     const { state } = z
       .object({ state: z.enum(['approved', 'rejected', 'undone']) })

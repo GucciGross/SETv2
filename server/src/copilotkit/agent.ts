@@ -75,7 +75,7 @@ export class SetAgent extends AbstractAgent {
           if (!spaceId) throw new Error('No spaceId provided (forwardedProps.spaceId)');
 
           // Membership gate — parity with the legacy requireSpace guard.
-          if (!(await getRole(user.id, spaceId))) throw new Error('Workspace access is unavailable.');
+          if (!(await getRole(user.id, spaceId, 'aiUse'))) throw new Error('Workspace access is unavailable.');
 
           const lastUser = [...input.messages].reverse().find((m) => m.role === 'user');
           const message = lastUser ? messageText(lastUser) : '';

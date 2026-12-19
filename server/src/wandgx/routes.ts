@@ -52,7 +52,7 @@ function verifyWebhook(req: any, reply: FastifyReply): boolean {
 export async function wandgxRoutes(app: FastifyInstance) {
   app.post('/spaces/:spaceId/wandgx/builds', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'builds'))) return;
     if (!(await requireSurface(reply, spaceId, 'wandgx'))) return;
     const body = z
       .object({
@@ -88,7 +88,7 @@ export async function wandgxRoutes(app: FastifyInstance) {
   // sit side by side for comparison.
   app.post('/spaces/:spaceId/wandgx/variants', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'builds'))) return;
     if (!(await requireSurface(reply, spaceId, 'wandgx'))) return;
     const body = z
       .object({

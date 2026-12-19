@@ -46,7 +46,7 @@ export async function companionRoutes(app: FastifyInstance) {
   // ---- user API ---------------------------------------------------------
   app.get('/spaces/:spaceId/companion/tokens', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'companion'))) return;
     const rows = await q(
       `SELECT id, name, left(token, 8) AS token_prefix, created_at, last_used_at, revoked_at
        FROM companion_tokens WHERE space_id = $1 ORDER BY created_at DESC`,
@@ -57,7 +57,7 @@ export async function companionRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/companion/tokens', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'companion'))) return;
     const body = z.object({ name: z.string().max(60).optional() }).parse(req.body ?? {});
     const token = randomBytes(24).toString('hex');
     const row = await one<any>(
@@ -72,14 +72,14 @@ export async function companionRoutes(app: FastifyInstance) {
     const id = (req.params as any).id;
     const row = await one<{ space_id: string }>(`SELECT space_id FROM companion_tokens WHERE id = $1`, [id]);
     if (!row) return reply.code(404).send({ error: 'Token not found' });
-    if (!(await requireSpace(req, reply, row.space_id, 'owner'))) return;
+    if (!(await requireSpace(req, reply, row.space_id, 'owner', 'companion'))) return;
     await q(`UPDATE companion_tokens SET revoked_at = now() WHERE id = $1`, [id]);
     return { ok: true };
   });
 
   app.post('/spaces/:spaceId/teach', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'teach'))) return;
     const body = z
       .object({
         title: z.string().min(1).max(200),
@@ -163,7 +163,7 @@ export async function companionRoutes(app: FastifyInstance) {
 
   app.delete('/spaces/:spaceId/companion/captures/:id', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'companion'))) return;
     const id = (req.params as any).id;
     const row = await one<{ file: string }>(`SELECT file FROM captures WHERE id = $1 AND space_id = $2`, [id, spaceId]);
     if (!row) return reply.code(404).send({ error: 'Capture not found' });

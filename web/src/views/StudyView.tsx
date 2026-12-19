@@ -13,8 +13,9 @@ const md = (s: string) => ({ __html: marked.parse(s ?? '', { async: false }) as 
 export default function StudyView() {
   const { deckId, spaceId } = useParams();
   const navigate = useNavigate();
+  const granted = useApp(s => s.spaces.find(item => item.id === spaceId)?.permissions?.includes('h5p'));
   const role = useApp((state) => state.spaces.find((space) => space.id === spaceId)?.role);
-  const canEdit = role === 'owner' || role === 'editor';
+  const canEdit = role === 'owner' || role === 'editor' || !!granted;
   const [h5pError, setH5pError] = useState('');
   const [converting, setConverting] = useState(false);
   const [deck, setDeck] = useState<any>(null);

@@ -10,9 +10,26 @@ import { config } from '../config.js';
 import { sendMail, htmlEmail } from '../lib/mail.js';
 import { authRateLimited } from './rate-limit.js';
 import { presentedSession, revokeSession } from './session.js';
-import { deploymentSettings } from '../deployment.js';
+import { delegatedUser } from '../lib/delegation.js';
 import { isCloud } from '../lib/cloud-access.js';
 import { previewEnabled, CLOUD_NOT_READY } from './preview.js';
+
+const newPassword = z.string().min(8).max(200).refine(p => Buffer.byteLength(p) <= 72,
+  'Use at least 8 characters and at most 72 UTF-8 bytes.');
+
+export async function sendReset(user: { id: string; email: string }) {
+  if (!config.smtp.host && !config.forwardEmail.apiKey) return false;
+  const token = crypto.randomBytes(32).toString('hex');
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  await q(`INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '1 hour')`, [user.id, hash]);
+  const link = `${config.appUrl.replace(/\/+$/, '')}/reset?token=${token}`;
+  const { sent } = await sendMail({
+    to: user.email, subject: 'SET password reset',
+    text: `Reset your SET password:\n\n${link}\n\nThis link expires in 1 hour.`,
+    html: htmlEmail('Reset your password', 'A reset was requested for your SET account. This link expires in 1 hour. Ignore this email to keep your current password.', { label: 'Choose a new password', url: link }),
+  });
+  return sent;
+}
 
 const creds = z.object({
   email: z.string().email(),
@@ -112,29 +129,18 @@ export async function authRoutes(app: FastifyInstance) {
     if (await authRateLimited(req.routeOptions.url ?? 'unknown', req.ip, 5)) return reply.code(429).send({ error: 'Too many attempts' });
     const body = z.object({ email: z.string().email() }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: 'Invalid email' });
-    const user = await one<any>(`SELECT id, email, name FROM users WHERE email = $1`, [body.data.email.toLowerCase()]);
-    if (user) {
-      const token = crypto.randomBytes(32).toString('hex');
-      const hash = crypto.createHash('sha256').update(token).digest('hex');
-      await q(`INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '1 hour')`, [user.id, hash]);
-      const link = `${config.appUrl.replace(/\/+$/, '')}/reset?token=${token}`;
-      const { sent } = await sendMail({
-        to: user.email, subject: 'SET password reset',
-        text: `Reset your SET password:\n\n${link}\n\nThis link expires in 1 hour.`,
-        html: htmlEmail('Reset your password', 'Someone (hopefully you) asked to reset the password for this SET account. The link below expires in 1 hour.', { label: 'Choose a new password', url: link }),
-      });
-      if (!sent) {
-        if (deploymentSettings().exposure === 'private' && process.env.SET_LOG_AUTH_LINKS === '1') console.log(`[auth] private development reset link: ${link}`);
-        else req.log.warn('Password-reset delivery failed; check the configured mail transport. No token was logged.');
-      }
+    const email = body.data.email.toLowerCase();
+    if (!await authRateLimited('reset-recipient', email, 5, 15 * 60_000)) {
+      const user = await one<{ id: string; email: string }>(`SELECT id, email, name FROM users WHERE email = $1`, [email]);
+      if (user && !await sendReset(user)) req.log.warn('Password-reset mail unavailable. Check the mail transport.');
     }
     return { ok: true }; // Do not disclose account existence or delivery status.
   });
 
   app.post('/auth/reset', async (req, reply) => {
     if (await authRateLimited(req.routeOptions.url ?? 'unknown', req.ip, 5)) return reply.code(429).send({ error: 'Too many attempts' });
-    const body = z.object({ token: z.string().min(32).max(256), password: z.string().min(8).max(200) }).safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: 'Invalid token or password (min 8 characters)' });
+    const body = z.object({ token: z.string().min(32).max(256), password: newPassword }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'Check your link or code and use at least 8 characters (maximum 72 UTF-8 bytes).' });
     const hash = crypto.createHash('sha256').update(body.data.token).digest('hex');
     const newHash = await bcrypt.hash(body.data.password, 10);
     const client = await pool.connect();
@@ -142,17 +148,66 @@ export async function authRoutes(app: FastifyInstance) {
       await client.query('BEGIN');
       const reset = (await client.query(
         `SELECT user_id FROM password_resets WHERE token_hash = $1 AND NOT used AND expires_at > now()`, [hash])).rows[0];
-      if (!reset) { await client.query('ROLLBACK'); return reply.code(400).send({ error: 'This reset link is invalid or has expired' }); }
+      if (!reset) { await client.query('ROLLBACK'); return reply.code(400).send({ error: 'This link or recovery code is invalid or has expired' }); }
       // Lock the account first: multiple different reset links cannot deadlock each other.
       await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [reset.user_id]);
       const consumed = await client.query(
         `UPDATE password_resets SET used = true WHERE token_hash = $1 AND NOT used AND expires_at > now() RETURNING id`, [hash]);
-      if (!consumed.rows.length) { await client.query('ROLLBACK'); return reply.code(400).send({ error: 'This reset link is invalid or has expired' }); }
+      if (!consumed.rows.length) { await client.query('ROLLBACK'); return reply.code(400).send({ error: 'This link or recovery code is invalid or has expired' }); }
       // The migration's trigger increments session_version atomically with the password.
       await client.query(`UPDATE users SET password_hash = $2 WHERE id = $1`, [reset.user_id, newHash]);
       await client.query(`UPDATE password_resets SET used = true WHERE user_id = $1`, [reset.user_id]);
       await client.query('COMMIT');
       return { ok: true };
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+  });
+
+  // Changing credentials requires a personal bearer and proof of the current
+  // password, even if the caller already owns the workspace or the site.
+  app.post('/auth/security', async (req, reply) => {
+    const session = presentedSession(req);
+    if (!session || !req.headers.authorization?.startsWith('Bearer ') || delegatedUser(req))
+      return reply.code(403).send({ error: 'Sign in personally to change your account.' });
+    reply.header('Cache-Control', 'no-store');
+    if (await authRateLimited('account-security', session.userId, 8))
+      return reply.code(429).send({ error: 'Too many attempts. Try again in a minute.' });
+    const currentPassword = z.string().min(8).max(200);
+    const body = z.discriminatedUnion('action', [
+      z.object({ action: z.literal('password'), currentPassword, password: newPassword }).strict(),
+      z.object({ action: z.literal('code'), currentPassword }).strict(),
+      z.object({ action: z.literal('revoke'), currentPassword }).strict(),
+      z.object({ action: z.literal('logout'), currentPassword }).strict(),
+    ]).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'Check your passwords. Use at least 8 characters and at most 72 UTF-8 bytes for the new password.' });
+    const user = await one<{ password_hash: string }>(
+      'SELECT password_hash FROM users WHERE id=$1 AND session_version=$2', [session.userId, session.version]);
+    if (!user || !await bcrypt.compare(body.data.currentPassword, user.password_hash))
+      return reply.code(403).send({ error: 'Check your current password and try again.' });
+    const change = body.data;
+    if (change.action === 'password' && await bcrypt.compare(change.password, user.password_hash))
+      return reply.code(400).send({ error: 'Choose a different password.' });
+    const hash = change.action === 'password' ? await bcrypt.hash(change.password, 10) : null;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const locked = await client.query('SELECT id FROM users WHERE id=$1 AND session_version=$2 FOR UPDATE',
+        [session.userId, session.version]);
+      if (!locked.rowCount) {
+        await client.query('ROLLBACK');
+        return reply.code(409).send({ error: 'Account changed. Sign in again.' });
+      }
+      const code = change.action === 'code' ? crypto.randomBytes(24).toString('hex') : undefined;
+      if (hash) await client.query('UPDATE users SET password_hash=$2 WHERE id=$1', [session.userId, hash]);
+      if (change.action === 'logout')
+        await client.query('UPDATE users SET session_version=session_version+1 WHERE id=$1', [session.userId]);
+      else await client.query('UPDATE password_resets SET used=true WHERE user_id=$1 AND NOT used AND (recovery_code OR $2)',
+        [session.userId, !!hash]);
+      if (code) await client.query(
+        `INSERT INTO password_resets(user_id,token_hash,expires_at,recovery_code) VALUES($1,$2,now()+interval '1 year',true)`,
+        [session.userId, crypto.createHash('sha256').update(code).digest('hex')]);
+      await client.query('COMMIT');
+      return { ok: true, code };
     } catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }
   });

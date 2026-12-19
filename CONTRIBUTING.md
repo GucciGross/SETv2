@@ -42,6 +42,13 @@ The default URL is `http://127.0.0.1:5173`. For another local Vite port set `SET
 - In notebook chat, omit the session ID on the first request. Match numbered references to the final response's citations and the current notebook's sources. Render source text as plain text. Retrieval alone does not establish that the answer cites a passage.
 - Run `python3 web/scripts/workspace-design-smoke.py` against loopback Vite. It checks role-specific actions, retry after a failed request, focus restoration, search dismissal, both themes and phone widths down to 320px. Set `SET_DESIGN_SCREENSHOTS` to an output directory outside the checkout to capture four synthetic views. No sign-in or service credentials are needed.
 
+## Account and role tests
+
+On a fresh disposable Community stack with local registration open and no mail provider, run
+`SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 python3 web/scripts/access-smoke.py` using the isolated loopback port.
+This writes three synthetic accounts, a workspace, memberships and a custom role, exercises suspension, restoration, removal and ownership transfer, then resets a test password.
+The Cloud smoke suite uses the local mail fixture to verify owner-requested resets and role isolation.
+
 ## Training imports and practice
 
 Import and draft routes require editor or owner access and Learning Paths enabled. Treat source text as data. Prepare recall for newly uploaded structured lessons in the browser. Show editable questions before saving. Preserve imported answers and never regenerate removed questions on resume. `GET /api/paths/:id/revision-preview` reads current lessons and warnings without changing the source. A revision creates independent pages only when published. The clone API and MCP tool `clone_learning_path` share the original pages.

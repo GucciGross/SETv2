@@ -6,6 +6,7 @@ import { canAddWorkspace, loadCloudPlans, planCapacity, planName, planPrice, wor
 import { useApp, type CloudPlanId, type CloudSubscription, type Space } from '../stores/app';
 import { AuthFrame } from '../views/PublicEntry';
 import { confirmDialog, ConfirmHost } from './Confirm';
+import AccountSecurity from './AccountSecurity';
 import './cloudSubscription.css';
 
 type Props = { space: Space; cloud: CloudSubscription };
@@ -383,6 +384,10 @@ export function WorkspaceAccess({ space, cloud }: Props) {
           </Link>
         ))}
       </nav>}
+      <details className="mt-5">
+        <summary className="cursor-pointer py-3 text-sm font-semibold">Account security</summary>
+        <AccountSecurity />
+      </details>
       <button className="set-btn-ghost mx-auto mt-5 flex min-h-11 items-center gap-2" onClick={logout}>
         <LogOut size={15} aria-hidden /> Sign out
       </button>

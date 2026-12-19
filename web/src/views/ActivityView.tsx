@@ -18,7 +18,12 @@ const ICONS: Record<string, any> = {
   assigned: GraduationCap,
   source_added: BookOpen,
   member_joined: UserPlus,
+  member_suspended: Shield, member_restored: Shield, member_removed: Shield, ownership_transferred: Shield,
   member_role_changed: Shield,
+  workspace_access_changed: Shield,
+  member_reset_sent: Shield,
+  comment_moderated: MessageSquare,
+  surfaces_changed: Boxes,
   model_added: Boxes,
   share_created: Share2,
   share_revoked: Ban,
@@ -40,7 +45,11 @@ const FILTERS: [string, string][] = [
   ['source_added', 'Sources'],
   ['web_clipped', 'Web clips'],
   ['member_joined', 'Members invited'],
-  ['member_role_changed', 'Role changes'],
+  ['member_role_changed', 'Base role changes'],
+  ['workspace_access_changed', 'Workspace access'],
+  ['member_reset_sent', 'Reset emails'],
+  ['comment_moderated', 'Comment moderation'],
+  ['surfaces_changed', 'Learning tools'],
   ['share_created', 'Links published'],
   ['share_revoked', 'Links revoked'],
   ['gradebook_exported', 'Gradebook exports'],
@@ -59,6 +68,16 @@ function describe(a: any): string {
     case 'assigned': return `assigned ${p.assignees} member(s) to "${p.title}"${p.dueDate ? ` (due ${String(p.dueDate).slice(0, 10)})` : ''}`;
     case 'source_added': return `added ${p.count} source(s) to a notebook${p.names?.length ? `: ${p.names.join(', ')}` : ''}`;
     case 'member_joined': return `invited ${p.email} as ${p.role}`;
+    case 'member_suspended': return 'suspended ' + (p.email ?? p.userId);
+    case 'member_restored': return 'restored access for ' + (p.email ?? p.userId);
+    case 'member_removed': return 'removed ' + (p.email ?? p.userId);
+    case 'ownership_transferred': return 'transferred ownership to ' + (p.email ?? p.userId);
+    case 'workspace_access_changed': return p.membersChanged
+      ? `updated workspace access and changed ${p.membersChanged} member assignment${p.membersChanged === 1 ? '' : 's'}`
+      : 'updated workspace roles or defaults';
+    case 'member_reset_sent': return 'sent a password reset email to a workspace member';
+    case 'comment_moderated': return 'removed a comment';
+    case 'surfaces_changed': return 'changed which learning tools are available';
     case 'member_role_changed': return `changed ${p.email}'s role to ${p.role}`;
     case 'model_added': return `added a 3D model "${p.name}"`;
     case 'share_created': return `published "${p.title}" to a public link`;

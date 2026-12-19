@@ -21,7 +21,8 @@ export async function copilotVoiceRoutes(app: FastifyInstance) {
   app.post('/copilot/voice/transcribe', async (req, reply) => {
     const user = await requireUser(req, reply);
     if (!user) return;
-    if (isCloud() && !(await requireSpace(req, reply, (req.query as any).spaceId))) return;
+    const spaceId = (req.query as { spaceId?: string }).spaceId;
+    if ((isCloud() || spaceId) && !(await requireSpace(req, reply, spaceId, 'viewer', 'aiUse'))) return;
     if (!transcriptionConfigured()) return reply.code(503).send({ error: 'No speech-to-text provider is configured.' });
     if (inFlight.has(user.id) || inFlight.size >= 8) return reply.code(429).send({ error: 'Another transcription is in progress. Try again shortly.' });
     inFlight.add(user.id);

@@ -60,13 +60,13 @@ export async function clipRoutes(app: FastifyInstance) {
     let targetSpace = spaceId ?? null;
     if (targetSpace) {
       const member = await one<{ id: string }>(
-        `SELECT space_id AS id FROM memberships WHERE user_id = $1 AND space_id = $2`,
+        `SELECT space_id AS id FROM memberships WHERE user_id = $1 AND space_id = $2 AND (role='owner' OR COALESCE((access_rules->>'clip')::boolean,true))`,
         [userId, targetSpace]
       );
       if (!member) return reply.code(403).send({ error: 'You are not a member of that space' });
     } else {
       const first = await one<{ id: string }>(
-        `SELECT space_id AS id FROM memberships WHERE user_id = $1 ORDER BY created_at LIMIT 1`,
+        `SELECT space_id AS id FROM memberships WHERE user_id = $1 AND (role='owner' OR COALESCE((access_rules->>'clip')::boolean,true)) ORDER BY created_at LIMIT 1`,
         [userId]
       );
       if (!first) return reply.code(400).send({ error: 'No space to clip into' });

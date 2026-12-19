@@ -38,7 +38,7 @@ type State = {
   rerankingModel: string | null;
   chatModel: string | null;
 };
-type Info = { state: State; owner: boolean; enabled: boolean };
+type Info = { state: State; owner: boolean; manageModels?: boolean; enabled: boolean };
 type Server = { kind: string; baseUrl: string; models: string[] };
 const labels = { chat: 'Answer generation', embedding: 'Embedding', reranking: 'Reranking' };
 const empty: Config = {
@@ -77,7 +77,7 @@ export default function ModelSettings({
   async function load() {
     const i = await api.get<Info>(path);
     setInfo(i);
-    if (!i.owner) return;
+    if (!i.owner && !i.manageModels) return;
     const c = await api.get<Catalog>(path + '/models');
     setCatalog(c);
     const provider = c.providers.find((p) => p.embed_model);
@@ -370,7 +370,7 @@ export default function ModelSettings({
           </div>
         </fieldset>
       )}
-      {!onboarding && !info?.owner && info && <p>Workspace owners can change models.</p>}
+      {!onboarding && !info?.owner && !info?.manageModels && info && <p>Ask an owner for access to configure intelligence.</p>}
       {!onboarding && (
         <button type="button" className="set-btn" disabled={busy} onClick={() => run(load)}>
           Refresh status

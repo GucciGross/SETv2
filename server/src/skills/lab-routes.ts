@@ -1,3 +1,4 @@
+import { hasGrant } from '../spaces/permissions.js';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import AdmZip from 'adm-zip';
 import { requireSpace } from '../lib/http.js';
@@ -10,10 +11,11 @@ export async function skillLabRoutes(app: FastifyInstance) {
     async (req: FastifyRequest, reply: FastifyReply) => {
       try {
         const spaceId = (req.params as { spaceId: string }).spaceId;
-        const role = await requireSpace(req, reply, spaceId, write ? 'editor' : 'viewer');
+        const role = await requireSpace(req, reply, spaceId, write ? 'editor' : 'viewer', write ? 'skills' : undefined);
         if (!role) return;
         reply.header('Cache-Control', 'no-store');
-        return await action({ spaceId, role, userId: req.user!.id }, req, reply);
+        const canManageSkills = write || role !== 'viewer' || await hasGrant(spaceId, req.user!.id, 'skills');
+        return await action({ spaceId, role, canManageSkills, userId: req.user!.id }, req, reply);
       } catch (error) {
         if (error instanceof SkillLabError) return reply.code(error.statusCode).send({ error: error.message });
         req.log.error({ errorType: error instanceof Error ? error.name : 'unknown' }, 'Skill Lab request failed');
@@ -22,7 +24,7 @@ export async function skillLabRoutes(app: FastifyInstance) {
     };
   const id = (req: FastifyRequest) => (req.params as { id: string }).id;
   const base = '/spaces/:spaceId/skill-drafts';
-  app.get(base, handle(false, async ctx => ({ drafts: await skillLab.list(ctx), limit: 50, canEdit: ['owner', 'editor'].includes(ctx.role) })));
+  app.get(base, handle(false, async ctx => ({ drafts: await skillLab.list(ctx), limit: 50, canEdit: ctx.canManageSkills })));
   app.post(base, handle(true, async (ctx, req, reply) => reply.code(201).send({ draft: await skillLab.compile(ctx, req.body) })));
   app.get(base + '/:id', handle(false, async (ctx, req) => ({ draft: await skillLab.get(ctx, id(req)) })));
   app.post(base + '/:id/revisions', handle(true, async (ctx, req, reply) => reply.code(201).send({ draft: await skillLab.revise(ctx, id(req), req.body) })));

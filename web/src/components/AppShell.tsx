@@ -103,7 +103,7 @@ function NavGroup({ label, items, surfaces, railMode, onNavigate }: { label: str
   );
 }
 
-function PageTree({ canEdit }: { canEdit: boolean }) {
+function PageTree({ canEdit, canTrash }: { canEdit: boolean; canTrash: boolean }) {
   const { spaceId: routeSpaceId, pageId } = useParams();
   const pages = useApp((s) => s.pages);
   const createPage = useApp((s) => s.createPage);
@@ -154,7 +154,7 @@ function PageTree({ canEdit }: { canEdit: boolean }) {
           >
             <FilePlus size={13} />
           </button>}
-          {canEdit && <button
+          {canTrash && <button
             className="opacity-0 group-hover:opacity-100 p-1 text-set-dim hover:text-set-err"
             title="Delete"
             onClick={async (e) => {
@@ -233,6 +233,8 @@ export function AppShellInner() {
   const currentSpace = spaces.find(s => s.id === searchSpaceId);
   const role = currentSpace?.role;
   const canEdit = searchSpaceId === currentSpaceId && (role === 'editor' || role === 'owner');
+  const canWritePages = canEdit || (searchSpaceId === currentSpaceId && !!currentSpace?.permissions?.includes('pages'));
+  const canTrash = canEdit || (searchSpaceId === currentSpaceId && !!currentSpace?.permissions?.includes('trash'));
   const simple = shellMode === 'simple';
 
   // "?" anywhere (outside a text field) opens the keyboard cheat sheet;
@@ -599,7 +601,7 @@ export function AppShellInner() {
             ))}
           </nav>
 
-          {canEdit && <div className="set-quick-actions">
+          {canWritePages && <div className="set-quick-actions">
             <button className="set-btn" title="New page" aria-label="New page" data-tour="new-page"
               onClick={async () => {
                 const page = await createPage({ spaceId: currentSpaceId!, title: 'Untitled' });
@@ -608,7 +610,7 @@ export function AppShellInner() {
               }}>
               <FilePlus size={15} /> {!railMode && 'Page'}
             </button>
-            <button className="set-btn" title="Today's daily note" aria-label="Today's daily note"
+            {canEdit && <><button className="set-btn" title="Today's daily note" aria-label="Today's daily note"
               onClick={async () => {
                 const { page } = await api.post(`/spaces/${currentSpaceId}/daily`);
                 useApp.getState().loadPages(currentSpaceId!);
@@ -620,7 +622,7 @@ export function AppShellInner() {
             <button className="set-btn" aria-label="Record audio" title="Record audio — it becomes a transcript, notes and study material"
               onClick={() => { setMobileNav(false); setRecordOpen(true); }}>
               <Mic size={15} /> {!railMode && 'Record'}
-            </button>
+            </button></>}
           </div>}
           {simple && (
             <button className="set-nav-link w-full" aria-label="Ask SET" data-hint={railMode ? '' : undefined}
@@ -670,13 +672,13 @@ export function AppShellInner() {
 
           {pagesOpen && !railMode && !simple && (
             <div onClick={() => mobileNav && setMobileNav(false)}>
-              <PageTree canEdit={canEdit} />
+              <PageTree canEdit={canWritePages} canTrash={canTrash} />
             </div>
           )}
 
           {!simple && (
             <div className={`flex items-center pt-2 text-xs text-set-dim ${railMode ? 'flex-col' : 'gap-1'}`}>
-              {canEdit && <>
+              {(canEdit || currentSpace?.permissions?.includes('imports')) && <>
                 <button aria-label="Import .md" data-hint={railMode ? '' : undefined} data-hint-side="right" className="set-btn-ghost flex items-center gap-1" onClick={() => fileRef.current?.click()}>
                   <Import size={13} /> {!railMode && 'Import .md'}
                 </button>
@@ -696,7 +698,7 @@ export function AppShellInner() {
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{user?.name}</p>
-              <p className="text-xs capitalize text-set-dim">{role}</p>
+              <p className="truncate text-xs capitalize text-set-dim">{currentSpace?.roleNames?.[0]?.name || role}</p>
             </div>
           </>}
           <button className="set-btn-ghost" title="Settings" aria-label="Settings"
@@ -717,7 +719,7 @@ export function AppShellInner() {
               <div key={p.id} className="flex items-center gap-2 py-1.5 text-sm">
                 <span>{p.icon ?? ''}</span>
                 <span className="flex-1 truncate">{p.title}</span>
-                {canEdit && <button className="set-btn-ghost" onClick={async () => {
+                {canTrash && <button className="set-btn-ghost" onClick={async () => {
                   await api.post(`/pages/${p.id}/restore`);
                   openTrash();
                   useApp.getState().loadPages(currentSpaceId!);

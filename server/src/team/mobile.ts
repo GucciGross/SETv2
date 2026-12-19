@@ -68,7 +68,7 @@ export async function deliver(send: typeof fetch = fetch) {
 export function mobileRoutes(app: FastifyInstance) {
   app.post('/spaces/:spaceId/capture', async (req, reply) => {
     const { spaceId } = req.params as { spaceId: string };
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'capture'))) return;
     const b = z
       .object({
         requestId: z.string().uuid(),

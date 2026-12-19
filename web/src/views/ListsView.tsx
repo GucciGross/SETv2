@@ -179,6 +179,7 @@ export function PagesList() {
   const navigate = useNavigate();
   const { pages, createPage, loadPages, spaces } = useApp();
   const role = spaces.find(s => s.id === spaceId)?.role;
+  const grants = spaces.find(space => space.id === spaceId)?.permissions;
   const canEdit = role === 'owner' || role === 'editor';
   const [importing, setImporting] = useState(false);
   const [codegraphOpen, setCodegraphOpen] = useState(false);
@@ -216,15 +217,15 @@ export function PagesList() {
       <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 max-md:py-2">
         <h1 className="set-display text-4xl sm:text-[2.625rem]">Pages</h1>
         <span className="mr-auto text-sm tabular-nums text-set-dim">{pages.length}</span>
-        {canEdit && <StartPageDraft spaceId={spaceId!} />}
-        {canEdit && (
+        {(canEdit || grants?.includes('drafts')) && <StartPageDraft spaceId={spaceId!} />}
+        {(canEdit || grants?.includes('pages')) && (
           <button className="set-btn-primary inline-flex min-h-11 items-center gap-1.5" onClick={newPage}>
             <Plus size={16} aria-hidden /> New page
           </button>
         )}
         <div className={`flex flex-wrap gap-2 ${canEdit ? 'max-sm:w-full' : ''}`}>
-          {spaceId && <MemoryLinks key={spaceId} spaceId={spaceId} canEdit={canEdit} />}
-          {canEdit && <label
+          {spaceId && <MemoryLinks key={spaceId} spaceId={spaceId} canEdit={canEdit || !!grants?.includes('memoryLinks')} />}
+          {(canEdit || grants?.includes('imports')) && <label
             className="set-btn inline-flex min-h-11 cursor-pointer items-center gap-1.5 focus-within:ring-2 focus-within:ring-set-accent"
             title="Import an Obsidian vault or Notion export (zip of .md files, images and CSVs)"
           >
@@ -240,7 +241,7 @@ export function PagesList() {
           </button>
         </div>
       </div>
-      {spaceId&&<MediaIndex key={"media"+spaceId} spaceId={spaceId} editor={canEdit}/>}
+      {spaceId&&<MediaIndex key={"media"+spaceId} spaceId={spaceId} editor={canEdit || !!grants?.includes('indexFiles')}/>}
       {spaceId&&<Collections key={spaceId} spaceId={spaceId} owner={role==='owner'} />}
       {sorted.length === 0 && <div className="border-y border-set-border py-8">
         <p className="text-lg font-medium">No pages yet.</p>
@@ -257,7 +258,7 @@ export function PagesList() {
         <PageActionsSheet page={actionsFor} spaceId={spaceId!} onDone={() => setActionsFor(null)} reload={() => loadPages(spaceId!)} />
       )}
 
-      {codegraphOpen && <CodeGraphModal canEdit={canEdit} onClose={() => setCodegraphOpen(false)} />}
+      {codegraphOpen && <CodeGraphModal canEdit={canEdit || !!grants?.includes('codegraph')} onClose={() => setCodegraphOpen(false)} />}
     </PullToRefresh>
   );
 }

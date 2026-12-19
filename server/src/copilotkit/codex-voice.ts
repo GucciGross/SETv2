@@ -12,7 +12,7 @@ export async function codexVoiceRoutes(app: FastifyInstance) {
     if (!req.headers.authorization?.startsWith('Bearer ')) {
       reply.code(401).send({ error: 'Authorization header required.' }); return false;
     }
-    return !!(await requireSpace(req, reply, spaceId));
+    return !!(await requireSpace(req, reply, spaceId, 'viewer', 'aiUse'));
   }
   function failure(reply: FastifyReply, error: unknown) {
     if (reply.sent || reply.raw.destroyed) return;

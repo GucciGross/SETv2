@@ -38,7 +38,7 @@ export async function revisionRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/paths/:id/revision-preview', async (req, reply) => {
     const { id } = req.params;
     if (!z.string().uuid().safeParse(id).success) return reply.code(400).send({ error: 'Invalid path id.' });
-    const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor', 'training');
     if (!ctx || !(await requireSurface(reply, ctx.spaceId, 'paths'))) return;
 
     // Read one snapshot. Keep missing steps visible to validation and preserve

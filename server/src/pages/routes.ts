@@ -167,7 +167,9 @@ export async function pageRoutes(app: FastifyInstance) {
         isDaily: z.boolean().optional(),
       })
       .parse(req.body);
-    if (!(await requireSpace(req, reply, body.spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, body.spaceId, 'editor', 'pages'))) return;
+    if (body.parentId && !await one('SELECT 1 FROM pages WHERE id=$1 AND space_id=$2', [body.parentId, body.spaceId]))
+      return reply.code(400).send({ error: 'Choose a parent page in this workspace.' });
     let title = body.title ?? 'Untitled';
     let markdown = body.markdown ?? '';
     if (body.templateId) {
@@ -215,7 +217,7 @@ export async function pageRoutes(app: FastifyInstance) {
 
   app.patch('/pages/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor', 'pages');
     if (!ctx) return;
     const parsed = z
       .object({
@@ -231,6 +233,8 @@ export async function pageRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: 'Invalid page update.' });
     const body = parsed.data;
 
+    if (body.parentId && !await one('SELECT 1 FROM pages WHERE id=$1 AND space_id=$2', [body.parentId, ctx.spaceId]))
+      return reply.code(400).send({ error: 'Choose a parent page in this workspace.' });
     if (body.revision !== undefined) {
       if (body.markdown === undefined || Object.keys(body).length !== 2) {
         return reply.code(400).send({ error: 'Send the revision with Markdown alone.' });
@@ -271,7 +275,7 @@ export async function pageRoutes(app: FastifyInstance) {
 
   app.delete('/pages/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor', 'trash');
     if (!ctx) return;
     await q(`UPDATE pages SET deleted_at = now() WHERE id = $1`, [id]);
     bus.publish({ spaceId: ctx.spaceId, type: 'page_deleted', payload: { pageId: id } });
@@ -280,7 +284,7 @@ export async function pageRoutes(app: FastifyInstance) {
 
   app.post('/pages/:id/restore', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor', 'trash');
     if (!ctx) return;
     await q(`UPDATE pages SET deleted_at = NULL, parent_id = NULL WHERE id = $1`, [id]);
     bus.publish({ spaceId: ctx.spaceId, type: 'page_created', payload: { pageId: id } });
@@ -327,7 +331,7 @@ export async function pageRoutes(app: FastifyInstance) {
 
   app.post('/pages/:id/versions/:versionId/restore', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor', 'pages');
     if (!ctx) return;
     const version = await one<{ markdown: string }>(
       `SELECT markdown FROM page_versions WHERE id = $1 AND page_id = $2`,
@@ -346,7 +350,7 @@ export async function pageRoutes(app: FastifyInstance) {
 
   app.post('/pages/:id/share', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor', 'share');
     if (!ctx) return;
     const token = crypto.randomBytes(18).toString('base64url'); // 24 URL-safe chars
     const link = await one<any>(
@@ -373,7 +377,7 @@ export async function pageRoutes(app: FastifyInstance) {
 
   app.delete('/share-links/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'share_links', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'share_links', id, 'editor', 'share');
     if (!ctx) return;
     const link = await one<{ page_id: string }>(
       `UPDATE share_links SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL RETURNING page_id`,
@@ -457,7 +461,7 @@ export async function pageRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/link-suggestions/apply', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'pages'))) return;
     const { sourceId, targetId } = z
       .object({ sourceId: z.string().uuid(), targetId: z.string().uuid() })
       .parse(req.body);
@@ -480,7 +484,7 @@ export async function pageRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/daily', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'pages'))) return;
     const today = new Date().toISOString().slice(0, 10);
     const existing = await one<any>(`SELECT * FROM pages WHERE space_id = $1 AND is_daily AND daily_date = $2`, [spaceId, today]);
     if (existing) return { page: existing };
@@ -532,7 +536,7 @@ export async function pageRoutes(app: FastifyInstance) {
   // Markdown import (front-matter aware)
   app.post('/spaces/:spaceId/import-md', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'imports'))) return;
     const files = req.files ? await req.files() : [];
     const created: any[] = [];
     for await (const file of files) {
@@ -556,7 +560,7 @@ export async function pageRoutes(app: FastifyInstance) {
 
   app.get('/pages/:id/export.md', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'pages', id);
+    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'viewer', 'export');
     if (!ctx) return;
     const page = await one<{ title: string; markdown: string }>(`SELECT title, markdown FROM pages WHERE id = $1`, [id]);
     reply.header('content-type', 'text/markdown; charset=utf-8');
@@ -566,7 +570,7 @@ export async function pageRoutes(app: FastifyInstance) {
 
   app.get('/spaces/:spaceId/export.md', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'viewer', 'export'))) return;
     const pages = await q<{ title: string; markdown: string }>(
       `SELECT title, markdown FROM pages WHERE space_id = $1 AND deleted_at IS NULL ORDER BY created_at`,
       [spaceId]
@@ -608,7 +612,7 @@ export async function pageRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/templates', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'templates'))) return;
     const body = z.object({ title: z.string(), markdown: z.string().optional() }).parse(req.body);
     const tpl = await one<any>(
       `INSERT INTO pages (space_id, title, icon, markdown, content, is_template, created_by)

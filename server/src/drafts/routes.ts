@@ -47,7 +47,7 @@ export async function pageDraftRoutes(app: FastifyInstance, paths?: Record<strin
           if (paths) {
             userId = (await authorize(req, spaceId, scope)).userId;
           } else {
-            if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+            if (!(await requireSpace(req, reply, spaceId, 'editor', 'drafts'))) return;
             userId = req.user!.id;
           }
           if (upload && req.isMultipart()) {

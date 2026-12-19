@@ -38,8 +38,9 @@ function LoadCanvas({ spaceId, reload }: Context) {
 type Drag = { pointer: number; start: Point; view: View; item?: Item | Frame; board: Board };
 
 function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Snapshot; graph: Graph }) {
+  const granted = useApp(s => s.spaces.find(item => item.id === spaceId)?.permissions?.includes('canvas'));
   const role = useApp(s => s.spaces.find(s => s.id === spaceId)?.role);
-  const author = role === 'owner' || role === 'editor';
+  const author = role === 'owner' || role === 'editor' || !!granted;
   const createPage = useApp(s => s.createPage);
   const [pages, setPages] = useState(() => new Map(graph.nodes.map(p => [p.id, p])));
   const [saved, setSaved] = useState(initial);

@@ -63,7 +63,7 @@ export async function ragRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/notebooks', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'notebooks'))) return;
     const body = z
       .object({
         title: z.string().min(1),
@@ -107,7 +107,7 @@ export async function ragRoutes(app: FastifyInstance) {
 
   app.patch('/notebooks/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'notebooks', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'notebooks', id, 'editor', 'notebooks');
     if (!ctx) return;
     const body = z
       .object({
@@ -135,7 +135,7 @@ export async function ragRoutes(app: FastifyInstance) {
 
   app.delete('/notebooks/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'notebooks', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'notebooks', id, 'editor', 'notebooks');
     if (!ctx) return;
     await q(`DELETE FROM notebooks WHERE id = $1`, [id]);
     return { ok: true };
@@ -150,7 +150,7 @@ export async function ragRoutes(app: FastifyInstance) {
   // Fields: audio (file), title (optional text field).
   app.post('/notebooks/:id/transcribe', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'notebooks', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'notebooks', id, 'editor', 'sources');
     if (!ctx) return;
     if (!transcriptionConfigured()) {
       return reply.code(400).send({
@@ -192,7 +192,7 @@ export async function ragRoutes(app: FastifyInstance) {
   // Upload a source: multipart file (pdf/md/txt), JSON {url}, or JSON {text}
   app.post('/notebooks/:id/sources', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'notebooks', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'notebooks', id, 'editor', 'sources');
     if (!ctx) return;
     await ensureBootstrapProvider(ctx.spaceId);
     const provider = await getProvider(ctx.spaceId);
@@ -272,7 +272,7 @@ export async function ragRoutes(app: FastifyInstance) {
 
   app.delete('/sources/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'sources', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'sources', id, 'editor', 'sources');
     if (!ctx) return;
     await q(`DELETE FROM sources WHERE id = $1`, [id]);
     return { ok: true };
@@ -292,7 +292,7 @@ export async function ragRoutes(app: FastifyInstance) {
   // Human-in-the-loop chunk correction (visual chunking inspection)
   app.patch('/chunks/:chunkId', async (req, reply) => {
     const chunkId = rid((req.params as any).chunkId);
-    const ctx = await requireResourceSpace(req, reply, 'chunks', chunkId, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'chunks', chunkId, 'editor', 'sources');
     if (!ctx) return;
     const body = z.object({ content: z.string().optional(), heading: z.string().optional() }).parse(req.body);
     if (body.content !== undefined) await q(`UPDATE chunks SET content = $2, tsv = NULL, embedding = NULL WHERE id = $1`, [chunkId, body.content]);
@@ -302,7 +302,7 @@ export async function ragRoutes(app: FastifyInstance) {
 
   app.post('/chunks/:chunkId/reembed', async (req, reply) => {
     const chunkId = rid((req.params as any).chunkId);
-    const ctx = await requireResourceSpace(req, reply, 'chunks', chunkId, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'chunks', chunkId, 'editor', 'sources');
     if (!ctx) return;
     await ensureBootstrapProvider(ctx.spaceId);
     const provider = await getProvider(ctx.spaceId);
@@ -371,7 +371,7 @@ export async function ragRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/chat', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'viewer', 'aiUse'))) return;
     await ensureBootstrapProvider(spaceId);
     const provider = (await intelligenceModels(spaceId))?.chat ?? await getProvider(spaceId);
     const body = z
@@ -488,7 +488,7 @@ export async function ragRoutes(app: FastifyInstance) {
 
   app.delete('/sessions/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'chat_sessions', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'chat_sessions', id, 'editor', 'chats');
     if (!ctx) return;
     await q(`DELETE FROM chat_sessions WHERE id = $1`, [id]);
     return { ok: true };
@@ -506,7 +506,7 @@ export async function ragRoutes(app: FastifyInstance) {
   // Bind a notebook to a RAGFlow dataset (retrieval then routes through RAGFlow)
   app.patch('/notebooks/:id/ragflow', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'notebooks', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'notebooks', id, 'editor', 'ragflow');
     if (!ctx) return;
     const body = z.object({ datasetId: z.string().nullable() }).parse(req.body);
     await q(`UPDATE notebooks SET ragflow_dataset_id = $2 WHERE id = $1`, [id, body.datasetId]);

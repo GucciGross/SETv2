@@ -23,7 +23,7 @@ export async function myTasksRoutes(app: FastifyInstance) {
   // toggle the nth checkbox of a page from the My Tasks view
   app.post('/spaces/:spaceId/mytasks/toggle', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'tasks'))) return;
     const body = z.object({
       pageId: z.string().uuid(), index: z.number().int().min(0), checked: z.boolean(),
       revision: z.string().length(32).optional(), // older clients omit this
@@ -57,7 +57,7 @@ export async function myTasksRoutes(app: FastifyInstance) {
 export async function kitRoutes(app: FastifyInstance) {
   app.get('/spaces/:spaceId/templates/export', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'viewer', 'export'))) return;
     const templates = await q(`SELECT title, markdown FROM pages WHERE space_id = $1 AND is_template = true AND deleted_at IS NULL`, [spaceId]);
     reply.header('content-type', 'application/json');
     reply.header('content-disposition', 'attachment; filename="set-template-kit.json"');
@@ -71,7 +71,7 @@ export async function kitRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/templates/import', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'templates'))) return;
     const body = z
       .object({
         kind: z.literal('set-template-kit'),

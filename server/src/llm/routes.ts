@@ -40,7 +40,7 @@ export async function llmRoutes(app: FastifyInstance) {
 
   app.get('/spaces/:spaceId/ai/detect-local', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'providers'))) return;
     if (isCloud()) return { servers: [] };
     const found = await Promise.all(LOCAL_CANDIDATES.map((c) => probeLocal(c.kind, c.base)));
     const servers: { kind: string; baseUrl: string; models: string[] }[] = [];
@@ -133,7 +133,7 @@ export async function llmRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/providers', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'providers'))) return;
     const body = z
       .object({
         name: z.string().min(1),
@@ -157,7 +157,7 @@ export async function llmRoutes(app: FastifyInstance) {
 
   app.patch('/providers/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'providers', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'providers', id, 'editor', 'providers');
     if (!ctx) return;
     const body = z
       .object({
@@ -199,7 +199,7 @@ export async function llmRoutes(app: FastifyInstance) {
 
   app.delete('/providers/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'providers', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'providers', id, 'editor', 'providers');
     if (!ctx) return;
     const p = await one<Provider>('SELECT * FROM providers WHERE id = $1 AND space_id = $2', [id, ctx.spaceId]);
     if (!p) return reply.code(404).send({ error: 'Provider not found' });
@@ -212,7 +212,7 @@ export async function llmRoutes(app: FastifyInstance) {
 
   app.post('/providers/:id/test', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'providers', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'providers', id, 'editor', 'providers');
     if (!ctx) return;
     const p = await one<Provider>('SELECT * FROM providers WHERE id = $1 AND space_id = $2', [id, ctx.spaceId]);
     if (!p) return reply.code(404).send({ error: 'Provider not found' });
@@ -226,7 +226,7 @@ export async function llmRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/providers/test', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'providers'))) return;
     const body = z.object({ baseUrl: z.string().url(), apiKey: z.string().optional().nullable(), model: z.string().optional().nullable() }).parse(req.body);
     const target = { space_id: spaceId, name: '', base_url: body.baseUrl, api_key: body.apiKey ?? null };
     if (!customAllowed(target)) return reply.code(400).send({ error: 'Use an allowed provider URL and personal API key' });

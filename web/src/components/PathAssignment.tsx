@@ -9,6 +9,8 @@ import type { LearningPath } from '../lib/learningPaths';
 interface Member { id: string; name: string; role: string; email?: string }
 interface Props {
   path: LearningPath;
+  canAssign: boolean;
+  canReport: boolean;
   onCancel: () => void;
   onReload: () => void;
   onSaved: (assignees: string[], due: string | null) => void;
@@ -16,14 +18,14 @@ interface Props {
 
 /** Mount only when a manager opens Assign. Team progress is for the saved
  * roster, independent of unsaved changes to the selection. */
-export default function PathAssignment({ path, onCancel, onReload, onSaved }: Props) {
+export default function PathAssignment({ path, canAssign, canReport, onCancel, onReload, onSaved }: Props) {
   const panel = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => {
     panel.current?.focus({ preventScroll: true });
     panel.current?.scrollIntoView({ block: 'nearest' });
   }, []);
-  const people = useApiResource<{ members: Member[] }>(`/spaces/${path.space_id}/members`);
-  const team = useApiResource<TeamProgressData>(path.assignees.length ? `/paths/${path.id}/progress/all` : null);
+  const people = useApiResource<{ members: Member[] }>(canAssign ? `/spaces/${path.space_id}/members` : null);
+  const team = useApiResource<TeamProgressData>(canReport && path.assignees.length ? `/paths/${path.id}/progress/all` : null);
   const [assignees, setAssignees] = useState(path.assignees);
   const [due, setDue] = useState(path.due_date ?? '');
   const [query, setQuery] = useState('');
@@ -38,7 +40,7 @@ export default function PathAssignment({ path, onCancel, onReload, onSaved }: Pr
   const matches = members.filter(m => m.name.toLowerCase().includes(term) || m.email?.toLowerCase().includes(term));
   const departed = assignees.filter(id => !members.some(m => id === m.id));
   const save = async () => {
-    if (saving || matching || conflict || !people.data || departed.length || assignees.length > 100) return;
+    if (!canAssign || saving || matching || conflict || !people.data || departed.length || assignees.length > 100) return;
     setSaving(true);
     setError('');
     try {
@@ -52,6 +54,14 @@ export default function PathAssignment({ path, onCancel, onReload, onSaved }: Pr
       else setError('Could not confirm the assignment. Check the selection and try saving again.');
     } finally { setSaving(false); }
   };
+
+  if (!canAssign) return <div className="mt-3 text-sm">
+    {team.loading && <p role="status">Loading progress…</p>}
+    {team.error && <button className="set-btn" onClick={team.reload}>Retry loading progress</button>}
+    {!path.assignees.length && <p>No members assigned.</p>}
+    {team.data && <TeamProgress path={path} {...team.data} />}
+    <button className="set-btn-ghost min-h-11" onClick={onCancel}>Close</button>
+  </div>;
 
   return (
     <form ref={panel} tabIndex={-1} className="mt-4 scroll-mb-4 border-t border-set-border pt-5 text-sm focus:outline-none" aria-label={`Assign ${path.title}`}

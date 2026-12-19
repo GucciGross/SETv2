@@ -4,13 +4,13 @@ import {
   type SkillInput, type SkillPlan, type Evidence, type SkillDraft,
 } from './lab-core.js';
 
-export interface LabContext { spaceId: string; userId: string; role: string }
+export interface LabContext { spaceId: string; userId: string; role: string; canManageSkills?: boolean }
 export interface LabDependencies {
   query: <T = any>(sql: string, values?: any[]) => Promise<T[]>;
   generate: (input: SkillInput, evidence: Evidence[], ctx: LabContext) => Promise<string | null>;
 }
 const editor = (ctx: LabContext) => {
-  if (!['owner', 'editor'].includes(ctx.role)) throw new SkillLabError('Editor access required', 403);
+  if (!ctx.canManageSkills && !['owner', 'editor'].includes(ctx.role)) throw new SkillLabError('Editor access required', 403);
 };
 const hashArgument = (value: unknown) => {
   const hash = text(value, 'Expected draft hash', 64, 64);

@@ -70,7 +70,7 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
 
   app.post<{ Params: Space }>(collection, async (req, reply) => {
     const { spaceId } = req.params;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'memoryLinks'))) return;
     const result = create.safeParse(req.body);
     if (!result.success) return invalid(reply);
     const { mode, provider, name, agents, notion } = result.data;
@@ -97,7 +97,7 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
   // Re-pair the same folder without replacing its notes, base revisions or grants.
   app.post<{ Params: Link }>(collection + '/:id/pair', async (req, reply) => {
     const { spaceId, id } = req.params;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'memoryLinks'))) return;
     const parsed = z
       .object({ mode: z.enum(['obsidian', 'extension']) })
       .strict()
@@ -109,7 +109,7 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
          session_version=u.session_version
        FROM users u JOIN memberships m ON m.user_id=u.id
        WHERE l.id=$1 AND l.space_id=$2 AND l.user_id=$3 AND u.id=l.user_id
-         AND m.space_id=l.space_id AND m.role IN ('editor','owner')
+         AND m.space_id=l.space_id AND (m.role IN ('editor','owner') OR (m.access_rules->>'memoryLinks')::boolean)
          AND l.mode IN ('browser','windows','obsidian','extension','relay','dropbox') RETURNING l.id`,
       [id, spaceId, req.user!.id, parsed.data.mode, digest(key)],
     );
@@ -118,7 +118,7 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
 
   app.patch<{ Params: Link }>(collection + '/:id', async (req, reply) => {
     const { spaceId, id } = req.params;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'memoryLinks'))) return;
     const parsed = z
       .object({ managed: z.boolean(), agents: z.boolean() })
       .partial()
@@ -218,7 +218,7 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
 
   app.patch<{ Params: Link }>(notes, async (req, reply) => {
     const { spaceId, id } = req.params;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'memoryLinks'))) return;
     const parsed = z.object({ markdown: body, revision: hash }).strict().safeParse(req.body);
     if (!uuid.safeParse(id).success || !parsed.success) return invalid(reply);
     const text = parsed.data.markdown.replace(/\r\n/g, '\n');
@@ -235,7 +235,7 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
 
   app.post<{ Params: Link }>(collection + '/:id/sync', async (req, reply) => {
     const { spaceId, id } = req.params;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'memoryLinks'))) return;
     if (!uuid.safeParse(id).success) return invalid(reply);
     return device({ mode: 'browser', space: spaceId, user: req.user!.id, id }, req.body, reply);
   });

@@ -17,7 +17,7 @@ test('team role checks reject demotion, non-owners and missing targets, with sil
   t.mock.method(pool, 'query', (async (sql: string, args: string[]) => {
     if (sql.includes('INSERT INTO activities')) { events++; return { rows: [] }; }
     if (sql.includes('WITH target')) {
-      assert.deepEqual(args, [space, target, 'editor']);
+      assert.deepEqual(args, [space, target, 'editor', id]);
       assert.match(sql, /s.owner_id = m.user_id/);
       assert.match(sql, /NOT t.protected AND t.role <> /);
       return { rows: state === 'absent' ? [] : [{ protected: state === 'protected', changed: state === 'change' }] };

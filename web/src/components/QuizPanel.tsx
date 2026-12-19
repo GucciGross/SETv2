@@ -17,6 +17,7 @@ type Phase = 'lobby' | 'running' | 'review';
 export default function QuizPanel({ deckId }: { deckId: string }) {
   const { spaces, currentSpaceId } = useApp();
   const role = spaces.find((s) => s.id === currentSpaceId)?.role ?? 'viewer';
+  const grants = spaces.find(s => s.id === currentSpaceId)?.permissions;
   const isEditor = role === 'editor' || role === 'owner';
 
   const [data, setData] = useState<{ deck: any; attempts: any[] } | null>(null);
@@ -328,10 +329,10 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
         </div>
       )}
 
-      {isEditor && phase === 'lobby' && !practice && (
+      {phase === 'lobby' && !practice && (
         <>
-          <QuizSettings deckId={deckId} settings={settings} onChanged={load} />
-          <GradingPanel deckId={deckId} />
+          {(isEditor || grants?.includes('decks')) && <QuizSettings deckId={deckId} settings={settings} onChanged={load} />}
+          {(isEditor || grants?.includes('grading')) && <GradingPanel deckId={deckId} />}
         </>
       )}
     </div>

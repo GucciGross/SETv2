@@ -24,7 +24,7 @@ export async function channelRoutes(app: FastifyInstance) {
   if (isCloud()) return;
   app.get('/spaces/:spaceId/channels', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'channels'))) return;
     const links = await q(
       `SELECT cl.id, cl.platform, cl.platform_id, cl.platform_name, cl.created_at,
               u.name AS linked_by_name
@@ -44,7 +44,7 @@ export async function channelRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/channels', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'channels'))) return;
     const body = z
       .object({
         platform: z.enum(['slack', 'teams', 'discord', 'whatsapp', 'telegram']),
@@ -64,7 +64,7 @@ export async function channelRoutes(app: FastifyInstance) {
 
   app.delete('/spaces/:spaceId/channels/:id', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'channels'))) return;
     const id = rid((req.params as any).id);
     await q(`DELETE FROM channel_links WHERE id = $1 AND space_id = $2`, [id, spaceId]);
     return { ok: true };
@@ -110,7 +110,7 @@ export async function channelRoutes(app: FastifyInstance) {
       AND l.platform='slack' AND l.platform_id=b.team
       WHERE b.space_id=$1 AND b.team=$2 AND b.member=$3 AND b.channel=$4`,
       [body.spaceId,body.identity.team,body.identity.member,body.identity.channel]);
-    if (!link || !(await getRole(link.user_id,body.spaceId))) return reply.code(403).send({ error: 'Link your Slack DM in SET.' });
+    if (!link || !(await getRole(link.user_id,body.spaceId, 'aiUse'))) return reply.code(403).send({ error: 'Link your Slack DM in SET.' });
 
     reply.raw.writeHead(200, {
       'content-type': 'text/event-stream',

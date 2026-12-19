@@ -1,9 +1,16 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { one, q } from '../db.js';
+import { lifecycleRoutes } from './lifecycle.js';
+import { one, pool, q } from '../db.js';
 import { requireSpace, requireUser } from '../lib/http.js';
 import { recordActivity } from '../team/activity.js';
-import { config } from '../config.js';
+import { accessRoutes } from './access.js';
+import { catalog, effectivePermissions } from './permissions.js';
+import { authRateLimited } from '../auth/rate-limit.js';
+import { presentedSession } from '../auth/session.js';
+import { sendReset } from '../auth/routes.js';
+import { previewEnabled } from '../auth/preview.js';
+import { bus } from '../lib/events.js';
 import { verifyInviteToken } from '../lib/tokens.js';
 import { inviteOne, inviteBulk, SiteAdminRequiredError } from './invite.js';
 import { withCloudStatus } from '../billing/subscriptions.js';
@@ -11,16 +18,26 @@ import { isCloud, spaceActive } from '../lib/cloud-access.js';
 
 export async function spaceRoutes(app: FastifyInstance) {
 
+  await accessRoutes(app);
+  lifecycleRoutes(app);
   app.get('/spaces', async (req, reply) => {
     const user = await requireUser(req, reply);
     if (!user) return;
     const rows = await q(
-      `SELECT s.*, m.role FROM spaces s JOIN memberships m ON m.space_id = s.id
+      `SELECT s.*, m.role, m.custom_roles, m.overrides, a.roles, a.defaults
+       FROM spaces s JOIN memberships m ON m.space_id = s.id
+       LEFT JOIN workspace_access a ON a.space_id=s.id
        WHERE m.user_id = $1 ORDER BY s.created_at`,
       [user.id]
     );
     reply.header('Cache-Control', 'no-store');
-    return { spaces: await withCloudStatus(rows, user.id) };
+    const spaces = rows.map(row => {
+      const { custom_roles, overrides, roles, defaults, ...space } = row;
+      return { ...space, permissions: effectivePermissions(row),
+        roleNames: (roles ?? []).filter((r: { id: string }) => custom_roles.includes(r.id))
+          .map(({ name, color }: { name: string; color: string }) => ({ name, color })) };
+    });
+    return { spaces: await withCloudStatus(spaces, user.id), permissionCatalog: catalog };
   });
 
   app.post('/spaces', async (req, reply) => {
@@ -43,23 +60,43 @@ export async function spaceRoutes(app: FastifyInstance) {
   });
 
   app.get('/spaces/:spaceId/members', async (req, reply) => {
-    if (!(await requireSpace(req, reply, (req.params as any).spaceId))) return;
+    const role = await requireSpace(req, reply, (req.params as any).spaceId);
+    if (!role) return;
+    reply.header('Cache-Control', 'no-store');
     const rows = await q(
-      `SELECT u.id, u.name, u.email, m.role,
-              (s.kind = 'team' AND s.owner_id = m.user_id AND m.role = 'owner') AS super_admin
-       FROM memberships m JOIN users u ON u.id = m.user_id JOIN spaces s ON s.id = m.space_id
-       WHERE m.space_id = $1 ORDER BY m.created_at`,
-      [(req.params as any).spaceId]
+      `SELECT u.id, u.name, u.email, m.role, m.membership_version, m.suspended_at,
+              (s.owner_id = m.user_id AND m.role = 'owner') AS super_admin
+       FROM workspace_members m JOIN users u ON u.id = m.user_id JOIN spaces s ON s.id = m.space_id
+       WHERE m.space_id = $1 AND ($2 OR m.suspended_at IS NULL) ORDER BY m.created_at`,
+      [(req.params as any).spaceId, role === 'owner']
     );
-    return { members: rows };
+    return { members: rows.filter(m => !m.suspended_at), suspended: rows.filter(m => m.suspended_at) };
+  });
+
+  app.post('/spaces/:spaceId/members/:userId/reset', async (req, reply) => {
+    const { spaceId, userId } = req.params as { spaceId: string; userId: string };
+    if (!await requireSpace(req, reply, spaceId, 'owner', 'reset')) return;
+    if (presentedSession(req)?.userId !== req.user!.id || !z.string().uuid().safeParse(userId).success)
+      return reply.code(403).send({ error: 'Sign in personally and choose a member.' });
+    const member = await one<{ id: string; email: string }>(
+      `SELECT u.id,u.email FROM users u JOIN memberships m ON m.user_id=u.id
+       WHERE m.space_id=$1 AND m.user_id=$2 AND m.role<>'owner'`, [spaceId, userId]);
+    if (!member) return reply.code(404).send({ error: 'Choose a non-owner in this workspace.' });
+    if (await authRateLimited('member-reset', req.user!.id, 5) ||
+        await authRateLimited('reset-recipient', member.email, 5, 15 * 60_000))
+      return reply.code(429).send({ error: 'Too many requests. Try again later.' });
+    if (!await sendReset(member)) return reply.code(503).send({ error: 'Email unavailable. Ask the server operator to check mail delivery.' });
+    void recordActivity(spaceId, req.user!.id, 'member_reset_sent', { userId });
+    return { ok: true };
   });
 
   app.post('/spaces/:spaceId/invite', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
     const body = z
       .object({ email: z.string().email(), role: z.enum(['editor', 'viewer']).default('editor') })
       .parse(req.body);
+    if (!await requireSpace(req, reply, spaceId, 'owner',
+        body.role === 'viewer' && !previewEnabled() ? 'invite' : undefined)) return;
     try {
       const out = await inviteOne(String(spaceId), req.user!, body.email.toLowerCase(), body.role);
       return {
@@ -102,11 +139,21 @@ export async function spaceRoutes(app: FastifyInstance) {
     if (!(await spaceActive(invite.spaceId))) return reply.code(402).send({ error: 'Workspace subscription required' });
     const space = await one<{ id: string; name: string }>(`SELECT id, name FROM spaces WHERE id = $1`, [invite.spaceId]);
     if (!space) return reply.code(404).send({ error: 'The workspace for this invite no longer exists' });
-    await q(
-      `INSERT INTO memberships (user_id, space_id, role) VALUES ($1, $2, $3)
-       ON CONFLICT (user_id, space_id) DO NOTHING`,
-      [user.id, invite.spaceId, invite.role]
-    );
+    const db = await pool.connect();
+    try {
+      await db.query('BEGIN');
+      await db.query('SELECT id FROM spaces WHERE id=$1 FOR UPDATE', [space.id]);
+      await db.query(
+        `INSERT INTO workspace_members (user_id,space_id,role) SELECT $1,$2,$3
+         WHERE NOT EXISTS (SELECT 1 FROM membership_removals WHERE user_id=$1 AND space_id=$2)
+         ON CONFLICT (user_id,space_id) DO NOTHING`, [user.id, space.id, invite.role]);
+      const active = await db.query('SELECT role FROM memberships WHERE user_id=$1 AND space_id=$2', [user.id, space.id]);
+      await db.query('COMMIT');
+      if (!active.rowCount) return reply.code(403).send({ error: 'Contact the workspace owner for access.' });
+    } catch (err) {
+      await db.query('ROLLBACK');
+      throw err;
+    } finally { db.release(); }
     void recordActivity(invite.spaceId, user.id, 'member_joined', { email: user.email, role: invite.role, via: 'invite_link' });
     return { ok: true, spaceId: space.id, spaceName: space.name, role: invite.role };
   });
@@ -115,28 +162,33 @@ export async function spaceRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
     const body = z.object({ role: z.enum(['owner', 'editor', 'viewer']) }).parse(req.body);
-    if (isCloud() && body.role !== 'owner' && (req.params as any).userId === req.user!.id) {
-      return reply.code(409).send({ error: 'Another workspace owner must change your billing access.' });
+    if (body.role !== 'owner' && String((req.params as any).userId).toLowerCase() === req.user!.id) {
+      return reply.code(409).send({ error: 'Another owner must change your workspace role.' });
     }
     const targetId = (req.params as any).userId;
     const target = await one<{ email: string; protected: boolean; changed: boolean }>(
-      `WITH target AS (
+      `WITH target_members AS MATERIALIZED (
+         SELECT user_id, role, space_id FROM memberships
+         WHERE space_id=$1 AND user_id IN ($2,$4) ORDER BY user_id FOR UPDATE
+       ), target AS (
          SELECT m.user_id, u.email, m.role,
-                (s.kind = 'team' AND s.owner_id = m.user_id AND m.role = 'owner') AS protected
-         FROM memberships m JOIN spaces s ON s.id = m.space_id JOIN users u ON u.id = m.user_id
-         WHERE m.space_id = $1 AND m.user_id = $2 FOR UPDATE OF m
+                (s.owner_id = m.user_id AND m.role = 'owner') AS protected
+         FROM target_members m JOIN spaces s ON s.id = m.space_id JOIN users u ON u.id = m.user_id
+         WHERE m.space_id = $1 AND m.user_id = $2
+           AND EXISTS (SELECT 1 FROM target_members WHERE user_id=$4 AND role='owner')
        ), changed AS (
-         UPDATE memberships m SET role = $3 FROM target t
+         UPDATE memberships m SET role = $3, membership_version=gen_random_uuid(), custom_roles='{}', overrides='{}' FROM target t
          WHERE m.space_id = $1 AND m.user_id = t.user_id AND NOT t.protected AND t.role <> $3
          RETURNING m.user_id
        ) SELECT email, protected, EXISTS (SELECT 1 FROM changed) AS changed FROM target`,
-      [spaceId, targetId, body.role]
+      [spaceId, targetId, body.role, req.user!.id]
     );
     if (!target) return reply.code(404).send({ error: 'Member not found.' });
     if (target.protected && body.role !== 'owner') {
       return reply.code(409).send({ error: 'The team super admin cannot be demoted.' });
     }
     if (!target.changed) return { ok: true };
+    bus.publish({ spaceId, type: 'access_changed', payload: {} });
     void recordActivity(String(spaceId), req.user!.id, 'member_role_changed', {
       email: target.email,
       role: body.role,
@@ -153,7 +205,25 @@ export async function spaceRoutes(app: FastifyInstance) {
   });
 
   app.patch('/spaces/:spaceId/settings', async (req, reply) => {
-    if (!(await requireSpace(req, reply, (req.params as any).spaceId, 'owner'))) return;
+    const spaceId = (req.params as any).spaceId;
+    const delegatedSurfaces = z.object({ settings: z.object({ surfaces: z.record(
+      z.enum(['paths', 'canvas', 'library', 'threeD']), z.boolean()) }).strict() }).strict().safeParse(req.body);
+    const development = z.object({ settings: z.object({ surfaces: z.record(
+      z.enum(['coding', 'terminal', 'wandgx']), z.boolean()) }).strict() }).strict().safeParse(req.body);
+    const google = z.object({ settings: z.record(
+      z.enum(['googleDrive', 'googleGmail', 'googleCalendar']), z.boolean()) }).strict().safeParse(req.body);
+    const role = await requireSpace(req, reply, spaceId, 'owner', delegatedSurfaces.success ? 'surfaces' :
+      development.success ? 'developmentTools' : google.success ? 'google' : undefined);
+    if (!role) return;
+    const tools = delegatedSurfaces.success ? delegatedSurfaces : development;
+    if (role !== 'owner' && tools.success) {
+      const surfaces = tools.data.settings.surfaces;
+      await q(`INSERT INTO settings(space_id,data) VALUES($1,jsonb_build_object('surfaces',$2::jsonb))
+        ON CONFLICT(space_id) DO UPDATE SET data=jsonb_set(settings.data,'{surfaces}',
+          COALESCE(settings.data->'surfaces','{}'::jsonb) || $2::jsonb)`, [spaceId, surfaces]);
+      void recordActivity(spaceId, req.user!.id, 'surfaces_changed', { surfaces });
+      return { ok: true };
+    }
     const body = z.object({ settings: z.object({
       googleDrive: z.boolean().optional(), googleGmail: z.boolean().optional(), googleCalendar: z.boolean().optional(),
     }).passthrough() }).parse(req.body);

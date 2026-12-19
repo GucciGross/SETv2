@@ -73,7 +73,7 @@ export async function gameBuilderRoutes(app: FastifyInstance) {
   // controls belong to owners and never appear in learner views.
   app.get<Params>(path + '/selection', async (req, reply) => {
     const { spaceId } = req.params;
-    if (!await requireSpace(req, reply, spaceId, 'editor')) return;
+    if (!await requireSpace(req, reply, spaceId, 'editor', 'gameBuilder')) return;
     reply.header('Cache-Control', 'no-store');
     const builder = await localBuilder(spaceId);
     return { name: gameModels.find(m => m.id === builder?.model)?.name ?? null };

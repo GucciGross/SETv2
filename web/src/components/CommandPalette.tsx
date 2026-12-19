@@ -56,11 +56,14 @@ function PaletteDialog({ spaceId, close }: { spaceId: string; close: () => void 
     commands.push({ kind: 'command', icon, title, run });
   };
 
-  if (role === 'owner' || role === 'editor') {
+  const grantedPages = useApp(s => s.spaces.find(space => space.id === spaceId)?.permissions?.includes('pages'));
+  if (grantedPages || role === 'owner' || role === 'editor') {
     add(FilePlus, 'New page', async () => {
       const page = await createPage({ spaceId, title: 'Untitled' });
       openPage(page.id);
     });
+  }
+  if (role === 'owner' || role === 'editor') {
     add(CalendarDays, "Today's note", async () => {
       const { page } = await api.post(`/spaces/${spaceId}/daily`);
       openPage(page.id);

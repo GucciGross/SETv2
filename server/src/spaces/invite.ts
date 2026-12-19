@@ -34,8 +34,8 @@ export type InviteOutcome =
   | { email: string; result: 'provisioned'; emailed: boolean };
 
 export class SiteAdminRequiredError extends Error {
-  constructor() {
-    super('Only site admins can invite teammates during private preview');
+  constructor(message = 'Only site admins can invite teammates during private preview') {
+    super(message);
   }
 }
 
@@ -54,7 +54,9 @@ export async function inviteOne(spaceId: string, inviter: Inviter, email: string
   if (user) {
     const already = await one<{ role: string }>(`SELECT role FROM memberships WHERE user_id = $1 AND space_id = $2`, [user.id, spaceId]);
     if (already) return { email, result: 'already', role: already.role };
-    await q(`INSERT INTO memberships (user_id, space_id, role) VALUES ($1, $2, $3)`, [user.id, spaceId, role]);
+    const added = await q(`INSERT INTO workspace_members (user_id, space_id, role) VALUES ($1, $2, $3)
+      ON CONFLICT DO NOTHING RETURNING user_id`, [user.id, spaceId, role]);
+    if (!added.length) throw new SiteAdminRequiredError('Check the member list and restore suspended accounts there.');
     void recordActivity(spaceId, inviter.id, 'member_joined', { email, role, via: 'site_admin_add' });
     return { email, result: 'added', role };
   }

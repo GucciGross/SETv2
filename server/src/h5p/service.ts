@@ -1,3 +1,4 @@
+import { hasGrant } from '../spaces/permissions.js';
 import type { PoolClient } from 'pg';
 import type { IContentMetadata } from '@lumieducation/h5p-server';
 import { z } from 'zod';
@@ -18,12 +19,14 @@ export interface ActivityRow {
 export interface Revision { revision: number; content_id: string; library: string; title: string; published_at: string | null }
 export async function spaceRole(spaceId: string, userId: string, min: Role = 'viewer'): Promise<Role> {
   z.string().uuid().parse(spaceId);
-  const role = await getRole(userId, spaceId);
+  let role = await getRole(userId, spaceId);
+  if (role === 'viewer' && await hasGrant(spaceId, userId, 'h5p')) role = 'editor';
   if (!role) throw new StudioError(404, 'Workspace not found.');
   if ((min === 'editor' && role === 'viewer') || (min === 'owner' && role !== 'owner')) throw new StudioError(403, `Requires ${min} access.`);
   return role;
 }
-const joinedActivity = `SELECT a.*, m.role, d.library AS draft_library, p.library AS published_library, p.title AS published_title
+const authorRole = `CASE WHEN m.role='viewer' AND (m.access_rules->>'h5p')::boolean THEN 'editor' ELSE m.role END`;
+const joinedActivity = `SELECT a.*, ${authorRole} AS role, d.library AS draft_library, p.library AS published_library, p.title AS published_title
   FROM h5p_activities a JOIN memberships m ON m.space_id=a.space_id AND m.user_id=$2
   LEFT JOIN h5p_revisions d ON d.activity_id=a.id AND d.revision=a.draft_revision
   LEFT JOIN h5p_revisions p ON p.activity_id=a.id AND p.revision=a.published_revision`;
@@ -59,8 +62,8 @@ export async function listActivities(spaceId: string, userId: string, options: {
   if (options.placement) await assertPlacement(spaceId, options.placement);
   const filter = options.placement ? `AND EXISTS (SELECT 1 FROM h5p_placements x WHERE x.activity_id=a.id AND x.${placementTargets[options.placement.kind].column}=$7)` : '';
   const rows = await q<ActivityRow & { total: number }>(`${joinedActivity.replace('SELECT a.*', 'SELECT count(*) OVER()::int AS total, a.*')}
-    WHERE a.space_id=$1 AND a.archived=$3 AND (m.role<>'viewer' OR a.published_revision IS NOT NULL)
-    AND (CASE WHEN m.role='viewer' THEN p.title ELSE a.title END ILIKE $4)
+    WHERE a.space_id=$1 AND a.archived=$3 AND (${authorRole}<>'viewer' OR a.published_revision IS NOT NULL)
+    AND (CASE WHEN ${authorRole}='viewer' THEN p.title ELSE a.title END ILIKE $4)
     AND ($6='all' OR ($6='published' AND a.published_revision IS NOT NULL) OR ($6='draft' AND a.draft_revision IS DISTINCT FROM a.published_revision))
     ${filter} ORDER BY a.updated_at DESC,a.id LIMIT 40 OFFSET $5`,
   [spaceId, userId, role !== 'viewer' && !!options.archived, `%${options.search ?? ''}%`, options.offset ?? 0, options.status ?? 'all', ...(options.placement ? [options.placement.id] : [])]);
@@ -82,7 +85,7 @@ async function editLocked<T>(id: string, user: JwtUser, operation: (row: Activit
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const row = (await client.query<ActivityRow>(`SELECT a.*,m.role FROM h5p_activities a
+    const row = (await client.query<ActivityRow>(`SELECT a.*,${authorRole} AS role FROM h5p_activities a
       JOIN memberships m ON m.space_id=a.space_id AND m.user_id=$2
       WHERE a.id=$1 AND ${activeSpaceSql('a.space_id')} FOR UPDATE OF a`, [id, user.id])).rows[0];
     if (!row) throw new StudioError(404, 'Activity not found.');

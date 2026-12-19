@@ -57,7 +57,7 @@ export async function codeRoutes(app: FastifyInstance) {
 
   app.put('/spaces/:spaceId/code/file', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'code'))) return;
     if (!(await requireSurface(reply, spaceId, 'coding'))) return;
     const body = z.object({ path: z.string().min(1).max(300), content: z.string().max(2_000_000) }).parse(req.body);
     if (!/^[\w./ -]+$/.test(body.path) || body.path.includes('..')) return reply.code(400).send({ error: 'Invalid path' });
@@ -71,7 +71,7 @@ export async function codeRoutes(app: FastifyInstance) {
 
   app.delete('/spaces/:spaceId/code/file', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'code'))) return;
     if (!(await requireSurface(reply, spaceId, 'coding'))) return;
     const path = String((req.query as any).path ?? '');
     await q(`DELETE FROM code_files WHERE space_id = $1 AND path = $2`, [spaceId, path]);
@@ -80,7 +80,7 @@ export async function codeRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/code/run', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'runCode'))) return;
     if (!(await requireSurface(reply, spaceId, 'coding'))) return;
     const body = z.object({ code: z.string().optional(), path: z.string().optional(), timeoutMs: z.number().min(100).max(10000).optional() }).parse(req.body);
     let code = body.code ?? '';
@@ -141,7 +141,7 @@ export async function terminalRoutes(app: FastifyInstance) {
         break;
       }
       case 'new': {
-        if (!(await requireSpace(req, reply, body.spaceId, 'editor'))) return;
+        if (!(await requireSpace(req, reply, body.spaceId, 'editor', 'pages'))) return;
         if (!arg) { out.push('usage: new <title>'); break; }
         const { mdToDoc } = await import('../lib/markdown.js');
         const page = await one<any>(`INSERT INTO pages (space_id, title, markdown, content, created_by) VALUES ($1, $2, '', $3, $4) RETURNING id, title`, [body.spaceId, arg, JSON.stringify(mdToDoc('')), userId]);
@@ -176,7 +176,7 @@ export async function terminalRoutes(app: FastifyInstance) {
         break;
       }
       case 'runjs': {
-        if (!(await requireSpace(req, reply, body.spaceId, 'editor'))) return;
+        if (!(await requireSpace(req, reply, body.spaceId, 'editor', 'runCode'))) return;
         if (!arg) { out.push('usage: runjs <javascript>'); break; }
         const r = runJs(arg);
         out.push(...r.logs, ...(r.result ? [`=> ${r.result}`] : []), r.ok ? '' : `error: ${r.result}`);

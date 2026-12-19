@@ -27,7 +27,7 @@ export async function subjectRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/subjects', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'subjects'))) return;
     const body = z.object({ title: z.string().min(1).max(120), color: z.string().max(32).optional() }).parse(req.body);
     const subject = await one<any>(
       `INSERT INTO subjects (space_id, title, color) VALUES ($1, $2, $3) RETURNING *`,
@@ -38,7 +38,7 @@ export async function subjectRoutes(app: FastifyInstance) {
 
   app.patch('/subjects/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'subjects', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'subjects', id, 'editor', 'subjects');
     if (!ctx) return;
     const body = z.object({ title: z.string().min(1).max(120).optional(), color: z.string().max(32).optional() }).parse(req.body);
     const subject = await one<any>(
@@ -50,7 +50,7 @@ export async function subjectRoutes(app: FastifyInstance) {
 
   app.delete('/subjects/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'subjects', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'subjects', id, 'editor', 'subjects');
     if (!ctx) return;
     // notebooks survive — subject_id clears via ON DELETE SET NULL
     await q(`DELETE FROM subjects WHERE id = $1`, [id]);

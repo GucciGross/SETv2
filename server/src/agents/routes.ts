@@ -35,7 +35,7 @@ export async function agentRoutes(app: FastifyInstance) {
         systemPrompt: z.string().optional(),
       })
       .parse(req.body);
-    if (!(await requireSpace(req, reply, body.spaceId))) return;
+    if (!(await requireSpace(req, reply, body.spaceId, 'viewer', 'aiUse'))) return;
     const userId = req.user!.id;
 
     reply.raw.writeHead(200, {
@@ -77,7 +77,7 @@ export async function agentRoutes(app: FastifyInstance) {
     if (!user) return;
     const run = await one<any>(`SELECT * FROM agent_runs WHERE id = $1`, [id]);
     if (!run || run.user_id !== user.id) return reply.code(404).send({ error: 'Run not found' });
-    if (!(await requireSpace(req, reply, run.space_id, 'editor'))) return;
+    if (!(await requireSpace(req, reply, run.space_id, 'editor', 'approvals'))) return;
     const approval = approvalGates.decide(id, body.callId, body.decision);
     if (!approval) return reply.code(409).send({ error: 'This exact action is no longer awaiting approval. Ask Copilot again; no new action was approved.' });
     return { ok: true, callId: body.callId, status: approval.status };
@@ -92,7 +92,7 @@ export async function agentRoutes(app: FastifyInstance) {
     if (!user) return;
     const run = await one<any>('SELECT user_id, space_id FROM agent_runs WHERE id = $1', [id]);
     if (!run || run.user_id !== user.id) return reply.code(404).send({ error: 'Run not found' });
-    if (!(await requireSpace(req, reply, run.space_id))) return;
+    if (!(await requireSpace(req, reply, run.space_id, 'viewer', 'aiUse'))) return;
     const approval = approvalGates.get(id, callId);
     reply.header('Cache-Control', 'no-store');
     return { callId, status: approval?.status ?? 'unavailable', expiresAt: approval?.expiresAt };

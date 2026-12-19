@@ -54,7 +54,7 @@ async function personal(req: FastifyRequest, reply: FastifyReply) {
     reply.code(403).send({ error: 'Sign in directly to manage phones.' });
     return;
   }
-  if (!(await requireSpace(req, reply, spaceId))) return;
+  if (!(await requireSpace(req, reply, spaceId, 'viewer', 'connect'))) return;
   reply.header('Cache-Control', 'no-store');
   return { spaceId, user: session.userId, version: session.version };
 }
@@ -85,6 +85,7 @@ export function connectRoutes(app: FastifyInstance) {
       const row = await one(
         `WITH used AS (
     DELETE FROM connect_invites i USING users u,memberships m WHERE u.id=i.user_id AND u.session_version=i.version
+    AND (m.role='owner' OR COALESCE((m.access_rules->>'connect')::boolean,true))
     AND m.user_id=u.id AND m.space_id=i.space_id AND i.expires_at>now()
     AND (i.code_hash=$1 OR i.qr_hash=$1)
     RETURNING i.space_id,i.user_id,i.version,i.full_intelligence)
@@ -102,7 +103,7 @@ export function connectRoutes(app: FastifyInstance) {
     );
     if (!user) return expired();
     const spaceId = user.space_id;
-    const role = await getRole(user.id, spaceId);
+    const role = await getRole(user.id, spaceId, 'connect');
     if (!role) return expired();
     const fresh = await one(
       'INSERT INTO connect_requests(device_id,request_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING request_id',

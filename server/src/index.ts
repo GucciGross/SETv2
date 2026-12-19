@@ -111,7 +111,7 @@ async function main() {
       const { previewEnabled } = await import('./auth/preview.js');
       const { edition, exposure, revision } = deployment;
       return { version: '2.2.0-rc.1', deployment: { edition, exposure, revision }, privatePreview: previewEnabled(),
-        registrationOpen: config.registrationOpen && !previewEnabled(), sso: { enabled: oidcEnabled(), name: config.oidc.displayName } };
+        resetEmail: !!(config.smtp.host || config.forwardEmail.apiKey), registrationOpen: config.registrationOpen && !previewEnabled(), sso: { enabled: oidcEnabled(), name: config.oidc.displayName } };
     });
     await spaceRoutes(api);
     await (await import('./spaces/collections.js')).collectionRoutes(api);

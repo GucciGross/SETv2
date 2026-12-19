@@ -96,7 +96,7 @@ function installDb(state: State) {
       if (tx?.open) tx.undo.push(() => { const i = state.spaces.indexOf(space); if (i >= 0) state.spaces.splice(i, 1); });
       return { rows: [space] };
     }
-    if (s.includes('INSERT INTO memberships')) {
+    if (s.includes('INSERT INTO memberships') || s.includes('INSERT INTO workspace_members')) {
       if (state.failMembershipInsert) throw new Error('duplicate key value violates unique constraint "memberships_user_id_space_id_key"');
       const row = { user_id: values[0], space_id: values[1], role: values[2] };
       state.membersLog.push(row);
@@ -105,7 +105,7 @@ function installDb(state: State) {
         const l = state.membersLog.indexOf(row); if (l >= 0) state.membersLog.splice(l, 1);
         const m = state.memberships.indexOf(row); if (m >= 0) state.memberships.splice(m, 1);
       });
-      return { rows: [] };
+      return { rows: [row] };
     }
     if (s.includes('INSERT INTO pages')) return { rows: [] };
     if (s.includes('FROM spaces WHERE id = $1') && !s.includes('memberships')) {

@@ -9,6 +9,7 @@ export default function ModelsView() {
   const navigate = useNavigate();
   const [models, setModels] = useState<any[]>([]);
 
+  const granted = useApp(s => s.spaces.find(item => item.id === spaceId)?.permissions?.includes('models3d'));
   const role = useApp(s => s.spaces.find(space => space.id === spaceId)?.role);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -34,7 +35,7 @@ export default function ModelsView() {
         Interactive 3D learning environments — upload GLB/GLTF or URDF (robotics). Explode assemblies, click parts to see linked notes, animate joints, and ask the AI about any component.
       </p>
       {error && <div role="status" className="border-y border-set-border py-4"><p>{error}</p><button className="set-btn mt-3" onClick={load}>Try again</button></div>}
-      {ready && (role === 'owner' || role === 'editor') && <label className="set-btn cursor-pointer inline-flex items-center gap-1.5 mb-5">
+      {ready && (role === 'owner' || role === 'editor' || !!granted) && <label className="set-btn cursor-pointer inline-flex items-center gap-1.5 mb-5">
         <Plus size={14} /> Upload model (.glb / .gltf / .urdf / .stl / .obj / .step)
         <input
           type="file"

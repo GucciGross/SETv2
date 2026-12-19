@@ -21,8 +21,12 @@ const find = 'h5p_list_training_paths', create = 'h5p_create_from_training', pub
 function fixture(t: TestContext, query: (sql: string, args: unknown[]) => unknown[] = sql => assert.fail(sql)) {
   const access = { role: 'editor', paths: true };
   t.mock.method(pool, 'query', (async (sql: string, args: unknown[]) => {
+    if (sql.includes('LEFT JOIN workspace_access')) {
+      assert.deepEqual(args, [spaceId, userId]);
+      return { rows: [] };
+    }
     if (sql.includes('FROM memberships')) {
-      assert.deepEqual(args, [userId, spaceId]);
+      assert.deepEqual(args, sql.includes('access_rules') ? [userId, spaceId, 'mcpUse'] : [userId, spaceId]);
       return { rows: access.role ? [{ role: access.role }] : [] };
     }
     if (sql.includes('FROM settings')) {

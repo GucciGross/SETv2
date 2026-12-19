@@ -1,7 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { one, q } from '../db.js';
-import { requireResourceSpace, requireUser, rid } from '../lib/http.js';
+import { hasGrant } from '../spaces/permissions.js';
+import { presentedSession } from '../auth/session.js';
+import { requireSpace, requireResourceSpace, requireUser, rid } from '../lib/http.js';
 import { activeSpaceSql } from '../lib/cloud-access.js';
 import { requireSurface } from '../surfaces.js';
 import { recordActivity } from './activity.js';
@@ -57,10 +59,7 @@ export async function commentRoutes(app: FastifyInstance) {
     const body = z.object({ body: z.string().min(1).max(4000) }).parse(req.body);
     const page = await one<{ space_id: string; title: string }>(`SELECT space_id, title FROM pages WHERE id = $1 AND deleted_at IS NULL`, [id]);
     if (!page) return reply.code(404).send({ error: 'Not found' });
-    const { getRole } = await import('../lib/http.js');
-    const role = await getRole(user.id, page.space_id);
-    if (!role) return reply.code(404).send({ error: 'Not found' });
-    if (role === 'viewer') return reply.code(403).send({ error: 'Requires editor access' });
+    if (!await requireSpace(req, reply, page.space_id, 'editor', 'comment')) return;
     const comment = await one<any>(
       `INSERT INTO comments (page_id, user_id, body) VALUES ($1, $2, $3)
        RETURNING id, body, created_at`,
@@ -88,6 +87,7 @@ export async function commentRoutes(app: FastifyInstance) {
       [id, user.id]
     );
     for (const r of recipients) {
+      if (!members.some(m => m.user_id === r.user_id)) continue;
       const type = mentioned.has(r.user_id) ? 'mention' : 'comment';
       await q(`INSERT INTO notifications (user_id, space_id, type, payload) VALUES ($1, $2, $3, $4)`, [
         r.user_id,
@@ -122,8 +122,13 @@ export async function commentRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const access = await requireResourceSpace(req, reply, 'comments', id);
     if (!access) return;
-    await q(`DELETE FROM comments c USING pages p WHERE c.id = $1 AND c.user_id = $2
-      AND c.page_id = p.id AND p.space_id = $3 AND ${activeSpaceSql('p.space_id')}`, [id, req.user!.id, access.spaceId]);
+    const userId = req.user!.id;
+    const moderate = presentedSession(req)?.userId === userId &&
+      (access.role === 'owner' || await hasGrant(access.spaceId, userId, 'moderate'));
+    const removed = await one(`DELETE FROM comments c USING pages p WHERE c.id = $1 AND (c.user_id = $2 OR $4)
+      AND c.page_id = p.id AND p.space_id = $3 AND ${activeSpaceSql('p.space_id')} RETURNING c.user_id`,
+      [id, userId, access.spaceId, moderate]);
+    if (removed && removed.user_id !== userId) void recordActivity(access.spaceId, userId, 'comment_moderated', { id });
     return { ok: true };
   });
 }
@@ -132,7 +137,7 @@ export async function commentRoutes(app: FastifyInstance) {
 export async function pathProgressRoutes(app: FastifyInstance) {
   app.get('/paths/:id/progress/all', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor', 'progress');
     if (!ctx) return;
     if (!(await requireSurface(reply, ctx.spaceId, 'paths'))) return;
     // One snapshot for both totals. Keep the path even if nobody is assigned.

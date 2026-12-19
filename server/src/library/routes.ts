@@ -60,7 +60,7 @@ export async function libraryRoutes(app: FastifyInstance) {
         notebookId: z.string().optional(),
       })
       .parse(req.body);
-    if (!(await requireSpace(req, reply, body.spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, body.spaceId, 'editor', 'library'))) return;
     if (!(await requireSurface(reply, body.spaceId, 'library'))) return;
     const force = body.as === 'auto' ? undefined : body.as;
     const result = await importFromDataset(body.spaceId, req.user!.id, body.datasetId, body.path, body.notebookId, force);

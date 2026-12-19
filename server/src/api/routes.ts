@@ -113,7 +113,7 @@ export async function contentRoutes(app: FastifyInstance) {
   route('GET', '/canvas', 'canvas:read', 'Read the workspace canvas and its current version',
     empty, canvasWrite, actor => readCanvas(actor));
   route('PUT', '/canvas', 'canvas:write', 'Replace the workspace canvas at a known version',
-    canvasWrite, z.object({ version: z.number().int() }), (actor, _, data) => saveCanvas(actor, data));
+    canvasWrite, z.object({ version: z.number().int() }), (actor, _, data) => saveCanvas({ ...actor, interactive: !!actor.session }, data));
 
   route('POST', '/documents', 'documents:write', 'Create a Markdown page',
     z.object({ title: z.string().trim().min(1).max(160), markdown: z.string().max(200000) }).strict(),

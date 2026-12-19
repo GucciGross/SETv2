@@ -357,8 +357,14 @@ Set the env vars and bind a notebook to a RAGFlow dataset (\`PATCH /api/notebook
     id: 'security',
     title: 'Security & permissions',
     md: `
-- JWT auth; passwords hashed (bcrypt).
-- Space roles: **owner** (manage members, settings), **editor** (write content), **viewer** (read-only — enforced server-side, including notebooks, databases, files, and write-tool gates).
+Open **Settings → Account security** to change your password, sign out everywhere or save a one-time recovery code. Keep the code private. It expires after one year. On the sign-in page, **Forgot password?** accepts a saved code or sends a one-hour link when email is configured. Changing your password ends your SET sessions and cancels other links and codes.
+
+Open **Settings → Role studio** to check your permissions. Owners can create roles and assign them to members. Start with Viewer for limited access. Editors and owners keep their built-in rights. For each permission, the highest assigned role with an explicit Allow or Deny takes precedence over Everyone. A personal override takes precedence over custom roles. Use **Feature group** to narrow permissions to one area, such as notebook sources, database rows or MCP. Restricted collections have separate grants.
+
+In **Settings → Members**, choose **Actions** to suspend, restore or remove a teammate. Suspension keeps roles and private work. Removal deletes private drafts, study notes and connections here. Only the super admin can transfer ownership. The recipient becomes super admin and the former super admin becomes Editor.
+
+- Owners and members with reset permission can send non-owners a reset email from **Settings → Members**. Only the recipient chooses a password.
+- SET hashes passwords with bcrypt.
 - The coding sandbox has no filesystem or network access and a hard timeout.
 - Agent write tools can be gated behind per-run human approval.
 - Self-hosted means your data never leaves your machines.

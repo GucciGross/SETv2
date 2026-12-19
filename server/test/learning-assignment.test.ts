@@ -16,6 +16,7 @@ async function fixture(t: TestContext) {
   await app.register(pathRoutes);
   const state = { role: 'editor', enabled: true, outcome: 'saved', activities: 0, attempts: [] as unknown[][] };
   t.mock.method(pool, 'query', (async (sql: string, args: unknown[]) => {
+    if (sql.includes('LEFT JOIN workspace_access')) return { rows: [{ role: state.role, overrides: {} }] };
     if (sql.startsWith('WITH targets(kind,id)')) return { rows: [] };
     if (sql.startsWith('SELECT space_id FROM learning_paths')) {
       assert.deepEqual(args, [pathId]);

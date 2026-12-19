@@ -35,9 +35,10 @@ export default function MyTasksView() {
 }
 
 function Tasks({ spaceId }: { spaceId: string }) {
+  const granted = useApp(s => s.spaces.find(item => item.id === spaceId)?.permissions?.includes('tasks'));
   const role = useApp(s => s.spaces.find(space => space.id === spaceId)?.role);
   const pathsEnabled = useApp(s => s.surfaces.paths);
-  const canEdit = role === 'editor' || role === 'owner';
+  const canEdit = role === 'editor' || role === 'owner' || !!granted;
   const url = `/spaces/${spaceId}/mytasks`;
   const { data, error, loading, reload, update } = useApiResource<TaskList>(url);
   const [query, setQuery] = useState('');

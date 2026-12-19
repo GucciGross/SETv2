@@ -91,7 +91,7 @@ export async function databaseRoutes(app: FastifyInstance) {
         columns: z.array(columnSchema).optional(),
       })
       .parse(req.body);
-    if (!(await requireSpace(req, reply, body.spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, body.spaceId, 'editor', 'databases'))) return;
     const db = await one<any>(
       `INSERT INTO databases (space_id, parent_page_id, name, icon, schema) VALUES ($1, $2, $3, $4, $5) RETURNING *`,
       [body.spaceId, body.parentId ?? null, body.name, body.icon ?? '', JSON.stringify(body.columns ?? [])]
@@ -120,7 +120,7 @@ export async function databaseRoutes(app: FastifyInstance) {
 
   app.patch('/databases/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'databases', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'databases', id, 'editor', 'databases');
     if (!ctx) return;
     const body = z
       .object({ name: z.string().optional(), icon: z.string().optional(), schema: z.array(columnSchema).optional() })
@@ -137,7 +137,7 @@ export async function databaseRoutes(app: FastifyInstance) {
 
   app.delete('/databases/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'databases', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'databases', id, 'editor', 'databases');
     if (!ctx) return;
     await q(`DELETE FROM databases WHERE id = $1`, [id]);
     notify(ctx.spaceId, id);
@@ -146,7 +146,7 @@ export async function databaseRoutes(app: FastifyInstance) {
 
   app.post('/databases/:id/views', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'databases', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'databases', id, 'editor', 'views');
     if (!ctx) return;
     const body = z
       .object({ name: z.string(), type: z.enum(['table', 'kanban', 'calendar', 'gallery']), config: z.record(z.any()).optional() })
@@ -163,7 +163,7 @@ export async function databaseRoutes(app: FastifyInstance) {
     const viewId = rid((req.params as any).viewId);
     const view = await one<{ database_id: string }>(`SELECT database_id FROM db_views WHERE id = $1`, [viewId]);
     if (!view) return reply.code(404).send({ error: 'View not found' });
-    const ctx = await requireResourceSpace(req, reply, 'db_views', viewId, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'db_views', viewId, 'editor', 'views');
     if (!ctx) return;
     const body = z.object({ name: z.string().optional(), config: z.record(z.any()).optional() }).parse(req.body);
     if (body.name !== undefined) await q(`UPDATE db_views SET name = $2 WHERE id = $1`, [viewId, body.name]);
@@ -175,7 +175,7 @@ export async function databaseRoutes(app: FastifyInstance) {
 
   app.delete('/views/:viewId', async (req, reply) => {
     const viewId = rid((req.params as any).viewId);
-    const ctx = await requireResourceSpace(req, reply, 'db_views', viewId, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'db_views', viewId, 'editor', 'views');
     if (!ctx) return;
     await q(`DELETE FROM db_views WHERE id = $1`, [viewId]);
     return { ok: true };
@@ -183,7 +183,7 @@ export async function databaseRoutes(app: FastifyInstance) {
 
   app.post('/databases/:id/rows', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'databases', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'databases', id, 'editor', 'rows');
     if (!ctx) return;
     const body = z
       .object({ cells: z.record(z.any()).optional(), title: z.string().optional(), createPage: z.boolean().optional() })
@@ -213,7 +213,7 @@ export async function databaseRoutes(app: FastifyInstance) {
    */
   app.post('/databases/:id/autofill', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'databases', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'databases', id, 'editor', 'autofill');
     if (!ctx) return;
     const body = z
       .object({ count: z.number().int().min(1).max(25).default(5), hint: z.string().max(500).optional() })
@@ -283,7 +283,7 @@ export async function databaseRoutes(app: FastifyInstance) {
 
   app.patch('/rows/:rowId', async (req, reply) => {
     const rowId = rid((req.params as any).rowId);
-    const ctx = await requireResourceSpace(req, reply, 'db_rows', rowId, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'db_rows', rowId, 'editor', 'rows');
     if (!ctx) return;
     const body = z.object({ cells: z.record(z.any()).optional(), sortOrder: z.number().optional(), title: z.string().optional() }).parse(req.body);
     if (body.cells !== undefined) {
@@ -301,7 +301,7 @@ export async function databaseRoutes(app: FastifyInstance) {
 
   app.delete('/rows/:rowId', async (req, reply) => {
     const rowId = rid((req.params as any).rowId);
-    const ctx = await requireResourceSpace(req, reply, 'db_rows', rowId, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'db_rows', rowId, 'editor', 'rows');
     if (!ctx) return;
     const row = await one<{ database_id: string; page_id: string | null }>(`SELECT database_id, page_id FROM db_rows WHERE id = $1`, [rowId]);
     await q(`DELETE FROM db_rows WHERE id = $1`, [rowId]);
@@ -355,7 +355,7 @@ export async function pathRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/paths', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'paths'))) return;
     if (!(await requireSurface(reply, spaceId, 'paths'))) return;
     const parsed = pathInput.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Check the path title, steps and recall prompts.' });
@@ -371,7 +371,7 @@ export async function pathRoutes(app: FastifyInstance) {
   /** Clone a path (fresh cohort/semester): items + description copied, assignees + due date reset. */
   app.post('/paths/:id/clone', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor', 'paths');
     if (!ctx) return;
     if (!(await requireSurface(reply, ctx.spaceId, 'paths'))) return;
     const src = await one<any>(`SELECT title, description, items FROM learning_paths WHERE id = $1`, [id]);
@@ -399,7 +399,7 @@ export async function pathRoutes(app: FastifyInstance) {
 
   app.patch('/paths/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor', 'paths');
     if (!ctx) return;
     if (!(await requireSurface(reply, ctx.spaceId, 'paths'))) return;
     const parsed = pathInput.partial().safeParse(req.body);
@@ -432,7 +432,7 @@ export async function pathRoutes(app: FastifyInstance) {
 
   app.delete('/paths/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor', 'paths');
     if (!ctx) return;
     // A separate statement after taking the lock sees concurrent assignments
     // that committed while we waited. Do not cascade away assigned history.
@@ -455,7 +455,7 @@ export async function pathRoutes(app: FastifyInstance) {
 
   app.patch('/paths/:id/assign', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor', 'assign');
     if (!ctx) return;
     if (!(await requireSurface(reply, ctx.spaceId, 'paths'))) return;
     const assignees = z.array(z.string().uuid().toLowerCase()).max(100);

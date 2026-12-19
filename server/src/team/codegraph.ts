@@ -44,7 +44,7 @@ export async function codegraphRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     const user = await requireUser(req, reply);
     if (!user) return;
-    if (isCloud() && !(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (isCloud() && !(await requireSpace(req, reply, spaceId, 'editor', 'codegraph'))) return;
     // the stream is single-shot: one parts() pass collects fields and the zip
     const fields: Record<string, string> = {};
     let zipBuf: Buffer | null = null;
@@ -70,7 +70,7 @@ export async function codegraphRoutes(app: FastifyInstance) {
       targetSpaceId = space!.id;
       createdSpaceId = space!.id;
       await one(`INSERT INTO memberships (user_id, space_id, role) VALUES ($1, $2, 'owner')`, [user.id, targetSpaceId]);
-    } else if (!isCloud() && !(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    } else if (!isCloud() && !(await requireSpace(req, reply, spaceId, 'editor', 'codegraph'))) return;
 
     if (!zipBuf) {
       if (createdSpaceId) await one(`DELETE FROM spaces WHERE id = $1`, [createdSpaceId]);

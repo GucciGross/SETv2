@@ -71,7 +71,7 @@ function registeredClient(clientId: string, uri: string) {
 async function canIssue(userId: string, spaceId: string, scope: string) {
   const drafts = scopeIncludes(scope, 'mcp:drafts');
   if (!drafts && !isCloud()) return true;
-  const role = await getRole(userId, spaceId);
+  const role = await getRole(userId, spaceId, 'mcpUse');
   return !!role && (!drafts || role === 'editor' || role === 'owner');
 }
 function invalid(reply: FastifyReply, description: string) {
@@ -172,7 +172,7 @@ export async function authorizationRoutes(app: FastifyInstance) {
         return redirectTo(request.redirectUri, request.state);
       }
       if (!scopeIncludes(request.scope, body.scope)) return reply.code(400).send({ error: 'invalid_scope' });
-      const role = await getRole(user.id, body.spaceId);
+      const role = await getRole(user.id, body.spaceId, 'mcpUse');
       if (!role || (role === 'viewer' && body.scope !== 'mcp:read')) return reply.code(403).send({ error: 'Insufficient workspace access' });
       // Consume only after validation, checking again after the async role lookup.
       if (!requests.take(body.request)) return invalid(reply, 'Unknown or expired authorization request');
@@ -182,7 +182,7 @@ export async function authorizationRoutes(app: FastifyInstance) {
       const parsed = directApproval.safeParse(req.body);
       if (!parsed.success) return invalid(reply, 'Invalid consent request');
       grant = parsed.data;
-      const role = await getRole(user.id, grant.spaceId);
+      const role = await getRole(user.id, grant.spaceId, 'mcpUse');
       if (!role || (role === 'viewer' && scopeIncludes(grant.scope, 'mcp:drafts'))) {
         return reply.code(403).send({ error: 'Insufficient workspace access' });
       }

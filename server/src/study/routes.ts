@@ -1,3 +1,4 @@
+import { hasGrant } from '../spaces/permissions.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { one, q } from '../db.js';
@@ -122,7 +123,7 @@ export async function studyRoutes(app: FastifyInstance) {
 
   app.post('/notebooks/:id/generate', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'notebooks', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'notebooks', id, 'editor', 'generate');
     if (!ctx) return;
     const body = z
       .object({ kind: z.enum(['flashcards', 'quiz', 'studyguide', 'audio']), topic: z.string().optional(), count: z.number().int().min(3).max(40).optional(), openCount: z.number().int().min(0).max(10).optional() })
@@ -147,7 +148,7 @@ export async function studyRoutes(app: FastifyInstance) {
   // mastery map (GET /spaces/:id/mastery).
   app.post('/pages/:id/generate', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor', 'generate');
     if (!ctx) return;
     const body = z
       .object({ kind: z.enum(['flashcards', 'quiz', 'studyguide', 'audio']), topic: z.string().optional(), count: z.number().int().min(3).max(40).optional(), openCount: z.number().int().min(0).max(10).optional() })
@@ -189,7 +190,7 @@ export async function studyRoutes(app: FastifyInstance) {
   /** Stamp the brief into today's daily note (idempotent per day — marked with an HTML comment). */
   app.post('/spaces/:spaceId/brief/to-daily', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'briefs'))) return;
     try {
       const result = await writeBriefToDaily(spaceId, req.user!.id);
       return result;
@@ -201,7 +202,7 @@ export async function studyRoutes(app: FastifyInstance) {
   /** Deliver the brief to the requesting user right now: daily note + notification + push (what the scheduler runs). */
   app.post('/spaces/:spaceId/brief/deliver', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'briefs'))) return;
     const { deliverBrief } = await import('./briefScheduler.js');
     const results = await deliverBrief(req.user!.id, spaceId);
     return { delivered: results.filter((r) => r.written).length, results };
@@ -218,7 +219,7 @@ export async function studyRoutes(app: FastifyInstance) {
 
   app.post('/pages/:id/checkpoints/:index/run', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor', 'checkpoints');
     if (!ctx) return;
     const index = Number((req.params as any).index);
     const page = await one<{ markdown: string | null }>(`SELECT markdown FROM pages WHERE id = $1`, [id]);
@@ -266,7 +267,7 @@ export async function studyRoutes(app: FastifyInstance) {
 
   app.patch('/decks/:id/settings', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'decks', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'decks', id, 'editor', 'decks');
     if (!ctx) return;
     const patch = quizSettingsSchema.parse(req.body);
     const deck = await one<{ settings: QuizSettings }>(`SELECT settings FROM decks WHERE id = $1`, [id]);
@@ -334,10 +335,11 @@ export async function studyRoutes(app: FastifyInstance) {
     const a = await one<any>(`SELECT * FROM quiz_attempts WHERE id = $1`, [id]);
     if (!a) return reply.code(404).send({ error: 'Attempt not found' });
     const mine = a.user_id === req.user!.id;
-    if (!mine && ctx.role === 'viewer') return reply.code(403).send({ error: 'Requires editor access' });
+    const grader = ctx.role !== 'viewer' || await hasGrant(ctx.spaceId, req.user!.id, 'grading');
+    if (!mine && !grader) return reply.code(403).send({ error: 'Requires editor access' });
     const items = normalizeQuizItems(a.items_snapshot);
     // students never see answers mid-attempt; editors grading a submitted attempt do
-    const showAnswers = a.status !== 'in_progress' || ctx.role !== 'viewer';
+    const showAnswers = a.status !== 'in_progress' || grader;
     return {
       attempt: {
         id: a.id,
@@ -409,7 +411,7 @@ export async function studyRoutes(app: FastifyInstance) {
 
   app.get('/decks/:id/attempts', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'decks', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'decks', id, 'editor', 'grading');
     if (!ctx) return;
     const rows = await q(
       `SELECT a.id, a.user_id, a.status, a.total_points, a.auto_score, a.final_score, a.manual,
@@ -423,7 +425,7 @@ export async function studyRoutes(app: FastifyInstance) {
 
   app.post('/attempts/:id/grade', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'quiz_attempts', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'quiz_attempts', id, 'editor', 'grading');
     if (!ctx) return;
     const body = z
       .object({ grades: z.array(z.object({ index: z.number().int().min(0), score: z.number().min(0), feedback: z.string().max(2000).optional() })) })
@@ -468,7 +470,7 @@ export async function studyRoutes(app: FastifyInstance) {
 
   app.get('/spaces/:spaceId/gradebook.csv', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'grading'))) return;
     const { csv, memberCount, deckCount, pathCount } = await buildGradebookCsv(spaceId);
     reply.header('content-type', 'text/csv; charset=utf-8');
     reply.header('content-disposition', `attachment; filename="gradebook-${spaceId.slice(0, 8)}.csv"`);
@@ -478,7 +480,7 @@ export async function studyRoutes(app: FastifyInstance) {
 
   app.delete('/decks/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'decks', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'decks', id, 'editor', 'decks');
     if (!ctx) return;
     await q(`DELETE FROM decks WHERE id = $1`, [id]);
     return { ok: true };

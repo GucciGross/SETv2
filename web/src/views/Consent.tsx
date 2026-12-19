@@ -61,8 +61,9 @@ function Review({ request }: { request: string }) {
     ]).then(([info, data]) => {
       if (signal.aborted) return;
       setDetails(info);
-      setSpaces(data.spaces);
-      if (data.spaces.length === 1) setSpaceId(data.spaces[0].id);
+      const eligible = data.spaces.filter(s => s.permissions?.includes('mcpUse') ?? true);
+      setSpaces(eligible);
+      if (eligible.length === 1) setSpaceId(eligible[0].id);
     }).catch(err => {
       if (signal.aborted) return;
       if (err instanceof ApiError && err.status === 400) setUnavailable(true);
@@ -138,7 +139,7 @@ function Review({ request }: { request: string }) {
             </span>
           </label>}
         </fieldset>
-      </> : <p role="status">You need a workspace before you can grant access. Create or join one in SET, then reconnect.</p>}
+      </> : <p role="status">You need access to a workspace with MCP enabled. Ask the owner for access, then reconnect.</p>}
       {error && <p role="alert" className="text-sm text-set-err">{error}</p>}
       <div className="flex gap-3">
         <button className="set-btn min-h-12 px-5" disabled={!!busy} onClick={() => decide('deny')}>

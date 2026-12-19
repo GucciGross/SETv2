@@ -43,7 +43,7 @@ export function subscribeRoutes(app: FastifyInstance) {
         !conn ||
         conn.status !== 'active' ||
         conn.policy === 'paused' ||
-        !(await getRole(claims.sub, claims.space))
+        !(await getRole(claims.sub, claims.space, 'mcpUse'))
       )
         return null;
       return { conn, claims };

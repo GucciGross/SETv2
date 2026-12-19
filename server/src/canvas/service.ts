@@ -1,3 +1,4 @@
+import { hasGrant } from '../spaces/permissions.js';
 import { one } from '../db.js';
 import { bus } from '../lib/events.js';
 import { getRole } from '../lib/http.js';
@@ -5,16 +6,16 @@ import { getSurfaces } from '../surfaces.js';
 import { recordActivity } from '../team/activity.js';
 import { canvasWrite, references, type Canvas } from './model.js';
 
-type Actor = { spaceId: string; userId: string };
+type Actor = { spaceId: string; userId: string; interactive?: boolean };
 export class CanvasError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
 // Re-check current membership for both HTTP sessions and delegated grants.
-async function authorize({ userId, spaceId }: Actor, write: boolean) {
+async function authorize({ userId, spaceId, interactive }: Actor, write: boolean) {
   const role = await getRole(userId, spaceId);
   if (!role) throw new CanvasError(404, 'Workspace not found.');
-  if (write && role !== 'owner' && role !== 'editor') throw new CanvasError(403, 'Canvas requires editor access.');
+  if (write && role !== 'owner' && role !== 'editor' && !(interactive && await hasGrant(spaceId, userId, 'canvas'))) throw new CanvasError(403, 'Canvas requires editor access.');
   if ((await getSurfaces(spaceId)).canvas !== true)
     throw new CanvasError(403, 'An owner can enable Canvas in Settings under Work surfaces.');
 }

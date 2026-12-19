@@ -16,6 +16,7 @@ async function fixture(t: TestContext) {
   const lessons = [lesson, { ...lesson, pathId: crypto.randomUUID(), assigned: false }, { ...lesson, index: 0, done: true }];
   const state = { role: 'editor', writes: 0, versions: 0, concurrentEdit: '', enabled: false, deleted: false, lessons, lessonReads: 0 };
   t.mock.method(pool, 'query', (async (sql: string, params: string[]) => {
+    if (sql.includes('LEFT JOIN workspace_access')) return { rows: [{ role: state.role, overrides: {} }] };
     if (sql.startsWith('WITH targets(kind,id)')) return { rows: [] };
     if (sql.includes('FROM memberships')) {
       assert.deepEqual(params, [userId, spaceId]);

@@ -92,7 +92,7 @@ export async function modelsRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/models', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'models3d'))) return;
     if (!(await requireSurface(reply, spaceId, 'threeD'))) return;
     const files = req.files ? await req.files() : [];
     const created: any[] = [];
@@ -128,7 +128,7 @@ export async function modelsRoutes(app: FastifyInstance) {
 
   app.patch('/models/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'models3d', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'models3d', id, 'editor', 'models3d');
     if (!ctx) return;
     if (!(await requireSurface(reply, ctx.spaceId, 'threeD'))) return;
     const body = z
@@ -146,7 +146,7 @@ export async function modelsRoutes(app: FastifyInstance) {
 
   app.delete('/models/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'models3d', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'models3d', id, 'editor', 'models3d');
     if (!ctx) return;
     if (!(await requireSurface(reply, ctx.spaceId, 'threeD'))) return;
     await q(`DELETE FROM models3d WHERE id = $1`, [id]);
@@ -169,7 +169,7 @@ export async function modelsRoutes(app: FastifyInstance) {
   // Auto-link model parts to pages by matching part names against page titles
   app.post('/models/:id/autolink', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'models3d', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'models3d', id, 'editor', 'models3d');
     if (!ctx) return;
     if (!(await requireSurface(reply, ctx.spaceId, 'threeD'))) return;
     const model = await one<any>(`SELECT parts FROM models3d WHERE id = $1`, [id]);

@@ -12,8 +12,9 @@ async function fixture(t: TestContext) {
   const spaceId = crypto.randomUUID(), userId = crypto.randomUUID(), pathId = crypto.randomUUID();
   const url = `/paths/${pathId}/progress/all`;
   const headers = { authorization: 'Bearer ' + signToken({ id: userId, name: 'Manager', email: 'manager@example.invalid' }) };
-  const state = { role: 'editor', enabled: true, reads: 0, rows: [] as object[] };
+  const state = { role: 'editor', enabled: true, grants: {} as Record<string, boolean>, reads: 0, rows: [] as object[] };
   t.mock.method(pool, 'query', (async (sql: string, args: string[]) => {
+    if (sql.includes('LEFT JOIN workspace_access')) return { rows: [{ role: state.role, overrides: state.grants }] };
     if (sql.startsWith('WITH targets(kind,id)')) return { rows: [] };
     if (sql.startsWith('SELECT space_id FROM learning_paths')) return { rows: [{ space_id: spaceId }] };
     if (sql.startsWith('SELECT role FROM memberships')) {
@@ -57,6 +58,12 @@ test('an empty roster retains the step count and requires an editor or owner wit
   assert.equal((await read()).statusCode, 404);
   state.role = 'viewer';
   assert.equal((await read()).statusCode, 403);
+  state.grants = { assign: true };
+  assert.equal((await read()).statusCode, 403);
+  state.grants = { progress: true };
+  state.rows = [{ total: 1, user_id: null, name: null, positions: [] }];
+  assert.equal((await read()).statusCode, 200);
+  state.reads = 0;
   state.role = 'owner';
   state.enabled = false;
   assert.equal((await read()).statusCode, 403);

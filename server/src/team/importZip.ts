@@ -67,7 +67,7 @@ export function normalizeImportedMarkdown(text: string, imageByBase: Map<string,
 export async function importZipRoutes(app: FastifyInstance) {
   app.post('/spaces/:spaceId/import-zip', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'imports'))) return;
 
     const file = req.files ? (await (await req.files()).next()).value : null;
     if (!file) return reply.code(400).send({ error: 'Upload a .zip file' });
@@ -188,7 +188,7 @@ export async function importZipRoutes(app: FastifyInstance) {
   /** Full workspace export: everything as plain files in one zip. */
   app.get('/spaces/:spaceId/export.zip', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'viewer', 'export'))) return;
 
     const zip = new AdmZip();
     const safe = (s: string) => (s || 'untitled').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120);

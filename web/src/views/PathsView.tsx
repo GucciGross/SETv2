@@ -57,7 +57,10 @@ function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
   const pages = useApp(s => s.pages);
   const titles = useMemo(() => new Map(pages.map(p => [p.id, p.title || 'Untitled'])), [pages]);
   const role = useApp(s => s.spaces.find(s => s.id === spaceId)?.role);
-  const canManage = role === 'owner' || role === 'editor';
+  const builtIn = role === 'owner' || role === 'editor';
+  const grants = useApp(s => s.spaces.find(item => item.id === spaceId)?.permissions);
+  const canManage = builtIn || !!grants?.includes('paths');
+  const canTrain = builtIn || !!grants?.includes('training');
   const { data, loading, error, reload, update } = useApiResource<{ paths: PathSummary[]; editionAssignments?: EditionAssignment[] }>(`/spaces/${spaceId}/paths`);
   const [editing, setEditing] = useState<string | null>(null);
   const [gameResult, setGameResult] = useState<GameResult & { pathId: string }>();
@@ -97,10 +100,10 @@ function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
   };
 
   const params = new URLSearchParams(location.search);
-  const draftId = canManage ? params.get('draft') : null;
-  const compareId = canManage && draftId === null ? params.get('compare') : null;
-  const sourceId = canManage && draftId === null ? compareId ?? params.get('revision') : null;
-  const importing = canManage && (params.has('import') || sourceId !== null || draftId !== null);
+  const draftId = canTrain ? params.get('draft') : null;
+  const compareId = canTrain && draftId === null ? params.get('compare') : null;
+  const sourceId = canTrain && draftId === null ? compareId ?? params.get('revision') : null;
+  const importing = canTrain && (params.has('import') || sourceId !== null || draftId !== null);
   // Only fetch a draft from a path the current workspace actually listed.
   const source = sourceId && paths.find(path => path.id === sourceId);
   const revision = useApiResource<TrainingPreview>(source ? '/paths/' + source.id + '/revision-preview' : null);
@@ -166,19 +169,17 @@ function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
             onClick={() => void download(spaceId, 'assignments.ics')} title="Download due dates as an .ics file">
             <CalendarPlus size={15} /> Calendar
           </button>}
-          {canManage && <>
-            <button className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5" onClick={() => void download(spaceId, 'gradebook.csv')}>
+          {(builtIn || grants?.includes('grading')) && <button className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5" onClick={() => void download(spaceId, 'gradebook.csv')}>
               <Download size={15} /> Gradebook
-            </button>
-            <button className="set-btn inline-flex min-h-11 items-center gap-1.5"
+            </button>}
+            {canManage && <button className="set-btn inline-flex min-h-11 items-center gap-1.5"
               disabled={!data || !!editing || !!assigning} onClick={() => setEditing('new')}>
               <Plus size={16} /> New path
-            </button>
-            <button id="import-training" className="set-btn-primary inline-flex min-h-11 items-center gap-1.5"
+            </button>}
+            {canTrain && <button id="import-training" className="set-btn-primary inline-flex min-h-11 items-center gap-1.5"
               disabled={!data || !!editing || !!assigning} onClick={() => navigate(pathUrl(spaceId) + '?import')}>
               <FileUp size={16} aria-hidden /> Import SOP
-            </button>
-          </>}
+            </button>}
         </div>
       </div>
       {loading && !data && <p role="status" className="text-sm text-set-dim">Loading learning paths…</p>}
@@ -186,7 +187,7 @@ function PathList({ spaceId, userId }: { spaceId: string; userId: string }) {
         {error instanceof ApiError && [403, 404].includes(error.status) ? 'Learning paths are unavailable in this workspace.' : 'Could not load learning paths.'}
         <button className="set-btn-ghost ml-2 underline" disabled={loading} onClick={reload}>Retry</button>
       </p>}
-      {canManage && data && <TrainingDrafts spaceId={spaceId} disabled={!!editing || !!assigning || loading}
+      {canTrain && data && <TrainingDrafts spaceId={spaceId} disabled={!!editing || !!assigning || loading}
         highlightId={params.get('saved') ?? undefined} />}
       {canManage && editing && <PathEditor key={editing} pages={pages} initial={draft} onSave={save} onCancel={() => setEditing(null)} />}
       {!!paths.length && <div role="group" aria-label="Filter paths" className="mb-5 flex flex-wrap items-end gap-x-6 gap-y-2 border-b border-set-border text-sm">
@@ -257,6 +258,10 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
   const [activitiesOpen, setActivitiesOpen] = useState(false);
   const [error, setError] = useState('');
   const { id, space_id: spaceId, items, due_date: due } = path;
+  const permissions = useApp(s => s.spaces.find(item => item.id === spaceId)?.permissions);
+  const canPublish = permissions?.includes('editions') ?? canManage;
+  const canAssign = permissions?.includes('assign') ?? canManage;
+  const canReport = permissions?.includes('progress') ?? canManage;
   const done = new Set(path.done_indices);
   const next = nextLesson(items, done, titles);
   const date = due && dueInfo(due, assigned && done.size < items.length);
@@ -365,12 +370,13 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
       {items.some((step, index) => step.recall && done.has(index)) &&
         <Link className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium hover:underline underline-offset-4"
           to={practiceUrl(spaceId, id)}>Open practice <ArrowRight size={14} aria-hidden /></Link>}
-      {canManage && (
+      {(canAssign || canReport) && (
         <div className="mt-1 flex flex-wrap items-center gap-1 border-t border-set-border pt-2 text-sm">
           <button className="set-btn-ghost flex items-center gap-1.5 min-h-11" disabled={disabled}
             aria-expanded={assigning} onClick={() => onAssign(true)}>
-            <Users size={15} /> Assign{path.assignees.length ? ` (${path.assignees.length})` : ''}
+            <Users size={15} /> {canAssign ? 'Assign' : 'Team progress'}{path.assignees.length ? ` (${path.assignees.length})` : ''}
           </button>
+          {canManage && <>
           {path.can_edit_steps && <button className="set-btn-ghost flex items-center gap-1.5 min-h-11" disabled={disabled} onClick={onEdit}>
             <Pencil size={14} /> Edit steps
           </button>}
@@ -395,12 +401,13 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
             aria-expanded={activitiesOpen} onClick={() => setActivitiesOpen(value => !value)}>
             <Puzzle size={14} /> Activities
           </button>}
+          </>}
         </div>
       )}
-      {(path.has_editions || (canManage && items.length > 0)) &&
-        <PathEditions spaceId={spaceId} pathId={id} canManage={canManage} onWorkChanged={reload} />}
-      {canManage && assigning && (
-        <PathAssignment path={path} onCancel={() => onAssign(false)} onReload={() => {
+      {(path.has_editions || (canPublish && items.length > 0)) &&
+        <PathEditions spaceId={spaceId} pathId={id} canManage={canPublish} onWorkChanged={reload} />}
+      {(canAssign || canReport) && assigning && (
+        <PathAssignment canAssign={canAssign} canReport={canReport} path={path} onCancel={() => onAssign(false)} onReload={() => {
           onAssign(false);
           reload();
           document.getElementById('path-' + id)?.focus();

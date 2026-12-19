@@ -1,3 +1,4 @@
+import { hasGrant } from '../spaces/permissions.js';
 import { allowEdit } from '../spaces/resource-rules.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -49,7 +50,7 @@ export function indexRoutes(app: FastifyInstance) {
   const path = '/spaces/:spaceId/media';
   app.post(path + '/:id', async (req, reply) => {
     const { spaceId, id } = req.params as { spaceId: string; id: string };
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'indexFiles'))) return;
     if(!await allowEdit(spaceId,req.user!.id,'files',z.string().uuid().parse(id)))return reply.code(403).send({error:'Collection edit permission required.'});
     const file = await one<Location & { size: number; name: string; mime: string }>(
       `SELECT id,space_id AS "spaceId",path,object_store AS "objectStore",size_bytes AS size,name,mime,sha256
@@ -75,7 +76,7 @@ export function indexRoutes(app: FastifyInstance) {
         .code(422)
         .send({ error: 'No text extracted. Check file format, local indexer and speech model.' });
     const role = await getRole(req.user!.id, spaceId);
-    if (!role || role === 'viewer') return reply.code(403).send({ error: 'Editor access required.' });
+    if (!role || (role === 'viewer' && !await hasGrant(spaceId, req.user!.id, 'indexFiles'))) return reply.code(403).send({ error: 'Editor access required.' });
     await q(
       `INSERT INTO media_index(file_id,space_id,sha256,segments) VALUES($1,$2,$3,$4)
     ON CONFLICT(file_id) DO UPDATE SET segments=$4,sha256=$3,indexed_at=now()`,

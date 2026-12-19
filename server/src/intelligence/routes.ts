@@ -1,3 +1,4 @@
+import { hasGrant } from '../spaces/permissions.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { one, q } from '../db.js';
@@ -27,7 +28,7 @@ export function intelligenceRoutes(app: FastifyInstance) {
   });
   app.get(path + '/models', async (req, reply) => {
     const { spaceId } = req.params as { spaceId: string };
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'models'))) return;
     if (restricted(req)) return reply.code(403).send({ error: 'Owner session required' });
     reply.header('Cache-Control', 'no-store');
     return catalog(spaceId);
@@ -35,7 +36,7 @@ export function intelligenceRoutes(app: FastifyInstance) {
   for (const action of ['test', 'configure']) {
     app.post(path + '/' + action, async (req, reply) => {
       const { spaceId } = req.params as { spaceId: string };
-      if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+      if (!(await requireSpace(req, reply, spaceId, 'owner', 'models'))) return;
       if (restricted(req)) return reply.code(403).send({ error: 'Owner session required' });
       try {
         return await configure(spaceId, req.body, action === 'configure');
@@ -47,7 +48,7 @@ export function intelligenceRoutes(app: FastifyInstance) {
   }
   app.post(path + '/ask', async (req, reply) => {
     const { spaceId } = req.params as { spaceId: string };
-    if (!(await requireSpace(req, reply, spaceId))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'viewer', 'aiUse'))) return;
     reply.header('Cache-Control', 'no-store');
     return answer(req.body, { spaceId, userId: req.user!.id });
   });
@@ -76,6 +77,8 @@ export function intelligenceRoutes(app: FastifyInstance) {
       : undefined;
     return {
       owner,
+      manageModels: owner || (!restricted(req) && await hasGrant(spaceId, req.user!.id, 'models')),
+      verifySources: owner || (!restricted(req) && await hasGrant(spaceId, req.user!.id, 'verifySources')),
       fullAccess: !restricted(req),
       state,
       metrics,
@@ -100,7 +103,7 @@ export function intelligenceRoutes(app: FastifyInstance) {
   });
   app.post(path + '/settings', async (req, reply) => {
     const { spaceId } = req.params as { spaceId: string };
-    if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'models'))) return;
     if (restricted(req)) return reply.code(403).send({ error: 'Owner session required' });
     const settings = z
       .object({ enabled: z.boolean(), reranker: z.string().trim().max(160).default('') })
@@ -137,7 +140,8 @@ export function intelligenceRoutes(app: FastifyInstance) {
       })
       .strict()
       .parse(req.body);
-    if (restricted(req) || (['verified', 'superseded'].includes(body.decision) && role !== 'owner'))
+    if (restricted(req) || (['verified', 'superseded'].includes(body.decision) && role !== 'owner' &&
+      !await hasGrant(spaceId, req.user!.id, 'verifySources')))
       return reply.code(403).send({ error: 'Owner session required' });
     const row = await one(
       `INSERT INTO intelligence_reviews(space_id,kind,id,revision,reviewer,decision,authority)

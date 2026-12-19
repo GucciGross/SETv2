@@ -78,7 +78,7 @@ export async function publishCopy(scope: Key, version: number) {
   try {
     await db.query('BEGIN');
     const access = await db.query(`SELECT 1 FROM memberships WHERE space_id=$1 AND user_id=$2
-      AND role IN ('owner','editor') AND ${activeSpaceSql('space_id')} FOR SHARE`, [spaceId, userId]);
+      AND (role IN ('owner','editor') OR ((access_rules->>'drafts')::boolean AND (access_rules->>'pages')::boolean)) AND ${activeSpaceSql('space_id')} FOR SHARE`, [spaceId, userId]);
     if (!access.rowCount) throw new DraftError('Editor access required.', 403);
     const { rows: [draft] } = await db.query<Row>(`SELECT ${fields}, content FROM page_drafts
       WHERE ${match} AND content IS NOT NULL FOR UPDATE`, key(scope));

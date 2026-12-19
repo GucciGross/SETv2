@@ -17,7 +17,7 @@ type Merge = {
 };
 
 export default function MergeReview({ spaceId, onChange }: { spaceId: string; onChange: () => void }) {
-  const owner = useApp((s) => s.spaces.some((w) => w.id === spaceId && w.role === 'owner'));
+  const owner = useApp((s) => s.spaces.some((w) => w.id === spaceId && (w.role === 'owner' || w.permissions?.includes('merge'))));
   const [items, setItems] = useState<Merge[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);

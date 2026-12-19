@@ -103,7 +103,7 @@ export async function skillsRoutes(app: FastifyInstance) {
 
   app.post('/spaces/:spaceId/skills', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'skills'))) return;
     const body = z
       .object({
         name: z.string().min(1).max(60).regex(/^[a-z0-9-]+$/, 'lowercase-kebab only'),
@@ -120,7 +120,7 @@ export async function skillsRoutes(app: FastifyInstance) {
 
   app.patch('/skills/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'skills', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'skills', id, 'editor', 'skills');
     if (!ctx) return;
     const body = z
       .object({
@@ -144,7 +144,7 @@ export async function skillsRoutes(app: FastifyInstance) {
 
   app.delete('/skills/:id', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'skills', id, 'editor');
+    const ctx = await requireResourceSpace(req, reply, 'skills', id, 'editor', 'skills');
     if (!ctx) return;
     const skill = await one<{ built_in: boolean }>(`SELECT built_in FROM skills WHERE id = $1`, [id]);
     if (skill?.built_in) {

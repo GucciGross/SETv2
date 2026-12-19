@@ -32,7 +32,7 @@ function renderBody(body: string) {
   );
 }
 
-function Comments({ pageId, canEdit }: { pageId: string; canEdit: boolean }) {
+function Comments({ pageId, canEdit, moderate }: { pageId: string; canEdit: boolean; moderate: boolean }) {
   const [comments, setComments] = useState<any[]>([]);
   const [body, setBody] = useState('');
   const [open, setOpen] = useState(false);
@@ -66,10 +66,11 @@ function Comments({ pageId, canEdit }: { pageId: string; canEdit: boolean }) {
                 <div className="flex-1 min-w-0">
                   <div className="text-xs text-set-dim">
                     {c.author_name} · {new Date(c.created_at).toLocaleString()}
-                    {c.author_id === user?.id && (
+                    {(c.author_id === user?.id || moderate) && (
                       <button
                         className="ml-2 hover:text-set-err"
                         onClick={async () => {
+                          if (c.author_id !== user?.id && !await confirmDialog({ title: 'Delete this comment?', danger: true, confirmLabel: 'Delete' })) return;
                           await api.del(`/comments/${c.id}`);
                           load();
                         }}
@@ -465,8 +466,10 @@ function PageContent() {
   const { spaceId, pageId } = useParams();
   const navigate = useNavigate();
   const { pages, createPage, surfaces, spaces } = useApp();
-  const role = spaces.find(s => s.id === spaceId)?.role;
-  const canEdit = role === 'owner' || role === 'editor';
+  const space = spaces.find(s => s.id === spaceId);
+  const editor = space?.role === 'owner' || space?.role === 'editor';
+  const builds = editor || !!space?.permissions?.includes('builds');
+  const canEdit = editor || !!space?.permissions?.includes('pages');
   const [progressRevision, setProgressRevision] = useState(0);
   const { page, title, load, loadFailed, changeTitle, saveTitle, onTyping, saveMarkdown,
     status, retry, loadLatest, downloadDraft, updateLesson, noteGuard } = usePageDraft(pageId, spaceId);
@@ -508,7 +511,7 @@ function PageContent() {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
       const key = e.key.toLowerCase();
-      if (key === 'b' && canEdit && surfaces.wandgx) {
+      if (key === 'b' && builds && surfaces.wandgx) {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent('set:open-build'));
       } else if (key === 'j') {
@@ -523,7 +526,7 @@ function PageContent() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [canEdit, surfaces.wandgx]);
+  }, [builds, surfaces.wandgx]);
 
   // live collab refresh
   useEffect(() => {
@@ -593,7 +596,7 @@ function PageContent() {
               </div>
               <div className="-mx-2 flex min-w-0 flex-wrap items-center text-sm [&>button]:min-h-11">
                 <ReadingPreferences />
-                {canEdit && page.revision !== null && spaceId && <PageDraftReview spaceId={spaceId} pageId={page.id}
+                {(editor || space?.permissions?.includes('drafts')) && page.revision !== null && spaceId && <PageDraftReview spaceId={spaceId} pageId={page.id}
                   guard={noteGuard} disabled={status !== 'idle' && status !== 'saved'} />}
                 <button
                   className="set-btn-ghost inline-flex items-center gap-1.5"
@@ -611,9 +614,9 @@ function PageContent() {
                 >
                   <Download size={14} aria-hidden /> export .md
                 </button>
-                {canEdit && <ShareMenu pageId={page.id} />}
-                {canEdit && <QuizButton pageId={page.id} onDeck={(deckId) => spaceId && navigate(`/app/space/${spaceId}/notebook/none/deck/${deckId}`)} />}
-                {canEdit && surfaces.wandgx && spaceId && (
+                {(editor || space?.permissions?.includes('share')) && <ShareMenu pageId={page.id} />}
+                {(editor || space?.permissions?.includes('generate')) && <QuizButton pageId={page.id} onDeck={(deckId) => spaceId && navigate(`/app/space/${spaceId}/notebook/none/deck/${deckId}`)} />}
+                {builds && surfaces.wandgx && spaceId && (
                   <BuildMenu spaceId={spaceId} pageId={page.id} pageTitle={page.title} onStarted={load} />
                 )}
               </div>
@@ -648,7 +651,8 @@ function PageContent() {
             </details>
           )}
           {spaceId && <H5PCollection spaceId={spaceId} placement={{ kind: 'page', id: page.id }} />}
-          <Comments pageId={page.id} canEdit={canEdit} />
+          <Comments pageId={page.id} canEdit={editor || !!space?.permissions?.includes('comment')}
+            moderate={space?.role === 'owner' || !!space?.permissions?.includes('moderate')} />
         </div>
       </div>
 

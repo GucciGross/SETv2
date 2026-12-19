@@ -54,7 +54,7 @@ export async function memoryConnectRoutes(app: FastifyInstance) {
   app.post<{ Params: { spaceId: string } }>('/spaces/:spaceId/memory-connect', async (req, reply) => {
     reply.header('Cache-Control', 'private, no-store');
     const { spaceId } = req.params;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'memoryLinks'))) return;
     const parsed = input.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Check the connection details.' });
     const data = parsed.data;
@@ -69,7 +69,7 @@ export async function memoryConnectRoutes(app: FastifyInstance) {
       one(
         `INSERT INTO memory_authorizations(state_hash,user_id,space_id,mode,session_version,stage,secret)
          SELECT $1,u.id,$3,$4,u.session_version,$5,$6 FROM users u JOIN memberships m ON m.user_id=u.id
-         WHERE u.id=$2 AND m.space_id=$3 AND m.role IN ('owner','editor')
+         WHERE u.id=$2 AND m.space_id=$3 AND (m.role IN ('owner','editor') OR (m.access_rules->>'memoryLinks')::boolean)
            AND ($7::int IS NULL OR u.session_version=$7) RETURNING state_hash`,
         [hash, user, spaceId, mode, stage, sealSecret('memory-pending', hash, value), version],
       );
@@ -163,7 +163,7 @@ export async function memoryConnectRoutes(app: FastifyInstance) {
       pending.version,
     ];
     const eligible = `SELECT 1 FROM users u JOIN memberships m ON m.user_id=u.id
-      WHERE u.id=$2 AND m.space_id=$3 AND u.session_version=$8 AND m.role IN ('editor','owner')`;
+      WHERE u.id=$2 AND m.space_id=$3 AND u.session_version=$8 AND (m.role IN ('editor','owner') OR (m.access_rules->>'memoryLinks')::boolean)`;
     try {
       const result = target
         ? await one(

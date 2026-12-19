@@ -142,7 +142,7 @@ export async function importTraining(spaceId: string, userId: string, body: Trai
 export async function trainingRoutes(app: FastifyInstance) {
   app.post<{ Params: Params }>('/spaces/:spaceId/training/preview', async (req, reply) => {
     const { spaceId } = req.params;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'training'))) return;
     if (!(await requireSurface(reply, spaceId, 'paths'))) return;
     if (!req.isMultipart()) return reply.code(400).send({ error: 'Choose a document.' });
     try {
@@ -157,7 +157,7 @@ export async function trainingRoutes(app: FastifyInstance) {
 
   app.post<{ Params: Params }>('/spaces/:spaceId/training/import', { bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {
     const { spaceId } = req.params;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'training'))) return;
     if (!(await requireSurface(reply, spaceId, 'paths'))) return;
     const parsed = importSchema.safeParse(req.body);
     if (!parsed.success || JSON.stringify(parsed.data).includes('\\u0000')) {

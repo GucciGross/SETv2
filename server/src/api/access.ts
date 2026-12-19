@@ -1,3 +1,4 @@
+import { hasGrant, type Permission } from '../spaces/permissions.js';
 import { randomUUID } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import jwt from 'jsonwebtoken';
@@ -23,6 +24,12 @@ type Grant = z.infer<typeof grantSchema>;
 type Access = { spaceId: string; userId: string; role: string; session?: SessionIdentity };
 const editor = (scope: Scope) => scope.startsWith('drafts:') ||
   ['documents:write', 'courses:impact', 'courses:create', 'courses:publish', 'courses:assign', 'canvas:write'].includes(scope);
+// Browser clients also use the versioned API. Never widen issued token scopes.
+const interactive: Partial<Record<Scope, Permission>> = {
+  'courses:impact': 'editions', 'courses:publish': 'editions', 'courses:assign': 'editions',
+  'courses:create': 'training', 'canvas:write': 'canvas', 'documents:write': 'pages',
+  'drafts:read': 'drafts', 'drafts:write': 'drafts', 'drafts:suggest': 'drafts', 'drafts:publish': 'drafts',
+};
 const denied = () => new ContentError(403, 'Current membership or grant does not allow this action.');
 const unauthorized = () => new ContentError(401, 'Sign in again or request a new access token.');
 
@@ -61,9 +68,13 @@ export async function authorize(req: FastifyRequest, spaceId: string, scope: Sco
     userId = claims.sub;
     if (!(await sessionActive({ userId, version: claims.ver, sessionId: claims.sid, expires: claims.exp }))) throw unauthorized();
   }
-  const role = await getRole(userId, spaceId);
+  const role = await getRole(userId, spaceId, scope === 'session' || (!session && !delegated) ? 'contentApi' : undefined);
+  if (scope === 'intelligence:ask' && !await getRole(userId, spaceId, 'aiUse')) throw denied();
   if (!role) throw new ContentError(404, 'Workspace not found.');
-  if (scope !== 'session' && editor(scope) && role === 'viewer') throw denied();
+  if (scope !== 'session' && editor(scope) && role === 'viewer') {
+    const permission = interactive[scope];
+    if (!session || !permission || !await hasGrant(spaceId, userId, permission)) throw denied();
+  }
   if ((scope.startsWith('courses:') || scope === 'progress:write') && !(await getSurfaces(spaceId)).paths) {
     throw new ContentError(403, 'Enable Learning Paths in workspace settings.');
   }

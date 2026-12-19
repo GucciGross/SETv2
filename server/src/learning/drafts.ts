@@ -37,7 +37,7 @@ async function authorize(req: FastifyRequest<Scope>, reply: FastifyReply) {
   if (!z.string().uuid().safeParse(spaceId).success || (requestId && !z.string().uuid().safeParse(requestId).success)) {
     return reply.code(400).send({ error: 'Invalid workspace or draft id.' });
   }
-  if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+  if (!(await requireSpace(req, reply, spaceId, 'editor', 'training'))) return;
   await requireSurface(reply, spaceId, 'paths');
 }
 

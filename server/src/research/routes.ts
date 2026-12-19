@@ -36,12 +36,12 @@ async function runSpace(req: any, reply: any, runId: string): Promise<string | n
 export async function researchRoutes(app: FastifyInstance) {
   const hosts = (process.env.SET_CRAWL_HOSTS ?? '').toLowerCase().split(',').map(h => h.trim()).filter(Boolean);
   app.get('/spaces/:spaceId/research/crawl-hosts', async (req, reply) => {
-    if (!await requireSpace(req, reply, (req.params as any).spaceId, 'editor')) return;
+    if (!await requireSpace(req, reply, (req.params as any).spaceId, 'editor', 'research')) return;
     return { hosts };
   });
   app.post('/spaces/:spaceId/research', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!(await requireSpace(req, reply, spaceId, 'editor', 'research'))) return;
     const body = z
       .object({
         question: z.string().min(8).max(2000),

@@ -38,6 +38,8 @@ export interface Space {
   kind: string;
   icon: string;
   role: string;
+  permissions?: string[];
+  roleNames?: { name: string; color: string }[];
   cloud?: CloudSubscription;
 }
 
@@ -55,6 +57,7 @@ export interface PageMeta {
 interface AppState {
   user: User | null;
   spaces: Space[];
+  permissionCatalog?: Record<string, [string, string, string]>;
   pages: PageMeta[];
   currentSpaceId: string | null;
   /** Session-scoped Codex voice choice, keyed by user id: in-memory only, never persisted. */
@@ -115,11 +118,11 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   loadSpaces: async (preferred) => {
-    const { spaces } = await api.get<{ spaces: Space[] }>('/spaces');
+    const { spaces, permissionCatalog } = await api.get<Pick<AppState, 'spaces' | 'permissionCatalog'>>('/spaces');
     const current = get().spaces.find(s => s.id === get().currentSpaceId);
     const next = spaces.find(s => s.id === (preferred ?? get().currentSpaceId))
       ?? spaces.find(s => s.cloud?.active) ?? spaces[0];
-    set({ spaces });
+    set({ spaces, permissionCatalog });
     if (next && (current?.id !== next.id || locked(current) !== locked(next))) get().setCurrentSpace(next.id);
   },
 
@@ -203,6 +206,8 @@ export const useApp = create<AppState>((set, get) => ({
               if (currentSpaceId) get().loadPages(currentSpaceId);
               window.dispatchEvent(new CustomEvent('set:remote-page-update', { detail: ev.payload }));
             }
+          } else if (ev.type === 'access_changed') {
+            void get().loadSpaces().catch(() => {});
           } else if (['page_created', 'page_deleted', 'db_updated'].includes(ev.type)) {
             const { currentSpaceId } = get();
             if (currentSpaceId) get().loadPages(currentSpaceId);
@@ -215,8 +220,13 @@ export const useApp = create<AppState>((set, get) => ({
           /* ignore */
         }
       };
-      ws.onclose = () => {
+      ws.onclose = event => {
         if (get().ws !== ws) return; // a newer connection took over
+        if (event.code === 4003) {
+          void get().loadSpaces().then(() => {
+            if (!get().spaces.some(s => s.id === spaceId)) window.location.replace('/app');
+          }).catch(() => {});
+        }
         const delay = Math.min(15000, 1000 * 2 ** retries++);
         window.setTimeout(() => {
           if (get().ws === ws) open();
