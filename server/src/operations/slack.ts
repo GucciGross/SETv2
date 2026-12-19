@@ -10,6 +10,8 @@ import { delegatedUser } from '../lib/delegation.js';
 import { actor, checkAgent, hash, tx, operation, id, version, fail, offset, type Ctx } from './core.js';
 import { card, formatCard, view } from './cards.js';
 import { decide, transition } from './work.js';
+import { hasGrant } from '../spaces/permissions.js';
+import { deliverWorkspace, openWorkspace, workspaceClick } from './slack-workspace.js';
 
 const ts = z.string().regex(/^\d{9,14}\.\d{1,9}$/);
 const team = z.string().regex(/^T[A-Z0-9]{5,30}$/);
@@ -22,10 +24,23 @@ const proof = {
   binding: id,
   time: z.number().int(),
   nonce: id,
-  body: z.string().max(4096),
+  body: z.string().max(20000),
   signature: z.string().regex(/^[a-f0-9]{64}$/),
 };
 const event = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('workspace'),
+      team,
+      member,
+      channel,
+      ts,
+      id,
+      version,
+      choice: z.number().int().min(0).max(49),
+      input: z.string().max(2400).optional(),
+    })
+    .strict(),
   z.object({ type: z.literal('next'), team }).strict(),
   z.object({ type: z.literal('sent'), team, id, lease: id, version, ts }).strict(),
   z
@@ -43,7 +58,15 @@ const event = z.discriminatedUnion('type', [
 ]);
 const base = '/spaces/:spaceId/hermes';
 export async function slackRoutes(app: FastifyInstance) {
-  // A personal owner session provisions a connector. No agent can mint its own click proof.
+  // Only a personal session can opt into exposing workspace content to a DM.
+  app.post(base + '/workspace', async (req, reply) => {
+    const { spaceId } = req.params as { spaceId: string };
+    if (delegatedUser(req)) return reply.code(403).send();
+    const role = await requireSpace(req, reply, spaceId);
+    if (!role) return;
+    if (!(await hasGrant(spaceId, req.user!.id, 'slackWorkspace'))) return reply.code(403).send();
+    return openWorkspace({ spaceId, userId: req.user!.id, role, server: app, personal: true });
+  });
   for (const method of ['GET', 'POST', 'DELETE'] as const)
     app.route({
       method,
@@ -51,8 +74,11 @@ export async function slackRoutes(app: FastifyInstance) {
       handler: async (req, reply) => {
         const { spaceId } = req.params as { spaceId: string };
         if (delegatedUser(req)) return reply.code(403).send({ error: 'Personal session required.' });
-        if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+        const role = await requireSpace(req, reply, spaceId);
+        if (!role) return;
         const user = req.user!.id;
+        if (role !== 'owner' && method !== 'DELETE' && !(await hasGrant(spaceId, user, 'slackWorkspace')))
+          return reply.code(403).send();
         reply.header('Cache-Control', 'no-store');
         if (method === 'GET')
           return {
@@ -62,6 +88,7 @@ export async function slackRoutes(app: FastifyInstance) {
             ),
           };
         const input = method === 'POST' ? bindingInput.parse(req.body) : null;
+        if (input && role !== 'owner' && !input.channel.startsWith('D')) return reply.code(403).send();
         return tx(async (db) => {
           await db.query('DELETE FROM slack_bindings WHERE space_id=$1 AND user_id=$2', [spaceId, user]);
           if (!input) return { removed: true };
@@ -75,7 +102,7 @@ export async function slackRoutes(app: FastifyInstance) {
         });
       },
     });
-  app.post('/hermes/relay', { bodyLimit: 8192 }, async (req, reply) => {
+  app.post('/hermes/relay', { bodyLimit: 32768 }, async (req, reply) => {
     reply.header('Cache-Control', 'no-store');
     try {
       return await relay(z.object(proof).strict().parse(req.body), app);
@@ -94,10 +121,15 @@ async function relay(p: z.infer<ReturnType<typeof proofSchema>>, server: Fastify
   if (!timingSafeEqual(Buffer.from(sig), Buffer.from(p.signature))) fail('Invalid signature.', 403);
   const e = event.parse(JSON.parse(p.body));
   const b = await one('SELECT * FROM slack_bindings WHERE id=$1 AND team=$2', [p.binding, e.team]);
+  const role = b && (await getRole(b.user_id, b.space_id));
   if (
     !b ||
     (ctx && (ctx.spaceId !== b.space_id || ctx.userId !== b.user_id || e.type !== 'action')) ||
-    (await getRole(b.user_id, b.space_id)) !== 'owner'
+    !role ||
+    (role !== 'owner' &&
+      (e.type === 'action' ||
+        !b.channel.startsWith('D') ||
+        !(await hasGrant(b.space_id, b.user_id, 'slackWorkspace'))))
   )
     fail('Access denied.', 403);
   if (
@@ -107,7 +139,12 @@ async function relay(p: z.infer<ReturnType<typeof proofSchema>>, server: Fastify
     ))
   )
     fail('Replay.');
-  const c = { userId: b.user_id, spaceId: b.space_id, role: 'owner', server, personal: true };
+  const c = { userId: b.user_id, spaceId: b.space_id, role, server, personal: true };
+  if (e.type === 'workspace') {
+    if (e.member !== b.member || e.channel !== b.channel || !b.channel.startsWith('D'))
+      fail('Wrong DM.', 403);
+    return workspaceClick(c, b, e);
+  }
   if (e.type === 'sent') {
     const updated = await one(
       `UPDATE slack_cards SET sent=$4,message_ts=$5,lease=NULL,lease_until=NULL WHERE id=$1 AND binding=$2 AND lease=$3 AND version>=$4 AND sent<$4 AND (message_ts IS NULL OR message_ts=$5) RETURNING id`,
@@ -132,13 +169,19 @@ async function relay(p: z.infer<ReturnType<typeof proofSchema>>, server: Fastify
   }
   const row = await one(
     `UPDATE slack_cards SET lease=gen_random_uuid(),lease_until=now()+interval '90 seconds'
- WHERE id=(SELECT id FROM slack_cards WHERE binding=$1 AND sent<version AND (lease_until IS NULL OR lease_until<now())
+ WHERE id=(SELECT id FROM slack_cards WHERE binding=$1 AND ($2::boolean OR digest='workspace') AND sent<version AND (lease_until IS NULL OR lease_until<now())
  ORDER BY lease_until NULLS FIRST,created_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`,
-    [b.id],
+    [b.id, role === 'owner'],
   );
   if (!row) return { delivery: null };
   await checkSender(c, row);
-  const v = await view(c, card.parse(row.data));
+  const payload =
+    row.digest === 'workspace'
+      ? await deliverWorkspace(c, b, row)
+      : formatCard(
+          await view(c, card.parse(row.data)),
+          await remoteDestination(b.space_id, b.user_id, 'slack'),
+        ).slack;
   return {
     delivery: {
       id: row.id,
@@ -148,7 +191,7 @@ async function relay(p: z.infer<ReturnType<typeof proofSchema>>, server: Fastify
       member: b.member,
       thread_ts: row.thread_ts,
       ts: row.message_ts,
-      ...formatCard(v,await remoteDestination(b.space_id,b.user_id,'slack')).slack,
+      ...payload,
     },
   };
 }
@@ -243,7 +286,7 @@ export const slackTools = [
       const v = await view(c, a.card);
       return (
         (await one(
-          `UPDATE slack_cards SET version=version+1,data=$4,work_id=$5,token_id=$7 WHERE binding=$1 AND id=$2 AND version=$3 AND agent IS NOT DISTINCT FROM $6 AND sent=version RETURNING id,version`,
+          `UPDATE slack_cards SET version=version+1,data=$4,work_id=$5,token_id=$7 WHERE binding=$1 AND id=$2 AND version=$3 AND agent IS NOT DISTINCT FROM $6 AND sent=version AND digest<>'workspace' RETURNING id,version`,
           [b.id, a.id, a.version, JSON.stringify(a.card), v.work?.id, actor(c)?.id, actor(c)?.tokenId],
         )) ?? fail('Wait for delivery or refresh the card version.')
       );

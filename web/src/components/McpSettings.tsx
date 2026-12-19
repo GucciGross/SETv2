@@ -1,4 +1,4 @@
-import { AgentOperations } from './AgentOperations';
+import { AgentOperations, SlackSetup } from './AgentOperations';
 import { useEffect, useState } from 'react';
 import { confirmDialog } from './Confirm';
 import { useParams } from 'react-router-dom';
@@ -77,7 +77,9 @@ export default function McpSettings() {
         <AgentMemorySetup />
       </div>
 
-      {canEdit && spaceId && <AgentOperations key={'ops'+spaceId} spaceId={spaceId} owner={owner} />}
+      {canEdit && spaceId && <AgentOperations key={'ops'+spaceId} spaceId={spaceId} />}
+      {spaceId && (owner || grants?.includes('slackWorkspace')) &&
+        <SlackSetup key={'slack'+spaceId} spaceId={spaceId} owner={owner} />}
       {inspect && (owner || grants?.includes('mcpAgents')) && spaceId && <AgentControls key={spaceId} spaceId={spaceId} />}
       {/* Summary */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">

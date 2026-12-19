@@ -12,7 +12,9 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 log = logging.getLogger(__name__)
 _task = None
-_ACTIONS = ("open", "approve", "reject", "accept", "decline", "complete")
+_wake = None
+_WORKSPACE = ("workspace_0", "workspace_1", "workspace_2")
+_ACTIONS = ("open", "approve", "reject", "accept", "decline", "complete", *_WORKSPACE)
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -80,7 +82,13 @@ async def _listen(native, adapter):
                     if blocked and blocked(item["channel"], "SET card"):
                         raise PermissionError("Blocked by adapter policy")
                     await dispatch(client, team, item)
-                await asyncio.sleep(1 if item else 5)
+                # A click queues a new message version. Wake the poller immediately
+                # instead of making the learner wait five seconds per question.
+                try:
+                    await asyncio.wait_for(_wake.wait(), timeout=1 if item else 5)
+                except asyncio.TimeoutError:
+                    pass
+                _wake.clear()
         except Exception as exc:
             log.warning("SET delivery deferred (%s)", type(exc).__name__)
             await asyncio.sleep(20)
@@ -94,18 +102,34 @@ async def _clicked(ack, body, action):
     team, channel, member = body["team"]["id"], body["channel"]["id"], body["user"]["id"]
     if team != os.environ["SET_SLACK_TEAM"] or channel != os.environ["SET_SLACK_CHANNEL"] or member != os.environ["SET_SLACK_MEMBER"]:
         return
-    work, version = action["value"].split(":")
     try:
+        if verb in _WORKSPACE:
+            if not channel.startswith("D"):
+                return
+            card, version, choice = action["value"].split(":")
+            fields = body.get("state", {}).get("values", {}).get("set_input_" + version, {})
+            value = fields.get("set_text", {}).get("value")
+            extra = {"input": value} if isinstance(value, str) else {}
+            await relay(type="workspace", team=team, member=member, channel=channel,
+                        ts=body["message"]["ts"], id=card, version=int(version),
+                        choice=int(choice), **extra)
+            if _wake:
+                _wake.set()
+            return
+        work, version = action["value"].split(":")
         await relay(type="action", team=team, member=member, channel=channel, workId=work,
                     version=int(version), action=verb, ts=body["message"]["ts"])
+        if _wake:
+            _wake.set()
     except Exception as exc:
         log.warning("SET action rejected or unconfirmed (%s). Check SET before retrying.", type(exc).__name__)
 
 
 def _wire(native, adapter):
-    global _task
+    global _task, _wake
     if _task and not _task.done():
         _task.cancel()
+    _wake = asyncio.Event()
     _task = asyncio.get_running_loop().create_task(_listen(native, adapter))
 
 

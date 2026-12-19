@@ -15,7 +15,7 @@ type Work = {
 };
 type Binding = { team: string; member: string; channel: string };
 
-export function AgentOperations({ spaceId, owner }: { spaceId: string; owner: boolean }) {
+export function AgentOperations({ spaceId }: { spaceId: string }) {
   const [items, set] = useState<Work[]>([]),
     [current, select] = useState<Work>(),
     [error, report] = useState(''),
@@ -176,11 +176,10 @@ export function AgentOperations({ spaceId, owner }: { spaceId: string; owner: bo
           {error}
         </p>
       </section>
-      {owner && <SlackSetup spaceId={spaceId} />}
     </>
   );
 }
-function SlackSetup({ spaceId }: { spaceId: string }) {
+export function SlackSetup({ spaceId, owner }: { spaceId: string; owner: boolean }) {
   const path = '/spaces/' + spaceId + '/hermes';
   const [linked, set] = useState<Binding | null>(),
     [message, status] = useState(''),
@@ -192,6 +191,23 @@ function SlackSetup({ spaceId }: { spaceId: string }) {
       .then((x) => set(x.binding ?? null))
       .catch(() => status('Could not load the Slack connection.'));
   }, [path]);
+  async function sendWorkspace() {
+    if (busy || !linked?.channel.startsWith('D')) return;
+    if (!(await confirmDialog({
+      title: 'Open SET in your Hermes DM?',
+      body: 'For eight hours, the connected gateway can load workspace content and submit actions as you. Slack can retain messages. Use a private, trusted gateway and DM.',
+      confirmLabel: 'Send workspace card',
+    }))) return;
+    lock(true);
+    try {
+      await api.post(path + '/workspace', {});
+      status('Queued for your Hermes DM. An existing workspace card will refresh in place.');
+    } catch {
+      status('Check your Slack connection, permissions and the current delivery before retrying.');
+    } finally {
+      lock(false);
+    }
+  }
   async function save(data?: Binding) {
     if (busy) return;
     if (
@@ -243,8 +259,9 @@ function SlackSetup({ spaceId }: { spaceId: string }) {
         Hermes on Slack {linked ? '· ' + linked.channel : ''}
       </summary>
       <p className="mt-2 text-sm text-set-dim">
-        Connect the Hermes plugin to your existing Slack bot. Use your own Slack member ID and bot DM for
-        decisions. Channels support agent summaries only. Anyone in the channel can read those summaries.
+        Connect your own Slack member ID and Hermes bot DM. Use the updated Hermes plugin to study,
+        take quizzes and review documents in Slack.
+        {owner && ' Shared channels support summaries only. Anyone in the channel can read them.'}
       </p>
       {linked !== undefined && (
         <form
@@ -265,7 +282,7 @@ function SlackSetup({ spaceId }: { spaceId: string }) {
                 defaultValue={linked?.[key]}
                 className="set-input mt-1 w-full"
                 placeholder={['T…', 'U…', 'D…'][i]}
-                pattern={['T[A-Z0-9]{5,30}', '[UW][A-Z0-9]{5,30}', '[DCG][A-Z0-9]{5,30}'][i]}
+                pattern={['T[A-Z0-9]{5,30}', '[UW][A-Z0-9]{5,30}', owner ? '[DCG][A-Z0-9]{5,30}' : 'D[A-Z0-9]{5,30}'][i]}
               />
             </label>
           ))}
@@ -280,6 +297,11 @@ function SlackSetup({ spaceId }: { spaceId: string }) {
             )}
           </div>
         </form>
+      )}
+      {linked?.channel.startsWith('D') && (
+        <button type="button" className="set-btn mt-3" disabled={busy} onClick={sendWorkspace}>
+          Send workspace card to my DM
+        </button>
       )}
       {secret && (
         <div className="mt-3 space-y-2">

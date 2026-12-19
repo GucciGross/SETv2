@@ -33,6 +33,12 @@ When the user asks for this or equivalent wording, carry out the steps below. A 
    - Submit a fresh proposal with a new request ID and have the owner click **Approve**. Verify one edit, the actor, work history and updated Slack card. Never click for the owner, infer consent from chat or repeat an approved edit. If delivery or execution times out, inspect the original message and revision before retrying.
 10. **Report results.** Separate configured, verified and pending items. Include any blocked step and the smallest action needed. After a requested restart, verify local health, Relay status and gateway reconnection. Explain how to reconnect a browser, pause Relay with `node scripts/ops/relay.mjs off` and recreate the server, or disconnect the workspace to revoke the route. Do not disable it as a test.
 
+### Working inside a Slack message
+
+For an explicit request to use SET inside Slack, check the active profile has the bundled `hermes-set` plugin version 1.1 or later. Update an older plugin and restart that gateway, keeping its signed binding. Use one profile per person. Guide the user to **Settings → Connections & MCP → Hermes on Slack → Send workspace card to my DM**. Only the person can opt in. Explain that Slack can retain content and the gateway can act for them. Never open a session, submit a quiz, mark a lesson complete or click a human decision on their behalf.
+
+Owners have access. Other members need **Role studio → Integrations → Use SET in Slack**. For a remote gateway also check **Use Slack through Relay**. The DM supports learning paths, assigned editions, quizzes and shared docs. Editors and owners can save eligible Markdown SOPs. Owners can review their pending requests. **End session** closes the card. Sessions expire after eight hours. See [the Slack workspace guide](https://github.com/GucciGross/SETv2/blob/main/docs/HERMES_SLACK.md#work-inside-a-slack-dm).
+
 ## Optional SET Cloud Relay
 
 Use Relay when a self-hosted workspace needs remote access and the owner has requested it. Local and private connections continue to work. The host must stay awake. Relay is free. Cloud handles browser, Slack and MCP traffic in transit. SET Connect encrypts mobile payloads end to end.

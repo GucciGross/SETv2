@@ -134,7 +134,7 @@ export function createEdge(valid: (route: string, key?: string) => Promise<boole
     app.route({
       method: op === 'authorize' ? 'GET' : 'POST',
       url: path,
-      bodyLimit: kind === 'mobile' ? 12000000 : kind === 'slack' ? 8192 : op ? 32768 : 524288,
+      bodyLimit: kind === 'mobile' ? 12000000 : kind === 'slack' || op ? 32768 : 524288,
       handler(req, reply) {
         const route = hostId(req.hostname);
         if (kind === 'mobile' && (req.params as any).route !== digest(route)) return reply.code(404).send();

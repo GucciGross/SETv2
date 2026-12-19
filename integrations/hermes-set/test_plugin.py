@@ -19,6 +19,25 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
         plugin.register(ctx)
         ctx.register_platform_handler.assert_called_once_with("slack", plugin._wire)
         ctx.register_slack_action_handler.assert_any_call("set_approve", plugin._clicked)
+        ctx.register_slack_action_handler.assert_any_call("set_workspace_0", plugin._clicked)
+
+    async def test_workspace_input_belongs_to_current_dm_and_version(self):
+        ack = AsyncMock()
+        body = dict(team={"id":team}, user={"id":member}, channel={"id":channel},
+                    message={"ts":"1234567890.123"}, state={"values":{
+                        "set_input_3":{"set_text":{"value":"Batteries charged"}},
+                        "set_input_2":{"set_text":{"value":"stale"}},
+                    }})
+        action = dict(action_id="set_workspace_0", value="card:3:4")
+        with patch.object(plugin, "relay", new_callable=AsyncMock) as send:
+            await plugin._clicked(ack, body, action)
+            send.assert_awaited_once_with(type="workspace", team=team, member=member, channel=channel,
+                                          ts="1234567890.123", id="card", version=3, choice=4,
+                                          input="Batteries charged")
+            await plugin._clicked(ack, dict(body, user={"id":"UOTHER"}), action)
+            await plugin._clicked(ack, dict(body, channel={"id":"COTHER"}), action)
+            self.assertEqual(send.await_count, 1)
+            self.assertEqual(ack.await_count, 3)
 
     async def test_existing_connection(self):
         client = AsyncMock()
