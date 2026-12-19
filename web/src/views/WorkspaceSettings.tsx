@@ -1,3 +1,4 @@
+import RemoteAccess from '../components/RemoteAccess';
 import AccountSecurity from '../components/AccountSecurity';
 import RoleStudio from '../components/RoleStudio';
 import { KeyRound, UserCog } from 'lucide-react';
@@ -36,6 +37,7 @@ const settingsGroups: { group: string; items: [id: string, label: string, icon: 
     ['billing', 'Billing', CreditCard],
   ] },
   { group: 'Personal', items: [
+    ['relay', 'Remote access', Cloud],
     ['security', 'Account security', KeyRound],
     ['appearance', 'Appearance', Sun],
     ['notifications', 'Notifications', Bell],
@@ -130,6 +132,7 @@ export default function SettingsView() {
           {tab === 'intelligence' && <ModelSettings key={spaceId} spaceId={spaceId!}/>}
           {tab === 'providers' && <><CodexSettings /><ProvidersTab key={spaceId} spaceId={spaceId!} /><VoiceSettings /></>}
           {tab === 'members' && <MembersTab key={spaceId} spaceId={spaceId!} />}
+          {tab === 'relay' && <RemoteAccess key={spaceId} spaceId={cloud?undefined:spaceId} />}
           {tab === 'security' && <AccountSecurity />}
           {tab === 'roles' && <RoleStudio key={spaceId} spaceId={spaceId!} initialMember={search.get('member') ?? undefined} />}
           {tab === 'workspace' && <WorkspaceTab key={spaceId} spaceId={spaceId!} />}

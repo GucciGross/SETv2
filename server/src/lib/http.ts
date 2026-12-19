@@ -3,7 +3,7 @@ import { presentedSession } from '../auth/session.js';
 import { allowEdit } from '../spaces/resource-rules.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { one } from '../db.js';
-import { delegatedUser, withinGrant } from './delegation.js';
+import { pairedBrowser, delegatedUser, withinGrant } from './delegation.js';
 import { activeSpaceSql, isCloud } from './cloud-access.js';
 import { verifyToken, SERVICE_IDENTITY, type JwtUser } from './tokens.js';
 
@@ -86,7 +86,7 @@ async function checkRole(userId: string, spaceId: string, min: Role, reply: Fast
     return null;
   }
   if (ROLE_RANK[member.role] < ROLE_RANK[min] &&
-      !(permission && member.active && !delegatedUser(req) && presentedSession(req)?.userId === userId &&
+      !(permission && member.active && (pairedBrowser(req) || (!delegatedUser(req) && presentedSession(req)?.userId === userId)) &&
         await hasGrant(spaceId, userId, permission))) {
     reply.code(403).send({ error: `Requires ${min} access` });
     return null;

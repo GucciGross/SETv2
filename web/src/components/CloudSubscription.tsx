@@ -1,3 +1,4 @@
+import RemoteAccess from './RemoteAccess';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, LogOut, RefreshCw } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -384,6 +385,10 @@ export function WorkspaceAccess({ space, cloud }: Props) {
           </Link>
         ))}
       </nav>}
+      <details className="mt-5">
+        <summary className="cursor-pointer py-3 text-sm font-semibold">SET Cloud Relay · Free</summary>
+        <RemoteAccess />
+      </details>
       <details className="mt-5">
         <summary className="cursor-pointer py-3 text-sm font-semibold">Account security</summary>
         <AccountSecurity />

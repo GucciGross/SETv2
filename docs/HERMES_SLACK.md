@@ -1,5 +1,7 @@
 # SET agents and Hermes on Slack
 
+For a machine without a public address, see [SET Cloud Relay](CLOUD_RELAY.md). Enable Slack and Browser for HTTPS links on newly delivered cards. Hermes can stay local. A remote Hermes installation can use the paired HTTPS address as its `SET_ORIGIN` while keeping the same owner binding and signed actions.
+
 Hermes uses the same workspace actions as other MCP clients. An optional gateway plugin posts SET cards through the Slack bot already connected to Hermes. SET never needs your Slack bot token. No inbound Internet endpoint or second Slack app is required. Hermes must be able to reach SET and Slack.
 
 ## First connection

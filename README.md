@@ -124,6 +124,10 @@ OpenAI permits existing local or open-source integrations to continue using [Cod
 
 Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview). Its [authentication rules](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use) require prior approval to offer Claude.ai sign-in inside a third-party app. SET leaves Claude out of onboarding. Never paste a Claude session token into SET.
 
+### Optional remote access
+
+[SET Cloud Relay](docs/CLOUD_RELAY.md) gives a self-hosted workspace a dedicated HTTPS address using outbound connections. A free Cloud account can pair it under **Settings → Remote access**. Enable the browser, encrypted SET Connect, Hermes Slack or MCP independently and grant access in Role studio. The self-hosted machine must stay online. Leave Relay unconfigured to keep using local or private access.
+
 ### Connect agents with MCP
 
 Give your agent the [SET agent instructions](web/public/SET-AGENT.md) and your MCP endpoint. The file includes Hermes and Codex setup, a read-only permission check, example workflows and a searchable tool index. Download it from `/SET-AGENT.md` on your SET web server.

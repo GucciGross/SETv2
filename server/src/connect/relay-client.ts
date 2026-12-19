@@ -14,8 +14,7 @@ export function relayConfig() {
     throw Error('SET Connect needs a relay HTTPS origin and dedicated 32-byte hex token.');
   return { url, token, route: createHash('sha256').update(token).digest('hex') };
 }
-export function startRelay(handle: (packet: unknown) => Promise<unknown>) {
-  const settings = relayConfig();
+export function startRelay(handle: (packet: unknown) => Promise<unknown>, settings = relayConfig(), revoked?:()=>void) {
   const stop = new AbortController();
   let connected = 0;
   if (settings) {
@@ -28,6 +27,7 @@ export function startRelay(handle: (packet: unknown) => Promise<unknown>) {
         redirect: 'error',
         signal: AbortSignal.any([stop.signal, AbortSignal.timeout(32000)]),
       });
+      if (res.status===403 && revoked) { stop.abort(); connected=0; revoked(); }
       if (!res.ok) throw Error('Connector offline');
       connected = Date.now();
       return res.status === 204 ? null : res.json();

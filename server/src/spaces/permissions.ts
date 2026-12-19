@@ -4,6 +4,11 @@ import { one } from '../db.js';
 // The built-in roles are a floor. Only explicitly listed interactive actions
 // can be granted without granting the whole corresponding base role.
 export const catalog = {
+  relayBrowser: ['Cloud Relay', 'Open remote workspace', 'Pair browsers to read pages and review work. Edits and decisions still require local authorization.'],
+  relayMobile: ['Cloud Relay', 'Connect phones remotely', 'Use encrypted SET Connect over Relay. Requires SET Connect access.'],
+  relayMcp: ['Cloud Relay', 'Connect remote MCP clients', 'Create scoped remote keys. MCP access and agent policies still apply.'],
+  relaySlack: ['Cloud Relay', 'Use Slack through Relay', 'Use remote Slack delivery and links. Hermes binding still requires an owner.'],
+  relayManage: ['Cloud Relay', 'Manage remote access', 'Change enabled channels, inspect activity and revoke devices. Only owners can pair or disconnect a workspace.'],
   pages: ['Pages', 'Create and edit pages', 'Includes renaming and restoring versions. Collection restrictions still apply.'],
   trash: ['Pages', 'Manage trash', 'Move pages to trash and restore them.'],
   share: ['Pages', 'Publish links', 'Create and revoke public page links.'],

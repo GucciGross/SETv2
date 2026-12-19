@@ -1,0 +1,8 @@
+# Cloud operator only. Terminate HTTPS for *.SET_RELAY_DOMAIN at a reverse proxy.
+services:
+  server:
+    ports:
+      - "127.0.0.1:${SET_RELAY_EDGE_PORT:-8790}:8790"
+    environment:
+      SET_RELAY_EDGE: "1"
+      SET_RELAY_DOMAIN: ${SET_RELAY_DOMAIN:?Set the dedicated wildcard relay domain}

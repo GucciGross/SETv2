@@ -103,6 +103,7 @@ async function main() {
   await app.register(mcpDiscovery);
   await app.register(async (api) => {
     await authRoutes(api);
+    if(deployment.edition==='cloud') (await import('./relay/cloud.js')).cloudRelay(api);
     if(deployment.edition!=='cloud') (await import('./connect/routes.js')).connectRoutes(api);
     await oidcRoutes(api);
     api.get('/meta', async (_req, reply) => {

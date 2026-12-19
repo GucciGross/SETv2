@@ -38,7 +38,7 @@ export async function mcpDiscovery(app: FastifyInstance) {
 
 // Only web, loopback and reverse-domain native app callbacks. Enforce this
 // again at authorization time, including for registrations made before upgrade.
-const callback = z.string().max(2048).url().refine(value => {
+export const callback = z.string().max(2048).url().refine(value => {
   if (/[\s\\#]/.test(value) || !URL.canParse(value)) return false;
   const url = new URL(value);
   if (url.username || url.password) return false;
@@ -58,7 +58,7 @@ const browserDecision = z.discriminatedUnion('action', [
   decision.extend({ action: z.literal('deny') }),
   decision.merge(approval).extend({ action: z.literal('approve') }),
 ]);
-const authorization = z.object({
+export const authorization = z.object({
   client_id: z.string().min(1), redirect_uri: callback, response_type: z.literal('code').default('code'),
   code_challenge: challenge, code_challenge_method: z.literal('S256'),
   state: z.string().max(4096).default(''), resource: z.string().optional(), scope: z.string().optional(),
@@ -77,7 +77,7 @@ async function canIssue(userId: string, spaceId: string, scope: string) {
 function invalid(reply: FastifyReply, description: string) {
   return reply.code(400).send({ error: 'invalid_request', error_description: description });
 }
-function redirectTo(uri: string, state: string, code?: string) {
+export function redirectTo(uri: string, state: string, code?: string) {
   const url = new URL(uri);
   if (code) url.searchParams.set('code', code);
   else url.searchParams.set('error', 'access_denied');

@@ -1,3 +1,4 @@
+import {remoteMcp} from '../relay/dispatch.js';
 import {allowed,reviewable} from '../operations/core.js';
 import {opsUri,opsStamp} from '../operations/alerts.js';
 import {subscribeRoutes,subscribe,stamp,knowledgeUri} from './subscriptions.js';
@@ -273,7 +274,10 @@ export async function mcpRoutes(app: FastifyInstance) {
       reply.status(401).header('www-authenticate', challenge);
       return { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Unauthorized: MCP requires a Bearer access token' } };
     }
-    const claims = verifyMcpToken(token);
+    const remote = remoteMcp.getStore();
+    const claims = remote ?? verifyMcpToken(token);
+    if (remote && (Array.isArray(req.body) || (!remote.slack && ['handle_slack_action','share_to_slack','update_slack_block','list_slack_deliveries','subscribe_handoffs'].includes((req.body as any)?.params?.name))))
+      return reply.code(403).send({error:'Operation unavailable on this Relay connection.'});
     const connection = claims && await connectionForToken(token);
     if (!claims || !connection || connection.status !== 'active' || connection.policy === 'paused') {
       reply.status(401).header('www-authenticate', challenge + ', error="invalid_token"');

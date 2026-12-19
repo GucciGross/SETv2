@@ -9,6 +9,9 @@ import { runDelegated, delegatedUser } from '../lib/delegation.js';
 import { presentedSession } from '../auth/session.js';
 import { saveAttachment } from '../files/attachments.js';
 import { phoneIntelligenceRoute } from './intelligence.js';
+import { localRelay } from '../relay/local.js';
+import { destination, digest as relayDigest } from '../relay/shared.js';
+import { hasGrant } from '../spaces/permissions.js';
 import { relayConfig, startRelay } from './relay-client.js';
 
 const digest = (s: string) =>
@@ -35,7 +38,8 @@ type Message = z.infer<typeof message>;
 const ok = (data: unknown) => ({ status: 200, data });
 const error = (status: number, reason: string) => ({ status, data: { error: reason } });
 const expired = () => error(401, 'Pair this device again from your SET dashboard.');
-function settings() {
+async function settings(space:string,user:string) {
+  const hosted=await destination(space,user,'mobile');
   const relay = relayConfig();
   const remote = process.env.SET_CONNECT_PUBLIC_URL || '';
   const local = process.env.SET_CONNECT_LOCAL_URL || '';
@@ -44,7 +48,7 @@ function settings() {
     key: publicKey,
     local,
     remote,
-    relay: relay && relay.url.startsWith('https://') ? relay.url + '/v1/r/' + relay.route : '',
+    relay: hosted ? hosted + '/v1/r/' + relayDigest(new URL(hosted).hostname.split('.')[0]) : relay && relay.url.startsWith('https://') ? relay.url + '/v1/r/' + relay.route : '',
   };
 }
 async function personal(req: FastifyRequest, reply: FastifyReply) {
@@ -70,7 +74,7 @@ export function connectRoutes(app: FastifyInstance) {
     }
     return ++guesses <= 10;
   };
-  async function dispatch(key: string, m: Message, viaRelay: boolean) {
+  async function dispatch(key: string, m: Message, viaRelay: boolean, bound?:string) {
     if (m.method === 'POST' && m.path === '/pair') {
       const data = z
         .object({
@@ -82,19 +86,24 @@ export function connectRoutes(app: FastifyInstance) {
       if (viaRelay && data.ticket.length !== 64)
         return error(403, 'Scan the dashboard QR code for relay pairing.');
       if (!permitted(data.ticket)) return error(429, 'Wait a minute before trying another code.');
+      if(bound){
+        const invite=await one('SELECT user_id FROM connect_invites WHERE space_id=$1 AND qr_hash=$2',[bound,digest('ticket/'+data.ticket)]);
+        if(!invite||!await hasGrant(bound,invite.user_id,'relayMobile'))return expired();
+      }
       const row = await one(
         `WITH used AS (
     DELETE FROM connect_invites i USING users u,memberships m WHERE u.id=i.user_id AND u.session_version=i.version
     AND (m.role='owner' OR COALESCE((m.access_rules->>'connect')::boolean,true))
     AND m.user_id=u.id AND m.space_id=i.space_id AND i.expires_at>now()
     AND (i.code_hash=$1 OR i.qr_hash=$1)
+    AND ($4::uuid IS NULL OR (i.space_id=$4 AND (m.role='owner' OR COALESCE((m.access_rules->>'relayMobile')::boolean,false))))
     RETURNING i.space_id,i.user_id,i.version,i.full_intelligence)
     INSERT INTO connect_devices(space_id,user_id,version,public_key,label,full_intelligence)
     SELECT space_id,user_id,version,$2,$3,full_intelligence FROM used RETURNING id,user_id,space_id`,
-        [digest('ticket/' + data.ticket), key, data.label],
+        [digest('ticket/' + data.ticket), key, data.label,bound??null],
       );
       return row
-        ? ok({ ...row, server: settings() })
+        ? ok({ ...row, server: await settings(row.space_id,row.user_id) })
         : error(401, 'Code unavailable or expired. Generate another on the dashboard.');
     }
     const user = await one(
@@ -103,6 +112,7 @@ export function connectRoutes(app: FastifyInstance) {
     );
     if (!user) return expired();
     const spaceId = user.space_id;
+    if(bound&&(bound!==spaceId||!await hasGrant(spaceId,user.id,'relayMobile')))return expired();
     const role = await getRole(user.id, spaceId, 'connect');
     if (!role) return expired();
     const fresh = await one(
@@ -121,7 +131,7 @@ export function connectRoutes(app: FastifyInstance) {
     }
     if (method === 'GET' && path === '/spaces') {
       const space = await one('SELECT id,name FROM spaces WHERE id=$1', [spaceId]);
-      return ok({ spaces: [{ ...space, role }], server: settings() });
+      return ok({ spaces: [{ ...space, role }], server: await settings(spaceId,user.id) });
     }
     const prefix = '/spaces/' + spaceId;
     if (method === 'POST' && path === prefix + '/files') {
@@ -185,7 +195,7 @@ export function connectRoutes(app: FastifyInstance) {
     if (result.rawPayload.length > 5000000) return error(413, 'Open this large response in the web app.');
     return { status: result.statusCode, data: result.json() };
   }
-  async function handle(raw: unknown, viaRelay: boolean) {
+  async function handle(raw: unknown, viaRelay: boolean,bound?:string) {
     const wire = packet.parse(raw);
     const peer = Buffer.from(wire.key, 'hex');
     const bytes = nacl.box.open(
@@ -201,7 +211,7 @@ export function connectRoutes(app: FastifyInstance) {
       result =
         Math.abs(Date.now() - m.time) > 120000
           ? error(400, 'Check device time.')
-          : await dispatch(wire.key, m, viaRelay);
+          : await dispatch(wire.key, m, viaRelay,bound);
     } catch (e) {
       result =
         e instanceof z.ZodError
@@ -212,6 +222,7 @@ export function connectRoutes(app: FastifyInstance) {
     const box = nacl.box(Buffer.from(JSON.stringify({ ...result, id: m.id })), nonce, peer, keys.secretKey);
     return { nonce: nonce.toString('hex'), box: Buffer.from(box).toString('base64') };
   }
+  const hostedOnline=localRelay(app,(raw,space)=>handle(raw,true,space));
   let relay: ReturnType<typeof startRelay> | undefined;
   app.addHook('onListen', async () => {
     relay = startRelay((packet) => handle(packet, true));
@@ -245,8 +256,8 @@ export function connectRoutes(app: FastifyInstance) {
         'SELECT 1 FROM connect_invites WHERE space_id=$1 AND user_id=$2 AND expires_at>now()',
         [a.spaceId, a.user],
       )),
-      server: settings(),
-      online: !!relay?.online(),
+      server: await settings(a.spaceId,a.user),
+      online: await hostedOnline(a.spaceId)||!!relay?.online(),
       devices: await q(
         'SELECT id,label,paired_at,last_seen,expires_at,full_intelligence FROM connect_devices WHERE space_id=$1 AND user_id=$2 AND version=$3 AND expires_at>now() ORDER BY paired_at DESC',
         [a.spaceId, a.user, a.version],
@@ -267,7 +278,7 @@ export function connectRoutes(app: FastifyInstance) {
      ON CONFLICT(space_id,user_id) DO UPDATE SET full_intelligence=$6,version=$3,code_hash=$4,qr_hash=$5,expires_at=excluded.expires_at`,
       [a.spaceId, a.user, a.version, digest('ticket/' + code), digest('ticket/' + ticket), full],
     );
-    return { code, qr: { ...settings(), ticket }, ttl: 120 };
+    return { code, qr: { ...await settings(a.spaceId,a.user), ticket }, ttl: 120 };
   });
   app.delete(base + '/invite', async (req, reply) => {
     const a = await personal(req, reply);

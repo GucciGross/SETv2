@@ -57,11 +57,12 @@ const verbs: Record<string, string> = {
 };
 const literal = (s: string) => ({ type: 'plain_text', text: clean(s) || '—', emoji: false });
 const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-export function formatCard(v: View) {
+export function formatCard(v: View, remote?: string) {
   const title = cut(clean(v.title), 140),
     body = cut(clean(v.body), 2800),
     fields = v.fields.slice(0, 10).map((f) => cut(clean(f), 450));
-  const url = config.appUrl?.startsWith('https://') ? new URL(config.appUrl).origin + v.path : undefined;
+  const url = remote ? remote + '/#' + (v.work ? 'work/'+v.work.id : v.path.split('/').slice(4).join('/')) :
+    config.appUrl?.startsWith('https://') ? new URL(config.appUrl).origin + v.path : undefined;
   const plain = [title, body, ...fields].join('\n');
   const blocks: unknown[] = [
     { type: 'header', text: literal(title) },

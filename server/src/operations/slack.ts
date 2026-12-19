@@ -1,3 +1,4 @@
+import { destination as remoteDestination } from '../relay/shared.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
@@ -147,7 +148,7 @@ async function relay(p: z.infer<ReturnType<typeof proofSchema>>, server: Fastify
       member: b.member,
       thread_ts: row.thread_ts,
       ts: row.message_ts,
-      ...formatCard(v).slack,
+      ...formatCard(v,await remoteDestination(b.space_id,b.user_id,'slack')).slack,
     },
   };
 }
