@@ -172,6 +172,16 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - name: Cache the Cloud test Redis image before building
+        run: |
+          # Retry only the public registry pull. Never repeat the stateful Cloud test.
+          for delay in 0 10 30; do
+            sleep "$delay"
+            if docker compose -f docker-compose.yml pull --policy missing redis; then
+              exit 0
+            fi
+          done
+          exit 1
       - name: Build server image
         run: docker build -t set-server ./server
       - name: Build web image
