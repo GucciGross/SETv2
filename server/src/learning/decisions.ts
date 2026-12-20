@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
+import { studyLinks } from './procedureStudy.js';
 import { presentedSession } from '../auth/session.js';
 import { pool } from '../db.js';
 import { delegatedUser, pairedBrowser } from '../lib/delegation.js';
@@ -42,17 +43,20 @@ export async function enrollDecisions(db: PoolClient, releaseId: string, learner
 const stages = ['immediate', 'practice', 'delayed'] as const;
 type Stage = typeof stages[number];
 const submission = z.union([
-  z.object({ stage: z.literal('ack') }).strict(),
+  z.object({ stage: z.literal('ack'), index: z.number().int().min(0).max(39).optional() }).strict(),
   z.object({ stage: z.enum(stages), answers: z.array(z.number().int().nonnegative()).min(1).max(8) }).strict(),
 ]);
 type Response = { answers: number[]; correct: number; at: string };
 type Row = {
   id: string; title: string; path_id: string; edition_id: string; assigned_at: Date; current_time_db: Date;
   active: boolean; has_forms: boolean; results: Partial<Record<Stage | 'ack', Response>>;
-  markdown?: string; forms?: Forms;
+  markdown?: string; forms?: Forms; lesson_count: number; completed: number[];
+  lessons?: {pageId:string; title:string; markdown:string; content?:unknown}[];
+  study?: {id:string;kind:string}[];
 };
 const hour = 3600_000;
-function period(row: Row, stage: Stage) {
+type Clock = Pick<Row, 'assigned_at' | 'current_time_db'>;
+function period(row: Clock, stage: Stage) {
   const [opens, closes] = windows[stage].map(n => row.assigned_at.getTime() + n * hour);
   const time = row.current_time_db.getTime();
   const expired = stage === 'delayed' ? time > closes : time >= closes;
@@ -70,20 +74,32 @@ function cases(forms: Forms, stage: Stage, results: Row['results']) {
   return misses.length ? misses : forms.immediate;
 }
 
-// Explicit projections only. A list, closed window or historical read must
-// never include a question bank, the learner's selected options or a key.
-function task(row: Row) {
-  const checks = row.has_forms ? stages.map(stage => {
+// A manager and a learner see exactly the same window boundaries. Practice
+// is unscored. A missed window is never presented as a wrong answer.
+type CheckResult = { at: string; correct: number; total: number };
+export function checkTimeline(row: Clock & {
+  active: boolean; has_forms: boolean; results: Partial<Record<Stage, CheckResult | Response>>;
+}) {
+  return row.has_forms ? stages.map(stage => {
     const { opensAt, closesAt, open, expired } = period(row, stage);
     const result = row.results[stage];
     const state = result ? 'done' : !row.active ? 'closed' : expired ? 'missed' : open ? 'open' : 'upcoming';
     return { stage, opensAt, closesAt, state, submittedAt: result?.at,
-      ...(result && stage !== 'practice' ? { correct: result.correct, total: result.answers.length } : {}) };
+      ...(result && stage !== 'practice' ? { correct: result.correct,
+        total: 'total' in result ? result.total : result.answers.length } : {}) };
   }) : [];
+}
+
+// Explicit projections only. A list, closed window or historical read must
+// never include a question bank, the learner's selected options or a key.
+function task(row: Row) {
+  const checks = checkTimeline(row);
   const summary = { releaseId: row.id, title: row.title, pathId: row.path_id, editionId: row.edition_id,
-    assignedAt: row.assigned_at, acknowledgedAt: row.results.ack?.at, active: row.active, checks };
+    assignedAt: row.assigned_at, acknowledgedAt: row.results.ack?.at, active: row.active, checks,
+    lessonCount:row.lesson_count, lessonsDone: row.completed.length };
   if (!row.active) return summary;
-  const detail = { ...summary, markdown: row.markdown };
+  const detail = { ...summary, markdown: row.markdown, study:row.results.ack && row.study || undefined,
+    lessons:row.lessons?.map(({pageId,title,markdown,content})=>({pageId,title,markdown,content})) };
   if (!row.forms || !row.results.ack) return detail;
   const stage = stages.find(s => period(row, s).open);
   if (!stage) return detail;
@@ -101,11 +117,15 @@ function task(row: Row) {
 }
 
 const selection = `SELECT r.id,r.title,r.path_id,r.edition_id,e.assigned_at,statement_timestamp() AS current_time_db,
+  jsonb_array_length(v.snapshot->'lessons') AS lesson_count,
+  ARRAY(SELECT lesson_index FROM procedure_lesson_receipts WHERE release_id=r.id AND user_id=e.user_id
+    ORDER BY lesson_index) AS completed,
   EXISTS (SELECT 1 FROM procedure_guidance g WHERE g.space_id=r.space_id AND g.release_id=r.id) AS active,
   f.release_id IS NOT NULL AS has_forms,
   COALESCE((SELECT jsonb_object_agg(stage,jsonb_build_object('answers',answers,'correct',correct,'at',submitted_at))
     FROM procedure_responses WHERE release_id=r.id AND user_id=e.user_id),'{}') AS results`;
 const source = ` FROM procedure_enrollments e JOIN procedure_releases r ON r.id=e.release_id
+  JOIN path_editions v ON v.id=r.edition_id
   LEFT JOIN procedure_decision_forms f ON f.release_id=e.release_id
   WHERE r.space_id=$1 AND e.user_id=$2`;
 type Scope = { spaceId: string; releaseId: string };
@@ -124,14 +144,21 @@ const uuid = z.string().uuid();
 async function record(db: PoolClient, row: Row, user: string, body: z.infer<typeof submission>) {
   const { stage } = body;
   const answers = stage === 'ack' ? [] : body.answers;
+  const index = stage === 'ack' ? body.index ?? (row.lesson_count === 1 ? 0 : -1) : -1;
+  if (stage === 'ack' && (index < 0 || index >= row.lesson_count)) return 'Choose a lesson in this release.';
+  if (stage === 'ack' && row.completed.includes(index)) return null;
   const prior = row.results[stage];
   if (prior) return JSON.stringify(prior.answers) === JSON.stringify(answers)
     ? null : 'Your first response has already been recorded.';
   if (!row.active) return 'This procedure has been replaced. Open the current assignment.';
   let correct = 0;
   if (stage === 'ack') {
+    if (index !== row.completed.length) return 'Acknowledge each lesson in order.';
+    await db.query(`INSERT INTO procedure_lesson_receipts(release_id,user_id,lesson_index,completed_at)
+      VALUES($1,$2,$3,$4)`, [row.id, user, index, row.current_time_db]);
     await db.query(`INSERT INTO edition_receipts(edition_id,user_id,lesson_index)
-      VALUES($1,$2,0) ON CONFLICT DO NOTHING`, [row.edition_id, user]);
+      VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, [row.edition_id, user, index]);
+    if (index + 1 < row.lesson_count) return null;
   } else {
     if (!row.results.ack || !row.forms || !period(row, stage).open) return 'This check is not open.';
     const questions = cases(row.forms, stage, row.results);
@@ -153,7 +180,7 @@ export async function decisionRoutes(app: FastifyInstance) {
     await followUpProcedures({ spaceId, userId: req.user!.id });
     const rows = await pool.query<Row>(selection + source + ' ORDER BY active DESC,e.assigned_at DESC,r.id',
       [spaceId, req.user!.id]);
-    return { tasks: rows.rows.map(task) };
+    return { tasks: rows.rows.map(task), serverTime: rows.rows[0]?.current_time_db };
   });
   app.route<{ Params: Scope }>({ method: ['GET', 'PUT'], url: detail, async handler(req, reply) {
     const { spaceId, releaseId } = req.params;
@@ -161,7 +188,7 @@ export async function decisionRoutes(app: FastifyInstance) {
     if (!uuid.safeParse(releaseId).success) return missing(reply);
     const user = req.user!.id;
     const args = [spaceId, user, releaseId];
-    const sql = selection + ',r.markdown,f.forms' + source + ' AND e.release_id=$3';
+    const sql = selection + `,r.markdown,f.forms,v.snapshot->'lessons' AS lessons,${studyLinks('e')} AS study` + source + ' AND e.release_id=$3';
     if (req.method === 'GET') {
       const { rows } = await pool.query<Row>(sql, args);
       return rows.length ? { task: task(rows[0]) } : missing(reply);

@@ -5,6 +5,12 @@ const styles = `
   h2 { font:600 1.4rem/1.25 var(--lesson-heading, system-ui); margin:0 0 1rem }
   h3 { font:600 1.1rem/1.4 system-ui; margin:1rem 0 .6rem }
   p { margin:.6rem 0; line-height:1.6; white-space:pre-wrap }
+  table { border-collapse:collapse; width:100% }
+  th, td { padding:.4rem; border-bottom:1px solid currentColor; text-align:start; vertical-align:top }
+  th p, td p { margin:0 }
+  pre, .table { overflow:auto; max-width:100% }
+  li { line-height:1.6 }
+  a { color:inherit; text-underline-offset:.18rem }
   [role=note] { border-inline-start:3px solid currentColor; padding-inline-start:.8rem; font-weight:600 }
   header, footer { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; margin-block:1rem }
   button, textarea { font:inherit; color:inherit; padding:.6rem .8rem; border:1px solid currentColor; border-radius:.4rem; background:transparent }
@@ -25,6 +31,60 @@ const styles = `
 function el(tag, text) {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
+  return node;
+}
+function setLink(text, url) {
+  if (!url) return el('span', text);
+  const link = el('a', text);
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
+}
+// Render the reviewed structure without HTML injection or any automatic
+// requests. File access stays in the member's own authenticated SET tab.
+const blocks = new Map(Object.entries({
+  doc:'section', paragraph:'p', heading:'h4', blockquote:'blockquote', horizontalRule:'hr', hardBreak:'br',
+  bulletList:'ul', orderedList:'ol', taskList:'ul', taskItem:'li', listItem:'li', codeBlock:'pre',
+  table:'table', tableRow:'tr', tableHeader:'th', tableCell:'td',
+}));
+const marks = new Map(Object.entries({
+  bold:'strong', italic:'em', strike:'s', underline:'u', code:'code', highlight:'mark', subscript:'sub', superscript:'sup',
+}));
+function renderBlock(block, editionUrl) {
+  if (block.type === 'text') {
+    let part = document.createTextNode(block.text ?? '');
+    for (const mark of block.marks ?? []) {
+      if (!marks.has(mark.type)) continue;
+      const tag = el(marks.get(mark.type));
+      tag.append(part);
+      part = tag;
+    }
+    return part;
+  }
+  if (['image','audio','video'].includes(block.type)) {
+    const caption = block.attrs?.alt || block.type;
+    return setLink(`Open ${caption} in SET`, editionUrl);
+  }
+  const node = el(blocks.get(block.type) || 'span');
+  if (block.type === 'taskItem') {
+    const check = el('input');
+    check.type = 'checkbox';
+    check.checked = !!block.attrs?.checked;
+    check.disabled = true;
+    node.append(check);
+  }
+  if (block.type === 'tableCell' || block.type === 'tableHeader') {
+    node.colSpan = block.attrs?.colspan || 1;
+    node.rowSpan = block.attrs?.rowspan || 1;
+  }
+  for (const child of block.content ?? []) node.append(renderBlock(child, editionUrl));
+  if (block.type === 'table') {
+    const wrap = el('div');
+    wrap.className = 'table';
+    wrap.append(node);
+    return wrap;
+  }
   return node;
 }
 function notice(text) {
@@ -126,7 +186,8 @@ export class SetLesson extends Surface {
     return this.mount(() => client.read(pathId, editionId), ({ value, main, status, active }) => {
       const { snapshot, receipts, number, procedureState } = value.edition;
       const done = new Set(receipts.map(r => r.index));
-      const first = snapshot.lessons.findIndex((_, i) => !done.has(i));
+      const first = procedureState === 'current' && value.currentAssignment ? 0 :
+        snapshot.lessons.findIndex((_, i) => !done.has(i));
       const show = (index, focus) => {
         const lesson = snapshot.lessons[index];
         const title = el('h3', lesson.title);
@@ -137,9 +198,13 @@ export class SetLesson extends Surface {
         if (procedureState) main.append(notice(procedureState === 'current'
           ? 'Current procedure. Open My Tasks in SET to acknowledge your assigned update.'
           : 'Historical edition. This wording is no longer in effect.'));
+        if (procedureState === 'current' && value.currentAssignment && client.taskUrl) {
+          main.append(setLink('Open current assignment', client.taskUrl(value.currentAssignment.releaseId)));
+        }
         main.append(title);
         if (lesson.note) main.append(el('p', lesson.note));
-        main.append(el('p', lesson.markdown));
+        main.append(lesson.content?.type === 'doc'
+          ? renderBlock(lesson.content, client.editionUrl?.(pathId, editionId)) : el('p', lesson.markdown));
         if (lesson.recall) {
           const reveal = el('details');
           reveal.append(el('summary', lesson.recall.question), el('p', lesson.recall.answer));
@@ -170,7 +235,8 @@ export class SetLesson extends Surface {
         controls();
         footer.append(previous, next);
         if (!procedureState) footer.append(ack);
-        else if (done.has(index)) footer.append(el('p', 'Acknowledged for this edition.'));
+        else if (done.has(index)) footer.append(el('p', value.currentAssignment
+          ? 'Edition receipt on file. Check the current assignment for release progress.' : 'Acknowledged for this edition.'));
         main.append(footer);
         if (focus) title.focus();
       };

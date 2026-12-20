@@ -1,13 +1,70 @@
 import { describe, expect, it } from 'vitest';
-import { blankDecision, checkPlan, startPlan, type Procedure } from './procedureUpdate';
+import {
+  blankDecision,
+  checkPlan,
+  startPlan,
+  editWording,
+  reusePractice,
+  type Procedure,
+} from './procedureUpdate';
 
 const data: Procedure = {
-  active: null, canApprove: true, pending: null,
+  active: null,
+  canApprove: true,
+  pending: null,
   source: { pageId: 'guide', title: 'Returns', markdown: 'Send to cart B.' },
-  eligible: [{ id: 'new', name: 'New', assigned: false }, { id: 'prior', name: 'Prior', assigned: true }],
+  eligible: [
+    { id: 'new', name: 'New', assigned: false },
+    { id: 'prior', name: 'Prior', assigned: true },
+  ],
 };
 
 describe('Preparing a procedure update', () => {
+  it('copies approved questions only on request, keeping changed and unmatched positions intact', () => {
+    const first = { ...data.source, recall: { question: 'Which cart?', answer: 'Cart B' } };
+    const second = { ...first, pageId: 'second', recall: { question: 'Which tray?', answer: 'Gold' } };
+    const course = {
+      ...data,
+      active: {
+        id: 'r',
+        editionId: 'e',
+        number: 1,
+        markdown: '',
+        approvedAt: '2026-01-01',
+        lessons: [first, second, first],
+      },
+      source: { ...data.source, lessons: [first, second, { ...first, pageId: 'other' }] },
+    };
+    const plan = startPlan(course);
+    expect(plan.lessons?.[0].recall).toBeUndefined();
+    plan.lessons![1].recall = { question: 'New question', answer: 'New answer' };
+    const next = reusePractice(plan, course)!;
+    expect(next.count).toBe(1);
+    expect(next.plan.lessons.map((l) => l.recall)).toEqual([first.recall, plan.lessons![1].recall, undefined]);
+    expect(reusePractice(next.plan, course)).toBeUndefined();
+    expect(reusePractice({ ...plan, restoreEditionId: 'previous' }, course)).toBeUndefined();
+  });
+  it('shares edits between repeated positions without copying the practice answers', () => {
+    const lessons = [
+      data.source,
+      { ...data.source, pageId: 'other', title: 'Other', markdown: 'Step B' },
+      data.source,
+    ];
+    const initial = startPlan({ ...data, source: { ...data.source, lessons } });
+    expect(initial.markdown).toBeUndefined();
+    const recall = { question: 'Where?', answer: 'Cart B' };
+    initial.lessons![0].recall = recall;
+    const next = editWording(initial, 'guide', 'New wording');
+    expect(next.lessons).toEqual([
+      { pageId: 'guide', markdown: 'New wording', recall },
+      { pageId: 'other', markdown: 'Step B' },
+      { pageId: 'guide', markdown: 'New wording' },
+    ]);
+    expect(checkPlan(editWording(next, 'other', ' '))).toMatch(/lesson 2/);
+    expect(checkPlan({ ...next, formats: ['quiz'] })).toMatch(/two lessons/);
+    expect(checkPlan({ restoreEditionId: 'past', assignees: [], excludeIds: [] })).toBeUndefined();
+    expect(checkPlan(editWording(next, 'guide', 't'.repeat(100000)))).toMatch(/200,000/);
+  });
   it('suggests only prior learners, preserves a pending proposal verbatim, and allows publishing alone', () => {
     expect(startPlan(data)).toEqual({ markdown: 'Send to cart B.', assignees: ['prior'], excludeIds: [] });
     const plan = { markdown: 'Keep it.', assignees: [], excludeIds: ['printer'] };
@@ -18,7 +75,11 @@ describe('Preparing a procedure update', () => {
   });
 
   it('keeps learners who joined after approval when the roster grows beyond 100', () => {
-    const eligible = Array.from({ length: 120 }, (_, i) => ({ id: String(i), name: 'Learner ' + i, assigned: true }));
+    const eligible = Array.from({ length: 120 }, (_, i) => ({
+      id: String(i),
+      name: 'Learner ' + i,
+      assigned: true,
+    }));
     const plan = startPlan({ ...data, eligible });
     expect(plan.assignees).toHaveLength(120);
     expect(checkPlan(plan, eligible)).toBeUndefined();

@@ -5,6 +5,7 @@ import { one, q } from '../db.js';
 import { requireSpace } from '../lib/http.js';
 import { savePageContent } from '../pages/routes.js';
 import { listMyTasks, parsePageTasks } from './tasks.js';
+import { pendingTraining } from '../operations/training.js';
 
 // Same content fingerprint as the list query. Used for edit conflicts only.
 const revisionOf = (markdown: string) => createHash('md5').update(markdown).digest('hex');
@@ -17,7 +18,12 @@ export async function myTasksRoutes(app: FastifyInstance) {
   app.get('/spaces/:spaceId/mytasks', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
-    return listMyTasks(spaceId, req.user!.id, { includeRevision: true });
+    reply.header('Cache-Control', 'private, no-store');
+    const [tasks, training] = await Promise.all([
+      listMyTasks(spaceId, req.user!.id, { includeRevision: true }),
+      pendingTraining(spaceId, req.user!.id),
+    ]);
+    return training.length ? { ...tasks, training } : tasks;
   });
 
   // toggle the nth checkbox of a page from the My Tasks view

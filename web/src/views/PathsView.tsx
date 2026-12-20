@@ -1,6 +1,9 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, CalendarPlus, Check, ClipboardList, Copy, Download, FileDiff, FileUp, Files, Loader2, Pencil, Plus, Puzzle, Search, Users } from 'lucide-react';
+import LearnerFollowUp from '../components/LearnerFollowUp';
+import { useScheduleRefresh } from '../lib/procedureSchedule';
+import { StudyLinks } from '../components/ProcedureStudy';
 import AlignmentOverview from '../components/AlignmentOverview';
 import H5PCollection from '../components/h5p/H5PCollection';
 import type { TrainingPreview } from '../lib/trainingImport';
@@ -53,6 +56,9 @@ export default function PathsView() {
     return <AssignedEdition key={spaceId + userId} spaceId={spaceId} pathId={pathId} editionId={editionId} />;
   }
   if (params.has('alignment') && pathsEnabled && (role === 'owner' || role === 'editor')) {
+    const release = params.get('learners');
+    if (release && /^[0-9a-f-]{36}$/i.test(release)) return <LearnerFollowUp
+      key={spaceId + userId + role + release} spaceId={spaceId} releaseId={release} owner={role === 'owner'} />;
     return <AlignmentOverview key={spaceId + userId + role + (params.get('review') ?? '')} spaceId={spaceId} owner={role === 'owner'} />;
   }
   return <PathList key={spaceId + userId} spaceId={spaceId} userId={userId} pathsEnabled={pathsEnabled} />;
@@ -69,6 +75,7 @@ function PathList({ spaceId, userId, pathsEnabled }: { spaceId: string; userId: 
   const canManage = builtIn || !!grants?.includes('paths');
   const canTrain = builtIn || !!grants?.includes('training');
   const { data, loading, error, reload, update } = useApiResource<{ paths: PathSummary[]; editionAssignments?: EditionAssignment[] }>(`/spaces/${spaceId}/paths`);
+  useScheduleRefresh(reload);
   const [editing, setEditing] = useState<string | null>(null);
   const [gameResult, setGameResult] = useState<GameResult & { pathId: string }>();
   const [assigning, setAssigning] = useState<string | null>(null);
@@ -339,6 +346,7 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
           {done.size ? 'Resume' : 'Start'} <ArrowRight size={15} />
         </Link>}
       </header>
+      {path.procedure?.editionId && <StudyLinks spaceId={spaceId} study={path.procedure.study}/>}
       {!path.procedure && items.length > 0 && (
         <div className="my-4 flex items-center gap-4">
           <LessonMeter title={path.title} count={done.size} total={items.length} />
@@ -393,12 +401,17 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
           to={practiceUrl(spaceId, id)}>Open practice <ArrowRight size={14} aria-hidden /></Link>}
       {(canAssign || canReport) && (
         <div className="mt-1 flex flex-wrap items-center gap-1 border-t border-set-border pt-2 text-sm">
+          {path.procedure ? path.procedure.releaseId && (role === 'owner' || role === 'editor') &&
+            <Link className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5"
+              to={pathUrl(spaceId) + '?alignment&learners=' + path.procedure.releaseId}>
+              <Users size={15} aria-hidden />Follow up
+            </Link> :
           <button className="set-btn-ghost flex items-center gap-1.5 min-h-11" disabled={disabled}
             aria-expanded={assigning} onClick={() => onAssign(true)}>
             <Users size={15} /> {canAssign ? 'Assign' : 'Team progress'}{path.assignees.length ? ` (${path.assignees.length})` : ''}
-          </button>
+          </button>}
           {canManage && <>
-          {path.procedure?.editionId !== null && items.length === 1 && (role === 'editor' || role === 'owner') && <Link
+          {path.procedure?.editionId !== null && items.length >= 1 && items.length <= 40 && (role === 'editor' || role === 'owner') && <Link
             className="set-btn-ghost flex items-center gap-1.5 min-h-11 aria-disabled:opacity-50"
             aria-disabled={disabled} tabIndex={disabled ? -1 : undefined}
             onClick={e => { if (disabled) e.preventDefault(); }}
@@ -408,17 +421,17 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
           {path.can_edit_steps && <button className="set-btn-ghost flex items-center gap-1.5 min-h-11" disabled={disabled} onClick={onEdit}>
             <Pencil size={14} /> Edit steps
           </button>}
-          <button className="set-btn-ghost flex items-center gap-1.5 min-h-11" disabled={disabled} onClick={() => void clone()}>
+          {!path.procedure && <button className="set-btn-ghost flex items-center gap-1.5 min-h-11" disabled={disabled} onClick={() => void clone()}>
             <Copy size={14} aria-hidden /> {saving === 'clone' ? 'Cloning…' : 'Clone with shared pages'}
-          </button>
-          {!!items.length && <Link
+          </button>}
+          {!path.procedure && !!items.length && <Link
             className="set-btn-ghost flex items-center gap-1.5 min-h-11 aria-disabled:opacity-50"
             aria-disabled={disabled} tabIndex={disabled ? -1 : undefined}
             onClick={e => { if (disabled) e.preventDefault(); }}
             to={pathUrl(spaceId) + '?revision=' + id}>
             <Files size={14} aria-hidden /> New revision
           </Link>}
-          {!!items.length && <Link
+          {!path.procedure && !!items.length && <Link
             className="set-btn-ghost flex items-center gap-1.5 min-h-11 aria-disabled:opacity-50"
             aria-disabled={disabled} tabIndex={disabled ? -1 : undefined}
             onClick={e => { if (disabled) e.preventDefault(); }}
@@ -433,7 +446,8 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
         </div>
       )}
       {(path.has_editions || (!path.procedure && canPublish && items.length > 0)) &&
-        <PathEditions spaceId={spaceId} pathId={id} canManage={canPublish && !path.procedure} onWorkChanged={reload} />}
+        <PathEditions spaceId={spaceId} pathId={id} canManage={canPublish && !path.procedure}
+          currentId={path.procedure?.editionId} onWorkChanged={reload} />}
       {(canAssign || canReport) && assigning && (
         <PathAssignment canAssign={canAssign} canReport={canReport} path={path} onCancel={() => onAssign(false)} onReload={() => {
           onAssign(false);

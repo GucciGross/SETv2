@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, ChevronUp, CircleAlert, RefreshCw } from 'lucide-react';
 import {
-  alignmentApi, checkSummary, materialKey, type Alignment, type CheckStats, type CurrentProcedure,
+  alignmentApi, checkSummary, materialKey, materialLabels as kinds, type Alignment, type CheckStats, type CurrentProcedure,
 } from '../lib/alignment';
 import { editionUrl, pathUrl } from '../lib/learningPaths';
 import { useApiResource } from '../lib/useApiResource';
@@ -12,7 +12,6 @@ import { ProcedureReport } from './ProcedureTasks';
 const sections = {
   procedures: 'Procedures', pending: 'Pending decisions', materials: 'Paused materials', conflicts: 'Conflicts',
 };
-const kinds = { page: 'Page', path: 'Learning path', activity: 'Activity', quiz: 'Quiz', rule: 'Enrollment rule' };
 type Section = keyof typeof sections;
 const keys = Object.keys(sections) as Section[];
 const action = 'inline-flex min-h-11 items-center gap-1.5 font-medium underline underline-offset-4';
@@ -82,7 +81,7 @@ function Directory({ section, data, spaceId, canApprove }: {
   const conflicts = data.conflicts.filter(c => matches(c.title, c.otherTitle, c.reason));
   const empty = !{ procedures, pending, materials, conflicts }[section].length;
   const labels = {
-    procedures: 'No approved procedures yet. Open a single-lesson path and choose Prepare update.',
+    procedures: 'No approved procedures yet. Open a path with 1–40 lessons and choose Prepare update.',
     pending: canApprove ? 'No decisions are waiting for you.' : 'You have no pending proposals.',
     materials: 'No paused materials to review.',
     conflicts: 'No potential conflicts found in the procedures compared.',
@@ -167,7 +166,7 @@ function Procedure({ row, spaceId }: { row: CurrentProcedure; spaceId: string })
         <h3><Link className="text-base font-semibold underline underline-offset-4" to={editionUrl(spaceId, row.pathId, row.editionId)}>
           {row.title}
         </Link></h3>
-        <p className="mt-1 text-set-dim">Approved <time dateTime={row.approvedAt}>{new Date(row.approvedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}</time></p>
+        <p className="mt-1 text-set-dim">{(row.lessonCount ?? 1)>1 && <>{row.lessonCount} lessons · </>}Approved <time dateTime={row.approvedAt}>{new Date(row.approvedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}</time></p>
         {row.onboardViewers && <p className="text-set-dim">Includes new viewers</p>}
       </header>
       <div className="min-w-0">
@@ -187,6 +186,9 @@ function Procedure({ row, spaceId }: { row: CurrentProcedure; spaceId: string })
       </div>
     </div>
     <div className="mt-2 flex flex-wrap items-center gap-x-5">
+      <Link className="set-btn min-h-11" to={sectionUrl(spaceId, 'procedures') + '&learners=' + row.releaseId}>
+        Follow up <ArrowRight size={15} aria-hidden />
+      </Link>
       <Link className={action} to={procedureUrl(spaceId, row.pathId)}>Review procedure</Link>
       <button type="button" className="inline-flex min-h-11 items-center gap-1.5 font-medium" aria-expanded={show}
         onClick={() => setShow(v => !v)}>

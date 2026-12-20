@@ -1,32 +1,35 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowUpRight, CheckSquare, Loader2, RotateCcw, Search, Square } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import PracticeLink from '../components/PracticeLink';
-import ProcedureTasks from '../components/ProcedureTasks';
-import { editionUrl, partitionEditions, type PageTask, type TaskList } from '../lib/learningPaths';
+import { useProcedureSchedule, useScheduleRefresh, localTime } from '../lib/procedureSchedule';
+import { ProcedureTaskList } from '../components/ProcedureTasks';
+import { editionUrl, partitionEditions, type PageTask, type TaskList, type TrainingCycle } from '../lib/learningPaths';
 import { useApiResource } from '../lib/useApiResource';
 import AssignmentLink from '../components/AssignmentLink';
 import { EditionAssignments } from '../components/EditionAssignmentLink';
 import { StudyNotes } from '../components/StudyNotes';
 import { useApp } from '../stores/app';
 
-type Exam={rule:string;path_id:string;edition:string;quiz:string|null;title:string;cycle:number;pass:number;due:string;score:string|null;completed:boolean};
-function TrainingExams({spaceId}:{spaceId:string}){
- const [items,set]=useState<Exam[]>([]);
- useEffect(()=>{
- let active=true;
- api.post('/v1/spaces/'+spaceId+'/tools/get_my_training',{arguments:{}}).then(r=>{
- if(active)set((r.result?.assignments??[]).filter((x:Exam)=>x.quiz&&!x.completed));
- }).catch(()=>{});
- return ()=>{active=false};
- },[spaceId]);
- if(!items.length)return null;
- return <section className="mb-5 space-y-3"><h2 className="font-semibold">Assigned exams</h2>{items.map(x=><div className="set-card flex flex-wrap items-center gap-3 p-4" key={x.rule}>
- <div className="flex-1"><Link className="font-medium underline" to={editionUrl(spaceId,x.path_id,x.edition)}>{x.title}</Link>
- <p className="text-sm text-set-dim">Cycle {x.cycle} · Due {new Date(x.due).toLocaleDateString()} · Pass at {x.pass}%{x.score!=null?' · Best '+x.score+'%':''}</p></div>
- <Link className="set-btn" to={'/app/space/'+spaceId+'/notebook/none/deck/'+x.quiz}>Open exam</Link>
- </div>)}</section>;
+function RequiredTraining({ spaceId, items }: { spaceId: string; items: TrainingCycle[] }) {
+  if (!items.length) return null;
+  return <section className="mb-5 divide-y divide-set-border" aria-label="Required training">
+    <h2 className="pb-2 text-lg font-semibold">Required training</h2>
+    {items.map(x => <div className="flex flex-wrap items-center gap-3 py-4" key={x.rule}>
+      <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
+        <Link className="font-semibold underline underline-offset-4" to={editionUrl(spaceId,x.pathId,x.editionId)}>{x.title}</Link>
+        <p className="mt-1 text-sm text-set-dim">Cycle {x.cycle} · {x.lessonsDone}/{x.lessonCount} lessons ·{' '}
+          <time dateTime={x.due} className={Date.parse(x.due) < Date.now() ? 'text-set-err' : ''}>
+            {Date.parse(x.due) < Date.now() ? 'Overdue' : 'Due'} {localTime(x.due)}
+          </time>
+        </p>
+        {x.quiz && <p className="text-sm text-set-dim">Pass at {x.pass}%{x.score != null && ' · Best ' + x.score + '%'}
+          {x.passed && ' · Exam passed'}</p>}
+      </div>
+      {x.quiz && !x.passed && <Link className="set-btn min-h-11" to={'/app/space/' + spaceId + '/notebook/none/deck/' + x.quiz}>Open exam</Link>}
+    </div>)}
+  </section>;
 }
 
 export default function MyTasksView() {
@@ -51,8 +54,12 @@ function Tasks({ spaceId }: { spaceId: string }) {
   const filter = useRef<HTMLInputElement>(null);
   const term = query.trim().toLowerCase();
   const tasks = data?.tasks.filter(task => [task.text, task.pageTitle].some(value => value.toLowerCase().includes(term))) ?? [];
-  const editions = partitionEditions(pathsEnabled ? data?.editionAssignments : undefined);
-  const hasLearning = !!(data?.paths.length || data?.started?.length || editions.pending.length || editions.completed.length);
+  const schedule = useProcedureSchedule(pathsEnabled ? spaceId : null);
+  useScheduleRefresh(reload);
+  const training = pathsEnabled ? data?.training ?? [] : [];
+  const editions = partitionEditions(pathsEnabled ? data?.editionAssignments?.filter(item =>
+    !training.some(cycle => cycle.editionId === item.editionId && item.done < item.total)) : undefined);
+  const hasLearning = !!(training.length || schedule.data?.tasks?.some(t => t.active) || data?.paths.length || data?.started?.length || editions.pending.length || editions.completed.length);
 
   useLayoutEffect(() => {
     if (pending || !nextFocus.current) return;
@@ -101,15 +108,15 @@ function Tasks({ spaceId }: { spaceId: string }) {
         <h1 className="set-display text-4xl sm:text-[2.625rem]">My Tasks</h1>
         {pathsEnabled && <StudyNotes spaceId={spaceId} />}
       </header>
-      {pathsEnabled && <ProcedureTasks spaceId={spaceId} />}
-      {pathsEnabled && <TrainingExams spaceId={spaceId} />}
+      {pathsEnabled && <ProcedureTaskList spaceId={spaceId} schedule={schedule} />}
+      {pathsEnabled && <RequiredTraining spaceId={spaceId} items={training} />}
       {loading && !data && <p role="status" className="mt-4 text-sm text-set-dim">Loading tasks…</p>}
       {error && <p role="alert" className="mt-4 text-sm">Could not load tasks.
         <button className="set-btn-ghost underline ml-1" disabled={loading} onClick={reload}>Retry</button>
       </p>}
       {data && <>
         {data.practice && <PracticeLink spaceId={spaceId} practice={data.practice} />}
-        {!hasLearning && canEdit && (pathsEnabled || role === 'owner') &&
+        {!hasLearning && !schedule.loading && !schedule.error && canEdit && (pathsEnabled || role === 'owner') &&
           <p className="flex flex-wrap items-center gap-x-3 border-y border-set-border py-2 text-sm text-set-dim">
             {pathsEnabled ? 'Turn your notes or slides into lessons. ' : 'To import materials and assign lessons, turn on Learning Paths in '}
             <Link className="inline-flex min-h-11 items-center gap-1 font-semibold text-set-text underline-offset-4 hover:underline"

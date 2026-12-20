@@ -195,6 +195,18 @@ const ReaderTaskItem = TaskItem.extend({
   },
 });
 
+function localPlayer(name: 'audio' | 'video') {
+  return Node.create({
+    name, group: 'block', atom: true,
+    addAttributes: () => ({ src: { default: null }, alt: { default: '' } }),
+    renderHTML({ node }) {
+      const { src, alt } = node.attrs;
+      if (!/^\/api\/files\/[0-9a-f-]{36}$/i.test(src)) return ['p', {}, 'Choose a workspace media file.'];
+      return [name, { src, controls: '', preload: 'none', class: 'max-w-full', 'aria-label': alt || name }];
+    },
+  });
+}
+
 function pageExtensions(readOnly: boolean) {
   return [
     StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
@@ -215,6 +227,8 @@ function pageExtensions(readOnly: boolean) {
     Underline,
     HighlightExt,
     ImageExt.configure({ inline: true, allowBase64: false }),
+    localPlayer('audio'),
+    localPlayer('video'),
     Youtube.configure({ controls: true, nocookie: true, width: 640, height: 360 }),
   ] as Ext[];
 }

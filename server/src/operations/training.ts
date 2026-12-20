@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
+import { procedurePaths } from '../learning/procedureScope.js';
 import { q, one } from '../db.js';
 import { getRole } from '../lib/http.js';
 import { getSurfaces } from '../surfaces.js';
@@ -35,7 +36,8 @@ async function checkLegacyRule(db: PoolClient, space: string, path: string, edit
 
 const results = `SELECT t.rule,t.learner,t.cycle,t.starts,t.due,t.reminded,r.space_id,r.quiz,r.pass,e.path_id,
  e.snapshot->>'title' title,e.number,r.edition,u.name,g.department,
- round(score.pct,1) score,
+ round(score.pct,1) score,coalesce(score.pct>=r.pass,false) AS passed,
+ receipts.done::int AS "lessonsDone",jsonb_array_length(e.snapshot->'lessons') AS "lessonCount",
  CASE WHEN r.quiz IS NULL THEN receipts.done=jsonb_array_length(e.snapshot->'lessons')
  ELSE receipts.done=jsonb_array_length(e.snapshot->'lessons') AND coalesce(score.pct>=r.pass,false) END completed
  FROM training_cycles t JOIN training_rules r ON r.id=t.rule
@@ -47,6 +49,20 @@ const results = `SELECT t.rule,t.learner,t.cycle,t.starts,t.due,t.reminded,r.spa
  WHERE space_id=r.space_id AND deck_id=r.quiz AND user_id=t.learner AND status='graded' AND started_at>=t.starts
  AND (r.repeat_days IS NULL OR started_at<t.starts+r.repeat_days*interval '1 day')) score
  WHERE r.space_id=$1 `;
+const personalCycles = results + ` AND t.learner=$2 AND ${legacyRule} AND NOT EXISTS(
+ SELECT 1 FROM training_cycles n WHERE n.rule=t.rule AND n.learner=t.learner AND n.cycle>t.cycle)`;
+
+/** Pending work for Home and My Tasks. Keep the same cycle and release
+ * boundaries as get_my_training, including courses without a final exam. */
+export function pendingTraining(space: string, learner: string) {
+  return q(
+    `SELECT rule,cycle,due,quiz,pass,path_id AS "pathId",edition AS "editionId",number,title,score,passed,
+       "lessonsDone","lessonCount" FROM (${personalCycles}) work WHERE NOT completed
+       AND EXISTS (SELECT 1 FROM settings s WHERE s.space_id=$1 AND s.data @> '{"surfaces":{"paths":true}}')
+     ORDER BY due,rule`,
+    [space, learner],
+  );
+}
 export async function report(
   c: Ctx,
   a: { ruleId?: string; department?: string; offset: number; history?: boolean },
@@ -207,7 +223,8 @@ export const trainingTools = [
  JOIN users u ON u.id=m.user_id LEFT JOIN training_groups g ON g.user_id=m.user_id AND g.space_id=m.space_id
  CROSS JOIN LATERAL(SELECT count(*)::int done FROM path_progress WHERE path_id=p.id AND user_id=m.user_id
  AND item_index>=0 AND item_index<jsonb_array_length(p.items) AND done) progress
- WHERE p.space_id=$1 AND ($2::uuid IS NULL OR p.id=$2) AND ($3::text IS NULL OR lower(g.department)=lower($3))
+ WHERE p.space_id=$1 AND NOT EXISTS (SELECT 1 FROM (${procedurePaths}) managed WHERE managed.path_id=p.id)
+ AND ($2::uuid IS NULL OR p.id=$2) AND ($3::text IS NULL OR lower(g.department)=lower($3))
  ORDER BY p.due_date,p.id,m.user_id LIMIT 50 OFFSET $4`,
           [c.spaceId, a.pathId, a.department, a.offset],
         ),
@@ -224,10 +241,7 @@ export const trainingTools = [
       await enabled(c);
       return {
         assignments: await q(
-          `SELECT * FROM (` +
-            results +
-            ` AND t.learner=$2 AND ${legacyRule} AND NOT EXISTS(
- SELECT 1 FROM training_cycles n WHERE n.rule=t.rule AND n.learner=t.learner AND n.cycle>t.cycle)) a ORDER BY completed,due,rule LIMIT 50 OFFSET $3`,
+          `SELECT * FROM (${personalCycles}) a ORDER BY completed,due,rule LIMIT 50 OFFSET $3`,
           [c.spaceId, c.userId, a.offset],
         ),
       };
@@ -252,7 +266,7 @@ export const trainingTools = [
       await enabled(c);
       if (a.pageId) {
         if (
-          !(await one('SELECT id FROM pages WHERE space_id=$1 AND id=$2 AND deleted_at IS NULL', [
+          !(await one('SELECT id FROM guidance_pages WHERE space_id=$1 AND id=$2 AND NOT superseded AND NOT is_template AND NOT working_copy', [
             c.spaceId,
             a.pageId,
           ]))
@@ -322,7 +336,8 @@ export const trainingTools = [
       if (
         !edition ||
         (a.quizId &&
-          !(await one("SELECT id FROM decks WHERE space_id=$1 AND id=$2 AND kind='quiz'", [
+          !(await one(`SELECT id FROM decks WHERE space_id=$1 AND id=$2 AND kind='quiz'
+            AND NOT EXISTS (SELECT 1 FROM procedure_study_decks WHERE deck_id=$2)`, [
             c.spaceId,
             a.quizId,
           ])))

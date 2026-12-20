@@ -14,7 +14,7 @@ Members can open a numbered edition, acknowledge individual lessons and **Export
 2. Open **My Tasks → Assigned editions**, the Home dashboard or **Learning Paths → Assigned to me**. The task opens the assigned text directly, even after a change to the live path or publication of another edition. Each acknowledgement applies to that edition and learner only. Previous acknowledgements of the same edition count.
 3. Look in **My Tasks → Completed editions** to reopen finished work. Assign a different edition to add another task. A new edition starts with no receipts. Repeat assignment of the same edition keeps the first assignment time. The roster is additive. Individual withdrawals and resetting an edition's receipts are unsupported.
 
-The original **Assign** button still assigns live pages, with its own deadlines, calendar, team progress and practice. Both types can coexist. Edition assignments do not send messages or participate in live assignment reporting. A receipt records the member's action. It does not prove reading, award a grade or certify approval. Activities, page attachments and links are outside the frozen text.
+The original **Assign** button still assigns live pages, with its own deadlines, calendar, team progress and practice. Both types can coexist. Edition assignments do not send messages or participate in live assignment reporting. A receipt records the member's action. It does not prove reading, award a grade or certify approval. A formatted edition preserves media references and link labels. File bytes, remote destinations and interactive activities remain separate.
 
 Migration 114 adds no assignments to existing installations. PostgreSQL rejects updates to published snapshots, assignments and receipts. The ordinary path deletion endpoint returns 409 for a path with assigned editions. Deleting an unassigned path can still remove its editions and receipts. Account deletion removes that learner's assignments and receipts. Workspace removal can remove the entire history. Keep independent records if retention matters.
 
@@ -82,6 +82,10 @@ const { releaseId, editionId, pageId, title, markdown, url } = procedure
 ```
 
 Use the full text, including exceptions. Cite the title and the returned workspace-relative edition link on the trusted SET origin. Recheck before acting. A rollback can make a lower edition number current with a new `releaseId`. This operation returns no working copy, learner names, answers, scores or receipts. It reads one approval and cannot resolve conflicts with other procedures on its own.
+
+For multiple lessons or a formatted lesson, `procedure.lessons` contains ordered `{pageId, title, markdown, content?}` entries from that exact approval. Repeated positions can share a page ID. Top-level `pageId` names the first source and `markdown` contains the full procedure. A single plain lesson keeps the original response shape. Missing or withheld sources make the whole lookup unavailable. Course grants cover the reviewed content. They do not confer permission to retrieve attachment bytes.
+
+An edition read can return `currentAssignment: {releaseId, assignedAt}` beside `edition` for the enrolled member. Keep that live pointer separate from `edition.assignment` and `edition.receipts`, which can predate a reissue. Use `client.taskUrl(releaseId)` to open the personal assignment in SET. The sample embedded reader renders reviewed blocks without loading remote media and links to the authenticated edition for attachments.
 
 An ordinary course, missing approval or withheld source returns 404. An invalid or insufficient grant can return 401 or 403. Stop on failure. Never substitute live authoring text, the newest edition, or cached answers. When permissions allow only page tools, use the [approved page workflow](WORKSPACE_ACTIONS.md#approved-procedures) instead of requesting a wider grant.
 
@@ -176,7 +180,19 @@ const copy = await importCourse(destinationClient, pkg, importRequestId)
 
 ### Supported text and portability
 
-Use 1–40 lessons and at most 200,000 UTF-16 code units of Markdown in total. Titles allow 160, descriptions and lesson notes 2,000 each, recall questions 400 and answers 1,500. The training validator rejects HTML, embedded media, executable blocks and checkpoints. The editor can create an empty standalone document. A published lesson requires readable text.
+Use 1–40 lessons and at most 200,000 UTF-16 code units of Markdown in total. Titles allow 160, descriptions and lesson notes 2,000 each, recall questions 400 and answers 1,500. The text importer rejects HTML, embedded media, executable blocks and checkpoints. The editor can create an empty standalone document. To include local media, add it to the page in SET or use **Prepare update** after creating the path.
+
+Published snapshots may include a server-generated `content` document on each lesson, with a total edition limit of 2 MiB. Render only supported structure and marks. Never treat arbitrary attributes as HTML. **Export formatted copy** and `exportFormattedCourse(edition)` produce `set-course-rich/1` JSON for review. This keeps the read-only blocks and file references. It omits the underlying media files and cannot be imported as a text course. Keep workspace media in the same private backup as the database.
+
+### Portable course files
+
+For a complete copy, select **Text editions → Export course**. The signed-in workspace route `GET /api/spaces/:spaceId/training/paths/:pathId/editions/:editionId/package` requires membership and Learning Paths. A Content API grant alone does not give access to attachments. The existing text-only Content API and MCP write contracts stay unchanged.
+
+The ZIP contains `course.json` with `format` set to `set-course-bundle/1`, a `course` object, an `assets` array and optional `warnings`. Each asset lists `id` (lowercase SHA-256), `name`, `mime` and byte `size`. The bytes appear once under `media/<id>`. Text and formatted blocks point at these relative names. External media becomes a link. SET never downloads remote URLs during transfer.
+
+Open **Import training** in the destination and select the ZIP. The preview also accepts `set-course-text/1` and `set-course-rich/1` JSON when all media is absent. Check warnings, lesson order, notes, recall pairs and media before publishing. Editing the Markdown for a formatted lesson can discard native marks and merged cells. Use **Restore original text and formatting** to undo that edit before switching lessons.
+
+The ZIP limit is 36 MiB, including a manifest of at most 3 MiB. Include at most 100 distinct images, audio clips and videos totaling 32 MiB. Missing, unsupported or altered files block the transfer. Keep the download private. The destination creates new pages and files. It receives no assignments, progress, approval decisions, activity revisions or access credentials.
 
 `set-course-text/1` contains a `course` with title, description and ordered lessons including title, Markdown, optional note and optional recall pair. Inspect literal links, personal details and answers before sharing. Import creates a new path and independent pages per position, even for repeated sources. Links in the text are not remapped. The package omits source IDs, revision history, publication status, assignments, receipts, assets, canvas layouts, games and H5P. Keep the original system or separately back up those records.
 

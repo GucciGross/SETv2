@@ -35,7 +35,7 @@ test('editions preserve repeated lessons, notes, questions and stable JSONB orde
 test('reviews refuse missing, unsupported or oversized text before publication', () => {
   const pageId = randomUUID();
   const path = { title: 'Class', description: '', items: [{ pageId }] };
-  assert.throws(() => previewSnapshot(path, []), /available text/);
+  assert.throws(() => previewSnapshot(path, []), /1–40 available lessons/);
   for (const markdown of ['![asset](https://example.invalid/image)', '<b>unreviewed</b>', 'x'.repeat(200001)]) {
     assert.throws(() => previewSnapshot(path, [{ id: pageId, title: 'Class', markdown }]));
   }

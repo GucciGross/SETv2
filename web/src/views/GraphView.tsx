@@ -10,7 +10,7 @@ import { filterGraph } from '../lib/graph/filter';
 import { edgeIds } from '../lib/graph/types';
 import { useGraphData } from '../lib/graph/useGraphData';
 import { api } from '../lib/api';
-import { reviewPlanUrl } from '../lib/learningPaths';
+import { assignmentUrl, reviewPlanUrl } from '../lib/learningPaths';
 import { useApiResource } from '../lib/useApiResource';
 
 interface LinkSuggestion {
@@ -38,7 +38,15 @@ const MASTERY_LEGEND: { state: MasteryState | 'untested'; label: string }[] = [
 interface PageMastery {
   state: MasteryState;
   source?: keyof PageMastery['signals'];
+  history?: {
+    lessons: number; cards: number; checkpoints: number; quizzes: number; bestRatio: number;
+    releases: number; acknowledged: number; mastered: number;
+  };
   signals: {
+    procedure?: {
+      releaseId: string; number: number; assigned: boolean; assessed: boolean; acknowledged: boolean;
+      immediate: { correct: number; total: number } | null; delayed: { correct: number; total: number } | null;
+    };
     paths: { done: number };
     practice: { total: number; rated: number; again: number; due: number; retained: number };
     quizzes: { graded: number; bestRatio: number; pending: number; late: number };
@@ -52,6 +60,15 @@ function masteryReason(entry: PageMastery | undefined) {
   if (!entry.source) return null;
   const { paths, practice, quizzes, reviews, checkpoints } = entry.signals;
   switch (entry.source) {
+    case 'procedure': {
+      const p = entry.signals.procedure;
+      if (!p?.assigned) return 'The current procedure hasn’t been assigned to you.';
+      if (!p.acknowledged) return 'Read and acknowledge the current release to get started.';
+      if (!p.assessed) return 'Acknowledged. This release has no retention check.';
+      if (p.delayed) return `Day seven · ${p.delayed.correct} of ${p.delayed.total} correct. Mastery starts at 80%.`;
+      const first = p.immediate ? `First decisions · ${p.immediate.correct} of ${p.immediate.total} correct. ` : '';
+      return first + 'Mastery requires 80% on this release’s day-seven check.';
+    }
     case 'paths':
       return paths.done ? 'Lesson complete. Practice or an assessment can show what you remember.'
         : 'This lesson is assigned to you. Open the page to get started.';
@@ -80,6 +97,8 @@ function masteryReason(entry: PageMastery | undefined) {
 
 function MasteryNote({ entry, spaceId }: { entry?: PageMastery; spaceId: string }) {
   const label = MASTERY_LEGEND.find(l => l.state === entry?.state);
+  const procedure = entry?.signals.procedure;
+  const past = entry?.history;
   return (
     <div className="mt-3 border-t border-set-border pt-3 text-sm" role="status">
       <div className="flex items-center gap-2 font-medium text-set-text">
@@ -87,6 +106,20 @@ function MasteryNote({ entry, spaceId }: { entry?: PageMastery; spaceId: string 
         {label?.label ?? 'Untested'}
       </div>
       <p className="mt-1 text-set-dim">{masteryReason(entry)}</p>
+      {procedure?.assigned && <Link className="inline-flex min-h-11 items-center font-medium underline underline-offset-4"
+        to={assignmentUrl(spaceId,procedure)}>View current assignment · Edition {procedure.number}</Link>}
+      {past && <section className="mt-3 border-t border-set-border pt-3 text-set-dim">
+        <h4 className="font-medium text-set-text">Earlier achievements</h4>
+        {!!past.quizzes && <p>Previous best quiz · {Math.floor(past.bestRatio * 1000) / 10}%</p>}
+        {!!past.lessons && <p>Lessons completed · {past.lessons}</p>}
+        {!!past.cards && <p>Flashcards retained · {past.cards}</p>}
+        {!!past.checkpoints && <p>Checkpoints passed · {past.checkpoints}</p>}
+        {!!past.releases && <>
+          <p>Earlier releases · {past.acknowledged} acknowledged, {past.mastered} mastered</p>
+          <Link className="inline-flex min-h-11 items-center underline underline-offset-4"
+            to={'/app/space/' + spaceId + '/tasks?history=procedures'}>View previous assignments</Link>
+        </>}
+      </section>}
       {entry?.source === 'practice' && (
         <Link className="mt-1 inline-block py-1 font-medium text-set-accent underline-offset-4 hover:underline"
           to={reviewPlanUrl(spaceId, undefined, !!entry.signals.practice.again)}>
@@ -253,6 +286,15 @@ export default function GraphView() {
   const { data: evidence, reload: loadMastery, error: masteryError } = useApiResource<{ mastery: Record<string, PageMastery> }>(
     colorMode === 'mastery' && spaceId ? `/spaces/${spaceId}/mastery` : null
   );
+  useEffect(() => {
+    if (colorMode !== 'mastery') return;
+    window.addEventListener('focus', loadMastery);
+    window.addEventListener('set:remote-page-update', loadMastery);
+    return () => {
+      window.removeEventListener('focus', loadMastery);
+      window.removeEventListener('set:remote-page-update', loadMastery);
+    };
+  }, [colorMode, loadMastery]);
   const mastery = useMemo(() => evidence
     ? Object.fromEntries(Object.entries(evidence.mastery).map(([id, v]) => [id, v.state])) : null, [evidence]);
   const refreshAll = useCallback(() => {

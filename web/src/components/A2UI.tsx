@@ -1,7 +1,11 @@
-import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { marked } from 'marked';
-import { api, getToken } from '../lib/api';
+import { api, ApiError, getToken } from '../lib/api';
+import { useCurrentDeck } from '../lib/useCurrentDeck';
+import { ReviewedLesson } from './TrainingPreview';
+import type { ProcedureLesson } from '../lib/procedureUpdate';
+import AudioPlayer from './AudioPlayer';
 import { workspaceItemPath } from '../lib/workspaceSearch';
 
 /** A2UI-style declarative generative UI — agents emit component descriptors, this registry renders them. */
@@ -17,6 +21,11 @@ export function A2UIRenderer({ component, onFormSubmit }: { component: A2UICompo
   const { spaceId } = useParams();
   const navigate = useNavigate();
   const p = component.props ?? {};
+  // An earlier conversation can contain an obsolete answer. Resolve linked
+  // material under today's release and the reader's current permissions.
+  if (typeof p.deckId === 'string' && (component.type === 'flashcards' || component.type === 'quiz' ||
+    (component.type === 'card' && (p.kind === 'studyguide' || p.kind === 'audio'))))
+    return <SavedStudy key={p.deckId} id={p.deckId} spaceId={spaceId} />;
 
   switch (component.type) {
     case 'card':
@@ -31,9 +40,6 @@ export function A2UIRenderer({ component, onFormSubmit }: { component: A2UICompo
             <button className="set-btn mt-2 text-xs" onClick={() => navigate(`/app/space/${spaceId}/page/${p.pageId}`)}>
               Open page 
             </button>
-          )}
-          {p.kind === 'audio' && p.deckId && (
-            <AudioPlayer segments={parseAudioSegments(p.body)} />
           )}
         </div>
       );
@@ -157,14 +163,28 @@ function A2Form({ props, onSubmit }: { props: any; onSubmit?: (v: Record<string,
   );
 }
 
-export function InlineQuiz({ props }: { props: any }) {
+export function InlineQuiz({ props, lessons }: { props: any; lessons?:ProcedureLesson[] }) {
   const [answers, setAnswers] = useState<Record<number, number>>({});
+  const questions = useRef<HTMLDivElement>(null);
   const items: any[] = props.items ?? [];
   const score = items.reduce((s, it, i) => s + (answers[i] === it.answerIndex ? 1 : 0), 0);
   const answered = Object.keys(answers).length;
+  function restart(missedOnly: boolean) {
+    const keep: Record<number,number> = {};
+    if (missedOnly) items.forEach((item,i)=>{
+      if (item.answerIndex===answers[i]) keep[i]=answers[i];
+    });
+    setAnswers(keep);
+    requestAnimationFrame(()=>questions.current?.querySelector<HTMLButtonElement>('[data-choice]:enabled')?.focus());
+  }
   return (
-    <div className="set-card p-4 fadein space-y-3">
-      <h4 className="font-semibold text-white text-sm"> {props.title ?? 'Quiz'} {answered > 0 && <span className="text-set-dim font-normal">— {score}/{items.length}</span>}</h4>
+    <div ref={questions} className="set-card p-4 fadein space-y-3">
+      <h4 className="font-semibold text-set-text text-sm">
+        {lessons ? 'Practice' : props.title ?? 'Quiz'}{' '}
+        {answered > 0 && <span className="text-set-dim font-normal">
+          {lessons ? `· ${answered} of ${items.length} answered` : `— ${score}/${items.length}`}
+        </span>}
+      </h4>
       {items.map((it, i) => (
         <div key={i}>
           <div className="text-sm mb-1">{i + 1}. {it.question}</div>
@@ -176,8 +196,9 @@ export function InlineQuiz({ props }: { props: any }) {
               return (
                 <button
                   key={j}
+                  data-choice
                   disabled={revealed}
-                  className={`text-left text-sm px-2.5 py-1.5 rounded-lg border transition-colors ${
+                  className={`min-h-11 text-left text-sm px-2.5 py-1.5 rounded-lg border transition-colors ${
                     revealed && correct ? 'border-green-500/60 bg-green-500/10 text-set-ok'
                     : revealed && chosen ? 'border-red-500/60 bg-red-500/10 text-set-err'
                     : 'border-set-border hover:border-set-accent/50 hover:bg-set-panel2'
@@ -192,78 +213,94 @@ export function InlineQuiz({ props }: { props: any }) {
           {answers[i] !== undefined && it.explanation && (
             <div className="text-xs text-set-dim mt-1"> {it.explanation}</div>
           )}
+          {answers[i] !== undefined && lessons?.[i] && <>
+            <p role="status" className="mt-2 text-sm font-medium">
+              {answers[i]===it.answerIndex?'Correct':'Review the answer · '+it.options[it.answerIndex]}
+            </p>
+            <ReviewedLesson lesson={lessons[i]}/>
+          </>}
         </div>
       ))}
+      {!!lessons && answered>0 && answered===items.length && <div className="border-t border-set-border pt-3">
+        <p role="status" className="text-sm font-medium">{score} of {items.length} correct in this tab</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {score<items.length && <button type="button" className="set-btn min-h-11 text-sm" onClick={()=>restart(true)}>
+            Retry missed questions
+          </button>}
+          <button type="button" className="set-btn-ghost min-h-11 text-sm" onClick={()=>restart(false)}>Practice again</button>
+        </div>
+      </div>}
     </div>
   );
 }
 
-export function InlineFlashcards({ props }: { props: any }) {
+export function InlineFlashcards({ props,lessons }: { props: any; lessons?:ProcedureLesson[] }) {
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [closed, setClosed] = useState(false);
   const cards: any[] = props.cards ?? [];
+  if (closed) return <p role="alert">This card is no longer available. Check My Tasks for current work.</p>;
   if (!cards.length) return null;
   const card = cards[idx];
   const grade = async (g: number) => {
-    if (props.deckId) await api.post(`/decks/${props.deckId}/review`, { itemIndex: idx, grade: g }).catch(() => {});
-    setFlipped(false);
-    setIdx((i) => (i + 1) % cards.length);
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (props.deckId) await api.post(`/decks/${props.deckId}/review`, { itemIndex: idx, grade: g });
+      setFlipped(false);
+      setIdx((i) => (i + 1) % cards.length);
+    } catch (err) {
+      if (err instanceof ApiError && [403,404,409].includes(err.status)) setClosed(true);
+      else setError('Couldn’t confirm your rating. Check your connection before trying again.');
+    } finally { setBusy(false); }
   };
   return (
     <div className="set-card p-4 fadein">
-      <h4 className="font-semibold text-white text-sm mb-2"> {props.title ?? 'Flashcards'} <span className="text-set-dim font-normal">{idx + 1}/{cards.length}</span></h4>
+      <h4 className="font-semibold text-set-text text-sm mb-2"> {props.title ?? 'Flashcards'} <span className="text-set-dim font-normal">{idx + 1}/{cards.length}</span></h4>
       <button
+        disabled={busy}
         className="w-full min-h-24 p-4 rounded-xl bg-set-panel2 border border-set-border text-left hover:border-set-accent/40 transition-colors"
         onClick={() => setFlipped((f) => !f)}
       >
         <div className="text-[10px] uppercase tracking-wider text-set-dim mb-1">{flipped ? 'Answer' : 'Question'}</div>
-        <div className="text-sm">{flipped ? card.back : card.front}</div>
+        <div className="whitespace-pre-line text-sm [overflow-wrap:anywhere]">{flipped ? card.back : card.front}</div>
       </button>
       {flipped ? (
-        <div className="grid grid-cols-4 gap-1.5 mt-2">
+        <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 gap-1.5 mt-2 sm:grid-cols-4">
           <button className="set-btn text-xs text-set-err" onClick={() => grade(0)}>Again</button>
           <button className="set-btn text-xs" onClick={() => grade(1)}>Hard</button>
           <button className="set-btn text-xs" onClick={() => grade(2)}>Good</button>
           <button className="set-btn text-xs text-set-ok" onClick={() => grade(3)}>Easy</button>
-        </div>
+        </fieldset>
       ) : (
         <div className="text-center text-xs text-set-dim mt-2">Click card to flip</div>
       )}
+      {flipped && <ReviewedLesson key={idx} lesson={lessons?.[idx]} />}
+      {error && <p role="alert" className="mt-2 text-sm text-set-err">{error}</p>}
     </div>
   );
 }
 
-function parseAudioSegments(body: string | undefined): { speaker: string; text: string }[] {
-  if (!body) return [];
-  return body.split('\n').filter((l) => l.includes(':')).map((l) => {
-    const [speaker, ...rest] = l.replace(/^\*?\*?/, '').split(':');
-    return { speaker: speaker.replace(/[^A-Za-z ]/g, '').trim(), text: rest.join(':').trim() };
-  }).filter((s) => s.text);
-}
-
-function AudioPlayer({ segments }: { segments: { speaker: string; text: string }[] }) {
-  const [playing, setPlaying] = useState(false);
-  const play = () => {
-    setPlaying(true);
-    let i = 0;
-    const speakNext = () => {
-      if (i >= segments.length) return setPlaying(false);
-      const seg = segments[i++];
-      const u = new SpeechSynthesisUtterance(seg.text);
-      u.pitch = seg.speaker === 'Expert' ? 0.9 : 1.1;
-      u.rate = 1.02;
-      u.onend = speakNext;
-      speechSynthesis.speak(u);
-    };
-    speechSynthesis.cancel();
-    speakNext();
-  };
-  return (
-    <div className="mt-2 flex items-center gap-2">
-      <button className="set-btn text-xs" onClick={playing ? () => { speechSynthesis.cancel(); setPlaying(false); } : play} disabled={!segments.length}>
-        {playing ? ' Stop' : ' Play audio overview'}
-      </button>
-      <span className="text-xs text-set-dim">{segments.length} segments · browser speech</span>
-    </div>
-  );
+function SavedStudy({ id, spaceId }: { id: string; spaceId?: string }) {
+  const { deck, error, reload } = useCurrentDeck(id);
+  if (error || (deck?.space_id && deck.space_id !== spaceId)) return <p className="text-sm" role="alert">
+    Study material unavailable. <button className="set-btn min-h-11" onClick={reload}>Retry</button>
+  </p>;
+  if (!deck) return <p role="status" className="text-sm">Checking current material…</p>;
+  const items = deck.items ?? {};
+  if (deck.kind === 'flashcards') return <InlineFlashcards lessons={deck.procedure?.lessons} props={{ deckId: id, title: deck.title, cards: items.cards ?? items }} />;
+  const bank = items.items ?? items;
+  if (deck.kind === 'quiz' && Array.isArray(bank) && bank.every(q => Array.isArray(q?.options) && Number.isInteger(q.answerIndex)))
+    return <InlineQuiz lessons={deck.procedure?.lessons} props={{ title: deck.title, items: bank }} />;
+  return <section className="set-card p-4 text-sm">
+    <h4 className="font-semibold">{deck.title}</h4>
+    {deck.kind === 'studyguide' && <p className="line-clamp-6 whitespace-pre-wrap">{items.markdown?.slice(0,900)}</p>}
+    {deck.kind === 'audio' && <AudioPlayer segments={items.segments ?? []} lessons={deck.procedure?.lessons} />}
+    <Link className="inline-flex min-h-11 items-center underline" to={'/app/space/' + spaceId + '/notebook/none/deck/' + id}>
+      {deck.kind === 'quiz' ? 'Open quiz' : 'Open material'}
+    </Link>
+  </section>;
 }

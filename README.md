@@ -48,19 +48,27 @@ This setup is for a trusted local machine. Read [Operating SET](#operating-set) 
 
 ### Keep a procedure current
 
-For a single text lesson, choose **Learning Paths → Prepare update**. Compare the proposed wording with approved procedures and check affected materials and learners. Optionally include future viewers and add decision checks. Editors send the proposal to an owner for approval. Learners use **My Tasks** to read the approved edition, practise missed decisions and take a separate day-seven check.
+Choose **Learning Paths → Prepare update** on a path with 1–40 lessons. Review each lesson in order, including tables, checklists, pictures, audio and video. Use **Add lesson** to extend an approved procedure. Compare the changes with other approved instructions and check the affected materials and learners. Editors send the full proposal to an owner. Approval puts every lesson into effect together and pauses outdated linked paths, quizzes, flashcards, study guides, audio and games.
 
-Open **Learning Paths → Alignment overview** to see pending decisions, conflicting rules, paused materials and learner results. Open a report to check which edition the shared agent reader returns. Owners can review corrections without resetting the team's acknowledgements. This opt-in workflow runs without an AI provider. Review the [scope, limits and test results](docs/PROCEDURE_CHANGES.md) before using it.
+Use **Publish study materials** to include a study guide, narrated overview, flashcards or a practice quiz with the release. Add at least two reviewed questions with different answers for a quiz. These materials are optional. Add separate decision checks to assess understanding. **Home** resumes the first unfinished lesson. An owner can reissue an earlier edition while preserving page drafts and previous achievements.
+
+**Home** puts required work in deadline order and shows when the next check opens. **My Tasks** keeps the full schedule and earlier assignments. In the mastery map, a score of at least 80% on the current release’s day-seven check demonstrates retention. Earlier achievements stay separate, even when an owner restores the same wording.
+
+Open **Learning Paths → Alignment overview → Follow up** to see who has acknowledged the release, which checks are open and who missed a window. Owners can assign more people without resetting anyone’s work. The overview also shows corrections, conflicting rules and which edition the shared agent reader returns. This opt-in workflow runs without an AI provider. Review the [scope, limits and test results](docs/PROCEDURE_CHANGES.md) before using it.
 
 ### Bring your own material
 
 | Source | How to prepare it |
 | --- | --- |
-| Word, PowerPoint or PDF | Use DOCX, PPTX or a PDF with selectable text. Run OCR on scans first. Check slide content, lists and tables in the preview. |
+| Word or PowerPoint | Upload DOCX or PPTX. Check headings, emphasis, lists, tables, links and embedded images. Slides can also include audio and video. |
+| PDF | Use a PDF with selectable text. Run OCR on scans first. The PDF reader extracts text only. |
+| SET course | Open **Text editions**, select the edition and choose **Export course**. In the destination workspace, open **Import training** and select the ZIP. |
 | Pasted text, Markdown or TXT | Use `#` for the path title, `##` for each lesson and numbered steps for procedures. Add a `Q:` line followed by an `A:` line for a specific recall question. |
 | CSV or TSV | Export as UTF-8 with `Lesson title` and `Lesson text` columns. Optionally include `Lesson note` and a paired `Question` and `Answer`. The importer includes a sample CSV. |
 
-You can combine files. The limits are 10 MiB per file, 40 lessons per path and 200,000 characters of lesson text in total. Review the extracted text before sharing it. Embedded media and speaker notes do not become lessons.
+You can combine files. Use up to 10 MiB per document or 36 MiB per SET course ZIP. A path can contain 40 lessons, 200,000 characters of lesson text and up to 100 media files totaling 32 MiB. Compare the preview with your source. Complex layouts can change, and speaker notes, hidden slides and animations are skipped.
+
+The course ZIP includes formatted lessons, notes, recall questions and copies of local media. External media becomes a link. Keep the download private. Importing creates an independent, unassigned path with new pages and files. Approvals, assignments, learner records and games stay in the source workspace.
 
 ### Choose an activity
 

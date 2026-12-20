@@ -1,3 +1,4 @@
+import { livePath } from '../learning/procedureScope.js';
 import { one, q } from '../db.js';
 import { runJs } from '../code/routes.js';
 
@@ -107,7 +108,7 @@ export interface CheckpointState extends Checkpoint {
 
 /** Checkpoints from the page's current markdown joined with the user's results. */
 export async function getCheckpointStates(pageId: string, userId: string): Promise<CheckpointState[]> {
-  const page = await one<{ markdown: string | null }>(`SELECT markdown FROM pages WHERE id = $1`, [pageId]);
+  const page = await one<{ markdown: string | null }>(`SELECT markdown FROM guidance_pages WHERE id = $1 AND NOT superseded AND release_id IS NULL`, [pageId]);
   if (!page) return [];
   const checkpoints = parseCheckpoints(page.markdown ?? '');
   const rows = await q<{ checkpoint_index: number; passed: boolean; attempts: number; actual: string | null }>(
@@ -148,8 +149,8 @@ export async function autoTickPathsForPage(spaceId: string, pageId: string, user
   // Derive indices from the locked path, and await persistence before reporting success.
   const rows = await q<{ path_id: string }>(
     `WITH paths AS (
-       SELECT id, items FROM learning_paths
-       WHERE space_id = $1 AND items @> jsonb_build_array(jsonb_build_object('pageId', $2::text))
+       SELECT id, items FROM learning_paths lp
+       WHERE space_id = $1 AND ${livePath} AND items @> jsonb_build_array(jsonb_build_object('pageId', $2::text))
        FOR SHARE
      )
      INSERT INTO path_progress (user_id, path_id, item_index, done)

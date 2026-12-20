@@ -6,6 +6,7 @@ import { extractWikiTargets } from '../lib/markdown.js';
 import { requireSurface } from '../surfaces.js';
 import { assertTrainingMarkdown, DocumentError } from './documents.js';
 import { trainingSchema } from './import.js';
+import { procedurePaths } from './procedureScope.js';
 
 const draftSchema = trainingSchema.omit({ requestId: true, draftVersion: true });
 
@@ -46,12 +47,13 @@ export async function revisionRoutes(app: FastifyInstance) {
     const source = await one<Source>(
       `WITH source AS (
          SELECT id, space_id, title, description, items FROM learning_paths WHERE id = $1 AND space_id = $2
+           AND NOT EXISTS (SELECT 1 FROM (${procedurePaths}) managed WHERE managed.path_id=$1)
        ), steps AS (
          SELECT step.pos, step.item, p.id, p.title, left(p.markdown, 200001) AS markdown
          FROM source lp
          CROSS JOIN LATERAL jsonb_array_elements(lp.items) WITH ORDINALITY AS step(item, pos)
-         LEFT JOIN pages p ON p.space_id = lp.space_id AND p.id::text = lower(step.item ->> 'pageId')
-           AND p.deleted_at IS NULL AND NOT p.is_template
+         LEFT JOIN guidance_pages p ON p.space_id = lp.space_id AND p.id::text = lower(step.item ->> 'pageId')
+           AND NOT p.superseded AND NOT p.is_template
          WHERE jsonb_array_length(lp.items) BETWEEN 1 AND 40
        )
        SELECT title, description,

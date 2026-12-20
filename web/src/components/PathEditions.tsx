@@ -2,16 +2,19 @@ import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, BookOpen, Check, ChevronDown, ChevronRight, Download } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
+import { assignmentUrl } from '../lib/learningPaths';
 import type { Lesson } from '../lib/trainingImport';
+import type { TNode } from '../lib/markdown';
 import { useApiResource } from '../lib/useApiResource';
 import { lessonBody } from './TrainingPreview';
 import EditionAssignment from './EditionAssignment';
 
-type Props = { spaceId: string; pathId: string; canManage: boolean; onWorkChanged: () => void };
-type Snapshot = { title: string; description: string; lessons: Lesson[] };
+type Props = { spaceId: string; pathId: string; canManage: boolean; onWorkChanged: () => void; currentId?: string | null };
+type Snapshot = { title: string; description: string; lessons: (Lesson & {content?:TNode})[] };
 type Metadata = { id: string; number: number; publishedAt: string };
 type Receipt = { index: number; completedAt: string };
 type Edition = Metadata & { snapshot: Snapshot; receipts: Receipt[]; assignment?: { assignedAt: string } | null;
+  currentAssignment?:{releaseId:string;assignedAt:string};
   procedureState?: 'current' | 'superseded' };
 type Review = { snapshot: Snapshot; digest: string; latest: number | null; changed: number[];
   activities: { id: string; title: string }[]; current: boolean };
@@ -28,19 +31,20 @@ export default function PathEditions(props: Props) {
       {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
     </button>
     <div hidden={!open} id={id}>
-      {open && <Editions key={props.pathId + props.canManage} {...props} />}
+      {open && <Editions key={props.pathId + props.canManage + props.currentId} {...props} />}
     </div>
   </div>;
 }
 
 function useEdition(url: string | null, onWorkChanged?: () => void) {
-  const saved = useApiResource<{ edition: Edition }>(url);
+  const saved = useApiResource<{ edition: Edition; currentAssignment?: Edition['currentAssignment'] }>(url);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [problem, setProblem] = useState('');
   // A frozen edition keeps its text, but approval can change its status while
   // this reader is open. Hide the old status until a refresh succeeds.
-  const edition = saved.loading || saved.error ? undefined : saved.data?.edition;
+  const edition = saved.loading || saved.error || !saved.data ? undefined :
+    { ...saved.data.edition, currentAssignment: saved.data.currentAssignment };
   const refresh = saved.reload;
   const managed = !!saved.data?.edition.procedureState;
   useEffect(() => {
@@ -88,7 +92,10 @@ function ProcedureNotice({ edition, spaceId }: { edition: Edition; spaceId: stri
     {edition.procedureState === 'superseded'
       ? 'Historical edition. This wording is no longer in effect.'
       : 'Current procedure. Check My Tasks for any assigned updates.'}
-    {' '}<Link className="font-medium underline underline-offset-4" to={`/app/space/${spaceId}/tasks`}>Open My Tasks</Link>
+    {' '}<Link className="font-medium underline underline-offset-4" to={edition.currentAssignment
+      ? assignmentUrl(spaceId,edition.currentAssignment) : `/app/space/${spaceId}/tasks`}>
+      {edition.currentAssignment ? 'Open current assignment':'Open My Tasks'}
+    </Link>
   </p>;
 }
 
@@ -102,7 +109,9 @@ function AssignmentReader({ url, editionId, spaceId }: { url: string; editionId:
   if (edition?.id !== editionId || (!edition.assignment?.assignedAt && edition.procedureState !== 'current'))
     return <p role="alert" className="mt-4">This edition is not assigned to you.</p>;
   return <div className="mt-4 max-w-prose">
-    <p className="text-sm text-set-dim">Edition {edition.number}{edition.assignment?.assignedAt && <> · Assigned {date(edition.assignment.assignedAt)}</>}</p>
+    <p className="text-sm text-set-dim">Edition {edition.number}
+      {edition.currentAssignment ? <> · Assigned {date(edition.currentAssignment.assignedAt)}</> :
+        !edition.procedureState && edition.assignment?.assignedAt && <> · Assigned {date(edition.assignment.assignedAt)}</>}</p>
     {edition.procedureState ? <ProcedureNotice edition={edition} spaceId={spaceId} /> :
       <p role="status" className="mt-2 font-medium tabular-nums">{edition.receipts.length} of {edition.snapshot.lessons.length} lessons acknowledged</p>}
     {problem && <p role="alert" className="mt-3 text-set-err">{problem}</p>}
@@ -111,13 +120,13 @@ function AssignmentReader({ url, editionId, spaceId }: { url: string; editionId:
   </div>;
 }
 
-function Editions({ spaceId, pathId, canManage, onWorkChanged }: Props) {
+function Editions({ spaceId, pathId, canManage, onWorkChanged,currentId }: Props) {
   const base = '/v1/spaces/' + spaceId + '/courses/' + pathId;
   const [before, setBefore] = useState<number>();
   const [choice, setChoice] = useState<string>();
   const list = useApiResource<{ editions: Metadata[]; next: number | null }>(base + '/editions' + (before ? '?before=' + before : ''));
   const options = list.data?.editions;
-  const selected = choice ?? options?.[0]?.id ?? (options && canManage ? 'review' : undefined);
+  const selected = choice ?? (!before ? currentId : undefined) ?? options?.[0]?.id ?? (options && canManage ? 'review' : undefined);
   const review = useApiResource<Review>(selected === 'review' ? base + '/review' : null);
   const { saved, edition, saving, setSaving, message, setMessage, problem, setProblem, acknowledge } =
     useEdition(selected && selected !== 'review' ? base + '/editions/' + selected : null, onWorkChanged);
@@ -128,6 +137,25 @@ function Editions({ spaceId, pathId, canManage, onWorkChanged }: Props) {
   const error = list.error || review.error || saved.error;
   const loading = list.loading || review.loading || saved.loading;
   const select = (value?: string) => { setProblem(''); setMessage(''); setChoice(value); };
+
+  async function exportCourse() {
+    if (!edition || saving) return;
+    setSaving(true);
+    setProblem('');
+    setMessage('Preparing course files…');
+    try {
+      const response = await api.raw(`/spaces/${spaceId}/training/paths/${pathId}/editions/${edition.id}/package`);
+      if (!response.ok) {
+        const details = await response.json().catch(() => null);
+        throw new ApiError(response.status, details?.error ?? 'Could not export this edition.');
+      }
+      saveFile(await response.blob(), 'edition-' + edition.number + '.zip');
+      setMessage('Course downloaded. Open Import training in the destination workspace to review it.');
+    } catch (error) {
+      setMessage('');
+      setProblem(error instanceof ApiError ? error.message : 'Could not download the course. Try again.');
+    } finally { setSaving(false); }
+  }
 
   async function publish() {
     if (!review.data || saving) return;
@@ -149,13 +177,21 @@ function Editions({ spaceId, pathId, canManage, onWorkChanged }: Props) {
       <select className="set-input min-h-11 w-full max-w-full text-base sm:w-auto" aria-label="Text edition"
         value={selected} disabled={saving} onChange={event => select(event.target.value)}>
         {canManage && <option value="review">Review current lessons</option>}
-        {options.map(e => <option key={e.id} value={e.id}>Edition {e.number} · {date(e.publishedAt)}</option>)}
+        {currentId && !options.some(e=>e.id===currentId) && <option value={currentId}>Current approved edition</option>}
+        {options.map(e => <option key={e.id} value={e.id}>Edition {e.number} · {date(e.publishedAt)}{e.id===currentId?' · Current':''}</option>)}
       </select>
       {canManage && selected !== 'review' && <button className={action} disabled={saving} onClick={() => select('review')}>Review changes</button>}
       {before && <button className={action} disabled={saving} onClick={() => { setBefore(undefined); select(); }}>Newest</button>}
       {list.data?.next && <button className={action} disabled={saving} onClick={() => { setBefore(list.data!.next!); select(); }}>Older editions</button>}
+      {edition && <button className="set-btn inline-flex min-h-11 items-center gap-1.5" disabled={saving} onClick={exportCourse}>
+        <Download size={15} aria-hidden /> Export course</button>}
       {edition && <button className={action} onClick={() => download(edition)}><Download size={15} aria-hidden /> Export text</button>}
+      {edition?.snapshot.lessons.some(l=>l.content) && <button className={action} onClick={() => download(edition,true)}
+        title="Includes formatting and workspace file references. Media files stay in the workspace.">
+        <Download size={15} aria-hidden /> Export formatted copy</button>}
     </div>}
+    {edition && <p className="mt-2 max-w-prose text-xs text-set-dim">The course ZIP includes formatted lessons and workspace media.
+      External media stays linked. Review the files before sharing.</p>}
     {loading && <p role="status" className="py-3">Loading lessons…</p>}
     {(problem || error) && <div role="alert" className="mt-2">
       {problem || (error instanceof ApiError ? error.message : 'Could not load this edition.')}
@@ -165,7 +201,7 @@ function Editions({ spaceId, pathId, canManage, onWorkChanged }: Props) {
     </div>}
     {message && <p className="mt-2 text-set-ok" role="status">{message}</p>}
     {review.data && <div className="mt-4 max-w-prose space-y-2 leading-relaxed">
-      <p>Publish a fixed copy of this text for workspace members. You can assign that edition separately from the live path. Activities stay separate.</p>
+      <p>Publish a fixed copy of these lessons for workspace members. You can assign that edition separately from the live path. Activities stay separate.</p>
       {review.data.current ? <p className="text-set-ok">Matches edition {review.data.latest}.</p> :
         review.data.latest && <p>{review.data.changed.length
           ? `${review.data.changed.length === 1 ? 'Lesson' : 'Lessons'} ${review.data.changed.map(i => i + 1).join(', ')} changed since edition ${review.data.latest}.`
@@ -196,7 +232,7 @@ function LessonText({ snapshot, edition, saving, acknowledge, standalone }: {
         return <section key={index} className="mt-5 border-t border-set-border pt-4">
           <Heading className="text-base font-semibold">{index + 1}. {lesson.title}</Heading>
           {lesson.note && <p className="mt-2 whitespace-pre-line text-set-dim">{lesson.note}</p>}
-          <div className="prose-set my-3 text-base leading-relaxed">{lessonBody(lesson.markdown)}</div>
+          <div className="prose-set my-3 min-w-0 text-base leading-relaxed">{lessonBody(lesson.markdown,lesson.content)}</div>
           {!edition && <details>
             <summary className="min-h-11 cursor-pointer py-3 text-set-dim">View Markdown</summary>
             <pre className="whitespace-pre-wrap pb-3 text-sm">{lesson.markdown}</pre>
@@ -206,7 +242,8 @@ function LessonText({ snapshot, edition, saving, acknowledge, standalone }: {
             <p className="whitespace-pre-line pb-3">{lesson.recall.answer}</p>
           </details>}
           {edition && (receipt ? <p className="flex min-h-11 items-center gap-2 text-set-ok">
-            <Check aria-hidden size={16} /> Acknowledged {date(receipt.completedAt)}
+            {edition.procedureState ? <span className="text-set-dim">Edition receipt · {date(receipt.completedAt)}. See My Tasks for release progress.</span>
+              : <><Check aria-hidden size={16} /> Acknowledged {date(receipt.completedAt)}</>}
           </p> : !edition.procedureState && <button className="set-btn min-h-11" disabled={saving} onClick={() => void acknowledge(index)}>
             Acknowledge lesson {index + 1}
           </button>)}
@@ -215,13 +252,19 @@ function LessonText({ snapshot, edition, saving, acknowledge, standalone }: {
     </article>;
 }
 
-function download({ snapshot, number }: Edition) {
+function download({ snapshot, number }: Edition, formatted = false) {
   const { title, description, lessons } = snapshot;
-  const course = { title, description, lessons: lessons.map(({ title, markdown, note, recall }) => ({ title, markdown, note, recall })) };
-  const file = new Blob([JSON.stringify({ format: 'set-course-text/1', course }, null, 2)], { type: 'application/json' });
+  const course = { title, description, lessons: lessons.map(({ title, markdown, note, recall, content }) =>
+    ({ title, markdown, note, recall, ...(formatted && {content}) })) };
+  const format = formatted ? 'set-course-rich/1' : 'set-course-text/1';
+  const file = new Blob([JSON.stringify({ format, course }, null, 2)], { type: 'application/json' });
+  saveFile(file, 'edition-' + number + (formatted ? '-formatted' : '') + '.json');
+}
+
+function saveFile(file: Blob, filename: string) {
   const anchor = document.createElement('a');
   anchor.href = URL.createObjectURL(file);
-  anchor.download = 'edition-' + number + '.json';
+  anchor.download = filename;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
 }

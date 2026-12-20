@@ -39,6 +39,29 @@ def check(browser, width):
         expect(reader.get_by_role("note")).to_contain_text(label)
         expect(reader.get_by_text("Acknowledged for this edition.")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    reader.evaluate("""node => node.connect({
+      taskUrl: () => 'https://example.invalid/current',
+      editionUrl: () => 'https://example.invalid/edition',
+      read: async () => ({
+        currentAssignment:{releaseId:'new'},
+        edition:{number:2,procedureState:'current',receipts:[{index:0}],snapshot:{title:'Packing',lessons:[
+          {title:'Weigh',markdown:'Old fallback',content:{type:'doc',content:[
+            {type:'table',content:[{type:'tableRow',content:[
+              {type:'tableCell',content:[{type:'text',text:'Green',marks:[{type:'bold'}]}]}
+            ]}]},
+            {type:'image',attrs:{src:'https://example.invalid/never',alt:'Tray guide'}},
+            {type:'script',content:[{type:'text',text:'<em>literal</em>'}]}
+          ]}}, {title:'Lock', markdown:'Turn both keys.'}
+        ]}}
+      })
+    },'path','edition')""")
+    expect(reader.get_by_role("cell", name="Green").locator("strong")).to_be_visible()
+    expect(reader.get_by_role("link", name="Open Tray guide in SET")).to_have_attribute("href", "https://example.invalid/edition")
+    expect(reader.get_by_role("link", name="Open current assignment")).to_have_attribute("href", "https://example.invalid/current")
+    expect(reader.get_by_text("Edition receipt on file.", exact=False)).to_be_visible()
+    expect(reader.locator("img,script,em")).to_have_count(0)
+    expect(reader.get_by_text("<em>literal</em>")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.close()
 
 

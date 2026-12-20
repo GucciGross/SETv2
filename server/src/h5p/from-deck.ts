@@ -1,6 +1,7 @@
 import type { IContentMetadata, ILibraryName } from '@lumieducation/h5p-server';
 import { randomUUID } from 'node:crypto';
 import { one, q } from '../db.js';
+import { currentDeck } from '../learning/procedureScope.js';
 import type { JwtUser } from '../lib/tokens.js';
 import type { Role } from '../lib/http.js';
 import { normalizeQuizItems } from '../study/quiz.js';
@@ -52,7 +53,7 @@ export function deckParameters(deck: Pick<Deck, 'kind' | 'title' | 'items'> & Pa
   return saveSchema.parse({ library: main, params: { metadata: { title: deck.title, license: 'U', defaultLanguage: 'en' }, params } });
 }
 export async function createFromDeck(id: string, user: JwtUser) {
-  const deck = await one<Deck>('SELECT * FROM decks WHERE id=$1', [id]);
+  const deck = await one<Deck>(`SELECT * FROM decks WHERE id=$1 AND ${currentDeck()}`, [id]);
   if (!deck) throw new StudioError(404, 'Deck not found.');
   const role = await spaceRole(deck.space_id, user.id, 'editor');
   const rt = await runtime({ spaceId: deck.space_id, user, role, mode: 'edit', readable: [] });

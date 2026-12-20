@@ -4,6 +4,7 @@ import { escapeHtml, saveSchema, StudioError } from './domain.js';
 import { deckParameters } from './from-deck.js';
 import { requireUsableLibrary } from './libraries.js';
 import type { GamePlan } from './gameCoach.js';
+import { lessonText } from '../learning/lessonText.js';
 
 export const trainingActivityTypes = ['auto', 'branching', 'sequence', 'cards', 'blanks', 'quiz', 'roleplay', 'mistake'] as const;
 type Format = typeof trainingActivityTypes[number];
@@ -33,7 +34,7 @@ function sourceLines(markdown: string | null) {
   const lines = text.split(/\r?\n/);
   if ([...text].length >= 20001) lines.pop();
   let inCode = false;
-  return lines.map(line => {
+  return lessonText(lines.join('\n')).split('\n').map(line => {
     if (/^\s*(```|~~~)/.test(line)) { inCode = !inCode; return ''; }
     return inCode || /^\s*(?:\/\/|!?\[.*\]:|@\[|<|[|])/.test(line) ? '' : line;
   });

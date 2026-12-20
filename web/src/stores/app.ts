@@ -208,6 +208,8 @@ export const useApp = create<AppState>((set, get) => ({
             }
           } else if (ev.type === 'access_changed') {
             void get().loadSpaces().catch(() => {});
+          } else if (ev.type === 'training_changed') {
+            window.dispatchEvent(new CustomEvent('set:space-meta-changed'));
           } else if (['page_created', 'page_deleted', 'db_updated'].includes(ev.type)) {
             const { currentSpaceId } = get();
             if (currentSpaceId) get().loadPages(currentSpaceId);

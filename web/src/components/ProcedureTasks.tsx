@@ -1,23 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import { editionUrl } from '../lib/learningPaths';
 import { useApiResource } from '../lib/useApiResource';
 import { lessonBody } from './TrainingPreview';
+import { LessonPicker } from './LessonPicker';
+import { StudyLinks } from './ProcedureStudy';
+import type { StudyLink } from '../lib/learningPaths';
+import type { ProcedureLesson } from '../lib/procedureUpdate';
 
-const labels = { immediate: 'First decisions', practice: 'Day two practice', delayed: 'Day seven check' };
-type Stage = keyof typeof labels;
-type Check = {
-  stage: Stage; opensAt: string; closesAt: string;
-  state: 'done' | 'open' | 'upcoming' | 'missed' | 'closed'; correct?: number; total?: number;
-};
-type Task = {
-  releaseId: string; title: string; pathId: string; editionId: string;
-  assignedAt: string; acknowledgedAt?: string; active: boolean; checks: Check[];
-};
+import {
+  checkLabels as labels, localTime as date, procedureApi as base, useProcedureSchedule,
+  type ProcedureCheck as Check, type ProcedureTask as Task, type Stage,
+} from '../lib/procedureSchedule';
+
 type Feedback = { question: string; correct: boolean; action: string; explanation: string; retryOptions?: string[] };
 type Detail = Task & {
   markdown?: string;
+  lessons?: ProcedureLesson[];
+  study?:StudyLink[];
   form?: { stage: Stage; focused?: boolean; items: { question: string; options: string[] }[] };
   feedback?: { stage: Stage; items: Feedback[] };
 };
@@ -25,9 +26,6 @@ type Report = {
   assigned: number; acknowledged: number;
   checks: { stage: Stage; completed: number; missing: number; correct?: number; total?: number; misses?: number[] }[];
 };
-const base = (spaceId: string) => '/spaces/' + spaceId + '/procedure-tasks';
-const date = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-
 export function ProcedureReport({ spaceId, releaseId }: { spaceId: string; releaseId: string }) {
   const { data, error, reload } = useApiResource<{ report: Report }>(base(spaceId) + '/' + releaseId + '/report');
   if (error) return <p role="alert">Could not load results. <button className="set-btn" onClick={reload}>Retry</button></p>;
@@ -87,7 +85,40 @@ export function taskWindowKey(checks: Pick<Check, 'stage' | 'state'>[]) {
   return checks.find(c => c.state === 'open')?.stage ?? 'review';
 }
 
-function ReadTask({ url, onChange }: { url: string; onChange: () => void }) {
+function ReadLessons({task,busy,acknowledge}: {task:Detail; busy:boolean; acknowledge:(index?:number)=>void}) {
+  const [earlier, setEarlier] = useState<number>();
+  const lessons = task.lessons ?? [];
+  const multi = lessons.length > 1;
+  const completed = task.lessonsDone ?? 0;
+  const next = Math.min(completed, lessons.length - 1);
+  const index = earlier ?? next;
+  const lesson = lessons[index];
+  const heading = useRef<HTMLHeadingElement>(null);
+  const prior = useRef(index);
+  useLayoutEffect(() => {
+    if (prior.current !== index) heading.current?.focus();
+    prior.current = index;
+  },[index]);
+  return <section className="min-w-0 space-y-3">
+    {multi && <>
+      <LessonPicker lessons={lessons} index={index} completed={completed} disabled={busy} select={setEarlier} />
+      <h3 ref={heading} tabIndex={-1} className="set-display scroll-mt-16 text-2xl focus:outline-none">
+        {lesson.title}
+      </h3>
+    </>}
+    <div key={index} className="prose-set min-w-0 text-base leading-relaxed">
+      {lessonBody(lesson?.markdown ?? task.markdown ?? '',lesson?.content)}
+    </div>
+    {!task.acknowledgedAt && (index < next
+      ? <button className="set-btn min-h-11" disabled={busy} onClick={()=>setEarlier(undefined)}>Resume lesson {next+1}</button>
+      : <button className="set-btn-primary min-h-11" disabled={busy} onClick={()=>{
+        setEarlier(undefined);
+        acknowledge(multi ? index : undefined);
+      }}>{busy ? 'Saving…' : multi ? 'Acknowledge lesson '+(index+1) : 'Acknowledge this update'}</button>)}
+  </section>;
+}
+
+function ReadTask({ url, onChange,spaceId }: { url: string; onChange: () => void; spaceId:string }) {
   const { data, error, loading, update, reload } = useApiResource<{ task: Detail }>(url);
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [busy, setBusy] = useState(false);
@@ -98,13 +129,13 @@ function ReadTask({ url, onChange }: { url: string; onChange: () => void }) {
   if (error) return <p role="alert">Could not open the task. <button className="set-btn" onClick={reload}>Retry</button></p>;
   if (!task || loading) return <p role="status">Loading procedure…</p>;
   if (!task.active) return <p>This assignment is closed. Open the current procedure before acting.</p>;
-  async function submit() {
+  async function submit(index?:number) {
     if (busy) return;
     setBusy(true);
     setProblem('');
     try {
       const result = await api.put<{ task: Detail }>(url, form
-        ? { stage: form.stage, answers: form.items.map((_, i) => answers[i]) } : { stage: 'ack' });
+        ? { stage: form.stage, answers: form.items.map((_, i) => answers[i]) } : { stage: 'ack',index });
       update(() => result);
       onChange();
     } catch (e) {
@@ -116,11 +147,8 @@ function ReadTask({ url, onChange }: { url: string; onChange: () => void }) {
     } finally { setBusy(false); }
   }
   return <div className="mt-2 max-w-prose space-y-3">
-    {!form && task.markdown && <div className="prose-set text-base">{lessonBody(task.markdown)}</div>}
+    {!form && task.markdown && <ReadLessons task={task} busy={busy} acknowledge={submit} />}
     {problem && <p className="text-set-err" role="alert">{problem}</p>}
-    {!task.acknowledgedAt && <button className="set-btn-primary min-h-11" disabled={busy} onClick={submit}>
-      Acknowledge this update
-    </button>}
     {form && <form aria-label={labels[form.stage]} onSubmit={event => { event.preventDefault(); void submit(); }}>
       <h4 className="font-semibold">{labels[form.stage]}</h4>
       <p className="mt-1 text-set-dim">{form.stage === 'practice'
@@ -146,35 +174,37 @@ function ReadTask({ url, onChange }: { url: string; onChange: () => void }) {
     </div>}
     {task.acknowledgedAt && !form && !task.feedback &&
       <p role="status">Acknowledged {date(task.acknowledgedAt)}</p>}
+    {!form && task.acknowledgedAt && <StudyLinks spaceId={spaceId} study={task.study} />}
   </div>;
 }
 
 export default function ProcedureTasks({ spaceId }: { spaceId: string }) {
+  const schedule = useProcedureSchedule(spaceId);
+  return <ProcedureTaskList spaceId={spaceId} schedule={schedule} />;
+}
+
+export function ProcedureTaskList({ spaceId, schedule }: {
+  spaceId: string; schedule: ReturnType<typeof useProcedureSchedule>;
+}) {
   const { search } = useLocation();
   const requested = new URLSearchParams(search).get('release');
   const [open, setOpen] = useState(requested);
-  const { data, error, reload } = useApiResource<{ tasks: Task[] }>(base(spaceId));
+  const { data, error, reload } = schedule;
   useEffect(() => { setOpen(requested); }, [requested]);
   useEffect(() => {
     function changed(event: Event) {
       const pathId = (event as CustomEvent).detail?.pathId;
-      if (!pathId) return;
-      if (data?.tasks?.some(t => t.pathId === pathId && t.releaseId === open)) setOpen(null);
-      reload();
+      if (pathId && data?.tasks?.some(t => t.pathId === pathId && t.releaseId === open)) setOpen(null);
     }
     window.addEventListener('set:remote-page-update', changed);
-    window.addEventListener('set:space-meta-changed', reload);
-    window.addEventListener('focus', reload);
-    return () => {
-      window.removeEventListener('set:remote-page-update', changed);
-      window.removeEventListener('set:space-meta-changed', reload);
-      window.removeEventListener('focus', reload);
-    };
-  }, [data, open, reload]);
+    return () => window.removeEventListener('set:remote-page-update', changed);
+  }, [data, open]);
+  if (schedule.loading && !data) return <p role="status">Loading procedure updates…</p>;
   if (error) return <p role="alert">Could not load procedure updates. <button className="set-btn" onClick={reload}>Retry</button></p>;
   const tasks = data?.tasks?.filter(t => t.releaseId);
   if (!tasks?.length) return null;
-  const current = tasks.filter(t => t.active);
+  const current = tasks.filter(t => t.active).sort((a,b) =>
+    Number(b.releaseId === requested) - Number(a.releaseId === requested));
   const history = tasks.filter(t => !t.active);
   return <section aria-label="Procedure updates" className="mb-6 text-sm [overflow-wrap:anywhere]">
     <h2 className="text-lg font-semibold">Procedure updates</h2>
@@ -183,18 +213,21 @@ export default function ProcedureTasks({ spaceId }: { spaceId: string }) {
         aria-expanded={open === t.releaseId} onClick={() => setOpen(open === t.releaseId ? null : t.releaseId)}>
         {t.title}
       </button>
-      <p className="text-set-dim">{t.acknowledgedAt ? 'Acknowledged' : 'Read and acknowledge'} · Assigned {date(t.assignedAt)}</p>
+      <p className="text-set-dim">{t.acknowledgedAt ? 'Acknowledged' : (t.lessonCount ?? 1)>1
+        ? (t.lessonsDone ?? 0)+' of '+t.lessonCount+' lessons acknowledged' : 'Read and acknowledge'} · Assigned {date(t.assignedAt)}</p>
       {t.checks.map(c => <p key={c.stage}>{labels[c.stage]} · {status(c)}</p>)}
-      {open === t.releaseId && <ReadTask key={taskWindowKey(t.checks)}
+      {open === t.releaseId && <ReadTask key={taskWindowKey(t.checks)} spaceId={spaceId}
         url={base(spaceId) + '/' + t.releaseId} onChange={reload} />}
       {!(open === t.releaseId && t.acknowledgedAt && t.checks.some(c => c.state === 'open')) &&
-        <Link to={editionUrl(spaceId, t.pathId, t.editionId)} className="inline-flex min-h-11 items-center underline">View text edition</Link>}
+        <Link to={editionUrl(spaceId, t.pathId, t.editionId)} className="inline-flex min-h-11 items-center underline">View approved edition</Link>}
     </article>)}
-    {!!history.length && <details className="mt-3" open={history.some(t => t.releaseId === requested)}>
+    {!!history.length && <details className="mt-3" open={new URLSearchParams(search).get('history') === 'procedures' || history.some(t => t.releaseId === requested)}>
       <summary className="min-h-11 cursor-pointer">Previous assignments ({history.length})</summary>
+      <p className="mb-3 text-set-dim">These results belong to earlier releases. Each new release has its own checks.</p>
       {history.map(t => <div className="mb-3" key={t.releaseId}>
         <Link className="underline" to={editionUrl(spaceId, t.pathId, t.editionId)}>History · {t.title}</Link>
-        <p>Assigned {date(t.assignedAt)} · {t.acknowledgedAt ? 'Acknowledged' : 'Closed'}</p>
+        <p>Assigned {date(t.assignedAt)} · {t.acknowledgedAt ? 'Acknowledged' : 'Closed'}
+          {(t.lessonCount ?? 1)>1 && <> · {t.lessonsDone} of {t.lessonCount} lessons</>}</p>
         {t.checks.map(c => <p key={c.stage}>{labels[c.stage]} · {status(c)}</p>)}
       </div>)}
     </details>}

@@ -8,12 +8,13 @@ import { bus } from '../lib/events.js';
 import { syncLinks, relinkSpace, savePageContent } from '../pages/routes.js';
 import { retrieve } from '../rag/provider.js';
 import { getProvider } from '../llm/router.js';
-import { generateDeck, createDeckRecord } from '../study/generate.js';
+import { generateDeck, createDeckRecord, studySource } from '../study/generate.js';
 import { getSurfaces } from '../surfaces.js';
 import { recordActivity } from '../team/activity.js';
 import { config } from '../config.js';
 import { extractWebText } from '../rag/routes.js';
 import { buildGradebookCsv, listStudyDecks } from '../study/routes.js';
+import { currentDeck, livePath } from '../learning/procedureScope.js';
 import { gradeAttempt, normalizeQuizItems, visibleDeck } from '../study/quiz.js';
 import { ContentError } from '../learning/editions.js';
 import { getRole } from '../lib/http.js';
@@ -76,8 +77,8 @@ async function studyAccess(ctx: ToolCtx, editor = false) {
 
 /** Resolve a quiz deck by id or title within the space. */
 const deckByRef = async (ctx: ToolCtx, ref: string) =>
-  (await one<any>(`SELECT * FROM decks WHERE id::text = $2 AND space_id = $1`, [ctx.spaceId, ref])) ??
-  (await one<any>(`SELECT * FROM decks WHERE space_id = $1 AND lower(title) = lower($2) LIMIT 1`, [ctx.spaceId, ref]));
+  (await one<any>(`SELECT * FROM decks WHERE id::text = $2 AND space_id = $1 AND ${currentDeck()}`, [ctx.spaceId, ref])) ??
+  (await one<any>(`SELECT * FROM decks WHERE space_id = $1 AND lower(title) = lower($2) AND ${currentDeck()} LIMIT 1`, [ctx.spaceId, ref]));
 
 export const TOOLS: ToolDef[] = [
   mergeTool,
@@ -284,8 +285,7 @@ export const TOOLS: ToolDef[] = [
     async run(args, ctx) {
       const role = await studyAccess(ctx);
       const deck = await one<any>(
-        `SELECT * FROM decks WHERE id = $1 AND space_id = $2 AND NOT EXISTS (
-           SELECT 1 FROM procedure_retired t WHERE t.space_id=$2 AND t.kind='quiz' AND t.target_id=decks.id)`,
+        `SELECT * FROM decks WHERE id = $1 AND space_id = $2 AND ${currentDeck()}`,
         [args.deckId, ctx.spaceId]);
       if (!deck) throw new Error('Deck not found');
       return visibleDeck(deck, role);
@@ -593,8 +593,9 @@ export const TOOLS: ToolDef[] = [
         const nb = await one<any>(`SELECT id FROM notebooks WHERE id = $1 AND space_id = $2`, [args.notebookId, ctx.spaceId]);
         if (!nb) throw new Error('Notebook not found');
       }
-      const result = await generateDeck(ctx.spaceId, args.notebookId ?? null, args.kind, args.topic, Math.min(Math.max(args.count ?? 10, 3), 40), 0, pageId);
-      const deck = await createDeckRecord(ctx.spaceId, args.notebookId ?? null, args.kind, `${args.kind}${args.topic ? ' - ' + args.topic : ''} (agent)`, result, pageId);
+      const source = pageId ? await studySource(ctx.spaceId, pageId) : undefined;
+      const result = await generateDeck(ctx.spaceId, args.notebookId ?? null, args.kind, args.topic, Math.min(Math.max(args.count ?? 10, 3), 40), 0, source);
+      const deck = await createDeckRecord(ctx.spaceId, args.notebookId ?? null, args.kind, `${args.kind}${args.topic ? ' - ' + args.topic : ''} (agent)`, result, source);
       bus.publish({ spaceId: ctx.spaceId, type: 'deck_created', payload: { deckId: deck.id } });
       void recordActivity(ctx.spaceId, ctx.userId, 'deck_generated', { deckId: deck.id, kind: args.kind, via: 'mcp' });
       return { deckId: deck.id, kind: args.kind, pageId, preview: JSON.stringify(result).slice(0, 600) };
@@ -801,8 +802,8 @@ export const TOOLS: ToolDef[] = [
     async run(args, ctx) {
       if (!canWrite(ctx)) throw new Error('Viewer role cannot write');
       if (!(await getSurfaces(ctx.spaceId)).paths) throw new Error('Learning Paths is disabled in this workspace');
-      const src = (await one<any>(`SELECT * FROM learning_paths WHERE id::text = $2 AND space_id = $1`, [ctx.spaceId, args.ref])) ??
-        (await one<any>(`SELECT * FROM learning_paths WHERE space_id = $1 AND lower(title) = lower($2) LIMIT 1`, [ctx.spaceId, args.ref]));
+      const src = (await one<any>(`SELECT * FROM learning_paths lp WHERE id::text = $2 AND space_id = $1 AND ${livePath}`, [ctx.spaceId, args.ref])) ??
+        (await one<any>(`SELECT * FROM learning_paths lp WHERE space_id = $1 AND lower(title) = lower($2) AND ${livePath} LIMIT 1`, [ctx.spaceId, args.ref]));
       if (!src) throw new Error(`Path not found: ${args.ref}`);
       const clone = await one<any>(
         `INSERT INTO learning_paths (space_id, title, description, items) VALUES ($1, $2, $3, $4) RETURNING id, title`,

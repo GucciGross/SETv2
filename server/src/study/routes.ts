@@ -1,9 +1,12 @@
 import { hasGrant } from '../spaces/permissions.js';
+import { presentedSession } from '../auth/session.js';
+import { mcpActor } from '../mcp/actor.js';
+import { delegatedUser, pairedBrowser } from '../lib/delegation.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { requireResourceSpace, requireSpace, rid } from '../lib/http.js';
-import { generateDeck, sm2, createDeckRecord } from './generate.js';
+import { generateDeck, sm2, createDeckRecord, studySource, StudySourceError } from './generate.js';
 import { computeMastery } from './mastery.js';
 import { computeBrief, writeBriefToDaily } from './brief.js';
 import { getCheckpointStates, parseCheckpoints, gradeCheckpoint, recordCheckpointRun, allCheckpointsPassed, autoTickPathsForPage } from './checkpoints.js';
@@ -12,6 +15,7 @@ import { buildAttemptItems, gradeAttempt, normalizeQuizItems, stripAnswers, visi
 import { recordActivity } from '../team/activity.js';
 import { buildAssignmentsICS } from './ics.js';
 import { config } from '../config.js';
+import { currentDeck, livePath } from '../learning/procedureScope.js';
 
 function csvCell(v: unknown): string {
   const s = v == null ? '' : String(v);
@@ -25,12 +29,14 @@ export async function buildGradebookCsv(spaceId: string): Promise<{ csv: string;
      WHERE m.space_id = $1 ORDER BY u.name`,
     [spaceId]
   );
-  const decks = await q<{ id: string; title: string }>(
-    `SELECT id, title FROM decks WHERE space_id = $1 AND kind = 'quiz' ORDER BY created_at`,
+  const decks = await q<{ id: string; title: string; historical: boolean }>(
+    `SELECT id, title, NOT (${currentDeck()}) AS historical FROM decks
+      WHERE space_id = $1 AND kind = 'quiz' ORDER BY created_at`,
     [spaceId]
   );
-  const paths = await q<{ id: string; title: string; assignees: string[]; past_due: boolean; item_count: number }>(
-    `SELECT id, title, assignees, due_date < current_date AS past_due, jsonb_array_length(items) AS item_count FROM learning_paths WHERE space_id = $1 ORDER BY created_at`,
+  const paths = await q<{ id: string; title: string; assignees: string[]; past_due: boolean; item_count: number; historical: boolean }>(
+    `SELECT id, title, assignees, due_date < current_date AS past_due, jsonb_array_length(items) AS item_count,
+      NOT (${livePath}) AS historical FROM learning_paths lp WHERE space_id = $1 ORDER BY created_at`,
     [spaceId]
   );
   const attempts = await q(
@@ -56,7 +62,9 @@ export async function buildGradebookCsv(spaceId: string): Promise<{ csv: string;
   const doneFor = new Map<string, number>(); // userId|pathId -> done
   for (const p of progress as any[]) doneFor.set(`${p.user_id}|${p.path_id}`, p.done);
 
-  const header = ['Member', 'Email', 'Role', ...decks.flatMap((d: any) => [`${d.title} (best %)`, `${d.title} attempts`]), ...paths.flatMap((p: any) => [`${p.title} progress`, `${p.title} overdue?`]), 'At risk'];
+  const label = (row: { historical: boolean; title: string }) => row.historical ? 'History · ' + row.title : row.title;
+  const header = ['Member', 'Email', 'Role', ...decks.flatMap(d => [`${label(d)} (best %)`, `${label(d)} attempts`]),
+    ...paths.flatMap(p => [`${label(p)} progress`, `${label(p)} overdue?`]), 'At risk'];
   const attemptCount = new Map<string, number>();
   for (const a of attempts as any[]) attemptCount.set(`${a.user_id}|${a.deck_id}`, (attemptCount.get(`${a.user_id}|${a.deck_id}`) ?? 0) + 1);
 
@@ -66,13 +74,13 @@ export async function buildGradebookCsv(spaceId: string): Promise<{ csv: string;
     let atRisk = false;
     for (const d of decks as any[]) {
       const pct = best.get(`${m.id}|${d.id}`);
-      if (pct != null && pct < 60) atRisk = true;
+      if (!d.historical && pct != null && pct < 60) atRisk = true;
       cells.push(pct ?? '', attemptCount.get(`${m.id}|${d.id}`) ?? 0);
     }
     for (const p of paths as any[]) {
       const total = pathTotals.get(p.id) ?? 0;
       const done = doneFor.get(`${m.id}|${p.id}`) ?? 0;
-      const overdue = p.assignees.includes(m.id) && p.past_due && done < total;
+      const overdue = !p.historical && p.assignees.includes(m.id) && p.past_due && done < total;
       if (overdue) atRisk = true;
       cells.push(total ? `${done}/${total}` : '', overdue ? 'yes' : '');
     }
@@ -84,8 +92,7 @@ export async function buildGradebookCsv(spaceId: string): Promise<{ csv: string;
 
 // Keep gradebooks and closed attempts available, but do not launch, export
 // or resume a quiz withheld by an approved procedure change.
-const availableDeck = `NOT EXISTS (SELECT 1 FROM procedure_retired r
-  WHERE r.space_id=decks.space_id AND r.kind='quiz' AND r.target_id=decks.id)`;
+const availableDeck = currentDeck();
 const retiredAttempt = `EXISTS (SELECT 1 FROM procedure_retired r
   WHERE r.space_id=quiz_attempts.space_id AND r.kind='quiz' AND r.target_id=quiz_attempts.deck_id)`;
 const retiredMessage = 'This quiz has been retired. Check My Tasks for the current assignment.';
@@ -163,19 +170,20 @@ export async function studyRoutes(app: FastifyInstance) {
       .object({ kind: z.enum(['flashcards', 'quiz', 'studyguide', 'audio']), topic: z.string().optional(), count: z.number().int().min(3).max(40).optional(), openCount: z.number().int().min(0).max(10).optional() })
       .parse(req.body);
     try {
-      const page = await one<{ title: string }>(`SELECT title FROM pages WHERE id = $1`, [id]);
-      const result = await generateDeck(ctx.spaceId, null, body.kind, body.topic, body.count ?? 12, body.openCount ?? 0, id);
+      const page = await studySource(ctx.spaceId, id);
+      const result = await generateDeck(ctx.spaceId, null, body.kind, body.topic, body.count ?? 12, body.openCount ?? 0, page);
       const titles: Record<string, string> = {
         flashcards: 'Flashcards',
         quiz: 'Quiz',
         studyguide: 'Study guide',
         audio: 'Audio overview',
       };
-      const deck = await createDeckRecord(ctx.spaceId, null, body.kind, `${titles[body.kind]} — ${page?.title ?? 'Page'}${body.topic ? ` — ${body.topic}` : ''}`, result, id);
+      const deck = await createDeckRecord(ctx.spaceId, null, body.kind, `${titles[body.kind]} — ${page.title}${body.topic ? ` — ${body.topic}` : ''}`, result, page);
       const { bus } = await import('../lib/events.js');
       bus.publish({ spaceId: ctx.spaceId, type: 'deck_created', payload: { deckId: deck.id } });
       return { deck };
     } catch (e: any) {
+      if (e instanceof StudySourceError) return reply.code(409).send({ error: e.message });
       return reply.code(502).send({ error: e.message ?? String(e) });
     }
   });
@@ -184,7 +192,10 @@ export async function studyRoutes(app: FastifyInstance) {
   app.get('/spaces/:spaceId/mastery', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
-    const mastery = await computeMastery(spaceId, req.user!.id);
+    reply.header('Cache-Control', 'private, no-store');
+    const personal = !mcpActor.getStore() && (pairedBrowser(req) ||
+      (!delegatedUser(req) && presentedSession(req)?.userId === req.user!.id));
+    const mastery = await computeMastery(spaceId, req.user!.id, personal ? 'personal' : 'delegated');
     return { mastery };
   });
 
@@ -231,7 +242,7 @@ export async function studyRoutes(app: FastifyInstance) {
     const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor', 'checkpoints');
     if (!ctx) return;
     const index = Number((req.params as any).index);
-    const page = await one<{ markdown: string | null }>(`SELECT markdown FROM pages WHERE id = $1`, [id]);
+    const page = await one<{ markdown: string | null }>(`SELECT markdown FROM guidance_pages WHERE id = $1 AND NOT superseded AND release_id IS NULL`, [id]);
     const checkpoints = parseCheckpoints(page?.markdown ?? '');
     const checkpoint = checkpoints[index];
     if (!checkpoint) return reply.code(404).send({ error: 'No such checkpoint on this page' });
@@ -250,8 +261,22 @@ export async function studyRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'decks', id);
     if (!ctx) return;
-    const deck = await one<any>(`SELECT * FROM decks WHERE id = $1 AND ${availableDeck}`, [id]);
+    const deck = await one<any>(`SELECT decks.*,
+        kind='quiz' AND EXISTS(SELECT 1 FROM procedure_study_decks WHERE deck_id=decks.id) AS "practiceOnly",
+        (SELECT jsonb_build_object('title',r.title,'pathId',h.path_id,'editionId',v.id,
+          'number',v.number,'releaseId',h.release_id,'lessons',
+          CASE WHEN owned.deck_id IS NOT NULL THEN (SELECT jsonb_agg(item-'recall'-'note' ORDER BY pos)
+            FROM jsonb_array_elements(v.snapshot->'lessons') WITH ORDINALITY lessons(item,pos)
+            WHERE owned.kind<>'quiz' OR item ? 'recall') END)
+         FROM procedure_guidance h JOIN procedure_releases r ON r.id=h.release_id
+         JOIN path_editions v ON v.id=r.edition_id
+         JOIN settings s ON s.space_id=h.space_id AND s.data @> '{"surfaces":{"paths":true}}'
+         LEFT JOIN procedure_study_decks owned ON owned.release_id=h.release_id AND owned.deck_id=decks.id
+         WHERE h.space_id=decks.space_id AND h.page_id=decks.page_id) AS procedure
+       FROM decks WHERE id=$1 AND ${availableDeck}`, [id]);
     if (!deck) return reply.code(404).send({ error: 'Deck not found' });
+    if (!deck.procedure) delete deck.procedure;
+    if (!deck.practiceOnly) delete deck.practiceOnly;
     const reviews = await q(
       `SELECT item_index, ease, interval_days, reps, due_at, last_grade FROM reviews WHERE deck_id = $1 AND user_id = $2`,
       [id, req.user!.id]
@@ -281,7 +306,9 @@ export async function studyRoutes(app: FastifyInstance) {
     const patch = quizSettingsSchema.parse(req.body);
     const deck = await one<{ settings: QuizSettings }>(`SELECT settings FROM decks WHERE id = $1`, [id]);
     const next = { ...(deck?.settings ?? {}), ...patch };
-    await q(`UPDATE decks SET settings = $2 WHERE id = $1`, [id, JSON.stringify(next)]);
+    if (!await one(`UPDATE decks SET settings = $2 WHERE id = $1 AND ${availableDeck}
+        AND NOT EXISTS (SELECT 1 FROM procedure_study_decks WHERE deck_id=$1) RETURNING id`, [id, JSON.stringify(next)]))
+      return reply.code(409).send({ error: 'This material is retired or part of an approved procedure.' });
     return { settings: next };
   });
 
@@ -295,7 +322,7 @@ export async function studyRoutes(app: FastifyInstance) {
       `UPDATE quiz_attempts SET status = $2, total_points = $3, auto_score = $4,
          final_score = CASE WHEN $5 THEN $6::numeric ELSE NULL END,
          late = $7, submitted_at = now(), graded_at = CASE WHEN $5 THEN now() END
-       WHERE id = $1`,
+       WHERE id = $1 AND status='in_progress' AND NOT ${retiredAttempt}`,
       [attemptId, graded.complete ? 'graded' : 'submitted', graded.totalPoints, graded.autoScore, graded.complete, graded.finalScore, late]
     );
   };
@@ -304,11 +331,13 @@ export async function studyRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'decks', id);
     if (!ctx) return;
-    const deck = await one<{ kind: string; items: any; settings: QuizSettings }>(
-      `SELECT kind, items, settings FROM decks WHERE id = $1 AND ${availableDeck}`, [id]
+    const deck = await one<{ kind: string; items: any; settings: QuizSettings; practice: boolean }>(
+      `SELECT kind, items, settings, EXISTS(SELECT 1 FROM procedure_study_decks WHERE deck_id=$1) AS practice
+       FROM decks WHERE id = $1 AND ${availableDeck}`, [id]
     );
     if (!deck) return reply.code(409).send({ error: retiredMessage });
     if (deck.kind !== 'quiz') return reply.code(400).send({ error: 'Not a quiz deck' });
+    if (deck.practice) return reply.code(409).send({ error: 'Use this procedure quiz for private practice only.' });
 
     const settings = deck.settings ?? {};
     if (settings.attemptLimit) {
@@ -465,8 +494,8 @@ export async function studyRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
     const rows = await q<{ id: string; title: string; due_date: string }>(
-      `SELECT id, title, due_date::text AS due_date FROM learning_paths
-       WHERE space_id = $1 AND due_date IS NOT NULL AND assignees ? ($2::text)
+      `SELECT id, title, due_date::text AS due_date FROM learning_paths lp
+       WHERE space_id = $1 AND due_date IS NOT NULL AND assignees ? ($2::text) AND ${livePath}
        ORDER BY due_date`,
       [spaceId, req.user!.id]
     );
@@ -499,7 +528,9 @@ export async function studyRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'decks', id, 'editor', 'decks');
     if (!ctx) return;
-    await q(`DELETE FROM decks WHERE id = $1`, [id]);
+    if (!await one(`DELETE FROM decks WHERE id = $1 AND ${availableDeck}
+        AND NOT EXISTS (SELECT 1 FROM procedure_study_decks WHERE deck_id=$1) RETURNING id`, [id]))
+      return reply.code(409).send({ error: 'Approved and retired materials are kept for learner history.' });
     return { ok: true };
   });
 
@@ -513,14 +544,17 @@ export async function studyRoutes(app: FastifyInstance) {
       [id, req.user!.id, body.itemIndex]
     );
     const next = sm2(body.grade, current?.ease ?? 2.5, current?.interval_days ?? 0, current?.reps ?? 0);
-    await q(
+    const saved = await one(
       `INSERT INTO reviews (deck_id, user_id, item_index, ease, interval_days, reps, due_at, last_grade)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       SELECT id, $2, $3, $4, $5, $6, $7, $8 FROM decks
+       WHERE id=$1 AND kind='flashcards' AND ${availableDeck}
+         AND $3::int < jsonb_array_length(CASE WHEN jsonb_typeof(items)='array' THEN items ELSE items->'cards' END)
        ON CONFLICT (deck_id, user_id, item_index) DO UPDATE SET
          ease = EXCLUDED.ease, interval_days = EXCLUDED.interval_days, reps = EXCLUDED.reps,
-         due_at = EXCLUDED.due_at, last_grade = EXCLUDED.last_grade`,
+         due_at = EXCLUDED.due_at, last_grade = EXCLUDED.last_grade RETURNING deck_id`,
       [id, req.user!.id, body.itemIndex, next.ease, next.intervalDays, next.reps, next.dueAt, body.grade]
     );
+    if (!saved) return reply.code(409).send({ error: 'Card unavailable. Check My Tasks for current work.' });
     return { review: next };
   });
 }

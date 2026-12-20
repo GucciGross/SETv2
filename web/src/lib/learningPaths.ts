@@ -5,6 +5,9 @@ export interface Recall {
   answer: string;
 }
 
+export type StudyKind = 'studyguide'|'audio'|'flashcards'|'quiz';
+export type StudyLink = {id:string;kind:StudyKind};
+
 export interface PracticeSummary {
   due: number;
   upcoming: number;
@@ -42,17 +45,23 @@ export interface PathSummary extends LearningPath {
   can_edit_steps: boolean;
   has_activities?: boolean;
   has_editions?: boolean;
-  procedure?: { editionId: string | null };
+  procedure?: { editionId: string | null; releaseId?: string; study?:StudyLink[] };
 }
 
 export interface PageTask { pageId: string; pageTitle: string; index: number; text: string; revision: string }
 export interface TaskList {
+  training?: TrainingCycle[];
   practice?: PracticeSummary;
   paths: Assignment[];
   started?: Assignment[];
   editionAssignments?: EditionAssignment[];
   tasks: PageTask[];
   completedToday: number;
+}
+
+export interface TrainingCycle {
+  rule: string; cycle: number; due: string; title: string; pathId: string; editionId: string; number: number;
+  quiz: string | null; pass: number; score: string | null; passed: boolean; lessonsDone: number; lessonCount: number;
 }
 
 export interface EditionAssignment {

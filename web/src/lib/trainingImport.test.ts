@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { importPayload, sourceError, splitLesson, startDraft, textLimit, validateDraft } from './trainingImport';
+import { editMarkdown, importPayload, sourceError, splitLesson, startDraft, textLimit, validateDraft } from './trainingImport';
 
 const preview = {
   title: 'Lab orientation', warnings: [],
@@ -18,6 +18,62 @@ describe('training import', () => {
     expect(sourceError({ name: 'course.xlsx', size })).toContain('CSV or TSV');
     expect(sourceError({ name: 'guide.txt', size: 0 })).toBeTruthy();
     expect(sourceError({ name: 'guide.md', size: size + 1 })).toBeTruthy();
+    expect(sourceError({ name: 'course.JSON', size })).toBeUndefined();
+    expect(sourceError({ name: 'course.json', size: size + 1 })).toContain('10 MiB');
+    expect(sourceError({ name: 'course.ZIP', size: 36 * 1024 * 1024 })).toBeUndefined();
+    expect(sourceError({ name: 'course.zip', size: 36 * 1024 * 1024 + 1 })).toContain('36 MiB');
+  });
+
+  it('keeps formatted lessons through title edits and retries, discards stale blocks on editing or splitting', () => {
+    const content = { type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'Start here.', marks: [{ type: 'underline' }] },
+    ] }] };
+    const draft = startDraft({ ...preview, lessons: [{ title: 'Welcome', markdown: 'Start here.', content }] });
+    const lesson = draft.lessons[0];
+    lesson.title = 'First steps';
+    expect(lesson.content).not.toBe(content);
+    expect(editMarkdown(lesson, lesson.markdown).content).toEqual(content);
+    expect(importPayload(draft).lessons[0]).toEqual({ title: 'First steps', markdown: 'Start here.', content });
+    expect(editMarkdown(lesson, 'New text.')).not.toHaveProperty('content');
+    for (const part of splitLesson(lesson, 6)!) expect(part).not.toHaveProperty('content');
+    expect(importPayload(draft).lessons[0].content).toEqual(content);
+  });
+
+  it('publishes referenced media from native blocks, Markdown and attachment links only', () => {
+    const assets = ['image/png', 'audio/mpeg', 'video/webm', 'image/avif', 'image/jpeg'].map((mime, i) => ({
+      name: 'file-' + i, mime, id: String(i).repeat(64), data: 'AQ==',
+    }));
+    const src = assets.map(item => 'media/' + item.id);
+    const lessons = [
+      { title: 'Map', markdown: 'The map.', content: { type: 'doc', content: [{ type: 'image', attrs: { src: src[0] } }] } },
+      { title: 'Demo', markdown: `@[audio](${src[1]})\n\n@[video](${src[2]})\n\n[Reference](${src[3]})` },
+      { title: 'Removed', markdown: `![badge](${src[4]})` },
+    ];
+    const draft = startDraft({ ...preview, lessons, assets });
+    expect(validateDraft(draft)).toBeUndefined();
+    expect(importPayload(draft).assets).toEqual(assets);
+    draft.lessons.pop();
+    draft.lessons.reverse();
+    const request = importPayload(draft);
+    expect(request.assets).toEqual(assets.slice(0, 4));
+    expect(request.lessons).toEqual([lessons[1], lessons[0]]);
+    expect(importPayload(draft)).toEqual(request);
+    expect(draft.assets).toHaveLength(5);
+  });
+
+  it('locates missing or mismatched media, external embeds, HTML and workspace file links', () => {
+    const asset = { id: 'a'.repeat(64), mime: 'image/png', name: 'desk.png', data: 'AQ==' };
+    const draft = startDraft({ ...preview, assets: [asset] });
+    draft.lessons.push({ title: 'Next', markdown: `![Desk](media/${asset.id})` });
+    expect(validateDraft(draft)).toBeUndefined();
+    for (const markdown of [
+      `@[audio](media/${asset.id})`, `![Badge](media/${'b'.repeat(64)})`,
+      '[File](/api/files/private)', '![Badge](https://example.invalid/badge)', '<img src="badge">',
+      '@[video](https://example.invalid/video)', '@[audio](https://example.invalid/audio)',
+    ]) {
+      draft.lessons[1].markdown = markdown;
+      expect(validateDraft(draft), markdown).toMatchObject({ index: 1, field: 'markdown' });
+    }
   });
 
   it('splits at the textarea cursor without losing source text or duplicating the question', () => {

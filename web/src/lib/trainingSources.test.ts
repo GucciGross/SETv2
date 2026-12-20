@@ -15,6 +15,43 @@ function unfinished() {
 }
 
 describe('previewing several training documents', () => {
+  it('appends Office lessons and course packages sharing a file without duplicating media or replacing rich content', async () => {
+    const asset = { id: 'f'.repeat(64), name: 'desk.png', mime: 'image/png', data: 'AQ==' };
+    const content = { type: 'doc', content: [{ type: 'image', attrs: { src: 'media/' + asset.id } }] };
+    const first = await previewSources([new File(['sample'], 'Course.zip')], undefined, async () => ({
+      ...preview('Course'), assets: [asset], lessons: [{ title: 'Desk', markdown: 'Diagram', content }],
+    }));
+    const read = async () => ({ ...preview('Guide', `![Desk](media/${asset.id})`), assets: [{ ...asset, name: 'image1.png' }] });
+    const next = await previewSources([files[0]], first, read);
+    expect(next.draft.lessons[0].content).toEqual(content);
+    expect(importPayload(next.draft).assets).toEqual([asset]);
+    await expect(previewSources([files[0]], first, async () => ({
+      ...preview('Conflict'), assets: [{ ...asset, data: 'AA==' }],
+    }))).rejects.toThrow(/Arrival.docx.*same media ID/);
+    expect(first.draft.lessons).toHaveLength(1);
+    expect(first.draft.assets).toEqual([asset]);
+  });
+
+  it('rejects combined media limits before announcing the offending source as ready', async () => {
+    for (const data of ['AQ==', 'A'.repeat(512 * 1024)]) {
+      const ready = vi.fn();
+      await expect(previewSources(files, undefined, async (_, index) => ({
+        ...preview('Source'), assets: Array.from({ length: data.length > 4 ? 45 : 51 }, (_, i) => ({
+          id: (index * 51 + i).toString(16).padStart(64, '0'), name: 'desk.png', mime: 'image/png', data,
+        })),
+      }), ready)).rejects.toThrow(/Filing.pdf.*100 media files.*32 MiB/);
+      expect(ready).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('measures combined formatting in UTF-8 bytes separately from text and media', async () => {
+    const content = { type: 'doc', content: [{ type: 'text', text: 'á'.repeat(800_000) }] };
+    const read = async () => ({ ...preview('Course'), lessons: [{ title: 'Desk', markdown: 'Guide', content }] });
+    const existing = await previewSources([files[0]], undefined, read);
+    await expect(previewSources([files[1]], existing, read)).rejects.toThrow(/Filing.pdf.*3 MiB/);
+    expect(existing.draft.lessons).toHaveLength(1);
+  });
+
   it('reports only validated contributions, including multiple lessons under the same name', async () => {
     const results: SourceResult[] = [];
     const previous = unfinished();

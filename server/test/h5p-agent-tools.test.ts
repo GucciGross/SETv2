@@ -57,6 +57,8 @@ test('source discovery is scoped, paginated and never reads draft documents, les
   const paths = Array.from({ length: 9 }, (_, i) => ({ pathId: crypto.randomUUID(), title: 'Desk ' + i, lessonCount: 3, questionCount: 2 }));
   const access = fixture(t, (sql, args) => {
     assert.match(sql, /FROM learning_paths\s+WHERE space_id = \$1/);
+    assert.match(sql, /jsonb_path_query_array\(e.snapshot,'\$\.lessons\[\*\]\.recall'\)/);
+    assert.match(sql, /SELECT edition_id FROM procedure_guidance h WHERE h.path_id=learning_paths.id/);
     assert.doesNotMatch(sql, /SELECT \*|markdown|training_drafts|JOIN|pages|progress/i);
     assert.deepEqual(args, [spaceId, 'Desk', 8]);
     return paths;

@@ -152,6 +152,8 @@ function blockToNode(token: any): TNode | null {
       const raw = token.raw?.replace(/\n$/, '') ?? '';
       const br = raw.trim().match(BLOCKREF_RE);
       if (br) return { type: 'blockRef', attrs: { blockId: br[1] } };
+      const player = raw.trim().match(/^@\[(audio|video)\]\((\/api\/files\/[0-9a-f-]{36}|media\/[0-9a-f]{64})\)$/i);
+      if (player) return { type: player[1].toLowerCase(), attrs: { src: player[2] } };
       const vid = raw.trim().match(/^@\[video\]\((https?:\/\/[^)\s]+)\)$/);
       if (vid) return { type: 'youtube', attrs: { src: vid[1] } };
       return { type: 'paragraph', content: markedInlineToNodes(raw) };
@@ -233,6 +235,9 @@ export function nodeToMd(node: TNode, listMarker = '- ', indent = ''): string {
       return `![${node.attrs?.alt ?? ''}](${node.attrs?.src ?? ''})`;
     case 'blockRef':
       return `((${node.attrs?.blockId ?? ''}))`;
+    case 'audio':
+      return `@[audio](${node.attrs?.src ?? ''})`;
+    case 'video':
     case 'youtube':
       return `@[video](${node.attrs?.src ?? ''})`;
     case 'codeBlock': {

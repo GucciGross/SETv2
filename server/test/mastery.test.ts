@@ -11,10 +11,17 @@ const quiz = { status: 'graded', ratio: '0.8000000000000000', late: false };
 const cards = { cards: 3, total: 3, overdue: 0, retained: 3, ease: 7.5, again: 0 };
 const marker = '```js\n// checkpoint: Add | expect: 2\n1 + 1\n```\n';
 
-function fixture(t: TestContext, data: { lessons?: object[]; quizzes?: object[]; cards?: object[]; runs?: object[] }) {
+function fixture(t: TestContext, data: { lessons?: object[]; quizzes?: object[]; cards?: object[]; runs?: object[]; releases?: object[] }) {
   t.mock.method(pool, 'query', (async (sql: string, params: unknown[]) => {
     assert.deepEqual(params, [space, user]);
     assert.match(sql, /p.deleted_at IS NULL AND NOT p.is_template/);
+    if (sql.includes('JOIN procedure_releases r ON r.space_id=h.space_id AND r.path_id=h.path_id')) {
+      assert.match(sql, /jsonb_array_elements\(v.snapshot->'lessons'\)/);
+      assert.match(sql, /e.user_id=\$2/);
+      assert.match(sql, /d.release_id=e.release_id AND d.user_id=e.user_id/);
+      assert.doesNotMatch(sql.replace(/cardinality\([di]\.answers\)/g, ''), /answers|\.forms|study_notes|items_snapshot/);
+      return { rows: data.releases ?? [] };
+    }
     assert.doesNotMatch(sql, /study_notes|practice_last_version|answers|actual|items_snapshot/);
     if (sql.includes('FROM learning_paths')) {
       assert.match(sql, /"paths":true/);
@@ -135,12 +142,41 @@ test('all current checkpoint markers count, including unattempted ones. Removed 
   assert.equal(map.removed, undefined);
 });
 
+test('only the current release can prove retention, even when a rollback reuses an edition', async t => {
+  const current = { page_id: 'lesson', active: true, assigned: true, assessed: true, releaseId: 'now',
+    editionId: 'same', number: 2, acknowledged: true, immediate: { correct: 5, total: 5 }, delayed: null };
+  const pass = { correct: 4, total: 5 };
+  const map = await fixture(t, {
+    releases: [
+      { ...current, active: false, releaseId: 'then', delayed: pass },
+      current, { ...current, page_id: 'passed', delayed: pass },
+      { ...current, page_id: 'missed', delayed: { correct: 3, total: 4 } },
+      { ...current, page_id: 'read', assessed: false, immediate: null },
+      { ...current, page_id: 'outside', assigned: false, acknowledged: false, immediate: null },
+    ],
+    quizzes: ['lesson', 'outside'].map(page_id => ({ ...quiz, page_id, historical: true })),
+    cards: [{ ...cards, page_id: 'lesson', historical: true, retained: 0, previouslyRetained: 3 }],
+    lessons: [{ ...good, page_id: 'lesson', historical: true }],
+  });
+  assert.equal(map.lesson.state, 'learning');
+  assert.equal(map.lesson.source, 'procedure');
+  assert.equal(map.lesson.signals.procedure?.releaseId, 'now');
+  assert.equal(map.lesson.signals.quizzes.graded, 0);
+  assert.deepEqual(map.lesson.history, { lessons: 1, cards: 3, checkpoints: 0, quizzes: 1, bestRatio: 0.8,
+    releases: 1, acknowledged: 1, mastered: 1 });
+  assert.equal(map.passed.state, 'mastered');
+  assert.equal(map.missed.state, 'decaying');
+  assert.equal(map.read.state, 'learning');
+  assert.equal(map.outside.state, 'untested');
+});
+
 test('a shared brief reads overdue schedules without personal assessments, practice ratings or scores', async t => {
   const id = crypto.randomUUID();
   t.mock.method(pool, 'query', (async (sql: string) => {
-    assert.doesNotMatch(sql, /practice_last_rating|practice_minutes|quiz_attempts|checkpoint_results|last_grade|r\.ease/);
+    assert.doesNotMatch(sql, /procedure_responses|procedure_enrollments|practice_last_rating|practice_minutes|quiz_attempts|checkpoint_results|last_grade|r\.ease/);
+    if (sql.includes('FROM reviews')) assert.match(sql, /procedure_retired/);
     if (sql.includes('AS overdue')) return { rows: [{ ...cards, page_id: id, overdue: 1, retained: 0, ease: 0 }] };
-    if (sql.includes('FROM pages WHERE id = ANY')) return { rows: [{ id, title: 'Flashcards' }] };
+    if (sql.includes('FROM guidance_pages WHERE id = ANY')) return { rows: [{ id, title: 'Flashcards' }] };
     return { rows: [] };
   }) as any);
   const brief = await computeBrief(space, user);

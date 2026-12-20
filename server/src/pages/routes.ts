@@ -1,5 +1,6 @@
 import { assertEdit } from '../spaces/resource-rules.js';
 import { livePath } from '../learning/procedureScope.js';
+import { hasRichLesson } from '../learning/trainingSchema.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import crypto from 'node:crypto';
@@ -218,6 +219,7 @@ export async function pageRoutes(app: FastifyInstance) {
     );
     if (page) {
       if (!page.lessons?.length) delete page.lessons;
+      else if (hasRichLesson(page)) page.richLesson = true;
       if (!page.workingCopy) delete page.workingCopy;
       if (!page.superseded) delete page.superseded;
       if (!page.editionUrl) delete page.editionUrl;

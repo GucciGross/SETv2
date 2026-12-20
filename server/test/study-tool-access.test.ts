@@ -54,7 +54,12 @@ test('browser, named HTTP and read-only MCP tools consistently scope quiz result
       return { rows: [{ role, active: true }] };
     }
     if (sql.startsWith('SELECT space_id FROM decks')) return { rows: [{ space_id: spaceId }] };
-    if (sql.startsWith('SELECT * FROM decks')) {
+    if (sql.startsWith('SELECT * FROM decks') || sql.startsWith('SELECT decks.*,')) {
+      if (sql.startsWith('SELECT decks.*,')) {
+        assert.match(sql, /h.space_id=decks.space_id AND h.page_id=decks.page_id/);
+        assert.match(sql, /owned.release_id=h.release_id AND owned.deck_id=decks.id/);
+        assert.match(sql, /item-'recall'-'note'/);
+      }
       assert.ok(args.includes(deckId));
       if (args.length > 1) assert.ok(args.includes(spaceId));
       return { rows: [deck] };
@@ -79,7 +84,7 @@ test('browser, named HTTP and read-only MCP tools consistently scope quiz result
       return { rows: [learner] };
     }
     if (sql.includes('FROM reviews') || sql.includes('FROM quiz_attempts') || sql.includes('FROM learning_paths') ||
-        sql.includes('FROM path_progress') || sql.startsWith('SELECT id, title FROM decks')) return { rows: [] };
+        sql.includes('FROM path_progress') || sql.includes('AS historical FROM decks')) return { rows: [] };
     throw Error('Unexpected study query');
   });
   await app.register(studyRoutes, { prefix: '/api' });

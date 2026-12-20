@@ -29,6 +29,10 @@ export function contentClient(origin, spaceId, token) {
   const drafts = '/page-drafts';
   const draft = key => drafts + '/' + id(key);
   return {
+    // Navigate on the configured origin. Never pass this grant to a media URL.
+    editionUrl: (path, edition) =>
+      url.origin + '/app/space/' + id(spaceId) + '/paths?path=' + id(path) + '&edition=' + id(edition),
+    taskUrl: release => url.origin + '/app/space/' + id(spaceId) + '/tasks?release=' + id(release),
     async tool(name, args = {}) {
       if (!/^[a-z0-9_]{1,64}$/.test(name)) throw new TypeError('Expected a SET tool name.');
       return (await request('/tools/' + name, 'POST', { arguments: args })).result;
@@ -71,14 +75,21 @@ export function contentClient(origin, spaceId, token) {
   };
 }
 
-// A text package has no user IDs, receipts, grants, or workspace-local object IDs.
-// Import always allocates new pages, even for repeated lesson positions.
+// Both exports omit page IDs, receipts and grants. Literal links may contain
+// workspace references. Only a validated text package can be imported.
 export function exportCourse({ snapshot }) {
   const { title, description, lessons } = snapshot;
   return { format: 'set-course-text/1', course: { title, description,
     lessons: lessons.map(({ title, markdown, note, recall }) => ({
       title, markdown, ...(note !== undefined && { note }), ...(recall && { recall }),
     })) } };
+}
+export function exportFormattedCourse(edition) {
+  const { course } = exportCourse(edition);
+  for (const [i, lesson] of edition.snapshot.lessons.entries()) {
+    if (lesson.content) course.lessons[i].content = lesson.content;
+  }
+  return { format: 'set-course-rich/1', course };
 }
 export function importCourse(client, pkg, requestId) {
   if (pkg?.format !== 'set-course-text/1' || !Array.isArray(pkg.course?.lessons)) throw new TypeError('Expected a SET text course.');

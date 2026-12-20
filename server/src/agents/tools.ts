@@ -6,7 +6,7 @@ import { mdToDoc } from '../lib/markdown.js';
 import { bus } from '../lib/events.js';
 import { syncLinks } from '../pages/routes.js';
 import { retrieve } from '../rag/provider.js';
-import { generateDeck, createDeckRecord } from '../study/generate.js';
+import { generateDeck, createDeckRecord, studySource } from '../study/generate.js';
 import type { Provider } from '../llm/router.js';
 import type { ToolDef } from '../llm/router.js';
 import { providerAcceptsScreenshots, MAX_INLINE_SCREENSHOT_BYTES } from './visionRouting.js';
@@ -498,8 +498,9 @@ export const TOOLS: ToolDef2[] = [
         if (!page) return { ok: false, result: { error: `Page not found: ${args.pageRef}` } };
         pageId = page.id;
       }
-      const result = await generateDeck(ctx.spaceId, args.notebookId ?? null, args.kind, args.topic, args.count ?? 10, 0, pageId);
-      const deck = await createDeckRecord(ctx.spaceId, args.notebookId ?? null, args.kind, `${args.kind}${args.topic ? ' — ' + args.topic : ''}`, result, pageId);
+      const source = pageId ? await studySource(ctx.spaceId, pageId) : undefined;
+      const result = await generateDeck(ctx.spaceId, args.notebookId ?? null, args.kind, args.topic, args.count ?? 10, 0, source);
+      const deck = await createDeckRecord(ctx.spaceId, args.notebookId ?? null, args.kind, `${args.kind}${args.topic ? ' — ' + args.topic : ''}`, result, source);
       let a2ui: A2UIComponent | undefined;
       if (args.kind === 'flashcards') a2ui = { type: 'flashcards', props: { deckId: deck.id, title: deck.title, cards: (result as any).cards } };
       if (args.kind === 'quiz') a2ui = { type: 'quiz', props: { deckId: deck.id, title: deck.title, items: (result as any).items } };

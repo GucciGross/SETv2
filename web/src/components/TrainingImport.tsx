@@ -6,11 +6,11 @@ import type { LearningPath } from '../lib/learningPaths';
 import { draftSaveError, resumeDraft, saveDraftPayload, type SavedTrainingDraft } from '../lib/trainingDrafts';
 import { uuid } from '../lib/utils';
 import {
-  importPayload, lessonLimit, splitLesson, startDraft, validateDraft,
+  editMarkdown, importPayload, lessonLimit, splitLesson, startDraft, validateDraft,
   type Lesson, type TrainingDraft, type TrainingPreview,
 } from '../lib/trainingImport';
 import { confirmDialog } from './Confirm';
-import LearnerPreview from './TrainingPreview';
+import LearnerPreview, { DraftLessonBody } from './TrainingPreview';
 import TrainingSources from './TrainingSources';
 import SopChanges from './SopChanges';
 import RecallFields from './RecallFields';
@@ -31,6 +31,13 @@ interface Props {
 
 const field = 'set-input mt-1.5 block min-h-11 font-normal max-md:text-base';
 const action = 'set-btn-ghost inline-flex min-h-11 items-center justify-center gap-1.5 disabled:opacity-40 disabled:pointer-events-none';
+// Duplicate file labels have a local " (2)" suffix. Labels are discarded on save.
+const courseSource = (source = '') => /\.(?:zip|json)(?: \(\d+\))?$/i.test(source);
+function showFormatted(lesson: Lesson, source?: string) {
+  return !!lesson.content || courseSource(source) || /\.(?:docx|pptx)(?: \(\d+\))?$/i.test(source ?? '')
+    || /\]\(media\/[0-9a-f]{64}/.test(lesson.markdown);
+}
+
 const discard = (saved: boolean) => confirmDialog({
   title: saved ? 'Discard unsaved changes?' : 'Discard this import?',
   body: saved ? 'Your last saved draft will still be available.' : 'Your changes to this draft will be lost.',
@@ -50,6 +57,7 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [notice, setNotice] = useState('');
   const [index, setIndex] = useState(0);
+  const [original, setOriginal] = useState<Lesson>();
   const [actionInFlight, setActionInFlight] = useState<'import' | 'save'>();
   const busy = !!actionInFlight;
   const [copyId, setCopyId] = useState<string>();
@@ -62,6 +70,7 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
   const coverage = draft?.lessons.filter(l => l.recall?.question.trim() && l.recall.answer.trim()).length ?? 0;
   const lesson = draft?.lessons[index];
   const currentSource = sources[index];
+  const formatted = !original && lesson && showFormatted(lesson, currentSource);
   const related = sources.filter(name => name === currentSource).length;
   const limit = draft?.lessons.length === lessonLimit;
   const endpoint = '/spaces/' + spaceId + '/training';
@@ -143,7 +152,14 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
     if (!draft || busy || copyId || finished.current) return;
     const problem = validateDraft(draft);
     if (problem) {
-      if ('index' in problem) setIndex(problem.index);
+      if ('index' in problem) {
+        setIndex(problem.index);
+        const target = draft.lessons[problem.index];
+        if (problem.field === 'markdown' && (!original || problem.index !== index) && showFormatted(target, sources[problem.index])) {
+          setOriginal(target);
+        }
+        else if (problem.index !== index) setOriginal(undefined);
+      }
       setError(problem.message);
       focus(problem.field);
       return;
@@ -178,7 +194,17 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
   }
 
   function edit(change: Partial<Lesson>) {
-    if (draft) revise(draft.lessons.map((item, i) => i === index ? { ...item, ...change } : item), index);
+    if (!draft) return;
+    if (!original && change.markdown && lesson && showFormatted({ ...lesson, markdown: change.markdown })) setOriginal(lesson);
+    const lessons = draft.lessons.map((item, i) => {
+      if (i !== index) return item;
+      if (change.markdown === undefined) return { ...item, ...change };
+      // Reverting the text, including through keyboard undo, restores the
+      // original document without rolling back note, title or recall edits.
+      if (change.markdown === original?.markdown) return { ...item, markdown: change.markdown, content: original.content };
+      return editMarkdown(item, change.markdown);
+    });
+    revise(lessons, index);
   }
 
   // Only structural edits move origins. Pair them with their lessons for
@@ -187,6 +213,7 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
     if (!draft) return;
     const rows = draft.lessons.map((lesson, i) => ({ lesson, source: sources[i] }));
     change(rows);
+    setOriginal(undefined);
     setHighlight(undefined);
     setSources(rows.map(row => row.source));
     revise(rows.map(row => row.lesson), next, moveFocus);
@@ -227,7 +254,8 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
     // answer to a changed procedure or restore a deliberately removed one.
     let prepared = 0;
     const lessons = next.lessons.map((row, i) => {
-      const recall = i >= first && suggestRecall(row);
+      // An exported course has already had its recall questions reviewed.
+      const recall = i >= first && !courseSource(labels[i]) && suggestRecall(row);
       if (!recall) return row;
       prepared++;
       return { ...row, recall };
@@ -236,6 +264,7 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
     setSources(labels);
     setHighlight(undefined);
     setWarnings(warnings);
+    setOriginal(undefined);
     setIndex(first);
     setSelecting(false);
     setAdding(false);
@@ -258,6 +287,7 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
           ...current, lessons: current.lessons.map((item, at) => at === i ? { ...item, recall } : item),
         }))}
         onExit={i => {
+          if (index !== i) setOriginal(undefined);
           setIndex(i);
           setSuggestions([]);
           focus('coverage');
@@ -275,8 +305,8 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
         : revision
         ? 'Create a separate path with new lesson pages. Check each copied question against your edits. The original path and progress stay unchanged.'
         : draft
-        ? 'Review the lessons and check the text against the source.'
-        : 'Turn notes, slides or documents into a learning path. You can edit the lessons before sharing.'}</p>
+        ? 'Review each lesson against its source. Links stay inactive during preview.'
+        : 'Turn notes, slides or documents into a learning path, or restore a SET course. Review the lessons before sharing.'}</p>
       {!draft || !lesson || adding ? (
         <TrainingSources endpoint={endpoint} existing={draft && { draft, warnings }} onChange={setSelecting}
           onCancel={draft ? () => { setSelecting(false); setAdding(false); focus('addDocuments'); } : cancel}
@@ -315,6 +345,7 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
                     onFocus={() => setHighlight(sources[i])}
                     onBlur={() => setHighlight(undefined)}
                     onClick={event => {
+                      if (i !== index) setOriginal(undefined);
                       setIndex(i);
                       setError('');
                       if (event.detail === 0) focus('lessonTitle');
@@ -367,22 +398,52 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
               <label className="block font-medium">Lesson title
                 <input name="lessonTitle" required className={field} value={lesson.title} maxLength={160} onChange={e => edit({ title: e.target.value })} />
               </label>
-              <label className="block font-medium">Lesson text (Markdown)
-                <textarea key={index} ref={content} name="markdown" required className={field + ' resize-y text-base leading-relaxed'} rows={7}
-                  value={lesson.markdown} onChange={e => edit({ markdown: e.target.value })} />
-              </label>
+              {formatted ? <div>
+                <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-medium">Formatted lesson</h4>
+                  <button type="button" name="editMarkdown" className={action} onClick={() => {
+                    setOriginal(lesson);
+                    focus('markdown');
+                  }}>Edit Markdown</button>
+                </div>
+                <div tabIndex={0} role="region" aria-label="Formatted lesson"
+                  className="prose-set max-h-80 overflow-auto rounded-lg border border-set-border px-4 py-3 text-base leading-relaxed [overflow-wrap:anywhere]">
+                  <DraftLessonBody lesson={lesson} assets={draft.assets} />
+                </div>
+              </div> : <div>
+                {original && <div className="mb-2 border-l-2 border-set-warn pl-3">
+                  <p className="leading-relaxed" id="format-warning">
+                    {original.content && 'Changing or splitting the text rebuilds this lesson from Markdown. Some formatting may be lost. '}
+                    {draft.assets?.length ? 'Keep media paths intact to retain images, audio and video.'
+                      : 'Preview the lesson after editing to check its formatting.'}
+                  </p>
+                  <button type="button" className={action} onClick={() => {
+                    if (original.markdown !== lesson.markdown) edit({ markdown: original.markdown });
+                    setOriginal(undefined);
+                    focus('editMarkdown');
+                  }}>{lesson.markdown === original.markdown ? 'Back to formatted lesson' : 'Restore original text and formatting'}</button>
+                </div>}
+                <label className="block font-medium">Lesson text (Markdown)
+                  <textarea key={index} ref={content} name="markdown" required aria-describedby={original ? 'format-warning' : undefined}
+                    className={field + ' resize-y text-base leading-relaxed'} rows={7}
+                    value={lesson.markdown} onChange={e => edit({ markdown: e.target.value })} />
+                </label>
+              </div>}
               <label className="block font-medium">Lesson note
                 <textarea name="note" rows={2} maxLength={2000} className={field + ' min-h-16 max-h-52 resize-y [field-sizing:content]'}
                   placeholder="Optional tip or exercise for learners"
                   value={lesson.note ?? ''} onChange={e => edit({ note: e.target.value })} />
               </label>
               <div className="flex flex-wrap items-center justify-between gap-x-2">
-                <button type="button" className={action} disabled={limit} onClick={split}><Scissors size={15} />Split at cursor</button>
+                {!formatted && <button type="button" className={action} disabled={limit} onClick={split}><Scissors size={15} />Split at cursor</button>}
                 <RecallFields title={lesson.title} value={lesson.recall} onChange={recall => edit({ recall })} />
               </div>
             </div>
           </div>
-          <p className="leading-relaxed text-set-dim">Creating this path adds {draft.lessons.length} {draft.lessons.length === 1 ? 'page' : 'pages'} visible to everyone in this workspace. Assign the path separately.</p>
+          <p className="leading-relaxed text-set-dim">
+            {draft.assets?.length ? <>This private draft includes {draft.assets.length} media {draft.assets.length === 1 ? 'file' : 'files'}. </> : null}
+            Creating this path adds {draft.lessons.length} {draft.lessons.length === 1 ? 'page' : 'pages'}{draft.assets?.length ? ' and their media' : ''} visible to everyone in this workspace. Assign the path separately.
+          </p>
           {error && <p role="alert" className="break-words text-set-err">{error}</p>}
           <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
             <button type="button" className={action + ' mr-auto'} onClick={cancel}>Cancel</button>

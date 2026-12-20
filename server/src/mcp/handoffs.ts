@@ -45,7 +45,7 @@ const destinations: Record<string, Destination> = {
   training_import: { role: 'editor', path: 'paths?import', surface: 'paths',
     nextStep: 'Choose training files and check the lesson preview before publishing.' },
   procedure_update: { role: 'editor', path: 'paths', surface: 'paths',
-    nextStep: 'Find the single-lesson path and choose Prepare update. Check dependencies, current learners, future viewers and decision checks before sending it to the owner.' },
+    nextStep: 'Open the path and choose Prepare update. Review every lesson, media, study materials, conflicts, learners and decision checks before sending it to the owner.' },
   alignment: { role: 'editor', path: 'paths?alignment', surface: 'paths',
     nextStep: 'Review conflicts and paused materials. Choose View report for first decisions, day-seven results and the agent lookup by title and ID.' },
   procedure_review: { role: 'owner', path: 'paths?alignment=pending', surface: 'paths',

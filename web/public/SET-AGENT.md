@@ -171,10 +171,10 @@ For an integration authorized with `courses:read` on a known path, use `GET /api
 
 | Action | Who opens it | Destination and decision |
 | --- | --- | --- |
-| `procedure_update` | Editor or owner | `paths` → **Prepare update** on a single text lesson. Review affected materials, conflicting rules, existing learners, optional future viewers and decision checks. Use `paths?procedure={pathId}` for a verified path. |
+| `procedure_update` | Editor or owner | `paths` → **Prepare update** on a path with 1–40 lessons. Review every lesson, media, study materials, conflicting rules, existing learners, optional future viewers and decision checks. Use `paths?procedure={pathId}` for a verified path. |
 | `alignment` | Editor or owner | `paths?alignment` → **Conflicts** or **View report**. Compare submissions and missed windows with first and day-seven accuracy. The agent check verifies approved text and links by title and ID. Check this agent's actual permissions separately. |
 | `procedure_review` | Owner | `paths?alignment=pending` → review the exact proposal and approve or reject it. Refresh a stale review. |
-| `procedure_repair` | Owner | `paths?alignment=materials` → compare saved corrections with the approved text. Restore eligible pages and paths, create a replacement quiz or close a retired item. Keep earlier editions, attempts and receipts intact. |
+| `procedure_repair` | Owner | `paths?alignment=materials` → compare saved corrections with the approved text. Restore eligible pages and paths, replace a quiz, flashcards, study guide or audio script, or close a retired item. Keep earlier editions, attempts and receipts intact. |
 | `procedure_tasks` | Member | `tasks` → **Procedure updates**. The assigned learner acknowledges and answers personally. A known personal assignment opens at `tasks?release={releaseId}`. |
 
 ```json
@@ -182,6 +182,8 @@ For an integration authorized with `courses:read` on a known path, use `GET /api
 ```
 
 **New viewers.** Owners can opt into enrollment for viewers who join after approval. The release must remain current and its approver must still be an owner. Existing members need explicit selection. Avoid creating a separate training rule for the same audience.
+
+**Follow-up.** From **Alignment overview → Follow up**, editors see assigned learners, missed windows and check results. Owners can assign additional active members without reissuing the release. Leave these actions and individual records in the authorized person’s session. **Home** and **My Tasks** prioritize each learner’s own required work. The mastery map keeps earlier achievements separate. Procedure mastery requires at least 80% on this release’s day-seven check. An absent result has no score. Agent mastery summaries omit personal procedure responses.
 
 **Learners.** The personal **My Tasks** screen shows each learner's actual schedule. `list_my_tasks` alone cannot establish whether a procedure check is due. When checks are enabled, the first window runs until hour 48 after assignment. Practice then focuses on missed decisions until hour 156. A repeated miss offers ungraded rehearsal. A different check opens at hour 156 through hour 180. SET issues in-app reminders for unfinished stages. Never send duplicate reminders, disclose answer keys, complete a learner's work or treat acknowledgement as demonstrated understanding.
 

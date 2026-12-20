@@ -1,3 +1,4 @@
+import { currentDeck } from '../learning/procedureScope.js';
 import { hasGrant } from '../spaces/permissions.js';
 import type { PoolClient } from 'pg';
 import type { IContentMetadata } from '@lumieducation/h5p-server';
@@ -14,6 +15,7 @@ import { exportContent, forkContent, removeContent, runtime, type RuntimeScope }
 export interface ActivityRow {
   id: string; space_id: string; title: string; draft_revision: number; published_revision: number | null;
   access_epoch: number; archived: boolean; source_deck_id: string | null; updated_at: string;
+  source_activity_id: string | null;
   role: Role; draft_library?: string; published_library?: string; published_title?: string;
 }
 export interface Revision { revision: number; content_id: string; library: string; title: string; published_at: string | null }
@@ -69,15 +71,19 @@ export async function listActivities(spaceId: string, userId: string, options: {
   [spaceId, userId, role !== 'viewer' && !!options.archived, `%${options.search ?? ''}%`, options.offset ?? 0, options.status ?? 'all', ...(options.placement ? [options.placement.id] : [])]);
   return { activities: rows.map(summary), total: rows[0]?.total ?? 0, canEdit: role !== 'viewer', canInstall: role === 'owner' };
 }
-export async function createActivity(spaceId: string, user: JwtUser, title: string, placement?: Placement, sourceDeckId?: string) {
+export async function createActivity(spaceId: string, user: JwtUser, title: string, placement?: Placement, sourceDeckId?: string, sourceActivityId?: string) {
   await spaceRole(spaceId, user.id, 'editor');
   if (placement) await assertPlacement(spaceId, placement);
-  if (sourceDeckId && await one("SELECT 1 FROM procedure_retired WHERE space_id=$1 AND kind='quiz' AND target_id=$2",
-    [spaceId, sourceDeckId])) throw new StudioError(409, 'This quiz has been retired. Choose a current source.');
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const row = (await client.query<ActivityRow>('INSERT INTO h5p_activities (space_id,title,created_by,source_deck_id) VALUES ($1,$2,$3,$4) RETURNING *', [spaceId, title, user.id, sourceDeckId ?? null])).rows[0];
+    if (sourceDeckId && !(await client.query(`SELECT 1 FROM decks WHERE space_id=$1 AND id=$2
+      AND ${currentDeck()} FOR SHARE`, [spaceId, sourceDeckId])).rowCount)
+      throw new StudioError(409, 'This material has been retired. Choose a current source.');
+    const row = (await client.query<ActivityRow>(
+      `INSERT INTO h5p_activities (space_id,title,created_by,source_deck_id,source_activity_id)
+       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [spaceId, title, user.id, sourceDeckId ?? null, sourceActivityId ?? null])).rows[0];
     if (placement) await client.query(`INSERT INTO h5p_placements (activity_id,space_id,${placementTargets[placement.kind].column}) VALUES ($1,$2,$3)`, [row.id, spaceId, placement.id]);
     await client.query('COMMIT');
     return summary(await activityFor(row.id, user.id));
@@ -101,12 +107,28 @@ async function editLocked<T>(id: string, user: JwtUser, operation: (row: Activit
 function expectRevision(row: ActivityRow, expected: number) {
   if (row.draft_revision !== expected) throw new StudioError(409, 'Another editor saved a newer revision. Reopen the activity before applying your changes.');
 }
-export async function saveActivity(id: string, user: JwtUser, expected: number, input: z.infer<typeof saveSchema>, seed?: string) {
+// Restoring an old draft creates a brand new revision. Check the source
+// revision as well as its publication, including withdrawals on older releases.
+async function requireCurrentRevision(db: Pick<PoolClient, 'query'>, space: string, id: string, revision: number) {
+  if ((await db.query(`SELECT 1 FROM procedure_materials m
+      JOIN procedure_releases r ON r.id=m.release_id
+      WHERE r.space_id=$1 AND m.kind='activity' AND m.target_id=$2 AND NOT m.excluded
+        AND split_part(m.revision,':',1)::integer >= $3 LIMIT 1`, [space, id, revision])).rows.length)
+    throw new StudioError(409, 'A procedure changed. Correct the content and save a new revision in Studio first.');
+}
+export async function saveActivity(id: string, user: JwtUser, expected: number, input: z.infer<typeof saveSchema>, seed?: Revision & { activity: string }) {
   let allocated: { space: string; id: string } | undefined;
   try {
     await editLocked(id, user, async (row, client) => {
       expectRevision(row, expected);
-      const source = seed ?? (row.draft_revision ? (await revisionFor(id, row.draft_revision)).content_id : null);
+      if (seed) {
+        if (seed.activity !== id) await client.query('SELECT id FROM h5p_activities WHERE space_id=$1 AND id=$2 FOR SHARE', [row.space_id, seed.activity]);
+        await requireCurrentRevision(client, row.space_id, seed.activity, seed.revision);
+      }
+      if (!expected && row.source_deck_id && !(await client.query(
+        `SELECT 1 FROM decks WHERE space_id=$1 AND id=$2 AND ${currentDeck()} FOR SHARE`, [row.space_id, row.source_deck_id])).rowCount)
+        throw new StudioError(409, 'This material has been retired. Choose a current source.');
+      const source = seed?.content_id ?? (row.draft_revision ? (await revisionFor(id, row.draft_revision)).content_id : null);
       const target = await forkContent(row.space_id, source);
       allocated = { space: row.space_id, id: target };
       const rt = await runtime({ spaceId: row.space_id, user, role: row.role, mode: 'edit', readable: source ? [source, target] : [target], writable: [target], allocate: target });
@@ -124,13 +146,7 @@ export async function publishActivity(id: string, user: JwtUser, expected: numbe
   await editLocked(id, user, async (row, client) => {
     expectRevision(row, expected);
     if (publish && !row.draft_revision) throw new StudioError(409, 'Save the native H5P editor before publishing.');
-    // Later releases need not list a game already withdrawn. Check the
-    // specific frozen revision across all approvals, under the activity lock.
-    if (publish && (await client.query(`SELECT 1 FROM procedure_materials m
-      JOIN procedure_releases r ON r.id=m.release_id
-      WHERE r.space_id=$1 AND m.kind='activity' AND m.target_id=$2 AND NOT m.excluded
-        AND split_part(m.revision,':',1)=$3 LIMIT 1`, [row.space_id, id, String(row.draft_revision)])).rows.length)
-      throw new StudioError(409, 'A procedure changed. Review and save a new revision before publishing.');
+    if (publish) await requireCurrentRevision(client, row.space_id, id, row.draft_revision);
     if (publish) await client.query('UPDATE h5p_revisions SET published_at=COALESCE(published_at,now()) WHERE activity_id=$1 AND revision=$2', [id, row.draft_revision]);
     await client.query('UPDATE h5p_activities SET published_revision=$2,access_epoch=access_epoch+$3,updated_at=now() WHERE id=$1', [id, publish ? row.draft_revision : null, publish ? 0 : 1]);
   });
@@ -181,11 +197,13 @@ export async function copyRevision(id: string, user: JwtUser, revisionNumber: nu
   const source = await activityFor(id, user.id);
   if (source.role === 'viewer') throw new StudioError(403, 'Requires editor access.');
   const revision = await revisionFor(id, revisionNumber);
+  await requireCurrentRevision(pool, source.space_id, id, revisionNumber);
   const rt = await runtime({ spaceId: source.space_id, user, role: source.role, mode: 'edit', readable: [revision.content_id] });
   const payload = await rt.editor.getContent(revision.content_id, rt.user);
-  const target = duplicate ? await createActivity(source.space_id, user, `${revision.title.slice(0, 248)} (copy)`) : { id };
+  const target = duplicate ? await createActivity(source.space_id, user, `${revision.title.slice(0, 248)} (copy)`,
+    undefined, undefined, source.source_activity_id ?? id) : { id };
   try {
-    return await saveActivity(target.id, user, duplicate ? 0 : expected, saveSchema.parse({ library: revision.library, params: { metadata: { ...payload.h5p, title: duplicate ? `${revision.title.slice(0, 248)} (copy)` : revision.title }, params: payload.params.params } }), revision.content_id);
+    return await saveActivity(target.id, user, duplicate ? 0 : expected, saveSchema.parse({ library: revision.library, params: { metadata: { ...payload.h5p, title: duplicate ? `${revision.title.slice(0, 248)} (copy)` : revision.title }, params: payload.params.params } }), { ...revision, activity: id });
   } catch (error) { if (duplicate) await q('DELETE FROM h5p_activities WHERE id=$1 AND draft_revision=0', [target.id]); throw error; }
 }
 

@@ -5,6 +5,7 @@ import { presentedSession } from '../auth/session.js';
 import { pool } from '../db.js';
 import { readGuidance } from '../intelligence/guidance.js';
 import { delegatedUser } from '../lib/delegation.js';
+import { bus } from '../lib/events.js';
 import { requireSpace } from '../lib/http.js';
 import { mcpActor } from '../mcp/actor.js';
 import { requireSurface } from '../surfaces.js';
@@ -12,6 +13,7 @@ import { windows } from './followups.js';
 import { ContentError } from './editions.js';
 import { approvedProcedures, procedureConflicts } from './procedureImpact.js';
 import { repair, targetSchema } from './repairs.js';
+import { learnerFollowUp } from './learners.js';
 
 // Include everyone with an opportunity to respond, even if they never opened
 // My Tasks. A quiz score uses only submitted decisions, with coverage alongside.
@@ -29,15 +31,21 @@ function stageStats(stage: 'immediate' | 'delayed', alias: 'i' | 'd') {
 
 async function overview(db: PoolClient, space: string, user: string, owner: boolean) {
   const { rows: procedures } = await db.query(
-    `SELECT g.release_id AS "releaseId",g.path_id AS "pathId",g.page_id AS "pageId",
-       g.edition_id AS "editionId",g.title,g.approved_at AS "approvedAt",
-       coalesce(p.working_copy,false) AS "workingCopy",
-       coalesce(p.release_id=g.release_id AND NOT p.is_template AND NOT p.superseded,false) AS "agentReady",
+    `SELECT g.release_id AS "releaseId",g.path_id AS "pathId",coalesce(p.changed,g.page_id) AS "pageId",
+       r.edition_id AS "editionId",r.title,r.approved_at AS "approvedAt",
+       jsonb_array_length(v.snapshot->'lessons') AS "lessonCount",
+       p.changed IS NOT NULL AS "workingCopy",coalesce(p.ready,false) AS "agentReady",
        o.release_id IS NOT NULL AS "onboardViewers",f.release_id IS NOT NULL AS assessed,
        count(e.user_id)::int AS assigned,count(a.stage)::int AS acknowledged,
        ${stageStats('immediate', 'i')}, ${stageStats('delayed', 'd')}
-     FROM procedure_guidance g
-     LEFT JOIN guidance_pages p ON p.space_id=g.space_id AND p.id=g.page_id
+     FROM procedure_heads g JOIN procedure_releases r ON r.id=g.release_id
+     JOIN path_editions v ON v.id=r.edition_id
+     LEFT JOIN LATERAL (
+       SELECT (array_agg(x.page_id ORDER BY x.page_id) FILTER(WHERE page.working_copy))[1] AS changed,
+          bool_and(coalesce(page.release_id=x.release_id AND NOT page.is_template AND NOT page.superseded,false)) AS ready
+       FROM procedure_guidance x LEFT JOIN guidance_pages page ON page.space_id=x.space_id AND page.id=x.page_id
+       WHERE x.release_id=g.release_id
+     ) p ON true
      LEFT JOIN procedure_onboarding o ON o.release_id=g.release_id
      LEFT JOIN procedure_decision_forms f ON f.release_id=g.release_id
      LEFT JOIN procedure_enrollments e ON e.release_id=g.release_id
@@ -45,9 +53,9 @@ async function overview(db: PoolClient, space: string, user: string, owner: bool
      LEFT JOIN procedure_responses i ON i.release_id=e.release_id AND i.user_id=e.user_id AND i.stage='immediate'
      LEFT JOIN procedure_responses d ON d.release_id=e.release_id AND d.user_id=e.user_id AND d.stage='delayed'
      WHERE g.space_id=$1
-     GROUP BY g.release_id,g.path_id,g.page_id,g.edition_id,g.title,g.approved_at,
-       p.working_copy,p.release_id,p.is_template,p.superseded,o.release_id,f.release_id
-     ORDER BY g.approved_at DESC,g.release_id`,
+     GROUP BY g.release_id,g.path_id,g.page_id,r.id,v.id,
+       p.changed,p.ready,o.release_id,f.release_id
+     ORDER BY r.approved_at DESC,g.release_id`,
     [space],
   );
   const { rows: pending } = await db.query(
@@ -64,7 +72,7 @@ async function overview(db: PoolClient, space: string, user: string, owner: bool
      LEFT JOIN pages p ON q.kind='page' AND p.id=q.target_id AND p.space_id=q.space_id
      LEFT JOIN learning_paths lp ON q.kind='path' AND lp.id=q.target_id AND lp.space_id=q.space_id
      LEFT JOIN h5p_activities a ON q.kind='activity' AND a.id=q.target_id AND a.space_id=q.space_id
-     LEFT JOIN decks d ON q.kind='quiz' AND d.id=q.target_id AND d.space_id=q.space_id
+     LEFT JOIN decks d ON q.kind=d.kind AND d.id=q.target_id AND d.space_id=q.space_id
      LEFT JOIN training_rules r ON q.kind='rule' AND r.id=q.target_id AND r.space_id=q.space_id
      LEFT JOIN path_editions pe ON pe.id=r.edition
      WHERE q.space_id=$1 ORDER BY q.kind,title,q.target_id,q.release_id`,
@@ -77,33 +85,38 @@ async function overview(db: PoolClient, space: string, user: string, owner: bool
 // Exercise the same title and ID lookups used by MCP, in one authorized
 // snapshot. Return verdicts only, never the alternate document or its ID.
 async function checkGuidance(db: PoolClient, space: string, release: string) {
-  const { rows: [source] } = await db.query(
+  const { rows } = await db.query(
     `SELECT page_id,path_id,title,markdown,edition_id FROM procedure_guidance
      WHERE space_id=$1 AND release_id=$2`,
     [space, release],
   );
-  if (!source) throw new ContentError(404, 'Refresh alignment to check the current release.');
-  const expected = `/app/space/${space}/paths?path=${source.path_id}&edition=${source.edition_id}`;
-  async function matches(ref: string) {
+  if (!rows.length) throw new ContentError(404, 'Refresh alignment to check the current release.');
+  const expected = `/app/space/${space}/paths?path=${rows[0].path_id}&edition=${rows[0].edition_id}`;
+  async function matches(source: typeof rows[number], ref: string) {
     const page = await readGuidance(space, ref, db);
     return !!page && !page.superseded && page.releaseId === release && page.id === source.page_id &&
       page.title === source.title && page.markdown === source.markdown && page.url === expected;
   }
-  return { byTitle: await matches(source.title), byId: await matches(source.page_id) };
+  let byTitle = true, byId = true;
+  for (const source of rows) {
+    byTitle &&= await matches(source, source.title);
+    byId &&= await matches(source, source.page_id);
+  }
+  return { byTitle, byId };
 }
 
 export function alignmentRoutes(app: FastifyInstance) {
   const base = '/spaces/:spaceId/alignment';
-  async function handle(req: FastifyRequest, reply: FastifyReply, mode: 'overview' | 'guidance' | 'repair') {
+  async function handle(req: FastifyRequest, reply: FastifyReply, mode: 'overview' | 'guidance' | 'repair' | 'learners') {
     reply.header('Cache-Control', 'private, no-store');
     const { spaceId, releaseId } = req.params as { spaceId: string; releaseId?: string };
-    const role = await requireSpace(req, reply, spaceId, mode === 'repair' ? 'owner' : 'editor');
+    const write = req.method === 'POST';
+    const role = await requireSpace(req, reply, spaceId, write || mode === 'repair' ? 'owner' : 'editor');
     if (!role || !(await requireSurface(reply, spaceId, 'paths'))) return;
     const user = req.user!.id;
     if (mcpActor.getStore() || delegatedUser(req) || presentedSession(req)?.userId !== user)
       return reply.code(403).send({ error: 'Open alignment in a personal workspace session.' });
     const db = await pool.connect();
-    const write = req.method === 'POST';
     try {
       await db.query(
         write ? 'BEGIN ISOLATION LEVEL SERIALIZABLE' : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY',
@@ -115,12 +128,17 @@ export function alignmentRoutes(app: FastifyInstance) {
         [spaceId, user, role],
       );
       if (!member.rowCount) throw new ContentError(403, 'Check your current access.');
-      const result = mode === 'repair'
-        ? await repair(db, targetSchema.parse(req.params), user, write, req.body)
-        : mode === 'guidance'
-          ? await checkGuidance(db, spaceId.toLowerCase(), z.string().uuid().toLowerCase().parse(releaseId))
-          : await overview(db, spaceId, user, role === 'owner');
+      let result;
+      if (mode === 'repair') result = await repair(db, targetSchema.parse(req.params), user, write, req.body);
+      else if (mode === 'overview') result = await overview(db, spaceId, user, role === 'owner');
+      else {
+        const release = z.string().uuid().toLowerCase().parse(releaseId);
+        result = mode === 'guidance' ? await checkGuidance(db, spaceId.toLowerCase(), release)
+          : await learnerFollowUp(db, spaceId, release, user, role === 'owner', write, req.body);
+      }
       await db.query('COMMIT');
+      if (write && (mode === 'repair' || (result && 'added' in result && result.added)))
+        bus.publish({ spaceId, type: 'training_changed', payload: {} });
       return result;
     } catch (error) {
       await db.query('ROLLBACK');
@@ -136,6 +154,11 @@ export function alignmentRoutes(app: FastifyInstance) {
   }
   app.get(base, (req, reply) => handle(req, reply, 'overview'));
   app.get(base + '/:releaseId/guidance', (req, reply) => handle(req, reply, 'guidance'));
+  app.route({
+    method: ['GET', 'POST'],
+    url: base + '/:releaseId/learners',
+    handler: (req, reply) => handle(req, reply, 'learners'),
+  });
   app.route({
     method: ['GET', 'POST'],
     url: base + '/:releaseId/:kind/:id',

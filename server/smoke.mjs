@@ -325,6 +325,8 @@ check('mastery: untested page omitted', !(freshPage.id in masteryAfter));
   const alignment = await call('GET', '/spaces/' + team.id + '/alignment');
   check('alignment keeps approvals separate from open reviews',
     alignment.status === 200 && Array.isArray(alignment.json.procedures) && Array.isArray(alignment.json.materials));
+  const roster = await call('GET', '/spaces/' + team.id + '/alignment/' + source.id + '/learners');
+  check('an unapproved path cannot expose a learner roster', roster.status === 404 && !roster.json.learners);
   const current = await call('GET', '/v1/spaces/' + team.id + '/courses/' + source.id + '/procedure');
   check('an unapproved course cannot supply approved instructions', current.status === 404 && !current.json.procedure);
   // The disposable benchmark also reviews and repairs real held items, including replay and stale decisions.

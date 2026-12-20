@@ -47,11 +47,13 @@ Use `recall_memory` and `read_page` to verify operational instructions. Check `s
 
 | Action | Minimum role | Personal step |
 | --- | --- | --- |
-| `procedure_tasks` | Viewer | Open My Tasks to acknowledge, practise missed items and answer the delayed check personally. |
-| `procedure_update` | Editor | Prepare the change and confirm the dependencies and audience. |
+| `procedure_tasks` | Viewer | Resume the first unfinished lesson, acknowledge each position, practise missed items and answer the delayed check personally. |
+| `procedure_update` | Editor | Review 1–40 ordered lessons, formatting, media, proposed study materials, dependencies and audience. |
 | `alignment` | Editor | Inspect pending work, conflicts, paused materials, participation, decision results and agent lookup checks. |
 | `procedure_review` | Owner | Review and approve or reject a proposal. |
-| `procedure_repair` | Owner | Recheck a saved correction, restore eligible material, create a replacement quiz or close a review. |
+| `procedure_repair` | Owner | Recheck a saved correction, restore eligible material, replace a quiz, flashcards, study guide or audio script, or close a review. |
+
+For individual follow-up, send the authorized person to **Alignment overview → Follow up**. Editors can see current assigned members and check outcomes. Owners can add current members to the release. Roster details and assignment decisions stay in the personal session. For learners, **Home** and **My Tasks** show when each check opens. Only a score of at least 80% on that release’s day-seven check earns procedure mastery. Earlier achievements remain in history.
 
 `get_training_report` describes rule cycles and best exam scores. Procedure results count first decisions. The scheduler handles personal reminders. An agent cannot answer, repair or approve through these links, `request_approval` or a legacy training rule.
 

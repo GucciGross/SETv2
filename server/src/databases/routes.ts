@@ -6,6 +6,7 @@ import { bus } from '../lib/events.js';
 import { requireSurface } from '../surfaces.js';
 import { assignedEditions } from '../learning/assignments.js';
 import { livePath, procedurePaths } from '../learning/procedureScope.js';
+import { studyLinks } from '../learning/procedureStudy.js';
 import { recallSchema } from '../learning/practice.js';
 import { recordActivity } from '../team/activity.js';
 import { notifyUser } from '../team/push.js';
@@ -320,7 +321,8 @@ const pathInput = z.object({ title: z.string().min(1), description: z.string().o
 async function validPages(spaceId: string, items: z.infer<typeof pathItems>) {
   const ids = [...new Set(items.map(item => item.pageId))];
   if (!ids.length) return true;
-  const pages = await q('SELECT id FROM pages WHERE space_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL', [spaceId, ids]);
+  const pages = await q(`SELECT id FROM guidance_pages WHERE space_id = $1 AND id = ANY($2::uuid[])
+    AND NOT superseded AND release_id IS NULL`, [spaceId, ids]);
   return pages.length === ids.length;
 }
 
@@ -328,16 +330,19 @@ export async function pathRoutes(app: FastifyInstance) {
   // Keep historical steps in storage. A local session must not replay retired keys.
   async function labelProcedures(spaceId: string, paths: {
     id: string; items: { pageId: string; note?: string; recall?: unknown }[];
-    procedure?: { editionId: string | null };
+    procedure?: { editionId: string | null; releaseId?: string; study?:object[] };
   }[]) {
     if (!paths.length) return;
-    const held = await q<{ path_id: string; edition_id: string | null }>(
-      `SELECT path_id, edition_id FROM (${procedurePaths}) managed WHERE space_id=$1 AND path_id=ANY($2::uuid[])`,
+    const held = await q<{ path_id: string; edition_id: string | null; release_id: string | null; study:object[] | null }>(
+      `SELECT managed.path_id, managed.edition_id,h.release_id,${studyLinks('h')} AS study FROM (${procedurePaths}) managed
+       LEFT JOIN procedure_heads h ON h.space_id=managed.space_id AND h.path_id=managed.path_id
+       WHERE managed.space_id=$1 AND managed.path_id=ANY($2::uuid[])`,
       [spaceId, paths.map(p => p.id)]);
-    const status = new Map(held.map(r => [r.path_id, r.edition_id]));
+    const status = new Map(held.map(r => [r.path_id, r]));
     for (const path of paths) {
-      if (!status.has(path.id)) continue;
-      path.procedure = { editionId: status.get(path.id) ?? null };
+      const row = status.get(path.id);
+      if (!row) continue;
+      path.procedure = { editionId: row.edition_id, releaseId: row.release_id ?? undefined, study:row.study ?? undefined };
       for (const step of path.items) {
         delete step.note;
         delete step.recall;
@@ -383,7 +388,7 @@ export async function pathRoutes(app: FastifyInstance) {
     const parsed = pathInput.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Check the path title, steps and recall prompts.' });
     const body = parsed.data;
-    if (!(await validPages(spaceId, body.items ?? []))) return reply.code(400).send({ error: 'Choose active pages from this space' });
+    if (!(await validPages(spaceId, body.items ?? []))) return reply.code(400).send({ error: 'Choose active pages from this space. Assign approved procedures through Alignment.' });
     const path = await one<any>(
       `INSERT INTO learning_paths (space_id, title, description, items) VALUES ($1, $2, $3, $4) RETURNING *`,
       [spaceId, body.title, body.description ?? '', JSON.stringify(body.items ?? [])]
@@ -397,7 +402,7 @@ export async function pathRoutes(app: FastifyInstance) {
     const ctx = await requireResourceSpace(req, reply, 'learning_paths', id, 'editor', 'paths');
     if (!ctx) return;
     if (!(await requireSurface(reply, ctx.spaceId, 'paths'))) return;
-    const src = await one<any>(`SELECT title, description, items FROM learning_paths WHERE id = $1`, [id]);
+    const src = await one<any>(`SELECT title, description, items FROM learning_paths lp WHERE id = $1 AND ${livePath}`, [id]);
     if (!src) return reply.code(404).send({ error: 'Path not found' });
     const clone = await one<any>(
       `INSERT INTO learning_paths (space_id, title, description, items) VALUES ($1, $2, $3, $4) RETURNING *`,
@@ -430,7 +435,7 @@ export async function pathRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: 'Check the path title, steps and recall prompts.' });
     const body = parsed.data;
     if (body.items && !(await validPages(ctx.spaceId, body.items))) {
-      return reply.code(400).send({ error: 'Choose active pages from this space' });
+      return reply.code(400).send({ error: 'Choose active pages from this space. Assign approved procedures through Alignment.' });
     }
     // Progress is positional. Never transfer it to a different lesson.
     // Lock first, then re-read progress after any concurrent ticks commit.

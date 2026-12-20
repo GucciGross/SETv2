@@ -44,7 +44,9 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
   }, [deckId]);
 
   const settings = data?.deck?.settings ?? {};
-  const bank = data?.deck?.items?.items ?? [];
+  const bank = Array.isArray(data?.deck?.items) ? data.deck.items : data?.deck?.items?.items ?? [];
+  const practiceOnly = data?.deck?.practiceOnly;
+  const canPractice = bank.length > 0 && bank.every((q:any) => Array.isArray(q.options) && Number.isInteger(q.answerIndex));
   const assessed =
     settings.shuffle || settings.shuffleOptions || settings.timeLimitSec || settings.attemptLimit || settings.drawCount;
   const finished = (data?.attempts ?? []).filter((a) => a.status !== 'in_progress');
@@ -136,8 +138,8 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
       {phase === 'lobby' && !practice && (
         <div className="set-card p-4">
           <div className="flex items-center justify-between mb-2">
-            <h3 className="font-semibold text-white flex items-center gap-1.5">
-              <ClipboardCheck size={15} /> {assessed ? 'Assessed quiz' : 'Quiz'}
+            <h3 className="font-semibold text-set-text flex items-center gap-1.5">
+              <ClipboardCheck size={15} /> {assessed ? 'Assessed quiz' : practiceOnly ? 'Private practice' : 'Quiz'}
             </h3>
             {assessed && attemptsLeft !== null && (
               <span className="text-xs text-set-dim">{attemptsLeft} of {settings.attemptLimit} attempts left</span>
@@ -156,19 +158,20 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
             </div>
           ) : (
             <p className="text-sm text-set-dim mb-3">
-              This deck is set up for practice — instant feedback, unlimited tries, nothing recorded.
-              {isEditor && ' Turn on integrity settings below to run it as an assessed quiz.'}
+              {practiceOnly ? 'Try as often as you like. You’ll see instant feedback. Your choices and score stay in this tab.'
+                : 'A recorded attempt saves your answers and score.'}
+              {!practiceOnly && canPractice && ' Instant-feedback practice stays in this tab.'}
             </p>
           )}
           <div className="flex gap-2 flex-wrap">
             <button
-              className="set-btn-primary text-sm"
-              onClick={start}
+              className="set-btn-primary min-h-11 text-sm"
+              onClick={practiceOnly ? () => setPractice(true) : start}
               disabled={attemptsLeft === 0}
             >
-              {attemptsLeft === 0 ? 'Attempt limit reached' : assessed ? 'Start attempt' : 'Practice — start'}
+              {attemptsLeft === 0 ? 'Attempt limit reached' : assessed ? 'Start attempt' : practiceOnly ? 'Start practice' : 'Start recorded attempt'}
             </button>
-            {(!assessed || isEditor) && (
+            {!practiceOnly && canPractice && (!assessed || isEditor) && (
               <button className="set-btn text-sm" onClick={() => setPractice(true)}>Instant-feedback practice</button>
             )}
           </div>
@@ -207,8 +210,8 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
 
       {phase === 'lobby' && practice && (
         <div>
-          <button className="text-xs text-set-dim hover:text-set-text mb-2" onClick={() => setPractice(false)}>← back</button>
-          <InlineQuiz props={{ title: `${data.deck.title} (practice)`, items: bank }} />
+          <button className="set-btn-ghost min-h-11 text-sm mb-1" onClick={() => setPractice(false)}>← Leave practice</button>
+          <InlineQuiz lessons={data.deck.procedure?.lessons} props={{ title: `${data.deck.title} (practice)`, items: bank }} />
         </div>
       )}
 
@@ -331,7 +334,7 @@ export default function QuizPanel({ deckId }: { deckId: string }) {
 
       {phase === 'lobby' && !practice && (
         <>
-          {(isEditor || grants?.includes('decks')) && <QuizSettings deckId={deckId} settings={settings} onChanged={load} />}
+          {!practiceOnly && (isEditor || grants?.includes('decks')) && <QuizSettings deckId={deckId} settings={settings} onChanged={load} />}
           {(isEditor || grants?.includes('grading')) && <GradingPanel deckId={deckId} />}
         </>
       )}

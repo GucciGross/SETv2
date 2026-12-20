@@ -111,6 +111,12 @@ try {
   check('MCP/agent capability enforces connected workspace', true);
   const restored = await call('POST', `/h5p/activities/${activity.id}/restore`, { revision: 1, expectedRevision: 2 });
   check('restore creates a new draft revision', restored.json.activity?.draftRevision === 3, restored);
+  const duplicate = await call('POST', `/h5p/activities/${activity.id}/duplicate`, {});
+  check('duplicate creates an unpublished draft', duplicate.json.activity?.draftRevision === 1 &&
+    !duplicate.json.activity.publishedRevision, duplicate);
+  const source = await one('SELECT source_activity_id FROM h5p_activities WHERE id=$1 AND space_id=$2',
+    [duplicate.json.activity.id, testSpace]);
+  check('a Studio copy keeps the original procedure source', source?.source_activity_id === activity.id);
   check('unpublish succeeds', (await call('POST', `/h5p/activities/${activity.id}/unpublish`, { expectedRevision: 3 })).status === 200);
   check('unpublish revokes previous player grants', (await call('GET', play.url)).status === 404 || (await call('GET', play.url)).status === 403);
   check('archive succeeds', (await call('PATCH', `/h5p/activities/${activity.id}`, { archived: true })).json.activity?.archived === true);

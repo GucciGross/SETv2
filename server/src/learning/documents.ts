@@ -1,4 +1,5 @@
 import { fork } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AdmZip from 'adm-zip';
@@ -7,21 +8,26 @@ import sax from 'sax';
 export class DocumentError extends Error {}
 
 type Lesson = { title: string; markdown: string; note?: string; recall?: { question: string; answer: string } };
-type Preview = { title: string; lessons: Lesson[]; warnings: string[] };
+type Asset = { id: string; name: string; mime: string; data: string };
+type Preview = { title: string; lessons: Lesson[]; warnings: string[]; assets?: Asset[] };
 type Block = { text: string; heading?: number };
 const MAX_TEXT = 200_000;
 const tooLong = 'Split the document into files of at most 200,000 characters.';
 const unreadable = 'Could not read this document. Check the file type or export an unlocked copy.';
 
 /** Validate both extracted text and edits submitted with the final import. */
-export function assertTrainingMarkdown(markdown: string): void {
+export function assertTrainingMarkdown(markdown: string, format: 'import' | 'reviewed' = 'import'): void {
   if (markdown.length > MAX_TEXT) throw new DocumentError(tooLong);
   if (!markdown.trim()) throw new DocumentError('Add some text to each lesson.');
   if (/[\x00-\x08\x0b\x0e-\x1f\x7f]/.test(markdown)) throw new DocumentError('Use a UTF-8 text document.');
-  if (/!\[|@\[video\]\(|<\/?[a-z][\w-]*(?=[\s/>])|<!--|<!DOCTYPE/i.test(markdown)) {
+  if (format === 'import' && /!\[|@\[(?:video|audio)\]\(/i.test(markdown)) {
     throw new DocumentError('Remove images, embedded media and HTML before importing.');
   }
-  if (/^[ \t]*(?:\/\/[ \t]*checkpoint:|(?:`{3,}|~{3,})[ \t]*(?:js|javascript)\b)/im.test(markdown)) {
+  if (/<\/?[a-z][\w-]*(?=[\s/>])|<!--|<!DOCTYPE/i.test(markdown)) {
+    throw new DocumentError(format === 'import' ? 'Remove images, embedded media and HTML before importing.'
+      : 'Use the lesson formatting tools instead of raw HTML.');
+  }
+  if (format === 'import' && /^[ \t]*(?:\/\/[ \t]*checkpoint:|(?:`{3,}|~{3,})[ \t]*(?:js|javascript)\b)/im.test(markdown)) {
     throw new DocumentError('Remove executable code and checkpoints before importing.');
   }
   // A reference definition ends on its own line. Never consume the next link.
@@ -56,7 +62,7 @@ function textBlocks(text: string): Block[] {
   });
 }
 
-function splitLessons(blocks: Block[], fallback: string, warnings: string[]): Preview {
+function splitLessons(blocks: Block[], fallback: string, warnings: string[], media?: OfficeMedia): Preview {
   const first = blocks.find(block => block.text.trim());
   if (!first) throw new DocumentError('No readable lesson text was found.');
   const cover = first.heading === 0 || (first.heading === 1 && blocks.filter(b => b.heading === 1).length === 1);
@@ -87,8 +93,7 @@ function splitLessons(blocks: Block[], fallback: string, warnings: string[]): Pr
   if (!lessons.length) throw new DocumentError('Add lesson text below the headings.');
   if (heading) lessons[lessons.length - 1].markdown += '\n\n## ' + heading;
   if (lessons.reduce((sum, lesson) => sum + lesson.markdown.length, 0) > MAX_TEXT) throw new DocumentError(tooLong);
-  for (const lesson of lessons) assertTrainingMarkdown(lesson.markdown);
-  return { title, lessons, warnings };
+  return checkedPreview({ title, lessons, warnings }, media);
 }
 
 function decode(data: Buffer): string {
@@ -304,37 +309,178 @@ class WordLists {
 
 const officeOptions = { xmlns: true, strictEntities: true };
 
-/** Read only explicitly selected XML parts, bounded individually and in total. */
+/** Read only explicitly selected parts. XML and media have separate budgets. */
 function officeReader(data: Buffer, kind: string) {
   const zip = new AdmZip(data);
   if (zip.getEntryCount() > 2048) throw new DocumentError('This ' + kind + ' contains too many files.');
   const entries = zip.getEntries();
-  let total = 0;
-  return (part: string, parser: sax.SAXParser, limitMiB = 2, optional = false) => {
+  let xmlBytes = 0, mediaBytes = 0;
+  function extract(part: string, limitMiB: number, optional: boolean, media = false) {
     const matches = entries.filter(entry => entry.entryName === part);
     if (!matches.length && optional) return;
     const entry = matches[0];
     if (matches.length !== 1 || entry.isDirectory || (entry.header.flags & 1) || entry.header.size <= 0) {
       throw new DocumentError(unreadable);
     }
-    total += entry.header.size;
-    if (entry.header.size > limitMiB * 1024 * 1024 || total > 12 * 1024 * 1024) {
+    if (media) mediaBytes += entry.header.size;
+    else xmlBytes += entry.header.size;
+    if (entry.header.size > limitMiB * 1024 * 1024 || xmlBytes > 12 * 1024 * 1024 || mediaBytes > 32 * 1024 * 1024) {
       throw new DocumentError('Split this large ' + kind + ' before importing.');
     }
     const bytes = entry.getData();
     if (bytes.length !== entry.header.size) throw new DocumentError(unreadable);
+    return bytes;
+  }
+  function read(part: string, parser: sax.SAXParser, limitMiB = 2, optional = false) {
+    const bytes = extract(part, limitMiB, optional);
+    if (!bytes) return;
     const xml = decode(bytes);
     if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new DocumentError(unreadable);
     parser.onerror = () => { throw new DocumentError(unreadable); };
     for (let i = 0; i < xml.length; i += 16384) parser.write(xml.slice(i, i + 16384));
     parser.close();
-  };
+  }
+  return Object.assign(read, { media: (part: string) => extract(part, 32, true, true) });
 }
 
-/** Only read the document and its local list formatting. Relationships,
- * attachments and external targets are never followed. */
-function readWord(data: Buffer, warnings: string[]): Block[] {
+type OfficeReader = ReturnType<typeof officeReader>;
+type Relation = { kind: string; target: string; external: boolean };
+type MediaKind = 'image' | 'audio' | 'video' | 'media';
+const formats = new Map(Object.entries({
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg',
+  mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg',
+}));
+
+function relationId(tag: sax.QualifiedTag, key = 'id') {
+  return Object.values(tag.attributes).find(a => pptNamespaces.get(a.uri) === 'r' && a.local === key)?.value;
+}
+
+function relationships(read: OfficeReader, part: string) {
+  const result = new Map<string, Relation>();
+  const parser = sax.parser(true, officeOptions);
+  let depth = 0;
+  parser.onopentag = node => {
+    const tag = node as sax.QualifiedTag;
+    const name = pptNamespaces.get(tag.uri) === 'rel' ? tag.local : '';
+    if (++depth > 96 || (depth === 1 && name !== 'Relationships')) throw new DocumentError(unreadable);
+    if (depth !== 2 || name !== 'Relationship') return;
+    const { Id, Type, Target, TargetMode } = tag.attributes;
+    const type = Type?.value;
+    if (!Id?.value || !Target?.value || !type || Target.value.length > 2048) return;
+    const separator = type.lastIndexOf('/');
+    if (pptNamespaces.get(type.slice(0, separator)) !== 'r' &&
+        type !== 'http://schemas.microsoft.com/office/2007/relationships/media') return;
+    if (result.has(Id.value)) throw new DocumentError(unreadable);
+    result.set(Id.value, {
+      kind: type.slice(separator + 1), target: Target.value, external: !!TargetMode && TargetMode.value !== 'Internal',
+    });
+  };
+  parser.onclosetag = () => { depth--; };
+  read(part.replace(/\/([^/]+)$/, '/_rels/$1.rels'), parser, 2, true);
+  return result;
+}
+
+// Match the standard Office media directory relative to the referring part.
+// Never open a URL, arbitrary archive path, linked image or embedded object.
+function mediaPart(part: string, ref: Relation | undefined, kind: MediaKind) {
+  if (!ref || ref.external || (ref.kind !== kind && !(kind !== 'image' && ref.kind === 'media'))) return;
+  const word = part === 'word/document.xml';
+  const local = word ? /^(?:\/word\/|\.\/)?media\/([\w .-]{1,180})$/ : /^(?:\/ppt\/|\.\.\/)media\/([\w .-]{1,180})$/;
+  const name = ref.target.match(local)?.[1];
+  if (!name) return;
+  const mime = formats.get(extname(name).slice(1).toLowerCase());
+  if (!mime || (kind === 'media' ? mime.startsWith('image/') : !mime.startsWith(kind + '/'))) return;
+  return { path: (word ? 'word' : 'ppt') + '/media/' + name, name, mime };
+}
+
+class OfficeMedia {
+  assets = new Map<string, Asset>();
+  warnings = new Set<string>();
+  private parts = new Map<string, string>();
+
+  forPart(read: OfficeReader, part: string) {
+    let relations: Map<string, Relation> | undefined;
+    const find = (id: string) => (relations ??= relationships(read, part)).get(id);
+    return {
+      link: (id: string) => {
+        const ref = find(id);
+        if (ref?.kind === 'hyperlink' && ref.external && /^https?:\/\//i.test(ref.target) && !/[\s\\]/.test(ref.target)) {
+          try {
+            const url = new URL(ref.target);
+            if (!url.username && !url.password) return url.href.replace(/[()|]/g, c => '%' + c.charCodeAt(0).toString(16));
+          } catch { /* keep the text below */ }
+        }
+        this.warnings.add('Some links were kept as plain text. Use HTTP or HTTPS addresses to import links.');
+        return '';
+      },
+      embed: (id: string | undefined, alt: string, kind: MediaKind = 'image') => {
+        const file = id && mediaPart(part, find(id), kind);
+        const asset = file && this.file(read, file.path, file.name, file.mime);
+        if (!file || !asset) {
+          this.warnings.add('Some media was missing, linked or unsupported. Check the original for missing instructions.');
+          return '';
+        }
+        const label = (alt || file.name).replace(/[\[\]<>|\x00-\x1f]/g, ' ').trim().slice(0, 200);
+        const prefix = kind === 'image' ? '![' + label + ']' : '@[' + file.mime.split('/')[0] + ']';
+        return prefix + '(media/' + asset + ')';
+      },
+    };
+  }
+
+  private file(read: OfficeReader, part: string, name: string, mime: string) {
+    if (this.parts.has(part)) return this.parts.get(part);
+    const bytes = read.media(part);
+    if (!bytes) return;
+    const id = createHash('sha256').update(bytes).digest('hex');
+    this.parts.set(part, id);
+    if (!this.assets.has(id)) {
+      if (this.assets.size >= 100) throw new DocumentError('Split the document into files with at most 100 media files.');
+      this.assets.set(id, { id, name, mime, data: bytes.toString('base64') });
+    }
+    return id;
+  }
+}
+
+function checkedPreview(preview: Preview, media?: OfficeMedia) {
+  const used = new Set<string>();
+  for (const lesson of preview.lessons) {
+    const text = media ? lesson.markdown.replace(/(?:!\[[^\[\]\n]*\]|@\[(?:audio|video)\])\(media\/([a-f0-9]{64})\)/g,
+      (token, id: string) => {
+        if (!media.assets.has(id)) return token;
+        used.add(id);
+        return 'media';
+      }) : lesson.markdown;
+    assertTrainingMarkdown(text);
+  }
+  if (media) {
+    preview.warnings.push(...media.warnings);
+    if (used.size) preview.assets = Array.from(used, id => media.assets.get(id)!);
+  }
+  return preview;
+}
+
+function formatted(text: string, mark: string, link: string) {
+  const inner = text.trim();
+  if (!inner || (!mark && !link)) return text;
+  const value = link && !/[\[\]\n]/.test(inner) ? '[' + inner + '](' + link + ')' : mark + inner + mark;
+  return text.replace(inner, () => value);
+}
+
+function tableMarkdown(rows: string[][]) {
+  const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
+  if (!width || !rows.some(row => row.some(cell => cell.trim()))) return '';
+  if (width * rows.length > 8000) throw new DocumentError('Split large tables into files of at most 8,000 cells.');
+  const line = (row: string[]) => '| ' + Array.from({ length: width }, (_, i) =>
+    (row[i] ?? '').trim().replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')).join(' | ') + ' |';
+  const lines = rows.map(line);
+  lines.splice(1, 0, line(Array(width).fill('---')));
+  return lines.join('\n');
+}
+
+function readWord(data: Buffer, warnings: string[], media?: OfficeMedia): Block[] {
   const read = officeReader(data, 'Word document');
+  const content = media?.forPart(read, 'word/document.xml');
   const namespaces = new Set([
     'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
     'http://purl.oclc.org/ooxml/wordprocessingml/main',
@@ -361,29 +507,68 @@ function readWord(data: Buffer, warnings: string[]): Block[] {
   let paragraph = '', heading: number | undefined, list = false, size = 0, skip = 0;
   let style: string | undefined, numId: string | undefined, level: string | undefined;
   let hasBody = false, embedded = false, tables = false;
+  let run = 0, mark = '', link = '', hidden = false;
+  let picture: { alt: string; id?: string; hidden?: boolean } | undefined;
+  let rows: string[][] | undefined;
+  const append = (text: string, heading?: number) => {
+    if (!text) return;
+    size += text.length + (blocks.length ? 2 : 0);
+    if (size > MAX_TEXT) throw new DocumentError(tooLong);
+    if (blocks.length) blocks.push({ text: '' });
+    blocks.push({ text, heading });
+  };
   parser.onopentag = node => {
     const tag = node as sax.QualifiedTag;
     const name = namespaces.has(tag.uri) ? tag.local : '';
     if (stack.length >= 96) throw new DocumentError(unreadable);
     stack.push(name);
+    if (picture) {
+      if (tag.local === 'docPr' && /\/wordprocessingDrawing$/.test(tag.uri)) {
+        picture.alt = tag.attributes.descr?.value || tag.attributes.title?.value || '';
+        picture.hidden = /^(1|true|on)$/i.test(tag.attributes.hidden?.value);
+      }
+      if (tag.local === 'blip' && pptNamespaces.get(tag.uri) === 'a') picture.id ??= relationId(tag, 'embed');
+    }
     if (skip) return;
     if (stack.length === 1 && name !== 'document') throw new DocumentError(unreadable);
     if (stack.length === 2 && name === 'body') hasBody = true;
     if (stack[1] !== 'body') return;
     if (['drawing', 'pict', 'object', 'altChunk', 'txbxContent', 'del', 'moveFrom'].includes(name)) {
       skip = stack.length;
-      if (name !== 'del' && name !== 'moveFrom') embedded = true;
-    } else if (name === 'tbl') tables = true;
+      if (content && name === 'drawing' && stack.at(-2) === 'r') picture = { alt: '' };
+      else if (name !== 'del' && name !== 'moveFrom') embedded = true;
+    } else if (name === 'tbl') {
+      if (!content) tables = true;
+      else if (!rows) rows = [];
+      else media!.warnings.add('Nested tables were flattened. Review the row order.');
+    } else if (rows && name === 'tr' && stack.indexOf('tbl') === stack.lastIndexOf('tbl')) rows.push([]);
+    else if (rows && name === 'tc' && stack.indexOf('tbl') === stack.lastIndexOf('tbl')) rows.at(-1)?.push('');
     else if (name === 'p') {
       paragraph = '';
       heading = undefined;
       list = false;
       style = numId = level = undefined;
+    } else if (content && name === 'hyperlink') {
+      const id = relationId(tag);
+      link = id ? content.link(id) : '';
+    } else if (content && name === 'r') {
+      run = paragraph.length;
+      mark = '';
+      hidden = false;
+    } else if (content && stack.at(-2) === 'rPr' && stack.at(-3) === 'r') {
+      const value = Object.values(tag.attributes).find(a => a.local === 'val')?.value ?? '';
+      if (!/^(0|false|off|none)$/i.test(value)) {
+        if (name === 'vanish' || name === 'webHidden') hidden = true;
+        if (name === 'b') mark = '**';
+        if (name === 'i' && !mark) mark = '*';
+        if (name === 'strike' || name === 'dstrike') mark = '~~';
+        if (name === 'highlight') mark = '==';
+      }
     } else if (name === 'pStyle' || name === 'outlineLvl') {
       const value = Object.values(tag.attributes).find(a => a.local === 'val')?.value ?? '';
       if (name === 'pStyle') style = value;
-      const match = value.match(/^Heading\s*([12])$/i);
-      if (name === 'outlineLvl' && /^[01]$/.test(value)) heading = Number(value) + 1;
+      const match = value.match(content ? /^Heading\s*([1-6])$/i : /^Heading\s*([12])$/i);
+      if (name === 'outlineLvl' && (content ? /^[0-5]$/ : /^[01]$/).test(value)) heading = Number(value) + 1;
       else if (match) heading = Number(match[1]);
       else if (value === 'Title') heading = 0;
     } else if (name === 'numPr' && stack.at(-2) === 'pPr') list = true;
@@ -401,20 +586,42 @@ function readWord(data: Buffer, warnings: string[]): Block[] {
   parser.onclosetag = () => {
     const name = stack.pop();
     if (skip) {
-      if (stack.length < skip) skip = 0;
+      if (stack.length < skip) {
+        skip = 0;
+        if (picture && !picture.hidden && !hidden) paragraph += content!.embed(picture.id, picture.alt);
+        picture = undefined;
+      }
       return;
     }
+    if (content && name === 'hyperlink') link = '';
+    if (content && name === 'r') {
+      if (hidden) paragraph = paragraph.slice(0, run);
+      else if (heading === undefined && (mark || link)) {
+        const text = paragraph.slice(run);
+        if (!text.includes('![')) paragraph = paragraph.slice(0, run) + formatted(text, mark, link);
+      }
+      if (paragraph.length > MAX_TEXT) throw new DocumentError(tooLong);
+    }
+    if (rows && name === 'tbl' && !stack.includes('tbl')) {
+      append(tableMarkdown(rows));
+      rows = undefined;
+    }
     if (name !== 'p' || stack[1] !== 'body' || !paragraph.trim()) return;
+    if (content && heading !== undefined && paragraph.includes('![')) heading = undefined;
+    if (heading !== undefined && heading > 2) {
+      paragraph = '#'.repeat(heading) + ' ' + paragraph.trim();
+      heading = undefined;
+    }
     const text = lists.prefix({ basedOn: style, numId, level }, list) + paragraph.trim();
-    size += text.length + (blocks.length ? 2 : 0);
-    if (size > MAX_TEXT) throw new DocumentError(tooLong);
-    if (blocks.length) blocks.push({ text: '' });
-    blocks.push({ text, heading: stack.includes('tbl') ? undefined : heading });
+    const row = rows?.at(-1);
+    if (row?.length) row[row.length - 1] += text + '\n';
+    else append(text, stack.includes('tbl') ? undefined : heading);
   };
   read('word/document.xml', parser, 8);
   if (!hasBody) throw new DocumentError(unreadable);
   if (lists.needsReview) warnings.push('Some list numbering could not be preserved. Check the original order and any substeps.');
-  if (embedded) warnings.push('Pictures and embedded objects were skipped. Add any instructions they contain.');
+  if (embedded) warnings.push(content ? 'Unsupported objects were skipped. Check the original for missing instructions.'
+    : 'Pictures and embedded objects were skipped. Add any instructions they contain.');
   if (tables) warnings.push('Table cells appear as text in reading order. Check the rows before importing.');
   return blocks;
 }
@@ -431,7 +638,7 @@ const pptNamespaces = new Map([
   ['http://schemas.openxmlformats.org/package/2006/relationships', 'rel'],
 ]);
 
-function readPresentation(data: Buffer, fallback: string): Preview {
+function readPresentation(data: Buffer, fallback: string, media?: OfficeMedia): Preview {
   const read = officeReader(data, 'PowerPoint presentation');
   function parse(part: string, root: string, events: {
     open(path: string, tag: sax.QualifiedTag): void;
@@ -460,14 +667,14 @@ function readPresentation(data: Buffer, fallback: string): Preview {
   parse('ppt/presentation.xml', 'p:presentation', {
     open(path, tag) {
       if (path !== 'p:presentation/p:sldIdLst/p:sldId') return;
-      const id = Object.values(tag.attributes).find(a => pptNamespaces.get(a.uri) === 'r' && a.local === 'id')?.value;
+      const id = relationId(tag);
       if (!id || order.has(id)) throw new DocumentError(unreadable);
       if (order.size === 500) throw new DocumentError('Split the presentation into files of at most 500 slides.');
       order.add(id);
     },
   });
   // Only the presentation's own local slide relationships are eligible.
-  // Never open a slide's relationships, notes, media, masters or layouts.
+  // Individual slide relationships are read lazily in rich mode only.
   const targets = new Map<string, string>();
   parse('ppt/_rels/presentation.xml.rels', 'rel:Relationships', {
     open(path, tag) {
@@ -490,8 +697,13 @@ function readPresentation(data: Buffer, fallback: string): Preview {
   for (const [i, id] of [...order].entries()) {
     let skip = '', hiddenSlide = false, heading = '', paragraph = '';
     const body: string[] = [];
-    let shape: { path: string; title: boolean; text: string } | undefined;
-    parse(targets.get(id)!, 'p:sld', {
+    const part = targets.get(id)!;
+    const content = media?.forPart(read, part);
+    const table = '/a:graphic/a:graphicData/a:tbl';
+    let shape: { path: string; title: boolean; text: string; rows?: string[][]; count?: number } | undefined;
+    let picture: { path: string; alt: string; image?: string; clip?: string; kind: MediaKind } | undefined;
+    let run = '', mark = '', link = '';
+    parse(part, 'p:sld', {
       open(path, tag) {
         if (skip) return;
         const attrs = tag.attributes;
@@ -504,22 +716,75 @@ function readPresentation(data: Buffer, fallback: string): Preview {
           skip = path.endsWith('/p:cNvPr') ? path.slice(0, path.lastIndexOf('/p:nv')) : path;
         } else if (/^p:sld\/p:cSld\/p:spTree(?:\/p:grpSp)*\/p:(sp|graphicFrame)$/.test(path)) {
           shape = { path, title: false, text: '' };
+        } else if (content && /^p:sld\/p:cSld\/p:spTree(?:\/p:grpSp)*\/p:pic$/.test(path)) {
+          picture = { path, alt: '', kind: 'image' };
+        } else if (picture) {
+          const local = path.slice(picture.path.length);
+          if (local === '/p:nvPicPr/p:cNvPr') picture.alt = attrs.descr?.value || attrs.title?.value || '';
+          if (local === '/p:blipFill/a:blip') picture.image = relationId(tag, 'embed');
+          if (local === '/p:nvPicPr/p:nvPr/a:videoFile' || local === '/p:nvPicPr/p:nvPr/a:audioFile') {
+            picture.kind = tag.local === 'audioFile' ? 'audio' : 'video';
+            picture.clip = relationId(tag, 'link');
+          }
+          if (tag.uri === 'http://schemas.microsoft.com/office/powerpoint/2010/main' && tag.local === 'media' &&
+              local.startsWith('/p:nvPicPr/p:nvPr/p:extLst/p:ext/')) {
+            if (picture.kind === 'image') picture.kind = 'media';
+            picture.clip = relationId(tag, 'embed') || picture.clip;
+          }
         } else if (shape) {
           const local = path.slice(shape.path.length);
           if (local === '/p:nvSpPr/p:nvPr/p:ph') shape.title = ['title', 'ctrTitle'].includes(attrs.type?.value);
-          if (local === '/p:txBody/a:p' || local === '/a:graphic/a:graphicData/a:tbl/a:tr/a:tc/a:txBody/a:p') {
+          if (content && local === table) shape.rows = [];
+          if (shape.rows && local === table + '/a:tr') shape.rows.push([]);
+          if (local === '/p:txBody/a:p' || local === table + '/a:tr/a:tc/a:txBody/a:p') {
             paragraph = path;
             if (shape.text) shape.text += '\n\n';
           } else if (path === paragraph + '/a:br') shape.text += '\n';
+          else if (content && paragraph && !shape.title) {
+            if (path === paragraph + '/a:pPr/a:buChar') shape.text += '- ';
+            if (path === paragraph + '/a:pPr/a:buAutoNum') {
+              const start = attrs.startAt?.value;
+              shape.count = start && /^\d{1,8}$/.test(start) ? Number(start) : (shape.count ?? 0) + 1;
+              shape.text += shape.count + '. ';
+            }
+            if (path === paragraph + '/a:r/a:rPr') {
+              if (/^(1|true|on)$/i.test(attrs.b?.value)) mark = '**';
+              else if (/^(1|true|on)$/i.test(attrs.i?.value)) mark = '*';
+              else if (/^(sngStrike|dblStrike)$/.test(attrs.strike?.value)) mark = '~~';
+            }
+            if (path === paragraph + '/a:r/a:rPr/a:highlight') mark = '==';
+            if (path === paragraph + '/a:r/a:rPr/a:hlinkClick') {
+              const ref = relationId(tag);
+              if (ref) link = content.link(ref);
+            }
+          }
         }
       },
       text(path, value) {
-        if (shape && !skip && (path === paragraph + '/a:r/a:t' || path === paragraph + '/a:fld/a:t')) shape.text += value;
+        if (shape && !skip && path === paragraph + '/a:r/a:t') run += value;
+        if (shape && !skip && path === paragraph + '/a:fld/a:t') shape.text += value;
       },
       close(path) {
+        if (shape && path === paragraph + '/a:r') {
+          if (!skip) shape.text += formatted(run, mark, link);
+          if (shape.text.length > MAX_TEXT) throw new DocumentError(tooLong);
+          run = mark = link = '';
+        }
         if (path === paragraph) paragraph = '';
+        if (picture && path === picture.path) {
+          if (!skip) {
+            const ref = picture.kind === 'image' ? picture.image : picture.clip;
+            const markdown = content!.embed(ref, picture.alt, picture.kind);
+            if (markdown) body.push(markdown);
+          }
+          picture = undefined;
+        }
+        if (shape?.rows && path === shape.path + table + '/a:tr/a:tc') {
+          shape.rows.at(-1)?.push(shape.text);
+          shape.text = '';
+        }
         if (shape && path === shape.path) {
-          const text = shape.text.trim();
+          const text = shape.rows ? tableMarkdown(shape.rows) : shape.text.trim();
           if (!skip && text) {
             if (shape.title && !heading && text.length <= 160) heading = titleOf(text);
             else body.push(text);
@@ -536,15 +801,15 @@ function readPresentation(data: Buffer, fallback: string): Preview {
     size += markdown.length;
     if (size > MAX_TEXT) throw new DocumentError(tooLong);
     if (heading) assertTrainingMarkdown(heading);
-    assertTrainingMarkdown(markdown);
     lessons.push({ title: heading || 'Slide ' + (i + 1), markdown });
   }
   if (!lessons.length) throw new DocumentError('No visible slides with readable text were found. Add slide text before importing.');
-  const warnings = ['Only slide text was imported. Check reading order, lists and tables. Speaker notes, images, charts and media were omitted.'];
+  const warnings = [media ? 'Check slide reading order, lists and tables. Speaker notes, layouts, charts and animations were omitted.'
+    : 'Only slide text was imported. Check reading order, lists and tables. Speaker notes, images, charts and media were omitted.'];
   if (hidden) warnings.push('Hidden slides and shapes were skipped.');
   if (empty) warnings.push('Skipped ' + empty + (empty === 1 ? ' slide' : ' slides') +
     ' without readable text. Check the original for missing instructions.');
-  return { title: titleOf(fallback), lessons, warnings };
+  return checkedPreview({ title: titleOf(fallback), lessons, warnings }, media);
 }
 
 async function readPdf(data: Buffer, warnings: string[]): Promise<Block[]> {
@@ -581,7 +846,7 @@ async function readPdf(data: Buffer, warnings: string[]): Promise<Block[]> {
 }
 
 /** Bound CPU time and heap for compressed documents. No secrets or file paths are sent to the parser. */
-function readBinary(data: Buffer, extension: string, fallback: string): Promise<Preview> {
+function readBinary(data: Buffer, extension: string, fallback: string, rich: boolean): Promise<Preview> {
   return new Promise((resolve, reject) => {
     const child = fork(fileURLToPath(import.meta.url), ['--extract-training-document'], {
       execArgv: ['--max-old-space-size=128', '--disallow-code-generation-from-strings'],
@@ -597,17 +862,18 @@ function readBinary(data: Buffer, extension: string, fallback: string): Promise<
       if (response.preview) resolve(response.preview);
       else reject(new DocumentError(response.error || unreadable));
     });
-    child.send({ data, extension, fallback });
+    child.send({ data, extension, fallback, rich });
   });
 }
 
 if (process.send && process.argv[2] === '--extract-training-document') {
-  process.once('message', async ({ data, extension, fallback }) => {
+  process.once('message', async ({ data, extension, fallback, rich }) => {
     try {
       const warnings: string[] = [];
+      const media = rich && extension !== '.pdf' ? new OfficeMedia() : undefined;
       const preview = extension === '.pptx'
-        ? readPresentation(data, fallback)
-        : splitLessons(extension === '.pdf' ? await readPdf(data, warnings) : readWord(data, warnings), fallback, warnings);
+        ? readPresentation(data, fallback, media)
+        : splitLessons(extension === '.pdf' ? await readPdf(data, warnings) : readWord(data, warnings, media), fallback, warnings, media);
       process.send!({ preview });
     } catch (error) {
       process.send!({ error: error instanceof DocumentError ? error.message : unreadable });
@@ -616,7 +882,7 @@ if (process.send && process.argv[2] === '--extract-training-document') {
   });
 }
 
-export async function previewDocument(input: { filename: string; data: Buffer }): Promise<Preview> {
+export async function previewDocument(input: { filename: string; data: Buffer }, { rich = false }: { rich?: boolean } = {}): Promise<Preview> {
   const { filename, data } = input;
   if (!data.length) throw new DocumentError('Choose a document that contains text.');
   if (data.length > 10 * 1024 * 1024) throw new DocumentError('Choose a document no larger than 10 MiB.');
@@ -625,7 +891,7 @@ export async function previewDocument(input: { filename: string; data: Buffer })
   const fallback = name.slice(0, -extension.length).trim();
   if (extension === '.doc') throw new DocumentError('Save the older Word document as .docx first.');
   if (extension === '.ppt') throw new DocumentError('Save the older PowerPoint presentation as .pptx first.');
-  if (['.docx', '.pdf', '.pptx'].includes(extension)) return readBinary(data, extension, fallback);
+  if (['.docx', '.pdf', '.pptx'].includes(extension)) return readBinary(data, extension, fallback, rich);
   if (extension === '.csv' || extension === '.tsv') return spreadsheet(decode(data), extension === '.csv' ? ',' : '\t', fallback);
   if (!['.md', '.markdown', '.txt'].includes(extension)) throw new DocumentError('Choose a DOCX, PPTX, PDF, Markdown, CSV, TSV or UTF-8 text file.');
   return splitLessons(textBlocks(decode(data)), fallback, []);

@@ -37,8 +37,9 @@ async function fixture(t: TestContext) {
     state.reads++;
     assert.deepEqual(params, [path, space]);
     assert.match(sql, /FROM learning_paths WHERE id = \$1 AND space_id = \$2/);
-    assert.match(sql, /LEFT JOIN pages p ON p.space_id = lp.space_id/);
-    assert.match(sql, /p.deleted_at IS NULL AND NOT p.is_template/);
+    assert.match(sql, /LEFT JOIN guidance_pages p ON p.space_id = lp.space_id/);
+    assert.match(sql, /NOT p.superseded AND NOT p.is_template/);
+    assert.match(sql, /managed.path_id=\$1/);
     assert.match(sql, /WITH ORDINALITY/);
     assert.match(sql, /ORDER BY pos/);
     return { rows: [source] };

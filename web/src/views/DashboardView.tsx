@@ -4,10 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
-import { dueInfo, lessonUrl, partitionEditions, type Assignment, type TaskList, pathUrl } from '../lib/learningPaths';
+import { lessonUrl, type TaskList } from '../lib/learningPaths';
+import { useProcedureSchedule, useScheduleRefresh } from '../lib/procedureSchedule';
+import { homeAgenda } from '../lib/homeAgenda';
+import HomeAgenda from '../components/HomeAgenda';
 import PracticeLink from '../components/PracticeLink';
 import AssignmentLink from '../components/AssignmentLink';
-import { EditionAssignments } from '../components/EditionAssignmentLink';
 import { useApp } from '../stores/app';
 import Mascot, { DEFAULT_MASCOT, type MascotConfig } from '../components/Mascot';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, DitherHeatmap } from '../components/DitherChart';
@@ -17,7 +19,7 @@ import LessonIllustration from '../components/LessonIllustration';
 import ErrorBoundary from '../components/ErrorBoundary';
 import Checklist from '../components/onboarding/Checklist';
 import {
-  Plug, Activity, FileText, BookOpen, Database, ArrowRight, TrendingUp, Zap, NotebookPen, Square, Flame, Route, Wrench,
+  Plug, Activity, FileText, BookOpen, Database, ArrowRight, TrendingUp, Zap, NotebookPen, Square, Flame, Wrench,
 } from 'lucide-react';
 
 interface Suggestion {
@@ -112,37 +114,6 @@ function BriefCard({ spaceId, canWrite, brief }: { spaceId: string; canWrite: bo
   );
 }
 
-function NextLesson({ spaceId, path, assigned }: { spaceId: string; path: Assignment; assigned: boolean }) {
-  const due = path.due_date && dueInfo(path.due_date, path.done < path.total);
-  return (
-    <section aria-label="Next lesson" className="flex items-center justify-between gap-5 rounded-2xl border border-set-accent/25 bg-set-accent/[.065] p-5 sm:p-7">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-          <span className="inline-flex items-center gap-2 font-semibold text-set-accent">
-            <Route size={17} aria-hidden />{assigned ? 'Assigned to you' : 'Continue learning'}
-          </span>
-          {due && <time dateTime={path.due_date!} className={due.overdue ? 'font-medium text-set-err' : 'text-set-dim'}>{due.label}</time>}
-        </div>
-        <h2 className="mt-4 break-words text-2xl font-semibold leading-tight tracking-tight sm:text-[1.7rem]">
-          <Link className="hover:underline underline-offset-4" to={pathUrl(spaceId, path.id)}>{path.title}</Link>
-        </h2>
-        <div className="my-4 flex max-w-sm flex-wrap items-center gap-x-3 gap-y-1">
-          <div aria-hidden className="h-1.5 min-w-16 flex-1 overflow-hidden rounded-full bg-set-text/10">
-            <div className="h-full origin-left rounded-full bg-set-accent" style={{ width: (100 * path.done / path.total) + '%' }} />
-          </div>
-          <span className="text-sm text-set-dim tabular-nums">{path.done} of {path.total} lessons complete</span>
-        </div>
-        <Link className="set-btn-primary group inline-flex min-h-11 max-w-full items-center gap-3 py-2.5"
-          to={lessonUrl(spaceId, path.id, path.nextPageId!, path.nextIndex!)}>
-          <span className="min-w-0 break-words">{path.done ? 'Resume' : 'Start'} {path.nextPageTitle || 'Untitled'}</span>
-          <ArrowRight aria-hidden className="shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" size={17} />
-        </Link>
-      </div>
-      <LessonIllustration />
-    </section>
-  );
-}
-
 export default function DashboardView() {
   const { spaceId } = useParams();
   const userId = useApp(s => s.user?.id);
@@ -150,15 +121,16 @@ export default function DashboardView() {
 }
 
 function Dashboard({ spaceId }: { spaceId: string }) {
-  const navigate = useNavigate();
   const user = useApp((s) => s.user);
   const spaces = useApp((s) => s.spaces);
   const pages = useApp((s) => s.pages);
   const pathsEnabled = useApp(s => s.surfaces.paths);
-  const simple = useApp(s => s.shellMode === 'simple');
+  const schedule = useProcedureSchedule(pathsEnabled ? spaceId : null);
   const [stats, setStats] = useState<{ pages: number; notebooks: number; databases: number }>();
   const { data: tasks, loading, error, reload } = useApiResource<TaskList>(`/spaces/${spaceId}/mytasks`);
   const brief = useApiResource<{ brief: Brief }>(`/spaces/${spaceId}/brief`);
+  const reloadLearning = useCallback(() => { reload(); brief.reload(); }, [reload, brief.reload]);
+  useScheduleRefresh(reloadLearning);
   const usage = useApiResource<Usage>(`/spaces/${spaceId}/mcp/stats`);
   const activity = useApiResource<Heatmap>(`/spaces/${spaceId}/activity/heatmap`);
   const heatmap = activity.data;
@@ -182,20 +154,21 @@ function Dashboard({ spaceId }: { spaceId: string }) {
   }, [loadStats]);
   const refresh = () => {
     reload();
+    schedule.reload();
     brief.reload();
     usage.reload();
     activity.reload();
     return loadStats();
   };
 
-  const assigned = tasks?.paths ?? [];
-  const started = tasks?.started ?? [];
-  const { pending: editions } = partitionEditions(pathsEnabled ? tasks?.editionAssignments : undefined);
-  const hasLearning = !!(assigned.length || started.length || editions.length || tasks?.practice?.due);
+  const started = pathsEnabled ? tasks?.started ?? [] : [];
+  const agenda = homeAgenda(spaceId, pathsEnabled ? tasks : undefined, schedule.data?.tasks);
+  const hasLearning = !!(agenda.required.length || agenda.upcoming.length || agenda.missed.length ||
+    agenda.finished || started.length || tasks?.practice?.due);
   const taskItems = tasks?.tasks ?? [];
-  const preview = assigned.slice(0, 4);
-  const next = [...preview, ...started].find(p => p.nextPageId && p.nextIndex != null && p.done < p.total);
-  const overdue = assigned.filter(p => p.due_date && dueInfo(p.due_date, p.done < p.total).overdue);
+  const compact = hasLearning && !tasks?.practice && !started.length && !taskItems.length;
+  const overdue = agenda.required.some(item => item.late);
+  const waiting = (loading && !tasks) || (schedule.loading && !schedule.data);
   const today = new Date();
   const greeting = today.getHours() < 12 ? 'Good morning' : today.getHours() < 18 ? 'Good afternoon' : 'Good evening';
 
@@ -232,18 +205,25 @@ function Dashboard({ spaceId }: { spaceId: string }) {
             <p className="mb-2 text-sm text-set-dim">
               {today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
             </p>
-            <h1 className="set-display text-4xl sm:text-5xl">{greeting}{user?.name && ', ' + user.name.trim().split(/\s/)[0]}</h1>
+            <h1 className="set-display text-3xl [overflow-wrap:anywhere] min-[390px]:text-4xl sm:text-5xl">{greeting}{user?.name && ', ' + user.name.trim().split(/\s/)[0]}</h1>
           </div>
-          <div className={simple ? 'hidden items-center gap-4 md:flex' : 'flex items-center gap-4'}>
-            <Mascot config={mascot} mood={overdue.length ? 'thinking' : 'idle'} size={40} />
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            {pathsEnabled && canWrite && <Link className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+              to={base + '/paths?alignment'}>Team follow-up</Link>}
+            <Mascot config={mascot} mood={overdue ? 'thinking' : 'idle'} size={40} />
             <Link className="set-btn inline-flex min-h-11 items-center gap-3 text-sm" to={base + '/tasks'}>
               My Tasks <ArrowRight size={16} aria-hidden />
             </Link>
           </div>
         </div>
 
-        {spaceId && <Intelligence key={"intel"+spaceId} spaceId={spaceId}/>}
-        {spaceId && <ConnectDevices key={spaceId} spaceId={spaceId} workspace={space?.name||"this workspace"}/>}
+        {waiting && <p role="status" className="py-6 text-sm text-set-dim">Loading your assignments…</p>}
+        {(error || schedule.error) && <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 border-y border-set-border py-4 text-sm">
+          <span className="min-w-0 flex-1">{error ? (tasks ? 'Couldn’t refresh your assignments. Showing the last update.' : 'Couldn’t load your assignments.')
+            : 'Couldn’t load procedure updates. Some required work may be missing.'}</span>
+          <button type="button" className="set-btn min-h-11" onClick={() => { reload(); schedule.reload(); }}>Retry</button>
+        </div>}
+        {!waiting && pathsEnabled && <HomeAgenda agenda={agenda} spaceId={spaceId} />}
         <nav aria-label="Workspace shortcuts" className="set-home-actions">
           <Link to={base+'/pages'}><FileText size={19}/>Pages</Link>
           <Link to={base+'/activity'}><Activity size={19}/>Activity</Link>
@@ -251,18 +231,9 @@ function Dashboard({ spaceId }: { spaceId: string }) {
           <Link to={base+(pathsEnabled?'/paths':'/notebooks')}><BookOpen size={19}/>{pathsEnabled?'Training':'Notebooks'}</Link>
         </nav>
         <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1.9fr)_minmax(16rem,1fr)] xl:gap-12">
-          <div className="min-w-0">
-            {loading && !tasks && <p role="status" className="py-6 text-sm text-set-dim">Loading your assignments…</p>}
-            {error && <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 border-y border-set-border py-4 text-sm">
-              <span className="min-w-0 flex-1">{tasks ? 'Couldn’t refresh your assignments. Showing the last update.' : 'Couldn’t load your assignments.'}</span>
-              <button type="button" className="set-btn min-h-11" onClick={reload}>Retry</button>
-            </div>}
-            {next && <NextLesson spaceId={spaceId} path={next} assigned={preview.includes(next)} />}
+          <div className="min-w-0 empty:hidden">
             {tasks?.practice && <PracticeLink spaceId={spaceId} practice={tasks.practice} />}
-            {!!editions.length && <div className="mt-7 first:mt-0">
-              <EditionAssignments spaceId={spaceId} assignments={editions} limit={3} />
-            </div>}
-            {tasks && !hasLearning && (
+            {tasks && !waiting && !error && !schedule.error && !hasLearning && (
               <section className="flex items-center justify-between gap-4 rounded-2xl border border-set-border bg-set-panel p-5 sm:p-7">
                 <div className="min-w-0">
                   <h2 className="text-xl font-semibold">{importReady ? 'Create a learning path' : pathsEnabled ? 'Explore learning paths' : 'Explore your notebooks'}</h2>
@@ -279,25 +250,15 @@ function Dashboard({ spaceId }: { spaceId: string }) {
                 <LessonIllustration />
               </section>
             )}
-            {[
-              { label: 'My assignments', paths: preview, total: assigned.length },
-              { label: 'Continue learning', paths: started.slice(0, 3), total: started.length },
-            ].map(({ label, paths, total }) => {
-              const items = paths.filter(path => path !== next);
-              if (!items.length) return null;
-              return (
-                <section key={label} className="mt-7">
-                  <h2 className="border-b border-set-border pb-2 text-lg font-semibold">{label}</h2>
-                  <div className="divide-y divide-set-border">
-                    {items.map(path => <AssignmentLink key={path.id} spaceId={spaceId} path={path} />)}
-                  </div>
-                  {total > paths.length && <button className="set-btn-ghost flex min-h-11 items-center gap-2 text-sm"
-                    onClick={() => navigate(base + '/tasks')}>
-                    {label === 'My assignments' ? 'View all ' + total + ' assignments' : 'View all paths in progress'} <ArrowRight size={15} aria-hidden />
-                  </button>}
-                </section>
-              );
-            })}
+            {!!started.length && <section className="mt-7 first:mt-0">
+              <h2 className="border-b border-set-border pb-2 text-lg font-semibold">Continue learning</h2>
+              <div className="divide-y divide-set-border">
+                {started.slice(0,3).map(path => <AssignmentLink key={path.id} spaceId={spaceId} path={path} />)}
+              </div>
+              {started.length > 3 && <Link className="inline-flex min-h-11 items-center gap-2 text-sm" to={base + '/tasks'}>
+                View all paths in progress <ArrowRight size={15} aria-hidden />
+              </Link>}
+            </section>}
             {!!taskItems.length && (
               <section className="mt-7">
                 <div className="flex items-center justify-between gap-2 border-b border-set-border">
@@ -317,7 +278,9 @@ function Dashboard({ spaceId }: { spaceId: string }) {
               </section>
             )}
           </div>
-          <div className="min-w-0 space-y-7">
+          <div className={compact
+            ? 'col-span-full grid min-w-0 items-start gap-7 lg:grid-cols-2 xl:gap-x-12'
+            : 'min-w-0 space-y-7'}>
             <BriefCard spaceId={spaceId} canWrite={canWrite} brief={brief.data?.brief} />
             <section>
               <h2 className="mb-2 text-lg font-semibold">Recent pages</h2>
@@ -351,6 +314,10 @@ function Dashboard({ spaceId }: { spaceId: string }) {
             </section>
             <Checklist spaceId={spaceId} role={space?.role} />
           </div>
+        </div>
+        <div className="mt-7">
+          <Intelligence key={"intel"+spaceId} spaceId={spaceId}/>
+          <ConnectDevices key={spaceId} spaceId={spaceId} workspace={space?.name||"this workspace"}/>
         </div>
         {(heatmap?.days?.length || mcpData.length) ? (
           <div className="mt-10 border-t border-set-border pt-6">

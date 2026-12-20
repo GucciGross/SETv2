@@ -1,4 +1,4 @@
-import { lessonLimit, sourceError, startDraft, textLimit, type TrainingDraft, type TrainingPreview } from './trainingImport';
+import { copyAssets, formattingError, lessonLimit, sourceError, startDraft, textLimit, type TrainingDraft, type TrainingPreview } from './trainingImport';
 
 type PreviewState = { draft: TrainingDraft; warnings: string[] };
 export interface SourceResult { name: string; count: number }
@@ -41,7 +41,8 @@ export async function previewSources(
   const remaining = Math.max(0, lessonLimit - (existing?.draft.lessons.length ?? 0));
   if (files.length > remaining) throw fileError(files[remaining], tooManyLessons);
 
-  let draft = existing && structuredClone(existing.draft);
+  let draft = existing && { ...existing.draft, ...copyAssets(existing.draft.assets), lessons: structuredClone(existing.draft.lessons) };
+  const assets = new Map(draft?.assets?.map(asset => [asset.id, asset]));
   const warnings = new Set(existing?.warnings);
   let total = draft?.lessons.reduce((sum, lesson) => sum + lesson.markdown.length, 0) ?? 0;
   for (const [index, file] of files.entries()) {
@@ -58,9 +59,26 @@ export async function previewSources(
     if (total > textLimit) throw fileError(file, 'Shorten the combined lesson text to 200,000 characters.');
     for (const warning of preview.warnings) warnings.add(warning);
     if (warnings.size > 40) throw fileError(file, 'This draft has more than 40 warnings. Import fewer documents at once.');
+    for (const asset of incoming.assets ?? []) {
+      const existingAsset = assets.get(asset.id);
+      if (!existingAsset) assets.set(asset.id, asset);
+      else if (asset.data !== existingAsset.data || asset.mime !== existingAsset.mime) {
+        throw fileError(file, 'Two different files have the same media ID. Export the source course again.');
+      }
+    }
+    let bytes = 0;
+    for (const { data } of assets.values()) {
+      bytes += data.length * 3 / 4 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
+    }
+    if (assets.size > 100 || bytes > 32 * 1024 * 1024) {
+      throw fileError(file, 'Use at most 100 media files and 32 MiB of media per path.');
+    }
 
     if (draft) draft.lessons.push(...incoming.lessons);
     else draft = incoming;
+    const issue = formattingError(draft.lessons);
+    if (issue) throw fileError(file, issue);
+    if (assets.size) draft.assets = [...assets.values()];
     // A file is ready only once its lessons pass the combined limits, too.
     onReady?.({ name: file.name, count: incoming.lessons.length });
   }

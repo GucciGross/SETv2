@@ -47,6 +47,7 @@ test('a human learner commits one decision per release and window, including on 
     CREATE TABLE users(id uuid PRIMARY KEY);
     CREATE TABLE spaces(id uuid PRIMARY KEY, name text DEFAULT 'Lab');
     CREATE TABLE pages(id uuid PRIMARY KEY);
+    CREATE TABLE decks(id uuid PRIMARY KEY,space_id uuid,kind text,notebook_id uuid,items jsonb,title text,created_at timestamptz,page_id uuid);
     CREATE TABLE settings(space_id uuid, data jsonb);
     CREATE TABLE memberships(space_id uuid, user_id uuid, role text, created_at timestamptz DEFAULT now(),
       custom_roles uuid[] DEFAULT '{}', overrides jsonb DEFAULT '{}');
@@ -55,7 +56,7 @@ test('a human learner commits one decision per release and window, including on 
     sql('005_team') +
     sql('110_path_editions') + sql('114_edition_assignments') + sql('125_mobile') +
     sql('135_member_lifecycle') + sql('137_procedure_releases') + sql('139_procedure_decisions') +
-    sql('140_procedure_followups'));
+    sql('140_procedure_followups') + sql('145_procedure_lessons') + sql('146_procedure_study_decks'));
   const query = (text: string, args?: unknown[]) => db.query(text, args);
   const client = { query, release() {} };
   t.mock.method(pool, 'query', query);
@@ -156,7 +157,6 @@ test('a human learner commits one decision per release and window, including on 
         ({ pageId, recall: { question: 'Which cart?', answer: 'Cart A' } })))}';
       CREATE TABLE path_progress(path_id uuid,user_id uuid,item_index int,done boolean,updated_at timestamptz);
       INSERT INTO path_progress SELECT '${path}','${learner}',i,true,now() FROM generate_series(0,2) i;
-      CREATE TABLE decks(id uuid PRIMARY KEY,space_id uuid,kind text,notebook_id uuid,items jsonb,title text,created_at timestamptz);
       CREATE TABLE h5p_activities(id uuid,space_id uuid,draft_revision int,archived boolean);
       INSERT INTO h5p_activities VALUES ('${activity}','${space}',1,false);` +
       sql('023_quiz_integrity') + sql('103_lesson_practice') + sql('108_adaptive_practice'));

@@ -170,6 +170,7 @@ test('approved guidance survives live edits, filters retired copies and respects
     await db.exec(sql('139_procedure_decisions'));
     await db.exec(sql('141_procedure_repairs'));
     await db.exec(sql('142_restored_path_lessons'));
+    await db.exec(sql('146_procedure_study_decks'));
     const migration = sql('132_agent_operations');
     await db.exec(migration.slice(migration.indexOf('CREATE TABLE training_rules'), migration.indexOf('CREATE TABLE agent_watches')));
     t.mock.method(pool, 'connect', async () => ({

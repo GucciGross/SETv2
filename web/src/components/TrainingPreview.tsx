@@ -1,13 +1,79 @@
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Eye, X } from 'lucide-react';
 import { mdToDoc, type TNode } from '../lib/markdown';
-import type { TrainingDraft } from '../lib/trainingImport';
+import { referencedAssets, type Lesson, type TrainingAsset, type TrainingDraft } from '../lib/trainingImport';
 import type { Recall } from '../lib/learningPaths';
+import type { ProcedureLesson } from '../lib/procedureUpdate';
 
-// Use the page parser, but never mount the reader's networked block references,
-// media or navigable links. Only text and known formatting reach the DOM.
-function renderNode(node: TNode): ReactNode {
-  const children = node.content?.map((child, i) => <Fragment key={i}>{renderNode(child)}</Fragment>);
+function externalAddress(value: string) {
+  if (!/^https?:\/\//i.test(value) || /[\s\\]/.test(value)) return;
+  try {
+    const url = new URL(value);
+    if (!url.username && !url.password) return url;
+  } catch { /* Keep an invalid link inert. */ }
+}
+
+function LessonMedia({node}: {node: TNode}) {
+  const [failed, setFailed] = useState(false);
+  const src = String(node.attrs?.src ?? '');
+  const kind = node.type === 'youtube' ? 'video' : node.type;
+  const alt = String(node.attrs?.alt || node.attrs?.title || '');
+  const url = externalAddress(src);
+  if (url) return <a href={url.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
+    className="inline-flex min-h-11 items-center gap-2 underline underline-offset-4">
+    Open {alt || kind} on {url.hostname} ↗
+  </a>;
+  if (!/^\/api\/files\/[0-9a-f-]{36}$/i.test(src)) return <span>{alt || 'Media unavailable'}</span>;
+  if (failed) return <span className="text-set-warn" role="status">{alt || kind} unavailable.{' '}
+    <a className="underline" href={src} target="_blank" rel="noopener noreferrer">Open file</a></span>;
+  const onError = () => setFailed(true);
+  if (kind === 'image') return <a href={src} target="_blank" rel="noopener noreferrer" title="Open full image">
+    <img alt={alt || 'Lesson image'} src={src} onError={onError} loading="lazy" decoding="async" className="object-contain" />
+  </a>;
+  const props = {src, controls:true,preload:'none',onError, 'aria-label':alt || 'Lesson '+kind,
+    className:'my-3 block w-full max-w-full rounded-lg'};
+  return kind === 'audio' ? <audio {...props} /> : <video {...props} playsInline />;
+}
+
+type LocalMedia = Map<string, { url: string; kind: string }>;
+const safeMedia = /^(?:image\/(?:png|jpeg|gif|webp|avif)|audio\/(?:mpeg|wav|x-wav|ogg|mp4|webm)|video\/(?:mp4|webm|ogg))$/;
+
+export function DraftLessonBody({ lesson: { content, markdown }, assets }: { lesson: Lesson; assets?: TrainingAsset[] }) {
+  const [media, setMedia] = useState<LocalMedia>();
+  const document = useMemo(() => {
+    try { return content ?? mdToDoc(markdown); }
+    catch { /* Show the source while a Markdown edit is incomplete. */ }
+  }, [content, markdown]);
+
+  // Decode each distinct file once for this lesson. No import-supplied URL
+  // reaches an element, even when someone edits the Markdown in the draft.
+  useEffect(() => {
+    if (!document || !assets?.length) return;
+    const urls: LocalMedia = new Map();
+    for (const { id, data, mime } of referencedAssets([{ content: document, markdown }], assets)) {
+      if (!safeMedia.test(mime) || !/^[a-f0-9]{64}$/.test(id)) continue;
+      try {
+        const bytes = atob(data);
+        const buffer = new Uint8Array(bytes.length);
+        for (let i = 0; i < bytes.length; i++) buffer[i] = bytes.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([buffer], { type: mime }));
+        urls.set('media/' + id, { url, kind: mime.split('/')[0] });
+      } catch { /* Leave undecodable media inert. */ }
+    }
+    setMedia(urls);
+    return () => urls.forEach(({ url }) => URL.revokeObjectURL(url));
+  }, [document, markdown, assets]);
+
+  if (!document) return <p className="whitespace-pre-wrap">{markdown}</p>;
+  if (!markdown.trim() && !content) return <p className="text-set-dim">No lesson text yet.</p>;
+  return <>{renderNode(document, media)}</>;
+}
+
+// Only a server-reviewed snapshot may activate workspace files and links.
+// Drafts can render bundled bytes only. No editor plugin or frame is mounted.
+function renderNode(node: TNode, source?: 'reviewed' | LocalMedia): ReactNode {
+  const reviewed = source === 'reviewed';
+  const children = node.content?.map((child, i) => <Fragment key={i}>{renderNode(child,source)}</Fragment>);
   switch (node.type) {
     case 'text': {
       let text: ReactNode = node.text;
@@ -15,8 +81,18 @@ function renderNode(node: TNode): ReactNode {
         if (mark.type === 'bold') text = <strong>{text}</strong>;
         if (mark.type === 'italic') text = <em>{text}</em>;
         if (mark.type === 'strike') text = <s>{text}</s>;
+        if (mark.type === 'underline') text = <u>{text}</u>;
+        if (mark.type === 'subscript') text = <sub>{text}</sub>;
+        if (mark.type === 'superscript') text = <sup>{text}</sup>;
         if (mark.type === 'highlight') text = <mark>{text}</mark>;
         if (mark.type === 'code') text = <code>{text}</code>;
+        if (!reviewed && mark.type === 'link') text = <span className="underline decoration-dotted underline-offset-4">{text}</span>;
+        if (reviewed && mark.type === 'link') {
+          const href = String(mark.attrs?.href ?? '');
+          if (externalAddress(href) || (/^(?:mailto:|tel:|#|\/(?!\/)|\.{1,2}\/)/i.test(href) && !/[\x00-\x1f\\]/.test(href)))
+            text = <a href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{text}</a>;
+        }
+        if (reviewed && mark.type === 'wikiLink') text = <span className="font-medium" title={mark.attrs?.target}>{text}</span>;
       }
       return text;
     }
@@ -26,7 +102,8 @@ function renderNode(node: TNode): ReactNode {
     case 'horizontalRule': return <hr />;
     case 'codeBlock': return <pre><code>{children}</code></pre>;
     case 'bulletList': return <ul>{children}</ul>;
-    case 'orderedList': return <ol>{children}</ol>;
+    case 'hardBreak': case 'hard_break': return <br />;
+    case 'orderedList': return <ol start={node.attrs?.start}>{children}</ol>;
     case 'listItem': return <li>{children}</li>;
     case 'taskList': return <ul data-type="taskList">{children}</ul>;
     case 'taskItem': return <li>
@@ -36,15 +113,27 @@ function renderNode(node: TNode): ReactNode {
     </li>;
     case 'table': return <div className="overflow-x-auto"><table><tbody>{children}</tbody></table></div>;
     case 'tableRow': return <tr>{children}</tr>;
-    case 'tableHeader': return <th>{children}</th>;
-    case 'tableCell': return <td>{children}</td>;
+    case 'tableHeader': case 'tableCell': {
+      const Cell = node.type === 'tableHeader' ? 'th' : 'td';
+      return <Cell colSpan={node.attrs?.colspan} rowSpan={node.attrs?.rowspan}
+        style={{textAlign:node.attrs?.alignment ?? undefined}}>{children}</Cell>;
+    }
     case 'blockRef': return <p className="text-set-dim">Referenced content is hidden in preview.</p>;
-    case 'image': case 'youtube': return <span className="text-set-dim">[Media omitted]</span>;
+    case 'image': case 'youtube': case 'audio': case 'video': {
+      if (reviewed) return <LessonMedia key={node.attrs?.src} node={node} />;
+      const asset = source?.get(node.attrs?.src);
+      const label = String(node.attrs?.alt || node.attrs?.title || 'Lesson ' + node.type);
+      if (!asset || asset.kind !== node.type) return <span className="text-set-dim">[{label} unavailable]</span>;
+      if (node.type === 'image') return <img alt={label} src={asset.url} decoding="async" className="object-contain" />;
+      const props = { src: asset.url, controls: true, preload: 'none', 'aria-label': label, className: 'my-3 block w-full rounded-lg' };
+      return node.type === 'audio' ? <audio {...props} /> : <video {...props} playsInline />;
+    }
     default: return children;
   }
 }
 
-export function lessonBody(markdown: string) {
+export function lessonBody(markdown: string, content?: TNode) {
+  if (content?.type === 'doc') return renderNode(content, 'reviewed');
   if (!markdown.trim()) return <p className="text-set-dim">No lesson text yet.</p>;
   try {
     return renderNode(mdToDoc(markdown));
@@ -52,6 +141,16 @@ export function lessonBody(markdown: string) {
     // A draft may contain unfinished Markdown. Keep the original readable.
     return <p className="whitespace-pre-wrap">{markdown}</p>;
   }
+}
+
+export function ReviewedLesson({lesson}:{lesson?:ProcedureLesson}) {
+  const [open,setOpen]=useState(false);
+  if (!lesson) return null;
+  return <details className="mt-2 border-t border-set-border text-sm [overflow-wrap:anywhere]"
+    onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary className="min-h-11 cursor-pointer py-3 font-medium">Review lesson · {lesson.title}</summary>
+    {open && <div className="prose-set pb-3 text-base leading-relaxed">{lessonBody(lesson.markdown,lesson.content)}</div>}
+  </details>;
 }
 
 function RecallPreview({ recall }: { recall: Recall }) {
@@ -147,7 +246,9 @@ function PreviewDialog({ draft, index, close }: Props & { close: () => void }) {
         {lesson.title.trim() || 'Untitled lesson'}
       </h2>
       {lesson.note?.trim() && <p className="mt-5 whitespace-pre-wrap border-l-2 border-set-accent pl-4 leading-relaxed">{lesson.note.trim()}</p>}
-      <div className="prose-set mt-5 text-base leading-relaxed">{lessonBody(lesson.markdown)}</div>
+      <div className="prose-set mt-5 text-base leading-relaxed">
+        <DraftLessonBody key={step} lesson={lesson} assets={draft.assets} />
+      </div>
       {lesson.recall && <section key={step} className="mt-8 border-t border-set-border pt-6">
         <RecallPreview recall={lesson.recall} />
       </section>}

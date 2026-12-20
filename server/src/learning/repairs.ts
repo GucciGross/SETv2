@@ -8,7 +8,7 @@ const uuid = z.string().uuid().toLowerCase();
 export const targetSchema = z.object({
   spaceId: uuid,
   releaseId: uuid,
-  kind: z.enum(['page', 'path', 'quiz', 'activity', 'rule']),
+  kind: z.enum(['page', 'path', 'quiz', 'flashcards', 'studyguide', 'audio', 'activity', 'rule']),
   id: uuid,
 });
 type Target = z.infer<typeof targetSchema>;
@@ -29,11 +29,20 @@ const quiz = z
   )
   .min(1)
   .max(100);
+const text = z.string().trim().min(1).max(4000);
+const study = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('flashcards'), cards: z.array(
+    z.object({ front: text, back: text }).strict()).min(1).max(40) }).strict(),
+  z.object({ kind: z.literal('studyguide'), markdown: z.string().trim().min(1).max(100000) }).strict(),
+  z.object({ kind: z.literal('audio'), segments: z.array(
+    z.object({ speaker: z.enum(['Host', 'Expert']), text }).strict()).min(1).max(40) }).strict(),
+]);
 const confirmation = z
   .object({
     digest: digestSchema,
     action: z.enum(['restore', 'retire']),
     quiz: quiz.optional(),
+    study: study.optional(),
   })
   .strict();
 type Step = { pageId: string; note?: string; recall?: { question: string; answer: string } };
@@ -42,6 +51,7 @@ type Review = {
   material: string;
   instruction: string;
   quiz?: z.infer<typeof quiz>;
+  study?: z.infer<typeof study>;
 };
 type Details = {
   review: Review;
@@ -74,9 +84,9 @@ async function pathReview(db: PoolClient, t: Target, write: boolean): Promise<De
   const steps: Step[] = path.items;
   const { rows } = await db.query(
     `SELECT p.id,p.title,p.markdown,p.working_copy,p.superseded,
-       p.id=g.page_id OR EXISTS(SELECT 1 FROM procedure_materials m
-         WHERE m.release_id=g.release_id AND m.kind='page' AND m.target_id=p.id AND NOT m.excluded) affected
-     FROM guidance_pages p JOIN procedure_guidance g ON g.space_id=p.space_id AND g.release_id=$3
+       p.release_id=$3 OR EXISTS(SELECT 1 FROM procedure_materials m
+         WHERE m.release_id=$3 AND m.kind='page' AND m.target_id=p.id AND NOT m.excluded) affected
+     FROM guidance_pages p
      WHERE p.space_id=$1 AND p.id::text=ANY($2::text[]) AND NOT p.is_template ORDER BY p.id`,
     [t.spaceId, steps.map((i) => i.pageId.toLowerCase()), t.releaseId],
   );
@@ -144,9 +154,13 @@ async function inspect(
        AND decision='superseded'`,
       [...args, page.revision],
     );
+    const { rows: lessons } = await db.query<ApprovedProcedure>(
+      `SELECT page_id AS "pageId", path_id AS "pathId", title,markdown,
+        release_id AS "releaseId",edition_id AS "editionId" FROM procedure_guidance
+        WHERE space_id=$1 AND release_id=$2 ORDER BY page_id`,[t.spaceId,t.releaseId]);
     const conflict = dependenciesFor(
       { id: t.id, title: page.title, before: '', after: page.markdown },
-      [hold],
+      lessons,
       true,
     ).find((d) => d.conflict);
     const blocked = page.revision === hold.revision || !page.markdown.trim() || !!decision.rowCount;
@@ -164,20 +178,43 @@ async function inspect(
     };
   }
   if (t.kind === 'path') return pathReview(db, t, write);
-  if (t.kind === 'quiz') {
+  if (t.kind === 'quiz' || t.kind === 'flashcards' || t.kind === 'studyguide' || t.kind === 'audio') {
     const {
       rows: [deck],
     } = await db.query(
-      `SELECT title,items,settings,page_id FROM decks WHERE space_id=$1 AND id=$2 AND kind='quiz' ${lock}`,
-      args,
+      `SELECT title,items,settings,page_id FROM decks WHERE space_id=$1 AND id=$2 AND kind=$3 ${lock}`,
+      [...args, t.kind],
     );
     if (!deck) return unavailable();
     const {
       rows: [source],
     } = await db.query(
-      `SELECT title,markdown,working_copy,superseded FROM guidance_pages WHERE space_id=$1 AND id=$2 AND NOT is_template`,
+      `SELECT title,markdown,release_id,superseded FROM guidance_pages WHERE space_id=$1 AND id=$2 AND NOT is_template`,
       [t.spaceId, deck.page_id],
     );
+    const other = await db.query(
+      `SELECT 1 FROM procedure_repair_queue WHERE space_id=$1 AND target_id=$2 AND kind=$4 AND release_id<>$3`,
+      [...args, t.releaseId, t.kind],
+    );
+    const ready = source && !source.superseded;
+    const version = [deck, source, !!other.rowCount];
+    if (t.kind !== 'quiz') {
+      const parsed = study.safeParse({ ...deck.items, kind: t.kind });
+      const replace = parsed.success && ready && !other.rowCount;
+      const review: Review = {
+        material: [deck.title, source?.markdown].filter(Boolean).join('\n\n'),
+        action: !ready ? null : replace ? 'restore' : 'retire',
+        instruction: !ready
+          ? 'Restore the source page before reviewing this material.'
+          : other.rowCount
+            ? 'Close this hold. Another procedure still requires review.'
+            : !parsed.success
+              ? 'Keep this format retired. Generate a new copy from the approved lesson.'
+              : 'Check each line against the approved lesson. Save a new copy or retire this material. Prior reviews stay with the original.',
+      };
+      if (replace && parsed.success) review.study = parsed.data;
+      return { version, review, deck };
+    }
     const raw = Array.isArray(deck.items) ? deck.items : deck.items?.items;
     const parsed = quiz.safeParse(
       Array.isArray(raw) &&
@@ -187,11 +224,6 @@ async function inspect(
             : null,
         ),
     );
-    const other = await db.query(
-      `SELECT 1 FROM procedure_repair_queue WHERE space_id=$1 AND target_id=$2 AND kind='quiz' AND release_id<>$3`,
-      [...args, t.releaseId],
-    );
-    const ready = source && !source.working_copy && !source.superseded;
     const replace = parsed.success && ready && !other.rowCount;
     const review: Review = {
       material: [deck.title, source?.markdown].filter(Boolean).join('\n\n'),
@@ -205,7 +237,7 @@ async function inspect(
             : 'Correct the questions and answer keys. Save a separate quiz without the previous explanations. Original scores and enrollment rules remain separate.',
     };
     if (replace && parsed.success) review.quiz = parsed.data;
-    return { version: [deck, source, !!other.rowCount], review, deck };
+    return { version, review, deck };
   }
   const {
     rows: [row],
@@ -255,8 +287,8 @@ export async function repair(db: PoolClient, t: Target, user: string, write: boo
     rows: [hold],
   } = await db.query(
     `SELECT q.revision,g.title,g.markdown,g.path_id AS "pathId",g.page_id AS "pageId",
-       g.release_id AS "releaseId",g.edition_id AS "editionId" FROM procedure_repair_queue q
-     JOIN procedure_guidance g ON g.release_id=q.release_id AND g.space_id=q.space_id
+       g.id AS "releaseId",g.edition_id AS "editionId" FROM procedure_repair_queue q
+     JOIN procedure_releases g ON g.id=q.release_id AND g.space_id=q.space_id
      JOIN procedure_heads h ON h.release_id=q.release_id
      WHERE q.space_id=$1 AND q.release_id=$2 AND q.kind=$3 AND q.target_id=$4
      ${write ? 'FOR SHARE OF h' : ''}`,
@@ -269,7 +301,9 @@ export async function repair(db: PoolClient, t: Target, user: string, write: boo
   const { version, review, revision, path, deck } = await inspect(db, t, hold, write);
   const digest = hash([args, hold, version, review]);
   if (!input) return { ...review, approved: hold.title + '\n\n' + hold.markdown, digest };
-  if (input.digest !== digest || input.action !== review.action || !!input.quiz !== !!review.quiz)
+  const retireOnly = input.action === 'retire' && (review.quiz || review.study) && !input.quiz && !input.study;
+  if (input.digest !== digest || (!retireOnly && (input.action !== review.action ||
+      !!input.quiz !== !!review.quiz || input.study?.kind !== review.study?.kind)))
     throw stale();
   let restored = revision,
     replacementId: string | undefined;
@@ -283,20 +317,26 @@ export async function repair(db: PoolClient, t: Target, user: string, write: boo
     );
     restored = updated.revision;
   }
-  if (deck && input.quiz && review.quiz) {
-    if (input.quiz.length !== review.quiz.length || hash(input.quiz) === hash(review.quiz))
+  if (deck && (input.quiz || input.study)) {
+    if (input.quiz && (input.quiz.length !== review.quiz?.length || hash(input.quiz) === hash(review.quiz)))
       throw new ContentError(400, 'Correct the quiz before approving a replacement.');
+    if (input.study && hash(input.study) === hash(review.study))
+      throw new ContentError(400, 'Correct the study material before approving a replacement.');
+    const items = input.quiz ? input.quiz.map((i) => ({ ...i, type: 'mcq' })) :
+      input.study?.kind === 'flashcards' ? { cards: input.study.cards } :
+      input.study?.kind === 'audio' ? { segments: input.study.segments } : { markdown: input.study?.markdown };
     const {
       rows: [created],
     } = await db.query(
       `INSERT INTO decks(space_id,kind,title,items,page_id,settings)
-       VALUES ($1,'quiz',$2,$3,$4,$5) RETURNING id`,
+       VALUES ($1,$6,$2,$3,$4,$5) RETURNING id`,
       [
         t.spaceId,
         deck.title,
-        JSON.stringify(input.quiz.map((i) => ({ ...i, type: 'mcq' }))),
+        JSON.stringify(items),
         deck.page_id,
         deck.settings,
+        t.kind,
       ],
     );
     replacementId = created.id;

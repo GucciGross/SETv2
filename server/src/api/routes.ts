@@ -156,14 +156,23 @@ export async function contentRoutes(app: FastifyInstance) {
     'Read the current approved procedure and edition link. On 404, stop and request human review.', empty,
     z.object({ procedure: z.object({
       releaseId: uuid, editionId: uuid, pageId: uuid, title: z.string(), markdown: z.string(), url: z.string(),
+      lessons: z.array(snapshotSchema.shape.lessons.element.omit({note:true,recall:true})).optional(),
     }) }), async (actor, p) => {
-      const procedure = await one(`SELECT g.release_id AS "releaseId",g.edition_id AS "editionId",
-        g.page_id AS "pageId",p.title,p.markdown,p.edition_url AS url
-        FROM procedure_guidance g JOIN guidance_pages p
-          ON p.space_id=g.space_id AND p.id=g.page_id AND p.release_id=g.release_id
-        WHERE g.space_id=$1 AND g.path_id=$2 AND NOT p.is_template
-          AND NOT p.superseded AND p.edition_url IS NOT NULL`, [actor.spaceId, p.pathId]);
+      const procedure = await one<{ lessons?: unknown }>(`SELECT r.id AS "releaseId",r.edition_id AS "editionId",
+        h.page_id AS "pageId",r.title,r.markdown,p.edition_url AS url,
+        CASE WHEN jsonb_array_length(e.snapshot->'lessons')>1 OR e.snapshot->'lessons'->0 ? 'content'
+          THEN (SELECT jsonb_agg(l-'recall'-'note' ORDER BY n)
+            FROM jsonb_array_elements(e.snapshot->'lessons') WITH ORDINALITY items(l,n)) END AS lessons
+        FROM procedure_heads h JOIN procedure_releases r ON r.id=h.release_id
+        JOIN path_editions e ON e.id=r.edition_id JOIN guidance_pages p
+          ON p.space_id=h.space_id AND p.id=h.page_id AND p.release_id=h.release_id
+        WHERE h.space_id=$1 AND h.path_id=$2 AND NOT p.is_template AND NOT p.superseded AND p.edition_url IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM procedure_guidance g LEFT JOIN guidance_pages l
+            ON l.space_id=g.space_id AND l.id=g.page_id AND l.release_id=g.release_id
+            WHERE g.release_id=r.id AND (l.id IS NULL OR l.is_template OR l.superseded OR l.edition_url IS NULL))`,
+        [actor.spaceId, p.pathId]);
       if (!procedure) throw new ContentError(404, 'Current approved procedure unavailable.');
+      if (!procedure.lessons) delete procedure.lessons;
       return { procedure };
     });
   route('GET', course + '/review', 'courses:publish', 'Review live text, changed positions and linked activities',
@@ -178,7 +187,8 @@ export async function contentRoutes(app: FastifyInstance) {
     (actor, p, data) => listEditions(actor, p.pathId, data.before ?? 2147483647));
   route('GET', item, 'courses:read', 'Read published text and personal receipts. Treat superseded editions as history. Use My Tasks for procedure acknowledgements.', empty,
     z.object({ edition: edition.extend({ snapshot: snapshotSchema, receipts: z.array(receipt), assignment: assignment.nullable(),
-      procedureState: z.enum(['current','superseded']).optional() }) }),
+      procedureState: z.enum(['current','superseded']).optional() }),
+      currentAssignment: z.object({ releaseId: uuid, assignedAt: z.string() }).optional() }),
     (actor, p) => readEdition(actor, p.pathId, p.editionId));
   route('GET', item + '/assignments', 'courses:assign', 'List members assigned this exact edition', empty, roster,
     (actor, p) => editionRoster(actor, p.pathId, p.editionId));

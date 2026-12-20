@@ -22,6 +22,25 @@ it('opens the requested assignment, pins the edition link and keeps old assignme
   expect(render('old')).not.toContain('Acknowledge this update');
 });
 
+it('resumes a rich lesson without a remote request or an earlier response',()=>{
+  const lessons = [{title:'Start',markdown:'First lesson text'},
+    {title:'Weigh',markdown:'Instructions',content:{type:'doc',content:[
+      {type:'paragraph',content:[{type:'text',text:'Check scale',marks:[{type:'underline'}]}]},
+      {type:'image',attrs:{src:'https://example.invalid/photo.png',alt:'Photo'}},
+      {type:'audio',attrs:{src:'/api/files/10000000-0000-4000-b000-000000000000'}},
+      {type:'video',attrs:{src:'javascript:alert(1)'}},
+    ]}}];
+  const task={...current,markdown:'Both lessons',lessons,lessonsDone:1,lessonCount:2};
+  fixture.data={tasks:[task],task};
+  const html=render('new');
+  expect(html).toContain('Acknowledge lesson 2');
+  expect(html).toContain('<u>Check scale</u>');
+  expect(html).toContain('href="https://example.invalid/photo.png"');
+  expect(html).toContain('<audio');
+  expect(html).toContain('preload="none"');
+  expect(html).not.toMatch(/<img|<iframe|javascript:|First lesson text|Both lessons/);
+});
+
 it('refreshes an expanded task when a later check opens and keeps choices in the same window', () => {
   const first = { stage: 'immediate', state: 'done' } as const;
   const practice = { stage: 'practice', state: 'open' } as const;

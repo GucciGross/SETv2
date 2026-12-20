@@ -14,6 +14,7 @@ export interface CurrentProcedure {
   title: string;
   approvedAt: string;
   workingCopy: boolean;
+  lessonCount?: number;
   agentReady: boolean;
   onboardViewers: boolean;
   assigned: number;
@@ -23,10 +24,14 @@ export interface CurrentProcedure {
   delayed: CheckStats;
 }
 
+export const materialLabels = {
+  page: 'Page', path: 'Learning path', activity: 'Activity', quiz: 'Quiz', rule: 'Enrollment rule',
+  flashcards: 'Flashcards', studyguide: 'Study guide', audio: 'Audio overview',
+};
 export interface HeldMaterial {
   releaseId: string;
   pathId: string;
-  kind: 'page' | 'path' | 'activity' | 'quiz' | 'rule';
+  kind: keyof typeof materialLabels;
   id: string;
   title: string;
   reason: string;
@@ -42,7 +47,11 @@ export interface Alignment {
 }
 
 export type QuizItem = { question: string; options: string[]; answerIndex: number };
-export type Decision = { digest: string; action: 'restore' | 'retire'; quiz?: QuizItem[] };
+export type StudyMaterial =
+  | { kind: 'studyguide'; markdown: string }
+  | { kind: 'audio'; segments: { speaker: 'Host' | 'Expert'; text: string }[] }
+  | { kind: 'flashcards'; cards: { front: string; back: string }[] };
+export type Decision = { digest: string; action: 'restore' | 'retire'; quiz?: QuizItem[]; study?: StudyMaterial };
 export interface MaterialReview {
   digest: string;
   approved: string;
@@ -50,6 +59,7 @@ export interface MaterialReview {
   action: Decision['action'] | null;
   instruction: string;
   quiz?: QuizItem[];
+  study?: StudyMaterial;
 }
 
 export const alignmentApi = (spaceId: string) => '/spaces/' + spaceId + '/alignment';

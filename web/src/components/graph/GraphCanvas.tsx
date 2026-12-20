@@ -20,7 +20,7 @@ export interface FlyToRequest {
   nonce: number;
 }
 
-export type MasteryState = 'mastered' | 'learning' | 'decaying';
+export type MasteryState = 'mastered' | 'learning' | 'decaying' | 'untested';
 export const MASTERY_COLORS = {
   mastered: '#34d399', learning: '#60a5fa', decaying: '#fbbf24', untested: '#8b93a5',
 };

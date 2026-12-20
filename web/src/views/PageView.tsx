@@ -5,6 +5,7 @@ import { confirmDialog } from '../components/Confirm';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Link2, ArrowUpRight, Download, MailQuestion, History, RotateCcw, Share2, Copy, Check, ExternalLink, Ban, Rocket, GraduationCap, Flag, Play, Waypoints } from 'lucide-react';
 import Editor from '../components/Editor';
+import { lessonBody } from '../components/TrainingPreview';
 import LocalGraph from '../components/LocalGraph';
 import { useAgentContext } from '@copilotkit/react-core/v2';
 import { registerEditor } from '../lib/editorBridge';
@@ -471,6 +472,7 @@ function PageContent() {
   const builds = editor || !!space?.permissions?.includes('builds');
   const canEdit = editor || !!space?.permissions?.includes('pages');
   const [progressRevision, setProgressRevision] = useState(0);
+  const [editingText, setEditingText] = useState(false);
   const { page, title, load, loadFailed, changeTitle, saveTitle, onTyping, saveMarkdown,
     status, retry, loadLatest, downloadDraft, updateLesson, noteGuard } = usePageDraft(pageId, spaceId);
   const [tab, setTab] = useState<'backlinks' | 'mentions' | 'history' | 'checkpoints' | 'map'>('backlinks');
@@ -534,7 +536,7 @@ function PageContent() {
   useEffect(() => {
     const handler = (e: Event) => {
       const d = (e as CustomEvent).detail;
-      if (d.pageId === pageId) load();
+      if (d.pageId === pageId || (Array.isArray(d.pageIds) && d.pageIds.includes(pageId))) load();
     };
     window.addEventListener('set:remote-page-update', handler);
     return () => window.removeEventListener('set:remote-page-update', handler);
@@ -642,8 +644,16 @@ function PageContent() {
             </div>
           )}
           <div data-reading-body className="mt-3 sm:mt-5">
-            <Editor key={canEdit ? 'editor' : 'reader'} readOnly={!canEdit} markdown={page.markdown}
-              onSave={saveMarkdown} onTyping={onTyping} onWikiClick={openWikiLink} onReady={canEdit ? registerEditor : undefined} />
+            {page.richLesson && page.content && (!canEdit || !editingText) ? <>
+              {canEdit && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-set-border pb-2 text-sm text-set-dim">
+                <p>Saving edits in Markdown removes formatting it can’t represent.</p>
+                <button className="set-btn min-h-11" onClick={() => setEditingText(true)}>Edit Markdown</button>
+              </div>}
+              <div role="document" aria-label="Page content" className="prose-set max-w-none pt-2">
+                {lessonBody(page.markdown, page.content)}
+              </div>
+            </> : <Editor key={canEdit ? 'editor' : 'reader'} readOnly={!canEdit} markdown={page.markdown}
+              onSave={saveMarkdown} onTyping={onTyping} onWikiClick={openWikiLink} onReady={canEdit ? registerEditor : undefined} />}
           </div>
           {/* checkpoints on small screens: the side panel is xl-only, so stack
               the same panel under the editor where phones/tablets can reach it */}

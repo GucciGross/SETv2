@@ -63,6 +63,13 @@ async function discard(file: Location) {
 
 /** For all server-mediated uploads, including dataset imports and ZIP images. */
 export async function saveAttachment(spaceId: string, name: string, mime: string, data: Buffer) {
+  const { file } = await stageAttachment(spaceId, name, mime, data);
+  // An uncertain database commit must not delete a possibly published object.
+  return commit(file);
+}
+
+/** Write privately. A course activates its files in the page transaction. */
+export async function stageAttachment(spaceId: string, name: string, mime: string, data: Buffer) {
   if (data.length > MAX_ATTACHMENT_BYTES) throw new StorageError(413, 'Attachment too large.');
   const { store, file } = await reserve(spaceId, { name, mime, size: data.length, sha256: digest(data) }, null);
   try {
@@ -72,8 +79,7 @@ export async function saveAttachment(spaceId: string, name: string, mime: string
     await discard(file).catch(() => {});
     throw new StorageError();
   }
-  // An uncertain database commit must not delete a possibly published object.
-  return commit(file);
+  return { file, discard: () => discard(file) };
 }
 
 export async function startUpload(spaceId: string, userId: string, data: Metadata) {

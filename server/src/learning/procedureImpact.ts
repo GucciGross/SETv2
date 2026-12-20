@@ -1,9 +1,9 @@
 import type { PoolClient } from 'pg';
-import { dependenciesFor, type ApprovedProcedure, type ProcedureDependency, type ProcedureSource as Source } from './procedureRules.js';
+import { dependenciesFor, procedureConflicts, type ApprovedProcedure, type ProcedureDependency, type ProcedureSource as Source } from './procedureRules.js';
 export { procedureConflicts, type ApprovedProcedure } from './procedureRules.js';
 
 export type Material = {
-  kind: 'page' | 'path' | 'activity' | 'quiz' | 'rule';
+  kind: 'page' | 'path' | 'activity' | 'quiz' | 'flashcards' | 'studyguide' | 'audio' | 'rule';
   id: string;
   title: string;
   revision: string;
@@ -160,15 +160,15 @@ export function relatedPages(source: Source, pages: Page[]) {
 }
 
 // Links, excerpts and conflicts must all come from the same approved revision.
-export async function approvedProcedures(db: PoolClient, space: string, except?: string) {
+export async function approvedProcedures(db: PoolClient, space: string, except: string[] = []) {
   const { rows: approved } = await db.query<ApprovedProcedure>(
     `SELECT g.page_id AS "pageId",g.path_id AS "pathId",g.release_id AS "releaseId",
        g.edition_id AS "editionId",g.title,
        CASE WHEN sum(octet_length(g.markdown)) OVER (ORDER BY g.page_id) <= 12000000 THEN g.markdown END markdown
      FROM procedure_guidance g JOIN pages p ON p.id=g.page_id AND p.space_id=g.space_id
-     WHERE g.space_id=$1 AND g.page_id IS DISTINCT FROM $2 AND NOT p.is_template AND p.deleted_at IS NULL
+     WHERE g.space_id=$1 AND NOT (g.page_id=ANY($2::uuid[])) AND NOT p.is_template AND p.deleted_at IS NULL
      ORDER BY g.page_id LIMIT 2001`,
-    [space, except ?? null],
+    [space, except],
   );
   return approved;
 }
@@ -177,26 +177,46 @@ export async function approvedProcedures(db: PoolClient, space: string, except?:
 export async function mapImpact(
   db: PoolClient,
   space: string,
-  source: Source,
+  input: Source | Source[],
   prior: string | null,
   excluded: string[],
+  options?: { withdrawn: {id:string;title:string;revision:string}[]; sameEdition:boolean },
 ) {
-  const incomplete = { materials: [] as Material[], dependencies: [] as ProcedureDependency[], truncated: true };
-  const approved = await approvedProcedures(db, space, source.id);
+  // One scan and one hold per target even when several lessons mention it.
+  const sources = Array.isArray(input) ? input : [input];
+  const ids = sources.map(s => s.id);
+  const withdrawn = options?.withdrawn ?? [];
+  const incoming = sources.filter(s => !withdrawn.some(p=>p.id===s.id));
+  const internal = procedureConflicts(incoming.map(s => ({
+    pageId: s.id, pathId: s.id, title: s.title, markdown: s.after, releaseId: '', editionId: '',
+  })));
+  const conflicts = internal.conflicts.map(({ title, otherTitle, reason }) => ({ title, otherTitle, reason }));
+  const incomplete = { materials: [] as Material[], dependencies: [] as ProcedureDependency[], conflicts, truncated: true };
+  if (internal.truncated) return incomplete;
+  const approved = await approvedProcedures(db, space, ids);
   if (approved.length > 2000 || approved.some((p) => p.markdown === null)) return incomplete;
-  const dependencies = dependenciesFor(source, approved, !prior);
-  if (dependencies.length > 300) return incomplete;
+  const peers = new Map<string, ProcedureDependency>();
+  for (const source of incoming) {
+    for (const match of dependenciesFor(source, approved, !prior)) {
+      if (!peers.get(match.pageId)?.conflict) peers.set(match.pageId, match);
+    }
+    if (peers.size > 300) return incomplete;
+  }
+  const dependencies = [...peers.values()];
   const { rows: pages } = await db.query<Page>(
     `SELECT p.id,p.title,CASE WHEN sum(octet_length(p.markdown)) OVER (ORDER BY p.id) <= 12000000 THEN p.markdown END markdown,
        md5(jsonb_build_array(p.title,p.markdown)::text) revision,
        ARRAY(SELECT target_id FROM links l WHERE l.space_id=p.space_id AND l.source_id=p.id ORDER BY target_id) links
-     FROM pages p WHERE p.space_id=$1 AND NOT p.is_template AND p.deleted_at IS NULL AND p.id<>$2
-     AND NOT EXISTS (SELECT 1 FROM procedure_heads h WHERE h.page_id=p.id)
+     FROM pages p WHERE p.space_id=$1 AND NOT p.is_template AND p.deleted_at IS NULL AND NOT (p.id=ANY($2::uuid[]))
+     AND NOT EXISTS (SELECT 1 FROM procedure_guidance h WHERE h.page_id=p.id)
      ORDER BY p.id LIMIT 2001`,
-    [space, source.id],
+    [space, ids],
   );
   if (pages.length > 2000 || pages.some((p) => p.markdown === null)) return incomplete;
-  const related = relatedPages(source, pages);
+  const related = new Map<string,string>();
+  for (const source of sources) for (const [id, reason] of relatedPages(source, pages)) {
+    if (!related.has(id)) related.set(id, sources.length > 1 ? source.title + ' · ' + reason : reason);
+  }
   if (prior) {
     const carried = await db.query(
       `SELECT target_id FROM procedure_retired WHERE release_id=$1 AND kind='page'`,
@@ -206,8 +226,11 @@ export async function mapImpact(
       if (!related.has(row.target_id))
         related.set(row.target_id, 'Previously withheld. Check before restoring.');
   }
-  const materials: Material[] = [];
-  const pageIds = [source.id];
+  // Removing a lesson on reissue must not make its unapproved draft visible.
+  const materials: Material[] = withdrawn.map(({id,title,revision}) => ({
+    id,title,revision,kind:'page',reason:'Removed from this edition. Review before restoring.',required:true,
+  }));
+  const pageIds = [...ids];
   for (const p of pages) {
     const reason = related.get(p.id);
     if (!reason) continue;
@@ -219,36 +242,46 @@ export async function mapImpact(
     `WITH paths AS (
       SELECT p.id,p.title,md5(jsonb_build_array(p.title,p.items,p.assignees)::text) revision
       FROM learning_paths p WHERE p.space_id=$1 AND NOT EXISTS (
-        SELECT 1 FROM procedure_heads h WHERE h.space_id=p.space_id AND h.path_id=p.id AND h.page_id<>$3)
+        SELECT 1 FROM procedure_heads h WHERE h.space_id=p.space_id AND h.path_id=p.id AND NOT (h.page_id=ANY($3::uuid[])))
       AND EXISTS (
         SELECT 1 FROM jsonb_array_elements(p.items) i WHERE lower(i->>'pageId')=ANY($2::text[]))
-    ), exams AS (
-      SELECT d.id,d.title,md5(jsonb_build_array(d.title,d.items,d.settings)::text) revision
-      FROM decks d WHERE d.space_id=$1 AND d.page_id=ANY($2::uuid[]) AND d.kind='quiz'
-        AND NOT EXISTS (SELECT 1 FROM procedure_repairs r WHERE r.space_id=d.space_id AND r.kind='quiz'
+    ), study AS (
+      SELECT d.kind,d.id,d.title,md5(jsonb_build_array(d.title,d.items,d.settings)::text) revision
+      FROM decks d WHERE d.space_id=$1 AND d.page_id=ANY($2::uuid[])
+        AND d.kind IN ('quiz','flashcards','studyguide','audio')
+        AND NOT EXISTS (SELECT 1 FROM procedure_repairs r WHERE r.space_id=d.space_id AND r.kind=d.kind
           AND ((r.target_id=d.id AND r.action IN ('replace','retire'))
             OR (r.replacement_id=d.id AND r.release_id=$4 AND $5)))
     ), effects AS (
       SELECT 'path' kind,*, 'Contains an affected lesson' reason,true required FROM paths
-      UNION ALL SELECT 'quiz',*, 'Exam linked to an affected page',true FROM exams
+      UNION ALL SELECT *, CASE WHEN kind='quiz' THEN 'Exam linked to an affected page'
+        ELSE 'Study material from an affected page' END,true FROM study
       UNION ALL SELECT 'rule', r.id, e.snapshot->>'title',md5(to_jsonb(r)::text),
         'Active enrollment · edition '||e.number,true
         FROM training_rules r JOIN path_editions e ON e.id=r.edition
-        WHERE r.space_id=$1 AND r.enabled AND (e.path_id IN (SELECT id FROM paths) OR r.quiz IN (SELECT id FROM exams))
+        WHERE r.space_id=$1 AND r.enabled AND (e.path_id IN (SELECT id FROM paths) OR r.quiz IN (SELECT id FROM study WHERE kind='quiz'))
         AND NOT EXISTS (SELECT 1 FROM procedure_repairs f WHERE f.space_id=r.space_id AND f.kind='rule'
           AND f.target_id=r.id AND f.action='retire')
       UNION ALL SELECT 'activity',a.id,a.title,a.draft_revision::text || ':' || md5(jsonb_build_array(a.title,a.published_revision,a.draft_revision,t.source_path_id)::text),
-        CASE WHEN t.source_path_id IS NULL AND a.source_deck_id IS NULL THEN 'Placed here · check relevance' ELSE 'Built from affected training' END,
-        t.source_path_id IS NOT NULL OR a.source_deck_id IS NOT NULL
-        FROM h5p_activities a LEFT JOIN training_activities t ON t.space_id=a.space_id AND t.activity_id=a.id
-        WHERE a.space_id=$1 AND NOT a.archived AND a.published_revision IS NOT NULL AND
-          (t.source_path_id IN (SELECT id FROM paths) OR a.source_deck_id IN (SELECT id FROM exams)
-          OR (t.source_path_id IS NULL AND a.source_deck_id IS NULL AND EXISTS (
-            SELECT 1 FROM h5p_placements x WHERE x.activity_id=a.id AND
+        CASE WHEN t.source_path_id IS NULL AND origin.source_deck_id IS NULL THEN 'Placed here · check relevance' ELSE 'Built from affected training' END,
+        t.source_path_id IS NOT NULL OR origin.source_deck_id IS NOT NULL
+        FROM h5p_activities a
+        JOIN h5p_activities origin ON origin.id=COALESCE(a.source_activity_id,a.id) AND origin.space_id=a.space_id
+        LEFT JOIN training_activities t ON t.space_id=a.space_id AND t.activity_id=origin.id
+        WHERE a.space_id=$1 AND a.draft_revision>0
+          AND NOT EXISTS (SELECT 1 FROM procedure_repairs r JOIN procedure_materials m USING(release_id,kind,target_id)
+            WHERE r.space_id=a.space_id AND r.kind='activity' AND r.target_id=a.id AND r.action='retire'
+              AND split_part(m.revision,':',1)=a.draft_revision::text)
+          -- A game can be corrected and republished after its original deck
+          -- was retired. Its source lesson still applies to future releases.
+          AND (t.source_path_id IN (SELECT id FROM paths) OR origin.source_deck_id IN
+            (SELECT id FROM decks WHERE space_id=$1 AND page_id=ANY($2::uuid[]))
+          OR (t.source_path_id IS NULL AND origin.source_deck_id IS NULL AND EXISTS (
+            SELECT 1 FROM h5p_placements x WHERE x.activity_id IN (a.id,origin.id) AND
               (x.path_id IN (SELECT id FROM paths) OR x.page_id=ANY($2::uuid[])))))
     ) SELECT * FROM effects ORDER BY kind,id LIMIT 301`,
-    [space, pageIds, source.id, prior, source.before === source.after],
+    [space, pageIds, ids, prior, options?.sameEdition ?? sources.every(s => s.before === s.after)],
   );
   materials.push(...rows);
-  return { materials: materials.slice(0, 300), dependencies, truncated: materials.length > 300 };
+  return { materials: materials.slice(0, 300), dependencies, conflicts, truncated: materials.length > 300 };
 }

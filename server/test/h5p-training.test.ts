@@ -14,6 +14,15 @@ const lessons = ['Shelf', 'Desk', 'Office'].map((answer, i) => ({
   recall: { question: 'Where is station ' + (i + 1) + '?', answer },
 }));
 
+test('rich lessons supply labelled table rows and image descriptions without loading media', () => {
+  const material = trainingMaterial([
+    {title:'Tray',markdown:'| Size | Location |\n| --- | --- |\n| Small | Green tray |'},
+    {title:'Label',markdown:'![Blue container label](https://example.invalid/asset.png)'},
+  ],'cards');
+  assert.deepEqual(material.cards.map(c=>c.answer),['Size — Small. Location — Green tray','Blue container label']);
+  assert.doesNotMatch(JSON.stringify(material),/https|asset.png/);
+});
+
 test('auto chooses a grounded format and never infers order between pages', () => {
   assert.equal(trainingMaterial([procedure, ...lessons], 'auto').type, 'sequence');
   assert.equal(trainingMaterial(lessons, 'auto').type, 'quiz');

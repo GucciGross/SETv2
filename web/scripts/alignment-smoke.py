@@ -7,8 +7,8 @@ from playwright.sync_api import expect, sync_playwright
 
 base = os.environ.get('SET_WEB_TEST_BASE', 'http://127.0.0.1:5173').rstrip('/')
 assert urlparse(base).hostname in ('localhost', '127.0.0.1')
-space, user, path_a, path_b, release, other, source, edition, copy, quiz, game, replacement = [
-    f'20000000-0000-4000-8000-{i:012}' for i in range(12)]
+space, user, path_a, path_b, release, other, source, edition, copy, quiz, game, replacement, cards, audio, guide = [
+    f'20000000-0000-4000-8000-{i:012}' for i in range(15)]
 root = f'/app/space/{space}/paths'
 endpoint = f'/api/spaces/{space}/alignment'
 empty = dict(submitted=0, eligible=0, total=0, correct=0, missed=0)
@@ -20,7 +20,13 @@ second = dict(first, releaseId=other, pathId=path_b, title='Special orders', ass
               workingCopy=False, agentReady=False, onboardViewers=False, assessed=False, immediate=empty)
 paused = dict(releaseId=release, pathId=path_a, kind='page', id=copy, title='Counter guide', reason='Old timing')
 held = [paused, dict(paused, pathId=path_b, releaseId=other), dict(paused, kind='quiz', id=quiz, title='Cart quiz'),
-        dict(paused, kind='activity', id=game, title='Cart game')]
+        dict(paused, kind='activity', id=game, title='Cart game'),
+        dict(paused, kind='flashcards', id=cards, title='Cart cards'),
+        dict(paused, kind='audio', id=audio, title='Cart audio'),
+        dict(paused, kind='studyguide', id=guide, title='Cart notes')]
+study = {cards: dict(kind='flashcards', cards=[dict(front='Where?', back='Cart A')]),
+         audio: dict(kind='audio', segments=[dict(speaker='Host', text='Cart A')]),
+         guide: dict(kind='studyguide', markdown='Cart A')}
 item = dict(question='Which cart?', options=['Cart A', 'Cart B'], answerIndex=0)
 target = f'{release}/page/{copy}'
 
@@ -61,6 +67,8 @@ def exercise(browser, role):
                             action='restore' if corrected else None)
                 if key.endswith(quiz):
                     data.update(quiz=[item], action='restore')
+                if key.split('/')[-1] in study:
+                    data.update(study=study[key.split('/')[-1]], action='restore')
                 if key.endswith(game):
                     data.update(action='retire')
                 return route.fulfill(json=data)
@@ -71,7 +79,8 @@ def exercise(browser, role):
                 if key.endswith(quiz) and sum(k == key for k, _ in writes) == 1:
                     return route.fulfill(status=503, json={'error': 'Response lost'})
                 materials[:] = [m for m in materials if key != '/'.join((m['releaseId'], m['kind'], m['id']))]
-                return route.fulfill(json=dict(ok=True, replacementId=replacement) if key.endswith(quiz) else dict(ok=True))
+                replacing = 'study' in req.post_data_json or key.endswith(quiz)
+                return route.fulfill(json=dict(ok=True, replacementId=replacement) if replacing else dict(ok=True))
         if req.method != 'GET' or url.path.startswith(endpoint):
             errors.append((req.method, url.path))
             return route.fulfill(status=403, json={'error': 'Unexpected request'})
@@ -177,6 +186,27 @@ def exercise(browser, role):
         decide('Close review')
         expect(page.get_by_text('Review closed.', exact=False)).to_be_visible()
         assert len(writes) == 5 and writes[-1] == (f'{release}/activity/{game}', dict(digest='b' * 64, action='retire'))
+        for title, field, uid, result in [
+            ('Cart cards', 'Card 1 · Back', cards, dict(kind='flashcards', cards=[dict(front='Where?', back='Cart B')])),
+            ('Cart audio', '1. Host', audio, dict(kind='audio', segments=[dict(speaker='Host', text='Cart B')])),
+            ('Cart notes', 'Study guide in Markdown', guide, None),
+        ]:
+            link('Back to paused materials').click()
+            link('Review ' + title).click()
+            expect(button('Create replacement')).to_be_disabled()
+            page.get_by_label(field).fill('Cart B')
+            expect(button('Create replacement')).to_be_enabled()
+            capture(study[uid]['kind'])
+            key = f"{release}/{study[uid]['kind']}/{uid}"
+            if result:
+                decide('Create replacement')
+                expect(link('Open replacement')).to_have_attribute('href', f'/app/space/{space}/notebook/none/deck/{replacement}')
+                assert writes[-1] == (key, dict(digest='b' * 64, action='restore', study=result))
+            else:
+                decide('Retire without replacement')
+                expect(page.get_by_text('Review closed.', exact=False)).to_be_visible()
+                assert writes[-1] == (key, dict(digest='b' * 64, action='retire'))
+        assert len(writes) == 8
     assert not errors, errors
     page.close()
 
@@ -186,4 +216,4 @@ with sync_playwright() as p:
     for role in ['viewer', 'editor', 'owner']:
         exercise(browser, role)
     browser.close()
-    print('PASS alignment roles, evidence, conflicts, rechecks, restoration, quiz replacement, retries and retirement')
+    print('PASS alignment roles, evidence, conflicts, restoration, quiz, cards, audio, study guide, retries and retirement')

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
@@ -14,8 +15,18 @@ import { allowEdit } from '../spaces/resource-rules.js';
 import { requireSurface } from '../surfaces.js';
 import { decisionSchema, enrollDecisions } from './decisions.js';
 import { DocumentError } from './documents.js';
-import { ContentError, digestSchema, freezeEdition, previewSnapshot, type Actor } from './editions.js';
+import {
+  ContentError,
+  digestSchema,
+  freezeEdition,
+  previewSnapshot,
+  snapshotSchema,
+  type Actor,
+} from './editions.js';
+import { freezeLessons, needsEditor, type LessonPage } from './lessonContent.js';
 import { compareProcedure, mapImpact } from './procedureImpact.js';
+import { recallSchema } from './practice.js';
+import { publishStudy, studyFormats, studyMaterials } from './procedureStudy.js';
 
 const uuid = z.string().uuid().toLowerCase();
 const ids = (limit: number) =>
@@ -24,16 +35,30 @@ const ids = (limit: number) =>
     .max(limit)
     .refine((a) => new Set(a).size === a.length)
     .transform((a) => a.sort());
+const wording = z.string().min(1).max(200000);
 const planSchema = z
   .object({
-    markdown: z.string().min(1).max(200000),
+    markdown: wording.optional(),
+    lessons: z
+      .array(z.object({ pageId: uuid, markdown: wording, recall: recallSchema.strict().optional() }).strict())
+      .min(1)
+      .max(40)
+      .optional(),
+    append: z.literal(true).optional(),
+    restoreEditionId: uuid.optional(),
+    formats: studyFormats.optional(),
     // Request size is bounded at the route. Cap additions after resolving the current roster.
     assignees: ids(50000),
     excludeIds: ids(300),
     forms: decisionSchema.optional(),
     onboardViewers: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (p) =>
+      (!p.append || p.lessons) &&
+      [p.markdown, p.lessons, p.restoreEditionId].filter((v) => v !== undefined).length === 1,
+  );
 const command = z
   .object({ plan: planSchema, digest: digestSchema, requestId: uuid, proposalId: uuid.optional() })
   .strict();
@@ -43,50 +68,99 @@ const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(valu
 const stale = () =>
   new ContentError(409, 'The source, dependencies or audience changed. Review the update again.');
 const denied = () => new ContentError(403, 'This action requires a current personal workspace permission.');
+type Path = {
+  title: string;
+  description: string;
+  items: { pageId: string; note?: string; recall?: unknown }[];
+  assignees: string[];
+};
+type Frozen = z.infer<typeof snapshotSchema>['lessons'][number];
+const combined = (lessons: Pick<Frozen, 'title' | 'markdown'>[]) =>
+  lessons.length === 1
+    ? lessons[0].markdown
+    : lessons.map((l, i) => `## ${i + 1}. ${l.title}\n\n${l.markdown}`).join('\n\n');
 
-async function sourceFor(db: PoolClient, c: Context, write: boolean) {
+async function approvedEdition(db: PoolClient, c: Context, editionId: string) {
+  const {
+    rows: [edition],
+  } = await db.query(
+    `SELECT digest,snapshot FROM path_editions e WHERE e.id=$1 AND e.path_id=$2
+     AND EXISTS (SELECT 1 FROM procedure_releases r WHERE r.edition_id=e.id AND r.space_id=$3 AND r.path_id=e.path_id)`,
+    [editionId, c.pathId, c.spaceId],
+  );
+  if (!edition) throw stale();
+  return { snapshot: snapshotSchema.parse(edition.snapshot), digest: edition.digest as string };
+}
+
+async function sourceFor(db: PoolClient, c: Context, write: boolean, plan?: Plan, lookup?: string) {
   const {
     rows: [path],
-  } = await db.query(
+  } = await db.query<Path>(
     `SELECT title,description,items,assignees FROM learning_paths
      WHERE space_id=$1 AND id=$2 ${write ? 'FOR UPDATE' : ''}`,
     [c.spaceId, c.pathId],
   );
-  if (!path || path.items.length !== 1 || !uuid.safeParse(path.items[0]?.pageId).success)
-    throw new ContentError(409, 'Choose a path with one text lesson to prepare a procedure.');
-  const {
-    rows: [page],
-  } = await db.query(
-    `SELECT id,title,markdown,content FROM pages WHERE space_id=$1 AND id=$2
-     AND NOT is_template AND deleted_at IS NULL ${write ? 'FOR UPDATE' : ''}`,
-    [c.spaceId, path.items[0].pageId],
+  if (
+    !path ||
+    !path.items.length ||
+    path.items.length > 40 ||
+    path.items.some((item) => !uuid.safeParse(item?.pageId).success)
+  )
+    throw new ContentError(409, 'Choose a path with 1–40 available lessons.');
+  const current = path.items.map((item) => item.pageId.toLowerCase());
+  const restored = plan?.restoreEditionId ? await approvedEdition(db, c, plan.restoreEditionId) : undefined;
+  const ordered = restored?.snapshot.lessons ?? (plan?.append ? plan.lessons : undefined);
+  const ids = ordered ? ordered.map((l) => l.pageId) : current;
+  const involved = [...new Set([...current, ...ids, ...(lookup ? [lookup] : [])])];
+  const { rows } = await db.query<LessonPage & { revision: string }>(
+    `SELECT id,title,markdown,content,md5(jsonb_build_array(title,markdown)::text) AS revision
+     FROM pages WHERE space_id=$1 AND id=ANY($2::uuid[])
+     AND NOT is_template AND deleted_at IS NULL ORDER BY id ${write ? 'FOR UPDATE' : ''}`,
+    [c.spaceId, involved],
   );
-  if (!page) throw new ContentError(409, 'The source page is unavailable.');
-  if (!c.owner && !(await allowEdit(c.spaceId, c.userId, 'pages', page.id, false, db))) throw denied();
+  const available = new Map(rows.map((page) => [page.id, page]));
+  const pages = involved.map((id) => {
+    const page = available.get(id);
+    if (!page)
+      throw new ContentError(409, 'A source page is unavailable. Restore missing lessons before approval.');
+    return page;
+  });
+  if (
+    !c.owner &&
+    (!(await allowEdit(c.spaceId, c.userId, 'learning_paths', c.pathId, false, db)) ||
+      !(await canEditLessons(db, c.spaceId, c.userId, pages)))
+  )
+    throw denied();
   const {
     rows: [head],
   } = await db.query(
-    `SELECT g.*,e.number,
-       ARRAY(SELECT user_id FROM procedure_enrollments WHERE release_id=g.release_id) assignees,
-       EXISTS (SELECT 1 FROM procedure_onboarding WHERE release_id=g.release_id) onboard_viewers
-       FROM procedure_guidance g
-      JOIN path_editions e ON e.id=g.edition_id
-      WHERE g.space_id=$1 AND (g.page_id=$2 OR g.path_id=$3)`,
-    [c.spaceId, page.id, c.pathId],
+    `SELECT r.id AS release_id,r.edition_id,r.markdown,r.title,r.approved_at,e.number,e.snapshot,e.digest AS edition_digest,
+       EXISTS (SELECT 1 FROM guidance_pages g WHERE g.release_id=r.id AND g.working_copy) AS working_copy,
+       ARRAY(SELECT user_id FROM procedure_enrollments WHERE release_id=r.id) assignees,
+       EXISTS (SELECT 1 FROM procedure_onboarding WHERE release_id=r.id) onboard_viewers
+       FROM procedure_heads h JOIN procedure_releases r ON r.id=h.release_id
+       JOIN path_editions e ON e.id=r.edition_id
+       WHERE h.space_id=$1 AND h.path_id=$2`,
+    [c.spaceId, c.pathId],
   );
-  if (head && (head.path_id !== c.pathId || head.page_id !== page.id))
-    throw new ContentError(409, 'Use the original procedure path to update this page.');
+  const used = await db.query(
+    `SELECT 1 FROM procedure_guidance WHERE space_id=$1 AND
+    page_id=ANY($2::uuid[]) AND path_id<>$3 LIMIT 1`,
+    [c.spaceId, involved, c.pathId],
+  );
+  if (used.rowCount) throw new ContentError(409, 'Use the original procedure path to update an approved lesson.');
+  if ((head && !sameOrder(head.snapshot.lessons, current)) || ids[0] !== current[0]) throw stale();
   const retired = await db.query(
     `SELECT 1 FROM procedure_retired WHERE space_id=$1 AND
-      ((kind='path' AND target_id=$2) OR (kind='page' AND target_id=$3)) LIMIT 1`,
-    [c.spaceId, c.pathId, page.id],
+      ((kind='path' AND target_id=$2) OR (kind='page' AND target_id=ANY($3::uuid[])
+        AND release_id IS DISTINCT FROM $4::uuid)) LIMIT 1`,
+    [c.spaceId, c.pathId, involved, head?.release_id],
   );
   if (retired.rowCount) throw new ContentError(409, 'Review this material in its source procedure first.');
   const {
     rows: [latest],
   } = await db.query(
-    `SELECT id,number,snapshot->'lessons'->0 lesson FROM path_editions
-      WHERE path_id=$1 ORDER BY number DESC LIMIT 1`,
+    `SELECT id,number,snapshot FROM path_editions WHERE path_id=$1 ORDER BY number DESC LIMIT 1`,
     [c.pathId],
   );
   const { rows: members } = await db.query(
@@ -100,9 +174,19 @@ async function sourceFor(db: PoolClient, c: Context, write: boolean) {
   );
   const actor = members.find((m) => m.id === c.userId);
   if (!actor || actor.role === 'viewer' || c.owner !== (actor.role === 'owner')) throw denied();
-  const before: string =
-    head?.markdown ?? (latest?.lesson?.pageId === page.id ? latest.lesson.markdown : page.markdown);
-  return { path, page, head, latest, members, before };
+  const previous = new Map<string, Frozen>(
+    (head?.snapshot ?? latest?.snapshot)?.lessons.map((l: Frozen) => [l.pageId, l]),
+  );
+  return { path, page: pages[0], pages, ids, current, restored, head, latest, members, previous };
+}
+function sameOrder(lessons: { pageId: string }[], ids: string[]) {
+  return lessons.length === ids.length && lessons.every((item, i) => item.pageId === ids[i]);
+}
+async function canEditLessons(db: PoolClient, space: string, user: string, pages: LessonPage[]) {
+  for (const page of pages) {
+    if (!(await allowEdit(space, user, 'pages', page.id, false, db))) return false;
+  }
+  return true;
 }
 type Source = Awaited<ReturnType<typeof sourceFor>>;
 
@@ -113,58 +197,129 @@ export function validateAudience(ids: string[], members: { id: string; assigned:
     throw new ContentError(400, 'Add up to 100 new learners per update.');
 }
 
+async function proposedEdition(db: PoolClient, c: Context, s: Source, plan: Plan) {
+  const { path, pages, ids } = s;
+  const edits: (LessonPage & { next: string })[] = [];
+  if (s.restored) return { edits, candidate: s.restored };
+  if (plan.append && (!s.head || ids.length <= s.current.length || s.current.some((id, i) => ids[i] !== id)))
+    throw new ContentError(409, 'Keep the approved lessons in order and add new lessons at the end.');
+
+  const requested = plan.lessons ?? [{ pageId: ids[0], markdown: plan.markdown!, recall: undefined }];
+  if (!sameOrder(requested, ids)) throw new ContentError(409, 'Review every lesson in path order.');
+  const proposals = new Map(requested.map((l) => [l.pageId, l.markdown]));
+  if (requested.some((l) => proposals.get(l.pageId) !== l.markdown))
+    throw new ContentError(400, 'Repeated lessons must have the same wording.');
+  const drafts = pages.map((page) => {
+    const next = proposals.get(page.id)!;
+    if (next === page.markdown) return page;
+    if (needsEditor(page))
+      throw new ContentError(409, 'Edit rich blocks on the source page to preserve their formatting.');
+    edits.push({ ...page, next });
+    return { id: page.id, title: page.title, markdown: next };
+  });
+  // Lesson notes and recall keys from a live path have not been reviewed.
+  const candidate = previewSnapshot(
+    { title: path.title, description: '', items: requested.map(({ pageId, recall }) => ({ pageId, recall })) },
+    await freezeLessons(db, c.spaceId, drafts),
+  );
+  return { edits, candidate };
+}
+
 async function preview(db: PoolClient, c: Context, s: Source, plan: Plan) {
-  const { page, path, before, members, head, latest } = s;
+  const { pages, path, previous, members, head, latest } = s;
   validateAudience(plan.assignees, members);
-  if (page.markdown !== plan.markdown && page.content !== null) {
-    const check = await db.query('SELECT $1::jsonb=$2::jsonb same', [
-      JSON.stringify(page.content),
-      JSON.stringify(mdToDoc(page.markdown)),
-    ]);
-    if (!check.rows[0].same)
-      throw new ContentError(409, 'Edit rich blocks on the source page before reviewing a text release.');
-  }
-  // The release carries only reviewed text. Old live notes and answer keys
-  // remain on the original path, never in a new edition of changed wording.
-  const snapshot = previewSnapshot({ title: path.title, description: '', items: [{ pageId: page.id }] }, [
-    { id: page.id, title: page.title, markdown: plan.markdown },
-  ]);
-  const { materials, dependencies, truncated } = await mapImpact(
+  const { edits, candidate } = await proposedEdition(db, c, s, plan);
+  const study = studyMaterials(candidate.snapshot, plan.formats);
+  const lessons = candidate.snapshot.lessons.map((lesson) => {
+    const live = pages.find((p) => p.id === lesson.pageId)!;
+    const old = previous.get(lesson.pageId);
+    const before = old?.markdown ?? live.markdown;
+    const changes = compareProcedure(before, lesson.markdown);
+    if (old && old.title !== lesson.title)
+      changes.unshift(`Title changed from “${old.title}” to “${lesson.title}”.`);
+    if (old && !isDeepStrictEqual(old.content, lesson.content))
+      changes.unshift('Review the changed blocks and formatting.');
+    return {
+      ...lesson,
+      before,
+      changes,
+      previousContent: old?.content,
+      changesSource: edits.some((e) => e.id === lesson.pageId),
+      ...(live.markdown !== before && { liveMarkdown: live.markdown }),
+    };
+  });
+  const sources = pages.map((page) => {
+    const l = lessons.find((lesson) => lesson.pageId === page.id);
+    if (!l) {
+      const old = previous.get(page.id)!;
+      return { id: page.id, title: old.title, before: old.markdown, after: '' };
+    }
+    return {
+      id: page.id,
+      title: l.title,
+      approvedTitle: head && previous.get(page.id)?.title,
+      before: l.before,
+      after: l.markdown,
+    };
+  });
+  const withdrawn = pages.filter((p) => !s.ids.includes(p.id));
+  const { materials, dependencies, conflicts, truncated } = await mapImpact(
     db,
     c.spaceId,
-    { id: page.id, title: page.title, approvedTitle: head?.title, before, after: plan.markdown },
+    sources,
     head?.release_id ?? null,
     plan.excludeIds,
+    { withdrawn, sameEdition: head?.edition_digest === candidate.digest },
   );
   if (plan.excludeIds.some((id) => !materials.some((m) => m.id === id && !m.required))) throw stale();
   const digest = hash([
     c.spaceId,
     c.pathId,
-    page.id,
-    page.title,
-    page.markdown,
+    pages,
     path,
     head?.release_id,
     latest?.id,
     members,
-    snapshot.digest,
+    candidate.digest,
     materials,
     dependencies,
+    conflicts,
+    study,
     plan,
   ]);
-  const changes = compareProcedure(before, plan.markdown);
-  if (path.items[0].note || path.items[0].recall)
-    changes.unshift('The text edition omits the old lesson note and recall key.');
+  const changes =
+    lessons.length === 1 ? [...lessons[0].changes] : [`Review all ${lessons.length} lessons in order.`];
+  if (head && !sameOrder(lessons, s.current)) {
+    for (const [i, lesson] of lessons.entries()) {
+      if (lesson.pageId !== s.current[i]) changes.push(`Add lesson ${i + 1} · ${lesson.title}`);
+    }
+    for (const [i, id] of s.current.entries()) {
+      if (id !== lessons[i]?.pageId) changes.push(`Remove lesson ${i + 1} · ${previous.get(id)?.title}`);
+    }
+  }
+  if (path.items.some((item) => item.note || item.recall))
+    changes.unshift('The procedure omits live lesson notes and recall keys.');
+  const omitted = lessons.filter((l, i) => !l.recall && head?.snapshot.lessons[i]?.recall);
+  if (omitted.length)
+    changes.push(
+      `${omitted.length} previously approved practice ${omitted.length === 1 ? 'question is' : 'questions are'} omitted from this release.`,
+    );
+  if (plan.restoreEditionId) changes.unshift('This reissues the approved edition and keeps current page drafts.');
   return {
-    snapshot,
+    snapshot: candidate,
+    edits,
     review: {
       digest,
-      before,
+      before: combined(lessons.map((l) => ({ title: l.title, markdown: l.before }))),
       materials,
       dependencies,
+      conflicts,
       truncated,
       changes,
-      ...(page.markdown !== before ? { liveMarkdown: page.markdown } : {}),
+      lessons,
+      study,
+      ...(lessons.length === 1 &&
+        lessons[0].liveMarkdown !== undefined && { liveMarkdown: lessons[0].liveMarkdown }),
     },
   };
 }
@@ -182,23 +337,29 @@ async function activate(
   const { plan, digest, requestId } = input;
   const { materials } = prepared.review;
   const { spaceId, pathId, userId } = c;
-  if (page.markdown !== plan.markdown) {
+  const { lessons } = prepared.snapshot.snapshot;
+  if (!sameOrder(lessons, s.current)) {
+    // The live prefix keeps its original positions and historical progress.
+    // A procedure can only grow at the end or reissue a reviewed edition.
+    const items = lessons.map(({ pageId }, i) => (pageId === s.current[i] ? path.items[i] : { pageId }));
+    await db.query('UPDATE learning_paths SET items=$3 WHERE space_id=$1 AND id=$2', [
+      spaceId,
+      pathId,
+      JSON.stringify(items),
+    ]);
+  }
+  for (const { next, ...page } of prepared.edits) {
     await db.query(
       `INSERT INTO page_versions(page_id,space_id,title,markdown,edited_by,result_markdown)
       VALUES($1,$2,$3,$4,$5,$6)`,
-      [page.id, spaceId, page.title, page.markdown, userId, plan.markdown],
+      [page.id, spaceId, page.title, page.markdown, userId, next],
     );
     await db.query('UPDATE pages SET markdown=$2,content=$3,updated_at=now() WHERE id=$1', [
       page.id,
-      plan.markdown,
-      JSON.stringify(mdToDoc(plan.markdown)),
+      next,
+      JSON.stringify(mdToDoc(next)),
     ]);
-    await syncLinks(
-      page.id,
-      spaceId,
-      plan.markdown,
-      async (sql, values) => (await db.query(sql, values)).rows,
-    );
+    await syncLinks(page.id, spaceId, next, async (sql, values) => (await db.query(sql, values)).rows);
   }
   const { edition } = await freezeEdition(db, c, pathId, prepared.snapshot, (latest?.number ?? 0) + 1);
   const {
@@ -213,8 +374,8 @@ async function activate(
       pathId,
       edition.id,
       head?.release_id,
-      page.title,
-      plan.markdown,
+      lessons.length === 1 ? lessons[0].title : prepared.snapshot.snapshot.title,
+      combined(lessons),
       digest,
       requestId,
       fingerprint,
@@ -233,6 +394,23 @@ async function activate(
     ON CONFLICT (page_id) DO UPDATE SET release_id=excluded.release_id`,
     [spaceId, page.id, pathId, release.id],
   );
+  if (plan.restoreEditionId) {
+    await db.query(
+      `INSERT INTO procedure_source_versions(release_id,page_id,revision)
+      SELECT DISTINCT ON (v.page_id) $1,v.page_id,v.revision
+      FROM procedure_releases r JOIN procedure_source_versions v ON v.release_id=r.id
+      WHERE r.edition_id=$2 AND r.space_id=$3 ORDER BY v.page_id,r.approved_at DESC`,
+      [release.id, edition.id, spaceId],
+    );
+  } else {
+    await db.query(
+      `INSERT INTO procedure_source_versions(release_id,page_id,revision)
+      SELECT $1,id,md5(jsonb_build_array(title,markdown,content)::text)
+      FROM pages WHERE id=ANY($2::uuid[]) AND space_id=$3`,
+      [release.id, s.ids, spaceId],
+    );
+  }
+  await publishStudy(db, spaceId, page.id, release.id, prepared.review.study);
   const targets = (kind: string) =>
     materials.filter((m) => m.kind === kind && !plan.excludeIds.includes(m.id)).map((m) => m.id);
   await db.query('UPDATE training_rules SET enabled=false WHERE space_id=$1 AND id=ANY($2::uuid[])', [
@@ -257,18 +435,27 @@ async function activate(
     FROM unnest($6::uuid[]) u`,
     [spaceId, pathId, edition.id, path.title, release.id, plan.assignees],
   );
-  await db.query(
-    `INSERT INTO activities(space_id,user_id,type,payload) VALUES($1,$2,'procedure_approved',$3)`,
-    [spaceId, userId, { pathId, releaseId: release.id, editionId: edition.id }],
-  );
+  await db.query(`INSERT INTO activities(space_id,user_id,type,payload) VALUES($1,$2,'procedure_approved',$3)`, [
+    spaceId,
+    userId,
+    { pathId, releaseId: release.id, editionId: edition.id },
+  ]);
   return release;
 }
 
 type Action = 'open' | 'preview' | 'submit' | 'activate' | 'reject';
 async function apply(db: PoolClient, c: Context, action: Action, body: unknown) {
   if ((action === 'activate' || action === 'reject') && !c.owner) throw denied();
-  const s = await sourceFor(db, c, action !== 'open' && action !== 'preview');
+  const commandInput = action === 'submit' || action === 'activate' ? command.parse(body) : undefined;
+  const proposed = action === 'preview' ? planSchema.parse(body) : commandInput?.plan;
+  const lookup = action === 'open' ? z.object({ lessonId: uuid.optional() }).parse(body).lessonId : undefined;
+  const s = await sourceFor(db, c, action !== 'open' && action !== 'preview', proposed, lookup);
   const { page, head, members } = s;
+  function sourceLesson(id: string) {
+    const lesson = s.pages.find((p) => p.id === id)!;
+    return { pageId: id, title: lesson.title, markdown: lesson.markdown, native: needsEditor(lesson) };
+  }
+  if (lookup) return { lesson: sourceLesson(lookup) };
   const {
     rows: [pending],
   } = await db.query(
@@ -277,16 +464,33 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
      WHERE p.path_id=$1 AND p.decided_at IS NULL`,
     [c.pathId],
   );
-  if (action === 'open')
+  if (action === 'open') {
+    const { rows: editions } = await db.query(
+      `SELECT e.id,e.number,e.published_at AS "publishedAt",jsonb_array_length(e.snapshot->'lessons') AS "lessonCount"
+       FROM path_editions e
+       WHERE e.path_id=$1 AND EXISTS (SELECT 1 FROM procedure_releases r
+         WHERE r.edition_id=e.id AND r.path_id=$1 AND r.space_id=$2)
+       ORDER BY e.number DESC LIMIT 40`,
+      [c.pathId, c.spaceId],
+    );
+    const lessons = s.ids.map(sourceLesson);
     return {
-      source: { pageId: page.id, title: page.title, markdown: page.markdown },
+      source: {
+        pageId: page.id,
+        title: lessons.length > 1 ? s.path.title : page.title,
+        markdown: combined(lessons),
+        lessons,
+      },
+      editions,
       active: head
         ? {
             id: head.release_id,
             editionId: head.edition_id,
             number: head.number,
             markdown: head.markdown,
+            lessons: head.snapshot.lessons,
             approvedAt: head.approved_at,
+            workingCopy: head.working_copy,
             onboardViewers: head.onboard_viewers,
           }
         : null,
@@ -297,7 +501,8 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
           ? { id: pending.id, author: pending.author, plan: pending.plan, preview: pending.preview }
           : null,
     };
-  if (action === 'preview') return (await preview(db, c, s, planSchema.parse(body))).review;
+  }
+  if (action === 'preview') return (await preview(db, c, s, proposed!)).review;
   if (action === 'reject') {
     const { proposalId } = z.object({ proposalId: uuid }).strict().parse(body);
     const result = await db.query(
@@ -309,7 +514,7 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
     if (!result.rowCount) throw stale();
     return { ok: true };
   }
-  const input = command.parse(body);
+  const input = commandInput!;
   const { plan, requestId, digest, proposalId } = input;
   const fingerprint = hash([c.pathId, input]);
   const submit = action === 'submit';
@@ -325,8 +530,7 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
     if (existing.fingerprint !== fingerprint) throw stale();
     return submit ? { id: existing.id } : { id: existing.id, editionId: existing.editionId };
   }
-  if (submit && (pending || proposalId))
-    throw new ContentError(409, 'A procedure is already waiting for review.');
+  if (submit && (pending || proposalId)) throw new ContentError(409, 'A procedure is already waiting for review.');
   if (
     !submit &&
     (proposalId !== pending?.id ||
@@ -337,12 +541,14 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
     throw stale();
   if (
     pending &&
-    (!(await allowEdit(c.spaceId, pending.author_id, 'pages', page.id, false, db)) ||
+    (!(await canEditLessons(db, c.spaceId, pending.author_id, s.pages)) ||
       !(await allowEdit(c.spaceId, pending.author_id, 'learning_paths', c.pathId, false, db)))
   )
     throw stale();
   const prepared = await preview(db, c, s, plan);
   if (prepared.review.digest !== digest || prepared.review.truncated) throw stale();
+  if (prepared.review.conflicts.length)
+    throw new ContentError(409, 'Resolve conflicting instructions between lessons first.');
   if (prepared.review.dependencies.some((d) => d.conflict))
     throw new ContentError(409, 'Resolve the disagreement with the other approved procedure first.');
   if (submit) {
@@ -365,7 +571,11 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
     plan=NULL,preview=NULL WHERE id=$1`,
       [pending.id, c.userId, release.id],
     );
-  return { id: release.id, editionId: release.editionId, pageId: page.id };
+  const affected = new Set(s.pages.map((p) => p.id));
+  for (const target of prepared.review.materials) {
+    if (target.kind === 'page' && !plan.excludeIds.includes(target.id)) affected.add(target.id);
+  }
+  return { id: release.id, editionId: release.editionId, pageId: page.id, pageIds: [...affected] };
 }
 
 export function procedureRoutes(app: FastifyInstance) {
@@ -396,22 +606,21 @@ export function procedureRoutes(app: FastifyInstance) {
                 db,
                 { spaceId: access.spaceId, pathId, userId, owner: access.role === 'owner' },
                 action,
-                req.body,
+                action === 'open' ? req.query : req.body,
               );
               await db.query('COMMIT');
               if ('pageId' in result) {
                 bus.publish({
                   spaceId: access.spaceId,
                   type: 'page_updated',
-                  payload: { pathId, pageId: result.pageId },
+                  payload: { pathId, pageId: result.pageId, pageIds: result.pageIds },
                 });
                 return { id: result.id, editionId: result.editionId };
               }
               return result;
             } catch (error) {
               await db.query('ROLLBACK');
-              if (error instanceof ContentError)
-                return reply.code(error.status).send({ error: error.message });
+              if (error instanceof ContentError) return reply.code(error.status).send({ error: error.message });
               if (error instanceof DocumentError) return reply.code(400).send({ error: error.message });
               if (error instanceof z.ZodError)
                 return reply

@@ -106,6 +106,7 @@ test('impact reads only active approved peer text and never retires a managed pa
     CREATE TABLE links(source_id uuid,target_id uuid,space_id uuid);
     CREATE TABLE procedure_heads(space_id uuid,page_id uuid,path_id uuid,release_id uuid);
     CREATE TABLE procedure_retired(release_id uuid,kind text,target_id uuid);
+    CREATE TABLE procedure_materials(release_id uuid,kind text,target_id uuid,revision text);
     CREATE TABLE procedure_repairs(space_id uuid,release_id uuid,kind text,target_id uuid,action text,replacement_id uuid);
     CREATE TABLE releases(id uuid,title text,markdown text,edition_id uuid);
     CREATE VIEW procedure_guidance AS SELECT h.*,r.title,r.markdown,r.edition_id
@@ -114,7 +115,7 @@ test('impact reads only active approved peer text and never retires a managed pa
     CREATE TABLE decks(id uuid,space_id uuid,title text,page_id uuid,kind text,items jsonb,settings jsonb);
     CREATE TABLE training_rules(id uuid,space_id uuid,enabled boolean,edition uuid,quiz uuid);
     CREATE TABLE path_editions(id uuid,path_id uuid,number integer,snapshot jsonb);
-    CREATE TABLE h5p_activities(id uuid,space_id uuid,title text,draft_revision integer,published_revision integer,archived boolean,source_deck_id uuid);
+    CREATE TABLE h5p_activities(id uuid,space_id uuid,title text,draft_revision integer,published_revision integer,archived boolean,source_deck_id uuid,source_activity_id uuid);
     CREATE TABLE training_activities(space_id uuid,activity_id uuid,source_path_id uuid);
     CREATE TABLE h5p_placements(activity_id uuid,path_id uuid,page_id uuid);
   `);

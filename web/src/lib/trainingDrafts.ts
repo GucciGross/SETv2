@@ -1,4 +1,4 @@
-import { lessonLimit, textLimit, type Lesson, type TrainingDraft } from './trainingImport';
+import { copyAssets, formattingError, lessonLimit, textLimit, type Lesson, type TrainingDraft } from './trainingImport';
 
 export interface SavedTrainingDraft extends TrainingDraft {
   warnings: string[];
@@ -8,11 +8,12 @@ export interface SavedTrainingDraft extends TrainingDraft {
 }
 
 // Preserve unfinished fields exactly, without carrying source IDs or review state.
-function editableFields({ title, description, lessons }: TrainingDraft) {
+function editableFields({ title, description, lessons, assets }: TrainingDraft) {
   return {
-    title, description,
-    lessons: lessons.map(({ title, markdown, note, recall }): Lesson => ({
+    title, description, ...copyAssets(assets),
+    lessons: lessons.map(({ title, markdown, content, note, recall }): Lesson => ({
       title, markdown,
+      ...(content && { content: structuredClone(content) }),
       ...(note !== undefined ? { note } : {}),
       ...(recall ? { recall: { question: recall.question, answer: recall.answer } } : {}),
     })),
@@ -47,4 +48,5 @@ export function draftSaveError({ title, description, lessons }: TrainingDraft): 
     total += lesson.markdown.length;
     if (total > textLimit) return 'Shorten the combined lesson text to 200,000 characters.';
   }
+  return formattingError(lessons);
 }

@@ -45,7 +45,7 @@ export const validRecallSql = `jsonb_typeof(step.item -> 'recall' -> 'question')
     AND length(step.item -> 'recall' ->> 'answer') BETWEEN 1 AND 1500
     AND (step.item -> 'recall' ->> 'question') ~ '[^[:space:]]'
     AND (step.item -> 'recall' ->> 'answer') ~ '[^[:space:]]'
-    AND NOT EXISTS (SELECT 1 FROM procedure_heads h WHERE h.space_id=p.space_id AND h.page_id=p.id)
+    AND NOT EXISTS (SELECT 1 FROM procedure_guidance h WHERE h.space_id=p.space_id AND h.page_id=p.id)
     AND NOT EXISTS (SELECT 1 FROM procedure_retired r WHERE r.space_id=p.space_id AND r.kind='page' AND r.target_id=p.id)`;
 
 // The same scope applies to personal task counts, the queue and each rating.
@@ -59,6 +59,7 @@ const eligible = `
   JOIN pages p ON p.space_id = lp.space_id AND p.id::text = (step.item ->> 'pageId')
   WHERE lp.space_id = $1 AND pp.user_id = $2 AND pp.done AND pp.item_index >= 0
     AND p.deleted_at IS NULL AND NOT p.is_template
+    AND NOT EXISTS (SELECT 1 FROM procedure_retired t WHERE t.kind='path' AND t.target_id=lp.id)
     AND ${validRecallSql}`;
 
 const due = 'COALESCE(pp.practice_due_at, pp.updated_at)';

@@ -2,18 +2,20 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
+import { materialLabels as kinds } from '../lib/alignment';
 import { editionUrl, pathUrl, type PathSummary } from '../lib/learningPaths';
-import { checkPlan, startPlan, type ImpactPreview, type Procedure, type UpdatePlan } from '../lib/procedureUpdate';
+import { checkPlan, startPlan, type DraftLesson, type ImpactPreview, type Procedure, type UpdatePlan } from '../lib/procedureUpdate';
 import { useApiResource } from '../lib/useApiResource';
 import { uuid } from '../lib/utils';
-import { Passage } from './SopChanges';
+import { ProcedureLessons, LessonComparison } from './ProcedureLessons';
+import { lessonBody } from './TrainingPreview';
+import { StudyChoices, StudyPreview } from './ProcedureStudy';
 import { ProcedureReport } from './ProcedureTasks';
 import ProcedureScenarios from './ProcedureScenarios';
 
 const action = 'set-btn min-h-11';
 const primary = 'set-btn-primary min-h-11';
 const heading = 'text-base font-semibold';
-const kinds = { page: 'Page', path: 'Path', activity: 'Activity', quiz: 'Quiz', rule: 'Enrollment rule' };
 const toggle = (ids: string[], id: string) => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id];
 
 export default function ProcedureUpdate({ path, onActivated }: { path: PathSummary; onActivated: () => void }) {
@@ -42,6 +44,16 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
 }) {
   const { pending, active, canApprove, eligible, source } = data;
   const [plan, setPlan] = useState(() => startPlan(data));
+  const [added,setAdded] = useState<Record<string,DraftLesson>>({});
+  const savedDraft = useRef<Pick<UpdatePlan,'lessons'|'markdown'|'append'>>({});
+  const lessonCount = plan.restoreEditionId
+    ? data.editions?.find(e=>e.id===plan.restoreEditionId)?.lessonCount
+    : plan.lessons?.length;
+  function selectSource(editionId:string) {
+    const {lessons,markdown,append,...rest} = plan;
+    if (!plan.restoreEditionId) savedDraft.current = {lessons,markdown,append};
+    setPlan({...rest,excludeIds:[],restoreEditionId:editionId || undefined,...(!editionId && savedDraft.current)});
+  }
   const savedForms = useRef(plan.forms);
   const [preview, setPreview] = useState(pending?.preview);
   const [dirty, setDirty] = useState(false);
@@ -54,9 +66,8 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
   const title = useRef<HTMLHeadingElement>(null);
   const alert = useRef<HTMLDivElement>(null);
   const count = plan.assignees.length;
-  const live = preview?.liveMarkdown ?? source.markdown;
   const dependencies = preview?.dependencies ?? [];
-  const blocked = dependencies.some(d => d.conflict);
+  const blocked = dependencies.some(d => d.conflict) || !!preview?.conflicts?.length;
   const selected = new Map(eligible.map(m => [m.id, m.name]));
   const learners = plan.assignees.map(id => selected.get(id) ?? 'Member unavailable');
   const matches = eligible.filter(m => m.name.toLowerCase().includes(query.trim().toLowerCase()));
@@ -110,9 +121,9 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
       {!result && pending && <p className="mt-1 text-set-dim">Submitted by {pending.author}. Only an owner can approve or reject this update.</p>}
     </header>
     {result ? <div role="status" className="space-y-4">
-      <p>{result === 'activate' ? (count ? `The approved text was assigned to ${count} ${count === 1 ? 'learner' : 'learners'}.` :
-        plan.onboardViewers ? 'The approved text will be assigned to new viewers when they join.' :
-        'The approved text is available. No learners were assigned.') : result === 'submit' ?
+      <p>{result === 'activate' ? (count ? `The approved procedure was assigned to ${count} ${count === 1 ? 'learner' : 'learners'}.` :
+        plan.onboardViewers ? 'The approved procedure will be assigned to new viewers when they join.' :
+        'The approved procedure is available. No learners were assigned.') : result === 'submit' ?
         'An owner can review this proposal by opening Prepare update on this path. No lessons have changed.' :
         'The proposal was closed. No lessons have changed.'}</p>
       <button className={action} onClick={reload}>{result === 'activate' ? 'View current update and report' : 'Return to procedure'}</button>
@@ -120,20 +131,20 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
       {!preview && active && <section className="border-y border-set-border py-3">
         <h2 className={heading}>Approved edition {active.number}</h2>
         <p className="text-set-dim">{new Date(active.approvedAt).toLocaleString()}</p>
-        {source.markdown !== active.markdown && <p className="mt-2 text-set-warn">The saved lesson differs from the approved text. Review both versions before publishing.</p>}
-        <details><summary className="cursor-pointer font-medium">View approved text</summary>
-          <p className="whitespace-pre-wrap">{active.markdown}</p>
+        {(active.workingCopy ?? source.markdown !== active.markdown) && <p className="mt-2 text-set-warn">Saved content differs from the approved edition. Review both versions before publishing.</p>}
+        <details><summary className="min-h-11 cursor-pointer py-2 font-medium">View approved lessons</summary>
+          {active.lessons?.map((l,i)=><section key={i} className="my-3">
+            <h3 className="font-semibold">{i+1}. {l.title}</h3>
+            <div className="prose-set text-base">{lessonBody(l.markdown,l.content)}</div>
+          </section>) ?? <p className="whitespace-pre-wrap">{active.markdown}</p>}
         </details>
         <ProcedureReport key={active.id} spaceId={spaceId} releaseId={active.id} />
       </section>}
       <fieldset disabled={busy || !!retry} className="min-w-0 space-y-5">
         {!preview ? <>
-          <label className="block">
-            <span className={heading}>Proposed procedure</span>
-            <span className="my-1 block max-w-prose text-set-dim">Edit the full lesson below. Only owner approval changes the page and publishes a fixed text edition.</span>
-            <textarea className="set-input block w-full resize-y text-base leading-relaxed" rows={9} maxLength={200000}
-              value={plan.markdown} onChange={e => setPlan({ ...plan, markdown: e.target.value, excludeIds: [] })} />
-          </label>
+          <ProcedureLessons data={data} spaceId={spaceId} plan={plan} change={setPlan} selectSource={selectSource}
+            endpoint={endpoint} added={added} remember={lesson=>setAdded(prev=>({...prev,[lesson.pageId]:lesson}))}/>
+          <StudyChoices plan={plan} change={setPlan} count={lessonCount ?? source.lessons?.length ?? 1}/>
           <fieldset className="min-w-0">
             <legend className={heading}>Assign to learners ({count})</legend>
             <p className="my-1 max-w-prose text-set-dim">Check the suggested list. You can keep the current learners and add up to 100 more. Leave it empty to skip current members.</p>
@@ -163,18 +174,11 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
             setPlan({ ...plan, forms: forms && !plan.forms ? savedForms.current ?? forms : forms });
           }} />
         </> : <>
-          <Passage field="procedure" before={preview.before} after={plan.markdown} />
-          {live !== preview.before && live !== plan.markdown && <section className="space-y-2">
-            <h2 className={heading}>This will also replace a live edit</h2>
-            <Passage field="lesson" before={live} after={plan.markdown} />
-          </section>}
-          <details><summary className="cursor-pointer font-medium">Full proposed procedure</summary>
-            <p className="whitespace-pre-wrap">{plan.markdown}</p>
-          </details>
-          {!!preview.changes.length && <ul className="list-disc pl-5">{preview.changes.map((change, i) => <li key={i}>{change}</li>)}</ul>}
+          <LessonComparison preview={preview} plan={plan} source={source} />
+          <StudyPreview study={preview.study}/>
           <section>
             <h2 className={heading}>Affected materials</h2>
-            <p className="my-1 max-w-prose text-set-dim">Approval pauses outdated practice, games and enrollment rules. Related pages are withheld from current agent guidance. Review flagged quizzes separately. Exclude unrelated matches.</p>
+            <p className="my-1 max-w-prose text-set-dim">Approval pauses linked study material, practice, games and enrollment rules. Related pages are withheld from current agent guidance. Review paused items in Alignment. Exclude unrelated matches.</p>
             <ul className="divide-y divide-set-border border-y border-set-border">
               {preview.materials.map(m => {
                 const excluded = plan.excludeIds.includes(m.id);
@@ -200,7 +204,7 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
             <h2 className={heading}>Related approved procedures</h2>
             {blocked && <p role="alert" className="my-2 text-set-err">Resolve conflicting instructions before submitting this update. Edit the proposal or review the other procedure.</p>}
             <ul className="divide-y divide-set-border">
-              {dependencies.map(d => <li key={d.releaseId} className="py-3">
+              {dependencies.map(d => <li key={d.pageId} className="py-3">
                 <Link className="font-medium underline underline-offset-4" target="_blank" rel="noopener noreferrer"
                   to={editionUrl(spaceId,d.pathId,d.editionId)}>{d.title} (opens in a new tab)</Link>
                 <p className={d.conflict ? 'text-set-err' : 'text-set-dim'}>{d.reason}</p>
@@ -214,7 +218,9 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
             <p className="mt-1 font-medium">{plan.onboardViewers ? 'New viewers will also receive this procedure when they join.' : 'New viewers will not be enrolled automatically.'}</p>
           </section>
           <ProcedureScenarios forms={plan.forms} />
-          <p className="max-w-prose border-l-2 border-set-accent pl-3">Approval updates the source page and publishes a fixed edition to the workspace. Previous acknowledgements stay on record.</p>
+          <p className="max-w-prose border-l-2 border-set-accent pl-3">{plan.restoreEditionId
+            ? 'Approval reissues the selected edition. The current page drafts stay in place.'
+            : 'Approval saves the reviewed edits and publishes all lessons together.'} Previous acknowledgements stay on record.</p>
         </>}
       </fieldset>
       {problem && <div ref={alert} tabIndex={-1} role="alert" className="text-set-err focus:outline-none">{problem}</div>}

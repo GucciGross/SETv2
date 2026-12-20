@@ -25,7 +25,7 @@ Run Vite on loopback from the web directory with `npm run dev -- --host 127.0.0.
 ```sh
 for feature in workspace-design onboarding workspace-search reading-preferences notebook-citations \
   learning-paths training training-sheet training-game sop-changes h5p-player local-games daily-challenge study-notes practice-plan \
-  path-lesson my-tasks notifications viewer-controls \
+  path-lesson my-tasks procedure-update alignment procedure-work notifications viewer-controls \
   page-sheets page-autosave page-drafts editor-toolbar editor-suggestions optional-views
 do
   python3 "web/scripts/$feature-smoke.py" || exit 1
@@ -58,6 +58,7 @@ Use the following routes under `/api/spaces/:spaceId/training`. Generate one UUI
 | Request | Behavior |
 |---|---|
 | `POST /preview` | Send one multipart file. Review the extracted text and warnings before publishing. |
+| `GET /paths/:pathId/editions/:editionId/package` | A workspace member can download the selected edition and its local media as a ZIP. |
 | `GET /drafts` and `GET /drafts/:requestId` | List the caller's private draft metadata or retrieve one draft, including its `version`. |
 | `PUT /drafts/:requestId` | Send `title`, `description`, `lessons`, `warnings` and the boolean `revision`. Omit `version` for the first save. Send the last saved version for edits. Blank fields are allowed. |
 | `DELETE /drafts/:requestId?version=N` | Discard the saved version. The request ID stays reserved so late saves cannot restore it. |
@@ -71,7 +72,9 @@ For **Compare versions**, use the editor-only revision preview and compare the r
 
 Scheduled practice cards can include a `mode`. Use `retry` for an optional hint, `guided` for help before recall and `apply` for a workplace example. Default to ordinary recall. The server derives this from consecutive self-ratings and clears it on undo. Cues, typed responses and private replays never count as additional scheduled ratings.
 
-For PPTX, the isolated document reader uses the slide order in the presentation. It omits speaker notes, hidden slides and media. Review extracted text and any skipped content before assigning a course. For a mixed batch, use the same preview and append workflow as for DOCX and PDF.
+Training previews opt in to rich DOCX and PPTX extraction in the isolated reader. It uses presentation order and omits hidden slides and speaker notes. Page drafts retain the text extraction path. PDF extraction remains text-only. Review any skipped content before assigning a course.
+
+Keep the optional `assets` array with a private draft. Each item has a SHA-256 `id`, `name`, `mime` and base64 `data`. A lesson may include a matching `content` tree. Never trust either projection supplied by a client. Publication needs file upload permission when media is present. Stage referenced files privately and activate them with the path transaction. Retry with the same request ID and body. See [course packaging](docs/CONTENT_API.md#portable-course-files) and the [disposable browser test](scripts/qa/procedure-change/portable.py).
 
 Each nonblank CSV or TSV row after the header creates one lesson. Save as UTF-8. Use `Lesson title` and `Lesson text` plus optional `Lesson note`. Include both `Question` and `Answer` columns together and fill both or neither for each row. Quoted cells can contain separators, line breaks and doubled quotes. The filename supplies the initial path title. Preview as learner renders the draft locally without loading media, following links, publishing pages or saving answers.
 
@@ -90,6 +93,16 @@ When Learning Paths is enabled, authenticated `GET /api/pages/:id` responses can
 Roster matching uses the existing workspace member list in the browser. Send only IDs and dates to `PATCH /api/paths/:id/assign`. Include the last read `expected: { assignees, dueDate }` along with the new values. Retry the same payload after a lost response. If a different edit won, reload the roster on HTTP 409. Omitting `expected` is supported for older clients.
 
 For an owner or editor, `GET /api/paths/:id/progress/all` returns `members`, the step count `total`, and `lessonCompletions`. Each number is the completed count for that step among current members on the saved roster. Use `members.length` as the denominator. Do not apply a pending selection or the learner list filter.
+
+### Approved lessons
+
+Use [the operator workflow](docs/PROCEDURE_CHANGES.md#operator-workflow) with synthetic data only. The editor's personal `GET /api/paths/:id/procedure` gives the current ordered sources. A proposal sends either `markdown` for a single lesson, `lessons` in path order with `pageId`, `markdown` and optional `recall`, or a previously approved `restoreEditionId`. To append to an existing release, pass the full list with `append: true`. Optional `formats` accepts `studyguide`, `audio`, `flashcards` and `quiz`. Only the server constructs formatted snapshots. Any change to a source, proposed wording, selected study materials, assignments or decision forms needs a new preview.
+
+For a learner's own `PUT /api/spaces/:spaceId/procedure-tasks/:releaseId`, send `{"stage":"ack","index":0}` for the first lesson. Acknowledge subsequent positions in order. The index is optional for a single lesson. After a lost response, repeat the same request. Preserve each release's lesson receipts separately from edition history and never send an acknowledgement on a learner's behalf.
+
+Run `SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 python3 scripts/qa/procedure-change/lessons.py` only on an isolated local stack. It writes synthetic data. See [the benchmark guide](scripts/qa/procedure-change/README.md) for setup and coverage.
+
+### Additional regression checks
 
 On the same disposable stack, `SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 node server/training-game-smoke.mjs` creates synthetic users and OAuth grants, tests read and write permissions, imports a procedure, retries draft generation and explicitly publishes one game. Adjust the port to your isolated loopback binding. It needs local registration and MCP, with no external provider.
 

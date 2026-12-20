@@ -23,15 +23,27 @@ export const trainingActivitySchema = z.object({
 }).strict();
 
 type Source = TrainingLesson & { path: string };
-const sourceSql = `SELECT left(lp.title,160) AS path, left(p.title,160) AS title,
-          left(p.markdown,20001) AS markdown, step.item->'recall' AS recall
+const sourceSql = `SELECT left(lp.title,160) AS path, left(g.title,160) AS title,
+          left(g.markdown,20001) AS markdown, CASE WHEN g.release_id IS NULL THEN step.item->'recall'
+          ELSE (SELECT e.snapshot->'lessons'->((step.position-1)::int)->'recall' FROM procedure_releases r
+            JOIN path_editions e ON e.id=r.edition_id WHERE r.id=g.release_id AND r.path_id=lp.id) END AS recall,
+          g.release_id
    FROM learning_paths lp
    JOIN memberships m ON m.space_id=lp.space_id AND m.user_id=$3 AND m.role IN ('owner','editor')
    CROSS JOIN LATERAL jsonb_array_elements(lp.items) WITH ORDINALITY AS step(item,position)
-   JOIN pages p ON p.space_id=lp.space_id AND p.id::text=step.item->>'pageId'
-   WHERE lp.space_id=$1 AND lp.id=$2 AND p.deleted_at IS NULL AND NOT p.is_template
+   JOIN pages p ON p.space_id=lp.space_id AND p.id::text=lower(step.item->>'pageId')
+   JOIN guidance_pages g ON g.space_id=p.space_id AND g.id=p.id
+   WHERE lp.space_id=$1 AND lp.id=$2 AND NOT g.superseded AND NOT g.is_template
+     AND NOT EXISTS (SELECT 1 FROM procedure_retired t WHERE t.kind='path' AND t.target_id=lp.id)
+     -- Never turn an incomplete procedure into an apparently current game.
+     AND NOT EXISTS (
+       SELECT 1 FROM procedure_sources s
+       LEFT JOIN guidance_pages required ON required.id=s.page_id AND required.space_id=lp.space_id
+       WHERE s.path_id=lp.id AND (required.id IS NULL OR required.is_template OR required.superseded)
+     )
    ORDER BY step.position LIMIT 40`;
-const fingerprint = (rows: Source[]) => createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+const fingerprint = (rows: (Source & { release_id?: string | null })[]) => createHash('sha256')
+  .update(JSON.stringify(rows.map(({ release_id, ...row }) => release_id ? { ...row, release_id } : row))).digest('hex');
 type Suggestion = { model: string; plan?: GamePlan; source?: string; review?: GameReview };
 const pending = new Map<string, Promise<Suggestion | undefined>>();
 
@@ -122,7 +134,7 @@ export async function createTrainingActivity(spaceId: string, user: JwtUser, inp
       review = receipt.review;
     } else {
       const { rows } = await client.query<Source>(sourceSql + ' FOR SHARE OF m,lp,p', [spaceId, pathId, user.id]);
-      if (!rows.length) throw new StudioError(422, 'Add a readable lesson to this path first.');
+      if (!rows.length) throw new StudioError(422, 'Check the path and restore any missing or withheld lessons before building a game.');
       target = await forkContent(spaceId);
       const rt = await runtime({ spaceId, user, role, mode: 'edit', readable: [target], writable: [target], allocate: target });
       const build = (plan?: GamePlan) => buildTrainingActivity(rows, input.type, input.title, rows[0].path, rt.libraryStorage, plan);

@@ -1,5 +1,6 @@
 import { one, q } from '../db.js';
 import { listLearningWork } from '../team/tasks.js';
+import { currentDeck } from '../learning/procedureScope.js';
 import { computeMastery } from './mastery.js';
 
 /**
@@ -41,7 +42,7 @@ export async function computeBrief(spaceId: string, userId: string): Promise<Bri
   const deckRows = await q<{ id: string; notebook_id: string | null; title: string; due: string; total: string }>(
     `SELECT d.id, d.notebook_id, d.title, count(*) FILTER (WHERE r.due_at < now()) AS due, count(*) AS total
      FROM reviews r JOIN decks d ON d.id = r.deck_id
-     WHERE d.space_id = $1 AND r.user_id = $2
+     WHERE d.space_id = $1 AND r.user_id = $2 AND d.kind='flashcards' AND ${currentDeck('d')}
      GROUP BY d.id, d.notebook_id, d.title
      HAVING count(*) FILTER (WHERE r.due_at < now()) > 0
      ORDER BY 4 DESC, d.title LIMIT 3`,
@@ -61,7 +62,8 @@ export async function computeBrief(spaceId: string, userId: string): Promise<Bri
     .slice(0, 5)
     .map(([id]) => id);
   const titleRows = decayingIds.length
-    ? await q<{ id: string; title: string }>(`SELECT id, title FROM pages WHERE id = ANY($1::uuid[])`, [decayingIds])
+    ? await q<{ id: string; title: string }>(`SELECT id, title FROM guidance_pages WHERE id = ANY($1::uuid[])
+       AND space_id=$2 AND NOT superseded AND NOT working_copy`, [decayingIds,spaceId])
     : [];
   const decaying = decayingIds
     .map((id) => {
@@ -120,7 +122,8 @@ export async function computeBrief(spaceId: string, userId: string): Promise<Bri
       [spaceId, candidates]
     );
     const nearIds = new Set(near.map((r) => r.id));
-    const allTitles = await q<{ id: string; title: string }>(`SELECT id, title FROM pages WHERE id = ANY($1::uuid[])`, [candidates]);
+    const allTitles = await q<{ id: string; title: string }>(`SELECT id, title FROM guidance_pages WHERE id = ANY($1::uuid[])
+       AND space_id=$2 AND NOT superseded AND NOT working_copy`, [candidates,spaceId]);
     for (const t of allTitles) {
       // proximate backlog first (score 2); when the day is otherwise sparse,
       // fall back to a couple of plain backlog picks (score 1)

@@ -40,8 +40,14 @@ node server/training-game-smoke.mjs
 python3 web/scripts/editions-smoke.py
 node --experimental-strip-types "$QA/run.mjs" --gate
 SET_TEST_PROCEDURE_RELEASE=1 python3 "$QA/links.py"
+python3 "$QA/lessons.py"
+python3 "$QA/portable.py"
 docker compose -p "$project" stop
 ```
+
+[lessons.py](lessons.py) exercises a synthetic editor, owner and learner in Chromium. It uploads a small image and audio file, plus a generated WebM clip when FFmpeg is available. It checks the mixed-content preview, page access, mobile resume, individual progress, quiz privacy, all four study formats, seven game types, stale review, extension and rollback. Browser speech uses a local test double. External media requests are blocked. Use the disposable project only. The test writes accounts, pages, media, releases, activities and progress.
+
+[portable.py](portable.py) creates synthetic accounts and two workspaces. It imports an illustrated DOCX, adds local clips and native formatting, publishes an edition and downloads the ZIP as a learner. It checks authorization, tamper rejection, private resume, retry handling, independent pages, media bytes, mobile reading and a second export. Install FFmpeg to include video alongside the generated WAV and PNG.
 
 [run.mjs](run.mjs) prints aggregate synthetic results. Without `--gate` it exits successfully after a complete measurement, even with failed product targets. With `--gate` any failed target exits 1. Contract, permission or history assertion failures abort either mode. `detected` and `direct` describe ordinary placement inspection. `affected` scores the new impact preview before any exclusions. [links.py](links.py) checks both entry points and, with the release flag, the owner, editor and learner journeys. Both probes failed their original targets and passed on the patched app. Each invocation creates a fresh workspace and random identities. Treat ranking ties as measurements and repeat. No production target, provider configuration, DB access or preexisting token is required.
 

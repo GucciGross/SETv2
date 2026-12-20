@@ -21,6 +21,22 @@ function saved(): SavedTrainingDraft {
 }
 
 describe('saved training drafts', () => {
+  it('saves and resumes formatted lessons with private media independent of the source', () => {
+    const draft = unfinished();
+    const asset = { id: 'b'.repeat(64), name: 'badge.png', mime: 'image/png', data: 'AQ==' };
+    const image = { type: 'image', attrs: { src: 'media/' + asset.id } };
+    draft.lessons[1].content = { type: 'doc', content: [image] };
+    draft.assets = [asset];
+    const body = saveDraftPayload(draft, [], false, 3);
+    const resumed = resumeDraft({ ...saved(), ...body, version: 4 });
+    expect(resumed).toEqual(draft);
+    resumed.lessons[1].content!.content!.pop();
+    resumed.assets![0].name = 'renamed.png';
+    expect(body.lessons[1].content?.content).toEqual([image]);
+    expect(body.assets).toEqual([asset]);
+    expect(body.assets?.[0]).not.toBe(asset);
+  });
+
   it('resumes an independent editable copy with the original request ID and no storage metadata', () => {
     const stored = saved();
     const draft = resumeDraft(stored);

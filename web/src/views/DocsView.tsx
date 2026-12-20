@@ -223,16 +223,21 @@ Owners and editors can use **New path** to order existing pages and add notes. T
 Choose **Try an example** to load a short library handover into the empty text box. You can edit it or go straight to **Preview lessons** and **Suggest questions**. Nothing is shared until you create the path.
 
 1. Choose one or more DOCX, PPTX, text-based PDF, Markdown, TXT, CSV or TSV files up to 10 MiB each, or paste text. For scanned PDFs, extract the text first. Move files up or down to set their order.
-2. Choose **Preview lessons**. Word documents keep simple numbered steps and bullets. Check complex lists, table rows and reading order against the original. Add any instructions that appear only in figures. The preview creates no pages.
+2. Choose **Preview lessons**. Word documents keep simple headings, emphasis, lists, links, tables and embedded images. Check reading order and formatting against the original. PDF imports extract text only. The preview creates no pages.
 3. Check the path title, which starts with the first document's title. Use **Add documents** to append lessons to your draft. A failed or stopped preview leaves your existing lessons intact. Edit titles, reorder lessons or use **Split at cursor**. Use **Lesson note** for a tip or a workplace exercise. The whole path can have up to 40 lessons and 200,000 characters of lesson text.
 4. Use **Add recall question** to write a question and answer, or **Suggest questions** to find candidates in lessons without a question. Your browser looks for clear question-and-answer pairs, labeled fields and short lists. It uses the lesson text for answers and adds no advice. Check each suggestion against the source, edit it if needed, then choose **Keep question** or **Skip**.
-5. Choose **Preview as learner** to read through the draft and try answering the questions before you share it. Links are inactive and media are hidden. Choose **Back to draft** to continue editing. Previewing records no answers or progress.
+5. Choose **Preview as learner** to check included media and try the questions. Links stay inactive. Close the preview to continue editing. Previewing records no answers or progress.
 6. Choose **Create path**. Each lesson becomes a page visible to everyone in the workspace. If the connection drops, use **Retry import** in the same draft.
 
 ### Teach from a PowerPoint presentation
-Save the presentation as **PPTX** and choose it in **Import training**. SET uses the filename as the path title and keeps the deck order. Each slide with readable text becomes a lesson. Hidden slides, speaker notes and images stay out of the lessons.
+Save the presentation as **PPTX** and choose it in **Import training**. SET uses the filename as the path title and keeps the deck order. Check embedded images, audio and video against the slides. Hidden slides, animations and speaker notes stay out of the lessons.
 
 Check the preview against the original. Add an explanation wherever a diagram, animation or demonstration carried the main point. Use **Preview as learner** to try the instructions without the presenter.
+
+### Move a course to another workspace
+Open **Text editions**, select the edition and choose **Export course**. Keep the ZIP private. It includes local media, formatting, notes and recall questions. External media becomes a link. The ZIP can contain up to 100 media files totaling 32 MiB.
+
+In the destination workspace, select the ZIP in **Import training**. Review the lessons before creating a new path. You need permission to upload files to publish media. Switching a formatted lesson to Markdown can remove some formatting. Choose **Restore original text and formatting** before leaving the lesson to undo the edit. The new path starts without assignments, approvals or learner records.
 
 ### Import a spreadsheet
 In **Import training**, download the **CSV template** or prepare a spreadsheet with **Lesson title** and **Lesson text** columns. Each row becomes one lesson. Add **Lesson note** for a tip everyone on the path can see. To include recall questions, add both **Question** and **Answer** columns. Fill in both cells or leave both blank for each lesson.
@@ -247,6 +252,14 @@ After previewing a document or starting a revision, choose **Save draft** to sav
 - **New revision** starts with the current lesson text, notes and questions. Check the questions against your edits and review any warnings. Wiki links may open the original pages. Comments and H5P activities stay with the originals. Choose **Create revision** to create a separate path and new pages, leaving the original path and progress unchanged.
 
 Both start without assignments or progress. Lesson pages remain editable, so completion cannot certify which revision someone read.
+
+### Publish an approved procedure
+
+Open **Prepare update** on a path with 1–40 lessons. Use the lesson selector to review each page, format steps, check tables and add media. To extend an approved procedure, choose **Add lesson**. You can copy previously approved practice questions and revise them. Under **Publish study materials**, select a guide, on-device narration, flashcards or an ungraded quiz. Check all choices in the learner preview.
+
+An editor sends the whole proposal for owner review. An owner can approve it and assign learners. Reissue an earlier edition from **Source for this update** to bring back its content while keeping later page drafts. Each approval starts a new record.
+
+Open **Home** to resume your next lesson. Acknowledge each lesson in order. Optional decision checks open after the last lesson. Earlier achievements stay in **My Tasks**. Editors and owners can open **Alignment overview → Follow up** for individual progress and missed windows.
 
 ### Assignments & deadlines
 

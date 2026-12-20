@@ -1,9 +1,13 @@
 export type Lesson = { title: string; markdown: string; note?: string; recall?: { question: string; answer: string } };
 export type Course = { title: string; description?: string; lessons: Lesson[] };
-export type Snapshot = Course & { lessons: (Lesson & { pageId: string })[] };
+export type LessonBlock = { type: string; text?: string; attrs?: Record<string, unknown>;
+  marks?: { type: string; attrs?: Record<string, unknown> }[]; content?: LessonBlock[] };
+export type PublishedLesson = Lesson & { pageId: string; content?: LessonBlock };
+export type Snapshot = Omit<Course,'lessons'> & { lessons: PublishedLesson[] };
 export type Document = { id: string; title: string; markdown: string; revision: string;
   workingCopy?: boolean; superseded?: boolean };
 export type ApprovedProcedure = { releaseId: string; editionId: string; pageId: string;
+  lessons?: Omit<PublishedLesson,'recall'|'note'>[];
   title: string; markdown: string; url: string };
 export type Metadata = { id: string; number: number; digest: string; publishedAt: string };
 export type Receipt = { index: number; completedAt: string };
@@ -11,6 +15,8 @@ export type Assignment = { userId: string; assignedAt: string };
 export type Edition = Metadata & { snapshot: Snapshot; receipts: Receipt[]; assignment?: { assignedAt: string } | null;
   procedureState?: 'current' | 'superseded' };
 export type TextPackage = { format: 'set-course-text/1'; course: Course };
+export type FormattedPackage = { format: 'set-course-rich/1';
+  course: Omit<Course, 'lessons'> & { lessons: Omit<PublishedLesson, 'pageId'>[] } };
 export type Path = { id: string; title: string; items: { pageId: string }[] };
 export type DraftSource = {
   id: string; kind: 'google' | 'sheet' | 'slides' | 'gmail' | 'calendar' | 'page' | 'upload' | 'paste';
@@ -60,7 +66,10 @@ export function contentClient(origin: string, spaceId: string, token: string): {
   list(path: string, before?: number): Promise<{ editions: Metadata[]; next: number | null }>;
   /** Resolves current approval even after rollback. A 404 must never fall back to live text. */
   procedure(path: string): Promise<{ procedure: ApprovedProcedure }>;
-  read(path: string, edition: string): Promise<{ edition: Edition }>;
+  editionUrl(path: string, edition: string): string;
+  taskUrl(release: string): string;
+  read(path: string, edition: string): Promise<{ edition: Edition;
+    currentAssignment?: {releaseId: string; assignedAt: string} }>;
   listAssignments(path: string, edition: string): Promise<{ assignments: Assignment[] }>;
   /** Adds 1–100 current workspace members, preserving existing assignments. */
   assign(path: string, edition: string, assignees: string[]): Promise<{ assignments: Assignment[] }>;
@@ -68,4 +77,5 @@ export function contentClient(origin: string, spaceId: string, token: string): {
 };
 export type ContentClient = ReturnType<typeof contentClient>;
 export function exportCourse(edition: Edition): TextPackage;
+export function exportFormattedCourse(edition: Edition): FormattedPackage;
 export function importCourse(client: ContentClient, pkg: TextPackage, requestId: string): Promise<Path>;

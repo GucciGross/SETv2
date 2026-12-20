@@ -3,6 +3,7 @@ import { useBlocker, type BlockerFunction } from 'react-router-dom';
 import { confirmDialog } from '../components/Confirm';
 import { toast } from '../components/Toast';
 import type { PageLesson } from './learningPaths';
+import type { TNode } from './markdown';
 import { api, ApiError } from './api';
 import { useApp } from '../stores/app';
 
@@ -12,6 +13,8 @@ interface PageData {
   title: string;
   icon: string | null;
   markdown: string;
+  content?: TNode;
+  richLesson?: boolean;
   revision?: string | null;
   updated_at: string;
   is_daily: boolean;
@@ -140,7 +143,7 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
     generation.current++;
     draft.current.flush = null;
     draft.current.markdown = markdown;
-    setPage(previous => previous && { ...previous, markdown });
+    setPage(previous => previous && { ...previous, markdown, richLesson: false, content: undefined });
     enqueue({ markdown });
   }
 

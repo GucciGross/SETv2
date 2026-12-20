@@ -1,6 +1,7 @@
-import { one, q } from '../db.js';
+import { one, pool, q } from '../db.js';
 import { getProvider, chatCompletion, type Provider, type ChatMessage } from '../llm/router.js';
 import { retrieve } from '../rag/provider.js';
+import { lessonText } from '../learning/lessonText.js';
 
 export interface Flashcard { front: string; back: string }
 export interface QuizItem { question: string; options: string[]; answerIndex: number; explanation: string }
@@ -22,14 +23,22 @@ async function notebookContext(notebookId: string, provider: Provider | null, to
   return ctx.slice(0, 24000);
 }
 
-/** Page-scoped context: the page's own markdown is the grounding source. */
-async function pageContext(pageId: string, topic?: string): Promise<string> {
-  const page = await one<{ title: string; markdown: string | null }>(
-    `SELECT title, markdown FROM pages WHERE id = $1 AND deleted_at IS NULL`,
-    [pageId]
+type StudySource = { id: string; title: string; markdown: string; revision: string; release_id: string | null };
+export class StudySourceError extends Error {}
+
+/** Resolve once, before calling the provider. An editor may have a newer working copy. */
+export async function studySource(spaceId: string, pageId: string): Promise<StudySource> {
+  const page = await one<StudySource>(
+    `SELECT id,title,markdown,revision,release_id FROM guidance_pages
+     WHERE space_id=$1 AND id=$2 AND NOT superseded AND NOT is_template`,
+    [spaceId, pageId]
   );
-  if (!page) throw new Error('Page not found');
-  const md = page.markdown ?? '';
+  if (!page) throw new StudySourceError('This lesson is unavailable or awaiting review.');
+  return page;
+}
+
+function pageContext(page: StudySource, topic?: string): string {
+  const md = lessonText(page.markdown ?? '');
   const scoped = topic
     ? md
         .split(/\n(?=#{1,3}\s)/)
@@ -63,12 +72,12 @@ export async function generateDeck(
   topic: string | undefined,
   count = 12,
   openCount = 0,
-  pageId?: string | null
+  page?: StudySource
 ): Promise<any> {
   const provider = await getProvider(spaceId);
   if (!provider) throw new Error('No LLM provider configured — add one in Settings  AI Providers');
-  if (!notebookId && !pageId) throw new Error('A notebook or a page is required');
-  const ctx = pageId ? await pageContext(pageId, topic) : await notebookContext(notebookId!, provider, topic);
+  if (!notebookId && !page) throw new Error('A notebook or a page is required');
+  const ctx = page ? pageContext(page, topic) : await notebookContext(notebookId!, provider, topic);
 
   if (kind === 'flashcards') {
     const out = await llmJson(
@@ -139,11 +148,29 @@ export async function createDeckRecord(
   kind: string,
   title: string,
   items: any,
-  pageId?: string | null
+  page?: StudySource
 ) {
-  const deck = await one<any>(
-    `INSERT INTO decks (space_id, notebook_id, kind, title, items, page_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-    [spaceId, notebookId, kind, title, JSON.stringify(items), pageId ?? null]
-  );
-  return deck;
+  const insert = `INSERT INTO decks (space_id, notebook_id, kind, title, items, page_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`;
+  const params = [spaceId, notebookId, kind, title, JSON.stringify(items), page?.id ?? null];
+  if (!page) return one<any>(insert, params);
+  // Never keep a transaction open through inference. Approval locks the source
+  // page and reads its decks. Also check the release for same-text reissues.
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+    await db.query('SELECT id FROM pages WHERE space_id=$1 AND id=$2 FOR SHARE', [spaceId, page.id]);
+    const current = await db.query(
+      `SELECT 1 FROM guidance_pages WHERE space_id=$1 AND id=$2 AND NOT superseded AND NOT is_template
+       AND revision=$3 AND release_id IS NOT DISTINCT FROM $4`,
+      [spaceId, page.id, page.revision, page.release_id]
+    );
+    if (!current.rowCount) throw new StudySourceError('The lesson changed. Generate again from the current version.');
+    const { rows } = await db.query(insert, params);
+    await db.query('COMMIT');
+    return rows[0];
+  } catch (error: any) {
+    await db.query('ROLLBACK');
+    if (error.code === '40001') throw new StudySourceError('The lesson changed. Generate again from the current version.');
+    throw error;
+  } finally { db.release(); }
 }

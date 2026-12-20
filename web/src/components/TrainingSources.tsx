@@ -155,8 +155,11 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
           onDrop={e => { e.preventDefault(); setDragging(false); add(e.dataTransfer.files); }}>
           <Upload size={23} strokeWidth={1.7} aria-hidden className="shrink-0 text-set-accent" />
           <div className="min-w-0 flex-1 basis-44">
-            <p className="text-base font-semibold">Drop documents here</p>
-            <p id={formatId + '-types'} className="mt-1 leading-relaxed text-set-dim">{sourceFormats} · 10 MiB each</p>
+            <p className="text-base font-semibold">Drop documents or SET courses here</p>
+            <div id={formatId + '-types'} className="mt-1 leading-relaxed text-set-dim">
+              <p>{sourceFormats} · 10 MiB each</p>
+              <p>SET course ZIP up to 36 MiB or JSON up to 10 MiB</p>
+            </div>
           </div>
           <button ref={choose} autoFocus type="button" aria-describedby={formatId + '-types'}
             className="set-btn min-h-11 max-sm:w-full" onClick={() => input.current?.click()}>
@@ -186,8 +189,15 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
         <p className="text-set-dim" role="status">
           {files.length === 1 ? '1 file selected.' : files.length + ' files selected. Lessons will appear in this order.'}
         </p>
-        {files.some(file => /\.pptx$/i.test(file.name)) && <p className="text-set-dim">
-          Each slide with readable text becomes a lesson. Hidden slides, speaker notes and images are skipped.
+        {files.some(file => /\.(zip|json)$/i.test(file.name)) && <p className="text-set-dim">
+          Import the SET course ZIP directly to keep its media. Assignments and progress stay in the original workspace.
+        </p>}
+        {files.some(file => /\.(docx|pptx)$/i.test(file.name)) && <p className="text-set-dim">
+          Check formatting, reading order and embedded images in the preview.
+          {files.some(file => /\.pptx$/i.test(file.name)) && ' Hidden slides and speaker notes are skipped.'}
+        </p>}
+        {files.some(file => /\.pdf$/i.test(file.name)) && <p className="text-set-dim">
+          PDFs import as text. Use DOCX to keep formatting and embedded images.
         </p>}
         <ol ref={list} aria-label="Training documents" className="relative max-h-64 overflow-y-auto overscroll-contain border-y border-set-border">
           {files.map((file, i) => {

@@ -77,11 +77,12 @@ def exercise(browser, mobile):
                         'recall': {'question': row['Question'], 'answer': row['Answer']}})
     assert len(lessons) == 2
     picker = form.get_by_label('Training document', exact=True)
-    assert {'.csv', '.tsv', '.pptx'} <= set(picker.get_attribute('accept').split(','))
+    assert {'.csv', '.tsv', '.pptx', '.zip', '.json'} <= set(picker.get_attribute('accept').split(','))
     picker.set_input_files({'name': 'Desk.ppt', 'mimeType': 'application/vnd.ms-powerpoint', 'buffer': b'deck'})
     expect(form).to_contain_text('Save the presentation as a PPTX')
     picker.set_input_files({'name': 'Desk.PPTX', 'mimeType': 'application/octet-stream', 'buffer': b'deck'})
-    expect(form).to_contain_text('Hidden slides, speaker notes and images are skipped')
+    expect(form).to_contain_text('embedded images in the preview')
+    expect(form).to_contain_text('Hidden slides and speaker notes are skipped')
     form.get_by_role('button', name='Remove Desk.PPTX').press('Enter')
     expect(form.get_by_text('Hidden slides', exact=False)).to_have_count(0)
     assert not uploads

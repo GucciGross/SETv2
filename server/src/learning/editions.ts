@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { one, pool, q } from '../db.js';
 import { recordActivity } from '../team/activity.js';
 import { trainingSchema, prepare } from './import.js';
+import { DocumentError } from './documents.js';
+import { freezeLessons, type LessonPage, type FrozenPage } from './lessonContent.js';
 import { procedurePaths } from './procedureScope.js';
 
 export class ContentError extends Error {
@@ -11,37 +13,48 @@ export class ContentError extends Error {
 }
 
 export const courseSchema = trainingSchema.omit({ requestId: true, draftVersion: true });
-export const snapshotSchema = courseSchema.extend({
-  lessons: courseSchema.shape.lessons.element.extend({ pageId: z.string().uuid() }).array().min(1).max(40),
+// Only the server constructs the frozen document. No client can submit
+// arbitrary editor JSON to a publishing or procedure endpoint.
+export const frozenLessonSchema = courseSchema.shape.lessons.element.extend({
+  pageId: z.string().uuid(),
+  content: z.object({ type: z.literal('doc'), content: z.array(z.unknown()) }).optional(),
 });
+export const snapshotSchema = courseSchema.extend({ lessons: frozenLessonSchema.array().min(1).max(40) });
 export const digestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 export type Actor = { spaceId: string; userId: string };
 type Snapshot = z.infer<typeof snapshotSchema>;
 type Step = { pageId: string; note?: string; recall?: unknown };
 type Path = { title: string; description: string | null; items: Step[] };
-type Page = { id: string; title: string; markdown: string };
 
 // Parse into a stable key order before hashing, including repeated page IDs,
 // step notes and questions. JSONB key order is not a canonical wire format.
-export function previewSnapshot(path: Path, pages: Page[]) {
+export function previewSnapshot(path: Path, pages: FrozenPage[]) {
   const byId = new Map(pages.map(p => [p.id, p]));
   const parsed = snapshotSchema.safeParse({
     title: path.title, description: path.description ?? '',
     lessons: path.items.map(({ pageId, note, recall }) => {
       const page = byId.get(pageId.toLowerCase());
-      return { pageId: page?.id, title: page?.title, markdown: page?.markdown, note, recall };
+      return { pageId: page?.id, title: page?.title, markdown: page?.markdown, note, recall, content: page?.content };
     }),
   });
-  if (!parsed.success) throw new ContentError(409, 'Check the path title and 1–40 available text lessons before publishing.');
+  if (!parsed.success) throw new ContentError(409, 'Check the path title and 1–40 available lessons before publishing.');
   const snapshot = parsed.data;
-  prepare(snapshot.lessons);
+  if (snapshot.lessons.reduce((n,l) => n + l.markdown.length, 0) > 200000 ||
+      Buffer.byteLength(JSON.stringify(snapshot)) > 2 * 1024 * 1024)
+    throw new DocumentError('Keep the full edition within 200,000 characters and 2 MiB of formatted content.');
+  prepare(snapshot.lessons.filter(lesson => !lesson.content));
   return { snapshot, digest: createHash('sha256').update(JSON.stringify(snapshot)).digest('hex') };
 }
 
 export function changedLessons(current: Snapshot, previous: Snapshot) {
   const before = snapshotSchema.parse(previous);
   return Array.from({ length: Math.max(current.lessons.length, before.lessons.length) }, (_, i) => i)
-    .filter(i => JSON.stringify(current.lessons[i]) !== JSON.stringify(before.lessons[i]));
+    .filter(i => canonical(current.lessons[i]) !== canonical(before.lessons[i]));
+}
+
+function canonical(value: unknown) {
+  return JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item).sort(([a],[b]) => a.localeCompare(b))) : item);
 }
 
 const metadata = 'id, number, digest, published_at AS "publishedAt"';
@@ -71,14 +84,30 @@ async function inspect(actor: Actor, pathId: string, expected?: string) {
        ${expected ? 'FOR UPDATE' : 'FOR SHARE'}`, [pathId, actor.spaceId]);
     if (!path) throw missing();
     if (path.items.length > 40 || path.items.some(item => !z.string().uuid().safeParse(item.pageId).success)) {
-      throw new ContentError(409, 'Choose a path with 1–40 text lessons.');
+      throw new ContentError(409, 'Choose a path with 1–40 lessons.');
     }
+    await requireUnmanagedPath(client, pathId);
     const ids = path.items.map(item => item.pageId);
-    const { rows } = await client.query<Page>(
-      `SELECT id, title, left(markdown, 200001) AS markdown FROM pages
-       WHERE space_id = $1 AND id = ANY($2::uuid[]) AND NOT is_template AND deleted_at IS NULL
-       ORDER BY id FOR SHARE`, [actor.spaceId, ids]);
-    const candidate = previewSnapshot(path, rows);
+    const { rows } = await client.query<LessonPage & {release_id:string|null}>(
+      `SELECT p.id, g.release_id, g.title, left(g.markdown, 200001) AS markdown,
+          CASE WHEN g.release_id IS NULL THEN p.content ELSE
+            (SELECT l->'content' FROM procedure_releases r JOIN path_editions e ON e.id=r.edition_id,
+             jsonb_array_elements(e.snapshot->'lessons') l
+             WHERE r.id=g.release_id AND l->>'pageId'=p.id::text LIMIT 1) END AS content
+       FROM pages p
+       JOIN guidance_pages g ON g.space_id=p.space_id AND g.id=p.id
+       WHERE p.space_id = $1 AND p.id = ANY($2::uuid[]) AND NOT g.is_template AND NOT g.superseded
+       ORDER BY p.id FOR SHARE OF p`, [actor.spaceId, ids]);
+    // An approved document has already been sanitized and its references
+    // expanded. Re-parsing it as live editor content would lose that context.
+    const reviewed = new Map<string,FrozenPage>();
+    for (const {id,release_id,title,markdown,content} of rows) {
+      if (release_id) reviewed.set(id,{id,title,markdown,
+        ...(content?.type==='doc' && {content:{type:'doc',content:content.content ?? []}})});
+    }
+    const live = await freezeLessons(client,actor.spaceId,rows.filter(row=>!row.release_id));
+    const items = path.items.map(step => reviewed.has(step.pageId.toLowerCase()) ? {pageId:step.pageId} : step);
+    const candidate = previewSnapshot({...path,items}, [...live,...reviewed.values()]);
     if (expected && expected !== candidate.digest) {
       throw new ContentError(409, 'Lessons changed. Review the latest text before publishing.');
     }
@@ -94,7 +123,6 @@ async function inspect(actor: Actor, pathId: string, expected?: string) {
       return { ...candidate, activities, changed: latest ? changedLessons(candidate.snapshot, latest.snapshot) : [],
         latest: latest?.number ?? null, current: candidate.digest === latest?.digest };
     }
-    await requireUnmanagedPath(client, pathId);
     // Identical retries return the original edition, including after another
     // publisher wins the same race. Reverting live text can reuse an older edition.
     const { edition, created } = await freezeEdition(client, actor, pathId, candidate, (latest?.number ?? 0) + 1);
@@ -134,6 +162,10 @@ export async function readEdition(actor: Actor, pathId: string, editionId: strin
          WHEN EXISTS (SELECT 1 FROM (${procedurePaths}) g WHERE g.path_id=e.path_id)
            OR EXISTS (SELECT 1 FROM procedure_retired t WHERE t.kind='edition' AND t.target_id=e.id)
          THEN 'superseded' END AS "procedureState",
+       (SELECT json_build_object('releaseId',h.release_id,'assignedAt',a.assigned_at)
+         FROM procedure_heads h JOIN procedure_releases r ON r.id=h.release_id
+         JOIN procedure_enrollments a ON a.release_id=h.release_id AND a.user_id=$4
+         WHERE h.path_id=e.path_id AND r.edition_id=e.id AND h.space_id=$3) AS "currentAssignment",
        (SELECT json_build_object('assignedAt', to_char(a.assigned_at AT TIME ZONE 'UTC',
           'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) FROM edition_assignments a
         WHERE a.edition_id = e.id AND a.user_id = $4) AS assignment,
@@ -146,7 +178,9 @@ export async function readEdition(actor: Actor, pathId: string, editionId: strin
     [editionId, pathId, actor.spaceId, actor.userId]);
   if (!edition) throw missing();
   if (!edition.procedureState) delete edition.procedureState;
-  return { edition };
+  // An edition's immutable receipts can outlive many assignments of the same text.
+  const { currentAssignment, ...record } = edition;
+  return { edition: record, ...(currentAssignment && { currentAssignment }) };
 }
 
 // A receipt is the learner's acknowledgement of one position in one edition.

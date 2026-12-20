@@ -27,7 +27,10 @@ async function fixture(t: TestContext) {
       return { rows: [{ space_id: params[0] === pathId ? spaceId : crypto.randomUUID() }] };
     }
     if (sql.startsWith('SELECT data FROM settings')) return { rows: [{ data: { surfaces: { paths: state.enabled } } }] };
-    if (sql.startsWith('SELECT id FROM pages')) return { rows: [{ id: pageId }] };
+    if (sql.startsWith('SELECT id FROM guidance_pages')) {
+      assert.match(sql, /NOT superseded AND release_id IS NULL/);
+      return { rows: [{ id: pageId }] };
+    }
     if (sql.startsWith('INSERT INTO learning_paths')) return { rows: [{ items: JSON.parse(String(params[3])) }] };
     assert.deepEqual(params.slice(0, 2), [spaceId, userId]);
     assert.match(sql, /m.user_id = pp.user_id AND m.space_id = lp.space_id/);

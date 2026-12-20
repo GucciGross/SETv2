@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { one, q } from '../db.js';
 import { requireSpace } from '../lib/http.js';
 import { requireSurface } from '../surfaces.js';
+import { assetList, importBytes, importDoc, prepareRichLessons } from './trainingSchema.js';
+import { DocumentError } from './documents.js';
 
 // Keep incomplete fields and whitespace exactly as typed. Publishing separately
 // validates the lesson content. PostgreSQL JSONB cannot store NUL or lone surrogates.
@@ -12,8 +14,10 @@ const discardVersion = z.string().regex(/^[1-9]\d{0,9}$/).transform(Number).pipe
 export const saveSchema = z.object({
   title: text(160),
   description: text(2000),
+  assets: assetList.optional(),
   lessons: z.array(z.object({
     title: text(160), markdown: text(200_000), note: text(2000).optional(),
+    content: importDoc.optional(),
     recall: z.object({ question: text(400), answer: text(1500) }).strict().optional(),
   }).strict()).min(1).max(40),
   warnings: z.array(text(1000)).max(40),
@@ -93,9 +97,17 @@ export async function draftRoutes(app: FastifyInstance) {
     return detail(row);
   });
 
-  app.put<Detail>(item, { preHandler: authorize, bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {
+  app.put<Detail>(item, { preHandler: authorize, bodyLimit: importBytes }, async (req, reply) => {
     const parsed = saveSchema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Check the draft fields and lesson limits.' });
+    if (parsed.data.assets?.length || parsed.data.lessons.some(l=>l.content)) {
+      try {
+        parsed.data.lessons = prepareRichLessons(parsed.data.lessons,parsed.data.assets,true).lessons;
+      } catch(error) {
+        if(error instanceof DocumentError) return reply.code(400).send({error:error.message});
+        throw error;
+      }
+    }
     const saved = await savePrivateDraft(req.params.spaceId, req.user!.id, req.params.requestId, parsed.data);
     return saved ? detail(saved) : conflict(reply);
   });

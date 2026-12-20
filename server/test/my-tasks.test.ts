@@ -47,6 +47,13 @@ test('My Tasks reads use caller identity and expose page revisions only to the w
       return { rows: [practice] };
     }
     if (sql.includes('FROM edition_assignments')) return { rows: [] };
+    if (sql.includes('FROM training_cycles')) {
+      assert.deepEqual(params, [spaceId, userId]);
+      assert.match(sql, /t.learner=\$2/);
+      assert.match(sql, /procedure_retired/);
+      assert.match(sql, /"paths":true/);
+      return { rows: [] };
+    }
     if (sql.includes('FROM memberships')) {
       return { rows: params[0] === userId && params[1] === spaceId ? [{ role: 'viewer' }] : [] };
     }

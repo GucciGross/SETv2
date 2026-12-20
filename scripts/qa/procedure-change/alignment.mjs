@@ -143,5 +143,30 @@ export async function checkAlignment({ api, owner, editor, learner }) {
   await edit(source,before);
   assert((await api(owner,overview)).procedures.find(r=>r.releaseId===release.id).workingCopy);
   assert.deepEqual(await api(owner,lookup),{byId:true,byTitle:true});
+
+  // Follow-up is a personal manager read. Adding an omitted member must
+  // preserve the first learner's evidence and the active release.
+  const roster = overview + '/' + release.id + '/learners';
+  await api(learner,roster,undefined,'GET',403);
+  const visible = await api(editor,roster);
+  assert.equal(visible.canAssign,false);
+  assert.deepEqual(visible.learners.map(row=>row.userId),[learner.user.id]);
+  assert.equal(visible.learners[0].checks[0].correct,0);
+  assert.doesNotMatch(JSON.stringify(visible),/answers|answerIndex|options|question|email|markdown|version/);
+  const status = (await api(learner,space+'/mastery')).mastery[source.id];
+  assert.equal(status.source,'procedure');
+  assert.equal(status.signals.procedure.releaseId,release.id);
+  assert.notEqual(status.state,'mastered');
+  const beforeAdd = (await api(learner,task)).task;
+  const omitted = (await api(owner,roster)).learners.find(m=>m.userId===editor.user.id);
+  const members = [{userId:omitted.userId,version:omitted.version}];
+  await api(editor,roster,{members},'POST',403);
+  await api(owner,roster,{members:[...members,{userId:randomUUID(),version:randomUUID()}]},'POST',409);
+  assert.deepEqual((await api(editor,tasks)).tasks,[]);
+  assert.deepEqual(await api(owner,roster,{members}),{added:1,unchanged:0});
+  assert.deepEqual(await api(owner,roster,{members}),{added:0,unchanged:1});
+  assert.equal((await api(editor,task)).task.checks[0].state,'open');
+  assert.deepEqual((await api(learner,task)).task,beforeAdd);
+  assert.equal((await api(editor,'/notifications')).notifications.filter(n=>n.payload.releaseId===release.id).length,1);
   return true;
 }

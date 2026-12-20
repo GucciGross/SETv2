@@ -44,10 +44,17 @@ const findTraining: H5PTool = {
     const paths = await q(
       `SELECT id AS "pathId", left(title, 160) AS title, created_at AS "createdAt",
               jsonb_array_length(items) AS "lessonCount",
-              (SELECT count(*)::int FROM jsonb_array_elements(items) AS item
-               WHERE item->'recall'->>'question' IS NOT NULL AND item->'recall'->>'answer' IS NOT NULL) AS "questionCount"
+              COALESCE(
+                (SELECT jsonb_array_length(jsonb_path_query_array(e.snapshot,'$.lessons[*].recall'))
+                 FROM path_editions e WHERE e.path_id=learning_paths.id AND e.id=(
+                   SELECT edition_id FROM procedure_guidance h WHERE h.path_id=learning_paths.id LIMIT 1)),
+                (SELECT count(*)::int FROM jsonb_array_elements(items) AS item
+                 WHERE NOT EXISTS (SELECT 1 FROM procedure_sources h WHERE h.page_id::text=lower(item->>'pageId'))
+                   AND item->'recall'->>'question' IS NOT NULL AND item->'recall'->>'answer' IS NOT NULL)
+              ) AS "questionCount"
        FROM learning_paths
        WHERE space_id = $1 AND strpos(lower(title), lower($2)) > 0 AND jsonb_array_length(items) > 0
+         AND NOT EXISTS (SELECT 1 FROM procedure_retired t WHERE t.kind='path' AND t.target_id=learning_paths.id)
        ORDER BY created_at DESC, id LIMIT 9 OFFSET $3`,
       [ctx.spaceId, search, offset],
     );

@@ -42,10 +42,13 @@ def transport(route):
     })
 
 
-def remote(markdown, revision):
+def remote(markdown, revision, procedure=False):
     note.update(markdown=markdown, revision=revision)
+    payload = {'pageId': note['id'], 'by': 'teammate'}
+    if procedure:
+        payload = {'pageId': other['id'], 'pageIds': [other['id'], note['id']], 'pathId': 'course'}
     sockets[-1].send(json.dumps({'type': 'event', 'event': {
-        'type': 'page_updated', 'payload': {'pageId': note['id'], 'by': 'teammate'},
+        'type': 'page_updated', 'payload': payload,
     }}))
 
 
@@ -126,7 +129,7 @@ with sync_playwright() as p:
     # A teammate saves during the debounce. Preserve and export the local draft.
     with patch(), page.expect_request(f'**/api/spaces/{space}/pages'):
         append(' Mine.')
-        remote('Teammate edit.', 'e' * 32)
+        remote('Teammate edit.', 'e' * 32, procedure=True)
     local = second + ' Mine.'
     answer({'markdown': local, 'revision': 'd' * 32}, status=409)
     expect(alert).to_contain_text('Another edit')
@@ -159,6 +162,8 @@ with sync_playwright() as p:
     expect(title).to_have_count(0)
     expect(body).to_have_attribute('contenteditable', 'false')
     remote('Updated for readers.', '1' * 32)
+    expect(body).to_have_text(note['markdown'])
+    remote('Approved second lesson.', '2' * 32, procedure=True)
     expect(body).to_have_text(note['markdown'])
     assert not pending and not errors, (pending, errors)
     browser.close()
