@@ -2,6 +2,57 @@
 
 Relay is free and optional. Leave the two Relay variables empty to keep local, VPN or direct HTTPS access. A workspace can use Relay without an active Cloud subscription, prepaid credit or a payment method. The self-hosted server must be running and online. Sleep, shutdown or a network outage stops remote access.
 
+## Run your own relay
+
+This option works independently of trainwithset.com, even during an outage. It needs no SET Cloud account, Stripe, mail server, PostgreSQL or Redis. The relay operator terminates HTTPS and can see browser, Slack and MCP traffic. Only pair with a server you trust. Mobile payloads remain encrypted between SET Connect and your workspace.
+
+Use a public Docker host with Compose, Node 22, a pinned copy of this repository and a dedicated domain you control. Keep this guide and the source with your backups. You can prepare the relay in advance. The first build downloads a Node image and npm packages.
+
+### Start the public relay
+
+Replace `relay.example.org` throughout with your own domain. In the repository root on the **public host**, run
+
+```sh
+node scripts/ops/relay.mjs host up relay.example.org
+```
+
+This starts one loopback listener on `127.0.0.1:8790`. It uses `docker-compose.relay-standalone.yml` in a dedicated `set-relay` project with a private volume. Keep this separate from the workspace Compose project. If the port is taken, set `SET_RELAY_EDGE_PORT` in the operator shell to an unused port and adjust the proxy. Use one replica per volume.
+
+Create DNS records for `relay.example.org` and `*.relay.example.org` pointing to your HTTPS proxy. Use a trusted certificate covering both names. Preserve the original Host. For a proxy running directly on the relay host, use the [Nginx example](#cloud-operator-setup) below with `server_name relay.example.org *.relay.example.org;` or this Caddy configuration with an existing certificate.
+
+```caddyfile
+relay.example.org, *.relay.example.org {
+    tls /etc/caddy/relay/fullchain.pem /etc/caddy/relay/privkey.pem
+    reverse_proxy 127.0.0.1:8790 {
+        header_up -Cookie
+        transport http {
+            response_header_timeout 75s
+        }
+    }
+}
+```
+
+Keep access logs, caches, retries and request recording off. Publish only HTTPS. The bare domain serves a pairing API. A 404 on its root path is normal.
+
+### Connect your private workspace or switch during an outage
+
+1. **Check the new operator first.** On the private SET server, run `node scripts/ops/relay.mjs check https://relay.example.org`. This verifies the operator status, TLS and rejection of a random unpaired hostname.
+2. **If switching**, keep local access open. In each affected workspace have its owner choose **Settings → Remote access → Disconnect workspace**. This stops polling and revokes local keys even if the old operator is down. If the helper configured the previous address, run `node scripts/ops/relay.mjs off`. When the old operator becomes reachable, remove any stale route there too.
+3. Run `node scripts/ops/relay.mjs on https://relay.example.org`. For manual settings skip `off` and `on` and set `SET_RELAY_CLOUD_URL=https://relay.example.org` and `SET_RELAY_DOMAIN=relay.example.org` in the existing configuration. These settings apply across the installation.
+4. Recreate only the private SET server with `docker compose up -d --no-deps server`, preserving its usual project, environment and overrides. Check local `/api/ready` and the [outbound connection](#check-the-server-connection).
+5. On the **public relay host**, run `node scripts/ops/relay.mjs host code` in a private terminal. The workspace owner enters this code in **Settings → Remote access → Pair workspace** on the **private SET server**. It expires after ten minutes or one use. A new code replaces the previous unused code. Keep codes out of chat and logs.
+6. Verify the new address and wait for **Online**. Repeat with a fresh code for each workspace. Enable only the [channels and member permissions](#pair-a-workspace) needed. Verify an authorized read and a revoked device. Reconnect browsers and MCP clients, update `SET_ORIGIN` for Hermes and scan fresh mobile QR codes. Older links still point to the previous operator. A switch requires an owner's decision so an outage cannot silently redirect traffic.
+
+### Manage a standalone operator
+
+| Public host command | Result |
+| --- | --- |
+| `node scripts/ops/relay.mjs host list` | Show registered route IDs and addresses. Check live connection status in the workspace. |
+| `node scripts/ops/relay.mjs host revoke <route>` | Reject future requests to that 32-character route. Disconnect locally to clear old devices. |
+| `node scripts/ops/relay.mjs host stop` | Stop only the relay. Repeat `host up` with the same domain to resume. |
+
+Protect the `relay-state` volume. It holds route metadata and credential digests scoped to the domain. If you lose it, pair each workspace again. An older backup may contain revoked routes, so check the route list before restoring public access. For a loopback test see [the contributor guide](../CONTRIBUTING.md#standalone-relay).
+
 ## Quick toggle for a self-host
 
 An authorized operator can run these commands from the SET checkout using Node 22 and the existing Compose project. For another Cloud deployment, replace the origin with its trusted HTTPS address.
@@ -33,7 +84,7 @@ docker compose exec -T server node --input-type=module -e '
 
 If DNS fails (`EAI_AGAIN`) or the request times out, check the container's DNS and outbound HTTPS access to both the Cloud origin and the wildcard Relay hosts. Stock Compose gives `server` a default network and a private inference network. If your overrides make **all** its networks `internal: true`, an operator can attach only `server` to an additional non-internal bridge. Keep its existing networks, leave the database and Redis isolated, and publish no new ports. Recreate only `server` and repeat the check. Once it succeeds, continue at step 2 below if already configured.
 
-Only **Cloud** serves `GET /api/relay/status`. A 404 there on a self-host is expected. For local status, open **Settings → Remote access** or use a signed-in member's session for `GET /api/spaces/:spaceId/relay`. An unpaired workspace returns `link: null`. After pairing, wait for `link.state` to become `Online`.
+The relay operator (Cloud or standalone) serves `GET /api/relay/status`. A 404 there on a workspace server is expected. For local status, open **Settings → Remote access** or use a signed-in member's session for `GET /api/spaces/:spaceId/relay`. An unpaired workspace returns `link: null`. After pairing, wait for `link.state` to become `Online`.
 
 ## Pair a workspace
 

@@ -25,6 +25,7 @@ type Status = {
   links: { route: string; url: string; seen?: string }[];
   enabled: boolean;
   cloud: string;
+  standalone?: boolean;
   manage: boolean;
   owner: boolean;
   browser: boolean;
@@ -40,6 +41,86 @@ const row = 'flex flex-wrap items-center justify-between gap-3';
 const secondary = 'set-btn-ghost min-h-11';
 const primary = 'set-btn set-btn-primary min-h-11';
 const time = (date?: string) => (date ? new Date(date).toLocaleString() : 'Never');
+
+const pairingCommand = 'node scripts/ops/relay.mjs host code';
+
+function Command({ text, label }: { text: string; label: string }) {
+  const [result, setResult] = useState('');
+  return (
+    <div className="my-2 flex flex-wrap items-center gap-x-3 rounded-lg bg-set-panel2 px-3">
+      <code className="min-w-0 flex-1 basis-64 select-all py-2 text-xs [overflow-wrap:anywhere]">{text}</code>
+      <button
+        type="button"
+        className={secondary}
+        aria-label={'Copy ' + label}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(text);
+            setResult('Copied');
+          } catch {
+            setResult('Select the command to copy it manually.');
+          }
+        }}
+      >
+        Copy
+      </button>
+      <span className="text-xs text-set-dim empty:sr-only" role="status">{result}</span>
+    </div>
+  );
+}
+
+export function RelaySetup({ spaceId, owner }: { spaceId?: string; owner: boolean }) {
+  if (!spaceId || !owner) return null;
+  return (
+    <details className="border-y border-set-border">
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold">Run your own relay or switch operators</summary>
+      <div className="space-y-3 pb-4">
+        <p>
+          Your relay works independently of trainwithset.com, even during an outage. No Cloud account is
+          required. Use a server you trust and replace <code>relay.example.org</code> with your own domain.
+        </p>
+        <ol className="list-decimal space-y-3 pl-5 marker:text-set-dim">
+          <li>
+            <strong>On the relay host</strong>, run this from the SET folder with Node 22 and Docker Compose.
+            <Command label="relay startup command" text="node scripts/ops/relay.mjs host up relay.example.org" />
+            Set up public HTTPS for <code>relay.example.org</code> and <code>*.relay.example.org</code>.
+            Proxy both to <code>127.0.0.1:8790</code> and preserve the Host header.
+          </li>
+          <li>
+            <strong>On your local SET server</strong>, check the new relay before changing anything.
+            <Command label="relay check command" text="node scripts/ops/relay.mjs check https://relay.example.org" />
+            If switching, choose <strong>Disconnect workspace</strong> here for each paired workspace.
+            This revokes the local keys even if the old relay is down.
+          </li>
+          <li>
+            To use the helper, run the command below. If it configured the previous relay, first run{' '}
+            <code>node scripts/ops/relay.mjs off</code>.
+            <Command label="relay connection command" text="node scripts/ops/relay.mjs on https://relay.example.org" />
+            For manually managed settings, update both relay values in your existing configuration instead.
+            Recreate the server container with your usual Compose project and files.
+          </li>
+          <li>
+            <strong>On the relay host</strong>, generate a private one-time code.
+            <Command label="relay host code command" text={pairingCommand} />
+            Return here to pair each workspace with its own code. Enable only the channels you need, reconnect devices and
+            replace old links.
+          </li>
+        </ol>
+        <p>
+          See <code>docs/CLOUD_RELAY.md</code> in your SET folder or{' '}
+          <a
+            className="text-set-accent underline"
+            href="https://github.com/GucciGross/SETv2/blob/main/docs/CLOUD_RELAY.md#run-your-own-relay"
+            target="_blank"
+            rel="noreferrer"
+          >
+            read the relay setup guide on GitHub
+          </a>.
+        </p>
+      </div>
+    </details>
+  );
+}
 
 export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
   const base = spaceId ? '/spaces/' + spaceId + '/relay' : '/relay';
@@ -141,12 +222,12 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
   return (
     <div className="max-w-3xl space-y-5 text-sm leading-relaxed">
       <div className={row}>
-        <h3 className="text-lg font-semibold">SET Cloud Relay</h3>
+        <h3 className="text-lg font-semibold">{spaceId ? 'SET Relay' : 'SET Cloud Relay'}</h3>
         <span className="text-set-dim">Free · Optional</span>
       </div>
       <p className="text-set-dim">
         Reach your self-hosted workspace over HTTPS while its server is online. Your server keeps the data and
-        checks permissions. Cloud can read browser, MCP and Slack traffic in transit. Mobile requests stay
+        checks permissions. The relay operator can read browser, MCP and Slack traffic in transit. Mobile requests stay
         encrypted between the app and your server.
       </p>
       {error && (
@@ -155,6 +236,7 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
         </p>
       )}
       {!data && !error && <p>Checking connection…</p>}
+      {data && <RelaySetup owner={data.owner} spaceId={spaceId} />}
       {data && (
         <fieldset className="min-w-0 space-y-5" disabled={busy}>
           {!spaceId ? (
@@ -221,18 +303,26 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
                       });
                     }}
                   >
-                    <p>
-                      Open{' '}
-                      <a
-                        className="text-set-accent underline"
-                        href={data.cloud}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        your Cloud account
-                      </a>{' '}
-                      and create a code in Remote access. All channels start off.
-                    </p>
+                    {data.standalone ? (
+                      <div>
+                        Confirm you trust <strong>{data.cloud}</strong>. Run this on that relay host and
+                        enter the private code below within ten minutes. All channels start off.
+                        <Command label="pairing command" text={pairingCommand} />
+                      </div>
+                    ) : (
+                      <p>
+                        Open{' '}
+                        <a
+                          className="text-set-accent underline"
+                          href={data.cloud}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          your Cloud account
+                        </a>{' '}
+                        and create a code in Remote access. All channels start off.
+                      </p>
+                    )}
                     <label className="block">
                       Workspace pairing code
                       <input
@@ -247,7 +337,7 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
                     <button className={primary}>Pair workspace</button>
                   </form>
                 ) : (
-                  <p>A workspace owner can pair this server with Cloud.</p>
+                  <p>A workspace owner can pair this server with the configured relay.</p>
                 ))}
               {link && (
                 <>

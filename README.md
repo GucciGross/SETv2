@@ -142,6 +142,8 @@ Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/
 
 [SET Cloud Relay](docs/CLOUD_RELAY.md) gives a self-hosted workspace a dedicated HTTPS address using outbound connections. A free Cloud account can pair it under **Settings → Remote access**. Enable the browser, encrypted SET Connect, Hermes Slack or MCP independently and grant access in Role studio. The self-hosted machine must stay online. Leave Relay unconfigured to keep using local or private access.
 
+**You can [run your own relay](docs/CLOUD_RELAY.md#run-your-own-relay) without trainwithset.com.** Run `node scripts/ops/relay.mjs host up relay.example.org` on a public Docker host, replacing the example domain with yours. Configure HTTPS for the domain and its wildcard. No Cloud account, mail service or billing setup is required. Local owners can find setup and outage recovery steps under **Settings → Remote access → Run your own relay or switch operators**.
+
 ### Connect agents with MCP
 
 Give your agent the [SET agent instructions](web/public/SET-AGENT.md) and your MCP endpoint. The file includes Hermes and Codex setup, a read-only permission check, example workflows and a searchable tool index. Download it from `/SET-AGENT.md` on your SET web server.

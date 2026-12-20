@@ -1,11 +1,19 @@
-import Fastify, { type FastifyReply } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import { randomUUID } from 'node:crypto';
-import { digest, domain } from './shared.js';
+import { digest, domain } from './protocol.js';
 import { portal, script, styles } from './portal.js';
 
 type Lane = { polls: Set<FastifyReply>; jobs: Map<string, FastifyReply> };
-export function createEdge(valid: (route: string, key?: string) => Promise<boolean>, suffix = domain) {
+type Authorize = (route: string, key?: string) => Promise<boolean>;
+export function createEdge(valid: Authorize, suffix = domain) {
   const app = Fastify({ logger: false, bodyLimit: 512 * 1024, requestTimeout: 25000 });
+  // Keep wildcard hosts separate from the standalone pairing API even when
+  // a reverse proxy sends both to one port.
+  app.register(async (routes) => installEdge(routes, valid, suffix));
+  return app;
+}
+
+function installEdge(app: FastifyInstance, valid: Authorize, suffix: string) {
   const lanes = new Map<string, Lane>();
   const registrations = new Map<string, number>();
   const reset = setInterval(() => registrations.clear(), 60000);
@@ -164,5 +172,4 @@ export function createEdge(valid: (route: string, key?: string) => Promise<boole
       },
     });
   }
-  return app;
 }

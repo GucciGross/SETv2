@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, BookOpen, KeyRound } from 'lucide-react';
-import { api, setToken } from '../lib/api';
+import { api, ApiError, setToken } from '../lib/api';
 import { consentRequest } from '../lib/mcpUrl';
 import { useApp } from '../stores/app';
 import { AuthFrame, PasswordField, TwoWayChoice } from './PublicEntry';
@@ -15,6 +15,7 @@ export default function Login() {
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [invalid, setInvalid] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [sso, setSso] = useState<{ enabled: boolean; name: string } | null>(null);
   const [preview, setPreview] = useState<boolean | null>(null);
@@ -62,13 +63,22 @@ export default function Login() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    setBusy(true);
     setError('');
+    setInvalid(undefined);
+    const address = email.trim();
+    if (mode === 'register' && !address.split('@')[1]?.includes('.')) {
+      setInvalid('email');
+      setError('Include the full domain after @, like name@company.com.');
+      document.getElementById('email')?.focus();
+      return;
+    }
+    setBusy(true);
     try {
       const res = mode === 'login'
-        ? await api.post('/auth/login', { email, password })
-        : await api.post('/auth/register', { email, name: name.trim() || undefined, password: cloud ? undefined : password });
+        ? await api.post('/auth/login', { email: address, password })
+        : await api.post('/auth/register', { email: address, name: name.trim() || undefined, ...(!cloud && { password }) });
       if (res.checkEmail) {
+        setEmail(address);
         setCheckEmail(true);
         setBusy(false);
         setPassword('');
@@ -89,6 +99,10 @@ export default function Login() {
         navigate('/app');
       }
     } catch (err: any) {
+      if (mode === 'register' && err instanceof ApiError && err.field && ['email', 'name', 'password'].includes(err.field)) {
+        setInvalid(err.field);
+        document.getElementById(err.field)?.focus();
+      }
       setError(err.message);
       setBusy(false);
     }
@@ -106,16 +120,19 @@ export default function Login() {
   );
 
   const login = mode === 'login';
-  const status = busy ? (login ? 'Signing in…' : 'Creating account…') : (login ? 'Sign in' : 'Create account');
+  const status = login ? (busy ? 'Signing in…' : 'Sign in')
+    : cloud ? (busy ? 'Sending setup link…' : 'Email me a setup link')
+    : (busy ? 'Creating account…' : 'Create account');
   return (
     <AuthFrame stableTop>
       <h1 className="set-display mb-7 text-balance text-center text-[clamp(2.25rem,11vw,2.65rem)]">{preview ? 'Private tester sign in' : cloud ? 'Welcome to SET Cloud' : 'Welcome to SET Community'}</h1>
       {params.get('changed') === '1' && <p role="status" className="mb-5 text-center text-sm text-set-ok">Password saved. Sign in with your new password.</p>}
       {request && <p className="mb-5 text-center text-sm text-set-dim">Sign in to review an MCP access request. You can approve or deny it next.</p>}
-      <form onSubmit={submit} className="space-y-5" aria-busy={busy}>
+      <form onSubmit={submit} className="space-y-5" aria-busy={busy}
+        onChange={() => { setInvalid(undefined); setError(''); }}>
         {!preview && registration && <div className="pb-1 text-sm">
           <TwoWayChoice label="Account access" options={['Sign in', 'Create account']} second={!login} disabled={busy}
-            onSelect={register => { setMode(register ? 'register' : 'login'); setError(''); }} />
+            onSelect={register => { setMode(register ? 'register' : 'login'); setInvalid(undefined); setError(''); }} />
         </div>}
         {!preview && registration === false && <p className="text-sm text-set-dim">Registration is closed. Sign in with an existing account.</p>}
         {registration === null && <p role="status" className="text-sm text-set-dim">Couldn’t check registration options. <button type="button" className="underline" onClick={() => window.location.reload()}>Try again</button></p>}
@@ -124,17 +141,20 @@ export default function Login() {
           <label htmlFor="name" className="mb-2 block text-sm font-medium">
             Your name <span className="font-normal text-set-dim">(optional)</span>
           </label>
-          <input id="name" name="name" className="set-input min-h-12 text-base" autoComplete="name"
+          <input id="name" name="name" className="set-input min-h-12 text-base" autoComplete="name" maxLength={120}
+            aria-invalid={invalid === 'name'} aria-describedby={invalid === 'name' ? 'account-error' : undefined}
             value={name} onChange={event => setName(event.target.value)} />
         </div>}
         <div>
           <label htmlFor="email" className="mb-2 block text-sm font-medium">Email</label>
           <input id="email" name="email" className="set-input min-h-12 text-base" type="email" required autoComplete="email"
+            aria-invalid={invalid === 'email'} aria-describedby={invalid === 'email' ? 'account-error' : !login && cloud ? 'signup-info' : undefined}
+            autoCapitalize="none" spellCheck={false}
             value={email} onChange={event => setEmail(event.target.value)} />
         </div>
         {login || !cloud ? <PasswordField key={mode} current={login} value={password} onChange={setPassword} />
-          : <p className="text-sm text-set-dim">We’ll email you a link to choose your password.</p>}
-        {error && <div role="alert" className="flex items-start gap-2 text-sm text-set-err">
+          : <p id="signup-info" className="text-sm text-set-dim">Custom domains are welcome. You’ll choose your password through a link sent to this address.</p>}
+        {error && <div id="account-error" role="alert" className="flex items-start gap-2 text-sm text-set-err">
           <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden />
           <span className="min-w-0 break-words">{error}</span>
         </div>}

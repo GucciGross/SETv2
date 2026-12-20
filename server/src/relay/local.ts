@@ -131,13 +131,14 @@ export function localRelay(app: FastifyInstance, mobile: (body: unknown, space: 
     return {
       enabled,
       cloud: enabled ? cloud : undefined,
+      standalone: enabled && cloud === 'https://' + domain,
       manage,
       owner: role === 'owner',
       devices,
       events,
       link: row
         ? {
-            url: origin(row.route),
+            url: 'https://' + row.route + '.' + row.domain,
             features: row.features,
             state: !available ? 'Disconnected' : clients.get(row.route)?.online() ? 'Online' : 'Connecting',
           }
@@ -166,7 +167,7 @@ export function localRelay(app: FastifyInstance, mobile: (body: unknown, space: 
       return reply
         .code(400)
         .send({
-          error: 'Check the Cloud address, relay domain and pairing code. Codes expire after ten minutes.',
+          error: 'Check the relay address, domain and pairing code. Codes expire after ten minutes.',
         });
     }
     const link = await one(

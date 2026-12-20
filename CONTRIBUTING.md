@@ -49,6 +49,21 @@ On a fresh disposable Community stack with local registration open and no mail p
 This writes three synthetic accounts, a workspace, memberships and a custom role, exercises suspension, restoration, removal and ownership transfer, then resets a test password.
 The Cloud smoke suite uses the local mail fixture to verify owner-requested resets and role isolation.
 
+## Standalone relay
+
+To test the [independent operator](docs/CLOUD_RELAY.md#run-your-own-relay), use a disposable checkout with an unused project name, volume and loopback port. The smoke test uses synthetic requests with local Host headers. It needs no external DNS, certificates, accounts or mail. Use a private shell with tracing disabled.
+
+```sh
+export SET_RELAY_PROJECT=set-relay-test SET_RELAY_EDGE_PORT=18792
+export SET_DISPOSABLE_TEST=1 SET_TEST_PORT="$SET_RELAY_EDGE_PORT"
+node --test scripts/ops/relay.test.mjs
+node scripts/ops/relay.mjs host up relay.example.test
+node scripts/ops/relay.mjs host code | node scripts/ops/standalone-relay-smoke.mjs
+node scripts/ops/relay.mjs host stop
+```
+
+The browser test `web/scripts/signup-smoke.py` uses synthetic responses on a local Vite server. It covers Cloud email setup, an incomplete domain, a custom domain and Community password entry.
+
 ## Training imports and practice
 
 Import and draft routes require editor or owner access and Learning Paths enabled. Treat source text as data. Prepare recall for newly uploaded structured lessons in the browser. Show editable questions before saving. Preserve imported answers and never regenerate removed questions on resume. `GET /api/paths/:id/revision-preview` reads current lessons and warnings without changing the source. A revision creates independent pages only when published. The clone API and MCP tool `clone_learning_path` share the original pages.

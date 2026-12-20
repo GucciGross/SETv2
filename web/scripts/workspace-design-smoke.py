@@ -164,6 +164,30 @@ with sync_playwright() as p:
         assert all(action in guide_text for action in ('procedure_update', 'alignment', 'procedure_review',
                                                        'procedure_repair', 'procedure_tasks'))
         assert setup_request in instructions and '/SET-AGENT.md' in instructions
+        # A private operator provides its own pairing code, including during a
+        # hosted outage. The guide stays readable on the smallest phone width.
+        if role == 'editor':
+            role = 'owner'
+        owner = role == 'owner'
+        page.route('**/api/spaces/*/relay', lambda r: r.fulfill(json={
+            'owner': owner, 'enabled': True, 'standalone': True, 'cloud': 'https://relay.example.test',
+            'devices': [], 'events': [], 'link': None,
+        }))
+        page.goto(root + '/settings?tab=relay', wait_until='domcontentloaded')
+        setup = main.get_by_text('Run your own relay or switch operators', exact=True)
+        if owner:
+            expect(main.get_by_text('https://relay.example.test', exact=True)).to_be_visible()
+            expect(main.get_by_role('link', name='your Cloud account')).to_have_count(0)
+            setup.click()
+            page.evaluate("""() => Object.defineProperty(navigator, 'clipboard', {value: {
+                writeText: async text => { window.copied = text; }
+            }})""")
+            main.get_by_role('button', name='Copy relay startup command').click()
+            assert page.evaluate('window.copied') == 'node scripts/ops/relay.mjs host up relay.example.org'
+            assert main.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
+        else:
+            expect(main.get_by_text('A workspace owner can pair', exact=False)).to_be_visible()
+            expect(setup).to_have_count(0)
         assert not errors, errors
         page.close()
     # Use browser touch input. A canvas pan must never pull the surrounding

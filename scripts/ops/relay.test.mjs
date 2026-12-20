@@ -1,6 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { configure, checkRelay } from './relay.mjs';
+import { configure, checkRelay, hostCommand } from './relay.mjs';
+
+test('the independent operator is isolated from the workspace Compose project', () => {
+  const env = { COMPOSE_PROJECT_NAME: 'workspace', SET_RELAY_DOMAIN: 'previous.example.org' };
+  const { args, domain } = hostCommand(['up', 'relay.example.org'], env);
+  assert.deepEqual(args.slice(0, 5), ['compose', '-p', 'set-relay', '-f', 'docker-compose.relay-standalone.yml']);
+  assert.equal(domain, 'relay.example.org');
+  assert.deepEqual(hostCommand(['code'], env).args.slice(5), [
+    'exec',
+    '-T',
+    'relay',
+    'node',
+    'dist/relay/standalone.js',
+    'code',
+  ]);
+  assert.deepEqual(hostCommand(['stop'], env).args.slice(5), ['stop', 'relay']);
+  assert.deepEqual(hostCommand(['revoke', 'a'.repeat(32)], env).args.slice(-2), ['revoke', 'a'.repeat(32)]);
+  for (const inputs of [
+    ['up'],
+    ['up', 'https://relay.example.org'],
+    ['up', '*.example.org'],
+    ['revoke', '../state'],
+    ['code', '--env'],
+    ['down'],
+  ])
+    assert.throws(() => hostCommand(inputs, env));
+  assert.throws(() => hostCommand(['up', 'relay.example.org'], { SET_RELAY_PROJECT: 'workspace' }));
+});
 
 const target = ['https://cloud.example.org', 'relay.example.org'];
 test('Relay opt-in is repeatable and off preserves operator fields and CRLF', () => {

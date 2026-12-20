@@ -13,7 +13,7 @@ export const clearToken = () => {
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, readonly field?: string) {
     super(message);
     this.status = status;
   }
@@ -48,7 +48,7 @@ async function request<T = any>(method: string, path: string, body?: any, signal
   if (!res.ok) {
     checkAccess(res, path);
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new ApiError(res.status, err.error ?? 'Request failed');
+    throw new ApiError(res.status, err.error ?? 'Request failed', err.field);
   }
   return res.json();
 }

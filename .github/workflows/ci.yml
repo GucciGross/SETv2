@@ -34,6 +34,7 @@ jobs:
       - run: npm test
         working-directory: server
       - run: node --test examples/content/google-*.test.mjs
+      - run: node --test scripts/ops/relay.test.mjs
       - run: DATABASE_URL=postgres://set:set@localhost:5432/set npm run migrate
         working-directory: server
       - name: Install native browser test dependencies
@@ -107,6 +108,7 @@ jobs:
             sleep 1
           done
           curl --fail --silent http://127.0.0.1:5173/ > /dev/null
+          python3 scripts/signup-smoke.py
           python3 scripts/copilot-approval-smoke.py
           python3 scripts/copilot-controls-smoke.py
           python3 scripts/workspace-design-smoke.py

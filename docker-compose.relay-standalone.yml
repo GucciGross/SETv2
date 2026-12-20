@@ -1,0 +1,29 @@
+# Independent relay operator. Run alone, never as a workspace override.
+name: set-relay
+services:
+  relay:
+    build:
+      context: ./server
+      dockerfile: relay.Dockerfile
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      SET_RELAY_DOMAIN: ${SET_RELAY_DOMAIN:-}
+    ports:
+      - "127.0.0.1:${SET_RELAY_EDGE_PORT:-8790}:8790"
+    volumes:
+      - relay-state:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get({host:'127.0.0.1',port:8790,path:'/api/relay/status',headers:{host:process.env.SET_RELAY_DOMAIN}}, r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error',()=>process.exit(1))"
+      start_period: 3s
+      interval: 15s
+      timeout: 4s
+      retries: 3
+volumes:
+  relay-state:

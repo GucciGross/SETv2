@@ -31,11 +31,23 @@ export async function sendReset(user: { id: string; email: string }) {
   return sent;
 }
 
-const creds = z.object({
-  email: z.string().email(),
-  name: z.string().min(1).max(120).optional(),
-  password: z.string().min(8).max(200),
+const emailAddress = z.string().trim().email();
+const account = z.object({
+  email: emailAddress,
+  name: z.string().trim().min(1).max(120).optional(),
 });
+// Cloud only accepts profile fields. A submitted password must never let a
+// registrant sign in before the mailbox owner follows the setup link.
+const cloudRegistration = account.transform(profile => ({
+  ...profile, password: crypto.randomBytes(32).toString('hex'),
+}));
+const communityRegistration = account.extend({ password: newPassword });
+const login = z.object({ email: emailAddress, password: z.string().min(8).max(200) });
+const registrationErrors = {
+  email: 'Enter your full email address, including the domain ending, like name@company.com.',
+  name: 'Enter a name of up to 120 characters or leave it blank.',
+  password: 'Use a password with at least 8 characters and at most 72 UTF-8 bytes.',
+};
 
 async function createPersonalSpace(userId: string, name: string, database: Pick<PoolClient, 'query'> = pool) {
   const space = (await database.query(
@@ -55,14 +67,12 @@ export async function authRoutes(app: FastifyInstance) {
     if (previewEnabled()) return reply.code(403).send({ error: CLOUD_NOT_READY });
     if (!config.registrationOpen) return reply.code(403).send({ error: 'Registration is closed on this server' });
     if (await authRateLimited(req.routeOptions.url ?? 'unknown', req.ip)) return reply.code(429).send({ error: 'Too many attempts — try again in a minute' });
-    // Credentials only — an isSiteAdmin key on the body is ignored; the flag
-    // is never client-settable and there is no first-user auto-promotion.
-    // A Cloud account cannot accept an email-addressed invitation until its
-    // mailbox owner sets a password. Never use the registrant's password here.
-    const parsed = creds.safeParse(isCloud()
-      ? { ...(req.body as object), password: crypto.randomBytes(32).toString('hex') }
-      : req.body);
-    if (!parsed.success) return reply.code(400).send({ error: 'Invalid registration (password minimum 8 characters)' });
+    const parsed = (isCloud() ? cloudRegistration : communityRegistration).safeParse(req.body);
+    if (!parsed.success) {
+      const key = parsed.error.issues[0]?.path[0];
+      const field = key === 'name' || key === 'password' ? key : 'email';
+      return reply.code(400).send({ field, error: registrationErrors[field] });
+    }
     const { email, name, password } = parsed.data;
     const hash = await bcrypt.hash(password, 10);
     const client = await pool.connect();
@@ -101,7 +111,7 @@ export async function authRoutes(app: FastifyInstance) {
 
   app.post('/auth/login', async (req, reply) => {
     if (await authRateLimited(req.routeOptions.url ?? 'unknown', req.ip)) return reply.code(429).send({ error: 'Too many attempts — try again in a minute' });
-    const parsed = creds.safeParse(req.body);
+    const parsed = login.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Invalid credentials' });
     const { email, password } = parsed.data;
     const user = await one<{ id: string; email: string; name: string; password_hash: string; mascot: any; onboarding: any; session_version: number; is_site_admin: boolean }>(
@@ -127,7 +137,7 @@ export async function authRoutes(app: FastifyInstance) {
 
   app.post('/auth/forgot', async (req, reply) => {
     if (await authRateLimited(req.routeOptions.url ?? 'unknown', req.ip, 5)) return reply.code(429).send({ error: 'Too many attempts' });
-    const body = z.object({ email: z.string().email() }).safeParse(req.body);
+    const body = z.object({ email: emailAddress }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: 'Invalid email' });
     const email = body.data.email.toLowerCase();
     if (!await authRateLimited('reset-recipient', email, 5, 15 * 60_000)) {
