@@ -11,7 +11,7 @@ import MemoryLinks from './MemoryLinks';
 import AgentMemorySetup from './AgentMemorySetup';
 import AgentSetup from './connections/AgentSetup';
 import ContentSetup from './connections/ContentSetup';
-import MyAccess, { useConnections } from './connections/MyAccess';
+import MyAccess, { AgentCheck, useConnections } from './connections/MyAccess';
 
 export default function McpSettings() {
   const { spaceId } = useParams();
@@ -44,8 +44,9 @@ function Connections({ space }: { space: Space }) {
     {view === 'agents' && <>
       {!mcp ? <p>Ask the workspace owner for permission to use MCP.</p> :
         mine.data?.mcpEnabled === false ? <p>MCP is off on this server. Ask the operator to enable MCP or use the Content API.</p> :
-        <AgentSetup workspace={space.name} installations={mine.error ? undefined :
-          mine.data?.connections?.filter(c => c.mcpScope).length}/>}
+        <AgentSetup workspace={space.name}>
+          <AgentCheck spaceId={spaceId} list={mine}/>
+        </AgentSetup>}
       {mcp && mine.data?.mcpEnabled !== false && <AgentMemorySetup/>}
       <div className="mt-3 flex flex-wrap gap-x-5 text-sm text-set-accent">
         <a href="/agents" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4">Client guides</a>

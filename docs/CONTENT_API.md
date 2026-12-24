@@ -12,6 +12,14 @@ See [workspace actions](WORKSPACE_ACTIONS.md) for the complete HTTP and MCP tool
 
 Use [MCP](MCP_AUTHORIZATION.md) for an agent that stays connected. For a trusted backend that rotates short-lived grants, see [Authentication](#authentication).
 
+### Read the next learning step
+
+Choose **Read my next learning step** in **Connections → API**, create a key and select **Test key**. The result links to a lesson, an assigned edition or due practice. The key can repeat the check as you progress until you revoke it or it expires.
+
+To request that key through a personal session, send `{"scopes":["tools:call"],"toolNames":["get_next_learning_step"]}` to the workspace grants endpoint. With the resulting bearer token, send `{"arguments":{}}` to `POST /api/v1/spaces/{spaceId}/tools/get_next_learning_step`. The tool takes no user or workspace overrides.
+
+Read `result.step`. For a lesson it includes the course title, lesson name, progress, relative link and any applicable due date. Practice returns a due count and a link. Resolve links against the trusted SET origin. A null step means no suggestion is available. Always offer `result.myTasksUrl` for the full schedule. This key cannot fetch the underlying page, task list, answers or procedure checks.
+
 ## Inside SET
 
 Open a learning path and choose **Text editions**. As an editor or owner, choose **Review current lessons** or **Review changes**. Check the wording, order, notes, recall answers and related activity titles. Choose **Publish text to workspace** to save that exact text. A concurrent edit requires a new review.

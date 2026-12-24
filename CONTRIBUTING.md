@@ -41,6 +41,7 @@ The default URL is `http://127.0.0.1:5173`. For another local Vite port set `SET
 - Keep reading preferences outside the editor document. Only text size and spacing belong in local storage. Check that changing them preserves the reading position and sends no page edits.
 - In notebook chat, omit the session ID on the first request. Match numbered references to the final response's citations and the current notebook's sources. Render source text as plain text. Retrieval alone does not establish that the answer cites a passage.
 - Run `python3 web/scripts/workspace-design-smoke.py` against loopback Vite. It checks role-specific actions, retry after a failed request, focus restoration, search dismissal, both themes and phone widths down to 320px. Set `SET_DESIGN_SCREENSHOTS` to an output directory outside the checkout to capture four synthetic views. No sign-in or service credentials are needed.
+- Run `python3 web/scripts/workspace-links-smoke.py` and `python3 web/scripts/home-learning-smoke.py` on the same Vite server. These simulate sign-in, workspace choice, unavailable links, a one-step preview, deliberate sends, paused agents, permission checks, key testing and revocation. The second script uses Chromium and WebKit. Use the disposable API and MCP suites to verify the server enforces those boundaries.
 
 ## Account and role tests
 

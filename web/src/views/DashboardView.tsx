@@ -12,7 +12,9 @@ import PracticeLink from '../components/PracticeLink';
 import AssignmentLink from '../components/AssignmentLink';
 import { useApp } from '../stores/app';
 import { rememberWorkspace } from '../lib/workspaceNavigation';
-import { BotButton } from '../components/BotCustomizer';
+import HomeGreeting from '../components/HomeGreeting';
+import AskLearningAgent from '../components/AskLearningAgent';
+import { botGreeting, chooseFocus } from '../lib/nextLearningTask';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, DitherHeatmap } from '../components/DitherChart';
 import { weeklyActivity, type ActivityDay } from '../lib/workspaceActivity';
 import { useApiResource } from '../lib/useApiResource';
@@ -21,7 +23,7 @@ import ErrorBoundary from '../components/ErrorBoundary';
 import Checklist from '../components/onboarding/Checklist';
 import { openGuide } from '../components/onboarding/QuickGuide';
 import {
-  Plug, Activity, FileText, BookOpen, Database, ArrowRight, TrendingUp, Zap, NotebookPen, Square, Flame, Wrench, Compass,
+  Plug, Activity, FileText, BookOpen, Database, ArrowRight, TrendingUp, Zap, NotebookPen, Square, Flame, Wrench,
 } from 'lucide-react';
 
 interface Suggestion {
@@ -133,7 +135,8 @@ function Dashboard({ spaceId }: { spaceId: string }) {
   const brief = useApiResource<{ brief: Brief }>(`/spaces/${spaceId}/brief`);
   const reloadLearning = useCallback(() => { reload(); brief.reload(); }, [reload, brief.reload]);
   useScheduleRefresh(reloadLearning);
-  const usage = useApiResource<Usage>(`/spaces/${spaceId}/mcp/stats`);
+  const canAudit = spaces.some(s => s.id === spaceId && (s.role === 'owner' || s.permissions?.includes('mcpAudit')));
+  const usage = useApiResource<Usage>(canAudit ? `/spaces/${spaceId}/mcp/stats` : null);
   const activity = useApiResource<Heatmap>(`/spaces/${spaceId}/activity/heatmap`);
   const heatmap = activity.data;
   const space = spaces.find((s) => s.id === spaceId);
@@ -163,16 +166,33 @@ function Dashboard({ spaceId }: { spaceId: string }) {
     return loadStats();
   };
 
-  const started = pathsEnabled ? tasks?.started ?? [] : [];
-  const agenda = homeAgenda(spaceId, pathsEnabled ? tasks : undefined, schedule.data?.tasks);
-  const hasLearning = !!(agenda.required.length || agenda.upcoming.length || agenda.missed.length ||
-    agenda.finished || started.length || tasks?.practice?.due);
-  const taskItems = tasks?.tasks ?? [];
-  const compact = hasLearning && !tasks?.practice && !started.length && !taskItems.length;
-  const overdue = agenda.required.some(item => item.late);
-  const waiting = (loading && !tasks) || (schedule.loading && !schedule.data);
   const today = new Date();
-  const greeting = today.getHours() < 12 ? 'Good morning' : today.getHours() < 18 ? 'Good afternoon' : 'Good evening';
+  const list: TaskList | undefined = pathsEnabled || !tasks ? tasks : { paths: [], tasks: tasks.tasks ?? [], completedToday: 0 };
+  const agenda = homeAgenda(spaceId, list, pathsEnabled ? schedule.data?.tasks : undefined, today);
+  const waiting = (loading && !tasks) || (schedule.loading && !schedule.data);
+  const incomplete = !!(error || schedule.error);
+  const focus = !waiting && list ? chooseFocus(spaceId, list, agenda) : null;
+  const greeting = !waiting && !incomplete && list ? botGreeting(focus, agenda, list, pathsEnabled, canWrite) : undefined;
+  const started = (list?.started ?? []).filter(path => focus?.source !== 'started' || path.id !== focus.id);
+  const taskItems = (tasks?.tasks ?? []).slice(focus?.source === 'page' ? 1 : 0);
+  const practice = focus?.source === 'practice' ? undefined : list?.practice;
+  const hasLearning = !!(focus || agenda.finished || started.length);
+  const compact = hasLearning && !practice && !started.length && !taskItems.length;
+  // A daily suggestion can point straight back to the lesson already in focus.
+  // Preserve another occurrence of the same page on a different path or step.
+  const daily = brief.data?.brief;
+  const suggestions = daily?.next?.filter(n => n.index == null || !n.pathId ||
+    lessonUrl(spaceId, n.pathId, n.pageId, n.index) !== focus?.url);
+
+  // Recheck with the server when practice becomes available on an open Home.
+  const nextDue = list?.practice?.nextDueAt;
+  useEffect(() => {
+    if (!nextDue) return;
+    const wait = Date.parse(nextDue) - Date.now();
+    if (!(wait > 0) || wait > 2_000_000_000) return;
+    const timer = window.setTimeout(reload, wait + 500);
+    return () => window.clearTimeout(timer);
+  }, [nextDue, reload]);
 
   // Recent workspace edits, regardless of author.
   const recentPages = useMemo(() => {
@@ -202,28 +222,14 @@ function Dashboard({ spaceId }: { spaceId: string }) {
   return (
     <PullToRefresh onRefresh={refresh}>
       <div className="set-view">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 sm:mb-8">
-          <div className="min-w-0">
-            <div className="-mt-2 flex min-w-0 items-center gap-3 text-sm text-set-dim">
-              <span className="hidden md:inline">{today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
-              <span className="truncate md:hidden">{space?.name}</span>
-              <span aria-hidden className="size-1 shrink-0 rounded-full bg-set-field" />
-              <button type="button" aria-label="Open quick guide" aria-haspopup="dialog" onClick={openGuide}
-                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 font-medium text-set-accent hover:underline">
-                <Compass size={15} aria-hidden /> Quick guide
-              </button>
-            </div>
-            <h1 className="set-display text-3xl [overflow-wrap:anywhere] min-[390px]:text-4xl sm:text-5xl">{greeting}{user?.name && ', ' + user.name.trim().split(/\s/)[0]}</h1>
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-3">
-            {pathsEnabled && (canWrite || space?.procedureManager) && <Link className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
-              to={base + '/paths?alignment'}>Team follow-up</Link>}
-            <BotButton mood={overdue ? 'thinking' : 'idle'} />
-            <Link className="set-btn inline-flex min-h-11 items-center gap-3 text-sm" to={base + '/tasks'}>
-              My Tasks <ArrowRight size={16} aria-hidden />
-            </Link>
-          </div>
-        </div>
+        <HomeGreeting today={today} spaceName={space?.name} thinking={!!focus?.late} message={greeting}>
+          {pathsEnabled && <AskLearningAgent spaceId={spaceId}/>}
+          {pathsEnabled && (canWrite || space?.procedureManager) && <Link className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            to={base + '/paths?alignment'}>Team follow-up</Link>}
+          <Link className="set-btn inline-flex min-h-11 items-center gap-3 text-sm" to={base + '/tasks'}>
+            My Tasks <ArrowRight size={16} aria-hidden />
+          </Link>
+        </HomeGreeting>
 
         {teams.length > 0 && (
           <div className="mb-4 flex flex-wrap items-center gap-x-3 border-y border-set-border py-1 text-sm">
@@ -246,7 +252,7 @@ function Dashboard({ spaceId }: { spaceId: string }) {
             : 'Couldn’t load procedure updates. Some required work may be missing.'}</span>
           <button type="button" className="set-btn min-h-11" onClick={() => { reload(); schedule.reload(); }}>Retry</button>
         </div>}
-        {!waiting && pathsEnabled && <HomeAgenda agenda={agenda} spaceId={spaceId} />}
+        {!waiting && <HomeAgenda agenda={agenda} spaceId={spaceId} focus={focus} due={list?.practice?.due} />}
         <nav aria-label="Workspace shortcuts" className="set-home-actions">
           <Link to={base+'/pages'}><FileText size={19}/>Pages</Link>
           <Link to={base+'/activity'}><Activity size={19}/>Activity</Link>
@@ -255,7 +261,7 @@ function Dashboard({ spaceId }: { spaceId: string }) {
         </nav>
         <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1.9fr)_minmax(16rem,1fr)] xl:gap-12">
           <div className="min-w-0 empty:hidden">
-            {tasks?.practice && <PracticeLink spaceId={spaceId} practice={tasks.practice} />}
+            {practice && <PracticeLink spaceId={spaceId} practice={practice} />}
             {tasks && !waiting && !error && !schedule.error && !hasLearning && (
               <section className="flex items-center justify-between gap-4 rounded-2xl border border-set-border bg-set-panel p-5 sm:p-7">
                 <div className="min-w-0">
@@ -287,7 +293,7 @@ function Dashboard({ spaceId }: { spaceId: string }) {
                 <div className="flex items-center justify-between gap-2 border-b border-set-border">
                   <h2 className="text-lg font-semibold">Open tasks</h2>
                   <Link to={base + '/tasks'} className="inline-flex min-h-11 items-center gap-2 text-sm text-set-dim hover:underline">
-                    View all {taskItems.length} <ArrowRight size={15} aria-hidden />
+                    Manage in My Tasks <ArrowRight size={15} aria-hidden />
                   </Link>
                 </div>
                 {taskItems.slice(0, 5).map(t => (
@@ -304,7 +310,7 @@ function Dashboard({ spaceId }: { spaceId: string }) {
           <div className={compact
             ? 'col-span-full grid min-w-0 items-start gap-7 lg:grid-cols-2 xl:gap-x-12'
             : 'min-w-0 space-y-7'}>
-            <BriefCard spaceId={spaceId} canWrite={canWrite} brief={brief.data?.brief} />
+            <BriefCard spaceId={spaceId} canWrite={canWrite} brief={daily && { ...daily, next: suggestions }} />
             <section>
               <h2 className="mb-2 text-lg font-semibold">Recent pages</h2>
               {recentPages.length === 0 && (

@@ -21,6 +21,7 @@ import { readGuidance } from '../intelligence/guidance.js';
 import { readPageDescription, taskDescription } from './procedures.js';
 import { memoryTool, recallMemory } from '../spaces/memory.js';
 import { listMyTasks } from '../team/tasks.js';
+import { nextLearningStep, stepDescription, stepInput, stepToolName } from '../team/next-learning.js';
 
 /** Default capture retention (days). 0 = keep forever; overridable per space
  *  in Settings → Companion (settings.captures.retentionDays). */
@@ -362,6 +363,15 @@ export const TOOLS: ToolDef2[] = [
           ? [{ type: 'list', props: { title: `Workspace results — "${args.query}"`, items } }]
           : undefined,
       };
+    },
+  },
+  {
+    name: stepToolName,
+    description: stepDescription,
+    parameters: stepInput,
+    write: false,
+    async run(args, ctx) {
+      return { ok: true, result: await nextLearningStep(args, ctx) };
     },
   },
   {

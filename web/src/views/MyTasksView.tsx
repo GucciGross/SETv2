@@ -10,6 +10,7 @@ import { useApiResource } from '../lib/useApiResource';
 import AssignmentLink from '../components/AssignmentLink';
 import { EditionAssignments } from '../components/EditionAssignmentLink';
 import { StudyNotes } from '../components/StudyNotes';
+import AskLearningAgent from '../components/AskLearningAgent';
 import { useApp } from '../stores/app';
 
 function RequiredTraining({ spaceId, items }: { spaceId: string; items: TrainingCycle[] }) {
@@ -106,7 +107,10 @@ function Tasks({ spaceId }: { spaceId: string }) {
     <div className="set-view">
       <header className="mb-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:mb-7">
         <h1 className="set-display text-4xl sm:text-[2.625rem]">My Tasks</h1>
-        {pathsEnabled && <StudyNotes spaceId={spaceId} />}
+        {pathsEnabled && <div className="flex flex-wrap items-center gap-x-4">
+          <AskLearningAgent spaceId={spaceId} />
+          <StudyNotes spaceId={spaceId} />
+        </div>}
       </header>
       {pathsEnabled && <ProcedureTaskList spaceId={spaceId} schedule={schedule} />}
       {pathsEnabled && <RequiredTraining spaceId={spaceId} items={training} />}

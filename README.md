@@ -46,6 +46,12 @@ This setup is for a trusted local machine. Read [Operating SET](#operating-set) 
 5. **Play before publishing.** Select **Review game**, try a wrong answer, check the correction and use the phone preview. Choose **Publish saved draft** when ready. If game creation fails, the path is still saved. Retry from **Activities → Make a game**.
 6. **Assign the path.** Pick members and an optional due date. They find the assignment in **My Tasks**. Use **Team progress** to see completion by learner or by lesson.
 
+### Find the next lesson
+
+Open **Home** in your team workspace. Your bot greets you beside the next assignment, practice review or lesson in progress. The main button returns you to the lesson. **My Tasks** has the full schedule, including procedure checks. If you land in a personal workspace, select the team on Home or use **Quick guide**. SET remembers your choice in this browser. You can also follow a shared lesson link through sign-in.
+
+With Learning Paths on, **Ask an agent** previews one learning suggestion in SET. Open it directly, copy the question for an authorized client or choose **Send to Copilot** to ask in your current chat. Previewing alone makes no model request. The question requests a single tool call and leaves the agent’s existing permissions unchanged.
+
 ### Keep a procedure current
 
 Choose **Learning Paths → Prepare update** on a path with 1–40 lessons. Review each lesson in order, including tables, checklists, pictures, audio and video. Use **Add lesson** to extend an approved procedure. Compare the changes with other approved instructions and check the affected materials and learners. Editors send the full proposal to an owner. Approval puts every lesson into effect together and pauses outdated linked paths, quizzes, flashcards, study guides, audio and games.
@@ -158,7 +164,7 @@ With the Model Context Protocol (MCP), a client such as Claude can request permi
 
 - Open **Connections → Agents** and choose your app. Use **Check endpoint** to verify discovery and the sign-in challenge. Copy the setup command or the address ending in `/api/mcp`. See `/agents` for client instructions and `/api/mcp/docs.json` for the tool catalog.
 - Start with read-only access. Creating a training game requires write access and an editor or owner role. Ask the agent to return the draft for review. Publishing is a separate action.
-- Ask the agent to call only `get_agent_permissions`. Match the installation ID under **Connections → My access**, where you can disconnect an app. Treat content returned to an external client as shared with that client.
+- Ask the agent to call only `get_agent_permissions`. Return to **Connections → Agents**, select **Refresh connections** and match the installation ID and check time. To disconnect, open **My access**. Treat content returned to an external client as shared with that client.
 
 **Connector setup.** Set `APP_URL` to the exact SET origin your client uses, including any port. Keep `/.well-known/`, `/api/`, `/login` and `/oauth/consent` on that origin. Sign in and check the workspace and return address before approving access. See [MCP discovery and consent](docs/MCP_AUTHORIZATION.md) for the supported flow and disposable browser test. [Claude's remote connector](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) requires a reachable HTTPS endpoint on port 443. It cannot reach a loopback installation.
 

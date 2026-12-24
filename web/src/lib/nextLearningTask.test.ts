@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { nextLearningTask } from './nextLearningTask';
+import { botGreeting, chooseFocus, nextLearningTask } from './nextLearningTask';
+import { homeAgenda } from './homeAgenda';
 import { type ProcedureTask, type TaskList } from './learningCalendar';
 
 const path = { id: 'p', title: 'Welcome', done: 1, total: 2, due_date: null,
@@ -9,6 +10,23 @@ const first = { stage: 'immediate', state: 'open', opensAt: '2026-05-01', closes
 const procedure: ProcedureTask = { active: true, assignedAt: '2026-05-01', releaseId: 'r', pathId: 'proc',
   title: 'Opening', editionId: 'e', checks: [first] };
 const review = { due: 1, upcoming: 0, nextDueAt: null };
+
+it('keeps Home, the greeting and the milestone in agreement as work is completed', () => {
+  const list = { ...empty, paths: [path], started: [{ ...path, id: 'other' }],
+    tasks: [{ pageId: 'sheet', text: 'Prepare supplies', pageTitle: 'Setup', index: 3, revision: 'v' }] };
+  const agenda = homeAgenda('s', list);
+  const focus = chooseFocus('s', list, agenda);
+  expect(focus).toEqual(nextLearningTask('s', list, []));
+  expect(botGreeting(focus, agenda, list, true, false)).toContain('One more lesson');
+  const completed = { ...list, paths: [{ ...path, done: 2 }] };
+  expect(nextLearningTask('s', completed, [])?.source).toBe('started');
+  const page = nextLearningTask('s', { ...completed, started: [] }, []);
+  expect(page).toMatchObject({ source: 'page', kind: 'Page checklist', url: '/app/space/s/page/sheet' });
+  expect(nextLearningTask('s', { ...completed, practice: review }, [])?.source).toBe('practice');
+  expect(botGreeting(null, homeAgenda('s', completed), completed, true, false)).toContain('finished');
+  expect(botGreeting(null, homeAgenda('s', empty), empty, true, true)).toContain('build');
+  expect(botGreeting(null, homeAgenda('s', empty), empty, true, false)).toContain('explore');
+});
 
 it('uses the first actionable Home assignment with the learner’s current release and step', () => {
   const list = { ...empty, paths: [path], practice: review };

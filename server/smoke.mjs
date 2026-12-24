@@ -449,6 +449,26 @@ check('viewers cannot collect draft sources', (await call('POST', pageDrafts + '
 // personal endpoint to manage it on their behalf.
 const myConnections = '/spaces/' + team.id + '/mcp/mine';
 const contentBase = '/v1/spaces/' + team.id;
+const learningUrl = '/spaces/' + team.id + '/mcp/learning';
+const learningPreview = await call('GET', learningUrl);
+check('learning preview needs no AI, exposes no unrelated tasks and supplies a workspace link',
+  learningPreview.status === 200 && learningPreview.json.preview?.myTasksUrl === '/app/space/' + team.id + '/tasks' &&
+  !learningPreview.json.preview?.tasks && Array.isArray(learningPreview.json.clients) &&
+  learningPreview.json.question.includes('only get_next_learning_step'));
+const learningKey = await call('POST', contentBase + '/grants', { scopes: ['tools:call'], toolNames: ['get_next_learning_step'] });
+const viewerSession = token;
+token = learningKey.json.token;
+const nextLearning = () => call('POST', contentBase + '/tools/get_next_learning_step', { arguments: {} });
+check('a next-step key reads the same limited result as the personal preview',
+  learningKey.status === 200 && JSON.stringify((await nextLearning()).json.result) === JSON.stringify(learningPreview.json.preview));
+check('a next-step key cannot read all tasks or enumerate the member’s clients',
+  (await call('POST', contentBase + '/tools/list_my_tasks', { arguments: {} })).status === 403 &&
+  (await call('GET', learningUrl)).status >= 400);
+token = viewerSession;
+await call('POST', myConnections + '/' + learningKey.json.installationId + '/revoke', {});
+token = learningKey.json.token;
+check('revocation stops the next-step key', (await nextLearning()).status >= 400);
+token = viewerSession;
 const probe = await call('POST', contentBase + '/grants', { scopes: ['tools:call'], toolNames: ['get_agent_permissions'] });
 check('viewer can issue a permissions-only key', probe.status === 200 && !!probe.json.installationId);
 const probeId = probe.json.installationId;
@@ -463,6 +483,7 @@ token = probe.json.token;
 const testPermissions = () => call('POST', contentBase + '/tools/get_agent_permissions', { arguments: {} });
 check('a permissions check identifies the installation', (await testPermissions()).json.result?.id === probeId);
 check('permissions-only key cannot read a document', (await call('GET', contentBase + '/documents/' + home.id)).status === 403);
+check('permissions-only key cannot read learning progress', (await nextLearning()).status === 403);
 check('an agent cannot list or revoke personal connections',
   (await call('GET', myConnections)).status >= 400 && (await call('POST', disconnect)).status >= 400);
 

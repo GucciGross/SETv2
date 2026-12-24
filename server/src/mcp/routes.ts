@@ -8,6 +8,8 @@ import { z } from 'zod';
 import { mcpActor } from './actor.js';
 import { readGuidance } from '../intelligence/guidance.js';
 import { procedureInstructions } from '../agents/procedures.js';
+import { nextLearningStep, stepPrompt, stepToolName } from '../team/next-learning.js';
+import { codexSessions } from '../codex/service.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { one, q } from '../db.js';
 import { config } from '../config.js';
@@ -25,6 +27,8 @@ import { mcpDiscovery, authorizationRoutes } from './authorization.js';
 
 const PROTOCOL_VERSION = '2025-11-25';
 const SERVER_INFO = { name: 'set', version: '2.2.0-rc.1' };
+const learningPrompt = { name: 'set/next-learning-step', title: 'What should I learn next?',
+  description: 'Find one next lesson or practice session without loading the full task list.', arguments: [] };
 const instructions = [
   'Use only tools available to this connection. Use search_intelligence for ranked evidence, cite titles and locators, and check for conflicts.',
   procedureInstructions,
@@ -64,6 +68,17 @@ function toolDenied(auth: Connection, tool: typeof TOOLS[number]) {
     if (auth.review_tools?.includes(tool.name)) return 'Request human approval with request_approval.';
     return auth.policy === 'observe' ? 'This agent has read-only access.' : 'Agent policy does not allow this tool.';
   }
+}
+
+function canSuggest(auth: Connection) {
+  const tool = TOOLS.find(t => t.name === stepToolName);
+  return tool && !toolDenied(auth, tool);
+}
+
+// These two tools are read-only. The same installation can have a narrower
+// policy than its token, or keep an older check after its policy changed.
+function permitsRead(row: Pick<Connection, 'policy' | 'allowed_tools' | 'review_tools'>, scope: string | null, tool: string) {
+  return !!scope && scopeIncludes(scope, 'mcp:read') && allowed(row, tool, true);
 }
 
 const rpcError = (id: any, code: number, message: string) => ({
@@ -203,6 +218,7 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         id,
         result: {
           prompts: [
+            ...(canSuggest(auth) ? [learningPrompt] : []),
             {
               name: 'set/daily-brief',
               title: 'Daily brief',
@@ -227,6 +243,12 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
     case 'prompts/get': {
       const name = String(params?.name ?? '');
       const args = params?.arguments ?? {};
+      if (name === learningPrompt.name && canSuggest(auth)) {
+        return { jsonrpc: '2.0', id, result: {
+          description: learningPrompt.description,
+          messages: [{ role: 'user', content: { type: 'text', text: stepPrompt } }],
+        } };
+      }
       if (name === 'set/daily-brief') {
         return {
           jsonrpc: '2.0',
@@ -429,15 +451,49 @@ export async function mcpRoutes(app: FastifyInstance) {
 
   // Members can inspect and disconnect their own installations even if the
   // workspace no longer lets them authorize new ones. Never expose token data.
+  // On demand only. Preview the exact limited tool result in SET before a
+  // person decides whether to ask a client. No provider or client is called.
+  app.get('/spaces/:spaceId/mcp/learning', async (req, reply) => {
+    const { spaceId } = req.params as { spaceId: string };
+    if (!(await requireSpace(req, reply, spaceId))) return;
+    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
+    reply.header('Cache-Control', 'private, no-store');
+    const userId = req.user!.id;
+    const [mcpRole, aiRole] = await Promise.all([getRole(userId, spaceId, 'mcpUse'), getRole(userId, spaceId, 'aiUse')]);
+    const mcp = !config.mcpEnabled ? 'disabled' : mcpRole ? 'enabled' : 'denied';
+    const clients = mcp === 'enabled' ? await q(
+      `SELECT coalesce(a.label,c.client_name,'MCP client') AS name, a.policy, a.allowed_tools, a.review_tools, t.scope
+       FROM workspace_agents a JOIN mcp_tokens t ON t.agent_id=a.id AND t.user_id=a.user_id AND t.space_id=a.space_id
+       LEFT JOIN mcp_clients c ON c.client_id=a.client_id
+       WHERE a.space_id=$1 AND a.user_id=$2 AND a.revoked_at IS NULL AND t.status='active'
+       ORDER BY t.last_used_at DESC NULLS LAST, a.installed_at DESC`, [spaceId, userId]) : [];
+    const names = clients.filter(c => permitsRead(c, c.scope, stepToolName)).map(c => c.name);
+    let copilot = 'denied';
+    if (aiRole) {
+      const selected = await codexSessions.selected(userId).catch(() => null);
+      copilot = selected == null ? 'unknown' : selected ? 'personal' :
+        await one("SELECT 1 FROM providers WHERE space_id=$1 AND nullif(chat_model,'') IS NOT NULL LIMIT 1", [spaceId])
+          ? 'workspace' : 'setup';
+    }
+    return { mcp, clients: [...new Set(names)], copilot, question: stepPrompt,
+      preview: await nextLearningStep({}, { spaceId, userId }) };
+  });
+
   app.get('/spaces/:spaceId/mcp/mine', async (req, reply) => {
     const { spaceId } = req.params as { spaceId: string };
     if (!(await requireSpace(req, reply, spaceId))) return;
     if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
     reply.header('Cache-Control', 'private, no-store');
-    const connections = await q(
-      `SELECT a.id, coalesce(a.label, c.client_name, 'Content API') AS name, a.policy,
+    // Only the result and timestamp of this member's explicit permission
+    // probe are needed here. Do not send audit data, errors or tool inputs.
+    const rows = await q(
+      `SELECT a.id, coalesce(a.label, c.client_name, 'Content API') AS name, a.policy, a.allowed_tools, a.review_tools,
               a.installed_at AS "installedAt", max(t.last_used_at) AS "lastUsed",
               string_agg(DISTINCT t.scope, ' ') AS "mcpScope",
+              (SELECT jsonb_build_object('at', x.created_at, 'ok', x.ok)
+                 FROM mcp_calls x WHERE x.space_id=a.space_id AND x.agent_id=a.id
+                 AND x.user_id=a.user_id AND x.client_id=a.client_id AND x.tool='get_agent_permissions'
+                 ORDER BY x.created_at DESC, x.id DESC LIMIT 1) AS "permissionCheck",
               CASE WHEN a.api_expires_at > now() THEN a.api_expires_at END AS "apiExpiresAt",
               CASE WHEN a.api_expires_at > now() THEN a.api_scopes END AS "apiScopes",
               CASE WHEN a.api_expires_at > now() THEN a.api_tools END AS "apiTools"
@@ -448,6 +504,15 @@ export async function mcpRoutes(app: FastifyInstance) {
              (t.id IS NOT NULL OR (a.api_id IS NOT NULL AND a.api_expires_at>now()))
        GROUP BY a.id, c.client_name ORDER BY a.installed_at DESC, a.id`,
       [spaceId, req.user!.id]);
+    const canUse = config.mcpEnabled && rows.some(c => c.mcpScope) && !!await getRole(req.user!.id, spaceId, 'mcpUse');
+    const connections = rows.map(row => {
+      const { allowed_tools, review_tools, ...connection } = row;
+      return {
+        ...connection,
+        canCheck: canUse && permitsRead(row, row.mcpScope, 'get_agent_permissions'),
+        canSuggest: canUse && permitsRead(row, row.mcpScope, stepToolName),
+      };
+    });
     return { connections, mcpEnabled: config.mcpEnabled };
   });
 
@@ -495,7 +560,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     tools: toolList().map(tool => isDraftTool(tool.name)
       ? { ...tool, requiredScopes: draftScopes(tool.annotations.readOnlyHint) }
       : tool),
-    prompts: ['set/daily-brief', 'set/research-brief', 'set/page-outline'],
+    prompts: [learningPrompt.name, 'set/daily-brief', 'set/research-brief', 'set/page-outline'],
     resources: [opsUri,knowledgeUri, 'set://pages', 'set://pages/{id}', 'set://mytasks'],
   }));
 }

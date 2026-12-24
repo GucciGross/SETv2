@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { RefreshCw, Unplug } from 'lucide-react';
+import { CheckCircle2, RefreshCw, Unplug } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useApiResource } from '../../lib/useApiResource';
+import { useApp } from '../../stores/app';
+import AskLearningAgent from '../AskLearningAgent';
 import { confirmDialog } from '../Confirm';
 
 type Connection = {
   id: string; name: string; installedAt: string; policy: string;
   lastUsed: string | null; mcpScope: string | null;
+  permissionCheck: { at: string; ok: boolean } | null;
+  canCheck: boolean; canSuggest: boolean;
   apiScopes: string[] | null; apiTools: string[] | null; apiExpiresAt: string | null;
 };
 type List = { connections: Connection[]; mcpEnabled: boolean };
@@ -27,6 +31,52 @@ export function useConnections(spaceId: string | null) {
 }
 
 const format = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+function CheckResult({ agent }: { agent: Connection }) {
+  const check = agent.permissionCheck;
+  if (agent.policy === 'paused') return <>Paused. Ask an owner to resume this agent.</>;
+  if (agent.canCheck === false) return <>This agent can’t run the permission check. Ask an owner about its access.</>;
+  if (!check) return <>Signed in. Waiting for the agent to run the permission check.</>;
+  if (!check.ok) return <>Permission check failed at {format(check.at)}. Check the workspace in your app and repeat the prompt.</>;
+  return <span className="inline-flex items-center gap-1.5 text-set-ok">
+    <CheckCircle2 size={16} className="shrink-0" aria-hidden/>Permission check passed · {format(check.at)}
+  </span>;
+}
+
+export function AgentCheck({ spaceId, list }: { spaceId: string; list: ReturnType<typeof useConnections> }) {
+  const { data, error, loading, reload } = list;
+  const paths = useApp(s => s.surfaces.paths);
+  const [selected, select] = useState('');
+  const agents = error ? [] : data?.connections?.filter(c => c.mcpScope) ?? [];
+  const agent = agents.find(c => c.id === selected) ?? agents[0];
+  return <section aria-label="Agent check" className="mt-4 border-t border-set-border pt-2">
+    <div className="flex flex-wrap items-center justify-between gap-x-4">
+      <h4 className="font-semibold">Your agent in SET</h4>
+      <button type="button" onClick={reload} disabled={loading} className="inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
+        <RefreshCw size={15} aria-hidden/>Refresh connections
+      </button>
+    </div>
+    {agents.length > 1 && <select aria-label="Check installation" className="set-input mb-2 min-h-11 max-w-full"
+      value={agent.id} onChange={e => select(e.target.value)}>
+      {agents.map(c => <option key={c.id} value={c.id}>{c.name} · {c.id.slice(0, 8)}</option>)}
+    </select>}
+    <div role="status" className="text-set-dim">
+      {error || (!loading && !data?.connections) ? 'Couldn’t check your agents. Refresh to try again.'
+        : !agent ? loading ? 'Checking connections…' : 'No agent signed in here yet. After sign-in, return here and refresh.'
+        : <>
+          <p className="mb-1 font-medium text-set-text">{agent.name} · {agent.mcpScope?.includes('mcp:write') ? 'Read and write' : 'Read only'}
+            {agent.mcpScope?.includes('mcp:drafts') && ' · Includes private drafts and study notes'}</p>
+          <CheckResult agent={agent}/>
+          <p className="mt-2 text-xs">Match this installation ID to the one your agent reports.</p>
+          <p className="select-text font-mono text-xs">{agent.id}</p>
+        </>}
+    </div>
+    {agent && <div className="mt-1 flex flex-wrap items-center gap-x-6">
+      {paths && agent.canSuggest && <AskLearningAgent key={agent.id} spaceId={spaceId}/>}
+      <Link className="inline-flex min-h-11 items-center font-semibold text-set-accent hover:underline" to="?tab=mcp&connect=access">My access</Link>
+    </div>}
+  </section>;
+}
 
 export default function MyAccess({ spaceId, workspace, list }: {
   spaceId: string; workspace: string; list: ReturnType<typeof useConnections>;
@@ -76,7 +126,9 @@ export default function MyAccess({ spaceId, workspace, list }: {
             {c.mcpScope.includes('mcp:drafts') && ' · Includes private drafts and study notes'}
           </p>}
           {c.apiExpiresAt && <p>API · {c.apiTools?.length === 1 && c.apiTools[0] === 'get_agent_permissions' &&
-            c.apiScopes?.length === 1 ? 'Permissions check only' : c.apiScopes?.join(', ')} · Expires {format(c.apiExpiresAt)}</p>}
+            c.apiScopes?.length === 1 ? 'Permissions check only'
+            : c.apiTools?.length === 1 && c.apiTools[0] === 'get_next_learning_step' && c.apiScopes?.length === 1
+              ? 'Read my next learning step' : c.apiScopes?.join(', ')} · Expires {format(c.apiExpiresAt)}</p>}
           <p className="mt-1 text-set-dim">Added {format(c.installedAt)}
             {c.mcpScope && (c.lastUsed ? ' · Last MCP use ' + format(c.lastUsed) : ' · Awaiting first MCP request')}
           </p>

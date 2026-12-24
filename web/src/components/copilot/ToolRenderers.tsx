@@ -11,6 +11,7 @@ import { parseToolResult, toolFailure } from '../../lib/approvals';
 import { workspaceItemPath, workspaceResults } from '../../lib/workspaceSearch';
 import { ResultLabel } from '../WorkspaceSearch';
 import AssignmentLink from '../AssignmentLink';
+import LearningStepLink from '../LearningStepLink';
 import { practiceUrl, reviewPlanUrl, type Assignment } from '../../lib/learningPaths';
 
 /**
@@ -189,6 +190,17 @@ export function SetToolRenderers() {
         </RunState>
       );
     },
+  });
+
+  useRenderTool({
+    name: 'get_next_learning_step',
+    parameters: z.object({}),
+    render: ({ result }) => <RunState result={result}>
+      {spaceId && <section aria-label="Next learning step" className="px-3 py-2">
+        <LearningStepLink result={parseResult(result)} spaceId={spaceId}/>
+        <p className="mt-2 text-sm text-set-dim">Check <Link className="underline" to={'/app/space/' + spaceId + '/tasks'}>My Tasks</Link> for procedure checks and recurring training.</p>
+      </section>}
+    </RunState>,
   });
 
   useRenderTool({

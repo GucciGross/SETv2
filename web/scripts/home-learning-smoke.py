@@ -1,0 +1,184 @@
+"""Synthetic Home, one-step assistance and API checks. Never contact a provider."""
+import os
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
+
+from playwright.sync_api import expect, sync_playwright
+
+base = os.environ.get('SET_WEB_TEST_BASE', 'http://127.0.0.1:5173').rstrip('/')
+assert urlparse(base).hostname in {'localhost', '127.0.0.1'}
+space = '10000000-0000-4000-8000-000000000001'
+page_id = '20000000-0000-4000-8000-000000000002'
+path_id = '30000000-0000-4000-8000-000000000003'
+root = '/app/space/' + space
+lesson = root + '/page/' + page_id + '?path=' + path_id + '&step=1'
+step = dict(kind='assigned_path', title='First week', lesson='Shift handover', done=1, total=4, dueDate=None, url=lesson)
+preview = dict(myTasksUrl=root + '/tasks', step=step)
+question = 'What should I learn next? Call only get_next_learning_step on SET.'
+path = dict(id=path_id, title=step['title'], done=1, total=4, due_date=None, nextPageId=page_id,
+            nextPageTitle=step['lesson'], nextIndex=1)
+fixture = base + '/scripts/fixtures/copilot-controls.html?dashboard=1&viewer=1'
+now = datetime.now(timezone.utc)
+errors = []
+
+
+def exercise(browser, width):
+    page = browser.new_page(viewport=dict(width=width, height=810), reduced_motion='reduce', service_workers='block')
+    page.route_web_socket('**/*', lambda socket: None)
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    calls = []
+    state = dict(offline=True, connections=True, work='assignment')
+    grants = []
+    writes = []
+    token = 'synthetic-credential'
+
+    def transport(route):
+        req = route.request
+        url = urlparse(req.url)
+        if url.netloc != urlparse(base).netloc:
+            return route.abort()
+        if url.path.startswith('/.well-known/'):
+            return route.fulfill(status=503)
+        if not url.path.startswith('/api/'):
+            return route.continue_()
+        if url.path.endswith('/mcp/mine'):
+            check = dict(ok=state.get('checked', True), at=now.isoformat())
+            agent = dict(id='study-partner', mcpScope='mcp:read', name='Test agent', policy='observe',
+                         canCheck=True, canSuggest=True, permissionCheck=check)
+            paused = dict(agent, id='paused-installation', policy='paused', canSuggest=False, canCheck=False)
+            return route.fulfill(json=dict(mcpEnabled=True, connections=[agent, paused] if state['connections'] else []))
+        if url.path.endswith('/mcp/learning'):
+            calls.append(req.method)
+            if state['offline']:
+                return route.fulfill(status=503)
+            return route.fulfill(json=dict(copilot='workspace' if state['connections'] else 'setup',
+                                            clients=['Test agent'] if state['connections'] else [],
+                                            mcp='enabled', preview=preview, question=question))
+        if url.path.endswith('/mytasks'):
+            if state['work'] == 'practice':
+                return route.fulfill(json=dict(paths=[], tasks=[], practice=dict(due=2, upcoming=0, nextDueAt=None)))
+            if state['work'] == 'started':
+                return route.fulfill(json=dict(paths=[], tasks=[], started=[path]))
+            return route.fulfill(json=dict(paths=[path], tasks=[]))
+        if url.path.endswith('/brief'):
+            return route.fulfill(json=dict(brief=dict(next=[dict(pageId=page_id, pathId=path_id,
+                index=1, title='Duplicate lesson', reason='Next step')])))
+        if url.path.endswith('/grants'):
+            grants.append(req.post_data_json)
+            return route.fulfill(json=dict(token=token, installationId='fixture',
+                                           expiresAt=(now + timedelta(minutes=15)).isoformat()))
+        if url.path.endswith('/tools/get_next_learning_step'):
+            assert req.headers.get('authorization') == 'Bearer ' + token
+            assert req.post_data_json == {'arguments': {}}
+            return route.fulfill(json={'result': preview})
+        if url.path.endswith('/fixture/revoke'):
+            return route.fulfill(json={'ok': True})
+        if req.method != 'GET' and not url.path.endswith('/terminal/exec'):
+            writes.append(url.path)
+        return route.fulfill(json=dict(settings=dict(surfaces=dict(paths=True)), tasks=[], pages=[], notebooks=[],
+            subjects=[], members=[], presets=[], providers=[], databases=[], notifications=[], connections=[], available=False))
+
+    def button(name):
+        return page.get_by_role('button', name=name, exact=True)
+
+    def reload_work(work):
+        state['work'] = work
+        page.evaluate("window.dispatchEvent(new CustomEvent('set:space-meta-changed'))")
+
+    page.route('**/*', transport)
+    page.add_init_script("""Object.defineProperty(navigator, 'clipboard', { value: {
+      writeText: async text => { if (window.deny) throw Error(); window.copied = text; }
+    }});""")
+    page.goto(fixture, wait_until='domcontentloaded')
+    expect(page.get_by_role('link', name='Resume Shift handover')).to_have_attribute('href', lesson, timeout=50000)
+    expect(page.get_by_text('Duplicate lesson')).to_have_count(0)
+    assert not calls
+    trigger = button('Ask an agent')
+    trigger.press('Enter')
+    dialog = page.get_by_role('dialog', name='What should I learn next?')
+    expect(dialog.get_by_role('heading', level=2)).to_be_focused()
+    expect(dialog.get_by_role('alert')).to_be_visible()
+    state['offline'] = False
+    dialog.get_by_role('button', name='Retry').click()
+    expect(dialog.get_by_role('link', name='Shift handover')).to_have_attribute('href', lesson)
+    expect(dialog).to_contain_text('Test agent')
+    assert dialog.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
+    page.evaluate('window.deny=true')
+    button('Copy question').click()
+    expect(dialog).to_contain_text('Copy the selected text manually.')
+    page.evaluate('window.deny=false')
+    button('Copy question').click()
+    page.wait_for_function('window.copied !== undefined')
+    assert page.evaluate('window.copied') == question
+    assert not page.evaluate('window.controlsFixture.calls.length')
+    page.keyboard.press('Escape')
+    expect(trigger).to_be_focused()
+
+    reload_work('practice')
+    expect(page.get_by_role('link', name='Open practice')).to_have_attribute('href', root + '/practice')
+    expect(page.get_by_role('link', name='Daily challenge')).to_have_count(1)
+    reload_work('started')
+    expect(page.get_by_role('link', name='Resume Shift handover')).to_have_attribute('href', lesson)
+    expect(page.get_by_text('Duplicate lesson')).to_have_count(0)
+    state['connections'] = False
+    trigger.click()
+    expect(dialog.get_by_role('link', name='Set up Copilot')).to_be_visible()
+    expect(button('Send to Copilot')).to_have_count(0)
+    button('Close question').click()
+    state['connections'] = True
+    trigger.click()
+    page.evaluate("window.controlsFixture.nextRun='one-step'")
+    button('Send to Copilot').click()
+    expect(dialog).to_have_count(0)
+    result = page.locator('[data-copilot-popup]').get_by_role('region', name='Next learning step')
+    expect(result.get_by_role('link', name='Shift handover')).to_have_attribute('href', lesson)
+    assert page.evaluate('window.controlsFixture.calls.length') == 1
+    assert page.evaluate('window.controlsFixture.calls[0].messages.filter(m=>m.role==="user").at(-1).content') == question
+    assert all(call == 'GET' for call in calls) and not writes, writes
+    page.goto(base + '/scripts/fixtures/copilot-controls.html?settings&viewer', wait_until='domcontentloaded')
+    sections = page.get_by_role('navigation', name='Settings sections')
+    expect(sections).to_be_visible(timeout=50000)
+    picker = sections.locator('button[aria-controls="settings-sections"]')
+    if picker.is_visible():
+        picker.click()
+    sections.get_by_role('button', name='Connections & MCP', exact=True).click()
+    check = page.get_by_role('region', name='Agent check')
+    expect(check).to_contain_text('Permission check passed')
+    page.get_by_label('Check installation').select_option('paused-installation')
+    expect(check).to_contain_text('Paused.')
+    expect(button('Ask an agent')).to_have_count(0)
+    page.get_by_label('Check installation').select_option('study-partner')
+    before = len(calls)
+    state['checked'] = False
+    button('Refresh connections').click()
+    expect(check).to_contain_text('Permission check failed')
+    state['checked'] = True
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(check).to_contain_text('Permission check passed')
+    assert len(calls) == before
+    button('Ask an agent').click()
+    expect(dialog.get_by_role('link', name='Shift handover')).to_have_attribute('href', lesson)
+    button('Close question').click()
+    state['connections'] = False
+    button('Refresh connections').click()
+    expect(check).to_contain_text('No agent signed in here yet.')
+    page.get_by_role('navigation', name='Connection options').get_by_role('link', name='API').click()
+    page.get_by_label('1. Choose access').select_option('learning')
+    button('Create read-only key').click()
+    button('Test key').click()
+    expect(page.get_by_role('link', name='Shift handover')).to_have_attribute('href', lesson)
+    assert grants == [dict(scopes=['tools:call'], toolNames=['get_next_learning_step'])]
+    assert token not in page.locator('body').inner_text()
+    button('Revoke key').click()
+    page.get_by_role('dialog').get_by_role('button', name='Revoke key').click()
+    expect(page.get_by_role('link', name='Shift handover')).to_have_count(0)
+    page.close()
+
+
+with sync_playwright() as p:
+    for engine, width in [('chromium', 1280), ('webkit', 320)]:
+        browser = getattr(p, engine).launch()
+        exercise(browser, width)
+        browser.close()
+        print('PASS', engine, 'Home, retry, privacy, clipboard, Copilot, one-step key and revocation')
+assert not errors, errors

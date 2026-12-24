@@ -13,6 +13,16 @@ Read access is selected first. A client can receive write access only when you c
 
 Members use their personal SET session for `GET /api/spaces/{spaceId}/mcp/mine` and `POST /api/spaces/{spaceId}/mcp/mine/{id}/revoke`. The list returns metadata for that member in this workspace. It never returns a token. Repeating a disconnect after a lost reply is safe.
 
+### Verify a real request
+
+After the agent runs `get_agent_permissions`, return to **Connections → Agents → Refresh connections**. Match the installation ID and time. Two logins with the same app name are separate. The signed-in member can see the latest recorded permission check for each current installation. Discovery, signing in and other successful calls do not count as a permission check. If the result is missing, refresh after the agent responds. A previous success does not override a pause, expiry, role change or tool restriction.
+
+### Ask what to learn next
+
+In a workspace with Learning Paths on, choose **Ask an agent** on Home, in My Tasks or below the agent check. SET previews the result of `get_next_learning_step` locally. Copy the question into your chosen client or use the MCP prompt `set/next-learning-step` if available. In Copilot, **Send to Copilot** sends the question to the configured provider in the current chat. A prompt does not limit an agent’s other grants. For access to this tool alone, use the [single-tool API key](CONTENT_API.md#read-the-next-learning-step).
+
+The tool takes `{}` and uses the token’s member and workspace. It returns one suggestion or a null step. Procedure checks, recurring training, team assignments for other members and answers are excluded. Keep a link to My Tasks even when no suggestion is available.
+
 ## Operator setup
 
 - Set `APP_URL` to the canonical SET origin, including any nonstandard port. Match the client endpoint to this origin. Configure `WEB_ORIGIN` and any outer proxy as in [deployment modes](DEPLOYMENT_MODES.md). Use HTTPS outside local tests.

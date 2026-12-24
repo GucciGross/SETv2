@@ -4,7 +4,7 @@ import AgentSetup from '../components/connections/AgentSetup';
 import AgentMemorySetup from '../components/AgentMemorySetup';
 
 const TOOLS = [
-  { group: 'Read', items: ['recall_memory', 'search_workspace', 'list_pages', 'read_page', 'read_page_backlinks', 'list_databases', 'query_database', 'list_notebooks', 'list_sources', 'search_knowledge', 'list_study_decks', 'get_deck', 'list_my_tasks', 'list_activity', 'list_notifications', 'list_models_3d'] },
+  { group: 'Read', items: ['recall_memory', 'search_workspace', 'list_pages', 'read_page', 'read_page_backlinks', 'list_databases', 'query_database', 'list_notebooks', 'list_sources', 'search_knowledge', 'list_study_decks', 'get_deck', 'get_next_learning_step', 'list_my_tasks', 'list_activity', 'list_notifications', 'list_models_3d'] },
   { group: 'Write', items: ['create_page', 'append_to_page', 'update_page_properties', 'create_comment', 'create_database_row', 'update_database_row', 'create_notebook', 'add_notebook_source', 'generate_study_material', 'import_from_dataset', 'create_page_template'] },
 ];
 

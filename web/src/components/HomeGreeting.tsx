@@ -1,0 +1,49 @@
+import type { ReactNode } from 'react';
+import { Compass, Pencil } from 'lucide-react';
+import { useApp } from '../stores/app';
+import { DEFAULT_MASCOT } from '../lib/botLooks';
+import { customizeBot } from './BotCustomizer';
+import { Portrait } from './bot/Portrait';
+import { openGuide } from './onboarding/QuickGuide';
+
+export default function HomeGreeting({ today, spaceName, message, thinking, children }: {
+  today: Date; spaceName?: string; message?: string; thinking: boolean; children: ReactNode;
+}) {
+  const user = useApp(s => s.user);
+  const bot = user?.mascot ?? DEFAULT_MASCOT;
+  const visible = bot.enabled !== false;
+  const firstName = user?.name?.trim().split(/\s/)[0];
+  const greeting = today.getHours() < 12 ? 'Good morning' : today.getHours() < 18 ? 'Good afternoon' : 'Good evening';
+
+  return <header className="mb-5 min-w-0 sm:mb-7">
+    <div className="-mt-2 mb-2 flex min-w-0 items-center gap-3 text-sm text-set-dim">
+      <span className="hidden md:inline">{today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+      <span className="truncate md:hidden">{spaceName}</span>
+      <span aria-hidden className="size-1 shrink-0 rounded-full bg-set-field" />
+      <button type="button" aria-label="Open quick guide" aria-haspopup="dialog" onClick={openGuide}
+        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 font-medium text-set-accent hover:underline">
+        <Compass size={15} aria-hidden /> Quick guide
+      </button>
+    </div>
+    <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3">
+      <div className="flex min-w-0 flex-1 basis-[23rem] items-center gap-3 sm:gap-5">
+        {visible && <button type="button" onClick={customizeBot} aria-label="Customize bot" title="Customize bot"
+          aria-haspopup="dialog" className="group relative size-[4.25rem] shrink-0 rounded-[22%] sm:size-24">
+          <span aria-hidden className="block size-full overflow-hidden rounded-[inherit] [&>svg]:size-full">
+            <Portrait bot={bot} mood={thinking ? 'thinking' : 'idle'}/>
+          </span>
+          <span aria-hidden className="absolute -bottom-1 -right-1 grid size-6 place-items-center rounded-full border border-set-border bg-set-panel text-set-text group-hover:text-set-accent sm:size-7">
+            <Pencil size={13} strokeWidth={2.2}/>
+          </span>
+        </button>}
+        <div className="min-w-0 [overflow-wrap:anywhere]">
+          <h1 className="set-display text-[clamp(1.6rem,6.8vw,2.65rem)]">{greeting}{firstName && ', ' + firstName}</h1>
+          {visible && <p className="mt-1.5 min-h-5 text-sm leading-snug text-set-dim sm:text-base" aria-live="polite">
+            {message && <><span className="font-semibold text-set-text">{bot.name || DEFAULT_MASCOT.name}</span> · {message}</>}
+          </p>}
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">{children}</div>
+    </div>
+  </header>;
+}

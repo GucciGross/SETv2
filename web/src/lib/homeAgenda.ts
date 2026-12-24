@@ -63,7 +63,8 @@ export function homeAgenda(space: string, list?: TaskList, procedures: Procedure
     const date = p.due_date ? dueInfo(p.due_date, true, now) : undefined;
     required.push({ id: p.id, title: p.title, kind: 'Learning path', when: p.due_date ?? undefined, blocked: !next,
       timeLabel: date?.label, late: date?.overdue,
-      detail: next ? p.done + ' of ' + p.total + ' lessons complete' : 'No available lesson. Check the path for updates.',
+      detail: next ? p.total === 1 ? '1 lesson' : p.done + ' of ' + p.total + ' lessons complete'
+        : 'No available lesson. Check the path for updates.',
       action: next ? (p.done ? 'Resume ' : 'Start ') + (p.nextPageTitle || 'lesson') : 'View path',
       url: next ? lessonUrl(space,p.id,p.nextPageId!,p.nextIndex!) : pathUrl(space,p.id),
       progress: next ? [p.done,p.total] : undefined,

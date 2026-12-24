@@ -42,6 +42,17 @@ class FixtureAgent extends AbstractAgent {
         subscriber.complete(); return;
       }
       send('TEXT_MESSAGE_START', { messageId, role: 'assistant' });
+      if (scenario === 'one-step') {
+        const toolCallId = crypto.randomUUID();
+        const root = '/app/space/' + spaceId;
+        const step = { kind: 'assigned_path', title: 'First week', lesson: 'Shift handover',
+          done: 1, total: 4, dueDate: null,
+          url: root + '/page/20000000-0000-4000-8000-000000000002?path=30000000-0000-4000-8000-000000000003&step=1' };
+        send('TOOL_CALL_START', { toolCallId, toolCallName: 'get_next_learning_step' });
+        send('TOOL_CALL_ARGS', { toolCallId, delta: '{}' });
+        send('TOOL_CALL_END', { toolCallId });
+        send('TOOL_CALL_RESULT', { messageId, role: 'tool', toolCallId, content: JSON.stringify({ myTasksUrl: root + '/tasks', step }) });
+      }
       if (scenario === 'workspace-search' || scenario === 'my-tasks' || scenario === 'my-tasks-upcoming') {
         const toolCallId = crypto.randomUUID();
         const search = scenario === 'workspace-search';
@@ -73,7 +84,9 @@ class FixtureAgent extends AbstractAgent {
 const audio = () => ({ getTracks: () => [{ stop: () => { fixture.stoppedTracks++; } }] });
 // Some headless WebKit builds don't include the optional media APIs.
 if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', { value: {} });
-if (!window.speechSynthesis) Object.defineProperty(window, 'speechSynthesis', { value: {} });
+// WebKit testers hit a false speech error every time Copilot cleans up a chat
+// if the synthetic voice can speak but can't cancel.
+Object.defineProperty(window, 'speechSynthesis', { value: { speak() {}, cancel() {} } });
 Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { configurable: true, value: async () => {
   fixture.permissionRequests++;
   if (fixture.denyPermission) throw new DOMException('Denied', 'NotAllowedError');
@@ -87,7 +100,6 @@ class Recorder {
   stop() { this.state = 'inactive'; queueMicrotask(() => { this.ondataavailable?.({ data: new Blob(['synthetic audio'], { type: 'audio/webm' }) }); this.onstop?.(); }); }
 }
 (window as any).MediaRecorder = Recorder;
-window.speechSynthesis.speak = () => {};
 function Surface() {
   const location = useLocation();
   return <div className="p-5 sm:p-10 max-w-4xl mx-auto">

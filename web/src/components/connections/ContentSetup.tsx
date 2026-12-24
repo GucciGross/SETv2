@@ -4,6 +4,8 @@ import { CheckCircle2, Copy, KeyRound, Play } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { checkGrant, example, type Grant, readRequest, resources, type Resource, type Syntax } from '../../lib/contentSetup';
 import { useApiResource } from '../../lib/useApiResource';
+import type { LearningStep } from '../../lib/learningStep';
+import LearningStepLink from '../LearningStepLink';
 import { useApp } from '../../stores/app';
 import { confirmDialog } from '../Confirm';
 import Snippet from './Snippet';
@@ -16,6 +18,7 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
   const pages = useApp(s => s.pages);
   const pathsEnabled = useApp(s => s.surfaces.paths);
   const [kind, setKind] = useState<Resource>('permissions');
+  const [step, setStep] = useState<LearningStep>();
   const [id, setId] = useState('');
   const [syntax, setSyntax] = useState<Syntax>('PowerShell');
   const [phase, setPhase] = useState<Phase>('idle');
@@ -28,7 +31,7 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
     allowed && kind === 'course' && pathsEnabled ? '/spaces/' + spaceId + '/paths' : null);
   const options = kind === 'course' ? courses.data?.paths ?? [] : pages.filter(p => !p.is_template);
   const request = readRequest(spaceId, kind, id);
-  const ready = kind === 'permissions' || options.some(item => item.id === id);
+  const ready = kind === 'permissions' || (kind === 'learning' ? pathsEnabled : options.some(item => item.id === id));
   const busy = phase === 'issuing' || phase === 'checking' || phase === 'revoking';
   const issued = !!expires && phase !== 'expired';
   const secure = window.isSecureContext;
@@ -45,6 +48,7 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
   }, [expires]);
 
   function expire() {
+    setStep(undefined);
     current.current = undefined;
     checking.current?.abort();
     setPhase('expired');
@@ -52,6 +56,7 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
     setCopied(false);
   }
   function choose(resource: Resource, value = '') {
+    setStep(undefined);
     setKind(resource);
     setId(value);
     setPhase('idle');
@@ -110,6 +115,7 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
       setExpires('');
       setCopied(false);
       setPhase('revoked');
+      setStep(undefined);
     } catch {
       if (current.current !== grant) return;
       setPhase('issued');
@@ -125,7 +131,9 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
     setPhase('checking');
     setError('');
     try {
-      const result = await checkGrant(request, grant, controller.signal);
+      const result = await checkGrant(request, grant, controller.signal, preview => {
+        if (current.current === grant) setStep(preview);
+      });
       if (current.current !== grant) return;
       if (result === 'expired') return expire();
       setPhase(result === 'verified' ? 'verified' : 'issued');
@@ -152,11 +160,11 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
           <label className="min-w-0 font-semibold">1. Choose access
             <select className="set-input mt-1 block min-h-11 w-full font-normal" value={kind}
               onChange={e => choose(e.target.value as Resource)}>
-              {Object.entries(resources).filter(([key]) => key !== 'course' || pathsEnabled)
+              {Object.entries(resources).filter(([key]) => pathsEnabled || (key !== 'course' && key !== 'learning'))
                 .map(([key, title]) => <option key={key} value={key}>{title}</option>)}
             </select>
           </label>
-          {kind !== 'permissions' && <label className="min-w-0 font-semibold">
+          {(kind === 'page' || kind === 'course') && <label className="min-w-0 font-semibold">
             {kind === 'course' ? 'Course' : 'Page'}
             <select className="set-input mt-1 block min-h-11 w-full font-normal" value={id} onChange={e => choose(kind, e.target.value)}>
               <option value="">{courses.loading ? 'Loading…' : options.length ? 'Choose one' : 'None available'}</option>
@@ -166,6 +174,7 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
         </fieldset>
         {courses.error && <p role="alert">Couldn’t load courses. <button className="set-btn" onClick={courses.reload}>Retry</button></p>}
         <p className="text-set-dim">{kind === 'permissions' ? 'Only calls get_agent_permissions. No pages or course data.'
+          : kind === 'learning' ? 'Returns your next lesson and progress or a due practice count. The key can check again as your work changes. Procedure checks stay in My Tasks.'
           : kind === 'page' ? 'Reads the selected page’s live text, which can differ from approved guidance.'
           : 'Reads editions and approved procedures for this course. The example lists editions.'}</p>
         <div className="mt-5 border-t border-set-border pt-4">
@@ -195,6 +204,9 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
             <div role="status">{phase === 'verified' && <p className="flex items-center gap-2 font-medium text-set-ok">
               <CheckCircle2 size={16} aria-hidden/>Key verified for {workspace}
             </p>}</div>
+            {phase === 'verified' && kind === 'learning' && step && <div className="mt-3 border-y border-set-border py-2">
+              <LearningStepLink result={step} spaceId={spaceId}/>
+            </div>}
           </>}
           {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
         </div>

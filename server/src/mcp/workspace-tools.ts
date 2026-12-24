@@ -28,6 +28,7 @@ import { readGuidance } from '../intelligence/guidance.js';
 import { readPageDescription, taskDescription } from '../agents/procedures.js';
 import { memoryTool, recallMemory } from '../spaces/memory.js';
 import { listMyTasks } from '../team/tasks.js';
+import { nextLearningStep, stepDescription, stepInput, stepToolName } from '../team/next-learning.js';
 import { notificationFeed } from '../team/notifications.js';
 import { canGrantCredits } from '../lib/privileged-actions.js';
 
@@ -299,6 +300,15 @@ export const TOOLS: ToolDef[] = [
       if (!deck) throw new Error('Deck not found');
       return visibleDeck(deck, role);
     },
+  },
+  {
+    name: stepToolName,
+    title: 'Get my next learning step',
+    description: stepDescription,
+    inputSchema: stepInput,
+    annotations: { readOnlyHint: true, idempotentHint: true },
+    scope: 'mcp:read',
+    run: nextLearningStep,
   },
   {
     name: 'list_my_tasks',

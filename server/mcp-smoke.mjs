@@ -165,7 +165,15 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const readRes = await mcp(rpc(11, 'resources/read', { uri: `set://pages/${home.id}` }));
   check('resources/read page markdown', readRes.json?.result?.contents?.[0]?.text?.includes('Robotics Lab'));
   const prompts = await mcp(rpc(12, 'prompts/list'));
-  check('prompts/list has 3 prompts', (prompts.json?.result?.prompts ?? []).length === 3);
+  check('prompts/list includes learning, daily, research and outline prompts',
+    ['set/next-learning-step', 'set/daily-brief', 'set/research-brief', 'set/page-outline'].every(name =>
+      prompts.json?.result?.prompts?.some(p => p.name === name)));
+  const nextPrompt = await mcp(rpc(121, 'prompts/get', { name: 'set/next-learning-step' }));
+  check('learning prompt requests only one read', nextPrompt.json?.result?.messages?.[0]?.content.text.includes('only get_next_learning_step'));
+  const oneStep = await mcp(rpc(122, 'tools/call', { name: 'get_next_learning_step', arguments: {} }));
+  const step = oneStep.json.result.structuredContent;
+  check('one learning step omits the rest of the task list', !!step?.myTasksUrl?.endsWith('/tasks') &&
+    'step' in step && !('tasks' in step) && !('paths' in step));
   const pg = await mcp(rpc(13, 'prompts/get', { name: 'set/research-brief', arguments: { question: 'torque specs?' } }));
   check('prompts/get renders', pg.json?.result?.messages?.length >= 1);
   const invalid = await mcp(rpc(14, 'tools/call', { name: 'read_page', arguments: {} }));
@@ -287,9 +295,11 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const catalog = (await run()).json.result.tools.map(tool => tool.name).sort();
   const readTools = TOOLS.filter(t => t.scope === 'mcp:read' && !isDraftTool(t.name)).map(t => t.name).sort();
   check('read-only discovery lists exactly the permitted public reads',
-    catalog.includes('get_agent_permissions') && catalog.includes('list_my_tasks') &&
+    catalog.includes('get_agent_permissions') && catalog.includes('list_my_tasks') && catalog.includes('get_next_learning_step') &&
     !catalog.includes('create_page') && JSON.stringify(catalog) === JSON.stringify(readTools));
   const restricted = await update(access.version, {});
+  const learning = () => http('GET', url + '/mcp/learning', undefined, { authorization: 'Bearer ' + member.token }).then(r => r.json);
+  check('MCP deny immediately hides the handoff option', (await learning()).mcp === 'denied' && (await learning()).clients.length === 0);
   check('MCP deny blocks current token and new consent',
     restricted.status === 200 && (await run()).status === 403 && (await consent()).status === 403);
   check('member exception restores MCP within existing scope',
@@ -318,14 +328,43 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const installation = (await list()).find(c => c.id === fresh.installation_id);
   check('personal MCP entry matches the read-only agent', installation?.mcpScope === 'mcp:read' &&
     installation.name === 'Smoke MCP Client' && installation.lastUsed == null &&
+    installation.permissionCheck === null && installation.canCheck && installation.canSuggest &&
     (await who()).json?.result?.structuredContent?.id === installation.id);
+  // The audit insert is asynchronous. Only the current installation's latest
+  // permissions call counts, including failures after a policy change.
+  const probe = async ok => {
+    for (let i = 0; i < 30; i++) {
+      const entry = (await list()).find(c => c.id === fresh.installation_id);
+      if (entry?.permissionCheck?.ok === ok) return entry;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  };
+  const checked = await probe(true);
+  check('permission check uses a successful call and reveals no tool data', !!checked?.permissionCheck.at &&
+    Object.keys(checked.permissionCheck).sort().join() === 'at,ok' && !('allowed_tools' in checked) &&
+    !(await http('GET', mine)).json.connections.some(c => c.id === fresh.installation_id));
+  const restrict = allowedTools => http('PATCH', url + '/mcp/agents/' + fresh.installation_id,
+    { label: '', policy: 'observe', allowedTools });
+  await restrict(['list_my_tasks']);
+  const deniedProbe = await who();
+  const failedProbe = await probe(false);
+  check('restrictions supersede previous permission checks', deniedProbe.json.result?.isError &&
+    failedProbe && !failedProbe.canCheck && !failedProbe.canSuggest &&
+    Object.keys(failedProbe.permissionCheck).sort().join() === 'at,ok' && !(await learning()).clients.length);
+  await restrict(null);
+  check('permissions check recovers after access is restored', (await who()).json.result?.structuredContent?.id === installation.id &&
+    (await probe(true))?.canSuggest);
   const revoke = mine + '/' + fresh.installation_id + '/revoke';
+  const plan = await learning();
+  check('a learning preview lists only eligible clients and no credentials',
+    plan.clients?.join() === 'Smoke MCP Client' && plan.question.includes('get_next_learning_step') &&
+    !JSON.stringify(plan).includes(fresh.access_token) && plan.preview.myTasksUrl === '/app/space/' + spaceId + '/tasks');
   check('owner cannot disconnect another member through My access',
     (await http('POST', revoke, {})).status === 404 && (await who()).status === 200);
   check('personal disconnect invalidates MCP access and refresh credentials',
     (await http('POST', revoke, {}, current)).status === 200 && (await who()).status === 401 &&
     (await http('POST', '/oauth/token', { grant_type: 'refresh_token', refresh_token: fresh.refresh_token })).status === 400 &&
-    !(await list()).some(c => c.id === fresh.installation_id));
+    !(await list()).some(c => c.id === fresh.installation_id) && (await learning()).clients.length === 0);
 }
 
 // ---------- 11. manifest ----------

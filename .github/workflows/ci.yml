@@ -113,6 +113,7 @@ jobs:
           python3 scripts/copilot-approval-smoke.py
           python3 scripts/copilot-controls-smoke.py
           python3 scripts/workspace-design-smoke.py
+          python3 scripts/home-learning-smoke.py
           python3 scripts/connections-smoke.py
           python3 scripts/agent-operations-smoke.py
           python3 ../examples/content/procedure_smoke.py

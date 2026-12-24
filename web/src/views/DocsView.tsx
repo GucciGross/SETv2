@@ -66,7 +66,7 @@ cd web && npm install && npm run dev       # UI on :5173
 
 1. Open **Quick guide** on Home or above your name in the sidebar. Choose your team's workspace if you're looking for an assignment. SET remembers your choice for this account in this browser.
 2. Take the tour or jump straight to a task. To see the steps again, open **Quick guide → Replay tour**. You can exit with Escape. Replaying leaves your pages and progress alone.
-3. Open **My Tasks** for assignments and to-dos. Return to **Home** to see what’s due next.
+3. Open **Home** for your next step. **My Tasks** shows the full schedule. In a workspace with Learning Paths, **Ask an agent** previews one lesson or practice suggestion. Open it directly, copy a question into your connected app or choose **Send to Copilot** to ask in your current chat.
 4. If you can write in the workspace, open **Pages → New page**. Type \`[[\` to link pages or \`/\` for the block menu. Sample pages and AI setup are optional.
 5. Switch from **Simple** to **Studio** for tools like Graph and Databases. A workspace owner can enable **Learning Paths** under **Settings → Work surfaces**.
 `,
@@ -414,11 +414,11 @@ In **Settings → Members**, choose **Actions** to suspend, restore or remove a 
 
 Open **Connections → Agents** and choose your app. Use **Check endpoint** to test discovery and sign-in availability. Copy the setup command or the address ending in \`/api/mcp\`. The public **/agents** page also has client instructions. A local address only works for a client that can reach this computer.
 
-SET supports the **Model Context Protocol** over Streamable HTTP with OAuth and PKCE. Sign in to SET, check the client name and return address, and choose the workspace. Start with **Read only** and keep private drafts off. Ask the agent to call only \`get_agent_permissions\`. Compare the installation ID in **Connections → My access**, where you can also disconnect it. Workspace owners can review activity in **Connections → Manage**.
+SET supports the **Model Context Protocol** over Streamable HTTP with OAuth and PKCE. Sign in to SET, check the client name and return address, and choose the workspace. Start with **Read only** and keep private drafts off. Ask the agent to call only \`get_agent_permissions\`. Return to **Connections → Agents → Refresh connections** to check the result, time and installation ID. Disconnect the app under **My access**. Workspace owners can review activity in **Connections → Manage**.
 
 ### Try the Content API
 
-Open **Connections → API**. Use **Check permissions only** for a first test, or choose a single page or course. Select **Create read-only key** and **Test key**. You can test access in SET or copy a script example and set \`SET_API_KEY\` privately in its environment. Keep the key out of chat, logs and source code. Revoke it when finished. Keys expire within 15 minutes.
+Open **Connections → API**. Use **Check permissions only** for a first test, or choose **Read my next learning step**, a single page or a course. Select **Create read-only key** and **Test key**. You can test access in SET or copy a script example and set \`SET_API_KEY\` privately in its environment. Keep the key out of chat, logs and source code. Revoke it when finished. Keys expire within 15 minutes.
 
 ### Link existing notes
 
@@ -456,6 +456,7 @@ Call \`review_workspace_action\` with \`action\` set to \`procedure_update\` or 
 - **list_sources** *(notebookId: string)* — indexed sources with ingestion status.
 - **search_knowledge** *(query: string, notebookId?: string, limit?: number)* — search indexed notebook sources by meaning and keyword. Returns excerpts with source names, page labels and scores.
 - **list_study_decks** *()* / **get_deck** *(deckId: string)* — generated flashcards, quizzes, guides, audio scripts.
+- **get_next_learning_step** *()* — one available lesson or practice session. Always check My Tasks for procedure updates and recurring training.
 - **list_my_tasks** *()* — assigned paths, due dates, courses you started on your own, progress, next lessons and open checkbox tasks. Includes personal practice counts and the next review time when available. Read-only.
 - **list_activity** *(limit?: number)* — the workspace activity feed.
 - **list_notifications** *()* — the user's assignments, due-soon, @mentions, comments.
@@ -477,7 +478,7 @@ Call \`review_workspace_action\` with \`action\` set to \`procedure_update\` or 
 All writes respect the user's role (viewers get an error result) and disabled work surfaces. Errors return as \`isError\` results with a message, never crash the session.
 
 ### Resources & Prompts
-Resources: \`set://pages\`, \`set://pages/{id}\`, \`set://mytasks\`. Prompts: \`set/daily-brief\`, \`set/research-brief\`, \`set/page-outline\`.
+Resources: \`set://pages\`, \`set://pages/{id}\`, \`set://mytasks\`. Prompts: \`set/next-learning-step\`, \`set/daily-brief\`, \`set/research-brief\`, \`set/page-outline\`.
 
 ### Errors
 \`-32601\` unknown method · \`-32000\` auth failures (with \`WWW-Authenticate\` RFC 9728 challenge when unauthenticated) · \`-32002\` unknown resource/prompt · tool errors as \`isError: true\` results.

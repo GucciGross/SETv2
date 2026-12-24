@@ -1,5 +1,8 @@
+import { parseLearningStep, type LearningStep } from './learningStep';
+
 export const resources = {
   permissions: 'Check permissions only',
+  learning: 'Read my next learning step',
   page: 'Read one page',
   course: 'Read one course',
 };
@@ -10,6 +13,11 @@ export type Grant = { installationId: string; expiresAt: string; token: string }
 export function readRequest(spaceId: string, kind: Resource, id = '') {
   const root = '/api/v1/spaces/' + encodeURIComponent(spaceId);
   const target = encodeURIComponent(id);
+  if (kind === 'learning') return {
+    path: root + '/tools/get_next_learning_step',
+    grant: { scopes: ['tools:call'], toolNames: ['get_next_learning_step'] },
+    valid: (data: {result?: unknown}) => parseLearningStep(spaceId, data?.result),
+  };
   if (kind === 'page') return {
     path: root + '/documents/' + target, grant: { scopes: ['documents:read'], resourceId: id },
     valid: (data: {id?: string}) => data?.id === id,
@@ -28,7 +36,7 @@ const args = '{"arguments":{}}';
 
 // Test the new grant itself. Using the interactive API helper would send the
 // user's broader session and sign them out if only this grant expired.
-export async function checkGrant(request: ReadRequest, grant: Grant, signal: AbortSignal) {
+export async function checkGrant(request: ReadRequest, grant: Grant, signal: AbortSignal, preview?: (data: LearningStep) => void) {
   const body = request.grant.toolNames ? args : undefined;
   const response = await fetch(request.path, {
     method: body ? 'POST' : 'GET', body, signal, cache: 'no-store', redirect: 'error', credentials: 'omit',
@@ -36,7 +44,10 @@ export async function checkGrant(request: ReadRequest, grant: Grant, signal: Abo
   });
   if (response.status === 401) return 'expired';
   if (response.status === 403 || response.status === 404) return 'denied';
-  if (!response.ok || !request.valid(await response.json(), grant.installationId)) throw new Error('Check failed');
+  if (!response.ok) throw new Error('Check failed');
+  const valid = request.valid(await response.json(), grant.installationId);
+  if (!valid) throw new Error('Check failed');
+  if (typeof valid === 'object') preview?.(valid);
   return 'verified';
 }
 

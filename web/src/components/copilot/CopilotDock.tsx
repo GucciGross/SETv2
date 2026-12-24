@@ -14,6 +14,7 @@ interface Interaction {
   sending: boolean; ready: boolean; spoken: boolean; speaking: boolean;
   inputStream: MediaStream | null; outputStream: MediaStream | null;
   text: (source?: HTMLElement) => void; voice: (source?: HTMLElement) => void;
+  sendPrompt: (text: string, source?: HTMLElement) => boolean;
   toggleSpoken: () => void; stopRun: () => void;
 }
 const InteractionContext = createContext<Interaction | null>(null);
@@ -198,6 +199,18 @@ export function CopilotInteractionProvider({ children }: { children: ReactNode }
     inputStream: nativeSelected ? native.inputStream : dictation.inputStream,
     outputStream: spoken ? native.outputStream : null,
     text, voice: toggleVoice,
+    sendPrompt: (question, source) => {
+      if (!question.trim() || !agent || sending || agent.isRunning || voice.state !== 'idle' || !ensureOpen(source)) return false;
+      setMode('text');
+      setSending(true);
+      setSendError('');
+      void askAgent(agent, question).catch(() => {
+        if (live.current) setSendError('Couldn’t send the question. Check your connection and try again.');
+      }).finally(() => { if (live.current) setSending(false); });
+      focusCleanup.current?.();
+      focusCleanup.current = focusCopilotInput();
+      return true;
+    },
     toggleSpoken: () => { setSpoken(v => !v); stopSpeech(); },
     stopRun: () => {
       stoppedByUser.current = true;

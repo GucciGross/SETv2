@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { CheckCircle2, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { type Address, type Client, agentSetup, clients, discoverMcp, permissionPrompt } from '../../lib/connectionSetup';
 import Snippet from './Snippet';
 
@@ -46,7 +45,7 @@ function useEndpoint() {
     retry: () => { setAddress(undefined); setError(''); setAttempt(n => n + 1); } };
 }
 
-export default function AgentSetup({ workspace, installations }: { workspace?: string; installations?: number }) {
+export default function AgentSetup({ workspace, children }: { workspace?: string; children?: ReactNode }) {
   const [client, setClient] = useState<Client>('any');
   const { address, error, verified, retry } = useEndpoint();
   const setup = address && agentSetup(client, address);
@@ -98,14 +97,8 @@ export default function AgentSetup({ workspace, installations }: { workspace?: s
         <h4 className="mt-5 font-semibold">3. Check access in your agent</h4>
         <p className="mt-1 text-set-dim">Send this prompt to your agent to check its permissions without opening a page.</p>
         <Snippet value={permissionPrompt} label="Copy test prompt"/>
-        {workspace && <p role="status" className="mt-3 text-set-dim">
-          {installations !== undefined && (installations
-            ? `${installations} MCP ${installations === 1 ? 'installation' : 'installations'} authorized. `
-            : 'No MCP installations yet. ')}
-          Compare the installation ID in{' '}
-          <Link className="font-semibold text-set-accent hover:underline" to="?tab=mcp&connect=access">My access</Link>.
-        </p>}
       </>}
     </>}
+    {children}
   </section>;
 }
