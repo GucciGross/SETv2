@@ -10,6 +10,7 @@ import { useApiResource } from '../lib/useApiResource';
 import MemoryLinks from './MemoryLinks';
 import AgentMemorySetup from './AgentMemorySetup';
 import AgentSetup from './connections/AgentSetup';
+import AgentWizard from './connections/AgentWizard';
 import ContentSetup from './connections/ContentSetup';
 import MyAccess, { AgentCheck, useConnections } from './connections/MyAccess';
 
@@ -30,6 +31,7 @@ function Connections({ space }: { space: Space }) {
     ...(canManage ? [['manage', 'Manage']] : [])];
   const view = links.find(([id]) => id === search.get('connect'))?.[0] ?? 'agents';
   const mine = useConnections(view === 'access' || view === 'agents' ? spaceId : null);
+  const [guided, setGuided] = useState(false);
   const mcp = owner || !grants || grants.includes('mcpUse');
   const content = owner || !grants || grants.includes('contentApi');
 
@@ -44,10 +46,11 @@ function Connections({ space }: { space: Space }) {
     {view === 'agents' && <>
       {!mcp ? <p>Ask the workspace owner for permission to use MCP.</p> :
         mine.data?.mcpEnabled === false ? <p>MCP is off on this server. Ask the operator to enable MCP or use the Content API.</p> :
-        <AgentSetup workspace={space.name}>
+        guided ? <AgentWizard spaceId={spaceId} workspace={space.name} list={mine} close={() => setGuided(false)}/> :
+        <AgentSetup workspace={space.name} guide={() => setGuided(true)}>
           <AgentCheck spaceId={spaceId} list={mine}/>
         </AgentSetup>}
-      {mcp && mine.data?.mcpEnabled !== false && <AgentMemorySetup/>}
+      {mcp && !guided && mine.data?.mcpEnabled !== false && <AgentMemorySetup/>}
       <div className="mt-3 flex flex-wrap gap-x-5 text-sm text-set-accent">
         <a href="/agents" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4">Client guides</a>
         <a href="/api/mcp/docs.json" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4">MCP tool catalog</a>

@@ -1,5 +1,6 @@
 """Connections UI, synthetic registration metadata and API keys. No external requests."""
 import os
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
@@ -24,6 +25,7 @@ def test(browser):
     page.on('pageerror', lambda error: errors.append(str(error)))
     checks = [503, 403, 200, 401]
     state = {'active': False, 'offline': False}
+    agents = []
 
     def route(r):
         req = r.request
@@ -49,7 +51,7 @@ def test(browser):
                 return r.fulfill(status=503)
             entry = {'id': installation, 'name': 'Personal script', 'installedAt': expires, 'apiExpiresAt': expires,
                      'apiScopes': ['tools:call'], 'apiTools': ['get_agent_permissions'], 'policy': 'granted'}
-            return r.fulfill(json={'mcpEnabled': True, 'connections': [entry] if state['active'] else []})
+            return r.fulfill(json={'mcpEnabled': True, 'connections': agents + ([entry] if state['active'] else [])})
         if path == root + '/grants':
             grants.append(req.post_data_json)
             state['active'] = True
@@ -88,6 +90,68 @@ def test(browser):
     button('Copy setup').click()
     expect(button('Copy setup')).to_contain_text('Copied')
     assert page.evaluate('window.copied') == f'codex mcp add set --url "{base}/api/mcp"'
+    wizard = page.get_by_role('region', name='Guided agent setup')
+
+    def capture(label):
+        wizard.evaluate("el => el.scrollIntoView({block:'start'})")
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        if folder := os.getenv('SET_DESIGN_SCREENSHOTS'):
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(Path(folder) / ('wizard-' + label + '.png')))
+
+    button('Guided setup').click()
+    client = wizard.get_by_label('MCP client')
+    client.select_option('chatgpt')
+    expect(wizard).to_contain_text('cannot connect directly')
+    expect(button('Continue to sign-in')).to_be_disabled()
+    client.select_option('codex')
+    expect(button('Continue to sign-in')).to_be_enabled()
+    capture('choose')
+    button('Continue to sign-in').click()
+    expect(wizard).to_contain_text('Waiting for sign-in')
+    expect(wizard).to_contain_text('codex mcp add set')
+    capture('setup')
+    # Two installations, both with a successful check from a previous session.
+    def agent(number):
+        return dict(id=f'0f3e29df-2156-4d7d-a059-41ba468c008{number}', name='Study partner',
+                    mcpScope='mcp:read', policy='granted', canCheck=True,
+                    permissionCheck=dict(at='2026-06-01T09:15:00Z', ok=True))
+    first, second = agent(1), agent(2)
+    agents.extend([first, second])
+    button('Refresh connections').click()
+    page.set_viewport_size({'width': 390, 'height': 844})
+    wizard.get_by_role('button').filter(has_text=second['id']).click()
+    expect(wizard).to_contain_text('Waiting for a new check')
+    button('Copy test prompt').click()
+    assert 'get_agent_permissions' in page.evaluate('window.copied')
+    capture('check')
+    first['permissionCheck']['at'] = '2026-06-01T09:16:00Z'
+    button('Refresh connections').click()
+    expect(button('Refresh connections')).to_be_enabled()
+    expect(wizard).not_to_contain_text('Connection verified')
+    second['policy'] = 'paused'
+    button('Refresh connections').click()
+    expect(wizard).to_contain_text('This agent is paused')
+    expect(button('Copy test prompt')).to_have_count(0)
+    second.update(policy='granted', permissionCheck=dict(at='2026-06-01T09:17:00Z', ok=False))
+    button('Refresh connections').click()
+    expect(wizard).to_contain_text('Permission check failed')
+    state['offline'] = True
+    button('Refresh connections').click()
+    expect(wizard).to_contain_text('Couldn’t confirm your connections')
+    state['offline'] = False
+    second['permissionCheck'] = dict(at='2026-06-01T09:18:00Z', ok=True)
+    button('Refresh connections').click()
+    expect(wizard).to_contain_text('Connection verified')
+    expect(wizard).to_contain_text(second['id'])
+    capture('verified')
+    agents.pop()
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(wizard).to_contain_text('no longer connected')
+    expect(wizard).not_to_contain_text('Connection verified')
+    agents.clear()
+    button('Exit guide').click()
+    page.set_viewport_size({'width': 1340, 'height': 960})
     open_tab('API')
     assert not grants
     button('Create read-only key').click()

@@ -7,7 +7,7 @@ import { useApp } from '../../stores/app';
 import AskAgent from '../AskAgent';
 import { confirmDialog } from '../Confirm';
 
-type Connection = {
+export type Connection = {
   id: string; name: string; installedAt: string; policy: string;
   lastUsed: string | null; mcpScope: string | null;
   permissionCheck: { at: string; ok: boolean } | null;
@@ -48,7 +48,7 @@ export function AgentCheck({ spaceId, list }: { spaceId: string; list: ReturnTyp
   const paths = useApp(s => s.surfaces.paths);
   const [selected, select] = useState('');
   const agents = error ? [] : data?.connections?.filter(c => c.mcpScope) ?? [];
-  const agent = agents.find(c => c.id === selected) ?? agents[0];
+  const agent = selected ? agents.find(c => c.id === selected) : agents.length === 1 ? agents[0] : undefined;
   return <section aria-label="Agent check" className="mt-4 border-t border-set-border pt-2">
     <div className="flex flex-wrap items-center justify-between gap-x-4">
       <h4 className="font-semibold">Your agent in SET</h4>
@@ -56,12 +56,14 @@ export function AgentCheck({ spaceId, list }: { spaceId: string; list: ReturnTyp
         <RefreshCw size={15} aria-hidden/>Refresh connections
       </button>
     </div>
-    {agents.length > 1 && <select aria-label="Check installation" className="set-input mb-2 min-h-11 max-w-full"
-      value={agent.id} onChange={e => select(e.target.value)}>
+    {(agents.length > 1 || (agents.length && selected && !agent)) ? <select aria-label="Check installation" className="set-input mb-2 min-h-11 max-w-full"
+      value={agent?.id ?? ''} onChange={e => select(e.target.value)}>
+      <option disabled value="">Choose an installation</option>
       {agents.map(c => <option key={c.id} value={c.id}>{c.name} · {c.id.slice(0, 8)}</option>)}
-    </select>}
+    </select> : null}
     <div role="status" className="text-set-dim">
       {error || (!loading && !data?.connections) ? 'Couldn’t check your agents. Refresh to try again.'
+        : !agent && agents.length ? 'Choose an installation to see its permission check.'
         : !agent ? loading ? 'Checking connections…' : 'No agent signed in here yet. After sign-in, return here and refresh.'
         : <>
           <p className="mb-1 font-medium text-set-text">{agent.name} · {agent.mcpScope?.includes('mcp:write') ? 'Read and write' : 'Read only'}
