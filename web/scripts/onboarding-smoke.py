@@ -1,4 +1,4 @@
-"""Exercise first-run AI choices with synthetic SET accounts and no provider calls."""
+"""Exercise the quick guide, personal bot and optional setup without provider calls."""
 import os
 from pathlib import Path
 import re
@@ -15,6 +15,7 @@ providers = f'/api/spaces/{space}/providers'
 scan = f'/api/spaces/{space}/ai/detect-local'
 builder = f'/api/spaces/{space}/ai/game-builder'
 welcome = '/api/users/onboarding'
+mascot = '/api/users/mascot'
 verification = 'https://auth.openai.com/codex/device'
 
 
@@ -27,6 +28,14 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
     page.on('pageerror', lambda error: errors.append(str(error)))
     user = {'id': 'tester', 'name': 'Tester', 'email': 'tester@example.invalid',
             'onboarding': {'welcomed': False}, 'mascot': {'enabled': False}}
+    spaces = [{'id': space, 'name': 'Library', 'kind': 'team', 'role': role}]
+    if flow == 'guide':
+        spaces.insert(0, {'id': 'personal', 'name': 'My notes', 'kind': 'personal', 'role': 'owner'})
+        user['onboarding']['checklistHidden'] = True
+    if flow == 'bot':
+        user['mascot'] = None
+    if flow == 'manager':
+        spaces[0]['procedureManager'] = True
     account = {'connected': False, 'selected': False, 'busy': False, 'account': None,
                'login': None, 'error': None, 'selectedModel': None, 'selectedEffort': None}
     saved = []
@@ -43,11 +52,16 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         if req.method != 'GET':
             body = req.post_data_json
             # The dashboard requests workspace counts on every visit.
-            if path == '/api/terminal/exec' and body == {'spaceId': space, 'command': 'stat'}:
+            if path == '/api/terminal/exec' and body in [{'spaceId': s['id'], 'command': 'stat'} for s in spaces]:
                 seeded = any(url == seed for _, url, _ in writes)
                 counts = 'pages: 5 notebooks: 0 databases: 1' if seeded else 'pages: 0 notebooks: 0 databases: 0'
                 return route.fulfill(json={'output': counts})
             writes.append((req.method, path, body))
+            if path == mascot and flow == 'bot':
+                if sum(url == mascot for _, url, _ in writes) == 1:
+                    return route.fulfill(status=503, json={'error': 'Retry bot save'})
+                user['mascot'] = body
+                return route.fulfill(json={'mascot': body})
             if path == welcome:
                 if flow == 'team' and sum(url == welcome for _, url, _ in writes) == 1:
                     return route.fulfill(status=503, json={'error': 'Retry after seeding'})
@@ -74,6 +88,8 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
                 return route.fulfill(status=503, json={'error': 'Could not confirm save'})
             return route.fulfill(status=403, json={'error': 'Unexpected write'})
         reads.append(path)
+        if path == f'/api/spaces/{space}/alignment':
+            return route.fulfill(json=dict(procedures=[], canReport=True, canAssign=False))
         if path == builder:
             return route.fulfill(json=game)
         if path == scan:
@@ -88,15 +104,15 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         if path == '/api/codex/models':
             return route.fulfill(json={'models': [], 'selectedModel': None})
         route.fulfill(json={
-            'user': user, 'spaces': [{'id': space, 'name': 'Library', 'kind': 'team', 'role': role}],
-            'settings': {'surfaces': {'paths': True}}, 'paths': [], 'tasks': [], 'completedToday': 0,
+            'user': user, 'spaces': spaces,
+            'settings': {'surfaces': {'paths': flow != 'bot'}}, 'paths': [], 'tasks': [], 'completedToday': 0,
             'pages': [], 'members': [], 'activities': [], 'databases': [], 'notebooks': [], 'subjects': [],
             'notifications': [], 'providers': saved, 'gatewayEnabled': True, 'presets': [], 'available': False,
             'agents': {'set_guide': {'name': 'set_guide'}},
         })
 
     page.context.route('**/*', transport)
-    page.goto(f'{base}/app/space/{space}', wait_until='domcontentloaded', timeout=60000)
+    page.goto(f'{base}/app/space/{spaces[0]["id"]}', wait_until='domcontentloaded', timeout=60000)
     dialog = page.get_by_role('dialog')
     expect(dialog).to_be_visible(timeout=60000)
 
@@ -115,6 +131,44 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         return (f'dialogs: {dialogs.count()}\n' + '\n'.join(t[:1500] for t in dialogs.all_inner_texts())
                 + '\n--- body ---\n' + page.locator('body').inner_text()[:2500])
 
+    expect(dialog.get_by_role('heading', name='Welcome to SET')).to_be_focused()
+    expect(button('Take the tour')).to_be_visible()
+    assert not writes and '/api/codex/capabilities' not in reads
+    fits()
+    if flow in ('guide', 'bot', 'manager'):
+        if flow == 'guide':
+            expect(dialog.get_by_text('Write a page', exact=True)).to_be_visible()
+            dialog.get_by_label('Choose workspace').select_option(space)
+            expect(dialog.get_by_text('Read a page', exact=True)).to_be_visible()
+            expect(dialog.get_by_text('Write a page', exact=True)).to_have_count(0)
+            expect(dialog.get_by_text('Create training', exact=True)).to_have_count(0)
+            choose('Take the tour')
+            check_tour(page, mobile, writes)
+            page.goto(base + '/app', wait_until='domcontentloaded')
+            expect(page).to_have_url(f'{base}/app/space/{space}', timeout=30000)
+            expect(dialog).to_have_count(0)
+            page.get_by_role('button', name='Open quick guide').click()
+            dialog.get_by_text('Find my work', exact=True).click()
+            expect(page).to_have_url(f'{base}/app/space/{space}/tasks')
+            assert len(writes) == 2
+        elif flow == 'manager':
+            expect(dialog.get_by_text('Write a page', exact=True)).to_have_count(0)
+            dialog.get_by_text('Team follow-up', exact=True).click()
+            expect(page).to_have_url(f'{base}/app/space/{space}/paths?alignment')
+            expect(page.get_by_role('heading', name='Team follow-up')).to_be_visible()
+            expect(page.get_by_text('Counts include active learners', exact=False)).to_be_visible()
+            expect(page.get_by_role('link', name='Manage groups')).to_have_count(0)
+        else:
+            expect(dialog.get_by_text('Set up training', exact=True)).to_be_visible()
+            choose('Skip for now')
+            expect(dialog).to_have_count(0)
+            check_bot(page, user, writes)
+        assert not any(path == seed for _, path, _ in writes)
+        assert scan not in reads and '/api/codex/account' not in reads, reads
+        assert not errors, errors
+        page.close()
+        return
+    choose('AI setup' if role == 'viewer' else 'Starter pages & AI')
     if flow == 'team':
         team = dialog.get_by_role('button', name='Team enablement')
         before = snapshot()
@@ -227,8 +281,109 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
     page.close()
 
 
+def check_tour(page, mobile, writes):
+    tip = page.locator('.set-tour-popover')
+    sidebar = page.locator('[data-tour-sidebar]')
+    expect(tip).to_be_visible()
+    expect(tip.get_by_role('button', name='Next')).to_be_focused()
+    page.keyboard.press('Enter')
+    expect(tip).to_contain_text('Choose your tools')
+    tip.get_by_role('button', name='Back').click()
+    expect(tip).to_contain_text('Check your workspace')
+    page.keyboard.press('Escape')
+    expect(tip).to_have_count(0)
+    assert writes == [('PUT', welcome, {'welcomed': True})]
+    if mobile:
+        expect(sidebar).to_be_hidden()
+    else:
+        sidebar.get_by_role('button', name='Collapse', exact=True).click()
+    page.get_by_role('button', name='Open quick guide').click()
+    page.get_by_role('button', name='Replay tour', exact=True).click()
+    for index, key in enumerate(['space-switcher', 'mode', 'home', 'tasks', 'pages', 'paths', 'guide'], 1):
+        expect(tip).to_contain_text(f'{index} of 7')
+        expect(sidebar.locator('.driver-active-element')).to_have_attribute('data-tour', key)
+        expect(sidebar.locator('.driver-active-element')).to_be_in_viewport(ratio=0.95)
+        expect(tip).to_be_in_viewport(ratio=0.99)
+        if key == 'pages':
+            expect(tip).to_contain_text('Read shared pages')
+        tip.get_by_role('button', name='Done' if key == 'guide' else 'Next').click()
+    expect(tip).to_have_count(0)
+    if mobile:
+        expect(sidebar).to_be_hidden()
+    else:
+        expect(sidebar.get_by_role('button', name='Expand', exact=True)).to_be_visible()
+    assert writes == [('PUT', welcome, {'welcomed': True}), ('PUT', welcome, {'tourDone': True})]
+
+
+def check_bot(page, user, writes):
+    home = page.locator('main').get_by_role('button', name='Customize bot', exact=True)
+    editor = page.get_by_role('dialog', name='Customize bot')
+    home.press('Enter')
+    expect(editor).to_be_visible()
+    assert editor.evaluate('e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1')
+    name = editor.get_by_role('textbox', name='Name')
+    name.fill('  ')
+    save = editor.get_by_role('button', name='Save bot')
+    expect(save).to_be_disabled()
+    name.fill('')
+    name.press_sequentially('Clover')
+    expect(name).to_have_value('Clover')
+    editor.get_by_role('button', name='Fox', exact=True).click()
+    editor.get_by_role('button', name='Honey', exact=True).click()
+    editor.get_by_label('Eyes').select_option('happy')
+    editor.get_by_label('Accessory').select_option('scarf')
+    expect(editor.get_by_role('img', name='Clover the fox')).to_be_visible()
+    save.click()
+    expect(editor.get_by_role('alert')).to_contain_text('still here')
+    expect(name).to_have_value('Clover')
+    editor.get_by_role('button', name='Try again').click()
+    expect(editor).to_have_count(0)
+    expect(home).to_be_focused()
+    assert writes[-1] == writes[-2] == ('PUT', mascot, user['mascot'])
+    assert user['mascot']['bodyColor'] == '#ffc659'
+    page.reload(wait_until='domcontentloaded')
+    expect(home.locator('svg[role=img]')).to_have_attribute('aria-label', 'Clover the fox', timeout=30000)
+    home.click()
+    editor.get_by_role('button', name='Randomize').click()
+    page.keyboard.press('Escape')
+    assert len(writes) == 3
+    home.click()
+    expect(name).to_have_value('Clover')
+    editor.get_by_role('checkbox', name='Show bot').uncheck()
+    save.click()
+    expect(home).to_have_count(0)
+    page.get_by_role('button', name='Open quick guide').click()
+    guide = page.get_by_role('dialog', name='Quick guide')
+    guide.get_by_role('button', name='Customize bot').click()
+    expect(name).to_have_value('Clover')
+    editor.get_by_role('checkbox', name='Show bot').check()
+    editor.get_by_role('button', name='Reset appearance').click()
+    save.click()
+    expect(guide).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(home.locator('svg[role=img]')).to_have_attribute('aria-label', 'Pixel the bot')
+    assert user['onboarding']['welcomed'] and len(writes) == 5
+
+    # Mobile normally dismisses Copilot on an outside tap. Editing its bot
+    # must leave the same conversation open, including on cancel.
+    page.get_by_role('button', name='Open Copilot', exact=True).tap()
+    chat = page.locator('[data-copilot-popup]')
+    chat.get_by_role('button', name='Customize bot').tap()
+    editor.get_by_role('button', name='Randomize').tap()
+    editor.get_by_role('button', name='Close bot editor').tap()
+    chat.get_by_role('button', name='Show me around SET').tap()
+    expect(page.locator('.set-tour-popover')).to_contain_text('Check your workspace')
+    expect(chat).to_have_count(0)
+    page.keyboard.press('Escape')
+    assert len(writes) == 5
+
+
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.environ.get('SET_BROWSER_EXECUTABLE'))
+    exercise(browser, 'viewer', flow='guide')
+    exercise(browser, 'viewer', flow='guide', mobile=True)
+    exercise(browser, 'viewer', flow='manager')
+    exercise(browser, 'owner', flow='bot', mobile=True)
     exercise(browser, 'owner', flow='team')
     exercise(browser, 'owner', mobile=True, flow='codex')
     exercise(browser, 'editor', flow='local')
@@ -237,4 +392,4 @@ with sync_playwright() as p:
     exercise(browser, 'viewer', mobile=True, available=False)
     exercise(browser, 'viewer', mobile=True)
     browser.close()
-    print('PASS: workspace retry, opt-out, ChatGPT sign-in and cancellation, local chat retry, game setup and mobile roles')
+    print('PASS guide, replay, workspace switching, bot customization, retries and optional AI setup across roles')

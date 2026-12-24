@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
+import { initialWorkspace, rememberWorkspace } from '../lib/workspaceNavigation';
 import { useApp } from './app';
 
 vi.mock('../lib/api', () => ({ api: { get: vi.fn() } }));
@@ -14,6 +15,7 @@ function hold() {
 
 afterEach(() => {
   useApp.setState(useApp.getInitialState(), true);
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
 
@@ -25,6 +27,33 @@ describe('workspace reads', () => {
   };
   const own = { id: 'own', name: 'Personal', role: 'owner', icon: '', kind: 'personal', cloud };
   const team = { ...own, id: 'team', role: 'viewer', cloud: { ...cloud, active: true, canManage: false } };
+
+  it('remembers only an explicit choice for this account, with links and current access taking precedence', async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) });
+    const personal = { ...own, cloud: undefined };
+    const shared = { ...team, kind: 'team', cloud: undefined };
+    const spaces = [personal, shared];
+    rememberWorkspace('learner', shared.id);
+    useApp.setState({ user: { id: 'learner', email: 'learner@example.test', name: 'Learner' }, connectWs: vi.fn() });
+    vi.mocked(api.get).mockResolvedValueOnce({ spaces }).mockResolvedValueOnce({ pages: [] });
+    await useApp.getState().loadSpaces();
+    expect(useApp.getState().currentSpaceId).toBe(shared.id);
+    expect(initialWorkspace(spaces, undefined, 'someone-else')).toBe(personal);
+    expect(initialWorkspace(spaces, personal.id, 'learner')).toBe(personal);
+    expect(initialWorkspace(spaces, undefined, 'learner')).toBe(shared);
+    expect(initialWorkspace([personal], undefined, 'learner')).toBe(personal);
+    rememberWorkspace('learner', own.id);
+    expect(initialWorkspace([own, team], undefined, 'learner')).toBe(team);
+    expect(initialWorkspace([own, team], own.id, 'learner')).toBe(own);
+  });
+
+  it('can still choose a workspace if this browser disables preference storage', () => {
+    const denied = () => { throw new Error('Storage unavailable'); };
+    vi.stubGlobal('localStorage', { getItem: denied, setItem: denied });
+    rememberWorkspace('user', own.id);
+    expect(initialWorkspace([own, team], undefined, 'user')).toBe(team);
+  });
 
   it.each(['team', undefined])('opens a paid team on a direct link or ordinary sign-in (%s)', async preferred => {
     const connectWs = vi.fn();

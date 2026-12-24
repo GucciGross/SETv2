@@ -1,3 +1,26 @@
+import type { Space } from '../stores/app';
+
+/** Only remember an explicit choice. A shared link can open another workspace
+ * without changing the next sign-in. Never trust the cached id as a membership. */
+export function rememberWorkspace(userId: string, spaceId: string) {
+  try {
+    localStorage.setItem('set_workspace:' + userId, spaceId);
+  } catch { /* Private browsing can disable local preferences. */ }
+}
+
+export function initialWorkspace(spaces: Space[], requested?: string | null, userId?: string) {
+  const target = spaces.find(s => s.id === requested);
+  if (target) return target;
+  if (userId) {
+    try {
+      const saved = localStorage.getItem('set_workspace:' + userId);
+      const choice = spaces.find(s => s.id === saved && (!s.cloud || s.cloud.active));
+      if (choice) return choice;
+    } catch { /* Use the deployment default. */ }
+  }
+  return spaces.find(s => s.cloud?.active) ?? spaces[0];
+}
+
 /** Detail pages keep their collection selected. Keep database and page IDs
  * out of breadcrumbs, even while their titles are still loading. */
 const sections: Record<string, string> = {

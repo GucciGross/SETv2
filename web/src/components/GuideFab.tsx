@@ -16,7 +16,9 @@ import { openSetCopilot } from '../lib/copilotLauncher';
 import { CopilotModeControls, useCopilotInteraction } from './copilot/CopilotDock';
 import CopilotVoiceSurface from './copilot/CopilotVoiceSurface';
 import AIConnectionButton from './copilot/AIConnectionButton';
-import Mascot, { DEFAULT_MASCOT, type MascotConfig } from './Mascot';
+import Mascot, { DEFAULT_MASCOT } from './Mascot';
+import { BotButton, customizeBot } from './BotCustomizer';
+import { startTour } from '../lib/tour';
 
 /**
  * THE SET copilot — one overlay and one thread on every view. The application
@@ -37,7 +39,7 @@ import Mascot, { DEFAULT_MASCOT, type MascotConfig } from './Mascot';
  */
 
 const SUGGESTIONS = [
-  { title: 'Show me around SET', message: 'Give me the full tour of this workspace.' },
+  { title: 'Show me around SET', message: null },
   { title: 'What am I looking at?', message: 'Explain what is on my screen right now and what I can do here.' },
   { title: 'Help me write', message: 'Help me fill out the note I have open. Ask me what it should cover, then insert it into the note.' },
   { title: 'Set up my workspace', message: "I'm new here — help me get this workspace ready: first page, links, and the right work surfaces." },
@@ -85,13 +87,13 @@ function CopilotCloseIcon() {
  * so every block carries a hook that the mobile CSS in index.css tightens. */
 function SetWelcomeScreen({ input }: { input?: React.ReactNode; suggestionView?: React.ReactNode }) {
   const user = useApp((s) => s.user);
-  const mascot: MascotConfig = (user as any)?.mascot ?? DEFAULT_MASCOT;
+  const mascot = user?.mascot ?? DEFAULT_MASCOT;
   const { agent } = useAgent({ agentId: GUIDE_AGENT });
   const isMobile = useIsMobileViewport();
   return (
     <div className={`set-welcome${isMobile ? ' set-welcome-m' : ''}`}>
       <div className="set-welcome-plate">
-        <Mascot config={mascot} mood="talking" size={isMobile ? 54 : 76} />
+        <BotButton mood="talking" size={isMobile ? 54 : 76} />
       </div>
       <div>
         <div className="set-welcome-name text-base font-semibold text-set-text">{mascot.name}</div>
@@ -101,7 +103,7 @@ function SetWelcomeScreen({ input }: { input?: React.ReactNode; suggestionView?:
       </div>
       <div className="set-welcome-starters">
         {SUGGESTIONS.map((s) => (
-          <button key={s.title} className="set-suggestion-pill" onClick={() => void askAgent(agent, s.message)}>
+          <button key={s.title} className="set-suggestion-pill" onClick={() => s.message ? void askAgent(agent, s.message) : startTour()}>
             {s.title}
           </button>
         ))}
@@ -462,7 +464,7 @@ function ChatBottomPinner() {
  */
 function SetAssistantMessage({ children, message, messages, isRunning, ...props }: any) {
   const user = useApp((s) => s.user);
-  const mascot: MascotConfig = (user as any)?.mascot ?? DEFAULT_MASCOT;
+  const mascot = user?.mascot ?? DEFAULT_MASCOT;
   // the mascot leans in only while THIS message is the one streaming
   const isLatest = messages?.[messages.length - 1]?.id === message?.id;
   const streaming = !!isRunning && isLatest;
@@ -470,11 +472,10 @@ function SetAssistantMessage({ children, message, messages, isRunning, ...props 
     <CopilotChatAssistantMessage {...props} message={message} messages={messages} isRunning={isRunning} toolCallsView={SetToolCallsView}>
       {(slots: any) => (
         <div className="set-chat-assistant flex gap-2.5 fadein">
-          <div className="shrink-0 flex flex-col items-center gap-1 pt-0.5">
-            <div className="rounded-md p-0.5">
-              <Mascot config={mascot} mood={streaming ? 'thinking' : 'idle'} size={26} />
-            </div>
-          </div>
+          {mascot.enabled !== false && <button type="button" aria-label="Customize bot" title="Customize bot" aria-haspopup="dialog"
+            className="shrink-0 self-start rounded-md p-0.5 hover:bg-set-panel2" onClick={customizeBot}>
+            <Mascot config={mascot} mood={streaming ? 'thinking' : 'idle'} size={26} />
+          </button>}
           <div className="min-w-0 flex-1">
             <div className="text-xs font-medium text-set-dim mb-1">{mascot.name}</div>
             {slots.markdownRenderer}
@@ -505,10 +506,10 @@ function useIsMobileViewport() {
 // A stable render function: only the chat body changes, never the thread owner.
 const renderVoiceBody = () => <CopilotVoiceSurface />;
 
-export default function GuideFab() {
+export default function GuideFab({ editingBot }: { editingBot: boolean }) {
   const voiceMode = useCopilotInteraction()?.mode === 'voice';
   const user = useApp((s) => s.user);
-  const mascotEnabled = (user as any)?.mascot?.enabled !== false;
+  const mascotEnabled = user?.mascot?.enabled !== false;
   const { agent } = useAgent({ agentId: GUIDE_AGENT });
   // tap-outside-to-close is a phone behavior: on a phone the sheet dims the
   // page, so tapping the page should dismiss it; on desktop the popup floats
@@ -566,7 +567,7 @@ export default function GuideFab() {
         agentId={GUIDE_AGENT}
         // CopilotPopup's defaultOpen defaults to TRUE — must start closed.
         defaultOpen={false}
-        clickOutsideToClose={isMobile}
+        clickOutsideToClose={isMobile && !editingBot}
         labels={{
           modalHeaderTitle: 'Copilot',
           welcomeMessageText: 'Your on-screen guide — ask anything, or pick a starter:',

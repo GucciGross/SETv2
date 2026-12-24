@@ -11,15 +11,16 @@ import HomeAgenda from '../components/HomeAgenda';
 import PracticeLink from '../components/PracticeLink';
 import AssignmentLink from '../components/AssignmentLink';
 import { useApp } from '../stores/app';
-import Mascot, { DEFAULT_MASCOT, type MascotConfig } from '../components/Mascot';
+import { BotButton } from '../components/BotCustomizer';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, DitherHeatmap } from '../components/DitherChart';
 import { weeklyActivity, type ActivityDay } from '../lib/workspaceActivity';
 import { useApiResource } from '../lib/useApiResource';
 import LessonIllustration from '../components/LessonIllustration';
 import ErrorBoundary from '../components/ErrorBoundary';
 import Checklist from '../components/onboarding/Checklist';
+import { openGuide } from '../components/onboarding/QuickGuide';
 import {
-  Plug, Activity, FileText, BookOpen, Database, ArrowRight, TrendingUp, Zap, NotebookPen, Square, Flame, Wrench,
+  Plug, Activity, FileText, BookOpen, Database, ArrowRight, TrendingUp, Zap, NotebookPen, Square, Flame, Wrench, Compass,
 } from 'lucide-react';
 
 interface Suggestion {
@@ -134,7 +135,6 @@ function Dashboard({ spaceId }: { spaceId: string }) {
   const usage = useApiResource<Usage>(`/spaces/${spaceId}/mcp/stats`);
   const activity = useApiResource<Heatmap>(`/spaces/${spaceId}/activity/heatmap`);
   const heatmap = activity.data;
-  const mascot: MascotConfig = (user as any)?.mascot ?? DEFAULT_MASCOT;
   const space = spaces.find((s) => s.id === spaceId);
   const canWrite = space?.role === 'owner' || space?.role === 'editor';
   const base = '/app/space/' + spaceId;
@@ -202,21 +202,35 @@ function Dashboard({ spaceId }: { spaceId: string }) {
       <div className="set-view">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 sm:mb-8">
           <div className="min-w-0">
-            <p className="mb-2 text-sm text-set-dim">
-              {today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
-            </p>
+            <div className="-mt-2 flex min-w-0 items-center gap-3 text-sm text-set-dim">
+              <span className="hidden md:inline">{today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+              <span className="truncate md:hidden">{space?.name}</span>
+              <span aria-hidden className="size-1 shrink-0 rounded-full bg-set-field" />
+              <button type="button" aria-label="Open quick guide" aria-haspopup="dialog" onClick={openGuide}
+                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 font-medium text-set-accent hover:underline">
+                <Compass size={15} aria-hidden /> Quick guide
+              </button>
+            </div>
             <h1 className="set-display text-3xl [overflow-wrap:anywhere] min-[390px]:text-4xl sm:text-5xl">{greeting}{user?.name && ', ' + user.name.trim().split(/\s/)[0]}</h1>
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-3">
             {pathsEnabled && (canWrite || space?.procedureManager) && <Link className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
               to={base + '/paths?alignment'}>Team follow-up</Link>}
-            <Mascot config={mascot} mood={overdue ? 'thinking' : 'idle'} size={40} />
+            <BotButton mood={overdue ? 'thinking' : 'idle'} />
             <Link className="set-btn inline-flex min-h-11 items-center gap-3 text-sm" to={base + '/tasks'}>
               My Tasks <ArrowRight size={16} aria-hidden />
             </Link>
           </div>
         </div>
 
+        {space?.kind === 'personal' && spaces.some(s => s.kind === 'team') && (
+          <div className="mb-4 flex flex-wrap items-center gap-x-3 border-y border-set-border py-1 text-sm">
+            <p className="text-set-dim">You’re in your personal workspace. Looking for team assignments?</p>
+            <button type="button" onClick={openGuide} aria-haspopup="dialog" className="inline-flex min-h-11 items-center gap-1.5 font-medium hover:underline">
+              Choose workspace <ArrowRight size={15} aria-hidden />
+            </button>
+          </div>
+        )}
         {waiting && <p role="status" className="py-6 text-sm text-set-dim">Loading your assignments…</p>}
         {(error || schedule.error) && <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 border-y border-set-border py-4 text-sm">
           <span className="min-w-0 flex-1">{error ? (tasks ? 'Couldn’t refresh your assignments. Showing the last update.' : 'Couldn’t load your assignments.')

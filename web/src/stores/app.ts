@@ -1,10 +1,13 @@
 import { create } from 'zustand';
 import { api } from '../lib/api';
+import { initialWorkspace } from '../lib/workspaceNavigation';
+import type { MascotConfig } from '../components/Mascot';
 
 export interface User {
   id: string;
   email: string;
   name: string;
+  mascot?: MascotConfig | null;
   onboarding?: {
     welcomed?: boolean;
     persona?: string;
@@ -121,8 +124,7 @@ export const useApp = create<AppState>((set, get) => ({
   loadSpaces: async (preferred) => {
     const { spaces, permissionCatalog } = await api.get<Pick<AppState, 'spaces' | 'permissionCatalog'>>('/spaces');
     const current = get().spaces.find(s => s.id === get().currentSpaceId);
-    const next = spaces.find(s => s.id === (preferred ?? get().currentSpaceId))
-      ?? spaces.find(s => s.cloud?.active) ?? spaces[0];
+    const next = initialWorkspace(spaces, preferred ?? get().currentSpaceId, get().user?.id);
     set({ spaces, permissionCatalog });
     if (next && (current?.id !== next.id || locked(current) !== locked(next))) get().setCurrentSpace(next.id);
   },

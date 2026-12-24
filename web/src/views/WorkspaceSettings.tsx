@@ -8,10 +8,11 @@ import { confirmDialog } from '../components/Confirm';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { pageDrafts } from '../lib/pageDrafts';
-import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Cat, Dices, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, LayoutTemplate, MonitorSmartphone, Copy, Terminal, HeartPulse, Camera, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, CloudSun, RefreshCw, Sun, ChevronDown, type LucideIcon } from 'lucide-react';
+import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Bot, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, LayoutTemplate, MonitorSmartphone, Copy, Terminal, HeartPulse, Camera, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, CloudSun, RefreshCw, Sun, ChevronDown, type LucideIcon } from 'lucide-react';
 import { useApp } from '../stores/app';
 import { CloudBilling } from '../components/CloudSubscription';
-import Mascot, { DEFAULT_MASCOT, type MascotConfig } from '../components/Mascot';
+import Mascot, { DEFAULT_MASCOT } from '../components/Mascot';
+import { customizeBot } from '../components/BotCustomizer';
 import { toast } from '../components/Toast';
 import { applyTheme, saveThemePreference, currentTheme, type Theme } from '../lib/theme';
 import McpSettings from '../components/McpSettings';
@@ -41,7 +42,7 @@ const settingsGroups: { group: string; items: [id: string, label: string, icon: 
     ['security', 'Account security', KeyRound],
     ['appearance', 'Appearance', Sun],
     ['notifications', 'Notifications', Bell],
-    ['mascot', 'Mascot', Cat],
+    ['mascot', 'Bot & mascot', Bot],
   ] },
   { group: 'Connections', items: [
     ['channels', 'Channels', Radio],
@@ -251,145 +252,19 @@ function ChannelsTab({ spaceId }: { spaceId: string }) {
 }
 
 function MascotTab() {
-  const { user } = useApp();
-  const [cfg, setCfg] = useState<MascotConfig>((user as any)?.mascot ?? DEFAULT_MASCOT);
-  const [mood, setMood] = useState<'idle' | 'thinking' | 'talking' | 'celebrating'>('idle');
-  const [saved, setSaved] = useState(false);
-
-  const save = async () => {
-    await api.put('/users/mascot', cfg);
-    useApp.setState({ user: { ...(user as any), mascot: cfg } });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
-
-  const randomize = () => {
-    const pick = <T,>(arr: readonly T[]) => arr[Math.floor(Math.random() * arr.length)];
-    // harmonious pairs: body at full-ish saturation, accent hue-shifted so the
-    // combo always reads well together (pure-random hex tends to go muddy)
-    const h = Math.floor(Math.random() * 360);
-    const hsl = (hue: number, s: number, l: number) => {
-      const a = s * Math.min(l, 1 - l);
-      const f = (n: number) => {
-        const k = (n + hue / 30) % 12;
-        const c = l - a * Math.max(-1, Math.min(Math.min(k - 3, 9 - k), 1));
-        return Math.round(255 * c).toString(16).padStart(2, '0');
-      };
-      return `#${f(0)}${f(8)}${f(4)}`;
-    };
-    const shift = pick([150, 180, 210, -30, 30]);
-    setCfg({
-      name: pick(['Pixel', 'Maus', 'Bit', 'Nova', 'Gears', 'Sprout', 'Ziggy', 'Tinker', 'Ember', 'Waffle', 'Comet', 'Juno', 'Rune', 'Pip', 'Bolt', 'Fern', 'Echo', 'Mochi', 'Clank', 'Widget']),
-      species: pick(['bot', 'cat', 'blob', 'mouse', 'dog', 'fox', 'bird', 'dragon', 'ghost', 'bloub'] as const),
-      bodyColor: hsl(h, 0.65, 0.66),
-      accentColor: hsl((h + shift + 360) % 360, 0.72, 0.58),
-      eyes: pick(['normal', 'happy', 'sleepy', 'visor'] as const),
-      accessory: pick(['none', 'antenna', 'halo', 'headphones', 'hardhat', 'party', 'scarf', 'bow'] as const),
-      enabled: cfg.enabled,
-    });
-  };
-
-  const Row = ({ label, children }: any) => (
-    <label className="flex items-center gap-3 text-sm">
-      <span className="w-28 text-set-dim">{label}</span>
-      {children}
-    </label>
-  );
-
-  return (
-    <div>
-      <p className="text-sm text-set-dim mb-4">
-        Your copilot's desk pet — it reacts while the agent thinks, talks and celebrates. Yours everywhere, on every device you sign in from.
-      </p>
-      <div className="set-card p-3.5 mb-4 flex flex-wrap items-center gap-3">
-        <button
-          onClick={() => setCfg({ ...cfg, enabled: cfg.enabled === false })}
-          className={`w-10 h-6 rounded-full relative transition-colors shrink-0 ${cfg.enabled === false ? 'bg-set-panel2 border border-set-border' : 'bg-set-accent'}`}
-          aria-label="Toggle mascot" aria-pressed={cfg.enabled !== false}
-        >
-          <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white motion-safe:transition-transform duration-150 ${cfg.enabled === false ? 'translate-x-0' : 'translate-x-[16px]'}`} />
-        </button>
-        <div className="flex-1">
-          <div className="text-sm text-set-text">Show mascot</div>
-          <div className="text-xs text-set-dim">Turn off to hide the desk pet everywhere. The copilot itself keeps working.</div>
-        </div>
-        <button className="set-btn text-xs" onClick={async () => {
-          await api.put('/users/mascot', cfg);
-          useApp.setState({ user: { ...(user as any), mascot: cfg } });
-        }}>Apply now</button>
-      </div>
-      <div className="set-card flex flex-col items-center gap-6 p-4 sm:p-5 min-[1240px]:flex-row min-[1240px]:items-start">
-        <div className="flex max-w-full shrink-0 flex-col items-center gap-3">
-          <div className="rounded-2xl bg-set-panel2 border border-set-border p-5">
-            <Mascot config={cfg} mood={mood} size={130} preview />
-          </div>
-          <div className="text-sm font-medium">{cfg.name}</div>
-          <div className="flex max-w-full flex-wrap justify-center gap-1">
-            {(['idle', 'thinking', 'talking', 'celebrating'] as const).map((m) => (
-              <button
-                key={m} aria-pressed={mood === m}
-                className={`text-xs min-h-10 px-2 py-1 rounded-lg ${mood === m ? 'bg-set-panel2 text-set-text font-semibold' : 'text-set-dim hover:text-set-text'}`}
-                onClick={() => setMood(m)}
-              >
-                {m}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="flex-1 space-y-3 w-full">
-          <Row label="Name">
-            <input className="set-input" value={cfg.name} onChange={(e) => setCfg({ ...cfg, name: e.target.value })} maxLength={40} />
-          </Row>
-          <Row label="Species">
-            <select className="set-input" value={cfg.species} onChange={(e) => setCfg({ ...cfg, species: e.target.value as any })}>
-              <option value="bot">Bot</option>
-              <option value="cat">Cat</option>
-              <option value="blob">Blob</option>
-              <option value="mouse">Mouse</option>
-              <option value="dog">Dog</option>
-              <option value="fox">Fox</option>
-              <option value="bird">Bird</option>
-              <option value="dragon">Dragon</option>
-              <option value="ghost">Ghost</option>
-              <option value="bloub">Bloub (morphing blob)</option>
-            </select>
-          </Row>
-          <Row label="Body color">
-            <input type="color" className="w-12 h-8 rounded bg-transparent cursor-pointer" value={cfg.bodyColor} onChange={(e) => setCfg({ ...cfg, bodyColor: e.target.value })} />
-            <code className="text-xs text-set-dim">{cfg.bodyColor}</code>
-          </Row>
-          <Row label="Accent color">
-            <input type="color" className="w-12 h-8 rounded bg-transparent cursor-pointer" value={cfg.accentColor} onChange={(e) => setCfg({ ...cfg, accentColor: e.target.value })} />
-            <code className="text-xs text-set-dim">{cfg.accentColor}</code>
-          </Row>
-          <Row label="Eyes">
-            <select className="set-input" value={cfg.eyes} onChange={(e) => setCfg({ ...cfg, eyes: e.target.value as any })}>
-              <option value="normal">Normal</option>
-              <option value="happy">Happy</option>
-              <option value="sleepy">Sleepy</option>
-              <option value="visor">Visor</option>
-            </select>
-          </Row>
-          <Row label="Accessory">
-            <select className="set-input" value={cfg.accessory} onChange={(e) => setCfg({ ...cfg, accessory: e.target.value as any })}>
-              <option value="none">None</option>
-              <option value="antenna">Antenna</option>
-              <option value="halo">Halo</option>
-              <option value="headphones">Headphones</option>
-              <option value="hardhat">Hard hat</option>
-              <option value="party">Party hat</option>
-              <option value="scarf">Scarf</option>
-              <option value="bow">Bow</option>
-            </select>
-          </Row>
-          <div className="flex flex-wrap gap-2 pt-1">
-            <button className="set-btn-primary text-xs" onClick={save}>{saved ? 'Saved' : 'Save mascot'}</button>
-            <button className="set-btn text-xs flex items-center gap-1" onClick={randomize}><Dices size={13} /> Randomize</button>
-          </div>
-        </div>
-      </div>
+  const bot = useApp(s => s.user?.mascot) ?? DEFAULT_MASCOT;
+  return <div className="set-card flex max-w-xl flex-wrap items-center gap-4 p-5">
+    {bot.enabled !== false && <button type="button" onClick={customizeBot} aria-label="Edit appearance" aria-haspopup="dialog">
+      <Mascot config={bot} size={86} />
+    </button>}
+    <div className="min-w-0 flex-1 basis-60">
+      <h3 className="text-xl font-semibold">{bot.enabled === false ? 'Bot hidden' : bot.name}</h3>
+      <p className="my-2 text-sm text-set-dim">{bot.enabled === false
+        ? 'Your design is saved. Turn on Show bot in the editor to bring it back.'
+        : 'Choose a name, character, colors and accessories for Home and Copilot.'}</p>
+      <button type="button" aria-haspopup="dialog" onClick={customizeBot} className="set-btn-primary mt-2 min-h-11">Customize bot</button>
     </div>
-  );
+  </div>;
 }
 
 /** Light/dark toggle — device-instant, persisted to the account. */

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Check, ChevronDown, Circle } from 'lucide-react';
 import { api } from '../../lib/api';
 import { startTour } from '../../lib/tour';
+import { openGuide } from './QuickGuide';
 import { useApiResource } from '../../lib/useApiResource';
 import { useApp } from '../../stores/app';
 
@@ -64,7 +65,7 @@ export default function Checklist({ spaceId, role }: { spaceId: string; role?: s
     <button type="button" ref={replay} onClick={() => startTour()} className="min-h-11 hover:text-set-text hover:underline">
       Replay the tour
     </button>
-    <button type="button" onClick={() => window.dispatchEvent(new Event('set:open-welcome'))}
+    <button type="button" onClick={openGuide}
       className="min-h-11 hover:text-set-text hover:underline">
       Review setup
     </button>

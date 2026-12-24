@@ -6,7 +6,7 @@ import {
   LogOut, ChevronRight, ChevronDown, Trash2, Import, PenLine,
   Code2, SquareTerminal, LibraryBig, Database as DatabaseIcon, Menu, X, ListTodo, Activity as ActivityIcon,
   PanelLeftOpen, PanelLeftClose, ChevronsUpDown, FileText, LayoutDashboard, Telescope,
-  Mic, MessageCircle, Zap,
+  Mic, MessageCircle, Zap, Compass,
 } from 'lucide-react';
 import { useApp, type PageMeta } from '../stores/app';
 import { api, ApiError } from '../lib/api';
@@ -20,9 +20,11 @@ import { ConfirmHost, confirmDialog } from './Confirm';
 import { SetCopilotProvider, useSetScreenContext } from '../lib/copilot';
 import SetMark, { SetWordmark } from './SetMark';
 import { useControlHints } from './useControlHints';
-import { drawerWidth as DRAWER_W, drawerPosition, workspaceSection, workspaceTitle } from '../lib/workspaceNavigation';
+import { drawerWidth as DRAWER_W, drawerPosition, rememberWorkspace, workspaceSection, workspaceTitle } from '../lib/workspaceNavigation';
 import './workspaceShell.css';
 import WelcomeModal from './onboarding/WelcomeModal';
+import { stopTour } from '../lib/tour';
+import { BotDialog } from './BotCustomizer';
 import GuideFab from './GuideFab';
 import CopilotDock from './copilot/CopilotDock';
 import { openSetCopilot } from '../lib/copilotLauncher';
@@ -91,6 +93,7 @@ function NavGroup({ label, items, surfaces, railMode, onNavigate }: { label: str
             to={item.to}
             onClick={onNavigate}
             className="set-nav-link"
+            data-tour={item.exact ? 'home' : item.to.split('/').at(-1)}
             aria-current={active ? 'page' : undefined}
             data-hint={railMode ? item.label : undefined} data-hint-side="right"
           >
@@ -215,17 +218,21 @@ export function AppShellInner() {
   useEffect(() => {
     void syncThemeFromAccount(); // the account's theme wins over this device's
   }, []);
-  const [mobileNav, setMobileNav] = useState(false);
+  const [touring, setTouring] = useState(false);
+  const [drawerOpen, setMobileNav] = useState(false);
+  const mobileNav = touring || drawerOpen;
   const openNav = useRef<HTMLButtonElement>(null);
   const closeNav = useRef<HTMLButtonElement>(null);
   const { events, hint } = useControlHints();
-  const [railMode, setRailMode] = useState(false);
+  const [collapsed, setRailMode] = useState(false);
+  const railMode = !touring && collapsed;
   const [pagesOpen, setPagesOpen] = useState(true);
   const [newSpaceOpen, setNewSpaceOpen] = useState(false);
   const [newSpaceName, setNewSpaceName] = useState('');
   const [creatingSpace, setCreatingSpace] = useState(false);
   const [createError, setCreateError] = useState('');
   const [welcomeOpen, setWelcomeOpen] = useState(false);
+  const [botOpen, setBotOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
   const onboarding = user?.onboarding;
@@ -307,30 +314,22 @@ export function AppShellInner() {
     window.addEventListener('set:open-welcome', open);
     return () => window.removeEventListener('set:open-welcome', open);
   }, []);
-
-  // tour asks for the sidebar while its steps spotlight sidebar controls
-  const tourSidebarPrev = useRef<{ rail: boolean; nav: boolean } | null>(null);
   useEffect(() => {
-    const onTourSidebar = (e: Event) => {
-      const { open, restore } = (e as CustomEvent).detail ?? {};
-      if (restore) {
-        const prev = tourSidebarPrev.current;
-        tourSidebarPrev.current = null;
-        if (prev) {
-          setRailMode(prev.rail);
-          setMobileNav(prev.nav);
-        }
-      } else if (open) {
-        tourSidebarPrev.current ??= { rail: railMode, nav: mobileNav };
-        setRailMode(false);
-        setMobileNav(true);
-      } else {
-        setMobileNav(false);
-      }
+    const open = () => setBotOpen(true);
+    window.addEventListener('set:customize-bot', open);
+    return () => window.removeEventListener('set:customize-bot', open);
+  }, []);
+
+  // The tour temporarily reveals the real navigation without changing its preferences.
+  useEffect(() => {
+    const reveal = (event: Event) => setTouring((event as CustomEvent<boolean>).detail);
+    window.addEventListener('set:tour-sidebar', reveal);
+    return () => {
+      window.removeEventListener('set:tour-sidebar', reveal);
+      stopTour();
     };
-    window.addEventListener('set:tour-sidebar', onTourSidebar);
-    return () => window.removeEventListener('set:tour-sidebar', onTourSidebar);
-  }, [railMode, mobileNav]);
+  }, []);
+  useEffect(() => () => stopTour(), [currentSpaceId]);
 
   const createWorkspace = async () => {
     if (!newSpaceName.trim() || creatingSpace) return;
@@ -386,7 +385,7 @@ export function AppShellInner() {
   useEffect(() => {
     if (!mobileNav || !isPhone()) return;
     const main = mainRef.current!;
-    closeNav.current?.focus({ preventScroll: true });
+    if (!touring) closeNav.current?.focus({ preventScroll: true });
     main.inert = true;
     return () => {
       main.inert = false;
@@ -394,7 +393,7 @@ export function AppShellInner() {
         openNav.current?.focus({ preventScroll: true });
       }
     };
-  }, [mobileNav]);
+  }, [mobileNav, touring]);
 
   /**
    * Edge-swipe drawer, native-style: the drawer follows the finger, and
@@ -413,7 +412,7 @@ export function AppShellInner() {
   const isPhone = () => window.matchMedia('(max-width: 767px)').matches;
 
   const onTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length !== 1 || !isPhone()) return;
+    if (touring || e.touches.length !== 1 || !isPhone() || (e.target as Element).closest('dialog')) return;
     const t = e.touches[0];
     // drawer open: any touch (drawer body or scrim) can swipe it away;
     // drawer closed: only the left edge zone starts an open drag
@@ -490,7 +489,7 @@ export function AppShellInner() {
         />
       )}
       <aside
-        id="workspace-sidebar" data-tour-sidebar data-rail={railMode} data-shown={mobileNav || dragOffset !== null}
+        id="workspace-sidebar" data-tour-sidebar data-touring={touring} data-rail={railMode} data-shown={mobileNav || dragOffset !== null}
         {...events}
         onKeyDown={e => {
           events.onKeyDown?.(e);
@@ -503,7 +502,7 @@ export function AppShellInner() {
         style={dragOffset != null ? { transform: `translateX(${drawerOpenPx}px)`, transition: 'none' } : undefined}
       >
         {hint}
-        <div className="set-sidebar-head" data-tour="space-switcher">
+        <div className="set-sidebar-head">
           <div className="flex min-h-11 items-center justify-between gap-2">
             {!railMode && <Link to={link('')} onClick={() => setMobileNav(false)}
               aria-label="SET home" className="inline-flex min-h-11 items-center gap-2">
@@ -521,11 +520,15 @@ export function AppShellInner() {
               onClick={() => setMobileNav(false)} aria-label="Close navigation"><X size={19} /></button>
           </div>
           {!railMode && <>
-            <div className="mt-2 flex items-center gap-1.5">
+            <div className="mt-2 flex items-center gap-1.5" data-tour="space-switcher">
               <div className="relative min-w-0 flex-1">
                 <select aria-label="Current workspace" className="set-input h-10 appearance-none truncate pr-8 font-semibold max-md:h-11"
                   value={currentSpaceId ?? ''}
-                  onChange={e => { navigate('/app/space/' + e.target.value); setMobileNav(false); }}>
+                  onChange={e => {
+                    if (user) rememberWorkspace(user.id, e.target.value);
+                    navigate('/app/space/' + e.target.value);
+                    setMobileNav(false);
+                  }}>
                   {spaces.map(s => <option key={s.id} value={s.id}>{s.icon} {s.name}</option>)}
                 </select>
                 <ChevronsUpDown size={15} aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-set-dim" />
@@ -536,7 +539,7 @@ export function AppShellInner() {
                 <Plus size={17} />
               </button>
             </div>
-            <div role="group" aria-label="Interface mode" className="set-modes" data-mode={shellMode}>
+            <div role="group" aria-label="Interface mode" className="set-modes" data-tour="mode" data-mode={shellMode}>
               {(['simple', 'studio'] as const).map(mode => (
                 <button type="button" key={mode} aria-pressed={shellMode === mode} onClick={() => setShellMode(mode)}
                   data-hint={mode === 'simple' ? 'Show everyday tools' : 'Show all workspace tools'}>
@@ -691,6 +694,13 @@ export function AppShellInner() {
           )}
         </div>
 
+        <div className={railMode ? 'px-2 pb-2' : 'px-3 pb-2'} data-tour="guide">
+          <button type="button" className="set-nav-link w-full text-set-dim" aria-label="Quick guide" aria-haspopup="dialog"
+            data-hint={railMode ? 'Quick guide' : undefined} data-hint-side="right"
+            onClick={() => { setMobileNav(false); setWelcomeOpen(true); }}>
+            <Compass size={17} /> {!railMode && 'Quick guide'}
+          </button>
+        </div>
         <div className="set-account border-t border-set-border">
           {!railMode && <>
             <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-set-panel2 text-sm font-semibold">
@@ -829,7 +839,7 @@ export function AppShellInner() {
       )}
 
       {/* On-screen guide agent */}
-      <GuideFab />
+      <GuideFab editingBot={botOpen} />
 
       {/* New workspace modal */}
       {newSpaceOpen && (
@@ -877,10 +887,11 @@ export function AppShellInner() {
         />
       )}
 
+      {botOpen && user && <BotDialog key={user.id} user={user} close={() => setBotOpen(false)} />}
+
       {/* First-run welcome */}
-      {welcomeOpen && user && currentSpaceId && currentSpaceId === searchSpaceId && role && (
-        <WelcomeModal key={`${user.id}:${currentSpaceId}:${role}`} user={user} spaceId={currentSpaceId}
-          role={role} onDone={() => setWelcomeOpen(false)} />
+      {welcomeOpen && user && currentSpaceId && currentSpaceId === searchSpaceId && currentSpace && (
+        <WelcomeModal key={`${user.id}:${currentSpaceId}:${role}`} user={user} space={currentSpace} onDone={() => setWelcomeOpen(false)} />
       )}
     </div>
   );

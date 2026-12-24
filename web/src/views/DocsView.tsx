@@ -64,11 +64,11 @@ cd web && npm install && npm run dev       # UI on :5173
 
 ### Your first five minutes
 
-1. Click **Page** in the sidebar and start writing. Type \`[[\` to link pages, \`/\` for the block menu.
-2. Press **Today** for a daily journal note.
-3. Open **Graph** to watch your knowledge graph grow as you link.
-4. Create a **Notebook**, drop in a PDF, and ask questions with citations.
-5. Enable **Work surfaces** in Settings for Coding, Terminal, 3D, and the Library.
+1. Open **Quick guide** on Home or above your name in the sidebar. Choose your team's workspace if you're looking for an assignment. SET remembers your choice for this account in this browser.
+2. Take the tour or jump straight to a task. To see the steps again, open **Quick guide → Replay tour**. You can exit with Escape. Replaying leaves your pages and progress alone.
+3. Open **My Tasks** for assignments and to-dos. Return to **Home** to see what’s due next.
+4. If you can write in the workspace, open **Pages → New page**. Type \`[[\` to link pages or \`/\` for the block menu. Sample pages and AI setup are optional.
+5. Switch from **Simple** to **Studio** for tools like Graph and Databases. A workspace owner can enable **Learning Paths** under **Settings → Work surfaces**.
 `,
   },
   {
@@ -188,8 +188,10 @@ The copilot is a real agent, not a chatbot. It streams over an AG-UI-style proto
 ### Human-in-the-loop
 Enable **approval mode** in Settings → Workspace and every write action pauses for your Approve/Reject before touching your data.
 
-### Your mascot
-Settings → **Mascot** designs your desk pet: species, colors, eyes, accessories, name — plus a Randomize dice. It lives in the copilot header everywhere you sign in, blinking while idle, bouncing while the agent talks, and celebrating finished runs. (Mascot concept inspired by the Apache-2.0 OpenMausBot project.)
+### Your bot
+Select the bot on Home or in Copilot, or open **Quick guide → Customize bot**. Choose a character, colors, eyes, an accessory and a name. Try **Randomize** or preview a mood, then choose **Save bot**. Your design follows your account across devices.
+
+Turn off **Show bot** to hide it. Copilot still works. Open **Settings → Bot & mascot** or **Quick guide** to bring the bot back. The mascot concept was inspired by the Apache-2.0 OpenMausBot project.
 `,
   },
   {

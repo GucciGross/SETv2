@@ -1,128 +1,123 @@
 import { driver, type DriveStep } from 'driver.js';
+import { flushSync } from 'react-dom';
 import 'driver.js/dist/driver.css';
 import { api } from './api';
+import { useApp } from '../stores/app';
+import { COPILOT_TOGGLE_SELECTOR, isSetCopilotOpen } from './copilotLauncher';
 
-/**
- * First-run spotlight tour (driver.js — MIT, ~5 KB, no deps).
- * Walks the core loop: navigate -> write -> connect AI -> ask the copilot.
- * Steps target stable selectors; each is skippable and the whole tour is
- * replayable from the dashboard checklist.
- */
+let active: ReturnType<typeof driver> | undefined;
 
-let driverObj: ReturnType<typeof driver> | null = null;
+export function stopTour() {
+  active?.destroy();
+}
 
-// Sidebar-targeted steps need the sidebar visible: expanded rail on desktop,
-// open drawer on mobile. AppShell owns that state and listens for these events.
-const inSidebar = (el: Element | null | undefined) => !!el?.closest('[data-tour-sidebar]');
-const emitSidebar = (detail: { open?: boolean; restore?: boolean }) =>
+function revealSidebar(detail: boolean) {
   window.dispatchEvent(new CustomEvent('set:tour-sidebar', { detail }));
+}
 
-export const TOUR_STEPS: (DriveStep & { mobile?: boolean })[] = [
-  {
-    element: '[data-tour="space-switcher"]',
-    popover: {
-      title: 'Workspaces',
-      description: 'Everything lives in a workspace. Switch between them, or create a new one for a different team or project.',
-      side: 'bottom',
-      align: 'start',
-    },
-  },
-  {
-    element: '[data-tour="new-page"]',
-    popover: {
-      title: 'Write a page',
-      description: 'Rich markdown, wiki links with [[double brackets]], checkboxes, code, math, diagrams. Pages link into a knowledge graph automatically.',
-      side: 'bottom',
-      align: 'start',
-    },
-  },
-  {
-    element: '[data-tour="nav"]',
-    popover: {
-      title: 'Knowledge core',
-      description: 'Graph view, notebooks (research with citations), databases (table, kanban, calendar) and My Tasks. Optional work surfaces — coding, terminal, 3D — toggle in Settings.',
-      side: 'right',
-      align: 'start',
-    },
-  },
-  {
-    // the floating copilot launcher (CopilotKit's popup toggle)
-    element: "[data-slot='chat-toggle-button']",
-    popover: {
-      title: 'The copilot',
-      description: 'Copilot can search your workspace and help you write notes. You can connect it later in Settings → AI Providers.',
-      side: 'top',
-      align: 'end',
-    },
-  },
-  {
-    element: '[data-tour="checklist"]',
-    popover: {
-      title: 'You are in control',
-      description: 'You can revisit setup or replay this tour from Getting started on your dashboard.',
-      side: 'top',
-      align: 'center',
-    },
-  },
-];
+/** Keep every stop on a real, reachable control. Studio groups can be collapsed
+ * and Learning Paths is optional. No account or workspace text goes into driver HTML. */
+function visibleSteps(sidebar: HTMLElement): DriveStep[] {
+  const { currentSpaceId, spaces, surfaces } = useApp.getState();
+  const space = spaces.find(s => s.id === currentSpaceId);
+  const editor = space?.role === 'owner' || space?.role === 'editor';
+  const canWrite = editor || space?.permissions?.includes('pages');
+  const steps: DriveStep[] = [];
+  function stop(id: string, title: string, description: string) {
+    const element = sidebar.querySelector<HTMLElement>('[data-tour="' + id + '"]');
+    if (!element?.getClientRects().length) return;
+    steps.push({ element, popover: { title, description, side: 'right', align: 'center' } });
+  }
 
-/** Starts the walkthrough. Returns what actually happened so callers (the
- * chat's start_tour tool card shows it verbatim) can see failures instead of
- * silently no-oping: driver mounts nothing when the filtered step list is
- * empty, and a throw inside the deferred begin() used to vanish. */
+  stop('space-switcher', 'Check your workspace', spaces.length > 1
+    ? 'Choose your team here to see its pages and assignments. SET remembers your choice on this device.'
+    : 'This is where you’re working. If you join another workspace, use this menu to switch between them.');
+  stop('mode', 'Choose your tools', 'Simple keeps everyday tools in view. Switch to Studio for more tools like Graph and Databases. Your work stays in place.');
+  stop('home', 'Start at Home', surfaces.paths
+    ? 'Come back here to see what’s due and pick up your next lesson. Select the bot by your greeting to change its look.'
+    : 'Come back here for open tasks and recent pages. You can personalize the bot beside your greeting.');
+  stop('tasks', 'Find your work', surfaces.paths
+    ? 'My Tasks brings your assignments and to-do list together. Open an assignment to start or resume it.'
+    : 'My Tasks collects your open to-dos. Select a task to jump back to its page.');
+  stop('pages', canWrite ? 'Write a page' : 'Read shared pages', canWrite
+    ? 'Open Pages, then choose New page. Give your note a title and type your first line. SET saves as you write.'
+    : 'Open Pages to read your team’s notes and guides. Use Search workspace to find a specific topic.');
+  if (surfaces.paths) {
+    stop('paths', editor ? 'Build a learning path' : 'Explore learning paths', editor
+      ? 'Use New path to put pages in order, or Import training to turn a document into lessons. Review the path before assigning it.'
+      : space?.procedureManager
+        ? 'Open Team follow-up to find approved procedures for the groups you manage.'
+        : 'A path puts lessons in order. Pick one to see its steps and what you’ve already finished.');
+  } else {
+    stop('notebooks', 'Find study materials', 'Notebooks group sources and study materials by subject. Open one to read its sources together.');
+  }
+  stop('guide', 'Come back anytime', 'Open Quick guide to replay the tour, jump to a task or customize your bot. You can also find it beside your greeting on Home.');
+  return steps;
+}
+
+/** The guide, checklist and Copilot all run this tour locally. */
 export function startTour(): { started: boolean; steps: number; error?: string } {
-  try {
-    if (driverObj) {
-      driverObj.destroy();
-      driverObj = null;
-    }
-    const steps = TOUR_STEPS.map(({ mobile, ...s }) => s).filter((s) => s.element && document.querySelector(s.element as string));
-    if (!steps.length) {
-      return { started: false, steps: 0, error: 'no tour elements found on this screen' };
-    }
-    const begin = () => {
-      try {
-        driverObj = driver({
-          showProgress: true,
-          progressText: '{current} / {total}',
-          nextBtnText: 'Next',
-          prevBtnText: 'Back',
-          doneBtnText: 'Done',
-          allowClose: true,
-          stagePadding: 8,
-          stageRadius: 12,
-          overlayColor: 'rgba(4, 6, 12, 0.72)',
-          popoverClass: 'set-tour-popover',
-          onHighlightStarted: (element) => emitSidebar({ open: inSidebar(element) }),
-          onDestroyed: () => {
-            emitSidebar({ restore: true });
-            void api.put('/users/onboarding', { tourDone: true }).catch(() => {});
-          },
-          steps,
-        });
-        driverObj.drive();
-      } catch (e: any) {
-        console.error('[tour] drive failed', e);
-        driverObj = null;
-        throw e;
+  const sidebar = document.querySelector<HTMLElement>('[data-tour-sidebar]');
+  if (!sidebar || document.querySelector('dialog[open]')) {
+    return { started: false, steps: 0, error: 'Open a workspace and close any dialog before starting the tour.' };
+  }
+  stopTour();
+  const user = useApp.getState().user;
+  const scroll = sidebar.querySelector<HTMLElement>('.set-sidebar-scroll');
+  const previousTop = scroll?.scrollTop ?? 0;
+  const previousFocus = document.activeElement;
+  const restore = () => {
+    active = undefined;
+    revealSidebar(false);
+    requestAnimationFrame(() => {
+      if (active) return;
+      if (scroll) scroll.scrollTop = previousTop;
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected && previousFocus !== document.body) {
+        previousFocus.focus({ preventScroll: true });
       }
-    };
-    // if the tour opens on a sidebar step, let the sidebar slide open before the first highlight lands
-    const first = steps[0]?.element ? document.querySelector(steps[0].element as string) : null;
-    if (inSidebar(first)) {
-      emitSidebar({ open: true });
-      setTimeout(() => {
-        try {
-          begin();
-        } catch (e: any) {
-          console.error('[tour] start failed', e);
-        }
-      }, 300);
-    } else {
-      begin();
-    }
+    });
+  };
+  try {
+    const toggle = document.querySelector<HTMLButtonElement>(COPILOT_TOGGLE_SELECTOR);
+    if (toggle && isSetCopilotOpen(toggle)) toggle.click();
+    // Measure after React renders the expanded rail or phone drawer.
+    flushSync(() => revealSidebar(true));
+    const steps = visibleSteps(sidebar);
+    if (!steps.length) throw new Error('No tour controls found on this screen.');
+    active = driver({
+      showProgress: true, progressText: '{{current}} of {{total}}',
+      nextBtnText: 'Next', prevBtnText: 'Back', doneBtnText: 'Done',
+      allowClose: true, disableActiveInteraction: true, overlayClickBehavior: 'close',
+      animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      duration: 180, stagePadding: 4, stageRadius: 10,
+      overlayColor: 'rgb(4, 6, 12)', overlayOpacity: .7,
+      popoverClass: 'set-tour-popover',
+      onHighlightStarted: element => {
+        if (element && scroll?.contains(element)) element.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      },
+      onPopoverRender: popover => {
+        popover.closeButton.setAttribute('aria-label', 'Exit tour');
+        popover.wrapper.setAttribute('aria-live', 'polite');
+        // Driver focuses the first DOM button (Close) after this hook. Let
+        // Enter advance the tour and keep Escape and Tab available throughout.
+        queueMicrotask(() => popover.nextButton.focus({ preventScroll: true }));
+      },
+      onDoneClick: (_, __, { driver }) => {
+        driver.destroy();
+        if (!user || user.onboarding?.tourDone || useApp.getState().user?.id !== user.id) return;
+        void api.put('/users/onboarding', { tourDone: true }).then(() => {
+          useApp.setState(s => s.user?.id === user.id
+            ? { user: { ...s.user, onboarding: { ...s.user.onboarding, tourDone: true } } } : s);
+        }).catch(() => { /* A missing completion flag never blocks replay. */ });
+      },
+      onDestroyed: restore,
+      steps,
+    });
+    active.drive();
     return { started: true, steps: steps.length };
-  } catch (e: any) {
-    return { started: false, steps: 0, error: e?.message ?? String(e) };
+  } catch (error) {
+    if (active?.isActive()) stopTour();
+    else restore();
+    return { started: false, steps: 0, error: error instanceof Error ? error.message : String(error) };
   }
 }

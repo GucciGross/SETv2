@@ -1,9 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, GraduationCap, HardDrive, MessageCircle, Users, Wrench } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useApiResource } from '../../lib/useApiResource';
-import { useApp, type User } from '../../stores/app';
-import Mascot, { DEFAULT_MASCOT, type MascotConfig } from '../Mascot';
+import { useApp, type Space, type User } from '../../stores/app';
+import { startTour } from '../../lib/tour';
+import { toast } from '../Toast';
+import QuickGuide from './QuickGuide';
 import CodexSettings from '../copilot/CodexSettings';
 import ModelSettings from '../ModelSettings';
 import LocalSetup from './LocalSetup';
@@ -15,22 +19,24 @@ const starters = [
   { id: 'builder', icon: Wrench, title: 'Engineering', detail: 'Runbooks and technical docs' },
 ] as const;
 type Starter = typeof starters[number]['id'];
-type Step = 'starter' | 'choose' | 'chatgpt' | 'local';
-interface Props { user: User; spaceId: string; role: string; onDone: () => void }
+type Step = 'guide' | 'starter' | 'choose' | 'chatgpt' | 'local';
+interface Props { user: User; space: Space; onDone: () => void }
 
-export default function WelcomeModal({ user, spaceId, role, onDone }: Props) {
+export default function WelcomeModal({ user, space, onDone }: Props) {
+  const { id: spaceId, role } = space;
+  const navigate = useNavigate();
   const canEdit = role === 'owner' || role === 'editor';
   const offerStarter = canEdit && !user.onboarding?.seededSpaces?.includes(spaceId);
-  const [step, setStep] = useState<Step>(offerStarter ? 'starter' : 'choose');
+  const [step, setStep] = useState<Step>('guide');
   const [picked, setPicked] = useState<Starter>();
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<'starter' | 'welcome'>();
   const seeded = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const mascot = (user as User & { mascot?: MascotConfig }).mascot ?? DEFAULT_MASCOT;
+  const pending = useRef<string>();
   const codexBack = useRef<HTMLButtonElement>(null);
   // Only read deployment metadata until someone asks to connect an account.
-  const codex = useApiResource<{ available: boolean; deploymentMode: string }>('/codex/capabilities');
+  const codex = useApiResource<{ available: boolean; deploymentMode: string }>(step === 'guide' ? null : '/codex/capabilities');
   const personal = codex.data?.available && codex.data.deploymentMode === 'self-hosted';
 
   useLayoutEffect(() => {
@@ -44,8 +50,23 @@ export default function WelcomeModal({ user, spaceId, role, onDone }: Props) {
     el.querySelector('h2')?.focus({ preventScroll: true });
   }, [step]);
 
-  async function finish(starter: Starter | null | undefined = picked) {
+  function leave(destination?: string) {
+    if (destination === 'tour') {
+      // Close the native dialog before the spotlight takes keyboard focus.
+      flushSync(onDone);
+      const result = startTour();
+      if (!result.started) toast('Couldn’t start the tour. Open Quick guide to try again.', 'error');
+      return;
+    }
+    onDone();
+    if (destination) navigate('/app/space/' + spaceId + destination);
+  }
+
+  async function finish(starter: Starter | null | undefined = picked, destination?: string) {
     if (saving) return;
+    // Replaying or dismissing the guide never seeds content or resets preferences.
+    if (!starter && user.onboarding?.welcomed) return leave(destination);
+    pending.current = destination;
     setSaving(true);
     setFailed(undefined);
     const current = () => useApp.getState().user?.id === user.id && useApp.getState().currentSpaceId === spaceId;
@@ -62,7 +83,7 @@ export default function WelcomeModal({ user, spaceId, role, onDone }: Props) {
       const result = await api.put<{ onboarding: User['onboarding'] }>('/users/onboarding', patch);
       if (!current()) return;
       useApp.setState(s => ({ user: { ...s.user!, onboarding: { ...s.user?.onboarding, ...result.onboarding, ...patch } } }));
-      onDone();
+      leave(destination);
     } catch {
       setFailed(starter && !seeded.current ? 'starter' : 'welcome');
     } finally {
@@ -71,7 +92,12 @@ export default function WelcomeModal({ user, spaceId, role, onDone }: Props) {
   }
 
   const skipStarter = () => { setPicked(undefined); setStep('choose'); };
-  const back = step === 'starter' ? skipStarter : () => setStep(step === 'choose' ? 'starter' : 'choose');
+  const back = () => {
+    if (step === 'starter' || (step === 'choose' && !offerStarter)) {
+      setPicked(undefined);
+      setStep('guide');
+    } else setStep(step === 'choose' ? 'starter' : 'choose');
+  };
   const heading = 'set-display text-[1.75rem] sm:text-[2rem] focus:outline-none';
   const choice = 'group flex w-full items-center gap-3 rounded-xl border border-set-border p-3.5 text-left motion-safe:transition-colors hover:border-set-accent/70 hover:bg-set-panel2/60';
   const options = [
@@ -83,22 +109,29 @@ export default function WelcomeModal({ user, spaceId, role, onDone }: Props) {
   ];
 
   return <dialog ref={dialog} aria-labelledby={step === 'chatgpt' ? 'personal-codex-heading' : 'welcome-heading'}
-    className="set-onboarding set-card m-auto w-[min(34rem,calc(100%-1.5rem))] max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain p-0 text-left text-set-text backdrop:bg-black/60"
+    className="set-onboarding set-card m-auto w-[min(34rem,calc(100%-1.5rem))] max-h-[calc(100dvh-1.5rem)] max-w-none overflow-y-auto overscroll-contain p-0 text-left text-set-text backdrop:bg-black/60"
     onKeyDown={e => e.stopPropagation()}
     onCancel={e => {
       e.preventDefault();
       if (saving || failed) return;
-      if (step === 'chatgpt') codexBack.current?.click();
-      else if (step !== 'choose' || offerStarter) back();
+      if (step === 'guide') void finish(null);
+      else if (step === 'chatgpt') codexBack.current?.click();
+      else back();
     }}>
-    <div className="p-5 sm:p-7">
+    <div className="p-4 sm:p-7">
       <fieldset key={step} disabled={saving || !!failed} className="set-onboarding-step min-w-0">
+        {step === 'guide' && <QuickGuide user={user} space={space} onSetup={() => setStep(offerStarter ? 'starter' : 'choose')}
+          onFinish={destination => void finish(null, destination)} />}
+        {(step === 'local' || step === 'choose' || step === 'starter') && (
+          <button type="button" onClick={back} className="-mt-2 mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-set-dim hover:text-set-text">
+            <ArrowLeft size={16} /> Back
+          </button>
+        )}
         {step === 'starter' && <>
           <div className="mb-5 flex items-center gap-3">
-            {mascot.enabled !== false && <span aria-hidden="true"><Mascot config={mascot} mood="celebrating" size={54} /></span>}
             <div>
-              <h2 id="welcome-heading" tabIndex={-1} className={heading}>Welcome to SET</h2>
-              <p className="mt-1 text-sm text-set-dim">Choose starter pages for this workspace or skip this step.</p>
+              <h2 id="welcome-heading" tabIndex={-1} className={heading}>Starter pages</h2>
+              <p className="mt-1 text-sm text-set-dim">Choose sample pages to add to <strong>{space.name}</strong> when you finish setup. Everyone in this workspace can see them.</p>
             </div>
           </div>
           <div className="grid gap-2 sm:grid-cols-2 sm:gap-3">
@@ -123,11 +156,6 @@ export default function WelcomeModal({ user, spaceId, role, onDone }: Props) {
             </button>
           </div>
         </>}
-        {(step === 'local' || (step === 'choose' && offerStarter)) && (
-          <button type="button" onClick={back} className="-mt-2 mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-set-dim hover:text-set-text">
-            <ArrowLeft size={16} /> Back
-          </button>
-        )}
         {step === 'choose' && <>
           <h2 id="welcome-heading" tabIndex={-1} className={heading}>Choose how to use AI</h2>
           <p className="mb-5 mt-2 text-sm text-set-dim">AI is optional. Manage connections later in Settings.</p>
@@ -158,7 +186,8 @@ export default function WelcomeModal({ user, spaceId, role, onDone }: Props) {
       {failed && <div className="mt-4 space-y-2">
         <p role="alert" className="text-sm text-set-err">{failed === 'starter' ? 'Couldn’t confirm your starter pages.' : 'Couldn’t save your setup.'} Your connections haven’t been reset.</p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="set-btn-primary min-h-11" onClick={() => void finish()}>Try again</button>
+          <button type="button" className="set-btn-primary min-h-11" onClick={() => void finish(picked, pending.current)}>Try again</button>
+          {failed === 'welcome' && <button type="button" className="set-btn min-h-11" onClick={() => leave(pending.current)}>Continue for now</button>}
           {failed === 'starter' && <button type="button" className="set-btn min-h-11" onClick={() => { setPicked(undefined); void finish(null); }}>Skip starter pages</button>}
         </div>
       </div>}

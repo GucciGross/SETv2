@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  BookOpen, CalendarDays, CloudSun, Dices, FilePlus, GraduationCap, ListTodo, Network, Search, Settings, type LucideIcon,
+  BookOpen, Bot, CalendarDays, CloudSun, Compass, Dices, FilePlus, GraduationCap, ListTodo, Network, Search, Settings, type LucideIcon,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../stores/app';
 import WorkspaceSearch, { type Command } from './WorkspaceSearch';
+import { customizeBot } from './BotCustomizer';
+import { openGuide } from './onboarding/QuickGuide';
 
 export default function CommandPalette({ spaceId }: { spaceId: string }) {
   const [open, setOpen] = useState(false);
@@ -85,6 +87,8 @@ function PaletteDialog({ spaceId, close }: { spaceId: string; close: () => void 
   add(Network, 'Graph', () => navigate(`${base}/graph`));
   add(BookOpen, 'Notebooks', () => navigate(`${base}/notebooks`));
   add(BookOpen, 'Docs', () => navigate(`${base}/docs`));
+  add(Compass, 'Quick guide and tour', openGuide);
+  add(Bot, 'Customize bot and mascot', customizeBot);
   add(Settings, 'Settings', () => navigate(`${base}/settings`));
 
   return (

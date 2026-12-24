@@ -41,8 +41,7 @@ def exercise(pw, root):
     def click(name):
         p.get_by_role('button', name=name, exact=True).click()
 
-    click('Skip setup')
-    click('Continue without AI')
+    click('Skip for now')
     click('Memory')
     for provider, mode, method in [('obsidian', 'plugin', 'Obsidian plugin'),
                                    ('miyo', 'extension', 'Chrome or Edge extension')]:

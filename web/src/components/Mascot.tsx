@@ -35,6 +35,8 @@ interface MascotProps {
   size?: number;
   /** Settings preview renders even when the mascot is turned off. */
   preview?: boolean;
+  /** Character picker thumbnails don't need animation loops. */
+  still?: boolean;
 }
 
 const darken = (hex: string, f = 0.72) => {
@@ -116,14 +118,14 @@ function Accessories({ c, mood }: { c: MascotConfig; mood: MascotMood }) {
 }
 
 /** Morphing blob species — engine-driven, eyes cut as mask holes (lib/bloub.ts). */
-function BloubMascot({ config: c, mood = 'idle', size }: MascotProps) {
+function BloubMascot({ config: c, mood = 'idle', size, still }: MascotProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const paramsRef = useRef<BloubParams>({ ...BLOUB_TARGETS.idle });
   const [frame, setFrame] = useState<BloubFrame>(() => sampleBloub(0.7, BLOUB_TARGETS.idle, c.eyes, mood));
 
   useEffect(() => {
     const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) {
+    if (still || reduced) {
       paramsRef.current = { ...BLOUB_TARGETS[mood] };
       setFrame(sampleBloub(0.7, paramsRef.current, c.eyes, mood));
       return;
@@ -139,7 +141,7 @@ function BloubMascot({ config: c, mood = 'idle', size }: MascotProps) {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [mood, c.eyes]);
+  }, [mood, c.eyes, still]);
 
   const body = darken(c.bodyColor, 0.88);
   return (
@@ -180,23 +182,26 @@ function BloubMascot({ config: c, mood = 'idle', size }: MascotProps) {
   );
 }
 
-export default function Mascot({ config, mood = 'idle', size = 64, preview = false }: MascotProps) {
+export default function Mascot({ config, mood = 'idle', size = 64, preview = false, still = false }: MascotProps) {
+  // A preview and the saved bot often share a species but have different colors.
+  const gradient = useId().replace(/[^a-zA-Z0-9]/g, '');
   const [blink, setBlink] = useState(false);
   useEffect(() => {
-    if (config.eyes === 'visor') return;
+    if (still || config.eyes === 'visor' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    let reopen: ReturnType<typeof setTimeout>;
     const t = setInterval(
       () => {
         setBlink(true);
-        setTimeout(() => setBlink(false), 130);
+        reopen = setTimeout(() => setBlink(false), 130);
       },
       2600 + Math.random() * 3000
     );
-    return () => clearInterval(t);
-  }, [config.eyes]);
+    return () => { clearInterval(t); clearTimeout(reopen); };
+  }, [still, config.eyes]);
 
   // hooks above stay unconditional; hiding is a pure render concern
   if (!preview && config.enabled === false) return null;
-  if (config.species === 'bloub') return <BloubMascot config={config} mood={mood} size={size} />;
+  if (config.species === 'bloub') return <BloubMascot config={config} mood={mood} size={size} still={still} />;
 
   const c = config;
   const body = darken(c.bodyColor, 0.92);
@@ -241,13 +246,13 @@ export default function Mascot({ config, mood = 'idle', size = 64, preview = fal
       width={size}
       height={size}
       viewBox="0 0 100 100"
-      className={animClass}
+      className={still ? undefined : animClass}
       role="img"
       aria-label={`${c.name} the ${c.species}`}
       style={{ overflow: 'visible' }}
     >
       <defs>
-        <radialGradient id={`mg-${c.species}`} cx="38%" cy="30%" r="80%">
+        <radialGradient id={`mg-${gradient}`} cx="38%" cy="30%" r="80%">
           <stop offset="0%" stopColor={bodyLight} />
           <stop offset="100%" stopColor={body} />
         </radialGradient>
@@ -268,7 +273,7 @@ export default function Mascot({ config, mood = 'idle', size = 64, preview = fal
           <path d="M 28.5 28 L 25.5 19.5 L 36 25 Z" fill={lighten(accent, 0.5)} />
           <path d="M 71.5 28 L 74.5 19.5 L 64 25 Z" fill={lighten(accent, 0.5)} />
           {/* body */}
-          <ellipse cx={50} cy={54} rx={27} ry={30} fill={`url(#mg-${c.species})`} stroke={darken(body, 0.75)} strokeWidth={2} />
+          <ellipse cx={50} cy={54} rx={27} ry={30} fill={`url(#mg-${gradient})`} stroke={darken(body, 0.75)} strokeWidth={2} />
           {/* whiskers */}
           <g stroke={darken(body, 0.55)} strokeWidth={1.2} strokeLinecap="round" opacity={0.85}>
             <line x1={20} y1={52} x2={9} y2={50} />
@@ -288,14 +293,14 @@ export default function Mascot({ config, mood = 'idle', size = 64, preview = fal
           <circle cx={24} cy={26} r={7.5} fill={lighten(accent, 0.45)} />
           <circle cx={76} cy={26} r={7.5} fill={lighten(accent, 0.45)} />
           {/* body */}
-          <ellipse cx={50} cy={56} rx={25} ry={28} fill={`url(#mg-${c.species})`} stroke={darken(body, 0.75)} strokeWidth={2} />
+          <ellipse cx={50} cy={56} rx={25} ry={28} fill={`url(#mg-${gradient})`} stroke={darken(body, 0.75)} strokeWidth={2} />
         </g>
       )}
       {c.species === 'blob' && (
         <g>
           <path
             d="M 50 24 C 72 22 84 38 82 56 C 80 76 66 86 50 85 C 33 84 18 74 18 55 C 18 37 30 26 50 24 Z"
-            fill={`url(#mg-${c.species})`}
+            fill={`url(#mg-${gradient})`}
             stroke={darken(body, 0.75)}
             strokeWidth={2}
           />
@@ -306,7 +311,7 @@ export default function Mascot({ config, mood = 'idle', size = 64, preview = fal
       {c.species === 'bot' && (
         <g>
           {/* body capsule */}
-          <rect x={22} y={26} width={56} height={58} rx={19} fill={`url(#mg-${c.species})`} stroke={darken(body, 0.75)} strokeWidth={2} />
+          <rect x={22} y={26} width={56} height={58} rx={19} fill={`url(#mg-${gradient})`} stroke={darken(body, 0.75)} strokeWidth={2} />
           {/* chest light */}
           <rect x={41} y={70} width={18} height={4.5} rx={2.2} fill={accent} opacity={0.75} />
           <circle cx={50} cy={72.2} r={1.4} fill={lighten(accent, 0.6)} className={mood === 'thinking' ? 'mascot-antenna-dot' : ''} />
@@ -326,7 +331,7 @@ export default function Mascot({ config, mood = 'idle', size = 64, preview = fal
           <path d="M 27 28 q -12 4 -10 26 q 1 8 8 7 q 5 -1 6 -9 z" fill={darken(body, 0.8)} stroke={darken(body, 0.65)} strokeWidth={1.5} />
           <path d="M 73 28 q 12 4 10 26 q -1 8 -8 7 q -5 -1 -6 -9 z" fill={darken(body, 0.8)} stroke={darken(body, 0.65)} strokeWidth={1.5} />
           {/* body + snout patch */}
-          <ellipse cx={50} cy={54} rx={27} ry={30} fill={`url(#mg-${c.species})`} stroke={darken(body, 0.75)} strokeWidth={2} />
+          <ellipse cx={50} cy={54} rx={27} ry={30} fill={`url(#mg-${gradient})`} stroke={darken(body, 0.75)} strokeWidth={2} />
           <ellipse cx={50} cy={61} rx={13} ry={10} fill={lighten(c.bodyColor, 0.6)} opacity={0.9} />
           <ellipse cx={50} cy={50} rx={5.5} ry={4} fill={ink} opacity={0.9} />
           {/* paw pads */}
@@ -345,7 +350,7 @@ export default function Mascot({ config, mood = 'idle', size = 64, preview = fal
           <path d="M 29 29 L 25 16 L 37 24 Z" fill={accent} opacity={0.85} />
           <path d="M 71 29 L 75 16 L 63 24 Z" fill={accent} opacity={0.85} />
           {/* body + white muzzle */}
-          <ellipse cx={50} cy={54} rx={26} ry={29} fill={`url(#mg-${c.species})`} stroke={darken(body, 0.75)} strokeWidth={2} />
+          <ellipse cx={50} cy={54} rx={26} ry={29} fill={`url(#mg-${gradient})`} stroke={darken(body, 0.75)} strokeWidth={2} />
           <path d="M 38 56 q 12 12 24 0 q -4 10 -12 10 q -8 0 -12 -10 z" fill={lighten(c.bodyColor, 0.62)} opacity={0.92} />
         </g>
       )}
@@ -357,7 +362,7 @@ export default function Mascot({ config, mood = 'idle', size = 64, preview = fal
           <path d="M 24 54 q -10 6 -4 16 q 4 6 10 2 z" fill={darken(body, 0.85)} stroke={darken(body, 0.7)} strokeWidth={1.4} className={mood === 'celebrating' ? 'mascot-wing' : ''} />
           <path d="M 76 54 q 10 6 4 16 q -4 6 -10 2 z" fill={darken(body, 0.85)} stroke={darken(body, 0.7)} strokeWidth={1.4} className={mood === 'celebrating' ? 'mascot-wing' : ''} />
           {/* round body */}
-          <circle cx={50} cy={54} r={28} fill={`url(#mg-${c.species})`} stroke={darken(body, 0.75)} strokeWidth={2} />
+          <circle cx={50} cy={54} r={28} fill={`url(#mg-${gradient})`} stroke={darken(body, 0.75)} strokeWidth={2} />
           {/* beak */}
           <path d="M 45 53 L 55 53 L 50 61 Z" fill={accent} stroke={darken(accent, 0.75)} strokeWidth={1.2} />
           {/* tail feathers */}
@@ -378,7 +383,7 @@ export default function Mascot({ config, mood = 'idle', size = 64, preview = fal
           <path d="M 38 28 q -4 -10 -1 -14" stroke={lighten(accent, 0.3)} strokeWidth={4} fill="none" strokeLinecap="round" />
           <path d="M 62 28 q 4 -10 1 -14" stroke={lighten(accent, 0.3)} strokeWidth={4} fill="none" strokeLinecap="round" />
           {/* body */}
-          <ellipse cx={50} cy={54} rx={26} ry={29} fill={`url(#mg-${c.species})`} stroke={darken(body, 0.75)} strokeWidth={2} />
+          <ellipse cx={50} cy={54} rx={26} ry={29} fill={`url(#mg-${gradient})`} stroke={darken(body, 0.75)} strokeWidth={2} />
           {/* nostrils */}
           <circle cx={45} cy={51} r={1.3} fill={ink} opacity={0.8} />
           <circle cx={55} cy={51} r={1.3} fill={ink} opacity={0.8} />
@@ -396,7 +401,7 @@ export default function Mascot({ config, mood = 'idle', size = 64, preview = fal
           {/* translucent floaty body with wavy hem */}
           <path
             d="M 50 22 C 70 22 80 36 80 54 L 80 78 Q 75 72 70 78 Q 65 84 60 78 Q 55 72 50 78 Q 45 84 40 78 Q 35 72 30 78 Q 26 82 22 79 L 22 54 C 22 36 30 22 50 22 Z"
-            fill={`url(#mg-${c.species})`}
+            fill={`url(#mg-${gradient})`}
             stroke={darken(body, 0.75)}
             strokeWidth={2}
             opacity={0.94}
