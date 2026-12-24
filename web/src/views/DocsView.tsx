@@ -189,7 +189,13 @@ The copilot is a real agent, not a chatbot. It streams over an AG-UI-style proto
 Enable **approval mode** in Settings → Workspace and every write action pauses for your Approve/Reject before touching your data.
 
 ### Your bot
-Select the bot on Home or in Copilot, or open **Quick guide → Customize bot**. Choose a character, colors, eyes, an accessory and a name. Try **Randomize** or preview a mood, then choose **Save bot**. Your design follows your account across devices.
+Select the bot on Home or in Copilot, or open **Quick guide → Customize bot**. Try a starter look, then choose a character, face, gear and colors. Use the arrows below your bot to change the scene. **Lock for randomize** keeps your character while you try new combinations. Undo and redo work until you leave the editor.
+
+Choose **Keep look** to add a design to **My looks**. You can keep up to 12 designs. To remove one, select it and choose **Remove look**. **Save bot** saves the current design, your collection and your preferences to your account. Close the editor to discard changes.
+
+Use **Download bot** to save a portrait, a transparent sticker or all four moods in a ZIP. Downloads use your preview, even before you save it.
+
+Under **Looks**, turn off **Celebrate progress and suggest my next task** to keep your bot on Home and in Copilot without learning tips. Turn off **Animate** to keep your bot still.
 
 Turn off **Show bot** to hide it. Copilot still works. Open **Settings → Bot & mascot** or **Quick guide** to bring the bot back. The mascot concept was inspired by the Apache-2.0 OpenMausBot project.
 `,

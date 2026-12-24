@@ -6,6 +6,7 @@ import { lessonUrl, nextLesson, pathUrl, practiceUrl, saveStep, type LearningPat
 import { useApiResource } from '../lib/useApiResource';
 import { useApp } from '../stores/app';
 import LessonMeter from './LessonMeter';
+import { LessonCheer, PathMilestone } from './LearningMilestone';
 import { StudyNote, type NoteGuard } from './StudyNotes';
 
 interface LessonProps {
@@ -105,7 +106,7 @@ function LessonProgress({ spaceId, pageId, pathId, index, onProgress, noteGuard 
   const pages = useApp(s => s.pages);
   const pathsEnabled = useApp(s => s.surfaces.paths);
   const titles = useMemo(() => new Map(pages.map(p => [p.id, p.title || 'Untitled'])), [pages]);
-  const [save, setSave] = useState<'idle' | 'saving' | 'failed' | 'changed'>('idle');
+  const [save, setSave] = useState<'idle' | 'saving' | 'completed' | 'failed' | 'changed'>('idle');
   const inFlight = useRef(false);
   const [motion, setMotion] = useState(false);
 
@@ -141,7 +142,7 @@ function LessonProgress({ spaceId, pageId, pathId, index, onProgress, noteGuard 
         ...current,
         progress: [...current.progress.filter(p => p.item_index !== index), { item_index: index, done: !completed }],
       }));
-      setSave('idle');
+      setSave(completed ? 'idle' : 'completed');
     } catch (reason) {
       setSave(reason instanceof ApiError && reason.status === 409 ? 'changed' : 'failed');
     } finally {
@@ -188,11 +189,13 @@ function LessonProgress({ spaceId, pageId, pathId, index, onProgress, noteGuard 
           to={practiceUrl(spaceId, pathId)}>Open practice <ArrowRight size={15} aria-hidden /></Link>}
         {next >= 0 && !busy && <Link to={lessonUrl(spaceId, pathId, path.items[next].pageId, next)}
           className="set-lesson-next inline-flex min-h-11 min-w-0 items-center gap-1.5 font-semibold underline-offset-4 hover:underline">
+          {save === 'completed' && <LessonCheer spaceId={spaceId}/>}
           <span className="shrink-0 font-normal text-set-dim">Next lesson</span>
           <ArrowRight size={15} className="shrink-0 text-set-accent" aria-hidden />
           <span className="min-w-0 break-words">{titles.get(path.items[next].pageId)}</span>
         </Link>}
       </div>
+      {finished && save === 'completed' && <PathMilestone spaceId={spaceId} pathId={pathId} count={count}/>}
     </section>
   );
 }

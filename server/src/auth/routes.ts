@@ -13,6 +13,7 @@ import { presentedSession, revokeSession } from './session.js';
 import { delegatedUser } from '../lib/delegation.js';
 import { isCloud } from '../lib/cloud-access.js';
 import { previewEnabled, CLOUD_NOT_READY } from './preview.js';
+import { mascotInput } from './mascot.js';
 
 const newPassword = z.string().min(8).max(200).refine(p => Buffer.byteLength(p) <= 72,
   'Use at least 8 characters and at most 72 UTF-8 bytes.');
@@ -269,14 +270,21 @@ export async function authRoutes(app: FastifyInstance) {
   app.put('/users/mascot', async (req, reply) => {
     const user = await requireUser(req, reply);
     if (!user) return;
-    const body = z.object({
-      name: z.string().min(1).max(40),
-      species: z.enum(['bot', 'cat', 'blob', 'mouse', 'dog', 'fox', 'bird', 'dragon', 'ghost', 'bloub']),
-      bodyColor: z.string().regex(/^#[0-9a-fA-F]{6}$/), accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/), eyes: z.enum(['normal', 'happy', 'sleepy', 'visor']),
-      accessory: z.enum(['none', 'antenna', 'halo', 'headphones', 'hardhat', 'party', 'scarf', 'bow']), enabled: z.boolean().optional(),
-    }).parse(req.body);
-    await q(`UPDATE users SET mascot = $2 WHERE id = $1`, [user.id, JSON.stringify(body)]);
-    return { mascot: body };
+    const parsed = mascotInput.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'Check your bot settings and saved looks.' });
+    const { revision, ...body } = parsed.data;
+    // One account, one atomic edit. An older client has no shelf to send.
+    // Replaying the exact same save after a lost reply is safe on any device.
+    const saved = await one<{ mascot: unknown }>(
+      `UPDATE users SET mascot = CASE WHEN mascot = (mascot || $2::jsonb) THEN mascot
+         ELSE COALESCE(mascot, '{}'::jsonb) || $2::jsonb ||
+              jsonb_build_object('revision', COALESCE((mascot->>'revision')::bigint, 0) + 1)
+       END
+       WHERE id = $1 AND ($3::bigint IS NULL OR COALESCE((mascot->>'revision')::bigint, 0) = $3
+                          OR mascot = (mascot || $2::jsonb))
+       RETURNING mascot`, [user.id, JSON.stringify(body), revision ?? null]);
+    if (!saved) return reply.code(409).send({ error: 'Your bot changed on another device. Load the latest design.' });
+    return saved;
   });
   app.get('/users/preferences', async (req, reply) => {
     const user = await requireUser(req, reply);

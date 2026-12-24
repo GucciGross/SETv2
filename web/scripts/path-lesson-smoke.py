@@ -28,6 +28,8 @@ approved = f'/app/space/{space}/paths?path={course}&edition={edition}'
 def exercise(browser, role, width):
     page = browser.new_page(viewport={'width': width, 'height': 844}, reduced_motion='reduce', service_workers='block')
     errors, writes, waiting, progress = [], [], [], []
+    task_reads = []
+    tasks_offline = True
     unavailable = True
     opening = True
     steps = (0, 3) if role == 'viewer' else (0,)
@@ -45,6 +47,16 @@ def exercise(browser, role, width):
             return route.continue_()
         if opening and request.method not in ('GET', 'HEAD', 'OPTIONS'):
             errors.append(f'Opening a lesson triggered {request.method} {url.path}')
+        if url.path == f'/api/spaces/{space}/mytasks':
+            assert request.method == 'GET'
+            task_reads.append(url.path)
+            if tasks_offline:
+                return route.fulfill(status=503, json={'error': 'Offline'})
+            return route.fulfill(json={'tasks': [], 'paths': [
+                dict(id='next', title='Check stock', done=0, total=1, nextPageId=lab, nextPageTitle='Lab checklist', nextIndex=0)]})
+        if url.path == f'/api/spaces/{space}/procedure-tasks':
+            assert request.method == 'GET'
+            return route.fulfill(json={'tasks': []})
         if url.path == f'/api/paths/{course}/progress':
             assert request.method == 'POST'
             writes.append(request.post_data_json)
@@ -72,7 +84,7 @@ def exercise(browser, role, width):
                 return route.fulfill(json={'page': data})
         route.fulfill(json={
             'user': {'id': 'reader', 'name': 'Reader', 'email': 'reader@example.invalid',
-                     'onboarding': {'welcomed': True}, 'mascot': {'enabled': False}},
+                     'onboarding': {'welcomed': True}, 'mascot': None if role == 'viewer' else {'enabled': False}},
             'spaces': [{'id': space, 'name': 'Course', 'kind': 'team', 'role': role}],
             'pages': pages, 'settings': {'surfaces': {'paths': True}}, 'activities': [], 'total': 0,
             'checkpoints': [{'index': 0, 'title': 'Review', 'passed': False, 'attempts': 0, 'code': 'true', 'expect': 'true'}],
@@ -155,6 +167,8 @@ def exercise(browser, role, width):
     expect(meter).to_have_attribute('aria-valuenow', '0')
     waiting.pop().fulfill(status=503, json={'error': 'Offline'})
     expect(bar.get_by_role('alert')).to_contain_text('Could not confirm progress')
+    milestone = page.get_by_role('complementary', name='Learning milestone')
+    expect(milestone).to_have_count(0)
     expect(meter).to_have_attribute('aria-valuenow', '0')
     assert retry.bounding_box() == before, 'Retry moved away from the original action'
     with page.expect_request('**/progress'):
@@ -167,6 +181,8 @@ def exercise(browser, role, width):
     expect(meter).to_have_attribute('aria-valuenow', '1')
     assert meter.evaluate("el => !el.getAnimations({subtree: true}).length")
     expect(next_link).to_have_attribute('href', f'/app/space/{space}/page/{lab}?path={course}&step=2')
+    expect(next_link.locator('svg[role=img]')).to_have_count(1 if role == 'viewer' else 0)
+    assert not task_reads, 'Do not refresh all assignments for an intermediate step'
 
     with page.expect_request('**/progress'):
         bar.get_by_role('button', name='Undo completion').click()
@@ -202,6 +218,17 @@ def exercise(browser, role, width):
         expect(bar.get_by_role('status')).to_have_text('Path complete')
         expect(meter).to_have_attribute('aria-valuenow', '4')
         assert len(writes) == 4, 'Checkpoint completion must not cause a second write'
+        expect(milestone).to_contain_text('You passed every checkpoint')
+        expect(milestone).to_contain_text('Couldn’t check your tasks')
+        tasks_offline = False
+        milestone.get_by_role('button', name='Try again').click()
+        expect(milestone.get_by_role('link')).to_have_attribute('href', f'/app/space/{space}/page/{lab}?path=next&step=0')
+        milestone.get_by_role('button', name='Dismiss milestone').click()
+        expect(milestone).to_have_count(0)
+        assert len(writes) == 4 and len(task_reads) >= 2
+        page.reload(wait_until='domcontentloaded')
+        expect(bar.get_by_role('status')).to_have_text('Path complete')
+        expect(milestone).to_have_count(0)
     assert not errors, errors
     page.close()
 

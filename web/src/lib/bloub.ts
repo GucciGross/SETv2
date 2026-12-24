@@ -13,7 +13,7 @@
  */
 
 export type BloubMood = 'idle' | 'thinking' | 'talking' | 'celebrating';
-export type BloubEyes = 'normal' | 'happy' | 'sleepy' | 'visor';
+export type BloubEyes = import('./botLooks').BotLook['eyes'];
 
 /** Harmonic amplitudes blended per mood — the only mutable animation state. */
 export interface BloubParams {
@@ -131,6 +131,12 @@ function eyeHolePath(eyes: BloubEyes): string {
       return 'M -5.6 0.4 Q 0 -3.6 5.6 0.4 Q 0 -1.6 -5.6 0.4 Z';
     case 'visor':
       return roundedRect(40, 12.5, 6.2);
+    case 'stars':
+      return 'M0 -7 2 -2 7 0 2 2 0 7 -2 2 -7 0 -2 -2Z';
+    case 'hearts':
+      return 'M0 -3 C-6 -10 -11 -1 0 7 C11 -1 6 -10 0 -3Z';
+    case 'bright':
+      return roundedRect(12, 14, 6);
     default: // vertical capsule
       return roundedRect(8.2, 15, 4.1);
   }
@@ -193,7 +199,7 @@ export function sampleBloub(t: number, p: BloubParams, eyes: BloubEyes, mood: Bl
       ? [{ x: CX + gx * 0.4, y: eyeY, rot: 0, open: 1, path: holePath }]
       : [
           { x: CX - 8.5 + gx, y: eyeY + gy, rot: EYE_LEAN, open, path: holePath },
-          { x: CX + 8.5 + gx, y: eyeY + gy, rot: EYE_LEAN, open, path: holePath },
+          { x: CX + 8.5 + gx, y: eyeY + gy, rot: EYE_LEAN, open, path: eyes === 'wink' ? eyeHolePath('happy') : holePath },
         ];
 
   return {

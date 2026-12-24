@@ -14,6 +14,7 @@ import type { SavedTrainingDraft } from '../lib/trainingDrafts';
 import { GameReceipt, type GameResult } from '../components/h5p/TrainingGame';
 import TrainingImport from '../components/TrainingImport';
 import LessonMeter from '../components/LessonMeter';
+import { PathMilestone } from '../components/LearningMilestone';
 import PathAssignment from '../components/PathAssignment';
 import ProcedureUpdate from '../components/ProcedureUpdate';
 import PathEditions, { AssignedEdition } from '../components/PathEditions';
@@ -85,6 +86,7 @@ function PathList({ spaceId, userId, pathsEnabled }: { spaceId: string; userId: 
   const [editing, setEditing] = useState<string | null>(null);
   const [gameResult, setGameResult] = useState<GameResult & { pathId: string }>();
   const [assigning, setAssigning] = useState<string | null>(null);
+  const [finishedPath, setFinishedPath] = useState<string>();
   const [mineOnly, setMineOnly] = useState(false);
   const [query, setQuery] = useState('');
   const paths = data?.paths ?? [];
@@ -258,7 +260,11 @@ function PathList({ spaceId, userId, pathsEnabled }: { spaceId: string; userId: 
           <PathCard key={path.id} path={path} gameResult={gameResult?.pathId === path.id ? gameResult : undefined} titles={titles} assigned={path.assignees.includes(userId)}
             canManage={canManage} busy={!!editing || !!assigning || loading} assigning={assigning === path.id}
             onAssign={open => setAssigning(open ? path.id : null)} onEdit={() => setEditing(path.id)}
-            onChange={patch => changePath(path.id, patch)} onClone={showCreated} reload={reload} />
+            justFinished={finishedPath === path.id}
+            onChange={patch => {
+              setFinishedPath(patch.done_indices?.length === path.items.length ? path.id : undefined);
+              changePath(path.id, patch);
+            }} onClone={showCreated} reload={reload} />
         ))}
       </div>
     </div>
@@ -266,6 +272,7 @@ function PathList({ spaceId, userId, pathsEnabled }: { spaceId: string; userId: 
 }
 
 interface CardProps {
+  justFinished: boolean;
   gameResult?: GameResult;
   path: PathSummary;
   titles: Map<string, string>;
@@ -280,7 +287,7 @@ interface CardProps {
   reload: () => void;
 }
 
-function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigning, onAssign, onEdit, onChange, onClone, reload }: CardProps) {
+function PathCard({ path, justFinished, gameResult, titles, assigned, canManage, busy, assigning, onAssign, onEdit, onChange, onClone, reload }: CardProps) {
   const [saving, setSaving] = useState<number | 'clone' | null>(null);
   const [motion, setMotion] = useState(false);
   const [activitiesOpen, setActivitiesOpen] = useState(false);
@@ -402,6 +409,8 @@ function PathCard({ path, gameResult, titles, assigned, canManage, busy, assigni
           );
         })}
       </ol>}
+      {justFinished && !path.procedure && saving === null && !error && items.length === done.size &&
+        <PathMilestone spaceId={spaceId} pathId={id} count={done.size}/>}
       {items.some((step, index) => step.recall && done.has(index)) &&
         <Link className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium hover:underline underline-offset-4"
           to={practiceUrl(spaceId, id)}>Open practice <ArrowRight size={14} aria-hidden /></Link>}

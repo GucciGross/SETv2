@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import re
 from urllib.parse import urlparse
+from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -336,11 +337,45 @@ def check_bot(page, user, writes):
     name.fill('')
     name.press_sequentially('Clover')
     expect(name).to_have_value('Clover')
+    tabs = editor.get_by_role('tablist')
+    celebrations = editor.get_by_role('checkbox', name='Celebrate progress and suggest my next task')
+    expect(celebrations).to_be_checked()
+    celebrations.uncheck()
+    tabs.get_by_role('tab', name='Looks').focus()
+    page.keyboard.press('ArrowRight')
+    expect(tabs.get_by_role('tab', name='Character')).to_have_attribute('aria-selected', 'true')
     editor.get_by_role('button', name='Fox', exact=True).click()
-    editor.get_by_role('button', name='Honey', exact=True).click()
-    editor.get_by_label('Eyes').select_option('happy')
-    editor.get_by_label('Accessory').select_option('scarf')
+    editor.get_by_role('button', name='Lock for randomize').click()
+    editor.get_by_role('button', name='Randomize', exact=True).click()
     expect(editor.get_by_role('img', name='Clover the fox')).to_be_visible()
+    editor.get_by_role('button', name='Undo', exact=True).click()
+    tabs.get_by_role('tab', name='Colors').click()
+    editor.get_by_role('button', name='Honey', exact=True).click()
+    tabs.get_by_role('tab', name='Face').click()
+    editor.get_by_role('button', name='Happy').click()
+    editor.get_by_role('button', name='Round', exact=True).click()
+    tabs.get_by_role('tab', name='Gear').click()
+    editor.get_by_role('button', name='Beanie').click()
+    editor.get_by_role('button', name='Scarf', exact=True).click()
+    expect(editor.get_by_role('button', name='Scarf', exact=True)).to_be_in_viewport(ratio=0.98)
+    editor.get_by_role('button', name='Keep look').click()
+    tabs.get_by_role('tab', name='Looks').click()
+    editor.get_by_role('group', name='Starter looks').get_by_role('button', name='Pond').click()
+    expect(name).to_have_value('Pond')
+    editor.get_by_role('group', name='My looks').get_by_role('button', name='Clover').click()
+    editor.get_by_role('button', name='Download bot').click()
+    download = page.get_by_role('dialog', name='Download bot')
+    with page.expect_download() as pack:
+        download.get_by_role('button', name='Sticker pack').click()
+    with ZipFile(pack.value.path()) as archive:
+        assert len(archive.namelist()) == 4
+        for mood in ('idle', 'thinking', 'talking', 'celebrating'):
+            image = archive.read(f'Clover-{mood}.png')
+            assert image.startswith(b'\x89PNG') and image[16:24] == (1024).to_bytes(4, 'big') * 2
+    page.keyboard.press('Escape')
+    expect(download).to_have_count(0)
+    expect(editor.get_by_role('img', name='Clover the fox')).to_be_visible()
+    assert len(writes) == 1  # Only the welcome preference, no bot writes before Save.
     save.click()
     expect(editor.get_by_role('alert')).to_contain_text('still here')
     expect(name).to_have_value('Clover')
@@ -349,9 +384,14 @@ def check_bot(page, user, writes):
     expect(home).to_be_focused()
     assert writes[-1] == writes[-2] == ('PUT', mascot, user['mascot'])
     assert user['mascot']['bodyColor'] == '#ffc659'
+    assert user['mascot']['accessory'] == 'beanie' and user['mascot']['outfit'] == 'scarf'
+    assert user['mascot']['glasses'] == 'round' and len(user['mascot']['looks']) == 1
+    assert user['mascot']['milestones'] is False and 'milestones' not in user['mascot']['looks'][0]
     page.reload(wait_until='domcontentloaded')
     expect(home.locator('svg[role=img]')).to_have_attribute('aria-label', 'Clover the fox', timeout=30000)
     home.click()
+    expect(editor.get_by_role('group', name='My looks').get_by_role('button', name='Clover')).to_be_visible()
+    expect(celebrations).not_to_be_checked()
     editor.get_by_role('button', name='Randomize').click()
     page.keyboard.press('Escape')
     assert len(writes) == 3
@@ -366,6 +406,8 @@ def check_bot(page, user, writes):
     expect(name).to_have_value('Clover')
     editor.get_by_role('checkbox', name='Show bot').check()
     editor.get_by_role('button', name='Reset appearance').click()
+    expect(name).to_have_value('Pixel')
+    expect(editor.get_by_role('group', name='My looks').get_by_role('button', name='Clover')).to_be_visible()
     save.click()
     expect(editor).to_have_count(0)
     expect(guide).to_be_visible()

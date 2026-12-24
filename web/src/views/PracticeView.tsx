@@ -7,6 +7,7 @@ import { challengeUrl, ratings, type PlanHint, type Rating, type ScheduledCard }
 import { practiceCalendar } from '../lib/practiceCalendar';
 import { ScheduledQuestion } from '../components/PracticeQuestion';
 import DailyChallenge from '../components/DailyChallenge';
+import LearningMilestone from '../components/LearningMilestone';
 import ReviewPlan from '../components/ReviewPlan';
 import ExtraPractice from '../components/ExtraPractice';
 import { extraQuestions, type PracticePrompt } from '../lib/extraPractice';
@@ -134,6 +135,8 @@ function Practice({ spaceId, scope, challenge }: { spaceId: string; scope: strin
           {reviewed ? (data.path ? 'You’re caught up on this path' : 'You’re caught up') : 'No questions due'}
         </h2>
         {reviewed > 0 && <div className="my-5 text-sm">
+          {!message && <LearningMilestone spaceId={spaceId}
+            message={reviewed === 1 ? 'You finished your review!' : `You reviewed ${reviewed} questions!`}/>}
           <p className="set-kicker">Latest ratings this session</p>
           <dl className="mt-2 grid grid-cols-3 divide-x divide-set-border border-y border-set-border py-4">
             {ratings.map(rating => <div key={rating} className="px-3 first:pl-0 sm:px-6">

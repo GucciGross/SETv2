@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Check, ListOrdered, Repeat2 } from 'lucide-react
 import { dailyRound, ratedAgain, sequenceSteps, type PlanHint, type Rating, type ScheduledCard } from '../lib/DailyRound';
 import { lessonUrl, practiceTime, practiceUrl, reviewPlanUrl } from '../lib/learningPaths';
 import ExtraPractice from './ExtraPractice';
+import LearningMilestone from './LearningMilestone';
 import { ScheduledQuestion } from './PracticeQuestion';
 
 interface Props {
@@ -22,6 +23,7 @@ export default function DailyChallenge({ spaceId, pathId, cards, hints, onStale,
   const [results, setResults] = useState<Result[]>([]);
   const [mode, setMode] = useState<'scheduled' | 'repeat' | 'sequence'>('scheduled');
   const [motion, setMotion] = useState(false);
+  const [finished, setFinished] = useState(false);
   const summary = useRef<HTMLHeadingElement>(null);
   const current = round.at(results.length);
   const last = results.at(-1);
@@ -33,6 +35,7 @@ export default function DailyChallenge({ spaceId, pathId, cards, hints, onStale,
   function advance(dueAt?: string, rating?: Rating, pointer = false) {
     if (!dueAt || !rating) { onStale(); return; }
     setMotion(pointer);
+    setFinished(results.length + 1 === round.length);
     setResults(previous => [...previous, { rating, dueAt }]);
   }
 
@@ -44,9 +47,9 @@ export default function DailyChallenge({ spaceId, pathId, cards, hints, onStale,
   if (mode === 'repeat') return <ExtraPractice spaceId={spaceId}
     questions={misses.map(({ version, intervals, mode, ...prompt }) => ({
       ...prompt, guided: mode === 'retry' || mode === 'guided',
-    }))} onEnd={() => setMode('scheduled')} />;
+    }))} onEnd={() => { setFinished(false); setMode('scheduled'); }} />;
   if (mode === 'sequence' && replay && replay.steps) return <Sequence steps={replay.steps}
-    question={replay.question} onEnd={() => setMode('scheduled')} />;
+    question={replay.question} onEnd={() => { setFinished(false); setMode('scheduled'); }} />;
 
   return <div className="set-view !max-w-[47rem] text-set-text">
     <Link className="inline-flex min-h-11 items-center gap-1.5 text-sm text-set-dim hover:text-set-text" to={back}>
@@ -75,6 +78,7 @@ export default function DailyChallenge({ spaceId, pathId, cards, hints, onStale,
     {current ? <ScheduledQuestion key={current.version} card={current} spaceId={spaceId} advance={advance} /> :
       <section className="mt-7" data-lesson-motion={motion}>
         <h2 ref={summary} tabIndex={-1} className="text-2xl font-semibold focus:outline-none">Round complete</h2>
+        {finished && <LearningMilestone spaceId={spaceId} message="You finished your daily challenge!"/>}
         <p className="mt-2 text-set-dim">
           {misses.length ? 'Give the questions you rated Again another try. Your review times will stay the same.'
             : 'All reviews saved. Check your next review times below.'}

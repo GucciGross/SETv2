@@ -33,6 +33,7 @@ def exercise(browser, mobile):
     page.add_init_script("localStorage.setItem('set_token', 'fixture-only')")
     page.route_web_socket('**/*', lambda socket: None)
     saved, posts, errors, reads = set(), [], [], []
+    suggestions = []
     adaptive = {}
     page.on('pageerror', lambda error: errors.append(str(error)))
 
@@ -58,6 +59,9 @@ def exercise(browser, mobile):
             return route.fulfill(json={'dueAt': (datetime.now(timezone.utc) + timedelta(minutes=delay)).isoformat()})
         if req.method != 'GET':
             errors.append((req.method, url.path))
+        if url.path == f'/api/spaces/{space}/mytasks':
+            suggestions.append(url.path)
+            return route.fulfill(json={'paths': [], 'tasks': [], 'practice': {'due': 1}})
         if url.path in (queue, queue + '/plan'):
             path = dict(parse_qsl(url.query)).get('path')
             reads.append((url.path, path))
@@ -76,7 +80,9 @@ def exercise(browser, mobile):
             return route.fulfill(json={**result, 'items': items})
         route.fulfill(json={
             'user': {'id': 'learner', 'name': 'Learner', 'email': 'learner@example.invalid',
-                     'onboarding': {'welcomed': True}, 'mascot': {'enabled': False}},
+                     'onboarding': {'welcomed': True}, 'mascot': {
+                        'species': 'owl', 'name': 'Maple', 'bodyColor': '#ffc659', 'accentColor': '#df612c',
+                        'eyes': 'normal', 'accessory': 'none', 'milestones': mobile}},
             'spaces': [{'id': space, 'name': 'Workshop', 'kind': 'team', 'role': 'viewer'}],
             'settings': {'surfaces': {'paths': True}}, 'paths': [], 'tasks': [], 'completedToday': 0,
             'practice': {'due': len(cards), 'upcoming': 0, 'nextDueAt': None}, 'pages': [], 'activities': [],
@@ -104,6 +110,7 @@ def exercise(browser, mobile):
         expect(page.get_by_role('heading', name=card['question'])).to_be_focused()
         expect(page.get_by_text(f'Question {turn + 1} of 5')).to_be_visible()
         if turn == 0:
+            suggestions.clear()  # Ignore reads from the My Tasks launch page.
             expect(page.get_by_text('You rated this one Again last time.', exact=False)).to_be_visible()
         if turn == 1:
             expect(page.get_by_text('You can retry it at the end.', exact=False)).to_be_visible()
@@ -128,6 +135,13 @@ def exercise(browser, mobile):
     assert posts[0] == posts[1] and len(posts) == 6
     summary = page.get_by_role('heading', name='Round complete')
     expect(summary).to_be_focused()
+    milestone = page.get_by_role('complementary', name='Learning milestone')
+    if mobile:
+        expect(milestone).to_contain_text('Maple')
+        expect(milestone.get_by_role('link')).to_have_attribute('href', root + '/practice')
+    else:
+        expect(milestone).to_have_count(0)
+        assert not suggestions
     fits()
     button('Retry 1 question').press('Enter')
     expect(page.get_by_role('heading', name=cards[5]['question'])).to_be_focused()
@@ -135,6 +149,7 @@ def exercise(browser, mobile):
     reveal()
     button('Got it').press('Enter')
     expect(summary).to_be_focused()
+    expect(milestone).to_have_count(0)
     button('Rebuild the steps').press('Enter')
     button(steps[2]).press('Enter')
     expect(page.get_by_text('That step comes later.', exact=False)).to_be_visible()

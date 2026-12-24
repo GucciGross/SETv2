@@ -1,5 +1,6 @@
 import H5PCollection from '../components/h5p/H5PCollection';
 import PathLessonBar from '../components/PathLessonBar';
+import LearningMilestone from '../components/LearningMilestone';
 import { useEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -338,6 +339,8 @@ function QuizButton({ pageId, onDeck }: { pageId: string; onDeck: (deckId: strin
 
 /** Runnable milestones (```js "// checkpoint:" blocks) — run, grade, track. */
 function CheckpointsPanel({ pageId, onPassed }: { pageId: string; onPassed: () => void }) {
+  const { spaceId } = useParams();
+  const [finished, setFinished] = useState(false);
   const [checkpoints, setCheckpoints] = useState<any[]>([]);
   const [running, setRunning] = useState<number | null>(null);
   const [lastRun, setLastRun] = useState<Record<number, any>>({});
@@ -349,13 +352,17 @@ function CheckpointsPanel({ pageId, onPassed }: { pageId: string; onPassed: () =
 
   const run = async (index: number) => {
     if (running !== null) return;
+    setFinished(false);
     setRunning(index);
     try {
       const r = await api.post(`/pages/${pageId}/checkpoints/${index}/run`);
       haptic(r?.run?.passed ? [15, 40, 15] : 30);
       setLastRun((prev) => ({ ...prev, [index]: r }));
       load();
-      if (r?.run?.passed && r?.allPassed) onPassed();
+      if (r?.run?.passed && r?.allPassed) {
+        setFinished(checkpoints.some(c => c.index === index && !c.passed));
+        onPassed();
+      }
     } catch (e: any) {
       setLastRun((prev) => ({ ...prev, [index]: { run: { passed: false, actual: e.message, logs: [] } } }));
     } finally {
@@ -411,6 +418,7 @@ function CheckpointsPanel({ pageId, onPassed }: { pageId: string; onPassed: () =
           </div>
         );
       })}
+      {finished && spaceId && <LearningMilestone spaceId={spaceId} message="You passed every checkpoint on this page!"/>}
     </div>
   );
 }

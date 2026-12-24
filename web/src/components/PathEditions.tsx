@@ -5,6 +5,7 @@ import { api, ApiError } from '../lib/api';
 import { assignmentUrl } from '../lib/learningPaths';
 import type { Lesson, PracticeSummary } from '../lib/trainingImport';
 import PracticeTransfer from './PracticeTransfer';
+import LearningMilestone from './LearningMilestone';
 import { useApp } from '../stores/app';
 import type { TNode } from '../lib/markdown';
 import { useApiResource } from '../lib/useApiResource';
@@ -42,6 +43,7 @@ function useEdition(url: string | null, onWorkChanged?: () => void) {
   const saved = useApiResource<{ edition: Edition; currentAssignment?: Edition['currentAssignment'] }>(url);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
+  const [lastReceipt, setLastReceipt] = useState<Receipt>();
   const [problem, setProblem] = useState('');
   // A frozen edition keeps its text, but approval can change its status while
   // this reader is open. Hide the old status until a refresh succeeds.
@@ -69,6 +71,7 @@ function useEdition(url: string | null, onWorkChanged?: () => void) {
     setMessage('');
     try {
       const { receipt } = await api.put<{ receipt: Receipt }>(url + '/receipts', { index });
+      setLastReceipt(receipt);
       saved.update(({ edition: current }) => ({ edition: { ...current,
         receipts: [...current.receipts.filter(r => r.index !== receipt.index), receipt] } }));
       if (edition.assignment) onWorkChanged?.();
@@ -76,7 +79,9 @@ function useEdition(url: string | null, onWorkChanged?: () => void) {
     } catch { setProblem('Could not save your receipt. Try again.'); }
     finally { setSaving(false); }
   }
-  return { saved, edition, saving, setSaving, message, setMessage, problem, setProblem, acknowledge };
+  const finished = edition?.assignment && !edition.procedureState && lastReceipt &&
+    edition.receipts.includes(lastReceipt) && edition.receipts.length === edition.snapshot.lessons.length;
+  return { saved, edition, saving, setSaving, message, setMessage, problem, setProblem, acknowledge, finished };
 }
 
 type AssignmentProps = { spaceId: string; pathId: string; editionId: string };
@@ -102,7 +107,7 @@ function ProcedureNotice({ edition, spaceId }: { edition: Edition; spaceId: stri
 }
 
 function AssignmentReader({ url, editionId, spaceId }: { url: string; editionId: string; spaceId: string }) {
-  const { saved, edition, saving, message, problem, acknowledge } = useEdition(url);
+  const { saved, edition, saving, message, problem, acknowledge, finished } = useEdition(url);
   if (saved.loading) return <p role="status" className="mt-4">Loading assigned edition…</p>;
   if (saved.error) return <p role="alert" className="mt-4">Could not open this assignment.{' '}
     <button className={action + ' underline'} onClick={saved.reload}>Retry</button></p>;
@@ -119,6 +124,7 @@ function AssignmentReader({ url, editionId, spaceId }: { url: string; editionId:
     {problem && <p role="alert" className="mt-3 text-set-err">{problem}</p>}
     {message && <p role="status" className="mt-3 text-set-ok">{message}</p>}
     <LessonText standalone snapshot={edition.snapshot} edition={edition} saving={saving} acknowledge={acknowledge} />
+    {finished && <LearningMilestone spaceId={spaceId} finishedId={editionId} message="You acknowledged every lesson in this edition!"/>}
   </div>;
 }
 
@@ -134,7 +140,7 @@ function Editions({ spaceId, pathId, canManage, onWorkChanged,currentId }: Props
   const options = list.data?.editions;
   const selected = choice ?? (!before ? currentId : undefined) ?? options?.[0]?.id ?? (options && canManage ? 'review' : undefined);
   const review = useApiResource<Review>(selected === 'review' ? base + '/review' : null);
-  const { saved, edition, saving, setSaving, message, setMessage, problem, setProblem, acknowledge } =
+  const { saved, edition, saving, setSaving, message, setMessage, problem, setProblem, acknowledge, finished } =
     useEdition(selected && selected !== 'review' ? base + '/editions/' + selected : null, onWorkChanged);
   // Saving an assignment reloads the edition. Preserve the roster's local
   // confirmation while the reader waits for a fresh authority decision.
@@ -233,6 +239,7 @@ function Editions({ spaceId, pathId, canManage, onWorkChanged,currentId }: Props
       Acknowledgements count only for this edition. Your live path progress and practice schedule stay separate.
     </p>)}
     {snapshot && <LessonText key={selected} snapshot={snapshot} edition={edition} saving={saving} acknowledge={acknowledge} />}
+    {finished && <LearningMilestone spaceId={spaceId} finishedId={selected} message="You acknowledged every lesson in this edition!"/>}
     {review.data && !review.data.current && <button className="set-btn-primary mt-4 min-h-11" disabled={saving || loading || !!problem || !!error}
       onClick={() => void publish()}>{saving ? 'Publishing…' : 'Publish text to workspace'}</button>}
   </div>;

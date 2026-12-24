@@ -414,6 +414,26 @@ await outsiderFile.arrayBuffer();
 const invite = await call('POST', '/spaces/' + team.id + '/invite', { email: 'smoke@test.local', role: 'viewer' });
 check('invite member', invite.status === 200);
 token = reg.json.token;
+// A workspace role never grants access to another person's appearance.
+const botLook = { name: 'Juniper', species: 'frog', eyes: 'stars', accessory: 'sprout',
+  outfit: 'scarf', glasses: 'round', cheeks: 'freckles', bodyColor: '#93d55c', accentColor: '#168062',
+  gearColor: '#f57838', scene: 'library' };
+const favoriteBot = { ...botLook, enabled: true, animate: false, milestones: false, looks: [botLook], revision: 0 };
+const botSave = await call('PUT', '/users/mascot', favoriteBot);
+check('viewer can customize a personal bot', botSave.status === 200 && botSave.json.mascot.revision === 1);
+const botRetry = await call('PUT', '/users/mascot', favoriteBot);
+check('bot retry keeps one saved look', botRetry.status === 200 && botRetry.json.mascot.revision === 1 &&
+  botRetry.json.mascot.looks.length === 1 && botRetry.json.mascot.looks[0].outfit === 'scarf');
+check('stale device cannot clear saved looks',
+  (await call('PUT', '/users/mascot', { ...favoriteBot, looks: [] })).status === 409);
+check('nested saved looks are rejected',
+  (await call('PUT', '/users/mascot', { ...favoriteBot, revision: 1, looks: [favoriteBot] })).status === 400);
+const legacyBot = { name: 'Pixel', species: 'bot', eyes: 'normal', accessory: 'antenna', bodyColor: '#6c8cff', accentColor: '#8b5cf6' };
+const legacySave = await call('PUT', '/users/mascot', legacyBot);
+check('a legacy edit preserves the shelf', legacySave.status === 200 && legacySave.json.mascot.looks[0].name === 'Juniper');
+check('a legacy edit preserves milestone preferences', legacySave.json.mascot.milestones === false);
+const botUpdate = await call('PUT', '/users/mascot', { ...favoriteBot, revision: 2, looks: [] });
+check('latest version can remove a saved look', botUpdate.status === 200 && botUpdate.json.mascot.looks.length === 0);
 const memberView = await call('GET', '/spaces/' + team.id + '/pages');
 check('invited viewer can read', memberView.status === 200);
 const viewerFile = await fetch(`${BASE}/files/${fileId}`, { headers: h() });
@@ -427,6 +447,8 @@ check('viewers cannot collect draft sources', (await call('POST', pageDrafts + '
 // 18. settings (re-login as space owner — current token is the invited viewer)
 const relogin = await call('POST', '/auth/login', { email: 'demo@set.local', password: 'demo-demo' });
 token = relogin.json.token;
+check('personal bot changes do not affect a workspace owner',
+  JSON.stringify(relogin.json.user.mascot) === JSON.stringify(user.mascot));
 const settings = await call('PATCH', '/spaces/' + team.id + '/settings', { settings: { agentApprovals: true } });
 check('workspace settings update', settings.status === 200);
 

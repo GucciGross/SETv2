@@ -202,6 +202,9 @@ def exercise(browser, owner, learner, peer, call):
     expect(phone.get_by_role('article')).to_contain_text('blue rack')
     button(phone, 'Acknowledge lesson 2').tap()
     expect(phone.get_by_text('2 of 2 lessons acknowledged')).to_be_visible()
+    milestone = phone.get_by_role('complementary', name='Learning milestone')
+    expect(milestone).to_contain_text('You acknowledged every lesson in this edition!')
+    expect(milestone.get_by_role('link')).to_be_visible()
     phone.get_by_role('link', name='Back to My Tasks').tap()
     expect(task(phone, first)).to_contain_text('2/2 acknowledged')
     expect(task(phone, second['id'])).to_contain_text('0/2 acknowledged')
@@ -228,6 +231,7 @@ def exercise(browser, owner, learner, peer, call):
     tablet.get_by_role('combobox', name='Text edition').select_option(value=first)
     expect(tablet.get_by_role('article')).to_contain_text('blue rack')
     expect(tablet.get_by_role('article').get_by_text('Acknowledged', exact=False)).to_have_count(2)
+    expect(tablet.get_by_role('complementary', name='Learning milestone')).to_have_count(0)
     with tablet.expect_download() as download:
         button(tablet, 'Export text').tap()
     assert download.value.suggested_filename == 'edition-1.json'

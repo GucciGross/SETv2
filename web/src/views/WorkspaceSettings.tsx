@@ -261,7 +261,7 @@ function MascotTab() {
       <h3 className="text-xl font-semibold">{bot.enabled === false ? 'Bot hidden' : bot.name}</h3>
       <p className="my-2 text-sm text-set-dim">{bot.enabled === false
         ? 'Your design is saved. Turn on Show bot in the editor to bring it back.'
-        : 'Choose a name, character, colors and accessories for Home and Copilot.'}</p>
+        : 'Design your bot, save favorite looks, download stickers and choose whether to celebrate learning milestones.'}</p>
       <button type="button" aria-haspopup="dialog" onClick={customizeBot} className="set-btn-primary mt-2 min-h-11">Customize bot</button>
     </div>
   </div>;

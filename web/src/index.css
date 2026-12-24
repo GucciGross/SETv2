@@ -397,6 +397,7 @@ h1, h2, h3, h4 { letter-spacing: -.022em; text-wrap: balance; }
 }
 
 /* Mascot (OpenMausBot / desk-pet inspired) */
+svg[data-still=true] * { animation: none; }
 .mascot-idle { animation: mascot-bob 3.2s ease-in-out infinite; transform-origin: 50% 90%; }
 .mascot-talk { animation: mascot-talk 0.55s ease-in-out infinite; transform-origin: 50% 90%; }
 .mascot-think { animation: mascot-lean 1.6s ease-in-out infinite; transform-origin: 50% 90%; }
