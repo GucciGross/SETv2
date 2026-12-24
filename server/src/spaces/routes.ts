@@ -9,6 +9,8 @@ import { knowledgeHealthRoutes } from './knowledgeHealth.js';
 import { catalog, effectivePermissions } from './permissions.js';
 import { authRateLimited } from '../auth/rate-limit.js';
 import { presentedSession } from '../auth/session.js';
+import { delegatedUser } from '../lib/delegation.js';
+import { workspaceBotInput } from '../auth/mascot.js';
 import { sendReset } from '../auth/routes.js';
 import { previewEnabled } from '../auth/preview.js';
 import { bus } from '../lib/events.js';
@@ -27,22 +29,51 @@ export async function spaceRoutes(app: FastifyInstance) {
     if (!user) return;
     const rows = await q(
       `SELECT s.*, m.role, m.custom_roles, m.overrides, a.roles, a.defaults,
+        CASE WHEN b.revision IS NOT NULL THEN jsonb_build_object('revision', b.revision, 'profile', b.profile) END AS private_bot,
         m.role='viewer' AND EXISTS (SELECT 1 FROM procedure_group_members p
           WHERE p.space_id=m.space_id AND p.user_id=m.user_id AND p.membership_version=m.membership_version
             AND (p.report OR p.assign)) AS "procedureManager"
        FROM spaces s JOIN memberships m ON m.space_id = s.id
        LEFT JOIN workspace_access a ON a.space_id=s.id
+       LEFT JOIN workspace_bots b ON $2 AND b.space_id=m.space_id AND b.user_id=m.user_id
        WHERE m.user_id = $1 ORDER BY s.created_at`,
-      [user.id]
+      [user.id, !delegatedUser(req) && presentedSession(req)?.userId === user.id]
     );
     reply.header('Cache-Control', 'no-store');
     const spaces = rows.map(row => {
-      const { custom_roles, overrides, roles, defaults, ...space } = row;
-      return { ...space, permissions: effectivePermissions(row),
+      const { custom_roles, overrides, roles, defaults, private_bot, ...space } = row;
+      return { ...space, ...(private_bot && { personalBot: private_bot }), permissions: effectivePermissions(row),
         roleNames: (roles ?? []).filter((r: { id: string }) => custom_roles.includes(r.id))
           .map(({ name, color }: { name: string; color: string }) => ({ name, color })) };
     });
     return { spaces: await withCloudStatus(spaces, user.id), permissionCatalog: catalog };
+  });
+
+  app.put('/spaces/:spaceId/my-bot', async (req, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    const space = (req.params as { spaceId: string }).spaceId;
+    if (!(await requireSpace(req, reply, space))) return;
+    const user = req.user!.id;
+    if (delegatedUser(req) || presentedSession(req)?.userId !== user || !req.headers.authorization?.startsWith('Bearer ')) {
+      return reply.code(403).send({ error: 'Use your personal session to change your bot.' });
+    }
+    const parsed = workspaceBotInput.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'Check your bot settings and saved looks.' });
+    const { profile, revision } = parsed.data;
+    // A retry is a no-op only if its entire profile still matches. Never
+    // recreate a former member's customization from a stale device.
+    const saved = await one(
+      `INSERT INTO workspace_bots AS b (user_id,space_id,profile)
+       SELECT m.user_id, m.space_id, $3::jsonb FROM memberships m
+       WHERE m.user_id=$1 AND m.space_id=$2 AND ($4::integer=0 OR EXISTS (
+         SELECT 1 FROM workspace_bots WHERE user_id=$1 AND space_id=$2))
+       ON CONFLICT (user_id,space_id) DO UPDATE SET profile=excluded.profile,
+         revision=b.revision+(b.profile IS DISTINCT FROM excluded.profile)::int
+       WHERE b.revision=$4 OR b.profile IS NOT DISTINCT FROM excluded.profile
+       RETURNING revision, profile`,
+      [user, space, profile === null ? null : JSON.stringify(profile), revision]);
+    if (!saved) return reply.code(409).send({ error: 'Your bot changed on another device. Load the latest design.' });
+    return saved;
   });
 
   app.post('/spaces', async (req, reply) => {

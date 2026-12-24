@@ -1,5 +1,16 @@
 import { expect, it } from 'vitest';
-import { DEFAULT_MASCOT, editDraft, lookOf, randomLook, randomName, starterLooks, startDraft } from './botLooks';
+import { activeBot, DEFAULT_MASCOT, editDraft, lookOf, randomLook, randomName, starterLooks, startDraft } from './botLooks';
+
+it('applies only the current workspace profile and respects a reset or signed-out session', () => {
+  const user = { mascot: { ...DEFAULT_MASCOT, name: 'Account' } };
+  const profile = { ...DEFAULT_MASCOT, name: 'Lab', milestones: false };
+  const spaces = [{ id: 'a', personalBot: { revision: 1, profile } },
+    { id: 'b', personalBot: { revision: 2, profile: null } }];
+  expect(activeBot({ user, spaces, currentSpaceId: 'a' })).toBe(profile);
+  expect(activeBot({ user, spaces, currentSpaceId: 'b' })).toBe(user.mascot);
+  expect(activeBot({ user, spaces, currentSpaceId: null })).toBe(user.mascot);
+  expect(activeBot({ user: null, spaces, currentSpaceId: 'a' })).toBe(DEFAULT_MASCOT);
+});
 
 it('converts an older scarf into an outfit and keeps preferences out of snapshots', () => {
   const draft = startDraft({

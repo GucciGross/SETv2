@@ -1,6 +1,7 @@
 import Intelligence from '../components/Intelligence';
 import ConnectDevices from '../components/ConnectDevices';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNotebookCatalog } from '../lib/notebookCatalog';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -133,7 +134,8 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   const pages = useApp((s) => s.pages);
   const pathsEnabled = useApp(s => s.surfaces.paths);
   const schedule = useProcedureSchedule(pathsEnabled ? spaceId : null);
-  const [stats, setStats] = useState<{ pages: number; notebooks: number; databases: number }>();
+  const catalog = useNotebookCatalog();
+  const pageCount = useApp(s => s.currentSpaceId === spaceId && s.pagesReady ? s.pages.length : undefined);
   const { data: tasks, loading, error, reload } = useApiResource<TaskList>(`/spaces/${spaceId}/mytasks`);
   const brief = useApiResource<{ brief: Brief }>(`/spaces/${spaceId}/brief`);
   const reloadLearning = useCallback(() => { reload(); brief.reload(); }, [reload, brief.reload]);
@@ -146,27 +148,14 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   const canWrite = space?.role === 'owner' || space?.role === 'editor';
   const base = '/app/space/' + spaceId;
   const teams = space?.kind === 'personal' ? spaces.filter(s => s.kind === 'team' && (!s.cloud || s.cloud.active)) : [];
-  const statsRequest = useRef(0);
-  const loadStats = useCallback(async () => {
-    const request = ++statsRequest.current;
-    const s = await api.post('/terminal/exec', { spaceId, command: 'stat' }).catch(() => null);
-    if (request === statsRequest.current && s?.output) {
-      const match = s.output.match(/pages: (\d+)\s+notebooks: (\d+)\s+databases: (\d+)/);
-      if (match) setStats({ pages: +match[1], notebooks: +match[2], databases: +match[3] });
-    }
-  }, [spaceId]);
-  useEffect(() => {
-    void loadStats();
-    window.addEventListener('set:space-meta-changed', loadStats);
-    return () => window.removeEventListener('set:space-meta-changed', loadStats);
-  }, [loadStats]);
   const refresh = () => {
     reload();
     schedule.reload();
     brief.reload();
     usage.reload();
     activity.reload();
-    return loadStats();
+    catalog.refresh();
+    return useApp.getState().loadPages(spaceId).catch(() => undefined);
   };
 
   const today = new Date();
@@ -340,9 +329,9 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
             <section>
               <h2 className="mb-2 text-lg font-semibold">Workspace</h2>
               {[
-                { Icon: FileText, label: 'Pages', count: stats?.pages, path: '/pages' },
-                { Icon: BookOpen, label: 'Notebooks', count: stats?.notebooks, path: '/notebooks' },
-                { Icon: Database, label: 'Databases', count: stats?.databases, path: '/databases' },
+                { Icon: FileText, label: 'Pages', count: pageCount, path: '/pages' },
+                { Icon: BookOpen, label: 'Notebooks', count: catalog.allNotebooks.data ? catalog.notebooks.length : undefined, path: '/notebooks' },
+                { Icon: Database, label: 'Databases', count: catalog.databaseCount, path: '/databases' },
               ].map(({ Icon, label, count, path }) => (
                 <Link key={path} to={base + path} className="flex min-h-11 items-center gap-3 border-t border-set-border text-sm hover:underline">
                   <Icon size={16} aria-hidden className="text-set-dim" /> {label}

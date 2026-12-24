@@ -48,6 +48,16 @@ export const DEFAULT_MASCOT: BotLook & Pick<MascotConfig, 'enabled' | 'animate' 
   eyes: 'normal', cheeks: 'none', glasses: 'none', accessory: 'antenna', outfit: 'none', scene: 'library',
 };
 
+export type WorkspaceBot = { revision: number; profile: MascotConfig | null };
+export function activeBot(state: {
+  user: { mascot?: MascotConfig | null } | null;
+  spaces: { id: string; personalBot?: WorkspaceBot }[];
+  currentSpaceId: string | null;
+}): MascotConfig {
+  const current = state.user && state.spaces.find(space => space.id === state.currentSpaceId);
+  return current?.personalBot?.profile ?? state.user?.mascot ?? DEFAULT_MASCOT;
+}
+
 // Select fields explicitly. Saving a look never captures other looks, the
 // account's visibility, its revision, or the transient expression preview.
 export function lookOf(config: MascotConfig): BotLook {

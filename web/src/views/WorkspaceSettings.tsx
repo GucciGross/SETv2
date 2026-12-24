@@ -12,7 +12,8 @@ import { pageDrafts } from '../lib/pageDrafts';
 import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Bot, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, LayoutTemplate, MonitorSmartphone, Copy, Terminal, HeartPulse, Camera, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, CloudSun, RefreshCw, Sun, ChevronDown, type LucideIcon } from 'lucide-react';
 import { useApp } from '../stores/app';
 import { CloudBilling } from '../components/CloudSubscription';
-import Mascot, { DEFAULT_MASCOT } from '../components/Mascot';
+import Mascot from '../components/Mascot';
+import { activeBot } from '../lib/botLooks';
 import { customizeBot } from '../components/BotCustomizer';
 import { toast } from '../components/Toast';
 import { applyTheme, saveThemePreference, currentTheme, type Theme } from '../lib/theme';
@@ -258,7 +259,7 @@ function ChannelsTab({ spaceId }: { spaceId: string }) {
 }
 
 function MascotTab() {
-  const bot = useApp(s => s.user?.mascot) ?? DEFAULT_MASCOT;
+  const bot = useApp(activeBot);
   return <div className="set-card flex max-w-xl flex-wrap items-center gap-4 p-5">
     {bot.enabled !== false && <button type="button" onClick={customizeBot} aria-label="Edit appearance" aria-haspopup="dialog">
       <Mascot config={bot} size={86} />
@@ -267,7 +268,7 @@ function MascotTab() {
       <h3 className="text-xl font-semibold">{bot.enabled === false ? 'Bot hidden' : bot.name}</h3>
       <p className="my-2 text-sm text-set-dim">{bot.enabled === false
         ? 'Your design is saved. Turn on Show bot in the editor to bring it back.'
-        : 'Design your bot, save favorite looks, download stickers and choose whether to celebrate learning milestones.'}</p>
+        : 'Choose a look and reply style for your account or just this workspace. Save favorite looks, download stickers and celebrate learning milestones.'}</p>
       <button type="button" aria-haspopup="dialog" onClick={customizeBot} className="set-btn-primary mt-2 min-h-11">Customize bot</button>
     </div>
   </div>;

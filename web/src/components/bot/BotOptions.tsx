@@ -55,7 +55,7 @@ function ChatOptions({ bot, change }: { bot: BotDraft; change: Edit }) {
       <p aria-live="polite" className="leading-relaxed">{replyExample(style)}</p>
     </div>
     <p className="mt-3 text-sm leading-relaxed text-set-dim">
-      Save bot to remember these choices across your workspaces. Ask SET gives your AI provider style guidance when you chat.
+      When you chat, Ask SET sends your saved reply preferences to your AI provider.
     </p>
   </>;
 }

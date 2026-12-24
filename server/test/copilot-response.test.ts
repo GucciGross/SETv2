@@ -10,7 +10,7 @@ for (const mode of ['final-only', 'streamed', 'empty', 'failure'] as const) {
     let closed = 0, requests = 0, persistedStatus = '';
     const query = mock.method(pool, 'query', (async (sql: string, params: any[]) => {
       if (sql.includes("mascot->'assistant'")) {
-        assert.deepEqual(params, [userId]);
+        assert.deepEqual(params, [userId, spaceId]);
         return { rows: [{ style: { tone: 'coach', teaching: 'steps', length: 'short' } }] };
       }
       if (sql.startsWith('UPDATE agent_runs')) persistedStatus = sql.includes("status = 'error'") ? 'error' : params[2];

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Compass, Pencil } from 'lucide-react';
 import { useApp } from '../stores/app';
-import { DEFAULT_MASCOT } from '../lib/botLooks';
+import { activeBot, DEFAULT_MASCOT } from '../lib/botLooks';
 import { customizeBot } from './BotCustomizer';
 import { Portrait } from './bot/Portrait';
 import { openGuide } from './onboarding/QuickGuide';
@@ -10,7 +10,7 @@ export default function HomeGreeting({ today, spaceName, message, thinking, chil
   today: Date; spaceName?: string; message?: string; thinking: boolean; children: ReactNode;
 }) {
   const user = useApp(s => s.user);
-  const bot = user?.mascot ?? DEFAULT_MASCOT;
+  const bot = useApp(activeBot);
   const visible = bot.enabled !== false;
   const firstName = user?.name?.trim().split(/\s/)[0];
   const greeting = today.getHours() < 12 ? 'Good morning' : today.getHours() < 18 ? 'Good afternoon' : 'Good evening';

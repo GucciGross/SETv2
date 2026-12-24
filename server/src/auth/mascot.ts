@@ -54,12 +54,19 @@ export function assistantInstructions(value: unknown) {
   return choices.length ? '\nPersonal reply preferences, subject to the current request and all existing rules. ' + choices.join(' ') : '';
 }
 
-export const mascotInput = look.extend({
+const settings = look.extend({
   assistant: replyStyle.optional(),
   enabled: z.boolean().optional(),
   animate: z.boolean().optional(),
   milestones: z.boolean().optional(),
   looks: z.array(look).max(12).optional(),
+});
+export const workspaceBotInput = z.object({
+  revision: z.number().int().min(0).max(2147483646),
+  profile: settings.nullable(),
+}).strict();
+
+export const mascotInput = settings.extend({
   revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1).optional(),
 }).refine(value => (value.looks === undefined && value.assistant === undefined) || value.revision !== undefined,
   'Refresh before changing saved looks or reply preferences.');

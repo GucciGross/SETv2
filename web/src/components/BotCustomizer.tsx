@@ -3,10 +3,10 @@ import {
   ChevronLeft, ChevronRight, Dices, Download, Heart, Pencil, Redo2, RotateCcw, Shuffle, Undo2, X,
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
-import { useApp, type User } from '../stores/app';
+import { useApp, type Space, type User } from '../stores/app';
 import {
-  DEFAULT_MASCOT, editDraft, lookOf, maxLooks, moods, randomLook, randomName, scenes, startDraft,
-  type BotAction, type BotDraft, type MascotConfig, type MascotMood,
+  activeBot, DEFAULT_MASCOT, editDraft, lookOf, maxLooks, moods, randomLook, randomName, scenes, startDraft,
+  type BotAction, type BotDraft, type MascotConfig, type MascotMood, type WorkspaceBot,
 } from '../lib/botLooks';
 import Mascot from './Mascot';
 import { toast } from './Toast';
@@ -23,7 +23,7 @@ export function customizeBot() {
 export function BotButton({ size = 40, mood, label = 'Customize bot' }: {
   size?: number; mood?: MascotMood; label?: string;
 }) {
-  const config = useApp(s => s.user?.mascot) ?? DEFAULT_MASCOT;
+  const config = useApp(activeBot);
   if (config.enabled === false) return null;
   return <button type="button" aria-haspopup="dialog" aria-label={label} title="Customize bot"
     onClick={customizeBot} className="group inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-xl text-sm font-medium text-set-dim hover:bg-set-panel2 hover:text-set-text">
@@ -36,10 +36,13 @@ export function BotButton({ size = 40, mood, label = 'Customize bot' }: {
   </button>;
 }
 
-export function BotDialog({ user, close }: { user: User; close: () => void }) {
+export function BotDialog({ user, space, close }: { user: User; space?: Space; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const workbench = useRef<HTMLDivElement>(null);
-  const [history, dispatch] = useReducer(editDraft, user.mascot, startDraft);
+  const [saved, setSaved] = useState(space?.personalBot);
+  const [onlyHere, setOnlyHere] = useState(!!saved?.profile);
+  const [reset, setReset] = useState(false);
+  const [history, dispatch] = useReducer(editDraft, saved?.profile ?? user.mascot, startDraft);
   const bot = history.present;
   const [mood, setMood] = useState<MascotMood>('idle');
   const [locked, setLocked] = useState(false);
@@ -56,7 +59,12 @@ export function BotDialog({ user, close }: { user: User; close: () => void }) {
 
   useLayoutEffect(() => {
     if (workbench.current) workbench.current.inert = busy;
-  }, [busy]);
+  }, [busy, reset]);
+
+  const resetHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (reset) resetHeading.current?.focus();
+  }, [reset]);
 
   useLayoutEffect(() => {
     const el = dialog.current!;
@@ -86,11 +94,23 @@ export function BotDialog({ user, close }: { user: User; close: () => void }) {
     }
   }
 
+  function updateSpace(id: string, personalBot: WorkspaceBot | undefined) {
+    useApp.setState(s => ({ spaces: s.spaces.map(item => item.id === id ? { ...item, personalBot } : item) }));
+  }
   async function save() {
-    if (busy || !name || conflict) return;
+    if (busy || (!name && !reset) || conflict || useApp.getState().user?.id !== user.id) return;
     setBusy(true);
     setError(undefined);
     try {
+      if (space && onlyHere) {
+        const result = await api.put<WorkspaceBot>('/spaces/' + space.id + '/my-bot',
+          { revision: saved?.revision ?? 0, profile: reset ? null : { ...bot, name } });
+        if (useApp.getState().user?.id !== user.id) return;
+        updateSpace(space.id, result);
+        close();
+        toast(reset ? 'Using your account bot in ' + space.name : 'Bot saved for ' + space.name, 'ok');
+        return;
+      }
       const { mascot } = await api.put<{ mascot: MascotConfig }>('/users/mascot',
         { ...bot, name, revision: version.current });
       if (useApp.getState().user?.id !== user.id) return;
@@ -107,13 +127,23 @@ export function BotDialog({ user, close }: { user: User; close: () => void }) {
   async function loadLatest() {
     setBusy(true);
     try {
-      const { user: fresh } = await api.get<{user: User}>('/auth/me');
+      const [{ user: fresh }, latest] = await Promise.all([
+        api.get<{ user: User }>('/auth/me'),
+        space && onlyHere ? api.get<{ spaces: Space[] }>('/spaces') : undefined,
+      ]);
       if (fresh.id !== user.id || useApp.getState().user?.id !== user.id) return;
-      const mascot = fresh.mascot ?? DEFAULT_MASCOT;
-      useApp.setState(s => ({ user: { ...s.user!, mascot } }));
+      const profile = latest?.spaces.find(item => item.id === space?.id);
+      if (latest && !profile) throw Error('Workspace unavailable');
+      if (profile) {
+        updateSpace(profile.id, profile.personalBot);
+        setSaved(profile.personalBot);
+        setOnlyHere(!!profile.personalBot?.profile);
+      }
+      useApp.setState(s => ({ user: { ...s.user!, mascot: fresh.mascot } }));
       version.current = fresh.mascot?.revision ?? 0;
-      dispatch({ load: mascot });
+      dispatch({ load: profile?.personalBot?.profile ?? fresh.mascot ?? DEFAULT_MASCOT });
       setError(undefined);
+      setReset(false);
       setNote('Latest design loaded.');
     } catch {
       setError('load');
@@ -125,6 +155,7 @@ export function BotDialog({ user, close }: { user: User; close: () => void }) {
   return <dialog ref={dialog} aria-labelledby="bot-heading" className="set-onboarding set-card bot-dialog"
     onKeyDown={e => {
       e.stopPropagation();
+      if (reset) return;
       if (e.target instanceof HTMLInputElement || e.altKey || !(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();
       if (key === 'z' || key === 'y') {
@@ -132,8 +163,21 @@ export function BotDialog({ user, close }: { user: User; close: () => void }) {
         edit(e.shiftKey || key === 'y' ? 'redo' : 'undo');
       }
     }}
-    onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
-    <form onSubmit={e => { e.preventDefault(); void save(); }}>
+    onCancel={e => { e.preventDefault(); if (!busy) reset ? setReset(false) : close(); }}>
+    {reset ? <section className="mx-auto max-w-md p-5 text-sm sm:p-8">
+      <h2 ref={resetHeading} id="bot-heading" tabIndex={-1} className="set-display text-2xl focus:outline-none">Use your account bot?</h2>
+      <div className="mt-4 flex items-center gap-4">
+        <Mascot config={user.mascot ?? DEFAULT_MASCOT} preview size={76}/>
+        <p className="min-w-0 leading-relaxed [overflow-wrap:anywhere]">This removes your separate bot, its reply preferences and saved looks in <strong>{space?.name}</strong>. Your account bot and other workspaces stay the same.</p>
+      </div>
+      {error && <p className="mt-3 text-set-err" role="alert">{conflict ? 'Your bot changed. Load the latest design first.' : 'Couldn’t confirm the change. Try again.'}</p>}
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <button type="button" className="set-btn min-h-11" disabled={busy} onClick={() => setReset(false)}>Keep editing</button>
+        <button type="button" className="set-btn-primary min-h-11" disabled={busy} onClick={conflict ? loadLatest : save}>
+          {conflict ? 'Load latest' : 'Use account bot'}
+        </button>
+      </div>
+    </section> : <form onSubmit={e => { e.preventDefault(); void save(); }}>
       <div className="bot-titlebar">
         <h2 id="bot-heading" tabIndex={-1} className="set-display focus:outline-none">Customize bot</h2>
         <button type="button" aria-label="Undo" title="Undo" disabled={!history.past.length || busy}
@@ -146,6 +190,20 @@ export function BotDialog({ user, close }: { user: User; close: () => void }) {
         <button type="button" aria-label="Close bot editor" title="Close" disabled={busy} onClick={close}
           className="set-btn-ghost bot-icon"><X size={20}/></button>
       </div>
+      {space && <div className="bot-scope">
+        {saved?.profile ? <>
+          <span className="min-w-0 flex-1 truncate" title={space.name}>Only in <strong>{space.name}</strong></span>
+          <button type="button" disabled={busy || conflict} className="min-h-11 shrink-0 text-set-accent hover:underline"
+            onClick={() => { setError(undefined); setReset(true); }}>Use my default</button>
+        </> : <>
+          <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2" title={space.name}>
+            <input type="checkbox" className="size-4 shrink-0 accent-set-accent" disabled={busy || conflict} checked={onlyHere}
+              onChange={e => { setOnlyHere(e.target.checked); setError(undefined); setNote(''); }}/>
+            <span className="truncate">Only in <strong>{space.name}</strong></span>
+          </label>
+          <span className="shrink-0 text-xs text-set-dim">{onlyHere ? 'Private to you' : 'Account default'}</span>
+        </>}
+      </div>}
       <div ref={workbench} className="bot-workbench">
         <div className="bot-preview">
           <div className="bot-stage">
@@ -214,7 +272,7 @@ export function BotDialog({ user, close }: { user: User; close: () => void }) {
             </button>}
         </div>
       </div>
-    </form>
+    </form>}
     {downloading && <BotDownload bot={current} mood={mood} close={() => setDownloading(false)}/>}
   </dialog>;
 }

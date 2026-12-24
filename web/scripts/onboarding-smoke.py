@@ -52,11 +52,6 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             return route.continue_()
         if req.method != 'GET':
             body = req.post_data_json
-            # The dashboard requests workspace counts on every visit.
-            if path == '/api/terminal/exec' and body in [{'spaceId': s['id'], 'command': 'stat'} for s in spaces]:
-                seeded = any(url == seed for _, url, _ in writes)
-                counts = 'pages: 5 notebooks: 0 databases: 1' if seeded else 'pages: 0 notebooks: 0 databases: 0'
-                return route.fulfill(json={'output': counts})
             writes.append((req.method, path, body))
             if path == mascot and flow == 'bot':
                 if sum(url == mascot for _, url, _ in writes) == 1:
@@ -89,6 +84,13 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
                 return route.fulfill(status=503, json={'error': 'Could not confirm save'})
             return route.fulfill(status=403, json={'error': 'Unexpected write'})
         reads.append(path)
+        if any(write == seed for _, write, _ in writes):
+            if path == f'/api/spaces/{space}/pages':
+                return route.fulfill(json={'pages': [
+                    dict(id=f'starter-{n}', title=f'Starter {n}', parent_id=None) for n in range(5)
+                ]})
+            if path == f'/api/spaces/{space}/databases':
+                return route.fulfill(json={'databases': [dict(id='starter-db', name='Planning', row_count=1)]})
         if path == f'/api/spaces/{space}/alignment':
             return route.fulfill(json=dict(procedures=[], canReport=True, canAssign=False))
         if path == builder:

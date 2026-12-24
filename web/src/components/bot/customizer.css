@@ -26,6 +26,16 @@
   border-bottom: 1px solid rgb(var(--set-border));
 }
 .bot-titlebar h2 { margin-right: auto; font-size: 1.625rem; }
+.bot-scope {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  padding: 0 var(--bot-pad);
+  font-size: .875rem;
+  background: rgb(var(--set-bg));
+  border-bottom: 1px solid rgb(var(--set-border));
+}
 .bot-icon, .bot-link {
   min-height: 44px;
   min-width: 44px;

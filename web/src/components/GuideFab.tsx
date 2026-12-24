@@ -17,7 +17,8 @@ import { closeSetCopilot, openSetCopilot } from '../lib/copilotLauncher';
 import { CopilotModeControls, useCopilotInteraction } from './copilot/CopilotDock';
 import CopilotVoiceSurface from './copilot/CopilotVoiceSurface';
 import AIConnectionButton from './copilot/AIConnectionButton';
-import Mascot, { DEFAULT_MASCOT } from './Mascot';
+import Mascot from './Mascot';
+import { activeBot } from '../lib/botLooks';
 import { BotButton, customizeBot } from './BotCustomizer';
 import { startTour } from '../lib/tour';
 import { Link, useLocation } from 'react-router-dom';
@@ -84,13 +85,13 @@ function CopilotCloseIcon() {
  * so every block carries a hook that the mobile CSS in index.css tightens. */
 function SetWelcomeScreen({ input }: { input?: React.ReactNode; suggestionView?: React.ReactNode }) {
   const user = useApp((s) => s.user);
-  const style = user?.mascot?.assistant;
+  const mascot = useApp(activeBot);
+  const style = mascot.assistant;
   const path = useLocation().pathname;
   const starters = assistantStarters(path, style);
   const current = useApp(s => s.currentSpaceId);
   const link = useHomeShortcut(s => s.link);
   const shortcut = link && link.userId === user?.id && link.spaceId === current && path.replace(/\/$/, '') === '/app/space/' + current ? link : null;
-  const mascot = user?.mascot ?? DEFAULT_MASCOT;
   const { agent } = useAgent({ agentId: GUIDE_AGENT });
   const isMobile = useIsMobileViewport();
   return (
@@ -485,8 +486,7 @@ const UserMessageView = Object.assign(SetUserMessage, CopilotChatUserMessage);
  * on a dithered plate and a mono name label, like an operator console.
  */
 function SetAssistantMessage({ children, message, messages, isRunning, ...props }: any) {
-  const user = useApp((s) => s.user);
-  const mascot = user?.mascot ?? DEFAULT_MASCOT;
+  const mascot = useApp(activeBot);
   // the mascot leans in only while THIS message is the one streaming
   const isLatest = messages?.[messages.length - 1]?.id === message?.id;
   const streaming = !!isRunning && isLatest;
@@ -530,8 +530,7 @@ const renderVoiceBody = () => <CopilotVoiceSurface />;
 
 export default function GuideFab({ editingBot }: { editingBot: boolean }) {
   const voiceMode = useCopilotInteraction()?.mode === 'voice';
-  const user = useApp((s) => s.user);
-  const mascotEnabled = user?.mascot?.enabled !== false;
+  const mascotEnabled = useApp(activeBot).enabled !== false;
   const { agent } = useAgent({ agentId: GUIDE_AGENT });
   // tap-outside-to-close is a phone behavior: on a phone the sheet dims the
   // page, so tapping the page should dismiss it; on desktop the popup floats

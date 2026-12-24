@@ -767,7 +767,8 @@ export function AppShellInner() {
         {user && currentSpace && currentSpace.id === currentSpaceId && <GuideSteps
           key={user.id + currentSpace.id} space={currentSpace} userId={user.id}/>}
         <div data-scroll-root className="flex-1 min-h-0 overflow-y-auto">
-          <Outlet context={{ notebooks: nbs, allNotebooks: notebooks, topics }} />
+          <Outlet context={{ notebooks: nbs, allNotebooks: notebooks, topics,
+            databaseCount: databases.data?.databases?.length, refresh: loadMeta }} />
         </div>
 
         {/* Phones use a single navigation row and open Copilot from the header. */}
@@ -895,7 +896,8 @@ export function AppShellInner() {
         />
       )}
 
-      {botOpen && user && <BotDialog key={user.id} user={user} close={() => setBotOpen(false)} />}
+      {botOpen && user && <BotDialog key={user.id + ':' + currentSpaceId} user={user}
+        space={currentSpace?.id === currentSpaceId ? currentSpace : undefined} close={() => setBotOpen(false)} />}
 
       {/* First-run welcome */}
       {welcomeOpen && user && currentSpaceId && currentSpaceId === searchSpaceId && currentSpace && (

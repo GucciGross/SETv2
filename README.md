@@ -48,7 +48,9 @@ This setup is for a trusted local machine. Read [Operating SET](#operating-set) 
 
 ### Get oriented
 
-Open **Quick guide** from Home or the sidebar. Pick a workspace and a goal, then follow three steps on the actual screens. You can collapse the hints, stop at any time or turn off **Show steps as I go**. Return to **Quick guide** to repeat a goal or choose **Replay tour**. Select your bot to customize its look, celebrations and reply style.
+Open **Quick guide** from Home or the sidebar. Pick a workspace and a goal, then follow three steps on the actual screens. You can collapse the hints, stop at any time or turn off **Show steps as I go**. Return to **Quick guide** to repeat a goal or choose **Replay tour**.
+
+Select your bot to customize its look, celebrations and reply style. Changes apply across your account by default. To keep a separate bot for one workspace, check **Only in** followed by the workspace name, then **Save bot**. You get a private copy of your saved looks and settings that follows you across devices. Choose **Use my default → Use account bot** to remove that copy and return to your account settings.
 
 **Inbox** brings together updates, learning deadlines and pending Copilot decisions for the current workspace. Open the original chat to make a decision. For a checklist you can take with you, try **Inbox → Workflows → My plan**. Select the inputs, choose **Run plan**, then remove anything you want to leave out. Copying or downloading includes the selected text and workspace links. **Save choices** remembers which inputs to read on this device. The checklist runs only when you ask.
 

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { api } from '../lib/api';
 import { initialWorkspace } from '../lib/workspaceNavigation';
-import type { MascotConfig } from '../components/Mascot';
+import type { MascotConfig, WorkspaceBot } from '../lib/botLooks';
 
 export interface User {
   id: string;
@@ -36,6 +36,7 @@ export interface CloudSubscription {
   canLink: boolean;
 }
 export interface Space {
+  personalBot?: WorkspaceBot;
   id: string;
   name: string;
   kind: string;
@@ -63,6 +64,7 @@ interface AppState {
   spaces: Space[];
   permissionCatalog?: Record<string, [string, string, string]>;
   pages: PageMeta[];
+  pagesReady: boolean;
   currentSpaceId: string | null;
   /** Keep the guide open while switching workspaces remounts the Copilot provider. */
   guideOpenFor: string | null;
@@ -107,6 +109,7 @@ export const useApp = create<AppState>((set, get) => ({
   user: null,
   spaces: [],
   pages: [],
+  pagesReady: false,
   currentSpaceId: null,
   guideOpenFor: null,
   codexVoiceChoice: { userId: '', voice: null },
@@ -157,13 +160,13 @@ export const useApp = create<AppState>((set, get) => ({
     const request = ++pageRequest;
     const { pages } = await api.get(`/spaces/${spaceId}/pages`);
     if (request !== pageRequest || get().currentSpaceId !== spaceId) return;
-    set({ pages: pages.filter((p: PageMeta) => !p.is_template) });
+    set({ pages: pages.filter((p: PageMeta) => !p.is_template), pagesReady: true });
   },
 
   setCurrentSpace: (spaceId) => {
     ++pageRequest;
     ++surfaceRequest;
-    set({ currentSpaceId: spaceId, pages: [], presence: [], surfaces: DEFAULT_SURFACES });
+    set({ currentSpaceId: spaceId, pages: [], pagesReady: false, presence: [], surfaces: DEFAULT_SURFACES });
     if (locked(get().spaces.find(s => s.id === spaceId))) {
       const old = get().ws;
       if (old) {

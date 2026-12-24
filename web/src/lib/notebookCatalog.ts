@@ -9,6 +9,8 @@ type Subject = { id: string; title: string; color: string };
 export type NotebookList = { notebooks: NotebookSummary[] };
 export type SubjectList = { subjects: Subject[] };
 type Catalog = {
+  databaseCount?: number;
+  refresh: () => void;
   notebooks: NotebookSummary[];
   allNotebooks: ReturnType<typeof useApiResource<NotebookList>>;
   topics: ReturnType<typeof useApiResource<SubjectList>>;

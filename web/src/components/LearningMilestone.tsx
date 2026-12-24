@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, X } from 'lucide-react';
-import { DEFAULT_MASCOT, type MascotConfig } from '../lib/botLooks';
+import { activeBot, type MascotConfig } from '../lib/botLooks';
 import { type TaskList } from '../lib/learningCalendar';
 import { nextLearningTask } from '../lib/nextLearningTask';
 import { useProcedureSchedule, useScheduleRefresh } from '../lib/procedureSchedule';
@@ -11,7 +11,7 @@ import Mascot from './Mascot';
 
 function useLearningBot(spaceId: string) {
   return useApp(s => {
-    const bot = s.user?.mascot ?? DEFAULT_MASCOT;
+    const bot = activeBot(s);
     return s.user && s.currentSpaceId === spaceId && s.surfaces.paths &&
       bot.enabled !== false && bot.milestones !== false ? bot : null;
   });

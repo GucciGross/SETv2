@@ -125,7 +125,9 @@ export class SetAgent extends AbstractAgent {
           };
 
           const account = await one<{ style: unknown }>(
-            "SELECT mascot->'assistant' AS style FROM users WHERE id = $1", [user.id]);
+            `SELECT CASE WHEN b.profile IS NULL THEN u.mascot->'assistant' ELSE b.profile->'assistant' END AS style
+               FROM users u LEFT JOIN workspace_bots b ON b.user_id=u.id AND b.space_id=$2
+              WHERE u.id=$1`, [user.id, spaceId]);
           await runAgentLoop({
             spaceId,
             userId: user.id,

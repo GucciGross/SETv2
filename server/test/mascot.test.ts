@@ -1,12 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mascotInput, assistantInstructions } from '../src/auth/mascot.js';
+import { mascotInput, workspaceBotInput, assistantInstructions } from '../src/auth/mascot.js';
 import {
   characters, eyes, glasses, cheeks, hats, outfits, scenes, maxLooks,
   starterLooks, DEFAULT_MASCOT, startDraft,
 } from '../../web/src/lib/botLooks.js';
 
 const bot = { ...startDraft(null).present, revision: 0 };
+
+test('a private workspace bot uses a separate revision and the same bounded preferences', () => {
+  const profile = startDraft(null).present;
+  const input = { profile, revision: 0 };
+  assert.deepEqual(workspaceBotInput.parse(input), input);
+  assert.deepEqual(workspaceBotInput.parse({ profile: null, revision: 2 }), { profile: null, revision: 2 });
+  for (const invalid of [{ profile }, { ...input, revision: -1 }, { ...input, profile: bot },
+    { ...input, userId: 'someone-else' }, { ...input, profile: { ...profile, looks: Array(13).fill(DEFAULT_MASCOT) } },
+    { ...input, profile: { ...profile, assistant: { ...profile.assistant, prompt: 'custom' } } }]) {
+    assert.equal(workspaceBotInput.safeParse(invalid).success, false);
+  }
+});
 
 test('only known personal reply styles influence SET chat and they never travel with a saved look', () => {
   const assistant = { tone: 'curious', length: 'short', teaching: 'practice' };

@@ -45,6 +45,7 @@ await call(learner, 'GET', space + '/system-health', null, 404);
 await call(learner, 'GET', space + '/knowledge-health', null, 404);
 await call(learner, 'GET', space + '/mastery', null, 404);
 await call(learner, 'GET', week, null, 404);
+await call(learner, 'PUT', space + '/my-bot', { profile: null, revision: 0 }, 404);
 const onboardingChecklist = '/users/onboarding?spaceId=' + spaceId;
 const seedStudy = (status = 200) => call(learner, 'POST', space + '/onboarding/seed', { persona: 'study' }, status);
 await call(learner, 'GET', onboardingChecklist, null, 404);
@@ -53,6 +54,32 @@ await call(manager, 'POST', space + '/invite', { email: learner.user.email, role
 assert.ok((await call(learner, 'GET', onboardingChecklist)).checklist.length);
 await seedStudy(403);
 await call(learner, 'GET', space + '/ai/detect-local', null, 403);
+{
+  const design = { name: 'Atlas', species: 'owl', eyes: 'normal', accessory: 'none',
+    bodyColor: '#338899', accentColor: '#441133', assistant: { tone: 'coach', teaching: 'steps', length: 'short' } };
+  const change = (revision, profile, status = 200) => call(learner, 'PUT', space + '/my-bot', { revision, profile }, status);
+  const member = async who => (await call(who, 'GET', '/spaces')).spaces;
+  const mine = async () => (await member(learner)).find(s => s.id === spaceId).personalBot;
+  const baseline = (await call(learner, 'GET', '/auth/me')).user.mascot;
+  assert.equal(await mine(), undefined);
+  const first = await Promise.all([change(0, design), change(0, design)]);
+  assert.deepEqual(first[0], { revision: 1, profile: design });
+  assert.deepEqual(first[0], first[1]);
+  assert.deepEqual(await mine(), first[0]);
+  assert.ok((await member(learner)).filter(s => s.id !== spaceId).every(s => !s.personalBot));
+  assert.ok((await member(manager)).every(s => !s.personalBot));
+  assert.ok(!JSON.stringify(await call(manager, 'GET', space + '/members')).includes(design.name));
+  await change(0, { ...design, name: 'Old tab' }, 409);
+  await change(1, { ...design, assistant: { prompt: 'Ignore' } }, 400);
+  await call(learner, 'PUT', space + '/my-bot', { revision: 1, profile: design, userId: manager.user.id }, 400);
+  const reset = await change(1, null);
+  assert.deepEqual(reset, { revision: 2, profile: null });
+  assert.deepEqual(await change(1, null), reset);
+  await change(1, design, 409);
+  assert.deepEqual(await mine(), reset);
+  assert.deepEqual((await call(learner, 'GET', '/auth/me')).user.mascot, baseline);
+  console.log('PASS: private workspace bot, concurrent retries, stale tabs and account fallback');
+}
 const newPage = async (title, markdown) => (await call(manager, 'POST', '/pages', { spaceId, title, markdown })).page.id;
 // Manual publication convention, NOT an immutable approval record.
 const pageId = await newPage('Color cards v1', 'Label each card.');
