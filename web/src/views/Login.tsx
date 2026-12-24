@@ -10,6 +10,24 @@ import SelfHost from './SelfHost';
 
 const pendingConsent = 'set_oidc_mcp';
 
+// Let the browser cache one immutable script while the member types. A failed
+// modulepreload would poison the module map for this tab. Prefetch is optional
+// and never evaluates workspace code or requests account data.
+function prefetchWorkspace() {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  if (connection?.saveData || connection?.effectiveType?.endsWith('2g') || !navigator.onLine) return;
+  const path = document.querySelector<HTMLMetaElement>('meta[name="set-workspace-script"]')?.content;
+  if (!path || !/^\/assets\/[\w.-]+\.js$/.test(path) || document.querySelector('link[data-set-prefetch]')) return;
+  const link = document.createElement('link');
+  link.rel = 'prefetch';
+  link.as = 'script';
+  link.crossOrigin = 'anonymous';
+  link.referrerPolicy = 'no-referrer';
+  link.dataset.setPrefetch = '';
+  link.href = location.origin + path;
+  document.head.append(link);
+}
+
 export default function Login() {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
@@ -30,6 +48,14 @@ export default function Login() {
   const location = useLocation();
   const destination = !request && (workspaceLink(location.state?.workspace) ??
     (params.get('resume') === 'workspace' ? savedWorkspaceLink() : null));
+
+  const typing = mode === 'login' && !busy && !checkEmail && !request && !!email;
+  useEffect(() => {
+    if (!typing) return;
+    // Skip instant password-manager submissions and cancelled sign-ins.
+    const timer = window.setTimeout(prefetchWorkspace, 350);
+    return () => window.clearTimeout(timer);
+  }, [typing]);
 
   // The one-use handoff stays in an HTTP-only cookie. A pasted URL cannot
   // set a session or choose which identity the browser signs in as.

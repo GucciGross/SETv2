@@ -1,12 +1,34 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve as pathResolve } from 'node:path';
-import { defineConfig, normalizePath } from 'vite';
+import { defineConfig, normalizePath, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import { buildSync } from 'esbuild';
 
 const nodeRequire = createRequire(import.meta.url);
+
+// Tell the sign-in form about the largest static workspace dependency without
+// importing it, following lazy routes, or relying on a particular hashed name.
+function workspaceHint(): Plugin {
+  return {
+    name: 'set-workspace-hint',
+    apply: 'build',
+    transformIndexHtml(_, { bundle }) {
+      if (!bundle) return;
+      const workspace = normalizePath(pathResolve(__dirname, 'src/Workspace.tsx'));
+      const shell = Object.values(bundle).find(file => file.type === 'chunk' && file.moduleIds.includes(workspace));
+      if (shell?.type !== 'chunk') return;
+      let largest = shell;
+      for (const name of shell.imports) {
+        const dep = bundle[name];
+        if (dep?.type === 'chunk' && !dep.isEntry && dep.code.length > largest.code.length) largest = dep;
+      }
+      if (largest.code.length < 256 * 1024) return;
+      return [{ tag: 'meta', attrs: { name: 'set-workspace-script', content: '/' + largest.fileName } }];
+    },
+  };
+}
 
 // Ship readable, standalone add-ons in the setup dialog. No web app, user
 // token, or remote scripts are included in either package.
@@ -71,7 +93,7 @@ function copilotkitRawStyles() {
 // iOS ignores display:standalone over plain http on LAN IPs).
 // npm run dev              → plain http (local dev / tooling).
 export default defineConfig({
-  plugins: [react(), copilotkitRawStyles(), memoryAddons(), ...(process.env.HTTPS_DEV === '1' ? [basicSsl()] : [])],
+  plugins: [react(), copilotkitRawStyles(), memoryAddons(), workspaceHint(), ...(process.env.HTTPS_DEV === '1' ? [basicSsl()] : [])],
   server: {
     host: true, // expose on the LAN for phone / other-device testing
     port: 5173,

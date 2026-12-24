@@ -1,5 +1,6 @@
 """Guard the signed-out transfer size on the disposable Nginx builds, independent of runner speed."""
 import os
+import re
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -31,6 +32,31 @@ def check(browser, protocol, port):
         responses = [r for r in assets if r.url.endswith(extension)]
         assert any(r.headers.get('content-encoding') == 'gzip' for r in responses), extension
         assert all('immutable' in r.headers.get('cache-control', '') for r in responses), extension
+    # Typing may warm one static asset, never execute it or load a workspace.
+    script = page.locator('meta[name="set-workspace-script"]').get_attribute('content')
+    assert re.fullmatch(r'/assets/[\w.-]+\.js', script)
+    assert not any(r.url == base + script for r in assets)
+    hint = page.locator('link[data-set-prefetch]')
+    expect(hint).to_have_count(0)
+    unexpected = []
+    page.on('request', lambda r: unexpected.append(r.method) if not r.url.startswith(base + '/assets/') else None)
+    page.evaluate("Object.defineProperty(navigator, 'connection', {value: {saveData: true, effectiveType: '4g'}})")
+    email = page.locator('#email')
+    email.fill('learner@example.invalid')
+    page.wait_for_timeout(600)
+    expect(hint).to_have_count(0)
+    email.clear()
+    page.evaluate("navigator.connection.saveData = false")
+    email.fill('learner@example.invalid')
+    expect(hint).to_have_attribute('rel', 'prefetch')
+    expect(hint).to_have_attribute('href', base + script)
+    expect(hint).to_have_attribute('referrerpolicy', 'no-referrer')
+    email.clear()
+    email.fill('another@example.invalid')
+    page.wait_for_timeout(600)
+    expect(hint).to_have_count(1)
+    assert not unexpected and not failures, (unexpected, failures)
+    assert not page.locator('style[data-copilotkit]').count()
     page.close()
     print(f'PASS {protocol} shared-link sign-in, {encoded} bytes of JS over the wire ({decoded} decoded)')
 
