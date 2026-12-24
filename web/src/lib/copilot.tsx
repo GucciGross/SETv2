@@ -5,6 +5,7 @@ import { useAgentContext, useCopilotKit } from '@copilotkit/react-core/v2';
 import { getToken } from './api';
 import { uuid } from './utils';
 import { useApp } from '../stores/app';
+import { workspaceScreen } from './workspaceNavigation';
 import { CopilotInteractionProvider } from '../components/copilot/CopilotDock';
 
 /**
@@ -48,33 +49,6 @@ export function SetCopilotProvider({ children }: { children: React.ReactNode }) 
   );
 }
 
-const VIEW_NAMES: [RegExp, string][] = [
-  [/\/h5p\/[^/]+/, 'H5P activity editor'],
-  [/\/h5p/, 'H5P Studio'],
-  [/\/page\//, 'Page editor'],
-  [/\/pages/, 'Pages list'],
-  [/\/databases/, 'Databases list'],
-  [/\/graph/, 'Graph view'],
-  [/\/db\//, 'Database'],
-  [/\/notebook\/[^/]+\/deck\//, 'Study deck'],
-  [/\/notebook\//, 'Research notebook'],
-  [/\/notebooks/, 'Notebooks list'],
-  [/\/research\/[^/]+/, 'Research run'],
-  [/\/research/, 'Deep research'],
-  [/\/models/, '3D models library'],
-  [/\/model\//, '3D model viewer'],
-  [/\/paths/, 'Learning paths'],
-  [/\/library/, 'Dataset library'],
-  [/\/coding/, 'Coding surface'],
-  [/\/terminal/, 'Terminal'],
-  [/\/tasks/, 'My tasks'],
-  [/\/activity/, 'Activity feed'],
-  [/\/captures/, 'Capture history'],
-  [/\/canvas/, 'Canvas'],
-  [/\/settings/, 'Settings'],
-  [/\/space\//, 'Dashboard'],
-];
-
 /** Register what the user is looking at so the agent can explain the screen. */
 export function useSetScreenContext() {
   const location = useLocation();
@@ -83,7 +57,7 @@ export function useSetScreenContext() {
   const currentSpaceId = params.spaceId ?? useApp.getState().currentSpaceId;
   const space = spaces.find((s) => s.id === currentSpaceId);
 
-  const view = VIEW_NAMES.find(([re]) => re.test(location.pathname))?.[1] ?? 'Workspace';
+  const view = workspaceScreen(location.pathname, location.search, space);
   const value = JSON.stringify({
     workspace: space?.name ?? currentSpaceId,
     view,

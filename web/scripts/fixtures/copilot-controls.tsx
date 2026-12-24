@@ -32,7 +32,7 @@ fixture.studio = () => useApp.getState().setShellMode('studio');
 class FixtureAgent extends AbstractAgent {
   run(input: any) {
     return new Observable<BaseEvent>(subscriber => {
-      fixture.calls.push({ threadId: input.threadId, messages: structuredClone(input.messages) });
+      fixture.calls.push({ threadId: input.threadId, messages: structuredClone(input.messages), context: structuredClone(input.context) });
       const messageId = crypto.randomUUID();
       const send = (type: string, rest = {}) => subscriber.next({ type, ...rest } as BaseEvent);
       send('RUN_STARTED', { threadId: input.threadId, runId: input.runId });

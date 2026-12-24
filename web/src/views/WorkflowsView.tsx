@@ -6,6 +6,7 @@ import AgentReadingList from '../components/AgentReadingList';
 import { api } from '../lib/api';
 import { planOptions, planText, runPlan, savedSections, sectionsFor, type Plan, type Section } from '../lib/workPlan';
 import { sourceLimit } from '../lib/readingList';
+import { canAskAcrossSources } from '../lib/workspaceNavigation';
 
 const link = 'inline-flex min-h-11 items-center gap-1.5 text-sm font-medium underline-offset-4 hover:underline';
 
@@ -15,7 +16,7 @@ export default function WorkflowsView() {
   const space = useApp(s => s.currentSpaceId === spaceId && s.spaces.find(item => item.id === spaceId));
   const paths = useApp(s => s.surfaces.paths);
   if (!space || !user) return null;
-  const agent = space.role === 'owner' || !space.permissions || space.permissions.some(p => p === 'mcpUse' || p === 'aiUse');
+  const agent = canAskAcrossSources(space);
   const allowed = sectionsFor(space, paths);
   return <Workflows key={[user, spaceId, ...allowed, agent].join(':')} user={user} space={space.id} allowed={allowed} agent={agent}/>;
 }

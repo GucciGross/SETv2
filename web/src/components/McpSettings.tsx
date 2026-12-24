@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { Activity, ScrollText, KeyRound, Ban, Copy } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip } from './DitherChart';
 import { useApp, type Space } from '../stores/app';
+import { connectionNavigation } from '../lib/workspaceNavigation';
 import { useApiResource } from '../lib/useApiResource';
 import MemoryLinks from './MemoryLinks';
 import AgentMemorySetup from './AgentMemorySetup';
@@ -26,10 +27,7 @@ function Connections({ space }: { space: Space }) {
   const { id: spaceId, role, permissions: grants } = space;
   const owner = role === 'owner';
   const canEdit = owner || role === 'editor';
-  const canManage = canEdit || grants?.includes('mcpAudit') || grants?.includes('slackWorkspace');
-  const links = [['agents', 'Agents'], ['api', 'API'], ['access', 'My access'], ['sources', 'Sources'],
-    ...(canManage ? [['manage', 'Manage']] : [])];
-  const view = links.find(([id]) => id === search.get('connect'))?.[0] ?? 'agents';
+  const { links, current: [view] } = connectionNavigation(space, search.get('connect'));
   const mine = useConnections(view === 'access' || view === 'agents' ? spaceId : null);
   const [guided, setGuided] = useState(false);
   const mcp = owner || !grants || grants.includes('mcpUse');

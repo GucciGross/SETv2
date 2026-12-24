@@ -1,4 +1,5 @@
 """Synthetic checklist and agent handoff. No external page or provider."""
+import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -137,6 +138,10 @@ def exercise(browser, width, fixture):
         button('Send to workspace Copilot').click()
         page.wait_for_function('controlsFixture.calls.length === 1')
         assert page.evaluate('controlsFixture.calls[0].messages.at(-1).content') == prompt
+        context = page.evaluate('controlsFixture.calls[0].context')
+        screens = [json.loads(c['value']) for c in context if c['description'] == 'The screen the user is currently viewing in SET']
+        assert [s['view'] for s in screens] == ['Workflows / Ask across sources']
+        assert screens[0]['route'] == root + '/workflows'
     else:
         main.get_by_role('checkbox', name='Unread updates').uncheck()
         button('Save choices').click()
