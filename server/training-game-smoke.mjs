@@ -344,13 +344,35 @@ for (const [who, root, denied, label] of [[owner, space, outsider, 'Red'], [outs
 const { task } = await api(owner, space + '/teach', { title: 'Discuss the shelf layout' });
 const local = (await api(owner, space + '/companion/tokens', { name: 'Library fixture' })).token;
 const remote = (await api(outsider, other + '/companion/tokens', { name: 'Other fixture' })).token;
+const sibling = (await api(owner, space + '/companion/tokens', { name: 'Second device' })).token;
 try {
   const resultUrl = '/companion/tasks/' + task.id + '/result';
+  const active = id => '/companion/tasks/' + id + '/active';
+  await api(viewer, space + '/companion/stop', {}, 403);
+  await api(viewer, space + '/teach', { title: 'Denied request' }, 403);
+  await api(local, active(task.id), undefined, 404);
   assert.equal((await api(remote, '/companion/next')).task, null);
   await api(remote, resultUrl, { status: 'done' }, 404);
   assert.equal((await api(local, '/companion/next')).task.id, task.id);
+  assert.equal((await api(local, active(task.id))).active, true);
+  await api(sibling, active(task.id), undefined, 404);
+  await api(sibling, resultUrl, { status: 'done' }, 404);
   await api(local, resultUrl, { status: 'done' });
+  await api(local, resultUrl, { status: 'error' }, 404);
   assert.equal((await api(owner, space + '/teach')).tasks[0].status, 'done');
+  for (const control of ['stop', 'interrupt', 'revoke']) {
+    const pending = (await api(editor, space + '/teach', { title: 'Show shelf', kind: 'native', app: 'Catalog' })).task;
+    assert.equal((await api(sibling, '/companion/next')).task.id, pending.id);
+    assert.equal((await api(sibling, active(pending.id))).active, true);
+    await api(editor, space + '/teach', { title: 'Second request' });
+    if (control === 'stop') await api(owner, space + '/companion/stop', {});
+    if (control === 'interrupt') await api(sibling, '/companion/stop', {});
+    if (control === 'revoke') await api(owner, '/companion/tokens/' + sibling.id, undefined, 200, 'DELETE');
+    const denied = control === 'revoke' ? 401 : 404;
+    await api(sibling, active(pending.id), undefined, denied);
+    await api(sibling, '/companion/tasks/' + pending.id + '/result', { status: 'done' }, denied);
+    assert.equal((await api(local, '/companion/next')).task, null);
+  }
 } finally {
   for (const [who, pair] of [[owner, local], [outsider, remote]]) {
     await api(who, '/companion/tokens/' + pair.id, undefined, 200, 'DELETE');
@@ -439,5 +461,48 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
   await tool(write, 'trash_page', { id: page.id }, /not available/);
   assert.equal((await api(editor, '/pages/' + page.id)).page.markdown, 'Private shelf.');
   console.log('Draft and workspace API/MCP checks passed for ' + catalog.length + ' catalog entries.');
+}
+{
+  const cards = space + '/h5p/from-source';
+  const read = (who, source, status = 200) => api(who, space + '/h5p/card-source?' + new URLSearchParams(source), undefined, status);
+  const { page } = await api(editor, '/pages', { spaceId, title: 'Returns desk', markdown: 'Q: Where?\nA: Green tray.' });
+  const { notebook } = await api(editor, space + '/notebooks', { title: 'Library' });
+  const { sources } = await api(editor, '/notebooks/' + notebook.id + '/sources', { text: 'Use the green tray.', name: 'Desk notes' });
+  const note = { kind: 'notebook', id: notebook.id, sourceId: sources[0].id };
+  const empty = (await api(editor, '/pages', { spaceId, title: 'Empty' })).page;
+  await read(editor, { kind: 'page', id: empty.id }, 422);
+  await read(owner, { ...note, sourceId: randomUUID() }, 404);
+  const foreign = (await api(owner, '/spaces', { name: 'Other library' })).space;
+  const sibling = (await api(owner, '/pages', { spaceId: foreign.id, title: 'Private', markdown: 'Other branch' })).page;
+  await read(owner, { kind: 'page', id: sibling.id }, 404);
+  for (const source of [{ kind: 'page', id: page.id }, note]) {
+    await read(viewer, source, 403);
+    const review = await read(editor, source);
+    assert.match(review.cards[0].answer, /green tray/i);
+    const body = { requestId: randomUUID(), source, revision: review.origin.revision,
+      title: 'Desk practice', cards: [{ question: 'Which tray?', answer: 'Green & blue.' }] };
+    await api(viewer, cards, body, 403);
+    await api(editor, cards, { ...body, cards: [] }, 422);
+    await api(editor, cards, { ...body, revision: '0'.repeat(64) }, 409);
+    const created = await Promise.all([api(editor, cards, body), api(editor, cards, body)]);
+    const draft = created[0].activity;
+    assert.equal(draft.id, created[1].activity.id);
+    assert.equal(created.filter(item => item.reused).length, 1);
+    assert.equal(draft.library, 'H5P.Dialogcards 1.9');
+    assert.deepEqual(draft.cardSource, review.origin);
+    await api(editor, cards, { ...body, title: 'Change' }, 409);
+    const url = '/h5p/activities/' + draft.id;
+    await api(viewer, url, undefined, 404);
+    await api(owner, url + '/placements', { kind: 'path', id: path.id }, 200, 'PUT');
+    await api(owner, url + '/publish', { expectedRevision: 1 });
+    if (source.kind === 'page') await api(editor, '/pages/' + page.id, { markdown: 'New tray' }, 200, 'PATCH');
+    else await api(editor, '/sources/' + source.sourceId, undefined, 200, 'DELETE');
+    assert.equal((await api(editor, cards, body)).activity.id, draft.id);
+    const published = (await api(viewer, url)).activity;
+    assert.equal(published.publishedRevision, 1);
+    assert.ok(!('cardSource' in published));
+    assert.deepEqual((await api(owner, url)).activity.cardSource, review.origin);
+  }
+  console.log('PASS: reviewed page and notebook cards, attribution, isolation, stale and concurrent saves, publication and replay');
 }
 console.log('Training game smoke passed. Verified all seven formats over MCP, privacy, grants, source changes, concurrent retries, recovery, publication and H5P player documents.');

@@ -6,7 +6,10 @@ import { localBuilder } from '../llm/gameBuilder.js';
 import { gameModels, gameOllama } from '../llm/gameOllama.js';
 import type { JwtUser } from '../lib/tokens.js';
 import { recordActivity } from '../team/activity.js';
-import { StudioError } from './domain.js';
+import { placementTargets, StudioError } from './domain.js';
+import { readCardSource, type SourceCards } from './sourceCards.js';
+import { deckParameters } from './from-deck.js';
+import { requireUsableLibrary } from './libraries.js';
 import { forkContent, removeContent, runtime } from './runtime.js';
 import { activityFor, assertPlacement, spaceRole, summary } from './service.js';
 import { buildTrainingActivity, trainingActivityTypes, type TrainingLesson } from './trainingGames.js';
@@ -105,14 +108,15 @@ async function suggest(key: string[], input: z.infer<typeof trainingActivitySche
 
 // A lost response can be retried by the import form, Copilot or MCP. Never
 // republish, overwrite a subsequent edit, or reattach a detached game on replay.
-export async function createTrainingActivity(spaceId: string, user: JwtUser, input: z.infer<typeof trainingActivitySchema>) {
+export async function createTrainingActivity(spaceId: string, user: JwtUser, input: z.infer<typeof trainingActivitySchema> | SourceCards) {
   const role = await spaceRole(spaceId, user.id, 'editor');
-  const { pathId, requestId } = input;
-  await assertPlacement(spaceId, { kind: 'path', id: pathId });
-  const key = [spaceId, user.id, requestId];
-  const hash = createHash('sha256').update(JSON.stringify([pathId, input.type, input.title])).digest('hex');
-  const suggestion: Suggestion | undefined = await suggest(key, input, hash);
-  if (suggestion) await assertPlacement(spaceId, { kind: 'path', id: pathId });
+  const placement = 'source' in input ? input.source : { kind: 'path' as const, id: input.pathId };
+  const pathId = placement.kind === 'path' ? placement.id : undefined;
+  await assertPlacement(spaceId, placement);
+  const key = [spaceId, user.id, input.requestId];
+  const hash = createHash('sha256').update(JSON.stringify('source' in input ? input : [pathId, input.type, input.title])).digest('hex');
+  const suggestion: Suggestion | undefined = 'source' in input ? undefined : await suggest(key, input, hash);
+  if (suggestion) await assertPlacement(spaceId, placement);
   let model = suggestion?.model, assisted = false, review = suggestion?.review;
   const client = await pool.connect();
   let target: string | undefined, committing = false;
@@ -133,33 +137,46 @@ export async function createTrainingActivity(spaceId: string, user: JwtUser, inp
       assisted = receipt.builder_assisted;
       review = receipt.review;
     } else {
-      const { rows } = await client.query<Source>(sourceSql + ' FOR SHARE OF m,lp,p', [spaceId, pathId, user.id]);
-      if (!rows.length) throw new StudioError(422, 'Check the path and restore any missing or withheld lessons before building a game.');
       target = await forkContent(spaceId);
       const rt = await runtime({ spaceId, user, role, mode: 'edit', readable: [target], writable: [target], allocate: target });
-      const build = (plan?: GamePlan) => buildTrainingActivity(rows, input.type, input.title, rows[0].path, rt.libraryStorage, plan);
-      // Ignore stale wording if the source was edited or the owner turned AI off.
-      const current = suggestion?.plan && suggestion.source === fingerprint(rows) &&
-        (await client.query('SELECT 1 FROM local_game_builders WHERE space_id=$1 AND active_model=$2 FOR SHARE',
-          [spaceId, model])).rowCount;
-      const coached = current ? await build(suggestion?.plan).catch(() => undefined) : undefined;
-      const game = coached ?? await build();
-      assisted = !!coached;
-      if (!assisted && review?.status === 'checked') review = { status: 'discarded' };
-      type = game.type;
-      const { params, library } = game.content;
+      let content, origin, sourceHash: string;
+      if ('source' in input) {
+        const library = await requireUsableLibrary(rt.libraryStorage, { machineName: 'H5P.Dialogcards', majorVersion: 1, minorVersion: 9 });
+        origin = (await readCardSource(spaceId, user.id, input.source, client)).origin;
+        if (origin.revision !== input.revision) throw new StudioError(409, 'The source changed. Refresh the excerpt and check your cards before saving.');
+        type = 'cards';
+        sourceHash = origin.revision;
+        content = deckParameters({ kind: 'flashcards', title: input.title,
+          items: { cards: input.cards.map(({ question, answer }) => ({ front: question, back: answer })) } }, [library]);
+      } else {
+        const { rows } = await client.query<Source>(sourceSql + ' FOR SHARE OF m,lp,p', [spaceId, pathId, user.id]);
+        if (!rows.length) throw new StudioError(422, 'Check the path and restore any missing or withheld lessons before building a game.');
+        sourceHash = fingerprint(rows);
+        const build = (plan?: GamePlan) => buildTrainingActivity(rows, input.type, input.title, rows[0].path, rt.libraryStorage, plan);
+        // Ignore stale wording if the source was edited or the owner turned AI off.
+        const current = suggestion?.plan && suggestion.source === sourceHash &&
+          (await client.query('SELECT 1 FROM local_game_builders WHERE space_id=$1 AND active_model=$2 FOR SHARE',
+            [spaceId, model])).rowCount;
+        const coached = current ? await build(suggestion?.plan).catch(() => undefined) : undefined;
+        const game = coached ?? await build();
+        assisted = !!coached;
+        if (!assisted && review?.status === 'checked') review = { status: 'discarded' };
+        type = game.type;
+        content = game.content;
+      }
+      const { params, library } = content;
       const saved = await rt.editor.saveOrUpdateContent(undefined!, params.params, params.metadata as unknown as IContentMetadata, library, rt.user);
       if (saved !== target) throw new StudioError(500, 'The game could not be saved.');
       const created = await client.query<{ id: string }>(
-        'INSERT INTO h5p_activities (space_id,title,created_by,draft_revision) VALUES ($1,$2,$3,1) RETURNING id',
-        [spaceId, params.metadata.title, user.id]);
+        'INSERT INTO h5p_activities (space_id,title,created_by,draft_revision,card_source) VALUES ($1,$2,$3,1,$4) RETURNING id',
+        [spaceId, params.metadata.title, user.id, origin ?? null]);
       id = created.rows[0].id;
       await client.query('INSERT INTO h5p_revisions (activity_id,revision,content_id,title,library,created_by) VALUES ($1,1,$2,$3,$4,$5)',
         [id, target, params.metadata.title, library, user.id]);
-      await client.query('INSERT INTO h5p_placements (activity_id,space_id,path_id) VALUES ($1,$2,$3)', [id, spaceId, pathId]);
+      await client.query(`INSERT INTO h5p_placements (activity_id,space_id,${placementTargets[placement.kind].column}) VALUES ($1,$2,$3)`, [id, spaceId, placement.id]);
       await client.query(`UPDATE training_activities SET activity_id=$4,format=$5,builder_model=$6,builder_assisted=$7,
           review=$8,source_path_id=$9,source_hash=$10 WHERE space_id=$1 AND created_by=$2 AND request_id=$3`,
-        [...key, id, type, model ?? null, assisted, review ?? null, pathId, fingerprint(rows)]);
+        [...key, id, type, model ?? null, assisted, review ?? null, pathId, sourceHash]);
     }
     committing = true;
     await client.query('COMMIT');

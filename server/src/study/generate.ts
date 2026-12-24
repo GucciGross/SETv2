@@ -78,6 +78,14 @@ export async function generateDeck(
   if (!provider) throw new Error('No LLM provider configured — add one in Settings  AI Providers');
   if (!notebookId && !page) throw new Error('A notebook or a page is required');
   const ctx = page ? pageContext(page, topic) : await notebookContext(notebookId!, provider, topic);
+  return generateFromText(provider, ctx, kind, topic, count, openCount);
+}
+
+/** Research must use only the sources in the selected run. */
+export async function generateFromText(
+  provider: Provider, ctx: string, kind: 'flashcards' | 'quiz' | 'studyguide' | 'audio',
+  topic: string | undefined, count = 12, openCount = 0,
+): Promise<any> {
 
   if (kind === 'flashcards') {
     const out = await llmJson(

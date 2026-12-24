@@ -1,9 +1,15 @@
 """Real browser contract, invoked by h5p-smoke.mjs inside its disposable workspace."""
 import json
 import os
+import sys
 from pathlib import Path
 from urllib.request import Request, urlopen
 from playwright.sync_api import sync_playwright, expect
+
+if sys.argv[1:] == ['--source-cards']:
+    from h5p_source_smoke import run
+    run()
+    sys.exit(0)
 
 base = os.environ.get("SET_BASE", "http://localhost:4000/api")
 origin = base.removesuffix("/api")

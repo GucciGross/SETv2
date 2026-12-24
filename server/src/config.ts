@@ -50,12 +50,17 @@ const env = z
     // proxy. When set, spaces can enable the managed "SET Cloud" provider.
     GATEWAY_URL: z.string().optional(),
     // Single sign-on (OIDC): any compliant provider — Google Workspace,
-    // Keycloak, Authentik, Auth0, Zitadel… Auto-provisions users by email.
+    // Each sign-in is bound to an issuer and subject.
     OIDC_ISSUER: z.string().optional(),
     OIDC_CLIENT_ID: z.string().optional(),
     OIDC_CLIENT_SECRET: z.string().optional(),
     SLACK_TEAM_ID: z.string().trim().regex(/^(T[A-Z0-9]+)?$/).optional(),
     OIDC_NAME: z.string().optional(),
+    OIDC_SECONDARY_ISSUER: z.string().optional(),
+    OIDC_SECONDARY_CLIENT_ID: z.string().optional(),
+    OIDC_SECONDARY_CLIENT_SECRET: z.string().optional(),
+    OIDC_SECONDARY_NAME: z.string().optional(),
+    OIDC_SECONDARY_SLACK_TEAM_ID: z.string().trim().regex(/^(T[A-Z0-9]+)?$/).optional(),
     // WandGx creation connector: delegate app generation to a WandGx instance.
     // url = its API base (dev default below); token = service credential
     // (empty = connector disabled); webhookSecret = HMAC key for inbound
@@ -104,6 +109,13 @@ export const config = {
     clientId: env.OIDC_CLIENT_ID || '',
     clientSecret: env.OIDC_CLIENT_SECRET || '',
     displayName: env.SLACK_TEAM_ID ? 'Slack' : env.OIDC_NAME || 'SSO',
+  },
+  oidcSecondary: {
+    issuer: env.OIDC_SECONDARY_ISSUER?.replace(/\/+$/, '') || (env.OIDC_SECONDARY_SLACK_TEAM_ID ? 'https://slack.com' : ''),
+    slackTeamId: env.OIDC_SECONDARY_SLACK_TEAM_ID || '',
+    clientId: env.OIDC_SECONDARY_CLIENT_ID || '',
+    clientSecret: env.OIDC_SECONDARY_CLIENT_SECRET || '',
+    displayName: env.OIDC_SECONDARY_SLACK_TEAM_ID ? 'Slack' : env.OIDC_SECONDARY_NAME || 'Second SSO',
   },
   wandgx: {
     // WandGx dev API runs on :4001 (its prod port collides with SET's :4000)

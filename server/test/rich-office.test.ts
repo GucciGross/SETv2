@@ -66,6 +66,25 @@ test('rich DOCX uses editable headings, list labels, emphasis, links and table r
   assert.doesNotMatch(plain.lessons[0].markdown, /media\/|\*\*|https/);
 });
 
+test('native runs and merged DOCX cells survive extraction with a consistent text projection', async () => {
+  const cell = (text: string, props = '') =>
+    '<w:tc><w:tcPr>' + props + '</w:tcPr><w:p>' + run(text, '<w:u/>') + '</w:p></w:tc>';
+  const doc = await preview('Guide.docx', word('<w:p>' + run('Keep', '<w:b/><w:i/><w:u/>') + '</w:p>' +
+    '<w:tbl><w:tr>' + cell('Desk', '<w:gridSpan w:val="2"/>') + '</w:tr>' +
+    '<w:tr>' + cell('Pickup', '<w:vMerge w:val="restart"/>') + cell('A') + '</w:tr>' +
+    '<w:tr>' + cell('', '<w:vMerge/>') + cell('B') + '</w:tr></w:tbl>'));
+  const [lesson] = doc.lessons;
+  const [para, table] = lesson.content!.content!;
+  assert.deepEqual(para.content![0].marks?.map(m => m.type), ['bold', 'italic', 'underline']);
+  assert.equal(table.content![0].content![0].attrs!.colspan, 2);
+  assert.equal(table.content![1].content![0].attrs!.rowspan, 2);
+  assert.equal(table.content![2].content!.length, 1);
+  assert.equal(docToMd(lesson.content!), lesson.markdown);
+  assert.match(lesson.markdown, /Pickup \| A \|\n\| B \|$/);
+  await assert.rejects(preview('Bad.docx', word('<w:tbl><w:tr>' +
+    cell('Desk', '<w:gridSpan w:val="999999"/>') + '</w:tr></w:tbl>')), /merged/);
+});
+
 test('rich DOCX omits hidden, deleted, unreferenced, external and non-media parts and keeps unsafe links as text', async () => {
   const zip = word('<w:p><w:hyperlink r:id="bad">' + run('Read this') + '</w:hyperlink>' +
     run('private', '<w:vanish/>') + '<w:del>' + picture('local') + '</w:del>' +

@@ -108,9 +108,11 @@ A trusted backend acting for a signed-in SET user can exchange that user's sessi
 }
 ```
 
-The response contains `token` and `expiresAt`. Give the trusted host app only the short-lived token. Keep tokens out of URLs, markup, persistent browser storage and logs. Use exact allowed origins in `WEB_ORIGIN`. Any script running on the host page may exercise its grants.
+The response contains `token`, `installationId` and `expiresAt`. Store the installation ID in the trusted backend. Include `installationId` with the new scopes at renewal to rotate the previous token and preserve permissions and attribution. Omit it only to create a separate installation. A sponsor can also supply the ID of their own OAuth installation. That rotation changes only its API credential. Reissue grants created before migration 154.
 
-- A grant expires within 15 minutes or at parent session expiry, whichever comes first. Logout invalidates the grant. Get a fresh grant from the backend after checking the user's identity again. There is no independent grant revocation, refresh endpoint or service account.
+Give the trusted host app only the short-lived token. Keep tokens out of URLs, markup, persistent browser storage and logs. Use exact allowed origins in `WEB_ORIGIN`. Any script running on the host page may exercise its grants.
+
+- A grant expires within 15 minutes or at parent session expiry, whichever comes first. Logout invalidates the grant. Get a fresh grant from the backend after checking the user's identity again. Pause or retire an installation under **Settings → Connections & MCP**. Its tool restrictions apply to named tool calls and the corresponding direct API operations. An action requiring review cannot be performed through a direct write.
 - Each call checks the current role and workspace. A grant cannot issue grants, access the legacy API, authorize MCP or download private files. A personal session can call the API directly within its permissions.
 - `resourceId` allows operations on one document or one path, including all its editions. It excludes collection creation and canvas requests. Issue a separate grant for another resource. A path grant does not authorize reading live source pages. Review and impact responses include related titles and IDs.
 - Enable **Learning Paths** for course, impact and receipt operations. Enable **Canvas** for board operations.
@@ -186,13 +188,25 @@ Published snapshots may include a server-generated `content` document on each le
 
 ### Portable course files
 
-For a complete copy, select **Text editions → Export course**. The signed-in workspace route `GET /api/spaces/:spaceId/training/paths/:pathId/editions/:editionId/package` requires membership and Learning Paths. A Content API grant alone does not give access to attachments. The existing text-only Content API and MCP write contracts stay unchanged.
+For lessons and local media, select **Text editions → Export course**. The signed-in workspace route `GET /api/spaces/:spaceId/training/paths/:pathId/editions/:editionId/package` requires membership and Learning Paths. A Content API grant alone does not give access to attachments. The existing text-only Content API and MCP write contracts stay unchanged.
 
 The ZIP contains `course.json` with `format` set to `set-course-bundle/1`, a `course` object, an `assets` array and optional `warnings`. Each asset lists `id` (lowercase SHA-256), `name`, `mime` and byte `size`. The bytes appear once under `media/<id>`. Text and formatted blocks point at these relative names. External media becomes a link. SET never downloads remote URLs during transfer.
 
-Open **Import training** in the destination and select the ZIP. The preview also accepts `set-course-text/1` and `set-course-rich/1` JSON when all media is absent. Check warnings, lesson order, notes, recall pairs and media before publishing. Editing the Markdown for a formatted lesson can discard native marks and merged cells. Use **Restore original text and formatting** to undo that edit before switching lessons.
+Open **Import training** in the destination and select the ZIP. The preview also accepts `set-course-text/1` and `set-course-rich/1` JSON without media. Check the warnings, lesson order, notes, recall pairs and media before publishing. A missing or modified file prevents the import. External links stay inactive in the draft.
+
+Select a passage in **Formatted lesson** to change just those words, including text inside a table. Enter or moving focus away applies the change. Escape cancels it. DOCX and PPTX imports keep supported combinations of marks, merged cells, image descriptions and repeated local media. Check the reading order against the original document. Slide layouts and private speaker notes are omitted.
+
+**Edit Markdown** previews the converted lesson and identifies changes such as lost underlining or unmerged cells. Choose **Keep formatting** to cancel, or **Continue to Markdown** to edit the projection. **Restore original text and formatting** brings back the version from just before conversion, even after reordering or switching lessons. This leaves the title, note and recall question as edited. Restore before splitting, saving or creating the path. Restore points stay in the current editing session.
 
 The ZIP limit is 36 MiB, including a manifest of at most 3 MiB. Include at most 100 distinct images, audio clips and videos totaling 32 MiB. Missing, unsupported or altered files block the transfer. Keep the download private. The destination creates new pages and files. It receives no assignments, progress, approval decisions, activity revisions or access credentials.
+
+### Author ZIP with practice drafts
+
+**Editable exercises can contain answers.** Share this file only with authorized authors. In **Text editions**, choose **Include practice drafts** to pair the selected lesson snapshot with the latest saved, non-archived exercises currently attached to its pages or path. These exercises can differ from what learners saw when the edition was released. Verify the placements and library versions. Changes after review require another preview.
+
+An author with both training and H5P access can request `?version=2` on the same package URL. The review lists the titles, zero-based lesson positions, path placements, dependencies, media counts and issues. After reviewing, add `&review=<review>` to download `set-course-bundle/2`. The ZIP adds an `activities` array and shares the existing content-addressed media pool. It carries no executable libraries. See [supported practice](H5P_STUDIO.md#transfer-practice).
+
+Open the author ZIP by itself in **Import training**. The signed-in destination route `POST /api/spaces/:spaceId/training/preview` returns the review under `practice`. Check for blocking issues. Submit the same multipart ZIP to `POST /api/spaces/:spaceId/training/import-package?version=2&requestId=<uuid>&review=<review>` with the destination review value. Keep the same request ID and file on retry. Files also require upload access. SET checks the bytes and current dependencies again before committing the independent path, pages and private Studio drafts together. Publish, assign and approve separately.
 
 `set-course-text/1` contains a `course` with title, description and ordered lessons including title, Markdown, optional note and optional recall pair. Inspect literal links, personal details and answers before sharing. Import creates a new path and independent pages per position, even for repeated sources. Links in the text are not remapped. The package omits source IDs, revision history, publication status, assignments, receipts, assets, canvas layouts, games and H5P. Keep the original system or separately back up those records.
 

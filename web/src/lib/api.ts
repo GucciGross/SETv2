@@ -1,4 +1,6 @@
 import { consentLogin } from './mcpUrl';
+import { uuid } from './utils';
+const retries = new WeakMap<File, { url: string; requestId: string }>();
 
 const TOKEN_KEY = 'set_token';
 
@@ -91,11 +93,19 @@ export const api = {
       if (storage.direct) return directUpload<T>(path, files[0], signal);
     }
     const form = new FormData();
+    const headers: Record<string,string> = { authorization: `Bearer ${getToken()}` };
+    const single = /^\/spaces\/[a-f0-9-]{36}\/files$/i.test(path) && !fields && files.length === 1;
+    if (single) {
+      const prior = retries.get(files[0]);
+      const requestId = prior?.url === path ? prior.requestId : uuid();
+      retries.set(files[0], { url: path, requestId });
+      headers['Idempotency-Key'] = requestId;
+    }
     for (const f of files) form.append('files', f);
     for (const [k, v] of Object.entries(fields ?? {})) form.append(k, v);
     const res = await fetch(`/api${path}`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${getToken()}` },
+      headers,
       body: form, signal,
     });
     if (!res.ok) {
@@ -103,7 +113,9 @@ export const api = {
       const err = await res.json().catch(() => ({ error: res.statusText }));
       throw new ApiError(res.status, err.error ?? 'Upload failed');
     }
-    return res.json() as Promise<T>;
+    const uploaded = await res.json() as T;
+    if (single) retries.delete(files[0]);
+    return uploaded;
   },
   raw: async (path: string) => {
     const response = await fetch(`/api${path}`, { headers: { authorization: `Bearer ${getToken()}` } });

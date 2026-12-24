@@ -9,7 +9,7 @@ import { accessible } from '../spaces/collections.js';
 import { createHash } from 'node:crypto';
 
 export const knowledgeUri = 'set://knowledge';
-export async function stamp(space: string, user: string, agent: string) {
+export async function stamp(space: string, user: string, agent: string, includeMemory=false) {
   const collections = await accessible(space, user, agent);
   const state = await one(
     `SELECT COALESCE((SELECT tick FROM knowledge_clocks WHERE space_id=$1),0)::text AS pages,
@@ -17,8 +17,12 @@ export async function stamp(space: string, user: string, agent: string) {
    WHERE collection_id=ANY($2::uuid[])) AS notes`,
     [space, collections.map((c) => c.id)],
   );
+  const memory = includeMemory ? await one(`SELECT md5(string_agg(l.id::text||':'||coalesce(last.tick,0)::text,',' ORDER BY l.id)) AS notes
+    FROM memory_access($1,$2) a JOIN memory_links l ON l.id=a.link_id
+    LEFT JOIN LATERAL (SELECT tick FROM connector_events WHERE space_id=$1 AND container_id=l.id AND kind='memory'
+      ORDER BY tick DESC LIMIT 1) last ON true WHERE l.agents`,[space,user]) : null;
   return createHash('sha256')
-    .update(JSON.stringify([state, collections]))
+    .update(JSON.stringify([state, collections,memory]))
     .digest('hex');
 }
 
@@ -100,7 +104,7 @@ export function subscribeRoutes(app: FastifyInstance) {
           allowed(conn, 'search_intelligence', true) &&
           (await one('SELECT subscribed_at FROM mcp_subscriptions WHERE token_id=$1', [conn.token_id]));
         if (!sub) last = '';
-        const next = sub ? await stamp(claims.space, claims.sub, conn.agent_id) : '';
+        const next = sub ? await stamp(claims.space, claims.sub, conn.agent_id,allowed(conn,'recall_memory',true)) : '';
         if (closed) return;
         const packet =
           next !== last

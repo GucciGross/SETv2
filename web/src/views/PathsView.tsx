@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, CalendarPlus, Check, ClipboardList, Copy, Download, FileDiff, FileUp, Files, Loader2, Pencil, Plus, Puzzle, Search, Users } from 'lucide-react';
 import LearnerFollowUp from '../components/LearnerFollowUp';
+import { GroupFollowUp, ProcedureGroups } from '../components/ProcedureGroups';
 import { useScheduleRefresh } from '../lib/procedureSchedule';
 import { StudyLinks } from '../components/ProcedureStudy';
 import AlignmentOverview from '../components/AlignmentOverview';
@@ -41,7 +42,8 @@ async function download(spaceId: string, file: 'gradebook.csv' | 'assignments.ic
 export default function PathsView() {
   const { spaceId } = useParams();
   const userId = useApp(s => s.user?.id);
-  const role = useApp(s => s.spaces.find(item => item.id === spaceId)?.role);
+  const space = useApp(s => s.spaces.find(item => item.id === spaceId));
+  const role = space?.role;
   const pathsEnabled = useApp(s => s.currentSpaceId === spaceId && s.surfaces.paths);
   const params = new URLSearchParams(useLocation().search);
   if (!spaceId || !userId) return null;
@@ -55,10 +57,13 @@ export default function PathsView() {
     }
     return <AssignedEdition key={spaceId + userId} spaceId={spaceId} pathId={pathId} editionId={editionId} />;
   }
-  if (params.has('alignment') && pathsEnabled && (role === 'owner' || role === 'editor')) {
+  if (params.has('alignment') && pathsEnabled && (role === 'owner' || role === 'editor' || space?.procedureManager)) {
     const release = params.get('learners');
+    if (role === 'owner' && params.get('alignment') === 'groups')
+      return <ProcedureGroups key={spaceId + userId} spaceId={spaceId} />;
     if (release && /^[0-9a-f-]{36}$/i.test(release)) return <LearnerFollowUp
       key={spaceId + userId + role + release} spaceId={spaceId} releaseId={release} owner={role === 'owner'} />;
+    if (role === 'viewer') return <GroupFollowUp key={spaceId + userId} spaceId={spaceId} />;
     return <AlignmentOverview key={spaceId + userId + role + (params.get('review') ?? '')} spaceId={spaceId} owner={role === 'owner'} />;
   }
   return <PathList key={spaceId + userId} spaceId={spaceId} userId={userId} pathsEnabled={pathsEnabled} />;
@@ -71,6 +76,7 @@ function PathList({ spaceId, userId, pathsEnabled }: { spaceId: string; userId: 
   const titles = useMemo(() => new Map(pages.map(p => [p.id, p.title || 'Untitled'])), [pages]);
   const role = useApp(s => s.spaces.find(s => s.id === spaceId)?.role);
   const builtIn = role === 'owner' || role === 'editor';
+  const manager = useApp(s => s.spaces.find(item => item.id === spaceId)?.procedureManager);
   const grants = useApp(s => s.spaces.find(item => item.id === spaceId)?.permissions);
   const canManage = builtIn || !!grants?.includes('paths');
   const canTrain = builtIn || !!grants?.includes('training');
@@ -182,10 +188,10 @@ function PathList({ spaceId, userId, pathsEnabled }: { spaceId: string; userId: 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 sm:mb-8">
         <h1 className="set-display text-4xl sm:text-[2.625rem]">Learning Paths</h1>
         <div className="flex flex-wrap items-center gap-2">
-          {builtIn && pathsEnabled && <Link className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5 aria-disabled:opacity-50"
+          {(builtIn || manager) && pathsEnabled && <Link className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5 aria-disabled:opacity-50"
             aria-disabled={!!editing || !!assigning} tabIndex={editing || assigning ? -1 : undefined}
             onClick={event => { if (editing || assigning) event.preventDefault(); }} to={pathUrl(spaceId) + '?alignment'}>
-            <ClipboardList size={16} aria-hidden /> Alignment overview
+            <ClipboardList size={16} aria-hidden /> {builtIn ? 'Alignment overview' : 'Team follow-up'}
           </Link>}
           {!!mine.length && <button className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5 text-sm"
             onClick={() => void download(spaceId, 'assignments.ics')} title="Download due dates as an .ics file">

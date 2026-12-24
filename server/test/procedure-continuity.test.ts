@@ -42,12 +42,12 @@ test('one current procedure across study, retention and owner follow-up', async 
   t.mock.method(pool, 'connect', async () => ({ query, release() {} }));
   for (const routes of [procedureRoutes, decisionRoutes, alignmentRoutes, studyRoutes, myTasksRoutes])
     await routes(app);
-  const [space, page, path, owner, learner, peer, control, editor, absent, late, oldPath] = Array.from(
-    { length: 11 },
+  const [space, page, path, owner, learner, peer, control, editor, absent, late, oldPath, below] = Array.from(
+    { length: 12 },
     () => randomUUID(),
   );
-  const roles = ['owner', 'viewer', 'viewer', 'editor', 'viewer', 'viewer'];
-  const users = [owner, learner, peer, editor, absent, late];
+  const roles = ['owner', 'viewer', 'viewer', 'editor', 'viewer', 'viewer', 'viewer'];
+  const users = [owner, learner, peer, editor, absent, late, below];
   for (const [i, uid] of users.entries()) {
     await query("INSERT INTO users(id,name,email,password_hash) VALUES ($1,$2,$3,'unused')", [
       uid,
@@ -115,7 +115,8 @@ test('one current procedure across study, retention and owner follow-up', async 
     markdown: 'Send returns to cart B.',
     assignees: [learner],
     excludeIds: [],
-    forms: { immediate: [check], delayed: [{ ...check, question: 'At closing, where should the returns go?' }] },
+    forms: { immediate: [check], delayed: ['opening', 'break', 'noon', 'handover', 'closing']
+      .map(time => ({ ...check, question: 'At ' + time + ', where should the returns go?' })) },
   };
   async function activate(input: object, pathId = path) {
     const url = '/paths/' + pathId + '/procedure';
@@ -355,22 +356,88 @@ test('one current procedure across study, retention and owner follow-up', async 
   );
 
   // A learner already on day seven can miss both earlier windows and still demonstrate retention.
-  await query(`INSERT INTO procedure_enrollments VALUES ($1,$2,now()-interval '168 hours')`, [release.id, late]);
-  await query('INSERT INTO edition_assignments(edition_id,user_id,assigned_by) VALUES ($1,$2,$3)', [
-    release.editionId,
-    late,
-    owner,
-  ]);
+  for (const id of [late, below]) {
+    await query(`INSERT INTO procedure_enrollments VALUES ($1,$2,now()-interval '168 hours')`, [release.id, id]);
+    await query('INSERT INTO edition_assignments(edition_id,user_id,assigned_by) VALUES ($1,$2,$3)',
+      [release.editionId, id, owner]);
+  }
   const respond = (payload: object) => call(tasks + '/' + release.id, late, payload, 200, 'PUT');
   await respond({ stage: 'ack' });
-  await respond({ stage: 'delayed', answers: [1] });
+  assert.notEqual((await graph(late)).state, 'mastered');
+  const boundary = { stage: 'delayed', answers: [1, 1, 1, 1, 0] };
+  await respond(boundary);
+  await respond(boundary);
+  await call(tasks + '/' + release.id, late, { ...boundary, answers: [1, 1, 1, 1, 1] }, 409, 'PUT');
+  await call(tasks + '/' + release.id, below, { stage: 'ack' }, 200, 'PUT');
+  await call(tasks + '/' + release.id, below, { ...boundary, answers: [1, 1, 1, 0, 0] }, 200, 'PUT');
+  assert.equal((await graph(below)).state, 'decaying');
   const row = (await call(report, editor)).learners.find((m: any) => m.userId === late);
   assert.deepEqual(
     row.checks.map((c: any) => c.state),
     ['missed', 'missed', 'done'],
   );
-  assert.equal(row.checks[2].correct, 1);
+  assert.equal(row.checks[2].correct, 4);
+  assert.equal(row.checks[2].total, 5);
   assert.equal((await graph(late)).state, 'mastered');
+  await t.test('group managers get only scoped counts and separate assignment rights', async () => {
+    const directory = alignment + 'groups', overview = base + '/alignment';
+    const { members } = await call(directory, owner);
+    const entry = (id: string, rights = {}) => ({
+      userId: id, version: members.find((m: any) => m.userId === id).version,
+      report: false, assign: false, learner: false, ...rights,
+    });
+    const team = { id: randomUUID(), name: 'Reading room', members: [
+      entry(late, { learner: true }), entry(editor, { learner: true }),
+      entry(learner, { report: true }), entry(peer, { assign: true }),
+    ] };
+    await call(directory, editor, team, 403);
+    await call(directory, owner, { ...team, members: [entry(editor, { report: true })] }, 400);
+    await call(directory, owner, team);
+    const overlap = { ...team, id: randomUUID(), name: 'Returns desk' };
+    await call(directory, owner, overlap);
+    await call(directory, owner, team, 409);
+    await call(directory, learner, undefined, 403);
+    await call(report, below, undefined, 403);
+    const totals = await call(overview, learner);
+    assert.equal(totals.limited, true);
+    assert.equal(totals.procedures[0].assigned, 1);
+    assert.equal(totals.procedures[0].immediate.missed, 1);
+    assert.equal(totals.procedures[0].delayed.correct, 4);
+    assert.equal(totals.procedures[0].delayed.total, 5);
+    assert.equal((await call(overview, peer)).procedures[0].assigned, undefined);
+    const scoped = await call(report, learner);
+    assert.equal(scoped.canAssign, false);
+    assert.deepEqual(scoped.learners.map((l: any) => l.userId), [late]);
+    assert.equal(scoped.learners[0].groupIds.length, 2);
+    assert.doesNotMatch(JSON.stringify(scoped), /version|question|answers|answerIndex|email|markdown/);
+    await call(tasks + '/' + release.id + '/report', learner, undefined, 403);
+    const delegated = await call(report, peer);
+    assert.equal(delegated.canReport, false);
+    assert.deepEqual(delegated.learners.map((l: any) => l.userId), [editor]);
+    const batch = { members: [pick(editor)] };
+    await call(report, learner, batch, 403);
+    await call(report, peer, { members: [...batch.members, pick(owner)] }, 403);
+    assert.deepEqual((await call(tasks, editor)).tasks, []);
+    const { groups } = await call(directory, owner);
+    for (const { id, revision } of groups) await call(directory, owner, { id, revision, remove: true });
+    await call(report, peer, batch, 403);
+    await call(overview, learner, undefined, 403);
+    await call(directory, owner, { ...team, members: [entry(editor, { learner: true }), entry(peer, { assign: true })] });
+    assert.deepEqual(await call(report, peer, batch), { added: 1, unchanged: 0 });
+    assert.deepEqual(await call(report, peer, batch), { added: 0, unchanged: 1 });
+    assert.deepEqual((await call(report, peer)).learners, []);
+    assert.equal((await query('SELECT * FROM notifications WHERE user_id=$1 AND payload->>\'releaseId\'=$2',
+      [editor, release.id])).rows.length, 1);
+  });
+  const evidence = async () => ({
+    records: (await query(`SELECT * FROM procedure_responses WHERE release_id=$1 ORDER BY user_id,stage`, [release.id])).rows,
+    receipts: (await query(`SELECT * FROM procedure_lesson_receipts WHERE release_id=$1 ORDER BY user_id,lesson_index`, [release.id])).rows,
+    editions: (await query(`SELECT * FROM edition_receipts WHERE edition_id=$1 ORDER BY user_id,lesson_index`, [release.editionId])).rows,
+    attempts: (await query('SELECT * FROM quiz_attempts WHERE id=$1', [attempt.id])).rows,
+    checkpoints: (await query('SELECT * FROM checkpoint_results ORDER BY user_id,page_id')).rows,
+  });
+  const beforeReissue = await evidence();
+  for (const records of Object.values(beforeReissue)) assert.ok(records.length);
   const pinned = await studySource(space, page);
   const next = (await activate({ ...plan, assignees: [late] })).release;
   assert.equal(next.editionId, release.editionId);
@@ -386,7 +453,8 @@ test('one current procedure across study, retention and owner follow-up', async 
   assert.equal(updated.signals.procedure.releaseId, next.id);
   assert.equal(updated.signals.procedure.acknowledged, false);
   assert.equal(updated.history.mastered, 1);
-  assert.equal((await call(tasks, late)).tasks.find((item: any) => !item.active).checks[2].correct, 1);
+  assert.equal((await call(tasks, late)).tasks.find((item: any) => !item.active).checks[2].correct, 4);
+  assert.deepEqual(await evidence(), beforeReissue);
 
   await t.test('ordered rich lessons, one review, position receipts and a fresh release on reissue', async () => {
     const [first, second, course, other, file, track, movie] = Array.from({ length: 7 }, () => randomUUID());

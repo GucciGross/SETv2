@@ -55,8 +55,8 @@ export const knowledgeActions: Action[] = [
   {
     name: 'replace_page_markdown', title: 'Replace page Markdown', method: 'PATCH', path: '/pages/:id',
     write: true, destructive: true,
-    description: 'Replace the entire page body using the revision from get_page_details. Rich blocks can be lost. On conflict, read again and review the changes before resubmitting.',
-    input: z.object({ revision: z.string().regex(/^[0-9a-f]{32}$/), markdown: z.string() }).strict(),
+    description: 'Replace plain Markdown using revision and history_id as baseId from get_page_details. Use the same requestId UUID on retry. Review conflicts and rich content in SET.',
+    input: z.object({ revision: z.string().regex(/^[0-9a-f]{32}$/), markdown: z.string(), baseId: z.string().uuid().optional(), requestId: z.string().uuid().optional() }).strict(),
   },
   {
     name: 'trash_page', title: 'Move a page to trash', method: 'DELETE', path: '/pages/:id',

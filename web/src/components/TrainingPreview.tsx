@@ -38,7 +38,11 @@ function LessonMedia({node}: {node: TNode}) {
 type LocalMedia = Map<string, { url: string; kind: string }>;
 const safeMedia = /^(?:image\/(?:png|jpeg|gif|webp|avif)|audio\/(?:mpeg|wav|x-wav|ogg|mp4|webm)|video\/(?:mp4|webm|ogg))$/;
 
-export function DraftLessonBody({ lesson: { content, markdown }, assets }: { lesson: Lesson; assets?: TrainingAsset[] }) {
+type TextEdit = (doc: TNode, run: TNode, value: string) => void;
+
+export function DraftLessonBody({ lesson: { content, markdown }, assets, onEdit }: {
+  lesson: Lesson; assets?: TrainingAsset[]; onEdit?: TextEdit;
+}) {
   const [media, setMedia] = useState<LocalMedia>();
   const document = useMemo(() => {
     try { return content ?? mdToDoc(markdown); }
@@ -47,10 +51,13 @@ export function DraftLessonBody({ lesson: { content, markdown }, assets }: { les
 
   // Decode each distinct file once for this lesson. No import-supplied URL
   // reaches an element, even when someone edits the Markdown in the draft.
+  const ids = document ? referencedAssets([{ content: document, markdown }], assets).map(file => file.id).join(',') : '';
   useEffect(() => {
-    if (!document || !assets?.length) return;
+    if (!ids || !assets?.length) { setMedia(undefined); return; }
     const urls: LocalMedia = new Map();
-    for (const { id, data, mime } of referencedAssets([{ content: document, markdown }], assets)) {
+    const referenced = new Set(ids.split(','));
+    for (const { id, data, mime } of assets) {
+      if (!referenced.has(id)) continue;
       if (!safeMedia.test(mime) || !/^[a-f0-9]{64}$/.test(id)) continue;
       try {
         const bytes = atob(data);
@@ -62,21 +69,47 @@ export function DraftLessonBody({ lesson: { content, markdown }, assets }: { les
     }
     setMedia(urls);
     return () => urls.forEach(({ url }) => URL.revokeObjectURL(url));
-  }, [document, markdown, assets]);
+  }, [ids, assets]);
 
   if (!document) return <p className="whitespace-pre-wrap">{markdown}</p>;
   if (!markdown.trim() && !content) return <p className="text-set-dim">No lesson text yet.</p>;
-  return <>{renderNode(document, media)}</>;
+  return <>{renderNode(document, media, onEdit && ((run, value) => onEdit(document, run, value)))}</>;
+}
+
+type RunEdit = (run: TNode, value: string) => void;
+
+// The browser owns the caret and undo history until blur. Only plain text
+// leaves the span. Never persist or reinsert user-supplied HTML.
+function EditableRun({ node, change }: { node: TNode; change: RunEdit }) {
+  const span = useRef<HTMLSpanElement>(null);
+  const value = node.text ?? '';
+  useLayoutEffect(() => {
+    if (span.current && span.current.textContent !== value) span.current.textContent = value;
+  }, [value]);
+  return <span ref={span} role="textbox" aria-label={'Edit text ' + value.slice(0, 64)}
+    className="cursor-text rounded-sm hover:bg-set-accent/10 focus:outline focus:outline-2 focus:outline-set-accent"
+    contentEditable="plaintext-only" onDrop={event => event.preventDefault()}
+    onKeyDown={event => {
+      if (event.nativeEvent.isComposing || !['Escape', 'Enter'].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Escape') event.currentTarget.textContent = value;
+      event.currentTarget.blur();
+    }}
+    onBlur={event => {
+      const text = event.currentTarget.textContent ?? '';
+      if (text !== value) change(node, text);
+    }} />;
 }
 
 // Only a server-reviewed snapshot may activate workspace files and links.
 // Drafts can render bundled bytes only. No editor plugin or frame is mounted.
-function renderNode(node: TNode, source?: 'reviewed' | LocalMedia): ReactNode {
+function renderNode(node: TNode, source?: 'reviewed' | LocalMedia, edit?: RunEdit): ReactNode {
   const reviewed = source === 'reviewed';
-  const children = node.content?.map((child, i) => <Fragment key={i}>{renderNode(child,source)}</Fragment>);
+  const children = node.content?.map((child, i) => <Fragment key={i}>{renderNode(child, source, edit)}</Fragment>);
   switch (node.type) {
     case 'text': {
-      let text: ReactNode = node.text;
+      let text: ReactNode = edit ? <EditableRun node={node} change={edit} /> : node.text;
       for (const mark of node.marks ?? []) {
         if (mark.type === 'bold') text = <strong>{text}</strong>;
         if (mark.type === 'italic') text = <em>{text}</em>;

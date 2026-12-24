@@ -2,7 +2,7 @@ import { go } from './demo';
 import * as SQLite from 'expo-sqlite';
 import * as Crypto from 'expo-crypto';
 import * as Secure from 'expo-secure-store';
-import { request, type Session } from './session';
+import { request, type Session, type Space } from './session';
 
 let opened: Promise<SQLite.SQLiteDatabase> | undefined;
 async function init() {
@@ -21,52 +21,64 @@ async function init() {
   await db.execAsync(
     'CREATE TABLE IF NOT EXISTS cache(account TEXT,path TEXT,value TEXT,stamp INTEGER,PRIMARY KEY(account,path)); CREATE TABLE IF NOT EXISTS pending(id TEXT PRIMARY KEY,account TEXT,space TEXT,title TEXT,markdown TEXT); CREATE TABLE IF NOT EXISTS edits(id TEXT PRIMARY KEY,account TEXT,space TEXT,page TEXT,title TEXT,markdown TEXT,revision TEXT,blocked INTEGER DEFAULT 0, UNIQUE(account,page));',
   );
+  const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(pending)');
+  if (!columns.some(c => c.name === 'blocked'))
+    await db.execAsync('ALTER TABLE pending ADD COLUMN blocked INTEGER DEFAULT 0');
   return db;
 }
 const database = () => (opened ??= init());
 const owner = (s: Session) => s.origin + '|' + s.userId;
-export async function cached(s: Session, path: string) {
-  if (go) return { ...(await request(s, path)), offline: false };
+const closed = new WeakSet<Session>();
+const generation = new Map<string, number>();
+
+// A late response from the last login must not repopulate a cleared cache
+// or start another queued mutation after switching accounts.
+export async function closeOfflineSession(s: Session) {
+  closed.add(s);
+  if (!go) await clearCache(s);
+}
+
+export async function cached(s: Session, path: string, project: (data: any) => any = data => data) {
+  if (go) return { ...project(await request(s, path)), offline: false };
+  const start = generation.get(owner(s));
+  const stale = () => closed.has(s) || start !== generation.get(owner(s));
+  if (stale()) throw Error('Session closed.');
   try {
-    const data = await request(s, path);
-    if (s.userId)
-      await database()
-        .then((db) =>
-          db.runAsync(
-            'INSERT OR REPLACE INTO cache VALUES(?,?,?,?)',
-            owner(s),
-            path,
-            JSON.stringify(data),
-            Date.now(),
-          ),
-        )
-        .catch(() => {});
+    const data = project(await request(s, path));
+    if (s.userId) {
+      const db = await database().catch(() => undefined);
+      if (db && !stale()) await db.runAsync('INSERT OR REPLACE INTO cache VALUES(?,?,?,?)',
+        owner(s), path, JSON.stringify(data), Date.now()).catch(() => {});
+    }
+    if (closed.has(s)) throw Error('Session closed.');
     return { ...data, offline: false };
   } catch (e) {
+    if (stale()) throw e;
     if (!s.userId || !(e instanceof TypeError || (e instanceof Error && e.name === 'AbortError'))) {
       if (s.userId) await clearCache(s).catch(() => {});
       throw e;
     }
     const db = await database();
-    const row = await db.getFirstAsync<{ value: string }>(
-      'SELECT value FROM cache WHERE account=? AND path=? AND stamp>?',
+    const row = await db.getFirstAsync<{ value: string; stamp: number }>(
+      'SELECT value,stamp FROM cache WHERE account=? AND path=? AND stamp>?',
       owner(s),
       path,
       Date.now() - 86400000,
     );
-    if (!row) throw e;
-    return { ...JSON.parse(row.value), offline: true };
+    if (!row || stale()) throw e;
+    return { ...project(JSON.parse(row.value)), offline: true, savedAt: row.stamp };
   }
 }
 export async function clearCache(s: Session) {
+  generation.set(owner(s), (generation.get(owner(s)) ?? 0) + 1);
   const db = await database();
   await db.runAsync('DELETE FROM cache WHERE account=?', owner(s));
 }
 export async function enqueue(s: Session, space: string, title: string, markdown: string) {
-  if (!s.userId) throw Error('Sign in again to save offline.');
+  if (!s.userId || closed.has(s)) throw Error('Sign in again to save offline.');
   const db = await database();
   await db.runAsync(
-    'INSERT INTO pending VALUES(?,?,?,?,?)',
+    'INSERT INTO pending(id,account,space,title,markdown) VALUES(?,?,?,?,?)',
     Crypto.randomUUID(),
     owner(s),
     space,
@@ -74,83 +86,121 @@ export async function enqueue(s: Session, space: string, title: string, markdown
     markdown,
   );
 }
-type Edit = { id: string; page: string; title: string; markdown: string; revision: string; blocked: number };
+type Draft = { id: string; page: string | null; title: string; markdown: string; revision: string | null; blocked: number };
+export type EditBase = { revision: string; baseId: string; expectedReleaseId: string | null };
+
+export function editBase(page: any): EditBase | undefined {
+  if (typeof page?.revision !== 'string' || !page.revision || typeof page.history_id !== 'string' ||
+      !(page.activeReleaseId === null || typeof page.activeReleaseId === 'string')) return;
+  return { revision: page.revision, baseId: page.history_id, expectedReleaseId: page.activeReleaseId };
+}
+
 export async function queueEdit(
-  s: Session,
-  space: string,
-  page: string,
-  title: string,
-  markdown: string,
-  revision: string,
+  s: Session, space: string, page: string, title: string, markdown: string, base: EditBase,
 ) {
-  if (!s.userId) throw Error('Sign in again');
+  if (!s.userId || closed.has(s)) throw Error('Sign in again');
   const db = await database();
   await db.runAsync(
     'INSERT INTO edits(id,account,space,page,title,markdown,revision) VALUES(?,?,?,?,?,?,?)',
-    Crypto.randomUUID(),
-    owner(s),
-    space,
-    page,
-    title,
-    markdown,
-    revision,
+    Crypto.randomUUID(), owner(s), space, page, title, markdown, JSON.stringify(base),
   );
 }
+
 export async function drafts(s: Session, space: string) {
-  return (await database()).getAllAsync<Edit>(
-    'SELECT * FROM edits WHERE account=? AND space=? AND blocked=1',
-    owner(s),
-    space,
+  if (!s.userId || closed.has(s)) return [];
+  return (await database()).getAllAsync<Draft>(
+    'SELECT id,NULL AS page,title,markdown,NULL AS revision,blocked FROM pending WHERE account=? AND space=? ' +
+    'UNION ALL SELECT id,page,title,markdown,revision,blocked FROM edits WHERE account=? AND space=?',
+    owner(s), space, owner(s), space,
   );
 }
-export async function discard(s: Session, id: string) {
-  await (await database()).runAsync('DELETE FROM edits WHERE account=? AND id=? AND blocked=1', owner(s), id);
+
+export async function discard(s: Session, space: string, id: string) {
+  if (!s.userId || closed.has(s)) return;
+  const db = await database();
+  for (const table of ['pending', 'edits'])
+    await db.runAsync('DELETE FROM ' + table + ' WHERE account=? AND space=? AND id=? AND blocked>0', owner(s), space, id);
 }
+
+export function draftStatus(row: Draft) {
+  if (row.blocked === 2) return 'Access changed. Copy your draft before discarding it.';
+  if (row.blocked === 3) return 'This older draft has no release information. Copy it and compare with the current page.';
+  if (row.blocked) return 'Sync stopped. Check the latest release, page and formatting on the web. Copy your text before discarding.';
+  return row.page ? 'Pending edit · saved on this device' : 'Pending note · saved on this device';
+}
+
 let previous = Promise.resolve(0);
-export function flush(s: Session) {
-  previous = previous.catch(() => 0).then(() => sync(s));
+export function flush(s: Session, space: string) {
+  previous = previous.catch(() => 0).then(() => sync(s, space));
   return previous;
 }
-async function sync(s: Session) {
-  if (!s.userId) return 0;
-  const db = await database();
-  const jobs = await db.getAllAsync<{ id: string; space: string; title: string; markdown: string }>(
-    'SELECT * FROM pending WHERE account=? ORDER BY rowid',
-    owner(s),
-  );
+
+async function sync(s: Session, space: string) {
+  const jobs = await drafts(s, space);
   let pending = jobs.length;
-  for (const job of jobs) {
-    try {
-      await request(s, '/spaces/' + job.space + '/capture', {
-        requestId: job.id,
-        title: job.title,
-        markdown: job.markdown,
-      });
-      await db.runAsync('DELETE FROM pending WHERE id=? AND account=?', job.id, owner(s));
-      pending--;
-    } catch (e) {
-      if (e instanceof TypeError) break;
-    }
+  if (!jobs.some(job => !job.blocked)) return pending;
+  const db = await database();
+  // Use a live membership check. Offline /spaces exists only to let the
+  // account read its saved material. Resource grants are enforced on PATCH.
+  let member: Space | undefined;
+  try {
+    const { spaces } = await request(s, '/spaces');
+    member = spaces.find((row: Space) => row.id === space);
+  } catch (error) {
+    if ([401,403].includes((error as any).status)) await clearCache(s);
+    return pending;
   }
-  const edits = await db.getAllAsync<Edit>('SELECT * FROM edits WHERE account=?', owner(s));
-  pending += edits.length;
-  for (const edit of edits) {
-    if (edit.blocked) continue;
-    const path = '/pages/' + edit.page;
+  const allowed = member?.role === 'owner' || member?.role === 'editor';
+  if (!allowed) await clearCache(s);
+  for (const job of jobs) {
+    if (closed.has(s)) break;
+    if (job.blocked) continue;
+    const table = job.page ? 'edits' : 'pending';
+    const where = ' WHERE account=? AND space=? AND id=?';
+    const key = [owner(s), space, job.id];
+    const block = (code: number) => db.runAsync('UPDATE ' + table + ' SET blocked=?' + where, code, ...key);
+    if (!allowed) {
+      await block(2);
+      continue;
+    }
     try {
-      await request(
-        s,
-        path + '?markdownOnly=1',
-        { revision: edit.revision, markdown: edit.markdown },
-        'PATCH',
-      );
-      await db.runAsync('DELETE FROM cache WHERE account=? AND path=?', owner(s), path);
-      await db.runAsync('DELETE FROM edits WHERE account=? AND id=?', owner(s), edit.id);
+      if (!job.page) {
+        await request(s, '/spaces/' + space + '/capture', {
+          requestId: job.id, title: job.title, markdown: job.markdown,
+        });
+      } else {
+        // Pre-upgrade rows stored only an MD5 revision. Never guess which
+        // procedure the author saw or rebase a rejected draft automatically.
+        let base: EditBase | undefined;
+        try { base = JSON.parse(job.revision!); } catch { /* keep for manual recovery */ }
+        if (!base?.baseId || !base.revision || base.expectedReleaseId === undefined) {
+          await block(3);
+          continue;
+        }
+        const path = '/pages/' + job.page;
+        const { page } = await request(s, path);
+        const live = editBase(page);
+        if (closed.has(s)) break;
+        if (!live || page.space_id !== space || page.id !== job.page ||
+            live.expectedReleaseId !== base.expectedReleaseId ||
+            (live.baseId !== base.baseId && page.markdown !== job.markdown)) {
+          await block(1);
+          await db.runAsync('DELETE FROM cache WHERE account=? AND path=?', owner(s), path);
+          continue;
+        }
+        // Always send the original key and base, even after a lost response.
+        // The server serializes this check with release approval and editing.
+        await request(s, path + '?markdownOnly=1',
+          { ...base, requestId: job.id, markdown: job.markdown }, 'PATCH');
+        await db.runAsync('DELETE FROM cache WHERE account=? AND path=?', owner(s), path);
+      }
+      await db.runAsync('DELETE FROM ' + table + where, ...key);
       pending--;
     } catch (error) {
-      if ([400, 403, 404, 409, 413].includes((error as { status?: number }).status ?? 0)) {
-        await db.runAsync('UPDATE edits SET blocked=1 WHERE account=? AND id=?', owner(s), edit.id);
-      } else break;
+      const status = (error as { status?: number }).status ?? 0;
+      if ([401,403,404].includes(status)) await clearCache(s);
+      if ([400,403,404,409,413,422].includes(status)) await block(status === 403 || status === 404 ? 2 : 1);
+      else break;
     }
   }
   return pending;

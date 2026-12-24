@@ -208,7 +208,7 @@ function Dashboard({ spaceId }: { spaceId: string }) {
             <h1 className="set-display text-3xl [overflow-wrap:anywhere] min-[390px]:text-4xl sm:text-5xl">{greeting}{user?.name && ', ' + user.name.trim().split(/\s/)[0]}</h1>
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-3">
-            {pathsEnabled && canWrite && <Link className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            {pathsEnabled && (canWrite || space?.procedureManager) && <Link className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
               to={base + '/paths?alignment'}>Team follow-up</Link>}
             <Mascot config={mascot} mood={overdue ? 'thinking' : 'idle'} size={40} />
             <Link className="set-btn inline-flex min-h-11 items-center gap-3 text-sm" to={base + '/tasks'}>

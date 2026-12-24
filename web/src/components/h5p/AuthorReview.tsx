@@ -10,7 +10,12 @@ const finding = {
 };
 
 export default function AuthorReview({ activity }: { activity: H5PActivity }) {
-  const { builder, sourcePath } = activity;
+  const { builder, sourcePath, cardSource } = activity;
+  if (activity.canEdit && cardSource) return <aside className="mb-3 text-sm text-set-dim break-words" aria-label="Card source">
+    Created from <Link className="underline" to={`/app/space/${activity.spaceId}/${cardSource.kind}/${cardSource.id}`}>{cardSource.title}</Link>
+    {cardSource.releaseId ? ' · Approved lesson' : ''} · Source revision <span title={cardSource.revision}>{cardSource.revision.slice(0, 12)}</span>.
+    {' '}Source edits leave these cards unchanged.
+  </aside>;
   const review = builder?.review;
   if (!activity.canEdit || activity.draftRevision !== 1 || (!builder && !sourcePath?.changed)) return null;
   const warning = sourcePath?.changed || review?.status === 'flagged';

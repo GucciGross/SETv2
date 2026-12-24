@@ -10,22 +10,32 @@ const domainName = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 export async function checkRelay(origin, request = fetch) {
   if (!origin || !URL.canParse(origin) || new URL(origin).origin !== origin || !origin.startsWith('https://'))
     throw Error('Specify a trusted HTTPS origin without a path, trailing slash or credentials.');
-  const get = (path) => request(path, { redirect: 'error', signal: AbortSignal.timeout(15000) });
+  const get = async (path, wildcard = false) => {
+    try {
+      return await request(path, { redirect: 'error', signal: AbortSignal.timeout(15000) });
+    } catch {
+      throw Error(wildcard
+        ? 'The operator answered but wildcard HTTPS failed. Check wildcard DNS, certificate coverage and proxy redirects.'
+        : 'Cannot reach the operator status endpoint. Check DNS, outbound HTTPS and the certificate chain.');
+    }
+  };
   const response = await get(origin + '/api/relay/status');
   if (!response.ok)
     throw Error('This server does not expose Relay status. Check the operator address and deployed revision.');
-  const { available, domain } = await response.json();
+  const { available, domain } = await response.json().catch(() => {
+    throw Error('Expected Relay status JSON. Check the operator domain and proxy upstream.');
+  });
   if (available !== true || typeof domain !== 'string' || domain.length > 218 || !domainName.test(domain))
     throw Error('Relay is unavailable on this server.');
   const route = randomBytes(16).toString('hex');
-  const edge = await get('https://' + route + '.' + domain + '/');
+  const edge = await get('https://' + route + '.' + domain + '/', true);
   await edge.body?.cancel();
   if (
     edge.status !== 403 ||
     edge.headers.get('cache-control') !== 'no-store' ||
     !edge.headers.get('content-security-policy')?.includes("frame-ancestors 'none'")
   )
-    throw Error('Expected the Relay listener to reject an unknown host. Check DNS, HTTPS and routing.');
+    throw Error('Expected the Relay listener to reject an unknown host. Check wildcard routing, Host preservation and proxy caching.');
   return domain;
 }
 
@@ -52,6 +62,7 @@ export function configure(text, target) {
 
 const usage = `Run on the public relay host (Docker Compose required):
   node scripts/ops/relay.mjs host up relay.example.org
+  node scripts/ops/relay.mjs host prepare <new-directory>
   node scripts/ops/relay.mjs host code
   node scripts/ops/relay.mjs host list
   node scripts/ops/relay.mjs host revoke <route>
@@ -107,6 +118,11 @@ Then run node scripts/ops/relay.mjs host code here in a private terminal.`);
 }
 
 async function main([action, ...params]) {
+  if (action === 'host' && params[0] === 'prepare') {
+    if (params.length !== 2) throw Error(usage);
+    const { prepare } = await import('./recover.mjs');
+    return prepare(params[1]);
+  }
   if (action === 'host') return host(params);
   if (!action || action === '--help') return console.log(usage);
   const [origin, ...extra] = params;

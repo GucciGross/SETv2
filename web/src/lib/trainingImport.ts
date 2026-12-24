@@ -1,6 +1,6 @@
 import { uuid } from './utils';
 import type { Recall } from './learningPaths';
-import { mdToDoc, type TNode } from './markdown';
+import { mdToDoc, nodeToMd, type TNode } from './markdown';
 
 export const sourceTypes = '.docx,.pptx,.pdf,.md,.markdown,.txt,.csv,.tsv,.zip,.json';
 export const sourceFormats = 'DOCX, PPTX, text-based PDF, Markdown, TXT, CSV or TSV';
@@ -14,7 +14,15 @@ export interface TrainingAsset {
   data: string;
 }
 
+export interface PracticeSummary {
+  review:string;
+  activities:{title:string; library:string; lessons:number[]; course:boolean; media:number}[];
+  dependencies:string[];
+  issues:string[];
+  assetCount:number;
+}
 export interface TrainingPreview {
+  practice?:PracticeSummary;
   title: string;
   description?: string;
   lessons: Lesson[];
@@ -76,6 +84,55 @@ export function editMarkdown(lesson: Lesson, markdown: string): Lesson {
   if (markdown === lesson.markdown) return lesson;
   const { content, ...fields } = lesson;
   return { ...fields, markdown };
+}
+
+// The rendered text node identifies a single run, even when several have
+// identical wording. Leave every other node and the run's marks intact.
+export function editLessonText(doc: TNode, run: TNode, value: string) {
+  function replace(node: TNode): TNode {
+    if (node === run && node.type === 'text') return { ...node, text: value };
+    if (!node.content) return node;
+    const children = node.content.map(replace);
+    if (children.every((child, i) => child === node.content![i])) return node;
+    return { ...node, content: children.filter(child => child.type !== 'text' || child.text !== '') };
+  }
+  const content = replace(doc);
+  return { content, markdown: nodeToMd(content) };
+}
+
+export function markdownChanges({ content, markdown }: Lesson): string[] {
+  if (!content) return [];
+  function summary(node: TNode) {
+    const features = new Map<string, string[]>();
+    function record(name: string, value: unknown) {
+      const entries = features.get(name) ?? [];
+      entries.push(JSON.stringify(value));
+      features.set(name, entries);
+    }
+    function visit(n: TNode) {
+      if (n.type === 'text') {
+        record('text', n.text);
+        for (const mark of n.marks ?? []) record(mark.type === 'link' ? 'links' : mark.type, [n.text, mark.attrs]);
+      } else {
+        record('block layout', n.type);
+        if (n.attrs?.colspan > 1 || n.attrs?.rowspan > 1) record('merged cells', [n.attrs?.colspan, n.attrs?.rowspan]);
+        if (n.attrs?.alignment) record('cell alignment', n.attrs.alignment);
+        if (n.type === 'orderedList') record('numbering', n.attrs?.start ?? 1);
+        if (n.attrs?.src) record('media and captions', [n.type, n.attrs.src, n.attrs.alt || n.attrs.title || '']);
+        n.content?.forEach(visit);
+      }
+    }
+    visit(node);
+    return features;
+  }
+  try {
+    const before = summary(content), after = summary(mdToDoc(markdown));
+    return [...new Set([...before.keys(), ...after.keys()])].filter(key => key === 'text'
+      ? before.get(key)?.join('') !== after.get(key)?.join('')
+      : JSON.stringify(before.get(key)) !== JSON.stringify(after.get(key)));
+  } catch {
+    return ['unreadable Markdown'];
+  }
 }
 
 export function splitLesson(lesson: Lesson, cursor: number): [Lesson, Lesson] | undefined {

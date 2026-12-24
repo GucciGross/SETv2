@@ -1,10 +1,21 @@
 /** Approval state is keyed by thread + server run + tool call, never a tool name. */
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'cancelled' | 'unavailable';
 export type ApprovalDecision = 'approve' | 'reject';
+export type Execution = 'waiting' | 'ready' | 'running' | 'succeeded' | 'failed' | 'uncertain' | 'stopped';
+export const executionText: Record<Execution, string> = {
+  waiting: 'Waiting for a decision.',
+  ready: 'Approved. Waiting for Copilot to start.',
+  running: 'Approved. Copilot is working on this action.',
+  succeeded: 'Approved and completed.',
+  failed: 'Approved. The tool reported a failure.',
+  stopped: 'Approved. Copilot stopped before starting the action.',
+  uncertain: 'Approved. Copilot lost confirmation. Check the workspace before trying again.',
+};
+export const settled = (value?: Execution) => !!value && !['waiting','ready','running'].includes(value);
 export interface Approval {
   runId: string; callId: string; threadId: string; spaceId: string;
   tool: string; args: unknown; expiresAt: number; status: ApprovalStatus;
-  submitting?: ApprovalDecision; error?: string;
+  submitting?: ApprovalDecision; error?: string; execution?: Execution;
 }
 export const approvalKey = (a: Pick<Approval, 'threadId' | 'runId' | 'callId'>) => JSON.stringify([a.threadId, a.runId, a.callId]);
 const statuses: ApprovalStatus[] = ['pending', 'approved', 'rejected', 'expired', 'cancelled', 'unavailable'];
@@ -19,7 +30,7 @@ export function readApproval(value: unknown, spaceId: string | null): Approval |
 export type ApprovalAction =
   | { type: 'request'; approval: Approval }
   | { type: 'submit'; key: string; decision: ApprovalDecision }
-  | { type: 'update'; key: string; patch: Pick<Approval, 'status' | 'error'> }
+  | { type: 'update'; key: string; patch: Pick<Approval, 'status' | 'error' | 'execution'> }
   | { type: 'end'; threadId: string };
 export function approvalReducer(state: Approval[], action: ApprovalAction): Approval[] {
   if (action.type === 'request') {
@@ -37,7 +48,9 @@ export function approvalReducer(state: Approval[], action: ApprovalAction): Appr
     // A delayed failure must not undo a receipt or invite another submission.
     const { status, error } = action.patch;
     if (a.status !== 'pending' && (status === 'pending' || status === 'unavailable')) return a;
-    return { ...a, status, error, submitting: undefined };
+    const next = action.patch.execution;
+    const execution = settled(a.execution) || !next || (a.execution === 'running' && next === 'ready') ? a.execution : next;
+    return { ...a, status, execution, error, submitting: undefined };
   });
 }
 export function parseToolResult(value: unknown): any {

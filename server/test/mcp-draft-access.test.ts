@@ -14,6 +14,7 @@ test('draft tools require explicit consent, a current author role and the matchi
   let role = 'editor';
   const logs: string[] = [];
   t.mock.method(pool, 'query', async (sql: string, args: unknown[]) => {
+    if (sql.includes('INSERT INTO mcp_tokens')) return { rows: [{ agent_id: crypto.randomUUID() }] };
     if (sql.startsWith('WITH targets(kind,id)')) return { rows: [] };
     if (sql.includes('FROM memberships')) return { rows: [{ role }] };
     if (sql.includes('SELECT t.status, a.policy')) return { rows: [{ status: 'active', policy: 'granted' }] };
@@ -71,6 +72,7 @@ test('paused connections cannot call tools, read-only blocks writes, active appe
   let policy = 'paused';
   let writes = 0;
   t.mock.method(pool, 'query', async (sql: string, values: unknown[]) => {
+    if (sql.includes('INSERT INTO mcp_tokens')) return { rows: [{ agent_id: crypto.randomUUID() }] };
     if (sql.startsWith('WITH targets(kind,id)')) return { rows: [] };
     if (sql.includes('SELECT t.status, a.policy')) return { rows: [{ status: 'active', policy, agent_id: agent, agent_name: 'Hermes' }] };
     if (sql.includes('FROM memberships')) return { rows: [{ role: 'editor' }] };

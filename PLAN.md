@@ -51,6 +51,13 @@ synthetic-event delivery; tracked as a harness TODO, not product work.
 
 ## Phase 1 — Deep Research v1  · next
 
+**Current behavior after migration 157.** New research is private by default.
+Choose a workspace notebook at launch to publish sources, a page and the
+optional study deck. In a private run choose **Save to collection** after
+reviewing the evidence. The collection's grants then govern the report.
+See [citation checks and access](docs/SHARED_KNOWLEDGE.md#checking-research-evidence).
+The design below describes the workspace notebook option.
+
 A long-running research job (not a chat turn) that produces a cited notebook.
 
 **Architecture:**
@@ -77,10 +84,20 @@ Notebook: sources indexed · report page · study deck auto-available
 pipeline makes `search_knowledge`, citations, and study-material generation
 work on research output for free.
 
-**Job model:** `research_runs` table (status, outline, sources_found, log);
-runs execute in-process with a small worker queue; progress streams to the UI
-via SSE/WebSocket (same pattern as presence). UI: progress timeline
-(planning → searching 12/30 → reading → writing) + cancel button.
+**Recovering a run.** The run view polls for progress. Choose **Resume research**
+after an interruption. A worker with an active claim keeps its place. A stopped
+worker can resume from its outline, findings and captured pages within the
+original deadline and page allowance. After synthesis, reopening the run
+continues indexing even after the collection deadline. The server reuses
+completed chunks when the embedding model matches.
+
+Migration 151 separates private work in `research_jobs` and `research_captures`
+from the visible timeline in `research_runs`. A confirmed cancellation clears
+private work and rejects delayed writes. Publication commits sources, chunks,
+report and requested study deck together. If publication wins the race, cancel
+returns a conflict. Jobs from before migration can resume indexing when a
+draft exists. Older interrupted collections have no reliable deadline.
+See the [local restart test](scripts/qa/research/README.md).
 
 **Server work:**
 - `server/src/research/` — planner/worker/synthesizer + `research_runs` table
@@ -165,9 +182,16 @@ followed by a fresh capture), layered consent (observe-only by default;
 `SET_ALLOW_INPUT=1` per machine; revocable pairing; workspace-level approval
 gate). Follow-ups shipped 2026-08-26: capture history gallery (every persisted
 screenshot = reviewable activity log), companion doctor (`--doctor`) +
-heartbeat surfaced in Settings → Companion, and multi-window targeting notes
-(ambiguous titles list candidate window_ids; silent fallback-to-newest is
-called out so the model never mistakes one window for another).
+heartbeat surfaced in Settings → Companion. For desktop use, run the companion
+in an interactive terminal. Confirm the window ID locally and focus it within
+eight seconds. Missing, ambiguous or changed windows require selection again.
+The driver must report the process ID and foreground window. On X11, install
+`xprop` if the driver omits focus. No verified focus means no capture or input.
+Input requires the same requester and a prior capture of that exact window.
+Press Ctrl+C to quit. **Settings → Companion → Stop pending work** cancels
+queued and running tasks across devices. Revoking a token also clears queued
+tasks and stops its claims. A command already delivered to the OS cannot be
+recalled. Upgrade the companion and server together.
 
 ## Phase 5 — Hosted cloud + LLM proxy billing · *step 1 live*
 

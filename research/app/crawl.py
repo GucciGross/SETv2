@@ -30,20 +30,25 @@ def canonical(url, hosts):
         return None
 
 
-def crawl(seed, hosts, remaining, fetch, allowed, stop):
+def crawl(seed, hosts, remaining, fetch, allowed, stop, blocked=lambda _: None):
     start = canonical(seed, hosts)
     if not start:
+        blocked(seed)
         return
     host = urlsplit(start).hostname
     queue = [start]
     for index in range(min(5, remaining)):
-        if index >= len(queue) or stop() or not public_host(host):
+        if index >= len(queue) or stop():
             return
         url = queue[index]
-        if not allowed(url) or stop():
+        if not public_host(host) or not allowed(url):
+            blocked(url)
             continue
+        if stop():
+            return
         result = fetch(url)
         if not result:
+            blocked(url)
             continue
         title, markdown, links = result
         yield url, title, markdown

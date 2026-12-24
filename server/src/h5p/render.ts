@@ -85,7 +85,10 @@ export function playerDocument(model: IPlayerModel, grant: Grant): string {
   return `${head(model, 'Interactive activity')}<body><div class="h5p-content" data-content-id="${escapeHtml(String(model.contentId))}"></div>
     <script>${bridge(grant)}
       if(window.H5P&&H5P.externalDispatcher){
-        H5P.externalDispatcher.on('initialized',function(){notify('ready');});
+        H5P.externalDispatcher.on('initialized',function(){
+          var instance=H5P.instances&&H5P.instances[0];
+          notify('ready',{canResume:!!(H5PIntegration.saveFreq&&instance&&typeof instance.getCurrentState==='function')});
+        });
         H5P.externalDispatcher.on('xAPI',function(event){
         var statement=event.data&&event.data.statement;
         if(statement&&statement.verb&&/\\/(completed|passed|failed)$/.test(statement.verb.id||''))notify('progress');

@@ -1,0 +1,705 @@
+{
+  "project": "SET",
+  "as_of": "2026-12-23",
+  "baseline_commit": "d6f93691d56f255cb800fd60cf0faef37bafb597",
+  "goal": "An author can turn existing knowledge into a reviewed course. Learners see the current requirement, resume it anywhere and keep their history. Owners can recover their workspace and remote access independently.",
+  "basis": "Proposed priorities from the product roadmap, implementation notes, current source and requested capabilities. Existing features are the starting point. No new runtime results or launch approval are implied.",
+  "roadmap": [
+    "docs/SET_IMPROVEMENT_LOOP.md",
+    "docs/PROCEDURE_CHANGES.md",
+    "docs/SHARED_KNOWLEDGE.md",
+    "PLAN.md",
+    "docs/TEACH_AI_SKILL_LAB.md",
+    "docs/CLOUD_LAUNCH.md"
+  ],
+  "already_implemented": [
+    "One active approved procedure per scope, 1–40 ordered lessons, rich study formats, release-specific mastery and separate earlier achievements.",
+    "Personal Home with required work and deadlines, learner-level follow-up, missed checks and owner assignment controls.",
+    "Rich DOCX and PPTX import and set-course-bundle/1 ZIP transfer with local media. The package excludes activity revisions and learner records.",
+    "Cloud email setup links for complete custom-domain addresses, Community password signup and an independent Docker relay with owner-controlled switching.",
+    "H5P Studio, deck conversion, revision-specific practice, in-chat approvals, cited research, the Linux teaching companion and Skill Lab."
+  ],
+  "execution": {
+    "order": "Lower priority numbers start first within each wave. Independent work may run in parallel. Waves are proposed priorities with no calendar commitments.",
+    "start_with": "LEARN-01",
+    "state_rules": {
+      "ready": "Can start in the current wave.",
+      "queued": "Scheduled for a later wave with no unfinished prerequisite.",
+      "waiting": "Complete every task in depends_on first. Reassess readiness when the wave starts.",
+      "gated": "Complete dependencies and obtain the listed external prerequisite before execution."
+    },
+    "completion": "Record the source revision, relevant test results and remaining limits. A verification task passes on evidence. If it fails, log the user impact and frequency before planning a fix.",
+    "safeguards": [
+      "Use isolated, pinned test instances and synthetic data. No production writes, real credentials, live payments, invitations or automatic deployment.",
+      "Check permissions on the server and pair each denied case with an authorized control. Retry writes and verify a single effect.",
+      "Only authorized humans approve releases and submit assessed answers. Keep practice, acknowledgements, first attempts and delayed checks distinct.",
+      "Follow the Node 22 server, web, build, migration and credential checks in the contributor guides for implementation changes. Test learner and editor views separately."
+    ],
+    "guides": [
+      "AGENTS.md",
+      "CONTRIBUTING.md",
+      "SECURITY.md"
+    ],
+    "owners": "Owner labels describe suggested roles. No people have been assigned."
+  },
+  "waves": [
+    {
+      "id": 1,
+      "name": "Now",
+      "outcome": "Launch a real practice activity from existing material, resume it, and verify signup, independent access and companion consent."
+    },
+    {
+      "id": 2,
+      "name": "Next",
+      "outcome": "Keep updates, assignment permissions and rich courses accurate through edits and transfers. Test recovery before wider use."
+    },
+    {
+      "id": 3,
+      "name": "Then",
+      "outcome": "Make research, agent work and synced knowledge reviewable and recoverable across clients."
+    },
+    {
+      "id": 4,
+      "name": "Evidence and expansion",
+      "outcome": "Validate teaching, mobile use, hosted operations and learning outcomes under their own release conditions."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "LEARN-01",
+      "wave": 1,
+      "priority": 1,
+      "state": "ready",
+      "kind": "build",
+      "owner": "Learning",
+      "title": "Create a playable H5P draft from a page or notebook",
+      "reason": "Authors can attach activities and convert decks, but starting from a page or notebook still requires rebuilding the exercise.",
+      "depends_on": [],
+      "acceptance": [
+        "Select a permitted source and turn a reviewed question and answer into a saved Dialog Cards draft with source and revision references.",
+        "Reopen, edit and preview by keyboard. Publish to a path and have an authorized owner assign it to a test learner. Changing the source leaves the published revision unchanged.",
+        "Show a recoverable message for missing libraries, unsupported input and upload failure. Deny unauthorized creation and preserve unsaved work on retry."
+      ],
+      "verify": "Exercise both source types with an editor, owner and learner in the H5P browser and training game smoke tests. Inspect saved parameters after reload.",
+      "refs": [
+        "docs/SET_IMPROVEMENT_LOOP.md",
+        "web/src/components/h5p/H5PCollection.tsx",
+        "server/src/h5p/routes.ts",
+        "server/h5p-browser-smoke.py",
+        "web/scripts/training-game-smoke.py"
+      ]
+    },
+    {
+      "id": "LEARN-02",
+      "wave": 1,
+      "priority": 2,
+      "state": "waiting",
+      "kind": "verify",
+      "owner": "Learning QA",
+      "title": "Resume assigned practice from Home on another device",
+      "reason": "Learners need one obvious next step and a reliable distinction between practicing and earning mastery.",
+      "depends_on": [
+        "LEARN-01"
+      ],
+      "acceptance": [
+        "Home and My Tasks open the same assigned path and show the same deadline. Required work remains ahead of optional practice.",
+        "A second browser restores the same learner's supported activity revision. Unsupported types explain that restarting is required. A different learner or revision receives no saved state.",
+        "Practice leaves due dates, assessed attempts, completion and mastery unchanged. Revoked launch grants fail."
+      ],
+      "verify": "Use two browser profiles, two learners and a republished revision. Compare stored progress and instructor reports before and after practice.",
+      "refs": [
+        "docs/H5P_STUDIO.md",
+        "web/src/lib/homeAgenda.ts",
+        "server/h5p-smoke.mjs",
+        "web/scripts/h5p-player-smoke.py"
+      ]
+    },
+    {
+      "id": "ACCESS-01",
+      "wave": 1,
+      "priority": 3,
+      "state": "ready",
+      "kind": "verify",
+      "owner": "Identity QA",
+      "title": "Prove custom-domain signup and password recovery end to end",
+      "reason": "A new user needs to know whether to correct an address, check email or enter a password.",
+      "depends_on": [],
+      "acceptance": [
+        "A complete custom-domain address reaches Cloud email setup without a password field. An incomplete public domain gets an email-specific error. Community exposes and validates the password.",
+        "Capture setup and recovery links locally. Verify successful sign-in, expiry, reuse rejection, a failed delivery and a safe retry without disclosing registered accounts."
+      ],
+      "verify": "Run browser signup and Cloud API tests against a local mail sink in separate disposable Cloud and Community instances. Keep links out of logs.",
+      "refs": [
+        "web/scripts/signup-smoke.py",
+        "server/cloud-smoke.mjs",
+        "server/src/auth/routes.ts",
+        "docs/CLOUD_LAUNCH.md"
+      ]
+    },
+    {
+      "id": "RELAY-01",
+      "wave": 1,
+      "priority": 4,
+      "state": "ready",
+      "kind": "verify",
+      "owner": "Operations",
+      "title": "Rehearse switching to an independent relay during a hosted outage",
+      "reason": "A self-hosted owner needs a tested recovery path even when the existing operator is unreachable.",
+      "depends_on": [],
+      "acceptance": [
+        "Simulate a down operator and block trainwithset.com. Follow the saved runbook with a separate relay, test DNS and trusted wildcard HTTPS. Verify local access before and after the switch.",
+        "An owner pairs each workspace explicitly. Confirm Online, one allowed read, a denied device and a rejected unpaired hostname. Old keys fail even after the first operator returns.",
+        "Repeat after a relay restart and record which browser, mobile, Slack and MCP clients require reconnection. Mark untested channels explicitly."
+      ],
+      "verify": "Extend the standalone smoke and relay-switch tests with two isolated operators, a local proxy and synthetic clients. Record recovery time and manual steps.",
+      "refs": [
+        "docs/CLOUD_RELAY.md",
+        "scripts/ops/standalone-relay-smoke.mjs",
+        "server/test/relay-switch.test.ts"
+      ]
+    },
+    {
+      "id": "TEACH-01",
+      "wave": 1,
+      "priority": 5,
+      "state": "ready",
+      "kind": "harden",
+      "owner": "Companion",
+      "title": "Require a confirmed target before screen capture or input",
+      "reason": "When an app is missing or has multiple matching windows, the companion can select an unintended window.",
+      "depends_on": [],
+      "acceptance": [
+        "Missing, stale or ambiguous targets prompt for selection without capturing or sending input. Recheck the selected window and focus immediately before acting.",
+        "Observation remains the default. A visible stop or revocation blocks queued actions, including after a focus change."
+      ],
+      "verify": "Use a fake window driver for no match, duplicate titles, a closed window, lost focus and stop. Check that no unintended capture or input occurs and that an approved target works.",
+      "refs": [
+        "PLAN.md",
+        "companion/companion.py"
+      ]
+    },
+    {
+      "id": "PROC-01",
+      "wave": 2,
+      "priority": 6,
+      "state": "queued",
+      "kind": "verify",
+      "owner": "Learning QA",
+      "title": "Test a procedure change across every learning surface",
+      "reason": "An older edition or a delayed search update could direct a learner to the wrong rule after approval.",
+      "depends_on": [],
+      "acceptance": [
+        "Check two successive releases and a reviewed rollback across required lessons, guides, audio, flashcards, quizzes, games, Home, follow-up, Ask, search and agent reads. Every current result uses the active authorized release or withholds guidance.",
+        "Include repeated lessons, rich media, unchanged wording in a new release and a stale approval. Preserve earlier receipts, attempts and achievements exactly. Only a current day-seven score of at least 80% earns mastery.",
+        "Retry assignment and approval. Confirm no duplicate tasks, disclosures or lost records under role changes."
+      ],
+      "verify": "Run the provider-free procedure gate twice in fresh synthetic workspaces. Extend the mixed-lesson browser fixture and retain a per-surface pass or fail matrix.",
+      "refs": [
+        "docs/PROCEDURE_CHANGES.md",
+        "scripts/qa/procedure-change/README.md",
+        "scripts/qa/procedure-change/run.mjs",
+        "scripts/qa/procedure-change/lessons.py"
+      ]
+    },
+    {
+      "id": "TEAM-01",
+      "wave": 2,
+      "priority": 7,
+      "state": "queued",
+      "kind": "build",
+      "owner": "Team access",
+      "title": "Delegate follow-up and assignment by group",
+      "reason": "A manager responsible for part of a workspace needs to follow up without seeing every learner or gaining owner access.",
+      "depends_on": [],
+      "acceptance": [
+        "Owners separately grant reporting and assignment for selected groups. Apply scope to rows, totals, missed checks, filters and every assignment write. Preserve existing owner workflows.",
+        "Show the eligible learner count before submission. Overlapping groups and retries produce one assignment and one notice per learner and cycle.",
+        "A revoked grant or removed member is excluded at execution. Other teams, private responses and answer keys stay inaccessible."
+      ],
+      "verify": "Test owner, reporting-only manager, assigning manager, outside manager and learner through the API and follow-up screen. Revoke access while the review is open.",
+      "refs": [
+        "docs/SHARED_KNOWLEDGE.md",
+        "server/src/learning/learners.ts",
+        "web/src/components/LearnerFollowUp.tsx"
+      ]
+    },
+    {
+      "id": "COURSE-01",
+      "wave": 2,
+      "priority": 8,
+      "state": "queued",
+      "kind": "build",
+      "owner": "Authoring",
+      "title": "Preserve rich formatting while editing imported lessons",
+      "reason": "Editing Markdown after import can discard native marks and merged table cells.",
+      "depends_on": [],
+      "acceptance": [
+        "Allow text edits in the formatted preview without flattening untouched blocks. Preview any loss before Markdown conversion and allow cancel or restore per lesson.",
+        "Round-trip DOCX and PPTX fixtures through edit, export and a clean workspace import. Compare order, marks, merged cells, captions, notes, recall pairs and media bytes.",
+        "Missing or modified assets block import without partial publication. Keep external links inert during transfer."
+      ],
+      "verify": "Expand the portable-course browser fixture and course package tests with a multi-lesson document containing a repeated asset and one edited paragraph.",
+      "refs": [
+        "docs/CONTENT_API.md",
+        "web/src/components/TrainingImport.tsx",
+        "server/src/learning/coursePackage.ts",
+        "scripts/qa/procedure-change/portable.py",
+        "server/test/course-package.test.ts"
+      ]
+    },
+    {
+      "id": "RELAY-02",
+      "wave": 2,
+      "priority": 9,
+      "state": "waiting",
+      "kind": "build",
+      "owner": "Operations",
+      "title": "Prepare an offline relay recovery kit",
+      "reason": "The current host command rebuilds from source. During recovery a missing package registry or build dependency can delay setup.",
+      "depends_on": [
+        "RELAY-01"
+      ],
+      "acceptance": [
+        "Provide an opt-in preparation command that saves a pinned relay image, checksums, configuration templates and an offline runbook without secrets, route state or credentials.",
+        "On another Docker host with registry access blocked, load and start the saved image without a build. Explain DNS, HTTPS and connectivity requirements and diagnose a broken wildcard or proxy.",
+        "Reject damaged archives. Keep recovery owner-controlled and retain the existing online setup command."
+      ],
+      "verify": "Repeat the outage drill using only the prepared kit, a working test network and a fresh relay volume. Verify pairing, restart, revoke and return to local-only access.",
+      "refs": [
+        "scripts/ops/relay.mjs",
+        "docker-compose.relay-standalone.yml",
+        "docs/CLOUD_RELAY.md"
+      ]
+    },
+    {
+      "id": "OPS-01",
+      "wave": 2,
+      "priority": 10,
+      "state": "queued",
+      "kind": "verify",
+      "owner": "Operations",
+      "title": "Measure isolated recovery and tenant separation",
+      "reason": "Owners need evidence that a restored installation preserves course media, permissions and learner history.",
+      "depends_on": [],
+      "acceptance": [
+        "Restore encrypted synthetic backups of the database, files, object storage and required keys to a clean instance with external deliveries and scheduled jobs disabled.",
+        "Compare active releases, prior receipts, media digests, grants and account boundaries before and after migration, restore and restart. Verify cross-workspace denials.",
+        "Record data loss, recovery duration, error rates and p95 latency under concurrent test workspaces. Define measurable budgets before making availability claims."
+      ],
+      "verify": "Run a pinned backup and restore rehearsal, compare a fixture inventory and produce a redacted report including failed checks and rollback steps.",
+      "refs": [
+        "docs/SET_IMPROVEMENT_LOOP.md",
+        "docs/CLOUD_LAUNCH.md",
+        "docs/INGRESS_AND_MIGRATIONS.md",
+        "docs/ATTACHMENT_STORAGE.md"
+      ]
+    },
+    {
+      "id": "RESEARCH-01",
+      "wave": 2,
+      "priority": 11,
+      "state": "queued",
+      "kind": "harden",
+      "owner": "Research",
+      "title": "Keep cancellation final and make interrupted research resumable",
+      "reason": "A delayed worker can outlive a cancellation or leave an interrupted run with an unclear result.",
+      "depends_on": [],
+      "acceptance": [
+        "Cancel during collection, synthesis and ingestion. A confirmed cancellation stays final and prevents later publication or follow-up work.",
+        "Restart the worker during ingestion and retry the same run. Produce at most one copy of each source, report and requested deck. Respect the original run limits."
+      ],
+      "verify": "Inject delayed worker results and process restarts with local sources. Compare stored run status, progress events and notebook artifacts after retries.",
+      "refs": [
+        "PLAN.md",
+        "research/app/db.py",
+        "research/app/main.py",
+        "server/src/research/routes.ts",
+        "research/test_endpoints.py"
+      ]
+    },
+    {
+      "id": "HISTORY-01",
+      "wave": 3,
+      "priority": 12,
+      "state": "queued",
+      "kind": "build",
+      "owner": "Knowledge",
+      "title": "Record rich edits, files and metadata in revision history",
+      "reason": "A Markdown snapshot alone cannot reconstruct a formatting-only edit or an asset replacement.",
+      "depends_on": [],
+      "acceptance": [
+        "Record the base, result, actor, sponsor, source, time and retry key atomically across web, API, MCP and sync writes. Keep unknown legacy attribution explicit.",
+        "A failed write creates no revision. An identical retry creates no duplicate. A stale base triggers conflict review.",
+        "Protect retained evidence from routine parent deletion under the retention policy. Restore as a new revision without changing earlier records."
+      ],
+      "verify": "Compare snapshots for rich-only edits, a renamed page and a replaced file. Exercise concurrent edits, deletion, restore, transaction failure and retry.",
+      "refs": [
+        "docs/SHARED_KNOWLEDGE.md",
+        "server/src/pages/routes.ts",
+        "server/sql/021_page_versions.sql"
+      ]
+    },
+    {
+      "id": "HISTORY-02",
+      "wave": 3,
+      "priority": 13,
+      "state": "waiting",
+      "kind": "build",
+      "owner": "Knowledge",
+      "title": "Review and undo rich document merges",
+      "reason": "The standalone Markdown merge flow cannot carry all rich blocks or explain every conflicting source.",
+      "depends_on": [
+        "HISTORY-01"
+      ],
+      "acceptance": [
+        "Show deterministic section changes, source attribution, conflicting instructions and unsupported elements before approval. Keep agent explanations separate from recorded differences.",
+        "Block stale or lossy approval. One approved merge preserves supported tables and media. Grouped undo restores the originals unless later edits require resolution."
+      ],
+      "verify": "Merge ten synthetic standalone pages with two contradictory steps, a repeated image and a table. Test rejection, concurrent edits, approval and undo.",
+      "refs": [
+        "docs/SHARED_KNOWLEDGE.md",
+        "server/src/pages/merges.ts"
+      ]
+    },
+    {
+      "id": "AGENT-01",
+      "wave": 3,
+      "priority": 14,
+      "state": "queued",
+      "kind": "build",
+      "owner": "Identity",
+      "title": "Manage each agent installation independently",
+      "reason": "Two installations using the same client and sponsor currently share a policy.",
+      "depends_on": [],
+      "acceptance": [
+        "Bind OAuth and API credentials to a stable installation and sponsor. Allow individual rotation, pause and revocation while retaining prior attribution.",
+        "Intersect the active human, installation, workspace, collection and action permissions at request time. Prevent an agent from granting itself authority."
+      ],
+      "verify": "Use two installations of the same client under one sponsor. Pause or revoke one during a subscription and prove the second keeps its own authorized access.",
+      "refs": [
+        "docs/SHARED_KNOWLEDGE.md",
+        "server/sql/122_workspace_agents.sql",
+        "server/src/mcp/routes.ts"
+      ]
+    },
+    {
+      "id": "SYNC-01",
+      "wave": 3,
+      "priority": 15,
+      "state": "waiting",
+      "kind": "build",
+      "owner": "Integrations",
+      "title": "Recover missed changes after a connector disconnects",
+      "reason": "A refresh notification can combine several edits and omit the sequence a reconnecting client needs.",
+      "depends_on": [
+        "HISTORY-01",
+        "AGENT-01"
+      ],
+      "acceptance": [
+        "Show each connector's supported mode, last successful sync and conflicts. Preserve private defaults and source IDs.",
+        "Resume from an authorized cursor across edits, renames and deletions. Repeated events produce no duplicates or feedback loop. Reject revoked access before replay."
+      ],
+      "verify": "Disconnect one client while a second edits, renames and deletes. Replay twice, revoke access and verify permitted updates without re-uploading files.",
+      "refs": [
+        "docs/SHARED_KNOWLEDGE.md",
+        "server/src/mcp/subscriptions.ts"
+      ]
+    },
+    {
+      "id": "COURSE-02",
+      "wave": 3,
+      "priority": 16,
+      "state": "waiting",
+      "kind": "build",
+      "owner": "Authoring",
+      "title": "Offer an author-only transfer of supported practice activities",
+      "reason": "The current course ZIP preserves lessons and local media but leaves attached activities behind.",
+      "depends_on": [
+        "COURSE-01",
+        "LEARN-01"
+      ],
+      "acceptance": [
+        "Keep v1 imports working. Add an explicit opt-in package version for supported H5P drafts, assets and lesson placements with a dependency preview.",
+        "Require author permissions and warn that editable exercises can contain answers. Recreate independent, unpublished activities and flag unsupported libraries before committing.",
+        "Exclude assessed attempts, private learner data, approvals, assignments, launch credentials and release authority. Never install executable libraries from the course automatically."
+      ],
+      "verify": "Import a legacy ZIP and an activity package into a clean workspace. Compare preview and playback, then test missing libraries, unauthorized export and damaged media.",
+      "refs": [
+        "docs/CONTENT_API.md",
+        "docs/H5P_STUDIO.md",
+        "server/src/learning/coursePackage.ts"
+      ]
+    },
+    {
+      "id": "COPILOT-01",
+      "wave": 3,
+      "priority": 17,
+      "state": "queued",
+      "kind": "harden",
+      "owner": "Platform",
+      "title": "Preserve approval outcomes across restarts and replicas",
+      "reason": "Process-local approval state can leave an author unsure whether a decision ran after failover.",
+      "depends_on": [],
+      "acceptance": [
+        "Bind a durable decision receipt to the authorized actor, workspace, call and exact proposal. Recheck permissions before execution.",
+        "A duplicate decision returns the recorded outcome from either replica. Expire abandoned requests and surface uncertain outcomes without automatically repeating a write."
+      ],
+      "verify": "Route a request and its decision to separate test replicas. Crash one before and after saving a draft, then test duplicate approval, denial, expiry and role loss.",
+      "refs": [
+        "docs/COPILOT_APPROVALS.md",
+        "server/src/agents/approvals.ts",
+        "web/scripts/copilot-approval-smoke.py"
+      ]
+    },
+    {
+      "id": "RESEARCH-02",
+      "wave": 3,
+      "priority": 18,
+      "state": "waiting",
+      "kind": "build",
+      "owner": "Research",
+      "title": "Check report citations against authorized source passages",
+      "reason": "A reader needs to inspect the exact evidence behind a report, including when a source changes or becomes restricted.",
+      "depends_on": [
+        "RESEARCH-01"
+      ],
+      "acceptance": [
+        "Show source URL, retrieval time and cited passage for each factual claim. Label unsupported or conflicting claims and link to a page or timestamp where available.",
+        "Enforce the same access and run limits in the app, MCP and HTTP. Respect source restrictions, record blocked sources and require explicit save to a collection.",
+        "Recheck access when opening citations and generating follow-up material. No restricted excerpts leak after revocation."
+      ],
+      "verify": "Use a labeled local corpus with a changed source, conflicting claims, a blocked destination and revoked access. Score retrieval separately from claim support.",
+      "refs": [
+        "PLAN.md",
+        "docs/SET_INTELLIGENCE.md",
+        "docs/SHARED_KNOWLEDGE.md",
+        "server/src/research/routes.ts"
+      ]
+    },
+    {
+      "id": "ACCESS-02",
+      "wave": 3,
+      "priority": 19,
+      "state": "waiting",
+      "kind": "build",
+      "owner": "Identity",
+      "title": "Support multiple sign-in providers with explicit account linking",
+      "reason": "Selecting a second identity provider currently competes with the existing provider slot.",
+      "depends_on": [
+        "ACCESS-01"
+      ],
+      "acceptance": [
+        "Allow two configured issuers to coexist with existing login methods. Bind by issuer and subject and require authenticated confirmation before linking a second identity.",
+        "An email match alone never joins accounts. Removing a provider preserves an approved recovery path and existing workspace membership."
+      ],
+      "verify": "Use two local test issuers with overlapping email addresses. Test explicit link, refusal, retry, unlink and recovery for the last owner.",
+      "refs": [
+        "docs/SHARED_KNOWLEDGE.md",
+        "server/src/auth/oidc.ts"
+      ]
+    },
+    {
+      "id": "MOBILE-01",
+      "wave": 4,
+      "priority": 20,
+      "state": "waiting",
+      "kind": "build",
+      "owner": "Mobile",
+      "title": "Align iOS Home and offline recovery with the active procedure",
+      "reason": "A learner switching between phone and web needs the same next task and a clear warning when cached material is stale.",
+      "depends_on": [
+        "PROC-01",
+        "LEARN-02"
+      ],
+      "acceptance": [
+        "Match web ordering, deadlines, active release and earlier achievements. Offer a clear handoff for unsupported activities.",
+        "Label offline content and pending edits. On reconnect recheck grants and release identity before sync. Keep conflicting drafts recoverable and isolate accounts after switching."
+      ],
+      "verify": "Run mobile tests, typecheck and iOS export. Simulate an offline edit during a new release and verify the previous task cannot complete the replacement.",
+      "refs": [
+        "mobile/README.md",
+        "web/src/lib/homeAgenda.ts",
+        "docs/PROCEDURE_CHANGES.md"
+      ]
+    },
+    {
+      "id": "MOBILE-02",
+      "wave": 4,
+      "priority": 21,
+      "state": "gated",
+      "kind": "verify",
+      "owner": "Mobile QA",
+      "title": "Check the signed client on a physical phone",
+      "reason": "A JavaScript export cannot confirm device storage, native sharing or offline session behavior.",
+      "depends_on": [
+        "MOBILE-01"
+      ],
+      "requires": "An authorized signed test build and a physical test device.",
+      "acceptance": [
+        "Exercise cold and warm sharing, both appearance modes, accessibility, airplane mode, restart, sign-out and workspace switching.",
+        "Confirm duplicate retries, conflicting edits and revoked access after reconnection behave as documented. Report device and OS coverage."
+      ],
+      "verify": "Run the iOS device acceptance checklist with synthetic accounts and record each observed result separately.",
+      "refs": [
+        "mobile/README.md"
+      ]
+    },
+    {
+      "id": "TEACH-02",
+      "wave": 4,
+      "priority": 22,
+      "state": "waiting",
+      "kind": "build",
+      "owner": "Teaching",
+      "title": "Turn consented demonstrations into evidence for draft skills",
+      "reason": "A transcript does not show which visual steps were actually observed.",
+      "depends_on": [
+        "TEACH-01"
+      ],
+      "acceptance": [
+        "Provide a visible, opt-in recorder with pause, stop, redaction and discard. Separate human demonstrations from agent reports.",
+        "Attach selected frames, version context, observed actions, transcript timestamps and gaps to a correctable draft. Keep unobserved steps and suggested steps clearly labeled.",
+        "A correction creates a new candidate revision and requires fresh human review."
+      ],
+      "verify": "Use a synthetic demo with a redacted window, a skipped interval and a corrected step. Inspect the evidence links and confirm stop prevents further capture.",
+      "refs": [
+        "docs/TEACH_AI_SKILL_LAB.md",
+        "companion/companion.py",
+        "server/src/skills/lab-service.ts"
+      ]
+    },
+    {
+      "id": "TEACH-03",
+      "wave": 4,
+      "priority": 23,
+      "state": "gated",
+      "kind": "build",
+      "owner": "Teaching QA",
+      "title": "Bind a skill to available tools and test it on a changed example",
+      "reason": "A skill bundle can be reviewed without evidence that it works in the target application.",
+      "depends_on": [
+        "TEACH-02"
+      ],
+      "requires": "An approved isolated application environment and scoped test adapters.",
+      "acceptance": [
+        "Bind each required capability to an available, permitted MCP tool and version. Block unavailable tools. Require human approval for writes.",
+        "Record artifact checks for an original task and a changed input separately. Failed checks keep the revision unpromoted and preserve the last tested version."
+      ],
+      "verify": "Use disposable example projects and compare the expected and produced artifacts. Include a missing-tool case and one failed check.",
+      "refs": [
+        "docs/TEACH_AI_SKILL_LAB.md",
+        "server/src/skills/lab-runtime.ts"
+      ]
+    },
+    {
+      "id": "CLOUD-01",
+      "wave": 4,
+      "priority": 24,
+      "state": "gated",
+      "kind": "verify",
+      "owner": "Cloud QA",
+      "title": "Rehearse hosted onboarding, subscription recovery and isolation",
+      "reason": "A paid workspace needs predictable access even when settlement, notifications or renewals arrive out of order.",
+      "depends_on": [
+        "ACCESS-01",
+        "OPS-01"
+      ],
+      "requires": "Approved isolated staging and sandbox provider configuration. Live launch is a separate decision.",
+      "acceptance": [
+        "Test capacity limits, invite acceptance, a second unrelated tenant and denied access through direct links, exports and agent credentials.",
+        "Exercise delayed settlement, failed renewal, duplicate and reordered events, cancellation and resubscription. A checkout return alone grants no entitlement.",
+        "Test reporting and recovery for paid-but-locked accounts. Confirm subscription changes preserve learning history and separate AI credit balances."
+      ],
+      "verify": "Use controlled staging with sandbox billing, test mail and synthetic tenants. Save a redacted event-to-entitlement comparison and recovery report.",
+      "refs": [
+        "docs/CLOUD_LAUNCH.md",
+        "server/cloud-smoke.mjs"
+      ]
+    },
+    {
+      "id": "PROC-02",
+      "wave": 4,
+      "priority": 25,
+      "state": "gated",
+      "kind": "evaluate",
+      "owner": "Independent evaluator",
+      "title": "Measure change detection on unseen procedures",
+      "reason": "The public fixture was available during development and cannot establish accuracy on new material.",
+      "depends_on": [
+        "PROC-01"
+      ],
+      "requires": "Independent control of an unseen synthetic evaluation set and frozen scoring rules.",
+      "acceptance": [
+        "Freeze the build and independently label unseen synthetic materials before testing. Require at least 95% affected-item recall and zero missed critical exceptions.",
+        "Require both the false-positive rate on unaffected items and the irrelevant share of alerts to be at most 5%. Report both denominators.",
+        "Require exact current citations or appropriate abstention, no stale operational guidance, no unauthorized disclosures and no altered prior evidence."
+      ],
+      "verify": "Run the provider-free gate and the blinded evaluation separately. Retain aggregate error counts, failures and scope limits.",
+      "refs": [
+        "docs/PROCEDURE_CHANGES.md",
+        "scripts/qa/procedure-change/README.md"
+      ]
+    },
+    {
+      "id": "PROC-03",
+      "wave": 4,
+      "priority": 26,
+      "state": "gated",
+      "kind": "evaluate",
+      "owner": "Independent evaluator",
+      "title": "Time a routine manager update",
+      "reason": "Correct detection alone does not establish whether managers can prepare a usable review quickly.",
+      "depends_on": [
+        "PROC-02"
+      ],
+      "requires": "Approved study protocol, independent evaluators and consenting participants.",
+      "acceptance": [
+        "Observe 60 independent first attempts with complete records. At least 54 managers must submit a correct review without help in under 300 seconds.",
+        "Require zero critical errors and a one-sided 95% Wilson lower bound of at least 80%. Report activation delay separately."
+      ],
+      "verify": "Apply the preregistered blind rubric and study scorer. Keep raw observations private and share only aggregate outcomes.",
+      "refs": [
+        "docs/PROCEDURE_CHANGE_STUDY.md",
+        "scripts/qa/procedure-change/study.py"
+      ]
+    },
+    {
+      "id": "PROC-04",
+      "wave": 4,
+      "priority": 27,
+      "state": "gated",
+      "kind": "evaluate",
+      "owner": "Independent evaluator",
+      "title": "Measure delayed decisions against a document-only comparison",
+      "reason": "Completion and repeat practice cannot establish a week-later learning benefit.",
+      "depends_on": [
+        "PROC-03"
+      ],
+      "requires": "A separately authorized, preregistered learner study with informed consent, blinded assessors and protected answer keys.",
+      "acceptance": [
+        "Under the proposed design, randomize 368 learners equally between SET and document-only study. Use eight unseen decisions per participant and the first complete form 156–180 hours after assignment. Retain the full roster.",
+        "Report observed means and both missing-data extremes. Require the one-sided 95% lower bound under adverse coding to be at least 20 percentage points before claiming that benefit.",
+        "Report manager and learner outcomes separately. Withhold the combined claim unless both outcomes and the authorization, history and currency checks pass."
+      ],
+      "verify": "Run the study scorer self-test and score the private trial under the frozen protocol. Publish only authorized aggregates, including losses and inconclusive outcomes.",
+      "refs": [
+        "docs/PROCEDURE_CHANGE_STUDY.md",
+        "scripts/qa/procedure-change/study.py"
+      ]
+    }
+  ],
+  "deferred": [
+    {
+      "capability": "Additional native companion platforms and narrated live demonstrations",
+      "revisit_when": "Consent and stop checks pass and measured demand justifies platform-specific installers."
+    },
+    {
+      "capability": "Broader two-way connector rollout",
+      "revisit_when": "Replay, conflict review and revocation pass with two distinct clients."
+    },
+    {
+      "capability": "Live Cloud release or study claims",
+      "revisit_when": "The relevant independent evidence is available and the owner explicitly approves publication."
+    }
+  ]
+}

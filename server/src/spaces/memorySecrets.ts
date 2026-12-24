@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes, hkdfSync } from 'node:crypto';
 import { config } from '../config.js';
 
-type Purpose = 'notion' | 'memory-pending' | 'memory-cloud';
+type Purpose = 'notion' | 'memory-pending' | 'memory-cloud' | 'connector-cursor';
 function key(purpose: Purpose) {
   if (config.jwtSecret.length < 32 || config.jwtSecret === 'set-dev-secret-change-me') {
     throw new Error('Set a private JWT_SECRET of at least 32 characters before linking memory.');

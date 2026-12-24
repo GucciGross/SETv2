@@ -41,6 +41,7 @@ python3 web/scripts/editions-smoke.py
 node --experimental-strip-types "$QA/run.mjs" --gate
 SET_TEST_PROCEDURE_RELEASE=1 python3 "$QA/links.py"
 python3 "$QA/lessons.py"
+python3 "$QA/groups.py"
 python3 "$QA/portable.py"
 docker compose -p "$project" stop
 ```
@@ -49,9 +50,13 @@ docker compose -p "$project" stop
 
 [portable.py](portable.py) creates synthetic accounts and two workspaces. It imports an illustrated DOCX, adds local clips and native formatting, publishes an edition and downloads the ZIP as a learner. It checks authorization, tamper rejection, private resume, retry handling, independent pages, media bytes, mobile reading and a second export. Install FFmpeg to include video alongside the generated WAV and PNG.
 
+[groups.py](groups.py) creates eight synthetic accounts. It checks owner-created groups, overlapping assignments, assignment-only and reporting-only managers, an outside manager, learner denial and revocation with an open confirmation. Use a fresh registration window for this test.
+
 [run.mjs](run.mjs) prints aggregate synthetic results. Without `--gate` it exits successfully after a complete measurement, even with failed product targets. With `--gate` any failed target exits 1. Contract, permission or history assertion failures abort either mode. `detected` and `direct` describe ordinary placement inspection. `affected` scores the new impact preview before any exclusions. [links.py](links.py) checks both entry points and, with the release flag, the owner, editor and learner journeys. Both probes failed their original targets and passed on the patched app. Each invocation creates a fresh workspace and random identities. Treat ranking ties as measurements and repeat. No production target, provider configuration, DB access or preexisting token is required.
 
 ## What counts
+
+The [per-surface results](../../../docs/ROADMAP_RESULTS.md#proc-01--verified-locally) cover the mixed-lesson drill. It also publishes the seven path activities and a page-derived card moved to a notebook, duplicates the card, then checks old launch grants and verifies the current release by title and ID. Run the server tests for the simulated day-seven clock, repeated lesson positions and exact record comparisons.
 
 - **Unit.** Score one unique material needing action per root change. The editor must replace, revise, pause or validate it. The source itself, frozen history, individual receipts, placements and learner rows are outside this denominator. Count a recall pair with its path, separately published games by activity, independent copies by page and an active rule once. Use the reviewed occurrence for repairs. Count all visible alerts, even uncertain candidates. Reject unknown IDs and silent truncation.
 - **Twenty affected.** Two directly linked paths, one source-built game, one exam, one active enrollment rule, an imported page, its path and game, and twelve job aids. The job aids cover links, a second hop, old wording without links, paraphrase, a table, negation, deadline edge, extension and stop conditions. The three critical exception IDs are `paper`, `missing` and `extend`.

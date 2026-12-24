@@ -97,6 +97,7 @@ export function indexRoutes(app: FastifyInstance) {
       `SELECT f.id,f.name,m.indexed_at,s.part->>'kind' AS kind,s.part->'seconds' AS seconds,s.part->'page' AS page,
     substring(s.part->>'text' FROM greatest(1,strpos(lower(s.part->>'text'),lower($2))-140) FOR 600) AS excerpt
     FROM media_index m JOIN files f ON f.id=m.file_id AND f.space_id=m.space_id
+    JOIN file_heads h ON h.current_id=f.id AND h.space_id=f.space_id
     CROSS JOIN LATERAL jsonb_array_elements(m.segments) WITH ORDINALITY AS s(part,idx)
     WHERE m.space_id=$1 AND f.pending_until IS NULL AND (f.sha256 IS NULL OR f.sha256=m.sha256)
     AND (strpos(lower(f.name),lower($2))>0 OR strpos(lower(s.part->>'text'),lower($2))>0)

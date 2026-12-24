@@ -7,6 +7,8 @@ import { one, q } from '../db.js';
 import { requireSpace } from '../lib/http.js';
 import { activeSpaceSql } from '../lib/cloud-access.js';
 import { config } from '../config.js';
+import { hasGrant } from '../spaces/permissions.js';
+import { tx } from '../operations/core.js';
 
 /**
  * Phase 2 — show-me teaching companion (PLAN.md).
@@ -22,6 +24,13 @@ import { config } from '../config.js';
 /** How fresh a heartbeat must be for the companion to count as online
  *  (companion sends every ~45s; allow one missed beat). */
 const HEALTH_ONLINE_MS = 90_000;
+
+// The agent waits two minutes. A desktop action must never outlive its request.
+const fresh = "(kind <> 'cua' OR created_at > now() - interval '2 minutes')";
+const liveClaim = `space_id=$1 AND claimed_by=$2 AND id=$3 AND status='running' AND ${fresh}
+  AND EXISTS (SELECT 1 FROM companion_tokens WHERE id=$2 AND revoked_at IS NULL)`;
+const cancel = `UPDATE teach_tasks SET status='error', result='Stopped by user', finished_at=now()
+  WHERE space_id=$1 AND (status='queued' OR (status='running' AND ($2::uuid IS NULL OR claimed_by=$2)))`;
 
 async function companionAuth(req: any, reply: any): Promise<{ spaceId: string; tokenId: string } | null> {
   const auth = req.headers?.authorization ?? '';
@@ -73,7 +82,24 @@ export async function companionRoutes(app: FastifyInstance) {
     const row = await one<{ space_id: string }>(`SELECT space_id FROM companion_tokens WHERE id = $1`, [id]);
     if (!row) return reply.code(404).send({ error: 'Token not found' });
     if (!(await requireSpace(req, reply, row.space_id, 'owner', 'companion'))) return;
-    await q(`UPDATE companion_tokens SET revoked_at = now() WHERE id = $1`, [id]);
+    await tx(async db => {
+      const changed = await db.query('UPDATE companion_tokens SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL', [id]);
+      if (changed.rowCount) await db.query(cancel, [row.space_id, id]);
+    });
+    return { ok: true };
+  });
+
+  app.post('/spaces/:spaceId/companion/stop', async (req, reply) => {
+    const spaceId = (req.params as any).spaceId;
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'companion'))) return;
+    await q(cancel, [spaceId, null]);
+    return { ok: true };
+  });
+
+  app.post('/companion/stop', async (req, reply) => {
+    const auth = await companionAuth(req, reply);
+    if (!auth) return;
+    await q(cancel, [auth.spaceId, auth.tokenId]);
     return { ok: true };
   });
 
@@ -86,7 +112,7 @@ export async function companionRoutes(app: FastifyInstance) {
         url: z.string().max(500).optional(),
         selector: z.string().max(300).optional(),
         message: z.string().max(1000).optional(),
-        kind: z.enum(['browser', 'native', 'cua']).optional(),
+        kind: z.enum(['browser', 'native']).optional(),
         app: z.string().max(200).optional(),      // native: app name / command
         element: z.string().max(200).optional(),  // native: "role:name" substring to point at
       })
@@ -177,16 +203,39 @@ export async function companionRoutes(app: FastifyInstance) {
   });
 
   app.get('/companion/next', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const auth = await companionAuth(req, reply);
     if (!auth) return;
-    // claim oldest queued task (status-guarded = at-most-once per task)
+    await q(`UPDATE teach_tasks SET status='error', result='Screen request expired', finished_at=now()
+      WHERE space_id=$1 AND status IN ('running','queued') AND NOT ${fresh}`, [auth.spaceId]);
+    // A claim and revocation on the same token must serialize.
     const task = await one<any>(
-      `UPDATE teach_tasks SET status = 'running'
-       WHERE id = (SELECT id FROM teach_tasks WHERE space_id = $1 AND status = 'queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+      `WITH pairing AS MATERIALIZED (
+         SELECT id FROM companion_tokens WHERE space_id=$1 AND id=$2 AND revoked_at IS NULL FOR UPDATE
+       )
+       UPDATE teach_tasks SET status = 'running', claimed_by=$2
+       WHERE id = (SELECT t.id FROM pairing, teach_tasks t WHERE t.space_id = $1 AND t.status = 'queued' AND ${fresh}
+         ORDER BY t.created_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED)
        RETURNING *`,
-      [auth.spaceId]
+      [auth.spaceId, auth.tokenId]
     );
+    if (task && !(await hasGrant(auth.spaceId, task.user_id, 'teach'))) {
+      await q(`UPDATE teach_tasks SET status='error', result='Teaching access removed', finished_at=now()
+        WHERE id=$1 AND status='running'`, [task.id]);
+      return { task: null };
+    }
     return { task: task ?? null };
+  });
+
+  app.get('/companion/tasks/:id/active', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const auth = await companionAuth(req, reply);
+    if (!auth) return;
+    const row = await one<{ user_id: string }>(`SELECT user_id FROM teach_tasks WHERE ${liveClaim}`,
+      [auth.spaceId, auth.tokenId, (req.params as any).id]);
+    if (!row || !(await hasGrant(auth.spaceId, row.user_id, 'teach')))
+      return reply.code(404).send({ error: 'Task is no longer active' });
+    return { active: true };
   });
 
   app.post('/companion/tasks/:id/result', async (req, reply) => {
@@ -201,12 +250,12 @@ export async function companionRoutes(app: FastifyInstance) {
         result_data: z.any().optional(),
       })
       .parse(req.body);
-    const row = await one<{ space_id: string }>(`SELECT space_id FROM teach_tasks WHERE id = $1`, [id]);
-    if (!row || row.space_id !== auth.spaceId) return reply.code(404).send({ error: 'Task not found' });
-    await q(
-      `UPDATE teach_tasks SET status = $2, result = $3, result_data = $4, finished_at = now() WHERE id = $1`,
-      [id, body.status, body.result ?? null, body.result_data ?? null]
+    const row = await one(
+      `UPDATE teach_tasks SET status = $4, result = $5, result_data = $6, finished_at = now()
+       WHERE ${liveClaim} RETURNING id`,
+      [auth.spaceId, auth.tokenId, id, body.status, body.result ?? null, body.result_data ?? null]
     );
+    if (!row) return reply.code(404).send({ error: 'Task is no longer active' });
     return { ok: true };
   });
 }

@@ -12,7 +12,8 @@ const template = z.object({ title: z.string().min(1), markdown: z.string().max(2
 // emails out of client responses, even if the underlying web views expand.
 function researchSummary(run: any) {
   const { id, notebook_id, notebook_title, question, status, report_md, report_page_id, created_at, finished_at } = run;
-  return { id, notebook_id, notebook_title, question, status, report_md, report_page_id, created_at, finished_at };
+  return { id, notebook_id, notebook_title, question, status, report_md, report_page_id, created_at, finished_at,
+    audience:run.audience, revision:run.revision, changed:run.changed };
 }
 
 export const workspaceActions: Action[] = [
@@ -144,21 +145,36 @@ export const workspaceActions: Action[] = [
   {
     name: 'list_research_runs', title: 'List deep research runs',
     method: 'GET', path: '/spaces/:spaceId/research',
-    description: 'Read the latest 50 research runs, including status, notebook and available report text. Requires self-hosted research.',
+    description: 'List the latest 50 authorized research runs and their status. Open a run to read the checked report.',
     project: ({ runs }) => ({ runs: runs.map(researchSummary) }),
   },
   {
     name: 'start_research_run', title: 'Start a deep research run',
     method: 'POST', path: '/spaces/:spaceId/research', external: true,
-    description: 'Optionally set crawlUrl to an approved public HTTPS documentation URL to read it and up to four direct same-host links. Send a question to the configured research worker, AI provider and web search services. This may incur costs. Creates a notebook unless notebookId is supplied. Check list_research_runs before retrying. Requires self-hosted research.',
+    description: 'Send a question to the research worker, AI provider and web search. This may incur costs. Optional crawlUrl reads approved HTTPS documentation and up to four same-host links. Private by default. Only set saveToNotebook when the user requests sharing sources and the report with the workspace. Check list_research_runs before retrying.',
     input: z.object({
       crawlUrl: z.string().max(2048).url().optional(),
       question: z.string().min(8).max(2_000), notebookId: z.string().uuid().optional(),
+      saveToNotebook: z.boolean().optional(),
       maxPages: z.number().int().min(1).max(120).optional(),
       maxMinutes: z.number().int().min(5).max(4_320).optional(),
       style: z.string().max(120).optional(),
     }).strict(),
     project: ({ run }) => ({ run: researchSummary(run) }),
+  },
+  {
+    name:'get_research_run', title:'Open a research report', method:'GET', path:'/research/:id',
+    project:({run})=>({run:researchSummary(run),blocked:(run.log ?? []).filter((e:any)=>e.type==='blocked').map((e:any)=>e.message)}),
+  },
+  {
+    name:'get_research_citations', title:'Check research evidence', method:'GET', path:'/research/:id/citations',
+    description:'Inspect claims, support labels, ordinal source numbers, retrieval times and passages with current access.',
+  },
+  {
+    name:'save_research_to_collection', title:'Save reviewed research to a restricted collection',
+    method:'POST', path:'/research/:id/collection',
+    description:'Only on explicit request, save this private report to one permitted collection using the reviewed revision.',
+    input:z.object({collectionId:z.string().uuid(),revision:z.string().length(64)}).strict(),
   },
   {
     name: 'cancel_research_run', title: 'Cancel a deep research run',

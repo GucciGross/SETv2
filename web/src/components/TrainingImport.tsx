@@ -6,12 +6,14 @@ import type { LearningPath } from '../lib/learningPaths';
 import { draftSaveError, resumeDraft, saveDraftPayload, type SavedTrainingDraft } from '../lib/trainingDrafts';
 import { uuid } from '../lib/utils';
 import {
-  editMarkdown, importPayload, lessonLimit, splitLesson, startDraft, validateDraft,
+  editLessonText, editMarkdown, importPayload, lessonLimit, markdownChanges, splitLesson, startDraft, validateDraft,
   type Lesson, type TrainingDraft, type TrainingPreview,
 } from '../lib/trainingImport';
 import { confirmDialog } from './Confirm';
 import LearnerPreview, { DraftLessonBody } from './TrainingPreview';
 import TrainingSources from './TrainingSources';
+import PracticeTransfer from './PracticeTransfer';
+import type { PracticeSummary } from '../lib/trainingImport';
 import SopChanges from './SopChanges';
 import RecallFields from './RecallFields';
 import RecallReview, { type Suggestion } from './RecallReview';
@@ -47,6 +49,7 @@ const discard = (saved: boolean) => confirmDialog({
 export default function TrainingImport({ spaceId, revision: source, compare, saved, onSaved, onCreated, onCancel }: Props) {
   const revision = (!!source && !compare) || !!saved?.revision;
   const [gameChoice, setGameChoice] = useState<GameChoice>('auto');
+  const [transfer,setTransfer]=useState<{file:File;summary:PracticeSummary;draft:TrainingDraft;warnings:string[]}>();
   const [adding, setAdding] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [warnings, setWarnings] = useState<string[]>(saved?.warnings ?? (compare ? [] : source?.warnings) ?? []);
@@ -57,7 +60,9 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [notice, setNotice] = useState('');
   const [index, setIndex] = useState(0);
-  const [original, setOriginal] = useState<Lesson>();
+  const [originals, setOriginals] = useState<(Lesson | undefined)[]>([]);
+  const [converting, setConverting] = useState(false);
+  const original = originals[index];
   const [actionInFlight, setActionInFlight] = useState<'import' | 'save'>();
   const busy = !!actionInFlight;
   const [copyId, setCopyId] = useState<string>();
@@ -94,6 +99,14 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
 
   const [focusTarget, requestFocus] = useState<{ name: string }>();
   function focus(name: string) { requestFocus({ name }); }
+  function setOriginal(item?: Lesson) {
+    setOriginals(current => {
+      const next = current.slice();
+      next[index] = item;
+      return next;
+    });
+    setConverting(false);
+  }
   useLayoutEffect(() => {
     form.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest' });
   }, [index, suggestions, adding]);
@@ -155,10 +168,13 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
       if ('index' in problem) {
         setIndex(problem.index);
         const target = draft.lessons[problem.index];
-        if (problem.field === 'markdown' && (!original || problem.index !== index) && showFormatted(target, sources[problem.index])) {
-          setOriginal(target);
+        const preview = problem.field === 'markdown' && !originals[problem.index] && showFormatted(target, sources[problem.index]);
+        setConverting(!!preview);
+        if (preview) {
+          setError(problem.message);
+          focus('keepFormatting');
+          return;
         }
-        else if (problem.index !== index) setOriginal(undefined);
       }
       setError(problem.message);
       focus(problem.field);
@@ -209,11 +225,12 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
 
   // Only structural edits move origins. Pair them with their lessons for
   // the operation, then keep the saveable draft free of document metadata.
-  function changeOrder(change: (rows: { lesson: Lesson; source?: string }[]) => void, next: number, moveFocus = false) {
+  function changeOrder(change: (rows: { lesson: Lesson; source?: string; original?: Lesson }[]) => void, next: number, moveFocus = false) {
     if (!draft) return;
-    const rows = draft.lessons.map((lesson, i) => ({ lesson, source: sources[i] }));
+    const rows = draft.lessons.map((lesson, i) => ({ lesson, source: sources[i], original: originals[i] }));
     change(rows);
-    setOriginal(undefined);
+    setConverting(false);
+    setOriginals(rows.map(row => row.original));
     setHighlight(undefined);
     setSources(rows.map(row => row.source));
     revise(rows.map(row => row.lesson), next, moveFocus);
@@ -264,7 +281,7 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
     setSources(labels);
     setHighlight(undefined);
     setWarnings(warnings);
-    setOriginal(undefined);
+    setConverting(false);
     setIndex(first);
     setSelecting(false);
     setAdding(false);
@@ -273,6 +290,37 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
       prepared > 0 && ('Prepared ' + prepared + (prepared === 1 ? ' recall question' : ' recall questions') + ' for daily practice. Review or remove them in each lesson.'),
     ].filter(Boolean).join(' '));
     focus(draft ? 'lessonTitle' : 'title');
+  }
+
+  if (transfer) {
+    const {file,summary,draft:incoming,warnings:issues}=transfer;
+    const confirm=async()=>{
+      if (busy || finished.current) return;
+      setActionInFlight('import');
+      setError('');
+      try {
+        const query=new URLSearchParams({version:'2',review:summary.review,requestId:incoming.requestId});
+        const response=await api.upload<{path:LearningPath}>(endpoint+'/import-package?'+query,[file]);
+        finished.current=true;
+        onCreated(response.path,{});
+      } catch (e) {
+        setActionInFlight(undefined);
+        setError(e instanceof ApiError && e.status<500 ? e.message : 'Could not confirm the import. Retry here to avoid duplicating the path.');
+      }
+    };
+    return <div className="mx-auto max-w-3xl text-sm">
+      <p className="text-set-dim">Review author package</p>
+      <h1 className="set-display mt-1 text-4xl">{incoming.title}</h1>
+      <p className="my-2">{incoming.description}</p>
+      {issues.map(issue=><p key={issue} className="text-set-warn">{issue}</p>)}
+      {incoming.lessons.map((lesson,n)=><details key={n} className="border-b border-set-border py-3">
+        <summary className="cursor-pointer font-semibold">Lesson {n+1} · {lesson.title}</summary>
+        <div className="prose mt-3"><DraftLessonBody lesson={lesson} assets={incoming.assets}/></div>
+      </details>)}
+      <PracticeTransfer summary={summary} busy={busy} onConfirm={confirm}
+        onCancel={()=>{setTransfer(undefined);setSelecting(false);setError('');}}/>
+      {error && <p role="alert" className="text-set-err">{error}</p>}
+    </div>;
   }
 
   if (compare && source && !draft) {
@@ -287,7 +335,7 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
           ...current, lessons: current.lessons.map((item, at) => at === i ? { ...item, recall } : item),
         }))}
         onExit={i => {
-          if (index !== i) setOriginal(undefined);
+          setConverting(false);
           setIndex(i);
           setSuggestions([]);
           focus('coverage');
@@ -309,6 +357,7 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
         : 'Turn notes, slides or documents into a learning path, or restore a SET course. Review the lessons before sharing.'}</p>
       {!draft || !lesson || adding ? (
         <TrainingSources endpoint={endpoint} existing={draft && { draft, warnings }} onChange={setSelecting}
+          onPractice={(file,summary,preview)=>setTransfer({file,summary,...preview})}
           onCancel={draft ? () => { setSelecting(false); setAdding(false); focus('addDocuments'); } : cancel}
           onReady={(result, added) => reviewUpload(result.draft, result.warnings, appendSourceLabels(sources, added), !draft && added.length > 1)} />
       ) : (
@@ -345,7 +394,7 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
                     onFocus={() => setHighlight(sources[i])}
                     onBlur={() => setHighlight(undefined)}
                     onClick={event => {
-                      if (i !== index) setOriginal(undefined);
+                      setConverting(false);
                       setIndex(i);
                       setError('');
                       if (event.detail === 0) focus('lessonTitle');
@@ -400,20 +449,39 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
               </label>
               {formatted ? <div>
                 <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
-                  <h4 className="font-medium">Formatted lesson</h4>
-                  <button type="button" name="editMarkdown" className={action} onClick={() => {
-                    setOriginal(lesson);
-                    focus('markdown');
-                  }}>Edit Markdown</button>
+                  <h4 className="font-medium">{converting ? 'Markdown preview' : 'Formatted lesson'}</h4>
+                  {!converting && <button type="button" name="editMarkdown" className={action} onClick={() => {
+                    setConverting(true);
+                    focus('keepFormatting');
+                  }}>Edit Markdown</button>}
                 </div>
-                <div tabIndex={0} role="region" aria-label="Formatted lesson"
+                {converting ? <div className="mb-2 border-l-2 border-set-warn pl-3 leading-relaxed" role="status">
+                  <p>Changing or splitting the Markdown rebuilds this lesson. Review the result below.
+                    {' '}You can restore the formatted version until you save, split or create the path.</p>
+                  {lesson.content && <MarkdownLoss lesson={lesson} />}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" name="keepFormatting" className={action} onClick={() => {
+                      setConverting(false);
+                      focus('editMarkdown');
+                    }}>Keep formatting</button>
+                    <button type="button" className={action} onClick={() => {
+                      setOriginal(lesson);
+                      focus('markdown');
+                    }}>Continue to Markdown</button>
+                  </div>
+                </div> : <p className="mb-2 text-set-dim">Select text to edit it in place. Press Enter to finish or Esc to cancel.</p>}
+                <div tabIndex={0} role="region" aria-label={converting ? 'Markdown preview' : 'Formatted lesson'}
                   className="prose-set max-h-80 overflow-auto rounded-lg border border-set-border px-4 py-3 text-base leading-relaxed [overflow-wrap:anywhere]">
-                  <DraftLessonBody lesson={lesson} assets={draft.assets} />
+                  <DraftLessonBody key={index} lesson={converting ? { ...lesson, content: undefined } : lesson} assets={draft.assets}
+                    onEdit={busy || converting ? undefined : (doc, run, text) => {
+                      const next = { ...lesson, ...editLessonText(doc, run, text) };
+                      revise(draft.lessons.map((item, i) => i === index ? next : item), index);
+                    }} />
                 </div>
               </div> : <div>
                 {original && <div className="mb-2 border-l-2 border-set-warn pl-3">
                   <p className="leading-relaxed" id="format-warning">
-                    {original.content && 'Changing or splitting the text rebuilds this lesson from Markdown. Some formatting may be lost. '}
+                    {original.content && 'Restore this version before saving, splitting or creating the path to keep its original formatting. '}
                     {draft.assets?.length ? 'Keep media paths intact to retain images, audio and video.'
                       : 'Preview the lesson after editing to check its formatting.'}
                   </p>
@@ -459,4 +527,9 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
       )}
     </form>
   );
+}
+
+function MarkdownLoss({ lesson }: { lesson: Lesson }) {
+  const changes = markdownChanges(lesson);
+  return changes.length ? <p className="mt-1 font-medium">Check for changes to {changes.join(', ')}.</p> : null;
 }

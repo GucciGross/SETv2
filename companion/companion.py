@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import sys
 import time
 import urllib.parse
@@ -43,6 +44,8 @@ import urllib.request
 
 import httpx
 import websocket
+
+from window_guard import SelectionRequired, WindowGuard, window_size
 
 SET_URL = os.environ.get("SET_URL", "http://localhost:8080").rstrip("/")
 TOKEN = os.environ.get("COMPANION_TOKEN", "")
@@ -108,13 +111,15 @@ class Tab:
             if m.get("id") == self._id:
                 return m.get("result", m.get("error", {}))
 
-    def demo(self, url: str | None, selector: str | None, message: str | None) -> str:
+    def demo(self, url: str | None, selector: str | None, message: str | None, guard: WindowGuard) -> str:
         if url:
+            guard.authorized()
             self._cmd("Page.navigate", {"url": url})
             time.sleep(2.0)  # the user watches the page load
         # wait for the target element (SPAs render late) before highlighting
         sel = selector or "body"
         for _ in range(10):
+            guard.authorized()
             r = self._cmd("Runtime.evaluate", {"expression": f"!!document.querySelector({json.dumps(sel)})"})
             if r.get("result", {}).get("value"):
                 break
@@ -122,6 +127,7 @@ class Tab:
         # optional spoken narration — browser-local speech, no cloud calls
         narration = ""
         if message:
+            guard.authorized()
             try:
                 self._cmd("Runtime.evaluate", {
                     "expression": f"try{{const u=new SpeechSynthesisUtterance({json.dumps(message)});u.rate=1.02;speechSynthesis.speak(u);'spoken'}}catch(e){{'no-speech'}}"
@@ -133,6 +139,7 @@ class Tab:
             HIGHLIGHT_JS.replace("%SELECTOR%", json.dumps(sel))
             .replace("%MESSAGE%", json.dumps(message or ""))
         )
+        guard.authorized()
         r = self._cmd("Runtime.evaluate", {"expression": js})
         return str(r.get("result", {}).get("value", "unknown")) + narration
 
@@ -152,32 +159,27 @@ def cua(*args: str) -> dict:
         return {"error": (r.stdout + r.stderr)[:300]}
 
 
-def native_demo(app: str, element: str, message: str | None) -> str:
-    import time as _t
-    st = cua("status")
-    if "running" not in str(st).lower():
-        return "error: cua-driver daemon is not running (start it with `cua-driver serve`)"
+def launch(app: str, guard: WindowGuard) -> dict:
+    guard.clear()
+    if not app.strip() or not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise SelectionRequired("Confirm the app launch in the companion terminal.")
+    if input(f"SET wants to open {app!a}. Type open to allow this launch: ").strip() != "open":
+        raise SelectionRequired("App launch declined.")
+    guard.authorized()
+    return cua("launch_app", json.dumps({"name": app}))
 
-    before = {w.get("window_id") for w in cua("list_windows", "{}").get("windows", [])}
-    launched = cua("launch_app", json.dumps({"name": app}))
-    pid = launched.get("pid")
-    if not pid and not launched.get("running"):
-        return f"error: could not launch {app} ({launched.get('error') or launched})"
-    # X11 window lists often report pid=None and launch responses lag; the
-    # reliable signal is a NEW top-level window appearing after launch
-    win = None
+
+def native_demo(app: str, element: str, message: str | None, guard: WindowGuard) -> str:
+    pid = launch(app, guard).get("pid")
+    if not pid:
+        return "error: cannot confirm the launched process. Select its window manually."
     for _ in range(12):
-        _t.sleep(1.0)
-        wins = [w for w in cua("list_windows", "{}").get("windows", []) if w.get("window_id") not in before]
-        if wins:
-            win = wins[0]
+        time.sleep(1)
+        guard.authorized()
+        if any(w.get("pid") == pid for w in _windows()):
             break
-    if not win:
-        return f"error: launched {app} (pid {pid}) but no new window appeared"
-    log(f"launched {app} (pid {pid}, window {win['window_id']}: {win.get('title')})")
-    _t.sleep(2.0)  # AT-SPI tree starts settling — the user watches it open
-    state_pid = win.get("pid") or pid or 0
-    state = cua("get_window_state", json.dumps({"pid": state_pid, "window_id": win["window_id"], "include_screenshot": False}))
+    win = guard.select({"pid": pid})
+    state = _state(win, guard)
     if state.get("degraded"):
         return "error: accessibility tree unavailable (AT-SPI not exposed for this app)"
 
@@ -208,8 +210,8 @@ def native_demo(app: str, element: str, message: str | None) -> str:
                 hit = el; break
         if hit:
             break
-        _t.sleep(1.5)
-        state = cua("get_window_state", json.dumps({"pid": state_pid, "window_id": win["window_id"], "include_screenshot": False}))
+        time.sleep(1.5)
+        state = _state(win, guard)
     if not hit:
         roles = sorted({str(e.get("role")) for e in state.get("elements", []) if e.get("role")})[:12]
         return f"error: element '{element}' not found; roles seen: {', '.join(roles)}"
@@ -217,7 +219,9 @@ def native_demo(app: str, element: str, message: str | None) -> str:
     f = hit["frame"]
     cx = int(f["x"] + f.get("w", 0) / 2)
     cy = int(f["y"] + f.get("h", 0) / 2)
+    guard.check(win)
     cua("start_session", json.dumps({"session": "set-teach"}))
+    guard.check(win)
     cua("move_cursor", json.dumps({"x": cx, "y": cy, "session": "set-teach"}))
     if message:
         try:
@@ -226,65 +230,36 @@ def native_demo(app: str, element: str, message: str | None) -> str:
         except Exception:
             pass  # caption is best-effort; the pointer is the demo
     log(f"pointing at {hit.get('role')} '{hit.get('label')}' @({cx},{cy})")
-    _t.sleep(6.0)  # the user watches the pointer pulse on the element
+    time.sleep(6.0)  # the user watches the pointer pulse on the element
     cua("end_session", json.dumps({"session": "set-teach"}))
     return f"pointed at {hit.get('role')} '{hit.get('label') or element}'"
 
 
 # ---------------- agent computer use (Phase 4, cua-driver) ----------------
-# The SET agent's `computer_use` tool queues kind='cua' teach tasks; the
-# companion executes them here. Reads (capture/list/launch) are always
-# allowed. Input actions (click/type/key/scroll) additionally require the
-# companion to run with SET_ALLOW_INPUT=1 — the user opts in per machine,
-# mirroring hermes-agent's per-action approval gate (MIT, Nous Research).
-
+# The user confirms one exact target in this terminal. Only a live server
+# claim and the same foreground window can reuse that confirmation.
 INPUT_ALLOWED = os.environ.get("SET_ALLOW_INPUT", "") in ("1", "true", "yes")
-CAPTURE_WALK_LIMIT = 600        # AT-SPI elements fetched (frames land deep in the tree)
-CAPTURE_MAX_LINES = 120         # framed elements surfaced in the agent-visible summary
-SCREENSHOT_LONGEST_EDGE = 1024   # downscale before sending to the model
+CAPTURE_WALK_LIMIT = 600
+CAPTURE_MAX_LINES = 120
+SCREENSHOT_LONGEST_EDGE = 1024
 
 
-def _windows(retries: int = 3) -> list:
-    """list_windows with retries — the daemon occasionally returns an empty
-    or errored reply under load (observed right after foreground input),
-    which the agent would otherwise read as 'no windows open' and burn its
-    step budget retrying."""
-    last_err = None
-    for i in range(retries):
-        r = cua("list_windows", "{}")
-        wins = r.get("windows")
-        if wins:
-            return wins
-        last_err = r.get("error") or "empty window list"
-        _t.sleep(1.0 + i)
-    raise RuntimeError(f"list_windows failed {retries}x: {last_err}")
+def _windows() -> list:
+    # Never wait out an empty list and accidentally reuse a stale selection.
+    return cua("list_windows", "{}").get("windows") or []
 
 
-def _resolve_window(op: dict) -> tuple[dict | None, list[dict], bool]:
-    """Pick the window an op targets: explicit window_id/pid, else the
-    topmost window whose title/app matches `app`, else the newest window.
-    Returns (window, candidates, matched): when an app/title request matches
-    more than one open window (two same-titled Calculators, browser tabs…),
-    candidates lists ALL of them so the capture summary can tell the model
-    to re-target by explicit window_id instead of guessing. matched=False
-    means an `app` was requested but nothing matched and the newest window
-    was captured as a fallback — the summary says so, or the model would
-    mistake whatever it got for the app it asked about."""
-    wins = _windows()
-    if not wins:
-        return None, [], False
-    if op.get("window_id"):
-        return next((w for w in wins if w.get("window_id") == op["window_id"]), None), [], True
-    if op.get("pid"):
-        return next((w for w in wins if w.get("pid") == op["pid"]), None), [], True
-    app = str(op.get("app") or "").lower()
-    if app:
-        matches = [w for w in wins if app in str(w.get("title") or "").lower()
-                   or app in str(w.get("app") or "").lower()]
-        if matches:
-            return matches[0], matches if len(matches) > 1 else [], True
-        return wins[-1], [], False
-    return wins[-1], [], True
+def _state(win: dict, guard: WindowGuard) -> dict:
+    guard.check(win)
+    data = cua("get_window_state", json.dumps({
+        "window_id": win["window_id"], "pid": win["pid"],
+        "include_screenshot": False, "max_elements": CAPTURE_WALK_LIMIT,
+    }))
+    if (data.get("error") or data.get("isError")
+            or str(data.get("window_id", win["window_id"])) != str(win["window_id"])
+            or data.get("pid", win["pid"]) != win["pid"]):
+        raise SelectionRequired("Could not verify the selected window. Select it again.")
+    return data
 
 
 def _downscale_png_b64(b64: str) -> tuple[str, int, int]:
@@ -305,34 +280,11 @@ def _downscale_png_b64(b64: str) -> tuple[str, int, int]:
         return b64, 0, 0
 
 
-def cua_capture(op: dict) -> dict:
-    win, candidates, matched = _resolve_window(op)
-    if not win:
-        return {"error": "no windows open — launch_app first"}
-    # Two calls: the tree WITHOUT the screenshot carries usable element frames
-    # (with include_screenshot=true most frames come back empty on GTK4), and
-    # `zoom` 0,0–w,h is the full-window image without a second AT-SPI walk.
-    args: dict = {"window_id": win["window_id"], "include_screenshot": False,
-                  "max_elements": CAPTURE_WALK_LIMIT}
-    if win.get("pid"):
-        args["pid"] = win["pid"]
-    state = cua("get_window_state", json.dumps(args))
-    if state.get("error"):
-        return {"error": f"cua-driver: {state['error']}"}
+def cua_capture(win: dict, op: dict, guard: WindowGuard) -> dict:
+    state = _state(win, guard)
     elements = state.get("elements") or []
-    title = win.get("title") or win.get("app") or "window"
+    title = win.get("title") or win.get("app_name") or win.get("app") or "window"
     lines = [f"capture {title} (window_id={win['window_id']}) — {len(elements)} interactable element(s):"]
-    # targeting notes go right under the header: the server slices long tool
-    # results, and losing the tail would hide exactly these hints
-    if len(candidates) > 1:
-        lines.append(f"  NOTE: '{op.get('app')}' matches {len(candidates)} windows; captured window_id={win['window_id']}.")
-        lines.append("  If that is the wrong one, re-run with the exact window_id of the window you meant:")
-        for c in candidates:
-            lines.append(f"    window_id={c.get('window_id')} pid={c.get('pid')} "
-                         f"\"{str(c.get('title') or '')[:50]}\" ({c.get('app') or '?'})")
-    elif not matched:
-        lines.append(f"  NOTE: no open window matches '{op.get('app')}' — captured the newest window instead.")
-        lines.append("  If this is not what you wanted, use list_windows and re-run with an exact window_id.")
     max_lines = 500 if op.get("detail") else CAPTURE_MAX_LINES
     shown = 0
     for el in elements:
@@ -348,23 +300,17 @@ def cua_capture(op: dict) -> dict:
                      f"({int(f['x'])},{int(f['y'])} {int(f['w'])}x{int(f['h'])}){flag}")
     out: dict = {"summary": "\n".join(lines), "window_id": win["window_id"],
                  "window_title": title, "total_elements": len(elements)}
-    # full tree spills to disk so the model can grep details we truncated
-    total = state.get("total_element_count") or len(elements)
-    framed = sum(1 for el in elements
-                 if isinstance((el.get("frame") or {}).get("x"), (int, float))
-                 and (el.get("frame") or {}).get("w", 0) > 0)
-    if total > len(elements) or framed > shown:
-        import pathlib
-        import tempfile
-        spill = pathlib.Path(tempfile.gettempdir()) / f"set-cua-elements-{int(time.time())}.json"
-        spill.write_text(json.dumps(state, indent=1)[:2_000_000])
-        out["elements_file"] = str(spill)
-        out["summary"] += (f"\n  (showing {shown} of {framed} addressable, {total} total — "
-                           f"screen_capture again with detail=true for the full index)")
-    shot = cua("zoom", json.dumps({"window_id": win["window_id"],
-                                   "x1": 0, "y1": 0,
-                                   "x2": win.get("width") or 9999, "y2": win.get("height") or 9999}))
-    png = shot.get("screenshot_png_b64")
+    if shown >= max_lines and len(elements) > shown:
+        out["summary"] += "\n  (capture with detail=true for more elements)"
+    width, height = window_size(win)
+    png = None
+    if width > 0 and height > 0:
+        guard.check(win)
+        shot = cua("zoom", json.dumps({"window_id": win["window_id"], "pid": win["pid"],
+                                       "x1": 0, "y1": 0, "x2": width, "y2": height}))
+        png = shot.get("screenshot_png_b64")
+    guard.check(win)
+    guard.remember(elements)
     if png:
         b64, w, h = _downscale_png_b64(png)
         out.update(png_b64=b64, width=w, height=h)
@@ -373,98 +319,73 @@ def cua_capture(op: dict) -> dict:
     return out
 
 
-def cua_action(op: dict) -> dict:
-    """Execute one computer-use op. Read ops always run; input ops need
-    SET_ALLOW_INPUT=1 on the companion."""
-    st = cua("status")
-    if "running" not in str(st).lower():
-        return {"error": "cua-driver daemon is not running (start with `cua-driver serve`)"}
-    action = str(op.get("action") or "")
+def cua_action(op: dict, guard: WindowGuard) -> dict:
+    """Run only the requested action. Never fall back to unscoped input."""
+    try:
+        guard.authorized()
+        action = op.get("action")
+        if action == "list_windows":
+            return {"windows": _windows()}
+        if action == "list_apps":
+            return cua("list_apps", "{}")
+        if action == "launch_app":
+            return launch(str(op.get("app") or ""), guard)
+        if action == "capture":
+            return cua_capture(guard.select(op), op, guard)
+        commands = {"click": "click", "type": "type_text", "key": "hotkey",
+                    "scroll": "scroll", "set_value": "set_value"}
+        if action not in commands:
+            raise SelectionRequired("Unknown desktop operation.")
+        if not guard.allow_input:
+            raise SelectionRequired("Input is off. Start with SET_ALLOW_INPUT=1 to allow input.")
+        win = guard.select(op, acting=True)
+        args = {"window_id": win["window_id"], "pid": win["pid"], "delivery_mode": "foreground"}
+        index = op.get("element_index")
+        if index is not None:
+            elements = _state(win, guard).get("elements") or []
+            matches = [el for el in elements if el.get("element_index") == index and el.get("enabled", True)]
+            if (len(matches) != 1 or not matches[0].get("element_token")
+                    or guard.signature(matches[0]) != guard.elements.get(index)):
+                raise SelectionRequired("Element changed. Request a new confirmed capture.")
+            args.update(element_index=index, element_token=matches[0]["element_token"])
+        if action == "click":
+            if index is None:
+                # Legacy Linux pixel clicks require window_id without PID.
+                width, height = window_size(win)
+                x, y = op.get("x"), op.get("y")
+                if not (type(x) is int and type(y) is int and 0 <= x < width and 0 <= y < height):
+                    raise SelectionRequired("Choose coordinates inside the confirmed window.")
+                del args["pid"]
+                args.update(x=x, y=y)
+            args.update(button=op.get("button", "left"), count=op.get("count", 1))
+        elif action == "type":
+            args["text"] = str(op.get("text") or "")
+        elif action == "key":
+            args["keys"] = [k.strip() for k in str(op.get("keys") or "").split("+") if k.strip()]
+        elif action == "scroll":
+            args.update(direction=op.get("direction", "down"), amount=int(op.get("amount") or 3))
+        elif action == "set_value":
+            if index is None:
+                raise SelectionRequired("Select an element from the confirmed capture.")
+            args.pop("delivery_mode")
+            args["value"] = str(op.get("value") or "")
 
-    read_ops = {
-        "capture": lambda: cua_capture(op),
-        "list_windows": lambda: {"windows": _windows()},
-        "list_apps": lambda: cua("list_apps", "{}"),
-        "launch_app": lambda: cua("launch_app", json.dumps({"name": op.get("app") or ""})),
-    }
-    if action in read_ops:
-        return read_ops[action]()
-
-    if not INPUT_ALLOWED:
-        return {"error": "input actions (click/type/key/scroll) are disabled on this companion — "
-                         "restart it with SET_ALLOW_INPUT=1 to permit them"}
-    win, _, _ = _resolve_window(op)
-    win = win or {}
-    if not win.get("pid"):
-        return {"error": "could not resolve a target window — capture first and pass its window_id "
-                         "(e.g. screen_act with window_id from the capture summary)"}
-    # cua-driver input pairing: pixel actions want window_id + x/y; AX actions
-    # want pid + element_index. Sending both ids makes the driver expect an
-    # element_index and silently drop the coordinates.
-    def _px() -> dict:
-        return {"window_id": win.get("window_id")} if win.get("window_id") else {}
-    def _ax() -> dict:
-        return {"pid": win["pid"]} if win.get("pid") else {}
-    has_index = op.get("element_index") is not None
-
-    # Element tokens go stale the moment the daemon snapshots again, and GTK4
-    # apps ignore background XSendEvent delivery — so AX actions re-resolve a
-    # fresh token and use foreground delivery (brief focus swap, then restore).
-    def _fresh_token() -> dict:
-        args = {"include_screenshot": False, "max_elements": 400}
-        if win.get("pid"):
-            args["pid"] = win["pid"]
-        if win.get("window_id"):
-            args["window_id"] = win["window_id"]
-        st = cua("get_window_state", json.dumps(args))
-        want = op.get("element_index")
-        for e in st.get("elements", []):
-            if e.get("element_index") == want and e.get("element_token"):
-                return {"pid": win["pid"], "window_id": win["window_id"],
-                        "element_token": e["element_token"]}
-        return {}
-
-    fg = {"delivery_mode": "foreground"}
-    ax_kwargs = _fresh_token() if has_index else _ax()
-    input_ops = {
-        "click": lambda: cua("click", json.dumps({
-            **(ax_kwargs if has_index else _px()), **fg,
-            **({"element_index": op["element_index"]} if has_index
-               else {"x": op.get("x"), "y": op.get("y")}),
-            "button": op.get("button", "left"), "count": op.get("count", 1)})),
-        "type": lambda: cua("type_text", json.dumps({
-            **(ax_kwargs if has_index else _px()), **fg,
-            **({"element_index": op["element_index"]} if has_index else {}),
-            "text": str(op.get("text") or "")})),
-        "key": lambda: cua("hotkey", json.dumps({
-            **({"pid": win["pid"], "window_id": win["window_id"]} if win.get("pid") else {}),
-            "keys": [k.strip() for k in str(op.get("keys") or "").split("+") if k.strip()],
-            "delivery_mode": "foreground"})),
-        "scroll": lambda: cua("scroll", json.dumps({
-            **({"pid": win["pid"]} if win.get("pid") else {}),
-            "direction": op.get("direction", "down"), "amount": int(op.get("amount") or 3)})),
-        "set_value": lambda: cua("set_value", json.dumps({
-            **(ax_kwargs if has_index else _px()),
-            **({"element_index": op["element_index"]} if has_index else {}),
-            "value": str(op.get("value") or "")})),
-    }
-    fn = input_ops.get(action)
-    if not fn:
-        return {"error": f"unknown action '{action}' — use capture/click/type/key/scroll/"
-                         "set_value/launch_app/list_windows/list_apps"}
-    res = fn()
-    if isinstance(res, dict) and res.get("error"):
-        return {"error": str(res["error"])[:400]}
-    # every input op ends with a fresh capture so the model sees the result
-    follow = cua_capture(op)
-    # some targets silently drop synthetic input (GTK4 keys); pass the
-    # driver's own effect verdict through so the model re-grounds
-    effect = (res.get("effect") or "delivered") if isinstance(res, dict) else "delivered"
-    note = (" — driver could not verify the effect; compare the capture and "
-            "retry differently if nothing changed" if effect == "unverifiable" else "")
-    return {"action_result": f"ok{note}", "effect": effect,
-            "after": {k: v for k, v in follow.items() if k != "png_b64"},
-            "png_b64": follow.get("png_b64"), "width": follow.get("width"), "height": follow.get("height")}
+        guard.check(win)
+        res = cua(commands[action], json.dumps(args))
+        guard.observed = False
+        if res.get("error") or res.get("isError"):
+            raise SelectionRequired("Driver could not confirm the action. Check the window before continuing.")
+        try:
+            follow = cua_capture(win, op, guard)
+        except SelectionRequired:
+            guard.clear()
+            return {"action_result": "Input dispatched. Follow-up capture stopped. Check locally before retrying."}
+        return {"action_result": "ok", "effect": res.get("effect") or "delivered",
+                "after": {k: v for k, v in follow.items() if k != "png_b64"},
+                "png_b64": follow.get("png_b64"), "width": follow.get("width"), "height": follow.get("height")}
+    except SelectionRequired as exc:
+        guard.clear()
+        return {"error": str(exc)}
 
 
 # ---------------- diagnostics: doctor + heartbeat ----------------
@@ -481,7 +402,7 @@ def collect_health(check_browser: bool = False) -> dict:
     including the browser check) and the periodic heartbeat (daemon/AT-SPI
     only — attaching to the browser opens a tab, so it must not run on a
     timer)."""
-    h: dict = {"version": VERSION, "host": os.uname().nodename, "pid": os.getpid(),
+    h: dict = {"version": VERSION, "host": platform.node(), "pid": os.getpid(),
                "allow_input": INPUT_ALLOWED}
     try:
         st = cua("status")
@@ -491,7 +412,7 @@ def collect_health(check_browser: bool = False) -> dict:
     except Exception as e:
         h["daemon"] = {"running": False, "error": str(e)[:200]}
     try:
-        wins = _windows(retries=1)
+        wins = _windows()
         h["atspi"] = {"ok": bool(wins), "windows": len(wins)}
     except Exception as e:
         h["atspi"] = {"ok": False, "error": str(e)[:200]}
@@ -555,6 +476,15 @@ def doctor() -> int:
     return 0 if fatal == 0 else 1
 
 
+def claim_active(task_id: str) -> bool:
+    try:
+        r = httpx.get(f"{SET_URL}/api/companion/tasks/{task_id}/active",
+                      headers={"authorization": f"Bearer {TOKEN}"}, timeout=5)
+        return r.status_code == 200 and r.json().get("active") is True
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return False
+
+
 def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] in ("--doctor", "doctor"):
         return doctor()
@@ -563,6 +493,7 @@ def main() -> int:
         print("ERROR: COMPANION_TOKEN is not set.")
         return 2
     tab = Tab()
+    guard = WindowGuard(_windows, allow_input=INPUT_ALLOWED)
     log(f"paired with {SET_URL} — watching for teach tasks (Ctrl-C to stop)")
     last_hb = 0.0
     while True:
@@ -587,17 +518,18 @@ def main() -> int:
                 return 2
             task = (r.json() if r.status_code == 200 else {}).get("task")
             if task:
-                log(f"teach task: {task['title']}")
+                log(f"teach task: {task['title']!a} (Ctrl+C to stop)")
                 result_data: dict | None = None
                 try:
+                    guard.begin(task["user_id"], lambda task_id=task["id"]: claim_active(task_id))
                     if task.get("kind") == "cua":
-                        outcome = cua_action(task.get("op") or {})
+                        outcome = cua_action(task.get("op") or {}, guard)
                         status = "error" if "error" in outcome else "done"
                         result = outcome.get("error") or "ok"
                         result_data = outcome
                     elif task.get("kind") == "native":
                         outcome = native_demo(task.get("app") or "", task.get("element") or "window",
-                                              task.get("message") or task["title"])
+                                              task.get("message") or task["title"], guard)
                         status = "error" if outcome.startswith("error") else "done"
                         result = outcome
                     else:
@@ -606,11 +538,16 @@ def main() -> int:
                         url = task.get("url") or "/"
                         if url.startswith("/"):
                             url = SET_URL + url
-                        outcome = tab.demo(url, task.get("selector"), task.get("message") or task["title"])
+                        outcome = tab.demo(url, task.get("selector"), task.get("message") or task["title"], guard)
                         status, result = "done", outcome
                 except Exception as e:
+                    guard.clear()
                     status, result = "error", str(e)[:300]
                     result_data = {"error": result}
+                if not claim_active(task["id"]):
+                    guard.clear()
+                    log("Task stopped or disconnected. No result sent.")
+                    continue
                 post_body = {"status": status, "result": result}
                 if task.get("kind") == "cua" and result_data:
                     post_body["result_data"] = result_data
@@ -623,6 +560,12 @@ def main() -> int:
                 log(f"task {status}: {result}")
             time.sleep(POLL_S)
         except KeyboardInterrupt:
+            guard.stop()
+            try:
+                httpx.post(f"{SET_URL}/api/companion/stop",
+                           headers={"authorization": f"Bearer {TOKEN}"}, timeout=5).raise_for_status()
+            except httpx.HTTPError:
+                log("Could not cancel the server queue. Stop pending work in Settings → Companion.")
             log("stopped by user")
             return 0
         except Exception as e:

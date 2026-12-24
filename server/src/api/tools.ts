@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { authorize } from './access.js';
+import { asInstallation, authorize } from './access.js';
 import { ContentError } from '../learning/editions.js';
 import { DraftAIError } from '../drafts/ai.js';
 import { DraftError } from '../drafts/content.js';
@@ -43,8 +43,9 @@ export function workspaceToolRoutes(app: FastifyInstance, paths: Record<string, 
     const parsed = params.safeParse(req.params);
     if (!parsed.success) throw new ContentError(400, 'Invalid workspace or tool name.');
     const { spaceId, toolName } = parsed.data;
-    const actor = await authorize(req, spaceId, 'tools:call', toolName);
     const tool = TOOLS.find(t => t.name === toolName);
+    const actor = await authorize(req, spaceId, 'tools:call', toolName,
+      {name:toolName, read:tool?.scope==='mcp:read' && tool.annotations?.readOnlyHint!==false});
     if (!tool) throw new ContentError(404, 'Tool unavailable.');
     validateToolGrant(actor, [toolName]);
     const input = request.safeParse(req.body);
@@ -52,13 +53,13 @@ export function workspaceToolRoutes(app: FastifyInstance, paths: Record<string, 
     if(toolName==='request_approval'&&!actor.session){
       const target=(input.data.arguments.action as {tool?:string})?.tool;
       if(!target)throw new ContentError(400,'Specify the action.');
-      await authorize(req,spaceId,'tools:call',target);
+      await authorize(req,spaceId,'tools:call',target,{name:target,read:false,requestApproval:true});
     }
     try {
-      const result = await tool.run(input.data.arguments, {
+      const result = await asInstallation(actor, () => tool.run(input.data.arguments, {
         spaceId, userId: actor.userId, role: actor.role, server: req.server, personal: !!actor.session,
         ...(toolName === 'review_workspace_action' && { request: req }),
-      });
+      }));
       return { result };
     } catch (error) {
       if (error instanceof DraftError || error instanceof DraftAIError) throw new ContentError(error.statusCode, error.message);

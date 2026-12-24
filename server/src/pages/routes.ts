@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import crypto from 'node:crypto';
 import { mergeRoutes } from './merges.js';
+import { editPage, pageHistory, pageChange, prepareWrite, writeTransaction, conflict } from './history.js';
 import { pageActor } from '../mcp/actor.js';
 import { one, q } from '../db.js';
 import { activeSpaceSql } from '../lib/cloud-access.js';
@@ -66,10 +67,10 @@ export async function savePageContent(
        FOR UPDATE
      ), saved AS (
        UPDATE pages SET content = $2, markdown = $3, updated_at = now()
-       FROM prior WHERE pages.id = prior.id RETURNING pages.id
+       FROM prior WHERE pages.id = prior.id RETURNING pages.id,pages.history_id
      ), history AS (
-       INSERT INTO page_versions (page_id, space_id, title, markdown, edited_by, agent_id, agent_name, agent_tool, result_markdown)
-       SELECT prior.id, $4, prior.title, COALESCE(prior.markdown, ''), $6, $7, $8, $9, $3
+       INSERT INTO page_versions (id, page_id, space_id, title, markdown, edited_by, agent_id, agent_name, agent_tool, result_markdown)
+       SELECT saved.history_id, prior.id, $4, prior.title, COALESCE(prior.markdown, ''), $6, $7, $8, $9, $3
        FROM prior JOIN saved USING (id) WHERE COALESCE(prior.markdown, '') <> $3
        RETURNING id, page_id, space_id, title, edited_by, agent_id, agent_name, agent_tool
      ), agent_event AS (
@@ -103,13 +104,12 @@ export async function relinkSpace(spaceId: string) {
 }
 
 export async function createPage(body: {
-  spaceId: string; title: string; markdown: string; parentId?: string | null; icon?: string; isDaily?: boolean;
+  spaceId: string; title: string; markdown: string; parentId?: string | null; icon?: string; isDaily?: boolean; requestId?: string;
 }, userId: string) {
   const { title, markdown } = body;
-  const page = await one<any>(
-    `INSERT INTO pages (space_id, parent_id, title, icon, markdown, content, is_daily, daily_date, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${pageFields}`,
-    [
+  const statement = `INSERT INTO pages (space_id, parent_id, title, icon, markdown, content, is_daily, daily_date, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${pageFields}`;
+  const values = [
       body.spaceId,
       body.parentId ?? null,
       title,
@@ -119,9 +119,23 @@ export async function createPage(body: {
       body.isDaily ?? false,
       body.isDaily ? new Date().toISOString().slice(0, 10) : null,
       userId,
-    ]
-  );
-  await syncLinks(page!.id, body.spaceId, markdown);
+    ];
+  let repeated = false;
+  const page = body.requestId ? await writeTransaction(async db => {
+    const prior = await prepareWrite(db, body.spaceId, userId, 'page', null, body);
+    if (prior) {
+      const { rows: [previous] } = await db.query(`SELECT ${pageFields} FROM pages WHERE id=$1 AND space_id=$2
+        AND deleted_at IS NULL AND history_id=$3`, [prior.resource_id, body.spaceId, prior.id]);
+      if (!previous) conflict();
+      repeated = true;
+      return previous;
+    }
+    const { rows: [created] } = await db.query(statement, values);
+    await syncLinks(created.id, body.spaceId, markdown, async (sql,args) => (await db.query(sql,args)).rows);
+    return created;
+  }) : await one<any>(statement, values);
+  if (repeated) return page;
+  if (!body.requestId) await syncLinks(page!.id, body.spaceId, markdown);
   await relinkSpace(body.spaceId); // forward links: [[targets]] that now resolve
   void recordActivity(body.spaceId, userId, 'page_created', { pageId: page!.id, title: page!.title });
   bus.publish({ spaceId: body.spaceId, type: 'page_created', payload: { pageId: page!.id } });
@@ -166,6 +180,7 @@ export async function pageRoutes(app: FastifyInstance) {
         icon: z.string().optional(),
         markdown: z.string().optional(),
         templateId: z.string().optional(),
+        requestId: z.string().uuid().optional(),
         isDaily: z.boolean().optional(),
       })
       .parse(req.body);
@@ -196,6 +211,7 @@ export async function pageRoutes(app: FastifyInstance) {
     // page can occur more than once, even within a single path.
     const page = await one(
       `SELECT p.*, CASE WHEN NOT p.is_template THEN md5(p.markdown) END AS revision,
+       (SELECT pg.release_id FROM procedure_guidance pg WHERE pg.space_id=p.space_id AND pg.page_id=p.id) AS "activeReleaseId",
        g.working_copy AS "workingCopy", g.superseded,
        CASE WHEN g.working_copy OR g.superseded THEN g.edition_url END AS "editionUrl",
        CASE WHEN NOT p.is_template AND EXISTS (
@@ -238,6 +254,9 @@ export async function pageRoutes(app: FastifyInstance) {
         content: z.any().optional(),
         markdown: z.string().optional(),
         revision: z.string().regex(/^[0-9a-f]{32}$/).optional(),
+        expectedReleaseId: z.string().uuid().nullable().optional(),
+        baseId: z.string().uuid().optional(),
+        requestId: z.string().uuid().optional(),
         parentId: z.string().nullable().optional(),
         sortOrder: z.number().optional(),
       })
@@ -247,42 +266,30 @@ export async function pageRoutes(app: FastifyInstance) {
 
     if (body.parentId && !await one('SELECT 1 FROM pages WHERE id=$1 AND space_id=$2', [body.parentId, ctx.spaceId]))
       return reply.code(400).send({ error: 'Choose a parent page in this workspace.' });
+    const plainOnly = (req.query as { markdownOnly?: string }).markdownOnly === '1' || !!pageActor(ctx.spaceId, req.user!.id);
+    if (body.expectedReleaseId !== undefined && (!body.baseId || !body.requestId || !body.revision || body.markdown === undefined))
+      return reply.code(400).send({ error: 'Include the original page revision and retry key with this draft.' });
+    if (body.baseId || body.requestId) {
+      if (!body.baseId && !body.revision) return reply.code(400).send({ error: 'Include the revision to compare.' });
+      return { page: await editPage(ctx.spaceId, req.user!.id, id, body, plainOnly) };
+    }
     if (body.revision !== undefined) {
       if (body.markdown === undefined || Object.keys(body).length !== 2) {
         return reply.code(400).send({ error: 'Send the revision with Markdown alone.' });
       }
       const page = await saveMarkdown(id, ctx.spaceId, req.user!.id, body.markdown, body.revision,
-        (req.query as {markdownOnly?:string}).markdownOnly === '1');
+        plainOnly);
       if (page === null) return reply.code(404).send({ error: 'Page not found' });
       if (!page) return reply.code(409).send({ error: 'Page changed. Review the latest version before saving.' });
       return { page };
     }
 
-    if (body.content !== undefined || body.markdown !== undefined) {
-      await savePageContent(id, ctx.spaceId, { content: body.content, markdown: body.markdown }, req.user!.id);
+    // A single multi-field update has a single before/after pair.
+    if (body.content === undefined && body.markdown !== undefined && Object.keys(body).length === 1) {
+      await savePageContent(id, ctx.spaceId, { markdown: body.markdown }, req.user!.id);
+      return { page: await one(`SELECT ${pageFields} FROM pages WHERE id = $1`, [id]) };
     }
-    const sets: string[] = [];
-    const vals: any[] = [id];
-    let n = 1;
-    for (const key of ['title', 'icon', 'parent_id', 'sort_order'] as const) {
-      const map = { title: 'title', icon: 'icon', parent_id: 'parentId', sort_order: 'sortOrder' } as any;
-      const bodyKey = map[key];
-      if ((body as any)[bodyKey] !== undefined) {
-        vals.push((body as any)[bodyKey]);
-        sets.push(`${key} = $${++n}`);
-      }
-    }
-    if (sets.length) {
-      sets.push('updated_at = now()');
-      await q(`UPDATE pages SET ${sets.join(', ')} WHERE id = $1`, vals);
-    }
-    if (body.title !== undefined) {
-      await syncLinks(id, ctx.spaceId, (await one<any>(`SELECT markdown FROM pages WHERE id = $1`, [id]))!.markdown);
-      await relinkSpace(ctx.spaceId); // renames can create/destroy resolutions
-    }
-    bus.publish({ spaceId: ctx.spaceId, type: 'page_updated', payload: { pageId: id } });
-    const page = await one(`SELECT ${pageFields} FROM pages WHERE id = $1`, [id]);
-    return { page };
+    return { page: await editPage(ctx.spaceId, req.user!.id, id, body, plainOnly) };
   });
 
   app.delete('/pages/:id', async (req, reply) => {
@@ -319,13 +326,7 @@ export async function pageRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'pages', id);
     if (!ctx) return;
-    const rows = await q(
-      `SELECT v.id, v.title, v.agent_id, v.agent_name, v.agent_tool, v.edited_by, v.created_at, length(v.markdown) AS size,
-              COALESCE(u.name, '') AS edited_by_name
-       FROM page_versions v LEFT JOIN users u ON u.id = v.edited_by
-       WHERE v.page_id = $1 ORDER BY v.created_at DESC, v.id DESC LIMIT 100 OFFSET $2`,
-      [id, z.coerce.number().int().min(0).max(10000000).parse((req.query as any).offset ?? 0)]
-    );
+    const rows = await pageHistory(ctx.spaceId, id, z.coerce.number().int().min(0).max(10000000).parse((req.query as any).offset ?? 0));
     return { versions: rows };
   });
 
@@ -333,10 +334,7 @@ export async function pageRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'pages', id);
     if (!ctx) return;
-    const version = await one<{ id: string; title: string; markdown: string; created_at: string }>(
-      `SELECT id, title, markdown, result_markdown, created_at FROM page_versions WHERE id = $1 AND page_id = $2`,
-      [rid((req.params as any).versionId), id]
-    );
+    const version = await pageChange(ctx.spaceId, id, rid((req.params as any).versionId));
     if (!version) return reply.code(404).send({ error: 'Version not found' });
     return { version };
   });
@@ -345,16 +343,9 @@ export async function pageRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor', 'pages');
     if (!ctx) return;
-    const version = await one<{ markdown: string }>(
-      `SELECT markdown FROM page_versions WHERE id = $1 AND page_id = $2`,
-      [rid((req.params as any).versionId), id]
-    );
-    if (!version) return reply.code(404).send({ error: 'Version not found' });
-    // savePageContent snapshots the current state first, so a restore is itself undoable
-    await savePageContent(id, ctx.spaceId, { markdown: version.markdown }, req.user!.id);
-    await relinkSpace(ctx.spaceId);
-    void recordActivity(ctx.spaceId, req.user!.id, 'page_restored', { pageId: id });
-    const page = await one<any>(`SELECT * FROM pages WHERE id = $1`, [id]);
+    const check = z.object({ baseId: z.string().uuid(), requestId: z.string().uuid() }).safeParse(req.body);
+    if (!check.success) return reply.code(409).send({ error: 'Reload and compare the latest page before restoring.' });
+    const page = await editPage(ctx.spaceId, req.user!.id, id, { ...check.data, restore: rid((req.params as any).versionId) });
     return { page };
   });
 

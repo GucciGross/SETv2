@@ -21,6 +21,12 @@ describe('Copilot approval state', () => {
   it('ends only pending cards in the matching thread', () => {
     expect(approvalReducer([pending, { ...pending, threadId: 'other' }, { ...pending, callId: 'done', status: 'approved' }], { type: 'end', threadId: 'thread' }).map((a) => a.status)).toEqual(['cancelled', 'pending', 'approved']);
   });
+  it('preserves an uncertain receipt across delayed stream events or POST retries', () => {
+    const state: Approval[] = [{ ...pending, status: 'approved', execution: 'uncertain' }];
+    const key = approvalKey(pending);
+    expect(approvalReducer(state, {type:'update',key,patch:{status:'approved',execution:'ready'}})).toEqual(state);
+    expect(approvalReducer(state, {type:'update',key,patch:{status:'approved'}})).toEqual(state);
+  });
   it('rejects malformed and cross-workspace events', () => {
     expect(readApproval(pending, 'space')).toEqual(pending);
     expect(readApproval(pending, 'different')).toBeUndefined();

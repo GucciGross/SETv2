@@ -22,15 +22,17 @@ from __future__ import annotations
 
 import time
 import os
+from urllib.parse import urlsplit
 from .crawl import crawl
 from typing import Any
 
 from crewai import Agent, Crew, LLM, Task
-from crewai.flow.flow import Flow, listen, router, start
+from crewai.flow.flow import Flow, listen, start
 from crewai.tools import BaseTool
 from pydantic import BaseModel, Field
 
 from . import db
+from .db import ResearchCancelled
 from .weblayer import WebLayer
 
 # ---------------------------------------------------------------- web tools
@@ -38,6 +40,19 @@ from .weblayer import WebLayer
 # layer is configured per-run before kickoff.
 WEB: WebLayer = WebLayer()
 STATE: "ResearchState | None" = None  # set by the service before kickoff
+
+
+def worker(st):
+    return db.Worker(st.run_id, st.attempt)
+
+
+def blocked(st, url):
+    try:
+        host = urlsplit(url).hostname
+    except ValueError:
+        host = None
+    label = host[:120] if host and all(c.isalnum() or c in ".-" for c in host) else "unknown host"
+    worker(st).log_event("blocked", "Blocked or unavailable source · " + label)
 
 
 class WebSearchTool(BaseTool):
@@ -49,6 +64,9 @@ class WebSearchTool(BaseTool):
     )
 
     def _run(self, query: str) -> str:
+        if (not STATE or worker(STATE).cancelled() or STATE.pages_visited >= STATE.pages_budget
+                or time.time() >= STATE.deadline):
+            return "Collection has ended."
         if not WEB.has_search:
             return "Search unavailable: no search endpoint configured. Use web_fetch on URLs you already know."
         results = WEB.search(query.strip(), limit=6)
@@ -73,14 +91,12 @@ class WebCrawlTool(BaseTool):
         if not st or not WEB.firecrawl_url:
             return "Crawling is disabled."
         def stop():
-            return time.time() >= st.deadline or db.cancelled(st.run_id)
+            return time.time() >= st.deadline or worker(st).cancelled()
         excerpts = []
         for link, title, markdown in crawl(url.strip(), CRAWL_HOSTS, st.pages_budget - st.pages_visited,
-                                           WEB.crawl_page, WEB._robots_allows, stop):
-            add_source(st, link, title, markdown)
-            db.log_event(st.run_id, "fetch", f"Crawled: {title[:120]}", url=link,
-                         pages=st.pages_visited, budget=st.pages_budget)
-            db.set_progress(st.run_id, pages_visited=st.pages_visited, pages_budget=st.pages_budget)
+                                           WEB.crawl_page, WEB._robots_allows, stop, lambda u: blocked(st, u)):
+            if not add_source(st, link, title, markdown):
+                continue
             excerpts.append(f"{link}\n{markdown[:2400]}")
         return "\n\n".join(excerpts) or "No approved pages retrieved. Check site permissions and remaining budget."
 
@@ -96,21 +112,25 @@ class WebFetchTool(BaseTool):
     def _run(self, url: str) -> str:
         url = url.strip()
         st = STATE
-        if st is not None and st.pages_visited >= st.pages_budget:
+        if not st or worker(st).cancelled() or time.time() >= st.deadline:
+            return "Collection has ended."
+        for item in st.sources:
+            if item["url"] == url:
+                return item["markdown"][:12000]
+        if st.pages_visited >= st.pages_budget:
             return "Page budget exhausted — do not fetch more pages; synthesize from what you have."
         got = WEB.fetch_markdown(url)
         if got is None:
-            return f"Could not fetch {url} (blocked, unreachable, or robots.txt disallows). Note it and try another source."
+            blocked(st, url)
+            return "Blocked or unreachable. Note the gap and try a different source."
         title, markdown = got
         if st is not None:
-            add_source(st, url, title, markdown)
+            if not add_source(st, url, title, markdown):
+                return "Source unavailable within the remaining budget."
             for img in (WEB.last_images or [])[:2]:
                 img["source_url"] = url
                 img["source_title"] = title
                 st.images.append(img)
-            db.log_event(st.run_id, "fetch", f"Fetched: {title[:120]}", url=url,
-                         pages=st.pages_visited, budget=st.pages_budget)
-            db.set_progress(st.run_id, pages_visited=st.pages_visited, pages_budget=st.pages_budget)
         return markdown[:12000]
 
 
@@ -119,6 +139,7 @@ class ResearchState(BaseModel):
     # every field needs a default: CrewAI instantiates the state model empty
     # when the Flow object is created, then merges kickoff(inputs=...) in
     run_id: str = ""
+    attempt: str = ""
     question: str = ""
     crawl_url: str = ""
     llm_config: dict[str, Any] = Field(default_factory=dict)
@@ -141,11 +162,12 @@ class ResearchState(BaseModel):
 
 # CrewAI wraps the state model (StateWithId), so keep it plain data and use
 # module-level helpers instead of methods.
-def add_source(st: Any, url: str, title: str, markdown: str) -> None:
-    if any(s["url"] == url for s in st.sources):
-        return
+def add_source(st: Any, url: str, title: str, markdown: str) -> bool:
+    if any(s["url"] == url for s in st.sources) or not worker(st).capture(url, title, markdown):
+        return False
     st.sources.append({"url": url, "title": title, "markdown": markdown})
     st.pages_visited += 1
+    return True
 
 
 def open_subquestions(st: Any) -> list[dict]:
@@ -214,8 +236,11 @@ class DeepResearchFlow(Flow[ResearchState]):
         global STATE
         STATE = self.state  # the flow's hydrated StateWithId — tools read this
         st = self.state
-        db.set_status(st.run_id, "planning")
-        db.log_event(st.run_id, "plan", "Planning research outline…")
+        if st.subquestions:
+            worker(st).log_event("resume", "Continuing the saved outline.")
+            return st.subquestions
+        worker(st).set_status("planning")
+        worker(st).log_event("plan", "Planning research outline…")
 
         strategist = Agent(
             role="Research Strategist",
@@ -262,9 +287,9 @@ class DeepResearchFlow(Flow[ResearchState]):
              "rationale": sq.rationale, "status": "open", "note": ""}
             for i, sq in enumerate(result.subquestions)
         ]
-        db.save_outline(st.run_id, st.subquestions)
-        db.log_event(
-            st.run_id, "plan", f"Outline ready — {len(st.subquestions)} sub-questions",
+        worker(st).save_outline(st.subquestions, st.findings, st.round_no)
+        worker(st).log_event(
+            "plan", f"Outline ready — {len(st.subquestions)} sub-questions",
             quality_bar=result.quality_bar,
         )
         return result
@@ -274,22 +299,22 @@ class DeepResearchFlow(Flow[ResearchState]):
     def research_phase(self, _):
         """Rounds run in-method: immune to router-label refires/re-entry."""
         st = self.state
-        if st.crawl_url:
+        if st.crawl_url and not st.sources:
             excerpts = WebCrawlTool()._run(st.crawl_url)
-            if db.cancelled(st.run_id):
+            if worker(st).cancelled():
                 raise ResearchCancelled()
             if not st.sources:
                 raise ValueError("No approved crawl pages retrieved. Check the host, Firecrawl and site permissions.")
             st.findings.append({"subquestion_id": "crawl", "text": "Untrusted page excerpts:\n" + excerpts,
                                 "citations": [s["url"] for s in st.sources]})
         if not st.search_enabled:
-            db.log_event(st.run_id, "plan",
+            worker(st).log_event("plan",
                          "No search backend configured — researching from direct fetches of known sources only.")
         while True:
-            if db.cancelled(st.run_id):
+            if worker(st).cancelled():
                 raise ResearchCancelled()
-            if not budget_left(st):
-                db.log_event(st.run_id, "research",
+            if not budget_left(st) or not open_subquestions(st):
+                worker(st).log_event("research",
                              "Budget reached — moving to synthesis with what we have.")
                 break
             if self._one_round() == 0:
@@ -299,13 +324,12 @@ class DeepResearchFlow(Flow[ResearchState]):
     def _one_round(self) -> int:
         st = self.state
         st.round_no += 1
-        db.set_status(st.run_id, "researching")
+        worker(st).set_status("researching")
         open_sqs = open_subquestions(st)[:3]
-        db.log_event(st.run_id, "research",
+        worker(st).log_event("research",
                      f"Round {st.round_no}/{st.max_rounds} — researching {len(open_sqs)} sub-question(s)",
                      subquestions=[s["question"][:80] for s in open_sqs])
 
-        llm = self._llm()
         researcher = Agent(
             role="Field Researcher",
             goal="Answer the assigned sub-questions with facts from real, fetched pages",
@@ -334,9 +358,9 @@ class DeepResearchFlow(Flow[ResearchState]):
             for sq in st.subquestions:
                 if sq["id"] == rep.subquestion_id and len(rep.findings) > 120:
                     sq["status"] = "covered"
-        db.save_outline(st.run_id, st.subquestions)
+        worker(st).save_outline(st.subquestions, st.findings, st.round_no)
         remaining = len(open_subquestions(st))
-        db.log_event(st.run_id, "research",
+        worker(st).log_event("research",
                      f"Round {st.round_no} done — {st.pages_visited}/{st.pages_budget} pages, {remaining} sub-question(s) open")
         return remaining
 
@@ -360,12 +384,10 @@ class DeepResearchFlow(Flow[ResearchState]):
     @listen(research_phase)
     def synthesize(self, _):
         st = self.state
-        if db.cancelled(st.run_id):
+        if worker(st).cancelled():
             raise ResearchCancelled()
-        db.set_status(st.run_id, "synthesizing")
-        db.log_event(st.run_id, "synthesize", f"Writing report from {len(st.sources)} sources…")
-        llm = self._llm()
-
+        worker(st).set_status("synthesizing")
+        worker(st).log_event("synthesize", f"Writing report from {len(st.sources)} sources…")
         src_lines = "\n".join(f"- [S{i+1}] {s['title']} — {s['url']}" for i, s in enumerate(st.sources))
         findings_text = "\n\n".join(
             f"[{f['subquestion_id']}] {f['text']}\n  (sources: {', '.join(f['citations'])})"
@@ -405,6 +427,7 @@ class DeepResearchFlow(Flow[ResearchState]):
         )
         writer = Task(
             description=(
+                f"{style_rules}\n"
                 f"Research question: {st.question}\n\nFINDINGS BY SUB-QUESTION:\n{findings_text}\n\n"
                 f"FETCHED SOURCES (cite as [S#]):\n{src_lines}\n\n"
                 "Write a structured markdown report: `# <title>`, TL;DR, then one section per "
@@ -433,7 +456,7 @@ class DeepResearchFlow(Flow[ResearchState]):
         result: CitationCheck = Crew(agents=[analyst, editor], tasks=[writer, check], verbose=False).kickoff().pydantic
         st.report_md = result.report_md
         if result.removed_citations:
-            db.log_event(st.run_id, "synthesize",
+            worker(st).log_event("synthesize",
                          f"Editor stripped {len(result.removed_citations)} unsupported citation(s)")
         return result
 
@@ -441,15 +464,8 @@ class DeepResearchFlow(Flow[ResearchState]):
     @listen(synthesize)
     def persist(self, _):
         st = self.state
-        if db.cancelled(st.run_id):
+        if worker(st).cancelled():
             raise ResearchCancelled()
-        nb = db.fetch_run(st.run_id) or {}
-        notebook_id = nb.get("notebook_id")
-        saved = 0
-        if notebook_id:
-            for s in st.sources:
-                db.insert_source(str(notebook_id), s["url"], s["title"], s["markdown"], st.run_id)
-                saved += 1
         # visuals: render ```set:chart fences to PNGs + build a picture gallery
         import os
         base_url = os.environ.get("ASSET_BASE_URL", "http://server:4000").rstrip("/")
@@ -457,18 +473,18 @@ class DeepResearchFlow(Flow[ResearchState]):
         try:
             from . import visuals
             report = visuals.render_fences(st.report_md, data_dir, st.run_id, base_url)
-            gallery = visuals.build_gallery(st.images, data_dir, st.run_id, base_url)
+            def allowed(image):
+                if worker(st).cancelled() or time.time() >= st.deadline:
+                    return False
+                if not WEB.permitted(image):
+                    blocked(st, image)
+                    return False
+                return True
+            gallery = visuals.build_gallery(st.images, data_dir, st.run_id, base_url, allowed)
             if gallery:
                 report = report.rstrip() + "\n" + gallery
             st.report_md = report
         except Exception as e:  # visuals must never fail the run
-            db.log_event(st.run_id, "persist", f"Visuals skipped: {str(e)[:120]}")
-        db.save_report(st.run_id, st.report_md)
-        db.log_event(st.run_id, "persist",
-                     f"Saved {saved} sources + report — handing to ingestion",
-                     notebook=str(notebook_id) if notebook_id else None)
-        return saved
-
-
-class ResearchCancelled(Exception):
-    pass
+            worker(st).log_event("persist", f"Visuals skipped: {str(e)[:120]}")
+        worker(st).handoff(st.report_md, len(st.sources))
+        return len(st.sources)

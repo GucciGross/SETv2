@@ -19,12 +19,19 @@ cards.
 
 ## Shared engine and API contract
 
-`server/src/agents/approvals.ts` is the single approval registry used by the agent
-engine and REST endpoints. It registers a gate before emitting its event, keys it
-by server run ID plus call ID, expires it after three minutes and retains terminal
-receipts for five minutes for idempotent retries. Cancellation removes listeners
-and settles the gate without executing the action. A restart loses in-memory
-pending gates and fails closed; this is not a distributed durable-workflow engine.
+Migration 156 stores a receipt in PostgreSQL before the engine emits a request.
+It binds the run owner, workspace, thread, tool, call and canonical arguments.
+Receipts retain the proposal digest and timestamps for the lifetime of the run.
+They contain no copy of the arguments or tool output. Any replica sharing the
+database can accept a decision within three minutes. Only the original live
+engine can start the action, once. A successful decision gives it 20 seconds to
+claim the write. The live worker renews its 45-second lease every ten seconds.
+
+An unclaimed action stops. A worker lost during a write leaves an uncertain
+outcome. Neither condition starts a replacement worker. Check the destination
+before making a new request, particularly for a draft or an external side effect
+that may already have been saved. Open **Recent actions** in a fresh Copilot chat
+to see the last 20 receipts in this workspace. The list is read-only.
 
 The engine assigns unique tool-call IDs before publishing the tool declaration,
 including when a provider reuses its IDs. Model history, stream events, receipts
@@ -38,6 +45,8 @@ is rechecked immediately before a server write, including after approval.
   stale, contradictory, expired or cancelled decisions fail with 409.
 - `GET /api/agent/runs/:id/approvals/:callId` returns the caller's current receipt
   without caching. It does not expose action arguments or another user's runs.
+- `GET /api/spaces/:spaceId/agent/receipts` lists the caller's recent decisions
+  with separate execution states, including stopped, failed and uncertain.
 - `approval_request` carries `threadId`, `spaceId`, `runId`, `callId`, `tool`,
   `args`, `expiresAt` and `status` in an AG-UI CUSTOM event.
 - `approval_resolved` carries the same scope and terminal status. Audit records in
@@ -80,7 +89,18 @@ the production entry graph. This is not a live paid-provider test or a claim of
 native Safari certification. CI retains screenshots for review, and existing
 real H5P HTTP/HTTPS deployment tests remain enabled.
 
-Deploy server and web together, then refresh cached clients. Old clients that
-omit `callId` intentionally cannot approve an unspecified action. No database
-migration is required. Multi-replica pending approvals still require a shared
-broker/receipt store before load-balanced operation can be claimed.
+Run the two-process rehearsal only in the isolated disposable test stack from
+the contributor guide. Substitute the unique project name used for that stack.
+It adds synthetic users, runs and private H5P drafts. The model is a fixture.
+Two loopback Fastify processes share PostgreSQL. The test terminates only its
+own child and advances only fixture deadlines, including immediately before
+and after a draft commit.
+
+```sh
+docker compose -p set-training-test cp scripts/qa/approvals/replicas.mjs server:/app/approval-replicas.mjs
+docker compose -p set-training-test exec -T -e SET_DISPOSABLE_TEST=1 server node approval-replicas.mjs
+```
+
+Apply migration 156 and upgrade all replicas and the web app together. Drain
+old requests before switching. Legacy in-memory requests cannot be imported.
+Refresh cached clients. A missing call ID still prevents a decision.

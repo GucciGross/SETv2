@@ -1,0 +1,10 @@
+# Test-only. Copy the mail fixture before the first start of each disposable server.
+services:
+  server:
+    command: ["node", "--import=/app/signup-mail.mjs", "dist/index.js"]
+    environment:
+      SET_DISPOSABLE_TEST: "1"
+      FORWARDEMAIL_API_KEY: fixture
+      SMTP_HOST: ""
+      REGISTRATION_OPEN: "1"
+    restart: "no"

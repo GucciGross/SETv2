@@ -1,0 +1,10 @@
+# Replace both public names and supply the certificate separately.
+relay.example.org, *.relay.example.org {
+    tls /etc/caddy/relay/fullchain.pem /etc/caddy/relay/privkey.pem
+    reverse_proxy 127.0.0.1:8790 {
+        header_up -Cookie
+        transport http {
+            response_header_timeout 75s
+        }
+    }
+}

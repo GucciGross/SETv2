@@ -1,4 +1,5 @@
 import { assertEdit } from '../spaces/resource-rules.js';
+import { hasGrant } from '../spaces/permissions.js';
 import { H5P_TOOLS } from '../h5p/tools.js';
 import { z } from 'zod';
 import { one, q } from '../db.js';
@@ -143,10 +144,12 @@ function taskPreview({ paths, started, tasks, practice, editionAssignments }: Aw
 /**
  * Agent computer use (Phase 4) — queues kind='cua' teach tasks that the
  * user's companion executes against cua-driver, then polls for the result.
- * Capture format (numbered element index + bounds + spill file) adapted from
+ * Capture format (numbered element index + bounds) adapted from
  * hermes-agent's tools/computer_use/tool.py (MIT, Nous Research).
  */
 async function runCuaOp(ctx: ToolContext, op: Record<string, any>, timeoutMs = 120_000): Promise<ToolResult> {
+  if (!(await hasGrant(ctx.spaceId, ctx.userId, 'teach')))
+    return { ok: false, result: { error: 'Teaching access is required.' } };
   const task = await one<any>(
     `INSERT INTO teach_tasks (space_id, user_id, title, kind, op) VALUES ($1, $2, $3, 'cua', $4) RETURNING id`,
     [ctx.spaceId, ctx.userId, `cua:${op.action}`, JSON.stringify(op)]
@@ -192,11 +195,13 @@ async function runCuaOp(ctx: ToolContext, op: Record<string, any>, timeoutMs = 1
       return { ok: true, result: { screenshotUrl, windowId: data.window_id, summary: summary + note } };
     }
   }
+  await q(`UPDATE teach_tasks SET status='error', result='Screen request expired', finished_at=now()
+    WHERE id=$1 AND status IN ('queued','running')`, [task!.id]);
   return { ok: false, result: { error: 'companion did not answer in time — is it connected? (Settings → Companion)' } };
 }
 
 const CUA_TARGET_PROPS = {
-  app: { type: 'string', description: 'Target app name/title substring (optional; defaults to the newest window)' },
+  app: { type: 'string', description: 'App or title to match. Ask the user to select an exact window if ambiguous.' },
   window_id: { type: 'string', description: 'Exact window id from a previous capture (most precise)' },
   pid: { type: 'number', description: 'Target process id (optional)' },
 };
@@ -649,7 +654,7 @@ export const TOOLS: ToolDef2[] = [
   {
     name: 'screen_capture',
     description:
-      'See a native desktop app on the user\'s machine: returns an annotated capture — a screenshot (when the model supports vision) plus a numbered element index like `[7] push button "Open" (120,44 80x32)` with pixel bounds. Target apps with app/window_id after launch_app. Address elements in screen_act by their element_index or x,y.',
+      'Capture only the window the user confirms and focuses locally. Specify a unique app or window_id. If the target is missing or ambiguous, ask the user to select a window. Never guess or retry a denied request. Returns a numbered element index and optional screenshot.',
     parameters: {
       type: 'object',
       properties: {
@@ -663,7 +668,9 @@ export const TOOLS: ToolDef2[] = [
     write: false,
     async run(args, ctx) {
       const action = args.action ?? 'capture';
-      return runCuaOp(ctx, { action, ...args });
+      if (!['capture', 'list_windows', 'list_apps', 'launch_app'].includes(action))
+        return { ok: false, result: { error: 'Unsupported observation.' } };
+      return runCuaOp(ctx, { ...args, action });
     },
   },
   {
@@ -687,10 +694,12 @@ export const TOOLS: ToolDef2[] = [
         app: CUA_TARGET_PROPS.app,
         window_id: CUA_TARGET_PROPS.window_id,
       },
-      required: ['action'],
+      required: ['action', 'window_id'],
     },
     write: true,
     async run(args, ctx) {
+      if (!args.window_id || !['click', 'type', 'key', 'scroll', 'set_value'].includes(args.action))
+        return { ok: false, result: { error: 'Choose the exact window_id from a confirmed capture first.' } };
       return runCuaOp(ctx, args);
     },
   },

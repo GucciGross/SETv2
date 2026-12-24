@@ -5,7 +5,7 @@ import { requestCode } from '../pairCode';
 import { phoneHost, cloudHost, configuredHost, checkServer, discover } from '../servers';
 import { Image, View, useWindowDimensions } from 'react-native';
 import { go, demoOrigin, demoSpace } from '../demo';
-import { cached, clearCache } from '../offline';
+import { cached, clearCache, closeOfflineSession } from '../offline';
 import { Sync, disable } from '../device';
 import { NativeTabs } from 'expo-router/native-tabs';
 import { useEffect, useState } from 'react';
@@ -69,6 +69,7 @@ export default function Layout() {
     remember(next);
   }
   async function switchServer() {
+    if (session) await closeOfflineSession(session).catch(() => {});
     await SecureStore.deleteItemAsync(key);
     setSession(null);
     setSpaces([]);
@@ -85,7 +86,6 @@ export default function Layout() {
           if (live && e.status === 401) {
             await switchServer();
             await updateDevices(session.connection!.device);
-            if (!go) await clearCache(session);
             setError('Device access ended. Pair again from your dashboard.');
           }
         });
@@ -187,7 +187,7 @@ export default function Layout() {
     try {
       await SecureStore.deleteItemAsync(key);
       if (old.connection) await updateDevices(old.connection.device);
-      if (!go) await clearCache(old).catch(() => {});
+      await closeOfflineSession(old).catch(() => {});
       if (!go) await disable(old).catch(() => {});
       await request(old, '/auth/logout', {});
     } catch {
@@ -200,7 +200,7 @@ export default function Layout() {
     <SafeAreaProvider>
       {session && space ? (
         <Workspace.Provider
-          key={space.id}
+          key={JSON.stringify([session.origin, session.userId, session.connection?.device, space.id])}
           value={{ space, spaces, session, switchTo: setSpace, switchServer, logout }}
         >
           {!go && <Sync />}

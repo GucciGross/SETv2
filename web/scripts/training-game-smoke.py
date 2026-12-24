@@ -27,7 +27,7 @@ def exercise(browser, case, mobile):
                             has_touch=mobile, is_mobile=mobile, reduced_motion='reduce', service_workers='block')
     page.add_init_script("localStorage.setItem('set_token', 'fixture-only')")
     page.route_web_socket('**/*', lambda socket: None)
-    editor = case != 'viewer'
+    editor = case not in ('viewer', 'cards-viewer')
     imports, builds, launches, errors = [], [], [], []
     page.on('pageerror', lambda error: errors.append(str(error)))
     activity = {'id': game, 'spaceId': space, 'title': 'Library handover game', 'canEdit': True,
@@ -40,7 +40,21 @@ def exercise(browser, case, mobile):
             return route.abort()
         if not url.path.startswith('/api/'):
             return route.continue_()
+        if url.path == '/api/notebooks/' + course:
+            return route.fulfill(json={'notebook': {'id': course, 'space_id': space, 'title': 'Library'},
+                                       'sources': [{'id': lesson, 'name': 'Return desk', 'status': 'ready'}]})
+        if url.path == api + '/h5p/card-source':
+            assert editor and parse_qs(url.query) == {'kind': ['notebook'], 'id': [course], 'sourceId': [lesson]}
+            return route.fulfill(json={'origin': {'title': 'Return desk', 'revision': 'a' * 64}, 'excerpt': steps,
+                                       'cards': [{'question': 'Where?', 'answer': 'At the desk.'}]})
         if req.method == 'POST' and editor:
+            if url.path == api + '/h5p/from-source':
+                builds.append(req.post_data_json)
+                if len(builds) == 1:
+                    return route.fulfill(status=409, json={'error': 'Repair bundled libraries.'})
+                if len(builds) == 2:
+                    return route.fulfill(status=503, json={'error': 'Lost response.'})
+                return route.fulfill(json={'activity': activity, 'reused': True})
             if url.path == api + '/training/preview':
                 # WebKit exposes multipart headers without the File bytes.
                 # Verify the actual numbered text in the import body below.
@@ -91,6 +105,35 @@ def exercise(browser, case, mobile):
         })
 
     page.route('**/*', transport)
+    if case.startswith('cards'):
+        page.goto(base + root + '/notebook/' + course, wait_until='domcontentloaded', timeout=60000)
+        page.get_by_role('button', name='Interactive', exact=True).press('Enter')
+        create = page.get_by_role('button', name='Make recall cards')
+        if not editor:
+            expect(page.get_by_text('No published activities here yet.')).to_be_visible()
+            expect(create).to_have_count(0)
+        else:
+            create.press('Enter')
+            form = page.get_by_role('form', name='Make recall cards')
+            answer = form.get_by_label('Answer 1')
+            answer.fill('Check the log first.')
+            save = form.get_by_role('button', name='Save and preview cards')
+            save.click()
+            expect(form.get_by_role('alert')).to_contain_text('Repair bundled libraries')
+            form.get_by_role('button', name='Refresh excerpt').press('Enter')
+            expect(save).to_be_enabled()
+            expect(answer).to_have_value('Check the log first.')
+            save.press('Enter')
+            expect(form.get_by_role('alert')).to_contain_text('Retry this save')
+            expect(answer).to_have_value('Check the log first.')
+            assert form.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+            form.get_by_role('button', name='Retry save').press('Enter')
+            expect(page).to_have_url(base + studio)
+            assert len(builds) == 3 and builds[0] == builds[1] == builds[2]
+            assert builds[0]['source'] == {'kind': 'notebook', 'id': course, 'sourceId': lesson}
+        assert not errors, errors
+        page.close()
+        return
     page.goto(base + root + '/paths' + ('' if editor else '?import'), wait_until='domcontentloaded', timeout=60000)
     start = page.get_by_role('button', name='Import training')
     picker = page.get_by_role('combobox', name='Practice game')
@@ -186,7 +229,7 @@ with sync_playwright() as p:
     for engine in [p.chromium, p.webkit]:
         executable = os.environ.get('SET_BROWSER_EXECUTABLE') if engine.name == 'chromium' else None
         browser = engine.launch(executable_path=executable)
-        for scenario in ('auto', 'roleplay', 'mistake', 'skip', 'retry', 'viewer'):
+        for scenario in ('auto', 'roleplay', 'mistake', 'skip', 'retry', 'viewer', 'cards', 'cards-viewer'):
             exercise(browser, scenario, engine.name == 'webkit')
         browser.close()
         print('PASS', engine.name, 'training game chooser, editable automatic recall, draft preview, opt-out, retry and roles')

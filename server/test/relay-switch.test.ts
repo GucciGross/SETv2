@@ -74,11 +74,15 @@ test('owners can pair directly to their own operator and recover locally during 
     return { rows: [] };
   }) as any);
   localRelay(app, async () => null);
-  const code = store.issue();
+  let code = store.issue();
   const pair = () => app.inject({ method: 'POST', url: url + '/pair', headers, payload: { code } });
   const disconnect = () => app.inject({ method: 'DELETE', url, headers });
   assert.equal((await pair()).statusCode, 403);
   role = 'owner';
+  const current = store.issue();
+  assert.equal((await pair()).statusCode, 400, 'requesting a replacement invalidated the previous unused code');
+  assert.equal(store.routes().length, 0);
+  code = current;
   assert.equal((await pair()).statusCode, 200);
   const status = (await app.inject({ method: 'GET', url, headers })).json();
   assert.equal(status.standalone, true);
@@ -90,6 +94,11 @@ test('owners can pair directly to their own operator and recover locally during 
   role = 'owner';
   assert.equal((await disconnect()).statusCode, 200);
   assert.equal(releaseAttempt, true);
+  assert.equal((await app.inject({ method: 'GET', url, headers })).json().link, null);
+  assert.equal((await pair()).statusCode, 400, 'disconnect must never make the consumed code usable again');
+  assert.equal(store.routes().length, 1, 'the unreachable operator needs separate cleanup on return');
+  store.revoke(store.routes()[0]);
+  assert.equal(store.routes().length, 0);
   assert.equal((await app.inject({ method: 'GET', url, headers })).json().link, null);
   assert.deepEqual([...destinations].sort(), [origin, status.link.url].sort());
 });

@@ -16,6 +16,7 @@ export interface ActivityRow {
   id: string; space_id: string; title: string; draft_revision: number; published_revision: number | null;
   access_epoch: number; archived: boolean; source_deck_id: string | null; updated_at: string;
   source_activity_id: string | null;
+  card_source?: { kind: 'page' | 'notebook'; id: string; sourceId?: string; title: string; revision: string; releaseId: string | null };
   role: Role; draft_library?: string; published_library?: string; published_title?: string;
 }
 export interface Revision { revision: number; content_id: string; library: string; title: string; published_at: string | null }
@@ -46,7 +47,7 @@ export function summary(row: ActivityRow) {
     draftRevision: author ? row.draft_revision : row.published_revision,
     publishedRevision: row.published_revision, hasUnpublishedChanges: author && row.draft_revision !== row.published_revision,
     archived: row.archived, canEdit: author, updatedAt: row.updated_at,
-    ...(author ? { sourceDeckId: row.source_deck_id } : {}),
+    ...(author ? { sourceDeckId: row.source_deck_id, ...(row.card_source && { cardSource: row.card_source }) } : {}),
   };
 }
 export async function revisionFor(activityId: string, revision: number): Promise<Revision> {

@@ -241,7 +241,8 @@ export function PagesList() {
           </button>
         </div>
       </div>
-      {spaceId&&<MediaIndex key={"media"+spaceId} spaceId={spaceId} editor={canEdit || !!grants?.includes('indexFiles')}/>}
+      {spaceId&&<MediaIndex key={"media"+spaceId} spaceId={spaceId} editor={canEdit || !!grants?.includes('indexFiles')}
+        filesAllowed={canEdit || !!grants?.includes('files')}/>}
       {spaceId&&<Collections key={spaceId} spaceId={spaceId} owner={role==='owner'} />}
       {sorted.length === 0 && <div className="border-y border-set-border py-8">
         <p className="text-lg font-medium">No pages yet.</p>

@@ -58,29 +58,31 @@ async function sync(job: Job, transport: typeof fetch) {
   const seen = new Set<string>();
   for (const file of files) {
     if (Date.now() > until) throw Error('Sync timed out');
-    const key = digest(file.path);
+    const legacy = digest(file.path);
+    const key = file.id ? digest(JSON.stringify([mode,root,file.id])) : legacy;
     if (seen.has(key)) throw Error('Duplicate path');
     seen.add(key);
-    const previous = known.get(key);
-    known.delete(key);
+    const previous = known.get(key) ?? known.get(legacy);
+    known.delete(previous?.key ?? key);
+    const title = file.path.split('/').pop()!.replace(/\.(md|markdown)$/i, '').trim().slice(0,160) || 'Note';
     const remote = file.revision && digest(JSON.stringify([root, file.path, file.revision]));
-    if (remote && previous?.remote === remote && previous.base === previous.current) continue;
+    if (remote && previous?.key === key && previous.remote === remote && previous.base === previous.current) continue;
     try {
       const raw = await file.read();
       if (Buffer.byteLength(raw) > 1048576) throw Error('File too large');
       const prefix = raw.match(/^\uFEFF?(?:---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$))?/)?.[0] ?? '';
       const markdown = body.parse(raw.slice(prefix.length).replace(/\r\n/g, '\n'));
       const local = digest(markdown);
+      if (previous && (previous.key!==key || previous.title!==title)) {
+        // Upgrade a legacy path match only when the content or provider
+        // revision also matches. Never infer identity from text alone.
+        if (previous.key!==key && previous.base!==local && previous.current!==local &&
+            (!remote || previous.remote!==remote)) throw new SyncError(409);
+        await exchange(source,root,{op:'rename',key:previous.key,to:key,title,expected:previous.current});
+      }
       if (previous?.current === local) {
         if (previous.base !== local) await exchange(source, root, { op: 'ack', key, expected: local });
       } else if (!previous || previous.current === previous.base) {
-        const title =
-          file.path
-            .split('/')
-            .pop()!
-            .replace(/\.(md|markdown)$/i, '')
-            .trim()
-            .slice(0, 160) || 'Note';
         await exchange(source, root, { op: 'put', key, markdown, title, expected: previous?.base ?? null });
       } else if (local === previous.base) {
         const expected = previous.current;

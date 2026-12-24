@@ -32,8 +32,10 @@ export function preview(path: string, body: any, method: string) {
   if (path.endsWith('/pages')) return { pages: notes };
   if (path.endsWith('/mytasks'))
     return {
-      paths: [{ id: 'one', title: 'Prepare for the workshop', done: 0, total: 1, nextPageId: 'workshop' }],
+      paths: [{ id: 'one', title: 'Prepare for the workshop', done: 0, total: 1, nextPageId: 'workshop',
+        nextIndex: 0, nextPageTitle: 'Workshop checklist' }],
     };
+  if (path.endsWith('/procedure-tasks')) return { tasks: [] };
   if (path.endsWith('/mcp/agents'))
     return {
       agents: [

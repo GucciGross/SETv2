@@ -1,6 +1,6 @@
 import { copyAssets, formattingError, lessonLimit, sourceError, startDraft, textLimit, type TrainingDraft, type TrainingPreview } from './trainingImport';
 
-type PreviewState = { draft: TrainingDraft; warnings: string[] };
+type PreviewState = { draft: TrainingDraft; warnings: string[]; practice?:TrainingPreview['practice'] };
 export interface SourceResult { name: string; count: number }
 
 // These labels belong only to the open editor. Never add filenames to a
@@ -44,6 +44,7 @@ export async function previewSources(
   let draft = existing && { ...existing.draft, ...copyAssets(existing.draft.assets), lessons: structuredClone(existing.draft.lessons) };
   const assets = new Map(draft?.assets?.map(asset => [asset.id, asset]));
   const warnings = new Set(existing?.warnings);
+  let practice:TrainingPreview['practice'];
   let total = draft?.lessons.reduce((sum, lesson) => sum + lesson.markdown.length, 0) ?? 0;
   for (const [index, file] of files.entries()) {
     let preview: TrainingPreview;
@@ -51,6 +52,10 @@ export async function previewSources(
       preview = await read(file, index);
     } catch (error) {
       throw fileError(file, error instanceof Error ? error.message : String(error));
+    }
+    if (preview.practice) {
+      if (existing || files.length!==1) throw fileError(file,'Import an author ZIP on its own to keep exercises with their lessons.');
+      practice=preview.practice;
     }
     if (!preview.lessons.length) throw fileError(file, 'No lessons were found in this document.');
     if ((draft?.lessons.length ?? 0) + preview.lessons.length > lessonLimit) throw fileError(file, tooManyLessons);
@@ -82,5 +87,5 @@ export async function previewSources(
     // A file is ready only once its lessons pass the combined limits, too.
     onReady?.({ name: file.name, count: incoming.lessons.length });
   }
-  return { draft: draft!, warnings: [...warnings] };
+  return { draft: draft!, warnings: [...warnings], ...(practice && {practice}) };
 }

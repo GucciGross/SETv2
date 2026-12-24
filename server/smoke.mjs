@@ -89,6 +89,16 @@ const bl2 = (await call('GET', `/pages/${actuator.id}/backlinks`)).json;
 check('new backlink created automatically', bl2.backlinks.some(b => b.id === created.id));
 const patched = (await call('PATCH', `/pages/${created.id}`, { markdown: '# Updated\n\nstill linking [[Actuator Selection Guide]]' })).json.page;
 check('patch page markdown', patched.markdown.includes('Updated'));
+const cardBase = '/spaces/' + team.id + '/h5p';
+const cardSource = { kind: 'page', id: created.id };
+const reviewed = await call('GET', cardBase + '/card-source?' + new URLSearchParams(cardSource));
+check('review saved text for Dialog Cards', reviewed.status === 200 && reviewed.json.excerpt.includes('Updated'));
+const cardRequest = { source: cardSource, revision: reviewed.json.origin.revision, requestId: crypto.randomUUID(),
+  title: 'Smoke Test Cards', cards: [{ question: 'What changed?', answer: 'The heading.' }] };
+const firstCard = await call('POST', cardBase + '/from-source', cardRequest);
+const retriedCard = await call('POST', cardBase + '/from-source', cardRequest);
+check('source draft is reusable on retry', firstCard.json.activity?.draftRevision === 1 && retriedCard.json.reused &&
+  firstCard.json.activity.id === retriedCard.json.activity.id);
 
 // 5b. rich markdown round-trip: table + image + strike + highlight + blockRef
 const richMd = '# Rich\n\n| A | B |\n| :--- | ---: |\n| 1 | 2 |\n\n![pic](/api/files/demo.png) ~~x~~ ==y==\n\n((9b41c2d0-1111-2222-3333-444455556666))';

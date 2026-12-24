@@ -3,6 +3,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { q } from '../db.js';
 import { requireSpace } from '../lib/http.js';
+import { fileHistoryRoutes, uploadOnce } from './history.js';
 import { completeUpload, saveAttachment, startUpload, storageCapabilities } from './attachments.js';
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -20,6 +21,7 @@ const upload = z.object({
 
 /** Upload/list stay space-scoped; reads are authorized by files/access.ts. */
 export async function fileRoutes(app: FastifyInstance) {
+  fileHistoryRoutes(app);
   (await import('./indexing.js')).indexRoutes(app);
   app.get('/spaces/:spaceId/files/storage', async (req, reply) => {
     const { spaceId } = req.params as { spaceId: string };
@@ -44,19 +46,32 @@ export async function fileRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'editor', 'files'))) return;
     const files = req.files ? await req.files() : [];
+    const parsed = z.object({ requestId: z.string().uuid().toLowerCase().optional() }).safeParse({
+      requestId: req.headers['idempotency-key'] ?? (req.query as any).requestId,
+    });
+    if (!parsed.success) return reply.code(400).send({ error: 'Invalid retry key.' });
+    let single: { name: string; mime: string; data: Buffer } | undefined;
     const created: any[] = [];
     for await (const file of files) {
       const buf = await file.toBuffer();
       if (file.file.truncated) return reply.code(413).send({ error: 'Attachment too large.' });
       const ext = path.extname(file.filename).toLowerCase() || '';
-      created.push(await saveAttachment(spaceId, file.filename, file.mimetype || MIME_BY_EXT[ext] || 'application/octet-stream', buf));
+      const mime = file.mimetype || MIME_BY_EXT[ext] || 'application/octet-stream';
+      if (parsed.data.requestId) {
+        if (single) return reply.code(400).send({ error: 'Use one file per retry key.' });
+        single = { name: file.filename, mime, data: buf };
+      } else created.push(await saveAttachment(spaceId, file.filename, mime, buf));
     }
+    if (single && parsed.data.requestId)
+      created.push(await uploadOnce(spaceId,req.user!.id,parsed.data.requestId,single));
     return { files: created };
   });
   app.get('/spaces/:spaceId/files', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
-    const rows = await q(`SELECT id, name, mime, size_bytes, created_at FROM files WHERE space_id = $1 AND pending_until IS NULL ORDER BY created_at DESC LIMIT 100`, [spaceId]);
+    const rows = await q(`SELECT f.id,f.name,f.mime,f.size_bytes,f.created_at,h.id AS series_id,h.history_id
+      FROM file_heads h JOIN files f ON f.id=h.current_id AND f.space_id=h.space_id
+      WHERE f.space_id=$1 AND f.pending_until IS NULL ORDER BY f.created_at DESC LIMIT 100`, [spaceId]);
     return { files: rows };
   });
 }

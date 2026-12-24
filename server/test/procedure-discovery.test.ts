@@ -16,6 +16,7 @@ test('MCP discovery distinguishes approved reads and personal procedure decision
   const user = randomUUID(), space = randomUUID();
   const allowed = ['read_page', 'review_workspace_action'];
   t.mock.method(pool, 'query', async (sql: string) => {
+    if (sql.includes('INSERT INTO mcp_tokens')) return { rows: [{ agent_id: crypto.randomUUID() }] };
     if (sql.includes('FROM memberships')) return { rows: [{ role: 'viewer' }] };
     if (sql.includes('FROM settings')) return { rows: [{ data: { surfaces: { paths: true } } }] };
     if (sql.includes('SELECT t.status, a.policy'))

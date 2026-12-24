@@ -147,10 +147,19 @@ export default function LearnerFollowUp({ spaceId, releaseId, owner }: { spaceId
   const [page, setPage] = useState(0);
   const [choices, setChoices] = useState<Choice[]>([]);
   const [notice, setNotice] = useState('');
-  const groups = useMemo(() => followUpGroups(data?.learners ?? []), [data]);
-  const canAssign = owner && !!data?.canAssign;
-  const adding = canAssign && filter === 'available';
-  const active = !canAssign && filter === 'available' ? 'assigned' : filter;
+  const [team, setTeam] = useState('');
+  const canAssign = !!data?.canAssign;
+  const canReport = data?.canReport !== false;
+  const adding = canAssign && (filter === 'available' || !canReport);
+  const active = adding ? 'available' : filter === 'available' ? 'assigned' : filter;
+  const teams = data?.groups?.filter(g => adding ? g.assign : g.report) ?? [];
+  const selected = teams.some(g => g.id === team) ? team : '';
+  const groups = useMemo(() => followUpGroups((data?.learners ?? []).filter(
+    row => !selected || row.groupIds?.includes(selected))), [data, selected]);
+  useLayoutEffect(() => {
+    const eligible = new Map(data?.learners.filter(m => m.version).map(m => [m.userId, m.version]));
+    setChoices(prev => prev.filter(c => !error && eligible.get(c.userId) === c.version));
+  }, [data, error]);
   const found = groups[active].filter(m => m.name.toLowerCase().includes(query.toLowerCase().trim()));
   const last = Math.max(0,Math.ceil(found.length / pageSize) - 1);
   const index = Math.min(page,last);
@@ -178,13 +187,20 @@ export default function LearnerFollowUp({ spaceId, releaseId, owner }: { spaceId
             {(release.lessonCount ?? 1) > 1 && <> · {release.lessonCount} lessons</>}
           </p>
         </div>
-        {canAssign && <button type="button" className={adding ? 'set-btn min-h-11' : 'set-btn-primary inline-flex min-h-11 items-center gap-2'}
+        {canAssign && canReport && <button type="button" className={adding ? 'set-btn min-h-11' : 'set-btn-primary inline-flex min-h-11 items-center gap-2'}
           onClick={() => select(adding ? 'assigned' : 'available')}>
           {!adding && <UserPlus size={16} aria-hidden />}{adding ? 'Back to assigned' : 'Assign learners'}
         </button>}
       </header>
       {notice && <p role="status" className="mb-4 font-medium text-set-ok">{notice}</p>}
-      {adding ? <p>Choose active members who haven’t been assigned this release. Existing schedules stay in place.</p> :
+      {!!teams.length && <label className="mb-4 flex flex-wrap items-center gap-2 font-medium">Group
+        <select className="set-input min-h-11 max-w-full sm:max-w-xs" value={selected}
+          onChange={e => { setTeam(e.target.value); setPage(0); setQuery(''); }}>
+          <option value="">{owner ? 'All members' : 'All my groups'}</option>
+          {teams.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+        </select>
+      </label>}
+      {adding ? <p>{groups.available.length} eligible for this release. Choose active members who haven’t been assigned yet. Existing schedules stay in place.</p> :
         <div className="grid grid-cols-2 gap-x-2 border-y border-set-border sm:flex sm:flex-wrap sm:gap-x-5" role="group" aria-label="Filter learners">
           {(Object.keys(filters) as Filter[]).filter(k => k !== 'available' &&
             (release.assessed || !['open','review','missed'].includes(k))).map(k =>
@@ -217,7 +233,7 @@ export default function LearnerFollowUp({ spaceId, releaseId, owner }: { spaceId
       </nav>}
       {!adding && <p className="mt-4 max-w-prose text-xs leading-relaxed text-set-dim">
         Only active members appear here. {release.assessed && 'Each check runs from assignment time. Needs review includes first or day-seven scores below 80%. A missed check has no score. '}
-        {!canAssign && 'Only workspace owners can assign this release.'}
+        {!canAssign && 'You have reporting access only.'}
       </p>}
     </>}
   </div>;

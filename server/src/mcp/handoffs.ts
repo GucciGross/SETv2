@@ -57,7 +57,7 @@ const destinations: Record<string, Destination> = {
   model_upload: { role: 'editor', path: 'models', surface: 'threeD',
     nextStep: 'Choose the model to upload and inspect its parts in SET.' },
   research: { role: 'editor', path: 'research', selfHosted: true,
-    nextStep: 'Review the research run. Opening a completed run can import its sources and create a report page.' },
+    nextStep: 'Review claims and citations. Save privately reviewed research to a collection only on explicit request.' },
   assessment: { role: 'viewer', path: 'notebooks',
     nextStep: 'Open the notebook, select Study and choose a quiz to answer yourself.' },
   receipts: { role: 'viewer', path: 'paths', surface: 'paths',

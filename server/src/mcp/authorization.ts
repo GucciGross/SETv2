@@ -238,10 +238,12 @@ async function tokenRoutes(app: FastifyInstance) {
       const scope = permission.safeParse(b.scope ?? claims.scope);
       if (!scope.success || !scopeIncludes(claims.scope, scope.data)) return reply.code(400).send({ error: 'invalid_scope' });
       if (!await canIssue(claims.sub, claims.space, scope.data)) return reply.code(400).send({ error: 'invalid_grant' });
-      const used = await one(`UPDATE mcp_tokens SET status = 'revoked'
-        WHERE refresh_hash = $1 AND status = 'active' RETURNING id`, [sha(b.refresh_token)]);
-      if (!used) return reply.code(400).send({ error: 'invalid_grant', error_description: 'Token revoked' });
-      return issueTokenPair(claims.sub, claims.space, claims.client_id, scope.data);
+      try {
+        return await issueTokenPair(claims.sub, claims.space, claims.client_id, scope.data, b.refresh_token);
+      } catch (error) {
+        if ((error as {code?:string}).code !== 'invalid_grant') throw error;
+        return reply.code(400).send({ error: 'invalid_grant', error_description: 'Token revoked' });
+      }
     }
     return reply.code(400).send({ error: 'unsupported_grant_type' });
   });

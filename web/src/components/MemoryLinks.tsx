@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowLeftRight, Download, X } from 'lucide-react';
 import { api } from '../lib/api';
+import { uuid } from '../lib/utils';
 import { chooseFolder, forgetFolder, grantFolder, hasFolder, pairFolder } from '../lib/memoryFolder';
 import { useApp } from '../stores/app';
 import { confirmDialog } from './Confirm';
@@ -35,6 +36,7 @@ type Connection = {
   audience: string;
   grants: Grant[] | null;
   checkedAt: string | null;
+  syncedAt: string | null;
   count: number;
   failed: boolean;
   issues: { title?: string; reason: 'missing' | 'conflict' | 'error' }[];
@@ -152,7 +154,7 @@ function Room({
     try {
       const result = await api.post(url + '/' + link.id + '/pair', { mode: next });
       setLinks((rows) =>
-        rows.map((row) => (row.id === link.id ? { ...row, checkedAt: null, mode: next } : row)),
+        rows.map((row) => (row.id === link.id ? { ...row, checkedAt: null, syncedAt: null, issues: [], mode: next } : row)),
       );
       await forgetFolder(link.id).catch(() => {});
       paired(link.id, next, result.key);
@@ -282,19 +284,15 @@ function Room({
                   {l.mode === 'relay' || l.mode === 'dropbox'
                     ? methods[l.mode]
                     : providers[l.provider] + ' · ' + methods[l.mode]}{' '}
-                  · {l.managed ? 'Managed by owners' : 'Private'} · {l.count} notes
+                  · Two-way sync · {l.managed ? 'Managed by owners' : 'Private'} · {l.count} {l.count===1?'note':'notes'}
                 </p>
-                <p>
-                  {l.failed
-                    ? 'Connection failed. Check source access.'
-                    : l.checkedAt
-                      ? 'Last checked ' + new Date(l.checkedAt).toLocaleString()
-                      : 'Waiting for first sync'}
-                </p>
+                <p>{l.syncedAt ? 'Last successful sync ' + new Date(l.syncedAt).toLocaleString() : 'No successful sync yet'}</p>
+                {l.failed && <p role="status">Connection failed. Check source access.</p>}
+                {l.checkedAt && l.checkedAt!==l.syncedAt && <p className="text-set-dim">Last checked {new Date(l.checkedAt).toLocaleString()}</p>}
                 {!!l.issues.length && (
                   <details>
                     <summary className="cursor-pointer text-set-accent">
-                      {l.issues.length} need attention
+                      Review {l.issues.length} {l.issues.length===1?'issue':'issues'} · {l.issues.filter(i=>i.reason==='conflict').length} conflicts
                     </summary>
                     <p>
                       For conflicts, save matching text in both copies to resume. Restore missing originals at
@@ -785,14 +783,27 @@ function Notes({ link, url, open }: { link: Connection; url: string; open: (id: 
 }
 
 function Note({ url }: { url: string }) {
+  type Version = { id: string; created_at: string; source: string; current: boolean; markdown?: string };
+  const [versions, setVersions] = useState<Version[]>([]);
+  const [preview, setPreview] = useState<Version>();
+  const [more, setMore] = useState(false);
+  const [requestId, setKey] = useState(uuid);
   const [note, setNote] = useState<{
     title: string;
     markdown: string;
     editable: boolean;
     revision: string;
+    history_id: string;
   }>();
   const [text, edit] = useState('');
   const [message, notify] = useState('');
+  async function loadVersions(offset = 0) {
+    try {
+      const result = await api.get(url + '/revisions?offset=' + offset);
+      setVersions(previous => offset ? [...previous, ...result.versions] : result.versions);
+      setMore(result.versions.length === 50);
+    } catch (error) { notify(problem(error)); }
+  }
   useEffect(() => {
     api
       .get(url)
@@ -813,6 +824,7 @@ function Note({ url }: { url: string }) {
             value={text}
             readOnly={!note.editable}
             onChange={(e) => {
+              setKey(uuid());
               edit(e.target.value);
               notify('');
             }}
@@ -823,8 +835,10 @@ function Note({ url }: { url: string }) {
               disabled={!text.trim() || text === note.markdown}
               onClick={async () => {
                 try {
-                  const r = await api.patch(url, { revision: note.revision, markdown: text });
-                  setNote({ ...note, markdown: text, revision: r.revision });
+                  const r = await api.patch(url, { revision: note.revision, markdown: text, baseId: note.history_id, requestId });
+                  setNote({ ...note, markdown: text, revision: r.revision, history_id: r.history_id });
+                  setPreview(undefined);
+                  if (versions.length) void loadVersions();
                   notify('Saved. The next sync will check the original.');
                 } catch (e) {
                   notify(problem(e));
@@ -834,6 +848,27 @@ function Note({ url }: { url: string }) {
               Save note
             </button>
           )}
+          <details onToggle={e => { if (e.currentTarget.open) void loadVersions(); }}>
+            <summary className="cursor-pointer py-2 font-medium">Note history</summary>
+            {versions.map(v => <button key={v.id} className="block min-h-11 w-full text-left text-sm"
+              aria-pressed={preview?.id === v.id} onClick={async () => {
+                try {
+                  const result = await api.get(url + '/revisions?version=' + v.id);
+                  setPreview(result.versions[0]);
+                } catch (error) { notify(problem(error)); }
+              }}>{new Date(v.created_at).toLocaleString()} · {v.source}{v.current ? ' · Current' : ''}</button>)}
+            {more && <button className="set-btn" onClick={() => loadVersions(versions.length)}>Load older versions</button>}
+            {preview?.markdown && <div>
+              <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words p-2 text-sm">{preview.markdown}</pre>
+              {note.editable && !preview.current && <button className="set-btn" onClick={async () => {
+                if (text !== note.markdown && !await confirmDialog({ title: 'Replace unsaved text?',
+                  body: 'This loads the selected version into the editor. Save to create a revision.', confirmLabel: 'Load text' })) return;
+                setKey(uuid());
+                edit(preview.markdown!);
+                notify('Earlier text loaded. Review it before saving.');
+              }}>Use this text</button>}
+            </div>}
+          </details>
         </>
       )}
       <p role="status">{message}</p>

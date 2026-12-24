@@ -112,9 +112,12 @@ async function run() {
     await call(domain, '/api/relay/release', 200, {}, connector);
   }
   step = 'checking revocation after release';
+  await call(domain, '/api/relay/release', 200, {}, connector);
+  await call(domain, '/api/relay/claim', 403, { code, keyHash });
   await call(host, '/', 403);
   await call(host, '/v1/poll', 403, {}, connector);
   await call(host, '/remote', 403, { action: 'home' }, device);
+  await call(host, '/api/mcp', 403, { jsonrpc: '2.0', id: 1, method: 'tools/list' }, device);
   console.log('PASS standalone relay pairing, replay protection, host isolation, browser forwarding and release');
 }
 

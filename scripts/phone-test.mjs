@@ -93,7 +93,7 @@ const server = createServer(async (req, res) => {
       !login &&
       (!token ||
         (!logout &&
-          !/^(GET \/(auth\/me|spaces|spaces\/[a-f0-9-]{36}\/(pages|activity|mytasks|mcp\/agents))|(PATCH|GET) \/pages\/[a-f0-9-]{36}|POST \/spaces\/[a-f0-9-]{36}\/(capture|files))(\?[a-zA-Z0-9_=&]+)?$/.test(
+          !/^(GET \/(auth\/me|spaces|spaces\/[a-f0-9-]{36}\/(pages|activity|mytasks|procedure-tasks(\/[a-f0-9-]{36})?|mcp\/agents))|(PATCH|GET) \/pages\/[a-f0-9-]{36}|POST \/spaces\/[a-f0-9-]{36}\/(capture|files))(\?[a-zA-Z0-9_=&]+)?$/.test(
             route,
           )))
     )

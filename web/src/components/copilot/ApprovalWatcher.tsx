@@ -4,7 +4,10 @@ import { CopilotChatToolCallsView, type CopilotChatToolCallsViewProps, useAgent 
 import { api, ApiError } from '../../lib/api';
 import { GUIDE_AGENT } from '../../lib/copilot';
 import { useApp } from '../../stores/app';
-import { approvalKey, approvalReducer, isApprovalStatus, readApproval, type Approval, type ApprovalDecision, type ApprovalStatus } from '../../lib/approvals';
+import { approvalKey, approvalReducer, isApprovalStatus, readApproval, executionText, settled, type Approval, type ApprovalDecision, type ApprovalStatus } from '../../lib/approvals';
+
+type Receipt = Pick<Approval, 'callId' | 'status' | 'execution' | 'tool' | 'runId'> & { requestedAt: number };
+const receiptFor = (a: Approval) => api.get<Receipt>(`/agent/runs/${a.runId}/approvals/${encodeURIComponent(a.callId)}`);
 
 type Decide = (approval: Approval, decision: ApprovalDecision) => Promise<void>;
 
@@ -43,6 +46,28 @@ export function ApprovalProvider({ children }: { children: React.ReactNode }) {
     return () => subscription.unsubscribe();
   }, [agent, spaceId]);
 
+  // Read receipts even if the original event stream died. Never replay a write.
+  useEffect(() => {
+    const reading = new Set<string>();
+    let closed = false;
+    const refresh = () => current.current.forEach(async (a) => {
+      if (a.spaceId !== spaceId || a.submitting || a.status !== 'approved' || settled(a.execution)) return;
+      const key = approvalKey(a);
+      if (reading.has(key)) return;
+      reading.add(key);
+      try {
+        const receipt = await receiptFor(a);
+        if (!closed && receipt.callId === a.callId && receipt.status === 'approved' && receipt.execution) {
+          dispatch({type:'update',key,patch:{status:'approved',execution:receipt.execution}});
+        }
+      } catch { /* The next read can recover without another decision. */ }
+      finally { reading.delete(key); }
+    });
+    const timer = window.setInterval(refresh, 2000);
+    window.addEventListener('focus', refresh);
+    return () => { closed = true; window.clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [spaceId]);
+
   // Timers pause on mobile background tabs; compare absolute deadlines on resume.
   useEffect(() => {
     const expire = () => current.current.forEach((a) => {
@@ -63,9 +88,9 @@ export function ApprovalProvider({ children }: { children: React.ReactNode }) {
     inFlight.current.add(key);
     dispatch({ type: 'submit', key, decision });
     try {
-      const response = await api.post<{ callId: string; status: unknown }>(`/agent/runs/${a.runId}/approve`, { callId: a.callId, decision });
+      const response = await api.post<Receipt>(`/agent/runs/${a.runId}/approve`, { callId: a.callId, decision });
       if (response.callId !== a.callId || !isApprovalStatus(response.status) || response.status === 'pending') throw new Error('Approval was not acknowledged. Retry to check this action.');
-      dispatch({ type: 'update', key, patch: { status: response.status } });
+      dispatch({ type: 'update', key, patch: { status: response.status, execution:response.execution } });
     } catch (error) {
       // Do not optimistically say "Approved". A retry is safe and scoped to the same call.
       let status: ApprovalStatus = live.status;
@@ -73,10 +98,10 @@ export function ApprovalProvider({ children }: { children: React.ReactNode }) {
       if (error instanceof ApiError && [403, 404, 409].includes(error.status)) status = 'unavailable';
       try {
         // The server may have accepted a decision whose HTTP acknowledgement was lost.
-        const receipt = await api.get<{ callId: string; status: unknown }>(`/agent/runs/${a.runId}/approvals/${encodeURIComponent(a.callId)}`);
+        const receipt = await receiptFor(a);
         if (receipt.callId === a.callId && isApprovalStatus(receipt.status) && receipt.status !== 'pending') {
-          status = receipt.status;
-          message = '';
+          dispatch({ type:'update', key, patch:{status:receipt.status, execution:receipt.execution} });
+          return;
         }
       } catch { /* Keep the visible error and a safe retry of this exact call. */ }
       dispatch({ type: 'update', key, patch: { status, error: message || undefined } });
@@ -95,7 +120,7 @@ export function SetToolCallsView({ message, messages }: CopilotChatToolCallsView
       const approval = context?.approvals.find((a) => a.callId === call.id && a.threadId === agent.threadId);
       return <div key={call.id} className="min-w-0">
         {approval && <ApprovalCard approval={approval} onDecision={context!.decide} />}
-        {(!approval || approval.status === 'approved') && <CopilotChatToolCallsView message={{ ...message, toolCalls: [call] }} messages={messages} />}
+        {(!approval || (approval.status === 'approved' && approval.execution !== 'uncertain' && approval.execution !== 'stopped')) && <CopilotChatToolCallsView message={{ ...message, toolCalls: [call] }} messages={messages} />}
       </div>;
     })}
   </div>;
@@ -127,6 +152,50 @@ const choices = [
   { decision: 'reject', label: 'Deny', Icon: X, feedback: 'Sending denial…' },
 ] as const;
 
+/** A fresh chat can inspect earlier attempts, but cannot decide them. */
+export function RecentActions() {
+  const space = useApp(s => s.currentSpaceId);
+  const user = useApp(s => s.user?.id);
+  return space && user ? <ReceiptList key={user + space} space={space} /> : null;
+}
+
+function ReceiptList({space}: {space:string}) {
+  const [open,setOpen] = useState(false);
+  const [items,setItems] = useState<Receipt[]>();
+  const [error,setError] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let closed = false, timer: number | undefined;
+    const load = async () => {
+      try {
+        const {receipts} = await api.get<{receipts:Receipt[]}>(`/spaces/${space}/agent/receipts`);
+        if (closed) return;
+        setItems(receipts);
+        setError(false);
+        if (receipts.some(r => !settled(r.execution))) timer = window.setTimeout(load, 3000);
+      } catch { if (!closed) setError(true); }
+    };
+    void load();
+    return () => {closed = true; window.clearTimeout(timer);};
+  },[space,open]);
+  return <div className="w-full max-w-[320px] shrink-0 text-xs">
+    <button type="button" className="min-h-[44px] text-set-dim underline underline-offset-4"
+      aria-expanded={open} onClick={() => {setOpen(!open);setError(false);setItems(undefined);}}>Recent actions</button>
+    {open && <div role="region" aria-label="Recent Copilot actions" className="max-h-52 overflow-auto rounded-lg border border-set-border text-left">
+      {error ? <p role="alert" className="p-3">Could not check recent actions. Reopen to retry.</p>
+        : !items ? <p className="p-3">Checking actions…</p>
+        : !items.length ? <p className="p-3">No recent approval requests here.</p>
+        : items.map(r => <div className="border-b border-set-border p-3 last:border-0" key={r.runId+r.callId}>
+          <div className="font-medium">{labels[r.tool] ?? r.tool.replace(/_/g,' ')}</div>
+          <div className="my-1 text-set-dim">{new Date(r.requestedAt).toLocaleString()} · {r.callId.slice(-8)}</div>
+          <p className={r.execution === 'uncertain' ? 'text-set-warn' : ''}>{r.status === 'approved'
+            ? executionText[r.execution ?? 'ready'] : r.status === 'pending' ? 'Waiting for a decision in the original chat.'
+              : r.status === 'rejected' ? 'Rejected.' : r.status === 'expired' ? 'Expired without a decision.' : 'Cancelled.'}</p>
+        </div>)}
+    </div>}
+  </div>;
+}
+
 export function ApprovalCard({ approval: a, onDecision }: { approval: Approval; onDecision: Decide }) {
   const ref = useRef<HTMLElement>(null);
   const [details, setDetails] = useState(false);
@@ -137,10 +206,10 @@ export function ApprovalCard({ approval: a, onDecision }: { approval: Approval; 
   const summary = [args.title, args.topic].find((v) => typeof v === 'string') as string | undefined;
   const statusText = {
     pending: choices.find(choice => choice.decision === a.submitting)?.feedback ?? 'Review before Copilot makes this change.',
-    approved: 'Approved — see the execution result below.',
-    rejected: 'Rejected. This action was not run.', expired: 'Expired without a decision. No approval was granted; ask Copilot again.',
+    approved: executionText[a.execution && a.execution !== 'waiting' ? a.execution : 'ready'],
+    rejected: 'Rejected. This action was not run.', expired: 'Expired without a decision. Ask Copilot again to continue.',
     cancelled: 'This request ended before a decision. Ask Copilot again to continue.',
-    unavailable: 'This approval is no longer available. Ask Copilot again; no new action was approved.',
+    unavailable: 'This approval is unavailable. Check recent actions before trying again.',
   }[a.status];
   return <section ref={ref} data-set-approval data-status={a.status}
     aria-label={labels[a.tool] ?? a.tool.replace(/_/g, ' ')}

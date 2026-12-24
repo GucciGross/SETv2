@@ -10,7 +10,7 @@ import {
 import { useApp } from '../stores/app';
 import { GuideTools } from './copilot/GuideTools';
 import { SetToolRenderers } from './copilot/ToolRenderers';
-import { ApprovalProvider, SetToolCallsView } from './copilot/ApprovalWatcher';
+import { ApprovalProvider, RecentActions, SetToolCallsView } from './copilot/ApprovalWatcher';
 import { askAgent, GUIDE_AGENT } from '../lib/copilot';
 import { openSetCopilot } from '../lib/copilotLauncher';
 import { CopilotModeControls, useCopilotInteraction } from './copilot/CopilotDock';
@@ -107,6 +107,7 @@ function SetWelcomeScreen({ input }: { input?: React.ReactNode; suggestionView?:
         ))}
       </div>
       {input && <div className="set-welcome-input">{input}</div>}
+      <RecentActions />
     </div>
   );
 }

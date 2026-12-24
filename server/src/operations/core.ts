@@ -1,9 +1,11 @@
+import { setWriter } from '../pages/writer.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import type { PoolClient } from 'pg';
 import { pool, one } from '../db.js';
 import { getRole } from '../lib/http.js';
+import { sessionActive } from '../auth/session.js';
 import { ContentError } from '../learning/editions.js';
 import { pageActor } from '../mcp/actor.js';
 import type { ToolCtx } from '../mcp/workspace-tools.js';
@@ -20,6 +22,7 @@ export async function tx<T>(fn: (db: PoolClient) => Promise<T>) {
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
+    await setWriter(db);
     const out = await fn(db);
     await db.query('COMMIT');
     return out;
@@ -114,16 +117,28 @@ export async function checkAgent(
   token: string | undefined,
   name: string,
   approved = false,
+  apiId?: string,
 ) {
+  if (apiId) {
+    const a = await one(`SELECT a.*,coalesce(a.label,cl.client_name,'Content API') AS name
+      FROM workspace_agents a LEFT JOIN mcp_clients cl USING(client_id)
+      WHERE a.id=$1 AND a.user_id=$2 AND a.space_id=$3 AND a.api_id=$4 AND a.revoked_at IS NULL
+        AND a.api_expires_at>now() AND 'tools:call'=ANY(a.api_scopes) AND $5=ANY(a.api_tools)`,
+      [agent,c.userId,c.spaceId,apiId,name]);
+    if (!a || !allowed(a,name,false,approved) || !await getRole(c.userId,c.spaceId,'contentApi') ||
+      !await sessionActive({userId:c.userId,version:a.api_session_version,sessionId:a.api_session,
+        expires:+a.api_expires_at/1000})) fail('Content API grant no longer available.',403);
+    return a;
+  }
   const a = await one(
     `SELECT a.*,coalesce(a.label,cl.client_name,'MCP agent') as name
  FROM workspace_agents a LEFT JOIN mcp_clients cl USING(client_id)
- WHERE a.id=$1 AND a.user_id=$2 AND a.space_id=$3 AND EXISTS(
- SELECT 1 FROM mcp_tokens t WHERE t.space_id=a.space_id AND t.user_id=a.user_id AND t.client_id=a.client_id
+ WHERE a.id=$1 AND a.user_id=$2 AND a.space_id=$3 AND a.revoked_at IS NULL AND EXISTS(
+ SELECT 1 FROM mcp_tokens t WHERE t.agent_id=a.id
  AND ($4::uuid IS NULL OR t.id=$4) AND t.status='active' AND 'mcp:write'=ANY(string_to_array(t.scope,' ')))`,
     [agent, c.userId, c.spaceId, token ?? null],
   );
-  if (!a || !allowed(a, name, false, approved))
+  if (!a || !allowed(a, name, false, approved) || !await getRole(c.userId,c.spaceId,'mcpUse'))
     fail('Agent no longer has permission for this operation.', 403);
   return a;
 }

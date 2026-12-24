@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
+import DemonstrationRecorder from '../components/DemonstrationRecorder';
+import DemonstrationReview from '../components/DemonstrationReview';
 
 type Notebook = { id: string; title: string };
 type Source = { id: string; name: string; kind: string; status: string };
-type Summary = { id: string; name: string; status: string; parent_id?: string };
+type Summary = { id: string; name: string; status: string; parent_id?: string; demonstration_id?: string };
+type DraftList = { drafts: Summary[]; canEdit: boolean; canDemonstrate: boolean };
 type Plan = { description: string; prerequisites: string[]; outputs: string[]; checks: string[]; pitfalls: string[]; gaps: string[];
   steps: { title: string; action: string; expected: string; verify: string; evidence: { sourceId: string; quote: string }[] }[] };
 type Draft = { id: string; input: { name: string; goal: string }; plan: Plan; evidence: { id: string; name: string; digest: string }[];
-  content_hash: string; status: string; reviewed_at: string | null; parent_id?: string };
+  content_hash: string; status: string; reviewed_at: string | null; parent_id?: string; demonstration_id?: string };
 const ROBOT_GOAL = 'Use the demonstrated workflow to create a robotic part in Blender and import it into an Unreal Engine simulation. Produce the editable Blender project, exported asset and an imported Unreal asset. Verify scale, axes, pivots, hierarchy, materials and collision against the evidence; mark every unsupported step as a gap. Do not operate physical hardware.';
 
 export default function SkillLabView() {
@@ -28,6 +31,10 @@ export default function SkillLabView() {
   const [planJson, setPlanJson] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
+  const [canRecord, allowRecording] = useState(false);
+  const [recording, record] = useState(false);
+  const [reviewedFrames, setReviewedFrames] = useState<string[]>([]);
+  const [editing, edit] = useState(false);
   const [loading, setLoading] = useState(true);
   const [sourcesLoading, setSourcesLoading] = useState(false);
   const [busy, setBusy] = useState('');
@@ -40,10 +47,11 @@ export default function SkillLabView() {
   const showDraft = (value: Draft) => {
     if (!live.current) return;
     setDraft(value); setPlanJson(JSON.stringify(value.plan, null, 2)); setAcknowledged(false);
+    setReviewedFrames([]); edit(false);
   };
   const refreshDrafts = async () => {
-    const result = await api.get<{ drafts: Summary[]; canEdit: boolean }>(base);
-    if (live.current) { setDrafts(result.drafts); setCanEdit(result.canEdit); }
+    const result = await api.get<DraftList>(base);
+    if (live.current) { setDrafts(result.drafts); setCanEdit(result.canEdit); allowRecording(result.canDemonstrate); }
   };
   const refreshSources = async () => {
     const result = await api.get<{ sources: Source[] }>(`/notebooks/${notebookId}`);
@@ -63,8 +71,9 @@ export default function SkillLabView() {
   useEffect(() => {
     let cancelled = false;
     setLoading(true); setError('');
-    Promise.all([api.get<{ notebooks: Notebook[] }>(`/spaces/${spaceId}/notebooks`), api.get<{ drafts: Summary[]; canEdit: boolean }>(base)])
-      .then(([n, d]) => { if (!cancelled) { setNotebooks(n.notebooks); setDrafts(d.drafts); setCanEdit(d.canEdit); } })
+    record(false); setDraft(null); setNotebookId(''); allowRecording(false);
+    Promise.all([api.get<{ notebooks: Notebook[] }>(`/spaces/${spaceId}/notebooks`), api.get<DraftList>(base)])
+      .then(([n, d]) => { if (!cancelled) { setNotebooks(n.notebooks); setDrafts(d.drafts); setCanEdit(d.canEdit); allowRecording(d.canDemonstrate); } })
       .catch(e => { if (!cancelled) setError(e.message || 'Could not load Teach AI'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
@@ -113,6 +122,22 @@ export default function SkillLabView() {
     {notice && <p role="status" className="set-card p-4 text-sm">{notice}</p>}
     {busy && <p role="status" aria-live="polite" className="text-sm text-set-dim">{busy}</p>}
     {loading ? <p role="status">Loading teaching workspace…</p> : <>
+      {canRecord && <section className="set-card flex flex-wrap items-center gap-4 justify-between p-4 text-sm">
+        <div className="flex-1 min-w-[12rem] space-y-1">
+          <h2 className="font-semibold">Demonstrate a procedure</h2>
+          <p className="text-set-dim">{notebooks.length ? 'Select stills from one window and describe what you did. Human demonstrations stay separate from agent reports.' : 'Create a notebook to keep your demonstration with its evidence.'}</p>
+        </div>
+        <button className="set-btn" disabled={!!busy || !notebooks.length} onClick={() => record(true)}>Record a demonstration</button>
+        {recording && <DemonstrationRecorder<Draft> key={spaceId} base={base} notebooks={notebooks} notebook={notebookId}
+          close={() => record(false)} saved={value => {
+            record(false); showDraft(value);
+            void run('Refreshing drafts…', async () => {
+              await refreshDrafts();
+              setNotice('Demonstration saved as an inactive draft. Inspect each frame before reviewing the instructions.');
+              document.getElementById('reviewed-skills')?.scrollIntoView({ block:'start' });
+            });
+          }} />}
+      </section>}
       {!canEdit && <p className="text-sm text-set-dim">You can read and export reviewed skills. Editor access is required to compile, revise or review.</p>}
       <div className="grid lg:grid-cols-2 gap-5 items-start">
         <section className="set-card p-4 md:p-5 space-y-4" aria-labelledby="teaching-material">
@@ -179,13 +204,21 @@ export default function SkillLabView() {
             {!drafts.length ? <p className="text-sm text-set-dim">Your first source-backed procedure will appear here. It stays separate from active copilot skills.</p> :
               <div className="max-h-48 overflow-auto space-y-2">{drafts.map(d => <button key={d.id} className={`set-card p-3 w-full flex justify-between gap-3 text-left text-sm ${draft?.id === d.id ? 'border-set-accent/60' : ''}`}
                 disabled={!!busy} onClick={() => void run('Opening skill draft…', async () => showDraft((await api.get<{ draft: Draft }>(`${base}/${d.id}`)).draft))}>
-                <span className="break-all">{d.name}{d.parent_id ? ' · revision' : ''}</span><span className="text-xs text-set-dim shrink-0">{d.status}</span></button>)}</div>}
+                <span className="break-all">{d.name}{d.parent_id ? ' · revision' : ''}{d.demonstration_id ? ' · demonstration' : ''}</span><span className="text-xs text-set-dim shrink-0">{d.status}</span></button>)}</div>}
           </div>
           {draft && <article className="set-card p-4 md:p-5 space-y-4 text-sm break-words">
             <header><p className="set-mono text-xs text-set-dim">{draft.status.toUpperCase()} / EXECUTION NOT TESTED</p>
               <h2 className="text-lg font-semibold mt-1">{draft.input.name}</h2><p className="text-set-dim mt-2">{draft.plan.description}</p></header>
             <div><h3 className="font-semibold mb-2">Prerequisites</h3>{bullets(draft.plan.prerequisites)}</div>
-            {draft.plan.steps.map((step, i) => <section key={i} className="border-t border-set-border pt-3 space-y-2">
+            {draft.demonstration_id ? <DemonstrationReview key={draft.id} path={base + '/' + draft.id}
+              steps={draft.plan.steps} editable={canRecord} busy={!!busy} reviewed={reviewedFrames}
+              review={value => { setReviewedFrames(value); setAcknowledged(false); }} editing={edit}
+              save={steps => void run('Saving a new candidate…', async () => {
+                const plan = { ...draft.plan, steps, outputs: [steps.at(-1)!.expected] };
+                const result = await api.post<{ draft: Draft }>(base + '/' + draft.id + '/revisions', { expectedHash:draft.content_hash, plan });
+                showDraft(result.draft); await refreshDrafts();
+                setNotice('Correction saved. Review each frame again before approving this revision.');
+              })} /> : draft.plan.steps.map((step, i) => <section key={i} className="border-t border-set-border pt-3 space-y-2">
               <h3 className="font-semibold">{i + 1}. {step.title}</h3><p className="whitespace-pre-wrap">{step.action}</p>
               <p><strong>Expected:</strong> {step.expected}</p><p><strong>Verify:</strong> {step.verify}</p>
               <details><summary className="cursor-pointer text-set-dim">Inspect source evidence</summary>{step.evidence.map((e, j) => <blockquote key={j} className="border-l-2 border-set-border pl-3 my-3">
@@ -196,7 +229,7 @@ export default function SkillLabView() {
             <div><h3 className="font-semibold mb-2">Acceptance checks — not run</h3>{bullets(draft.plan.checks)}</div>
             <div><h3 className="font-semibold mb-2">Pitfalls and recovery</h3>{bullets(draft.plan.pitfalls)}</div>
             <div><h3 className="font-semibold mb-2">Evidence gaps</h3>{bullets(draft.plan.gaps)}</div>
-            {canEdit && <details className="border-t border-set-border pt-3"><summary className="cursor-pointer">Edit procedure as a new revision</summary>
+            {canEdit && !draft.demonstration_id && <details className="border-t border-set-border pt-3"><summary className="cursor-pointer">Edit procedure as a new revision</summary>
               <label className="block mt-3 text-xs">Structured procedure JSON<textarea className="set-input w-full min-h-64 mt-2 font-mono text-xs" aria-label="Structured procedure JSON" maxLength={90000} value={planJson} disabled={!!busy} onChange={e => setPlanJson(e.target.value)} /></label>
               <button className="set-btn mt-2" disabled={!!busy} onClick={() => void run('Saving an unapproved revision…', async () => {
                 let plan: unknown; try { plan = JSON.parse(planJson); } catch { throw new Error('The procedure editor requires valid JSON.'); }
@@ -204,15 +237,19 @@ export default function SkillLabView() {
                 showDraft(result.draft); await refreshDrafts();
               })}>Save as new draft</button>
             </details>}
-            {canEdit && draft.status === 'draft' && <div className="border-t border-set-border pt-4 space-y-3">
-              <label className="flex gap-3 items-start"><input type="checkbox" className="mt-1" disabled={!!busy} checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />
+            {canEdit && !editing && draft.status === 'draft' && <div className="border-t border-set-border pt-4 space-y-3">
+              {draft.demonstration_id && <p className="text-set-dim">{reviewedFrames.length} of {draft.plan.steps.length} frames reviewed</p>}
+              <label className="flex gap-3 items-start"><input type="checkbox" className="mt-1" disabled={!!busy || (!!draft.demonstration_id && reviewedFrames.length !== draft.plan.steps.length)} checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />
                 <span>I reviewed the instructions and source quotations, including rights to use them and any private content. I understand that this does not verify app execution or physical hardware safety.</span></label>
               <button className="set-btn-primary w-full" disabled={!!busy || !acknowledged} onClick={() => void run('Approving this exact revision…', async () => {
-                showDraft((await api.post<{ draft: Draft }>(`${base}/${draft.id}/review`, { expectedHash: draft.content_hash, acknowledgeUnverified: true })).draft); await refreshDrafts();
+                showDraft((await api.post<{ draft: Draft }>(`${base}/${draft.id}/review`, {
+                  expectedHash: draft.content_hash, acknowledgeUnverified: true,
+                  ...(draft.demonstration_id ? { reviewedFrames: draft.plan.steps.map(s => s.evidence[0].sourceId).filter(id => reviewedFrames.includes(id)) } : {}),
+                })).draft); await refreshDrafts();
               })}>Approve instructions</button>
             </div>}
             <div className="flex flex-wrap gap-2">
-              {draft.status === 'approved' && <button className="set-btn-primary" disabled={!!busy} onClick={() => void run('Checking sources and exporting skill…', download)}>Download Codex skill ZIP</button>}
+              {!editing && draft.status === 'approved' && <button className="set-btn-primary" disabled={!!busy} onClick={() => void run('Checking sources and exporting skill…', download)}>Download Codex skill ZIP</button>}
               {canEdit && draft.status !== 'revoked' && <button className="set-btn" disabled={!!busy} onClick={() => void run('Revoking future exports…', async () => {
                 showDraft((await api.post<{ draft: Draft }>(`${base}/${draft.id}/revoke`)).draft); await refreshDrafts();
               })}>Revoke</button>}

@@ -168,7 +168,7 @@ export async function memoryConnectRoutes(app: FastifyInstance) {
       const result = target
         ? await one(
             `UPDATE memory_links SET mode=$4,key_hash=$5,source_hash=$6,secret=$7,session_version=$8,
-           next_check=now(),failed=false,issues='[]',checked_at=NULL
+           next_check=now(),failed=false,issues='[]',checked_at=NULL,synced_at=NULL
          WHERE id=$1 AND user_id=$2 AND space_id=$3 AND key_hash=$9 AND managed=$10
            AND EXISTS(${eligible}) RETURNING id`,
             [...values, target.generation, target.managed],

@@ -13,7 +13,9 @@ const user = { id, email: 'test@example.test', name: 'Test' };
 
 test('OIDC loads and signs the current session version', () => {
   const src = readFileSync(new URL('../src/auth/oidc.ts', import.meta.url), 'utf8');
-  assert.match(src, /session_version FROM users WHERE email/);
+  assert.match(src, /u\.session_version,i\.id AS identity/);
+  assert.match(src, /i\.issuer=\$3 AND i\.subject=\$4/);
+  assert.doesNotMatch(src, /set_token=/);
   assert.match(src, /sessionVersion: user.session_version/);
   assert.equal(readSession(signToken({ ...user, sessionVersion: 3 }))?.version, 3);
 });

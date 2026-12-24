@@ -4,10 +4,11 @@ import { Plus, Play, Puzzle, ExternalLink, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import { activityApi, placementQuery, studioPath, type ActivityList, type H5PActivity, type Placement } from './api';
 import { GameBuilder } from './TrainingGame';
+import { SourceCards, type NotebookSource } from './SourceCards';
 import H5PFrame from './H5PFrame';
 
 /** Reuse the same activity in a page, notebook or path without copying its content. */
-export default function H5PCollection({ spaceId, placement }: { spaceId: string; placement: Placement }) {
+export default function H5PCollection({ spaceId, placement, sources }: { spaceId: string; placement: Placement; sources?: NotebookSource[] }) {
   const heading = useId(), navigate = useNavigate();
   const [data, setData] = useState<ActivityList | null>(null);
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
@@ -32,8 +33,8 @@ export default function H5PCollection({ spaceId, placement }: { spaceId: string;
     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
       <h2 id={heading} className="text-sm font-semibold flex items-center gap-2"><Puzzle size={16} /> Interactive activities</h2>
       {data?.canEdit && <div className="flex flex-wrap gap-2">
-        {placement.kind === 'path' && <button type="button" aria-expanded={building} className="set-btn min-h-11 text-sm" disabled={busy}
-          onClick={() => { setPicker(false); setBuilding(!building); }}>Make a game</button>}
+        <button type="button" aria-expanded={building} className="set-btn min-h-11 text-sm" disabled={busy}
+          onClick={() => { setPicker(false); setBuilding(!building); }}>{placement.kind === 'path' ? 'Make a game' : 'Make recall cards'}</button>
         <button className="set-btn text-xs" disabled={busy} onClick={() => { setBuilding(false); setPicker(v => !v); }}>Attach existing</button>
         <button className="set-btn text-xs inline-flex gap-1 items-center" disabled={busy} onClick={() => void act(async () => {
           const result = await api.post<{ activity: H5PActivity }>(`/spaces/${spaceId}/h5p/activities`, { placement });
@@ -43,6 +44,8 @@ export default function H5PCollection({ spaceId, placement }: { spaceId: string;
     </div>
     {error && <p role="alert" className="text-sm text-red-400 mb-2">{error} <button className="underline" onClick={() => void load()}>Retry</button></p>}
     {building && data?.canEdit && placement.kind === 'path' && <GameBuilder key={placement.id} spaceId={spaceId} pathId={placement.id} onCancel={() => setBuilding(false)} />}
+    {building && data?.canEdit && placement.kind !== 'path' && <SourceCards key={placement.id} spaceId={spaceId} placement={placement}
+      sources={sources} onCancel={() => setBuilding(false)} />}
     {picker && <form className="set-card p-3 space-y-2 mb-3" onSubmit={(e) => { e.preventDefault(); void act(async () => {
       if (!selected) return;
       await api.put(activityApi(selected, '/placements'), placement); setPicker(false); setSelected(''); await load();
@@ -52,7 +55,7 @@ export default function H5PCollection({ spaceId, placement }: { spaceId: string;
       <button className="set-btn-primary text-xs" disabled={!selected || busy}>Attach activity</button>
     </form>}
     {!data && !error && <p role="status" className="text-xs text-set-dim">Loading activities…</p>}
-    {data && data.total === 0 && <p className="text-sm text-set-dim">{data.canEdit ? 'Add an interactive video, exercise, simulation or any installed H5P content type.' : 'No published activities here yet.'}</p>}
+    {data && !building && data.total === 0 && <p className="text-sm text-set-dim">{data.canEdit ? 'Add an interactive video, exercise, simulation or any installed H5P content type.' : 'No published activities here yet.'}</p>}
     <div className="space-y-3">{data?.activities.map((activity) => <article key={activity.id} className="set-card p-3 min-w-0">
       <div className="flex flex-wrap gap-2 items-center">
         <span className="font-medium text-sm flex-1 min-w-0 break-words">{activity.title}</span>

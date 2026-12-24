@@ -4,7 +4,8 @@ import { phoneHost } from './servers';
 import { File } from 'expo-file-system';
 import { go, demoOrigin } from './demo';
 import { randomUUID } from 'expo-crypto';
-import { cached, enqueue, flush, queueEdit } from './offline';
+import { cached, editBase, enqueue, flush, queueEdit, drafts, draftStatus, type EditBase } from './offline';
+import { LearningHome } from './LearningHome';
 import { PushSettings } from './device';
 import { AppState, Share } from 'react-native';
 import * as Sharing from 'expo-sharing';
@@ -48,7 +49,7 @@ function useResource<T>(path: string) {
           .then((r) => {
             if (active) {
               setData(r);
-              if (r.offline) setError('Offline · saved copy');
+              if (r.offline) setError('Offline · copy saved ' + new Date(r.savedAt).toLocaleString() + ' · May be out of date');
             }
           })
           .catch(() => {
@@ -74,22 +75,13 @@ function useResource<T>(path: string) {
 }
 
 type Page = { id: string; title: string; updated_at: string; is_template: boolean };
-type Path = {
-  id: string;
-  title: string;
-  done: number;
-  total: number;
-  due_date?: string;
-  nextPageId?: string;
-};
 
 export function Library({ home = false }: { home?: boolean }) {
   const s = useTheme(),
     { session, space } = useWorkspace();
   const { data, status } = useResource<{ pages: Page[] }>('/pages');
-  const tasks = useResource<{ paths: Path[] }>(home ? '/mytasks' : '');
   const [query, search] = useState(''),
-    [selected, select] = useState<{ id: string; title: string; text: string; revision?: string }>();
+    [selected, select] = useState<{ id: string; title: string; text: string; revision?: string; base?: EditBase; note?: string }>();
   const [draft, setDraft] = useState<string>(),
     [saving, setSaving] = useState(false),
     [feedback, report] = useState('');
@@ -109,12 +101,14 @@ export function Library({ home = false }: { home?: boolean }) {
         report('Saved.');
         return;
       }
-      await queueEdit(session, space.id, selected.id, selected.title, draft, selected.revision);
+      if (!selected.base) throw Error('Reopen this page to review its release.');
+      await queueEdit(session, space.id, selected.id, selected.title, draft, selected.base);
       setDraft(undefined);
       select({ ...selected, text: draft, revision: undefined });
       report('Saved on device.');
-      const n = await flush(session).catch(() => 1);
-      report(n ? 'Sync pending. Check Connect for conflicts.' : 'Synced.');
+      await flush(session, space.id).catch(() => {});
+      const job = (await drafts(session, space.id)).find(d => d.page === selected.id);
+      report(job ? draftStatus(job) + ' See Connect.' : 'Synced.');
     } catch {
       report(
         go
@@ -133,14 +127,25 @@ export function Library({ home = false }: { home?: boolean }) {
     report('');
     select({ id, title, text: 'Loading…' });
     try {
-      const { page, offline } = await cached(session, '/pages/' + id);
+      const { page, offline, savedAt } = await cached(session, '/pages/' + id);
+      if (page?.space_id !== space.id || page.id !== id) throw Error('Wrong workspace');
+      const job = !go && (await drafts(session, space.id).catch(() => [])).find(d => d.page === id);
+      const base = editBase(page);
       select((prev) =>
         prev?.id === id
           ? {
               id,
-              title: (offline ? 'Offline · ' : '') + page.title,
+              title: page.title,
               text: page.markdown ?? '',
-              revision: page.space_id === space.id ? page.revision : undefined,
+              base,
+              note: [
+                offline && 'Offline · copy saved ' + new Date(savedAt).toLocaleString() + ' · May be out of date',
+                page.workingCopy && 'Working copy · See Home for your approved assignment.',
+                page.superseded && 'Replaced procedure · See Home for the current release.',
+                job && draftStatus(job) + ' Open Connect to review it.',
+                !base && !go && 'Reconnect to an updated server to edit safely.',
+              ].filter(Boolean).join('\n'),
+              revision: !job && (go || base) ? page.revision : undefined,
             }
           : prev,
       );
@@ -148,40 +153,8 @@ export function Library({ home = false }: { home?: boolean }) {
       select((prev) => (prev?.id === id ? { id, title, text: 'Unable to open page.' } : prev));
     }
   }
-  return (
-    <Screen title={home ? 'Home' : 'Library'}>
-      {home ? (
-        <>
-          <IntelligenceEntry key={space.id} home/>
-          <Text style={s.title}>Assigned training</Text>
-          {tasks.status}
-          {tasks.data?.paths.length === 0 && <Text style={s.note}>No assigned paths.</Text>}
-          {tasks.data?.paths.map((p) => (
-            <Pressable
-              key={p.id}
-              style={s.row}
-              disabled={!p.nextPageId}
-              onPress={() => p.nextPageId && read(p.nextPageId, p.title)}
-            >
-              <Text style={s.body}>{p.title}</Text>
-              <Text style={s.note}>
-                {p.done} of {p.total} complete{p.due_date ? ' · Due ' + p.due_date : ''}
-              </Text>
-              {p.nextPageId && <Text style={s.note}>Read next lesson →</Text>}
-            </Pressable>
-          ))}
-          <Text style={s.title}>Recently updated</Text>
-        </>
-      ) : (
-        <TextInput
-          style={s.field}
-          accessibilityLabel="Search titles"
-          placeholder="Search titles"
-          value={query}
-          onChangeText={search}
-        />
-      )}
-      {!home&&<IntelligenceEntry key={space.id} initial="Search" query={query}/>}
+  const recent = (
+    <>
       {status}
       {data && !pages.length && <Text style={s.note}>No pages found.</Text>}
       {(home ? pages.slice(0, 6) : pages).map((p) => (
@@ -190,6 +163,25 @@ export function Library({ home = false }: { home?: boolean }) {
           <Text style={s.note}>{new Date(p.updated_at).toLocaleString()}</Text>
         </Pressable>
       ))}
+    </>
+  );
+  return (
+    <>
+      {home ? (
+        <LearningHome header={<IntelligenceEntry key={space.id} home />} footer={recent} read={read} />
+      ) : (
+        <Screen title="Library">
+          <TextInput
+            style={s.field}
+            accessibilityLabel="Search titles"
+            placeholder="Search titles"
+            value={query}
+            onChangeText={search}
+          />
+          <IntelligenceEntry key={space.id} initial="Search" query={query} />
+          {recent}
+        </Screen>
+      )}
       <Modal
         visible={!!selected}
         presentationStyle="pageSheet"
@@ -210,6 +202,7 @@ export function Library({ home = false }: { home?: boolean }) {
               <Text style={s.action}>{draft === undefined ? 'Done' : 'Cancel edit'}</Text>
             </Pressable>
             <Text style={s.heading}>{selected?.title}</Text>
+            {!!selected?.note && <Text style={s.note}>{selected.note}</Text>}
             <Pressable
               onPress={() => selected && Share.share({ message: selected.title + '\n\n' + selected.text })}
             >
@@ -245,7 +238,7 @@ export function Library({ home = false }: { home?: boolean }) {
           </ScrollView>
         </SafeAreaView>
       </Modal>
-    </Screen>
+    </>
   );
 }
 
@@ -360,7 +353,7 @@ export function Create() {
       setTitle('');
       setBody('');
       setMessage(
-        (await flush(session).catch(() => 1))
+        (await flush(session, space.id).catch(() => 1))
           ? 'Queued on this device. SET retries while open.'
           : 'Saved to Library.',
       );
@@ -508,7 +501,8 @@ export function Connect() {
           <Text style={s.action}>Manage connections in browser ↗</Text>
         </Pressable>
       )}
-      {session.connection?<Text style={s.note}>Paired with this workspace. Sign out here or revoke access from Connect iPhone on the dashboard.</Text>:go ? (
+      {session.connection && <Text style={s.note}>Paired with this workspace. Sign out here or revoke access from Connect iPhone on the dashboard.</Text>}
+      {go ? (
         <Text style={s.note}>Expo Go · Offline sync, push and incoming shares require a native build.</Text>
       ) : (
         <PushSettings />

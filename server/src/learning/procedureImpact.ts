@@ -263,10 +263,15 @@ export async function mapImpact(
         AND NOT EXISTS (SELECT 1 FROM procedure_repairs f WHERE f.space_id=r.space_id AND f.kind='rule'
           AND f.target_id=r.id AND f.action='retire')
       UNION ALL SELECT 'activity',a.id,a.title,a.draft_revision::text || ':' || md5(jsonb_build_array(a.title,a.published_revision,a.draft_revision,t.source_path_id)::text),
-        CASE WHEN t.source_path_id IS NULL AND origin.source_deck_id IS NULL THEN 'Placed here · check relevance' ELSE 'Built from affected training' END,
-        t.source_path_id IS NOT NULL OR origin.source_deck_id IS NOT NULL
+        CASE WHEN card.affected THEN 'Built from an affected page'
+          WHEN t.source_path_id IS NULL AND origin.source_deck_id IS NULL THEN 'Placed here · check relevance'
+          ELSE 'Built from affected training' END,
+        card.affected OR t.source_path_id IS NOT NULL OR origin.source_deck_id IS NOT NULL
         FROM h5p_activities a
         JOIN h5p_activities origin ON origin.id=COALESCE(a.source_activity_id,a.id) AND origin.space_id=a.space_id
+        -- Placements can change independently of the original page and its copies.
+        CROSS JOIN LATERAL (SELECT COALESCE(origin.card_source->>'kind'='page'
+          AND lower(origin.card_source->>'id')=ANY($2::text[]),false) AS affected) card
         LEFT JOIN training_activities t ON t.space_id=a.space_id AND t.activity_id=origin.id
         WHERE a.space_id=$1 AND a.draft_revision>0
           AND NOT EXISTS (SELECT 1 FROM procedure_repairs r JOIN procedure_materials m USING(release_id,kind,target_id)
@@ -274,7 +279,7 @@ export async function mapImpact(
               AND split_part(m.revision,':',1)=a.draft_revision::text)
           -- A game can be corrected and republished after its original deck
           -- was retired. Its source lesson still applies to future releases.
-          AND (t.source_path_id IN (SELECT id FROM paths) OR origin.source_deck_id IN
+          AND (card.affected OR t.source_path_id IN (SELECT id FROM paths) OR origin.source_deck_id IN
             (SELECT id FROM decks WHERE space_id=$1 AND page_id=ANY($2::uuid[]))
           OR (t.source_path_id IS NULL AND origin.source_deck_id IS NULL AND EXISTS (
             SELECT 1 FROM h5p_placements x WHERE x.activity_id IN (a.id,origin.id) AND

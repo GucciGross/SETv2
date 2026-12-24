@@ -15,6 +15,19 @@ function transport() {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('keeps one retry key across an interrupted multipart upload and starts fresh after success', async () => {
+  const fetcher = transport().mockRejectedValueOnce(new Error('reply lost'))
+    .mockResolvedValueOnce(Response.json({ ok: true })).mockResolvedValueOnce(Response.json({ ok: true }));
+  const image = new File(['original'], 'label.txt');
+  await expect(api.upload(path,[image])).rejects.toThrow('reply lost');
+  await api.upload(path,[image]);
+  await api.upload(path,[image]);
+  const keys = fetcher.mock.calls.map(([,init]) => new Headers(init?.headers).get('idempotency-key'));
+  expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[0]);
+});
+
 it('does not expose cookies, bearer or referrer to storage and reuses a reservation on lost responses', async () => {
   const fetcher = transport().mockResolvedValueOnce(Response.json({ direct: true }))
     .mockResolvedValueOnce(Response.json(ticket)).mockRejectedValueOnce(new Error('PUT response lost'))

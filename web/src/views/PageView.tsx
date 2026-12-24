@@ -6,6 +6,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Link2, ArrowUpRight, Download, MailQuestion, History, RotateCcw, Share2, Copy, Check, ExternalLink, Ban, Rocket, GraduationCap, Flag, Play, Waypoints } from 'lucide-react';
 import Editor from '../components/Editor';
 import { lessonBody } from '../components/TrainingPreview';
+import { uuid } from '../lib/utils';
+import type { TNode } from '../lib/markdown';
 import LocalGraph from '../components/LocalGraph';
 import { useAgentContext } from '@copilotkit/react-core/v2';
 import { registerEditor } from '../lib/editorBridge';
@@ -108,10 +110,12 @@ function Comments({ pageId, canEdit, moderate }: { pageId: string; canEdit: bool
   );
 }
 
-function VersionHistory({ pageId, currentMarkdown, onRestored }: { pageId: string; currentMarkdown: string; onRestored?: () => void }) {
+type PageSnapshot = { title?: string; icon?: string; markdown?: string; content?: TNode; parent_id?: string; sort_order?: number };
+function VersionHistory({ pageId, currentMarkdown, baseId, onRestored }: { pageId: string; currentMarkdown: string; baseId?: string; onRestored?: () => void }) {
   const [versions, setVersions] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
-  const [preview, setPreview] = useState<{ title: string; markdown: string; result_markdown?: string | null } | null>(null);
+  const [preview, setPreview] = useState<{ title: string; markdown: string; result_markdown?: string | null;
+    base_snapshot?: PageSnapshot; result_snapshot?: PageSnapshot } | null>(null);
   const [restoring, setRestoring] = useState(false);
 
   const [more,setMore]=useState(false);
@@ -121,27 +125,29 @@ function VersionHistory({ pageId, currentMarkdown, onRestored }: { pageId: strin
   }).catch(()=>{});
   useEffect(() => {
     load();
-  }, [pageId, currentMarkdown]);
+  }, [pageId, baseId]);
 
   const selection = useRef('');
   const [compareNow, setCompareNow] = useState(false);
   const open = (v: any) => {
     selection.current = v.id;
     setCompareNow(false);
-    setSelected(v);
+    setSelected({ ...v, baseId, requestId: uuid() });
     setPreview(null);
     api.get(`/pages/${pageId}/versions/${v.id}`).then((r) => { if (selection.current === v.id) setPreview(r.version); }).catch(() => {});
   };
 
   const restore = async () => {
-    if (!onRestored || !selected || restoring) return;
+    if (!onRestored || !selected || restoring || !selected.baseId) return;
     if (!(await confirmDialog({ title: 'Restore this version?', body: 'The current content is saved to history first, so this is undoable.', confirmLabel: 'Restore' }))) return;
     setRestoring(true);
     try {
-      await api.post(`/pages/${pageId}/versions/${selected.id}/restore`);
+      await api.post(`/pages/${pageId}/versions/${selected.id}/restore`, { baseId: selected.baseId, requestId: selected.requestId });
       onRestored();
       setSelected(null);
       setPreview(null);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Could not restore this revision.', 'error');
     } finally {
       setRestoring(false);
     }
@@ -155,19 +161,24 @@ function VersionHistory({ pageId, currentMarkdown, onRestored }: { pageId: strin
       {versions.map((v) => (
         <button
           key={v.id}
+          aria-pressed={selected?.id === v.id}
           onClick={() => open(v)}
           className={`w-full text-left px-2 py-1.5 rounded text-sm ${selected?.id === v.id ? 'bg-set-accent/20' : 'hover:bg-set-panel2'}`}
         >
           <div className="text-set-text truncate">{new Date(v.created_at).toLocaleString()}</div>
           <div className="text-[10px] text-set-dim">
-            {v.agent_name ? <><strong className="text-set-text">{v.agent_name}</strong> via {v.edited_by_name} · {v.agent_tool}</> : v.edited_by_name || 'unknown'} · {v.size} chars
+            {v.agent_name ? <><strong className="text-set-text">{v.agent_name}</strong> via {v.edited_by_name || 'unknown sponsor'} · {v.agent_tool}</> : v.edited_by_name || 'Unknown author'} · {v.source || 'unknown source'}
           </div>
+          <div className="truncate text-xs text-set-dim">{v.operation === 'restore' ? 'Restored' : v.operation === 'legacy'
+            ? 'Earlier Markdown' : v.title !== v.result_title ? 'Renamed · ' + v.result_title
+              : v.rich_changed ? 'Document edited' : 'Page details changed'}</div>
         </button>
       ))}
       {more&&<button className="set-btn w-full" onClick={()=>load(versions.length)}>Load older revisions</button>}
-      {selected && onRestored && (
+      {selected && preview && onRestored && (
         <div className="pt-2 mt-2 border-t border-set-border">
-          <button className="set-btn-primary w-full text-xs flex items-center justify-center gap-1.5" onClick={restore} disabled={restoring}>
+          {selected.baseId !== baseId && <p role="alert" className="p-1 text-sm">The page changed. Reopen the edit to compare.</p>}
+          <button className="set-btn-primary w-full text-xs flex items-center justify-center gap-1.5" onClick={restore} disabled={restoring || !baseId || selected.baseId !== baseId}>
             <RotateCcw size={12} /> {restoring ? 'Restoring…' : 'Restore before this edit'}
           </button>
         </div>
@@ -180,7 +191,21 @@ function VersionHistory({ pageId, currentMarkdown, onRestored }: { pageId: strin
               <option value="edit">This edit</option><option value="now">Compare with current page</option>
             </select> : <div>Compare with current page</div>}
           </div>
-          <RevisionComparison before={preview.markdown} after={compareNow ? currentMarkdown : preview.result_markdown ?? currentMarkdown} />
+          {!compareNow && preview.base_snapshot && preview.result_snapshot && (
+            <div className="divide-y divide-set-border text-sm">
+              {(['base_snapshot', 'result_snapshot'] as const).map(side => {
+                const value = preview[side]!;
+                return <section key={side} className="space-y-1 overflow-x-auto p-2">
+                  <h4 className="text-xs font-medium text-set-dim">{side === 'base_snapshot' ? 'Before' : 'After'}</h4>
+                  {value.title !== undefined && <p className="font-semibold">{value.icon} {value.title}</p>}
+                  {preview.base_snapshot?.parent_id !== preview.result_snapshot?.parent_id && <p>Parent · {value.parent_id || 'Top level'}</p>}
+                  {preview.base_snapshot?.sort_order !== preview.result_snapshot?.sort_order && <p>Position · {value.sort_order}</p>}
+                  {selected?.rich_changed && <div className="prose-set">{lessonBody(value.markdown ?? '', value.content)}</div>}
+                </section>;
+              })}
+            </div>
+          )}
+          {(compareNow || preview.markdown !== preview.result_markdown) && <RevisionComparison before={preview.markdown} after={compareNow ? currentMarkdown : preview.result_markdown ?? currentMarkdown} />}
         </div>
       )}
     </div>
@@ -653,6 +678,7 @@ function PageContent() {
                 {lessonBody(page.markdown, page.content)}
               </div>
             </> : <Editor key={canEdit ? 'editor' : 'reader'} readOnly={!canEdit} markdown={page.markdown}
+              content={page.richLesson && editingText ? undefined : page.content}
               onSave={saveMarkdown} onTyping={onTyping} onWikiClick={openWikiLink} onReady={canEdit ? registerEditor : undefined} />}
           </div>
           {/* checkpoints on small screens: the side panel is xl-only, so stack
@@ -726,7 +752,8 @@ function PageContent() {
               {mentions.length === 0 && <p className="p-2 text-sm leading-relaxed text-set-dim">No unlinked mentions found.</p>}
             </>
           )}
-          {tab === 'history' && <VersionHistory pageId={page.id} currentMarkdown={page.markdown} onRestored={canEdit ? load : undefined} />}
+          {tab === 'history' && <VersionHistory pageId={page.id} currentMarkdown={page.markdown} baseId={page.history_id}
+            onRestored={canEdit && (status === 'saved' || status === 'idle') ? load : undefined} />}
           {tab === 'checkpoints' && <CheckpointsPanel pageId={page.id} onPassed={onPassed} />}
           {tab === 'map' && spaceId && <LocalGraph spaceId={spaceId} pageId={page.id} onOpen={(id) => navigate(`/app/space/${spaceId}/page/${id}`)} />}
         </div>

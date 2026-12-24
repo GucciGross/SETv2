@@ -34,6 +34,20 @@ relay.example.org, *.relay.example.org {
 
 Keep access logs, caches, retries and request recording off. Publish only HTTPS. The bare domain serves a pairing API. A 404 on its root path is normal.
 
+### Prepare an offline recovery kit
+
+From a trusted checkout pinned to the selected release, build once while online. Use an empty destination that does not yet exist, outside the source tree.
+
+```sh
+node scripts/ops/relay.mjs host prepare ../set-relay-kit
+```
+
+Save the printed SHA-256 digest separately. The kit records the commit, whether the build inputs have local changes, the image identity and target platform. Its archive contains the standalone image. Configuration examples, a [runbook](../scripts/ops/relay-recovery/README.md) and checksums accompany it. Keep credentials, DNS control, certificates, permissions and route storage separate. Review the source and refresh the kit when upgrading. Pinning the release alone does not pin build dependencies or base images.
+
+On a fresh matching Linux Docker host with Node 22 and Compose, compare `sha256sum SHA256SUMS` against the independent digest and run `sha256sum -c SHA256SUMS` before trusting any script. Then run `node recover.mjs verify` and `node recover.mjs up relay.example.org` from the copied kit. The dedicated project defaults to `set-relay-recovery`. Startup rechecks every file, loads the pinned image without a pull or build and starts a loopback listener. Online `host up` is unchanged.
+
+Use the DNS, trusted wildcard HTTPS, proxy and workspace checks below. Offline startup alone cannot provide a network path. For the new operator substitute `node recover.mjs code`, `list`, `revoke <route>` and `stop` for the corresponding host commands. An owner still disconnects and pairs each workspace. Older routes never redirect automatically.
+
 ### Connect your private workspace or switch during an outage
 
 1. **Check the new operator first.** On the private SET server, run `node scripts/ops/relay.mjs check https://relay.example.org`. This verifies the operator status, TLS and rejection of a random unpaired hostname.

@@ -1,13 +1,14 @@
 import { fork } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AdmZip from 'adm-zip';
 import sax from 'sax';
+import { mdToDoc, nodeToMd, type TNode } from '../lib/markdown.js';
 
 export class DocumentError extends Error {}
 
-type Lesson = { title: string; markdown: string; note?: string; recall?: { question: string; answer: string } };
+type Lesson = { title: string; markdown: string; content?: TNode; note?: string; recall?: { question: string; answer: string } };
 type Asset = { id: string; name: string; mime: string; data: string };
 type Preview = { title: string; lessons: Lesson[]; warnings: string[]; assets?: Asset[] };
 type Block = { text: string; heading?: number };
@@ -395,6 +396,7 @@ function mediaPart(part: string, ref: Relation | undefined, kind: MediaKind) {
 }
 
 class OfficeMedia {
+  format = new OfficeFormatting();
   assets = new Map<string, Asset>();
   warnings = new Set<string>();
   private parts = new Map<string, string>();
@@ -444,7 +446,11 @@ class OfficeMedia {
 
 function checkedPreview(preview: Preview, media?: OfficeMedia) {
   const used = new Set<string>();
+  let size = 0;
   for (const lesson of preview.lessons) {
+    media?.format.restore(lesson);
+    size += lesson.markdown.length;
+    if (size > MAX_TEXT) throw new DocumentError(tooLong);
     const text = media ? lesson.markdown.replace(/(?:!\[[^\[\]\n]*\]|@\[(?:audio|video)\])\(media\/([a-f0-9]{64})\)/g,
       (token, id: string) => {
         if (!media.assets.has(id)) return token;
@@ -460,13 +466,6 @@ function checkedPreview(preview: Preview, media?: OfficeMedia) {
   return preview;
 }
 
-function formatted(text: string, mark: string, link: string) {
-  const inner = text.trim();
-  if (!inner || (!mark && !link)) return text;
-  const value = link && !/[\[\]\n]/.test(inner) ? '[' + inner + '](' + link + ')' : mark + inner + mark;
-  return text.replace(inner, () => value);
-}
-
 function tableMarkdown(rows: string[][]) {
   const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
   if (!width || !rows.some(row => row.some(cell => cell.trim()))) return '';
@@ -476,6 +475,120 @@ function tableMarkdown(rows: string[][]) {
   const lines = rows.map(line);
   lines.splice(1, 0, line(Array(width).fill('---')));
   return lines.join('\n');
+}
+
+type OfficeCell = {
+  text: string;
+  colspan?: number;
+  rowspan?: number;
+  vertical?: 'start' | 'continue';
+  covered?: boolean;
+};
+
+function spanSize(value?: string) {
+  if (!value) return 1;
+  if (!/^\d{1,3}$/.test(value) || +value < 1 || +value > 100)
+    throw new DocumentError('Use merged cells that span at most 100 rows or columns.');
+  return +value;
+}
+
+// Word omits covered columns and uses continuation cells down a column.
+// Slides include one physical cell for each position, including covered ones.
+function mergedTable(rows: OfficeCell[][]) {
+  const invalid = () => new DocumentError('Check the merged table cells or split the table before importing.');
+  let active = new Map<number, OfficeCell>();
+  const cells = rows.map(row => {
+    const next = new Map<number, OfficeCell>();
+    let column = 0;
+    const visible = row.filter(cell => {
+      const x = column;
+      column += cell.colspan ?? 1;
+      if (cell.covered) {
+        if (cell.text.trim()) throw invalid();
+        return false;
+      }
+      if (cell.vertical === 'continue') {
+        const start = active.get(x);
+        if (!start || cell.text.trim() || (start.colspan ?? 1) !== (cell.colspan ?? 1)) throw invalid();
+        start.rowspan = spanSize(String((start.rowspan ?? 1) + 1));
+        next.set(x, start);
+        return false;
+      }
+      if (cell.vertical === 'start') next.set(x, cell);
+      return true;
+    });
+    active = next;
+    return visible;
+  });
+  // Parse a rectangular projection before removing padding. This keeps
+  // every body column even when the header is one merged cell.
+  const markdown = tableMarkdown(cells.map(row => row.map(cell => cell.text)));
+  if (!markdown) return;
+  const table = mdToDoc(markdown).content?.[0];
+  if (table?.type !== 'table' || table.content?.length !== cells.length) throw invalid();
+  let area = 0;
+  table.content.forEach((row, y) => {
+    row.content = cells[y].map((cell, i) => {
+      const node = row.content?.[i];
+      const colspan = cell.colspan ?? 1, rowspan = cell.rowspan ?? 1;
+      area += rowspan * colspan;
+      if (!node || area > 8000 || y + rowspan > cells.length) throw invalid();
+      return { ...node, attrs: { ...node.attrs, colspan, rowspan } };
+    });
+  });
+  return table;
+}
+
+// Keep native-only fragments out of Markdown parsing. Temporary keys are
+// unique to one import, never reused between documents or stored on pages.
+class OfficeFormatting {
+  private prefix = 'SET' + randomUUID().replaceAll('-', '') + 'X';
+  private fragments = new Map<string, TNode>();
+  private length = 0;
+
+  private keep(node: TNode) {
+    this.length += node.text?.length ?? nodeToMd(node).length;
+    if (this.length > MAX_TEXT) throw new DocumentError(tooLong);
+    const key = this.prefix + this.fragments.size + 'Z';
+    this.fragments.set(key, node);
+    return key;
+  }
+
+  run(text: string, styles: Set<string>, link: string) {
+    const inner = text.trim();
+    if (!inner || (!styles.size && !link)) return text;
+    const marks: NonNullable<TNode['marks']> = [...styles].map(type => ({ type }));
+    if (link && !/[\[\]\n]/.test(inner)) marks.push({ type: 'link', attrs: { href: link } });
+    const node: TNode = { type: 'text', text: inner, marks };
+    const native = marks.length > 1 || marks.some(mark => ['underline', 'subscript', 'superscript'].includes(mark.type));
+    return text.replace(inner, () => native ? this.keep(node) : nodeToMd({ type: 'paragraph', content: [node] }));
+  }
+
+  table(rows: OfficeCell[][]) {
+    if (!rows.some(row => row.some(c => c.covered || c.vertical || (c.colspan ?? 1) > 1 || (c.rowspan ?? 1) > 1)))
+      return tableMarkdown(rows.map(row => row.map(cell => cell.text)));
+    const table = mergedTable(rows);
+    return table ? this.keep(table) : '';
+  }
+
+  restore(lesson: Lesson) {
+    if (!lesson.markdown.includes(this.prefix)) return;
+    const token = new RegExp('(' + this.prefix + '\\d+Z)', 'g');
+    const restore = (node: TNode): TNode => {
+      if (node.type === 'paragraph' && node.content?.length === 1) {
+        const block = this.fragments.get(node.content[0].text ?? '');
+        if (block?.type === 'table') return restore(block);
+      }
+      if (node.content) node.content = node.content.flatMap(child => {
+        if (child.type !== 'text' || !child.text?.includes(this.prefix)) return [restore(child)];
+        return child.text.split(token).filter(Boolean).map(text => this.fragments.get(text) ?? { ...child, text });
+      });
+      return node;
+    };
+    lesson.content = restore(mdToDoc(lesson.markdown));
+    if (JSON.stringify(lesson.content).includes(this.prefix)) throw new DocumentError(unreadable);
+    lesson.markdown = nodeToMd(lesson.content);
+  }
 }
 
 function readWord(data: Buffer, warnings: string[], media?: OfficeMedia): Block[] {
@@ -507,9 +620,10 @@ function readWord(data: Buffer, warnings: string[], media?: OfficeMedia): Block[
   let paragraph = '', heading: number | undefined, list = false, size = 0, skip = 0;
   let style: string | undefined, numId: string | undefined, level: string | undefined;
   let hasBody = false, embedded = false, tables = false;
-  let run = 0, mark = '', link = '', hidden = false;
+  let run = 0, link = '', hidden = false;
+  const styles = new Set<string>();
   let picture: { alt: string; id?: string; hidden?: boolean } | undefined;
-  let rows: string[][] | undefined;
+  let rows: OfficeCell[][] | undefined;
   const append = (text: string, heading?: number) => {
     if (!text) return;
     size += text.length + (blocks.length ? 2 : 0);
@@ -542,7 +656,13 @@ function readWord(data: Buffer, warnings: string[], media?: OfficeMedia): Block[
       else if (!rows) rows = [];
       else media!.warnings.add('Nested tables were flattened. Review the row order.');
     } else if (rows && name === 'tr' && stack.indexOf('tbl') === stack.lastIndexOf('tbl')) rows.push([]);
-    else if (rows && name === 'tc' && stack.indexOf('tbl') === stack.lastIndexOf('tbl')) rows.at(-1)?.push('');
+    else if (rows && name === 'tc' && stack.indexOf('tbl') === stack.lastIndexOf('tbl')) rows.at(-1)?.push({ text: '' });
+    else if (rows && stack.at(-2) === 'tcPr' && stack.indexOf('tbl') === stack.lastIndexOf('tbl')) {
+      const cell = rows.at(-1)?.at(-1);
+      const value = Object.values(tag.attributes).find(a => a.local === 'val')?.value;
+      if (cell && name === 'gridSpan') cell.colspan = spanSize(value);
+      if (cell && name === 'vMerge') cell.vertical = value === 'restart' ? 'start' : 'continue';
+    }
     else if (name === 'p') {
       paragraph = '';
       heading = undefined;
@@ -553,16 +673,18 @@ function readWord(data: Buffer, warnings: string[], media?: OfficeMedia): Block[
       link = id ? content.link(id) : '';
     } else if (content && name === 'r') {
       run = paragraph.length;
-      mark = '';
+      styles.clear();
       hidden = false;
     } else if (content && stack.at(-2) === 'rPr' && stack.at(-3) === 'r') {
       const value = Object.values(tag.attributes).find(a => a.local === 'val')?.value ?? '';
       if (!/^(0|false|off|none)$/i.test(value)) {
         if (name === 'vanish' || name === 'webHidden') hidden = true;
-        if (name === 'b') mark = '**';
-        if (name === 'i' && !mark) mark = '*';
-        if (name === 'strike' || name === 'dstrike') mark = '~~';
-        if (name === 'highlight') mark = '==';
+        if (name === 'b') styles.add('bold');
+        if (name === 'i') styles.add('italic');
+        if (name === 'u') styles.add('underline');
+        if (name === 'strike' || name === 'dstrike') styles.add('strike');
+        if (name === 'highlight') styles.add('highlight');
+        if (name === 'vertAlign' && ['superscript', 'subscript'].includes(value)) styles.add(value);
       }
     } else if (name === 'pStyle' || name === 'outlineLvl') {
       const value = Object.values(tag.attributes).find(a => a.local === 'val')?.value ?? '';
@@ -596,14 +718,14 @@ function readWord(data: Buffer, warnings: string[], media?: OfficeMedia): Block[
     if (content && name === 'hyperlink') link = '';
     if (content && name === 'r') {
       if (hidden) paragraph = paragraph.slice(0, run);
-      else if (heading === undefined && (mark || link)) {
+      else if (heading === undefined && (styles.size || link)) {
         const text = paragraph.slice(run);
-        if (!text.includes('![')) paragraph = paragraph.slice(0, run) + formatted(text, mark, link);
+        if (!text.includes('![')) paragraph = paragraph.slice(0, run) + media!.format.run(text, styles, link);
       }
       if (paragraph.length > MAX_TEXT) throw new DocumentError(tooLong);
     }
     if (rows && name === 'tbl' && !stack.includes('tbl')) {
-      append(tableMarkdown(rows));
+      append(media!.format.table(rows));
       rows = undefined;
     }
     if (name !== 'p' || stack[1] !== 'body' || !paragraph.trim()) return;
@@ -614,7 +736,7 @@ function readWord(data: Buffer, warnings: string[], media?: OfficeMedia): Block[
     }
     const text = lists.prefix({ basedOn: style, numId, level }, list) + paragraph.trim();
     const row = rows?.at(-1);
-    if (row?.length) row[row.length - 1] += text + '\n';
+    if (row?.length) row[row.length - 1].text += text + '\n';
     else append(text, stack.includes('tbl') ? undefined : heading);
   };
   read('word/document.xml', parser, 8);
@@ -700,9 +822,10 @@ function readPresentation(data: Buffer, fallback: string, media?: OfficeMedia): 
     const part = targets.get(id)!;
     const content = media?.forPart(read, part);
     const table = '/a:graphic/a:graphicData/a:tbl';
-    let shape: { path: string; title: boolean; text: string; rows?: string[][]; count?: number } | undefined;
+    let shape: { path: string; title: boolean; text: string; rows?: OfficeCell[][]; count?: number } | undefined;
     let picture: { path: string; alt: string; image?: string; clip?: string; kind: MediaKind } | undefined;
-    let run = '', mark = '', link = '';
+    const styles = new Set<string>();
+    let run = '', link = '';
     parse(part, 'p:sld', {
       open(path, tag) {
         if (skip) return;
@@ -736,6 +859,12 @@ function readPresentation(data: Buffer, fallback: string, media?: OfficeMedia): 
           if (local === '/p:nvSpPr/p:nvPr/p:ph') shape.title = ['title', 'ctrTitle'].includes(attrs.type?.value);
           if (content && local === table) shape.rows = [];
           if (shape.rows && local === table + '/a:tr') shape.rows.push([]);
+          if (shape.rows && local === table + '/a:tr/a:tc') {
+            shape.rows.at(-1)?.push({
+              text: '', colspan: spanSize(attrs.gridSpan?.value), rowspan: spanSize(attrs.rowSpan?.value),
+              covered: [attrs.hMerge, attrs.vMerge].some(attr => /^(1|true|on)$/i.test(attr?.value)),
+            });
+          }
           if (local === '/p:txBody/a:p' || local === table + '/a:tr/a:tc/a:txBody/a:p') {
             paragraph = path;
             if (shape.text) shape.text += '\n\n';
@@ -748,11 +877,14 @@ function readPresentation(data: Buffer, fallback: string, media?: OfficeMedia): 
               shape.text += shape.count + '. ';
             }
             if (path === paragraph + '/a:r/a:rPr') {
-              if (/^(1|true|on)$/i.test(attrs.b?.value)) mark = '**';
-              else if (/^(1|true|on)$/i.test(attrs.i?.value)) mark = '*';
-              else if (/^(sngStrike|dblStrike)$/.test(attrs.strike?.value)) mark = '~~';
+              if (/^(1|true|on)$/i.test(attrs.b?.value)) styles.add('bold');
+              if (/^(1|true|on)$/i.test(attrs.i?.value)) styles.add('italic');
+              if (/^(sngStrike|dblStrike)$/.test(attrs.strike?.value)) styles.add('strike');
+              if (attrs.u && attrs.u.value !== 'none') styles.add('underline');
+              if (Number(attrs.baseline?.value) > 0) styles.add('superscript');
+              if (Number(attrs.baseline?.value) < 0) styles.add('subscript');
             }
-            if (path === paragraph + '/a:r/a:rPr/a:highlight') mark = '==';
+            if (path === paragraph + '/a:r/a:rPr/a:highlight') styles.add('highlight');
             if (path === paragraph + '/a:r/a:rPr/a:hlinkClick') {
               const ref = relationId(tag);
               if (ref) link = content.link(ref);
@@ -766,9 +898,10 @@ function readPresentation(data: Buffer, fallback: string, media?: OfficeMedia): 
       },
       close(path) {
         if (shape && path === paragraph + '/a:r') {
-          if (!skip) shape.text += formatted(run, mark, link);
+          if (!skip) shape.text += media ? media.format.run(run, styles, link) : run;
           if (shape.text.length > MAX_TEXT) throw new DocumentError(tooLong);
-          run = mark = link = '';
+          run = link = '';
+          styles.clear();
         }
         if (path === paragraph) paragraph = '';
         if (picture && path === picture.path) {
@@ -780,11 +913,12 @@ function readPresentation(data: Buffer, fallback: string, media?: OfficeMedia): 
           picture = undefined;
         }
         if (shape?.rows && path === shape.path + table + '/a:tr/a:tc') {
-          shape.rows.at(-1)?.push(shape.text);
+          const cell = shape.rows.at(-1)?.at(-1);
+          if (cell) cell.text = shape.text;
           shape.text = '';
         }
         if (shape && path === shape.path) {
-          const text = shape.rows ? tableMarkdown(shape.rows) : shape.text.trim();
+          const text = shape.rows ? media!.format.table(shape.rows) : shape.text.trim();
           if (!skip && text) {
             if (shape.title && !heading && text.length <= 160) heading = titleOf(text);
             else body.push(text);
@@ -849,7 +983,10 @@ async function readPdf(data: Buffer, warnings: string[]): Promise<Block[]> {
 function readBinary(data: Buffer, extension: string, fallback: string, rich: boolean): Promise<Preview> {
   return new Promise((resolve, reject) => {
     const child = fork(fileURLToPath(import.meta.url), ['--extract-training-document'], {
-      execArgv: ['--max-old-space-size=128', '--disallow-code-generation-from-strings'],
+      // The source checkout imports the same .js specifiers as the build.
+      // Resolve them in development without inheriting the parent's flags.
+      execArgv: ['--max-old-space-size=128', '--disallow-code-generation-from-strings',
+        ...(import.meta.url.endsWith('.ts') ? ['--import', import.meta.resolve('tsx')] : [])],
       env: {}, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], serialization: 'advanced',
     });
     const timer = setTimeout(() => child.kill('SIGKILL'), 12_000);

@@ -91,8 +91,8 @@ async function create(
     const {
       rows: [work],
     } = await db.query(
-      `INSERT INTO agent_work(space_id,sponsor,creator,token_id,kind,recipient,agent,due_at,detail,request_id,summary,fingerprint)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT DO NOTHING RETURNING id,state,version,due_at`,
+      `INSERT INTO agent_work(space_id,sponsor,creator,token_id,kind,recipient,agent,due_at,detail,request_id,summary,fingerprint,api_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT DO NOTHING RETURNING id,state,version,due_at`,
       [
         ...params(c),
         actor(c)?.tokenId,
@@ -104,6 +104,7 @@ async function create(
         a.requestId,
         a.summary,
         fingerprint,
+        actor(c)?.apiId,
       ],
     );
     if (!work) {
@@ -218,7 +219,7 @@ export async function decide(c: Ctx, a: z.infer<typeof decisionSchema>) {
   const origin = { ...c, userId: w.sponsor, role, personal: false };
   const agent =
     w.creator && a.decision === 'approve'
-      ? await checkAgent(origin, w.creator, w.token_id, action.tool, true)
+      ? await checkAgent(origin, w.creator, w.token_id, action.tool, true,w.api_id)
       : null;
   const start = a.decision === 'reject' ? 'rejected' : 'running';
   await tx(async (db) => {
@@ -247,6 +248,7 @@ export async function decide(c: Ctx, a: z.infer<typeof decisionSchema>) {
           name: agent.name,
           tool: action.tool,
           tokenId: w.token_id,
+          apiId: w.api_id,
         },
         execute,
       );
@@ -273,9 +275,12 @@ export const workTools = [
     async (_, c) => {
       const a = actor(c);
       if (!a) return { role: c.role, transport: 'rest', personal: !!c.personal };
+      if (a.apiId) return await one(`SELECT id,policy,allowed_tools,review_tools,api_scopes AS scopes,api_tools AS tools
+        FROM workspace_agents WHERE id=$1 AND api_id=$2 AND space_id=$3 AND user_id=$4
+        AND policy<>'paused' AND api_expires_at>now()`,[a.id,a.apiId,c.spaceId,c.userId]) ?? fail('Grant unavailable.',403);
       const grant = await one(
         `SELECT a.id,a.policy,a.allowed_tools,a.review_tools,t.scope
- FROM workspace_agents a JOIN mcp_tokens t USING(space_id,user_id,client_id)
+ FROM workspace_agents a JOIN mcp_tokens t ON t.agent_id=a.id
  WHERE a.space_id=$1 AND a.user_id=$2 AND a.id=$3 AND t.id=$4 AND t.status='active'`,
         [c.spaceId, c.userId, a.id, a.tokenId],
       );
@@ -355,7 +360,7 @@ export const workTools = [
     'write',
     { ...common, action: target },
     async (a, c) => {
-      if (actor(c)) await checkAgent(c, actor(c)!.id, actor(c)?.tokenId, a.action.tool, true);
+      if (actor(c)) await checkAgent(c, actor(c)!.id, actor(c)?.tokenId, a.action.tool, true,actor(c)?.apiId);
       return create(
         c,
         a,
@@ -387,7 +392,7 @@ export const workTools = [
           [c.spaceId, a.agentId, a.offset],
         ),
         calls: await q(
-          `SELECT l.tool,l.ok,l.created_at,a.id agent FROM mcp_calls l JOIN workspace_agents a USING(space_id,user_id,client_id) WHERE l.space_id=$1 AND ($2::uuid IS NULL OR a.id=$2) ORDER BY l.created_at DESC LIMIT 100 OFFSET $3`,
+          `SELECT l.tool,l.ok,l.created_at,l.agent_id agent FROM mcp_calls l WHERE l.space_id=$1 AND ($2::uuid IS NULL OR l.agent_id=$2) ORDER BY l.created_at DESC LIMIT 100 OFFSET $3`,
           [c.spaceId, a.agentId, a.offset],
         ),
       };

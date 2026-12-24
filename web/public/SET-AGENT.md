@@ -540,6 +540,9 @@ This snapshot covers all 220 names in the self-hosted registry. Cloud editions, 
 | `list_wandgx_builds` | R | List recent WandGx builds | — |
 | `list_research_runs` | R | List deep research runs | — |
 | `start_research_run` | W | Start a deep research run | `body` |
+| `get_research_run` | R | Open a research report | `id` |
+| `get_research_citations` | R | Check research evidence | `id` |
+| `save_research_to_collection` | W | Save reviewed research to a restricted collection | `id`, `body` |
 | `cancel_research_run` | W | Cancel a deep research run | `id` |
 
 ### Agent permissions, work and approvals

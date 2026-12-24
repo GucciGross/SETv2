@@ -4,17 +4,22 @@ import { pool } from '../src/db.js';
 import { runAgentLoop } from '../src/agents/engine.js';
 import { getTool } from '../src/agents/tools.js';
 import { ApprovalGates, approvalGates } from '../src/agents/approvals.js';
+import { approvalStore } from './helpers/approval-store.js';
 import { codexSessions } from '../src/codex/service.js';
 import { CodexError } from '../src/codex/policy.js';
+const store = approvalStore();
+
 
 for (const outcome of ['approve', 'reject', 'revoked', 'disconnect', 'login-required', 'api-source'] as const) {
   test(`personal Codex through shared SET engine: ${outcome}`, async () => {
     const spaceId = crypto.randomUUID(), userId = crypto.randomUUID(), runId = crypto.randomUUID();
+    await store.seed(userId,spaceId,runId);
     const events: { type: string; payload: any }[] = [];
     let writes = 0, networkCalls = 0, completionCalls = 0, closed = 0, acquired = 0, role = 'editor';
-    const cancel = new AbortController(), gates = new ApprovalGates(1000);
+    const cancel = new AbortController(), gates = new ApprovalGates(3000, 10);
     const call = { id: 'upstream-call', type: 'function', function: { name: 'h5p_create_draft', arguments: '{"title":"Lesson"}' } };
-    const database = mock.method(pool, 'query', (async (sql: string) => ({ rows: sql.includes('INSERT INTO agent_runs') ? [{ id: runId }]
+    const database = mock.method(pool, 'query', (async (sql: string, params: any[]) => sql.includes('copilot_approvals')
+      ? store.query(sql,params) : ({ rows: sql.includes('INSERT INTO agent_runs') ? [{ id: runId }]
       : sql.includes('FROM settings') ? [{ data: { agentApprovals: true } }]
         : sql.includes('FROM memberships') ? [{ role }]
           : sql.includes('FROM providers') && outcome === 'login-required' ? [{ base_url: 'https://never-call.invalid', chat_model: 'fixture' }] : [] })) as any);
@@ -41,7 +46,7 @@ for (const outcome of ['approve', 'reject', 'revoked', 'disconnect', 'login-requ
           events.push({ type, payload });
           if (type === 'CUSTOM' && payload.subtype === 'approval_request') {
             if (outcome === 'disconnect') cancel.abort();
-            else { if (outcome === 'revoked') role = 'viewer'; gates.decide(runId, payload.callId, outcome === 'reject' ? 'reject' : 'approve'); }
+            else { if (outcome === 'revoked') role = 'viewer'; void gates.decide(runId, payload.callId, userId, spaceId, outcome === 'reject' ? 'reject' : 'approve'); }
           }
         },
       });

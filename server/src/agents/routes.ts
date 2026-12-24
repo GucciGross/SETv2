@@ -4,6 +4,8 @@ import { one } from '../db.js';
 import { requireSpace, requireUser, rid } from '../lib/http.js';
 import { runAgentLoop, type AgentContext } from './engine.js';
 import { approvalGates } from './approvals.js';
+import { delegatedUser, pairedBrowser } from '../lib/delegation.js';
+import { mcpActor } from '../mcp/actor.js';
 
 /**
  * Legacy AG-UI style SSE endpoint. The loop itself lives in engine.ts and is
@@ -16,6 +18,12 @@ function sse(reply: FastifyReply, type: string, payload: any) {
 }
 
 export async function agentRoutes(app: FastifyInstance) {
+  const expiry = setInterval(() => {
+    void approvalGates.expire().catch(() => app.log.warn('Could not expire abandoned Copilot requests'));
+  }, 30_000);
+  expiry.unref();
+  app.addHook('onClose', async () => clearInterval(expiry));
+
   app.post('/agent/run', async (req, reply) => {
     const body = z
       .object({
@@ -75,12 +83,16 @@ export async function agentRoutes(app: FastifyInstance) {
     const body = parsed.data;
     const user = await requireUser(req, reply);
     if (!user) return;
-    const run = await one<any>(`SELECT * FROM agent_runs WHERE id = $1`, [id]);
+    if ((delegatedUser(req) && !pairedBrowser(req)) || mcpActor.getStore()) {
+      return reply.code(403).send({ error: 'Review this request in your own session.' });
+    }
+    const run = await one<any>(`SELECT user_id, space_id FROM agent_runs WHERE id = $1`, [id]);
     if (!run || run.user_id !== user.id) return reply.code(404).send({ error: 'Run not found' });
     if (!(await requireSpace(req, reply, run.space_id, 'editor', 'approvals'))) return;
-    const approval = approvalGates.decide(id, body.callId, body.decision);
+    reply.header('Cache-Control', 'no-store');
+    const approval = await approvalGates.decide(id, body.callId, user.id, run.space_id, body.decision);
     if (!approval) return reply.code(409).send({ error: 'This exact action is no longer awaiting approval. Ask Copilot again; no new action was approved.' });
-    return { ok: true, callId: body.callId, status: approval.status };
+    return { ok: true, ...approval };
   });
 
   app.get('/agent/runs/:id/approvals/:callId', async (req, reply) => {
@@ -93,8 +105,16 @@ export async function agentRoutes(app: FastifyInstance) {
     const run = await one<any>('SELECT user_id, space_id FROM agent_runs WHERE id = $1', [id]);
     if (!run || run.user_id !== user.id) return reply.code(404).send({ error: 'Run not found' });
     if (!(await requireSpace(req, reply, run.space_id, 'viewer', 'aiUse'))) return;
-    const approval = approvalGates.get(id, callId);
+    const approval = await approvalGates.get(id, callId, user.id, run.space_id);
     reply.header('Cache-Control', 'no-store');
-    return { callId, status: approval?.status ?? 'unavailable', expiresAt: approval?.expiresAt };
+    return approval ?? { callId, status: 'unavailable' };
+  });
+
+  app.get('/spaces/:spaceId/agent/receipts', async (req, reply) => {
+    const spaceId = rid((req.params as any).spaceId);
+    if (!spaceId) return reply.code(400).send({ error: 'Invalid workspace' });
+    if (!(await requireSpace(req, reply, spaceId, 'viewer', 'aiUse'))) return;
+    reply.header('Cache-Control', 'no-store');
+    return { receipts: await approvalGates.recent(req.user!.id, spaceId) };
   });
 }

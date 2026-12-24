@@ -7,6 +7,7 @@ export type Access = { token: string; refresh: string; expires: number; account:
 export type Folder = { id: string; name: string; writable: boolean };
 export type Remote = {
   path: string;
+  id?: string;
   revision?: string;
   read(): Promise<string>;
   write(old: string, next: string): Promise<void>;
@@ -329,6 +330,7 @@ function dropbox(token: string, transport: typeof fetch): Provider {
         if (!markdown(path)) continue;
         files.push({
           path,
+          id: item.id,
           revision: item.rev,
           async read() {
             if (item.size > 1048576) throw Error('Oversized note');
@@ -337,7 +339,7 @@ function dropbox(token: string, transport: typeof fetch): Provider {
               'Dropbox-API-Arg': argument({ path: item.id }),
             });
             const info = JSON.parse(res.headers.get('Dropbox-API-Result') || '{}');
-            if (info.rev !== item.rev || info.path_lower !== item.path_lower) throw Error('Source moved');
+            if (info.id !== item.id || info.rev !== item.rev || info.path_lower !== item.path_lower) throw Error('Source moved');
             return new TextDecoder('utf8', { fatal: true, ignoreBOM: true }).decode(await res.arrayBuffer());
           },
           async write(_before, next) {

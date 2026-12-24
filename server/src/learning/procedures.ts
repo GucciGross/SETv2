@@ -1,3 +1,4 @@
+import { setWriter } from '../pages/writer.js';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -602,6 +603,7 @@ export function procedureRoutes(app: FastifyInstance) {
                   ? 'BEGIN ISOLATION LEVEL SERIALIZABLE'
                   : 'BEGIN ISOLATION LEVEL REPEATABLE READ',
               );
+              await setWriter(db);
               const result = await apply(
                 db,
                 { spaceId: access.spaceId, pathId, userId, owner: access.role === 'owner' },

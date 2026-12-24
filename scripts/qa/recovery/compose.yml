@@ -1,0 +1,39 @@
+# Private rehearsal only. No published ports, mounted host paths or providers.
+services:
+  db:
+    image: pgvector/pgvector@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    environment: [POSTGRES_PASSWORD, POSTGRES_USER=set, POSTGRES_DB=set]
+    volumes: [db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U set -d set]
+      interval: 1s
+      retries: 30
+  objects:
+    image: rustfs/rustfs@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b
+    environment: [RUSTFS_ACCESS_KEY, RUSTFS_SECRET_KEY, RUSTFS_CONSOLE_ENABLE=false]
+    volumes: [bucket:/data]
+  probe:
+    image: ${RECOVERY_IMAGE:?Use the rehearsal launcher}
+    pull_policy: never
+    network_mode: service:objects
+    depends_on:
+      db: {condition: service_healthy}
+      objects: {condition: service_started}
+    # The probe mounts only the tested API routes, never the main scheduler.
+    entrypoint: [tail, -f, /dev/null]
+    environment:
+      SET_DISPOSABLE_TEST: '1'
+      DATABASE_URL: postgres://set:${POSTGRES_PASSWORD:?}@db:5432/set
+      JWT_SECRET: ${JWT_SECRET:?}
+      TELEMETRY_ENABLED: '0'
+      COPILOTKIT_TELEMETRY_DISABLED: 'true'
+      DATA_DIR: /app/data
+      SET_ATTACHMENT_STORAGE_FILE: /tmp/fixture-store.json
+    volumes: [local-files:/app/data]
+    tmpfs: [/tmp]
+networks:
+  default: {internal: true}
+volumes:
+  db-data:
+  bucket:
+  local-files:

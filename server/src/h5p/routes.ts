@@ -12,6 +12,7 @@ import { coreRoot, exportContent, requireRuntimeAssets, runtime, runtimeReady } 
 import { editorDocument, playerDocument } from './render.js';
 import { createTrainingActivity, trainingActivitySchema, trainingProvenance } from './training.js';
 import { createFromDeck } from './from-deck.js';
+import { cardSourceSchema, readCardSource, sourceCardsSchema, suggestCards } from './sourceCards.js';
 import { h5pNativeAssetRoutes } from './native-assets.js';
 import { libraryInventory, requireUsableLibrary } from './libraries.js';
 import { provisionBundledLibraries, readBundleLock } from './bundle.js';
@@ -49,6 +50,12 @@ export async function h5pRoutes(app: FastifyInstance) {
   await app.register(async (studio) => {
     errors(studio);
     studio.addHook('preHandler', async (req, reply) => { await requireUser(req, reply); });
+    studio.get('/spaces/:spaceId/h5p/card-source', async req => {
+      const source = await readCardSource(space(req), req.user!.id, cardSourceSchema.parse(req.query));
+      return { ...source, cards: suggestCards(source.origin.title, source.excerpt) };
+    });
+    studio.post('/spaces/:spaceId/h5p/from-source', async req =>
+      createTrainingActivity(space(req), req.user!, sourceCardsSchema.parse(req.body)));
     studio.post('/spaces/:spaceId/h5p/from-training', async req =>
       createTrainingActivity(space(req), req.user!, trainingActivitySchema.parse(req.body)));
     studio.get('/spaces/:spaceId/h5p/status', async (req) => {

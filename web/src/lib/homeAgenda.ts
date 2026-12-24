@@ -1,5 +1,5 @@
-import { assignmentUrl, dueInfo, editionUrl, lessonUrl, pathUrl, type TaskList } from './learningPaths';
-import { checkLabels, localTime, type ProcedureTask } from './procedureSchedule';
+import { assignmentUrl, checkLabels, dueInfo, editionUrl, lessonUrl, localTime, pathUrl,
+  type ProcedureTask, type TaskList } from './learningCalendar';
 
 export type AgendaItem = {
   id: string; title: string; kind: string; detail: string; action: string; url: string;

@@ -21,6 +21,7 @@ const find = 'h5p_list_training_paths', create = 'h5p_create_from_training', pub
 function fixture(t: TestContext, query: (sql: string, args: unknown[]) => unknown[] = sql => assert.fail(sql)) {
   const access = { role: 'editor', paths: true };
   t.mock.method(pool, 'query', (async (sql: string, args: unknown[]) => {
+    if (sql.includes('INSERT INTO mcp_tokens')) return { rows: [{ agent_id: crypto.randomUUID() }] };
     if (sql.includes('LEFT JOIN workspace_access')) {
       assert.deepEqual(args, [spaceId, userId]);
       return { rows: [] };

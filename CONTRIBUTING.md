@@ -49,6 +49,8 @@ On a fresh disposable Community stack with local registration open and no mail p
 This writes three synthetic accounts, a workspace, memberships and a custom role, exercises suspension, restoration, removal and ownership transfer, then resets a test password.
 The Cloud smoke suite uses the local mail fixture to verify owner-requested resets and role isolation.
 
+For custom-domain signup and recovery, run `SET_DISPOSABLE_TEST=1 bash scripts/ops/signup-smoke.sh community` and repeat with `cloud` in a second fresh checkout without an environment file. Use free loopback ports 24687–24690. The fixture captures synthetic mail in the disposable container, fails one delivery and expires one synthetic link in that project's database. The Cloud run waits for the usual one-minute rate window.
+
 ## Standalone relay
 
 To test the [independent operator](docs/CLOUD_RELAY.md#run-your-own-relay), use a disposable checkout with an unused project name, volume and loopback port. The smoke test uses synthetic requests with local Host headers. It needs no external DNS, certificates, accounts or mail. Use a private shell with tracing disabled.
@@ -62,7 +64,21 @@ node scripts/ops/relay.mjs host code | node scripts/ops/standalone-relay-smoke.m
 node scripts/ops/relay.mjs host stop
 ```
 
+For the [operator switch](docs/CLOUD_RELAY.md#connect-your-private-workspace-or-switch-during-an-outage), start in a fresh pinned checkout with `bash scripts/init-env.sh`. Run `SET_DISPOSABLE_TEST=1 python3 scripts/qa/relay/failover.py` with Docker Compose, Node 22, Python 3 and OpenSSL. It builds the images, creates a private network with two operator volumes, a temporary test CA, local DNS and two fictional workspaces, and stops its project on exit. It publishes no ports. Only the synthetic owner pairs each workspace. Times include connector recreation and client checks, and exclude initial builds and human response time.
+
+For the offline variant, prepare and independently verify a [recovery kit](docs/CLOUD_RELAY.md#prepare-an-offline-recovery-kit) for Linux amd64. Use an amd64 Docker host with Compose support for `!reset` and at least 4 GiB of spare memory.
+
+```sh
+SET_DISPOSABLE_TEST=1 python3 scripts/qa/relay/failover.py --kit ../set-relay-kit
+```
+
+The rehearsal builds its test environment while online. After the outage it boots a separate Linux VM with an empty Docker engine. The VM has no default route, registry access, host mounts or host Docker socket. Only the kit goes into the recovery host. The measured recovery time includes software emulation, startup, both new pairings and client checks. The guest volume survives a relay container restart and goes away with the disposable VM.
+
 The browser test `web/scripts/signup-smoke.py` uses synthetic responses on a local Vite server. It covers Cloud email setup, an incomplete domain, a custom domain and Community password entry.
+
+## Desktop confirmation
+
+Run `cd companion && uv run --frozen python -m unittest` with Python 3.11 or newer. All desktop operations use a fake driver. Do not point live companion tokens at synthetic tests. The disposable training smoke covers server claims, access, stopping tasks and revocation. See [desktop consent](PLAN.md#phase-4--agent-computer-use--live-linux) before upgrading.
 
 ## Training imports and practice
 

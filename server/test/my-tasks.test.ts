@@ -31,7 +31,7 @@ test('code examples keep their absolute checkbox ordinals without becoming tasks
   ]);
 });
 
-test('My Tasks reads use caller identity and expose page revisions only to the web client', async t => {
+test('My Tasks reads use caller identity and expose revisions and learning availability only to the personal client', async t => {
   const spaceId = crypto.randomUUID(), userId = crypto.randomUUID();
   const path = {
     id: 'p', title: 'Course', done: 1, total: 3, due_date: '2027-01-02',
@@ -40,7 +40,12 @@ test('My Tasks reads use caller identity and expose page revisions only to the w
   const page = { id: 'a', title: 'Chapter', markdown: '- [X] Finished\n- [ ] Read notes\nNext paragraph', revision: 'a'.repeat(32) };
   const task = { pageId: 'a', pageTitle: 'Chapter', index: 1, text: 'Read notes', checked: false };
   const practice = { due: 2, upcoming: 1, nextDueAt: null };
+  let pathsEnabled = true;
   const query = t.mock.method(pool, 'query', (async (sql: string, params: unknown[]) => {
+    if (sql.startsWith('SELECT data FROM settings WHERE space_id')) {
+      assert.deepEqual(params, [spaceId]);
+      return { rows: pathsEnabled ? [{data:{surfaces:{paths:true}}}] : [] };
+    }
     if (sql.includes('WITH practice AS')) {
       assert.deepEqual(params, [spaceId, userId]);
       assert.doesNotMatch(sql, /json_agg/);
@@ -67,7 +72,7 @@ test('My Tasks reads use caller identity and expose page revisions only to the w
       assert.match(sql, /p.space_id = w.space_id AND p.id::text = \(step.item ->> 'pageId'\)/);
       assert.match(sql, /pp.item_index = step.pos - 1 AND pp.done/);
       assert.match(sql, /p.deleted_at IS NULL AND NOT p.is_template/);
-      return { rows: [{ ...path, assigned: true }] };
+      return { rows: pathsEnabled ? [{ ...path, assigned: true }] : [] };
     }
     assert.match(sql, /FROM pages/);
     assert.match(sql, /space_id = \$1 AND deleted_at IS NULL AND is_template = false/);
@@ -82,7 +87,12 @@ test('My Tasks reads use caller identity and expose page revisions only to the w
   assert.equal((await app.inject({ url })).statusCode, 401);
   assert.equal((await app.inject({ url: `/spaces/${crypto.randomUUID()}/mytasks`, headers })).statusCode, 404);
   const result = await app.inject({ url, headers });
-  assert.deepEqual(result.json(), { practice, paths: [path], tasks: [{ ...task, revision: page.revision }], completedToday: 1 });
+  assert.deepEqual(result.json(), { practice, paths: [path], pathsEnabled: true, tasks: [{ ...task, revision: page.revision }], completedToday: 1 });
+  pathsEnabled = false;
+  const disabled = await app.inject({ url, headers });
+  assert.equal(disabled.json().pathsEnabled, false);
+  assert.deepEqual(disabled.json().paths, []);
+  pathsEnabled = true;
   assert.ok(query.mock.calls.some(call => String(call.arguments[0]).includes('md5(markdown) AS revision')));
 
   const args = { spaceId: crypto.randomUUID(), userId: crypto.randomUUID() };

@@ -115,10 +115,10 @@ function CollectionPanel({
         setGrants(a.grants);
         setMembers([
           ...m.members.filter((x: any) => x.role !== 'owner').map((x: any) => ({ ...x, kind: 'user' })),
-          ...b.agents.map((x: any) => ({
+          ...b.agents.filter((x: any) => !x.revoked_at).map((x: any) => ({
             id: x.id,
             kind: 'agent',
-            name: (x.label || x.client_name) + ' via ' + x.sponsor,
+            name: (x.label || x.client_name) + ' via ' + x.sponsor + ' · ' + x.id.slice(0,8),
           })),
         ]);
       }

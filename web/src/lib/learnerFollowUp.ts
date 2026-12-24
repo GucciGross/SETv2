@@ -9,6 +9,7 @@ export interface Learner {
   acknowledgedAt: string | null;
   lessonsDone?: number;
   checks: ProcedureCheck[];
+  groupIds?: string[];
 }
 export interface FollowUp {
   release: {
@@ -17,6 +18,8 @@ export interface FollowUp {
   };
   learners: Learner[];
   canAssign: boolean;
+  canReport?: boolean;
+  groups?: { id: string; name: string; report: boolean; assign: boolean }[];
   serverTime: string;
 }
 

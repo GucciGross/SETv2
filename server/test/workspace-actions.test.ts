@@ -49,6 +49,7 @@ test('workspace action catalog and delegated API requests', async t => {
   let resourceLookups = 0;
   const audit: string[] = [];
   t.mock.method(pool, 'query', async (sql: string, params: unknown[]) => {
+    if (sql.includes('INSERT INTO mcp_tokens')) return { rows: [{ agent_id: crypto.randomUUID() }] };
     if (sql.includes('SELECT t.status, a.policy')) return { rows: [{ status: 'active', policy: 'granted' }] };
     if (sql.includes('INSERT INTO mcp_calls')) audit.push(JSON.stringify(params));
     if (/^(INSERT INTO|UPDATE) mcp_/.test(sql.trim())) return { rows: [] };
@@ -120,6 +121,7 @@ test('workspace action catalog and delegated API requests', async t => {
   await t.test('foreign resources fail after lookup, including joined resources and writes', async () => {
     const bodies: Record<string, unknown> = {
       replace_page_markdown: { revision, markdown: 'Edited' },
+      save_research_to_collection: { collectionId:id, revision:'0'.repeat(64) },
       create_database_view: { name: 'Agenda', type: 'calendar' },
       create_unlinked_database_row: { createPage: false, cells: {} },
       update_learning_path: { title: 'Revision' },

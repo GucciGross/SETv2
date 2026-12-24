@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { checkTimeline } from './decisions.js';
 import { ContentError } from './editions.js';
+import type { GroupScope } from './groups.js';
 
 const id = z.string().uuid().toLowerCase();
 const batch = z.object({
@@ -14,10 +15,11 @@ type Release = {
   pathId: string; assessed: boolean;
 };
 
-// The caller has locked the active head and checked the owner's personal session.
-// Membership versions bind an explicit selection to the roster the owner saw.
-async function assign(db: PoolClient, space: string, user: string, release: Release, input: unknown) {
+// The caller has locked the active head and checked the personal session.
+async function assign(db: PoolClient, space: string, user: string, release: Release, input: unknown, scope?: GroupScope) {
   const { members } = batch.parse(input);
+  if (scope && members.some(m => !scope.assign.has(m.userId)))
+    throw new ContentError(403, 'Your assignment group changed. Refresh the roster and select again.');
   const { rows } = await db.query(
     `SELECT user_id,membership_version FROM memberships
      WHERE space_id=$1 AND user_id=ANY($2::uuid[]) ORDER BY user_id FOR SHARE`,
@@ -53,8 +55,10 @@ async function assign(db: PoolClient, space: string, user: string, release: Rele
 }
 
 export async function learnerFollowUp(db: PoolClient, space: string, releaseId: string, user: string,
-  owner: boolean, write: boolean, input: unknown) {
-  if (write && !owner) throw new ContentError(403, 'Only an owner can assign an approved procedure.');
+  owner: boolean, write: boolean, input: unknown, scope?: GroupScope) {
+  const canAssign = owner || !!scope?.groups.some(g => g.assign);
+  const canReport = owner || !scope || scope.groups.some(g => g.report);
+  if (write && !canAssign) throw new ContentError(403, 'Assignment access is required.');
   const { rows: [release] } = await db.query<Release>(
     `SELECT h.release_id AS "releaseId",h.path_id AS "pathId",r.edition_id AS "editionId",v.number,
        jsonb_array_length(v.snapshot->'lessons') AS "lessonCount",
@@ -66,13 +70,13 @@ export async function learnerFollowUp(db: PoolClient, space: string, releaseId: 
     [space, releaseId],
   );
   if (!release) throw new ContentError(404, 'This release is no longer current. Open Alignment to continue.');
-  if (write) return assign(db, space, user, release, input);
+  if (write) return assign(db, space, user, release, input, owner ? undefined : scope);
 
   // The active memberships view omits suspended and removed accounts.
   // Editors see assigned learners only. No choices, keys, emails or notes.
   const { rows } = await db.query(
     `SELECT m.user_id,u.name,m.role,
-       CASE WHEN $3 AND e.user_id IS NULL THEN m.membership_version END AS version,
+       CASE WHEN e.user_id IS NULL THEN m.membership_version END AS version,
        e.assigned_at,statement_timestamp() AS current_time_db,a.submitted_at AS acknowledged_at,
        (SELECT count(*)::int FROM procedure_lesson_receipts l WHERE
          l.release_id=e.release_id AND l.user_id=e.user_id) AS lessons_done,
@@ -83,17 +87,20 @@ export async function learnerFollowUp(db: PoolClient, space: string, releaseId: 
      FROM memberships m JOIN users u ON u.id=m.user_id
      LEFT JOIN procedure_enrollments e ON e.release_id=$2 AND e.user_id=m.user_id
      LEFT JOIN procedure_responses a ON a.release_id=e.release_id AND a.user_id=e.user_id AND a.stage='ack'
-     WHERE m.space_id=$1 AND ($3 OR e.user_id IS NOT NULL)
+     WHERE m.space_id=$1 AND ($3 OR
+       (e.user_id IS NOT NULL AND ($4::uuid[] IS NULL OR m.user_id=ANY($4::uuid[]))) OR
+       (e.user_id IS NULL AND m.user_id=ANY($5::uuid[])))
      ORDER BY lower(u.name),m.user_id`,
-    [space, releaseId, owner],
+    [space, releaseId, owner, scope ? [...scope.report.keys()] : null, scope ? [...scope.assign.keys()] : []],
   );
   const learners = rows.map(row => ({
     userId: row.user_id, name: row.name, role: row.role, assignedAt: row.assigned_at,
+    ...(scope && { groupIds: (row.assigned_at ? scope.report : scope.assign).get(row.user_id) ?? [] }),
     acknowledgedAt: row.acknowledged_at, lessonsDone:row.lessons_done, version: row.version ?? undefined,
     checks: row.assigned_at ? checkTimeline({
       active: true, assigned_at: row.assigned_at, current_time_db: row.current_time_db,
       has_forms: release.assessed, results: row.results,
     }) : [],
   }));
-  return { release, learners, canAssign: owner, serverTime: rows[0]?.current_time_db };
+  return { release, learners, canAssign, canReport, groups: scope?.groups, serverTime: rows[0]?.current_time_db };
 }

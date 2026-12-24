@@ -21,6 +21,7 @@ with sync_playwright() as playwright:
         ("mobile-approve", {"width": 390, "height": 844}, "approve"),
         ("desktop-deny", {"width": 1440, "height": 1000}, "reject"),
         ("mobile-retry", {"width": 390, "height": 844}, "retry"),
+        ("mobile-interrupted", {"width": 390, "height": 844}, "interrupted"),
         ("mobile-expire", {"width": 390, "height": 844}, "expired"),
         ("mobile-stop", {"width": 390, "height": 844}, "cancelled"),
         ("voice-mobile-approve", {"width": 390, "height": 844}, "approve"),
@@ -46,6 +47,12 @@ with sync_playwright() as playwright:
                 else:
                     # Hold the receipt until the UI has been inspected, without relying on network timing.
                     waiting.append(route)
+            elif path.endswith("/agent/receipts"):
+                route.fulfill(json={"receipts": [{"callId": decisions[-1]["callId"], "runId": "previous",
+                    "requestedAt": 1793977500000, "tool": "h5p_create_draft", "status": "approved",
+                    "execution": "uncertain"}] if decisions else []})
+            elif "/approvals/" in path and outcome == "interrupted":
+                route.fulfill(json={"callId": decisions[-1]["callId"], "status": "approved", "execution": "uncertain"})
             elif "/approvals/" in path:
                 # Retry scenario: first submission was not accepted. Keep the card pending.
                 route.fulfill(json={"callId": path.rsplit("/", 1)[1], "status": "pending"})
@@ -137,6 +144,23 @@ with sync_playwright() as playwright:
                 page.screenshot(path=str(artifacts / f"{name}-sending.png"), full_page=True)
                 assert len(waiting) == 1 and decisions[-1]["decision"] == ("reject" if choice == "Deny" else "approve"), decisions
                 status = "rejected" if outcome == "reject" else "approved"
+                if outcome == "interrupted":
+                    waiting.pop().fulfill(status=503, json={"error": "Lost acknowledgement"})
+                    expect(card.get_by_text("Copilot lost confirmation", exact=False)).to_be_visible()
+                    expect(popup.get_by_text("Working...", exact=True)).to_have_count(0)
+                    expect(card.get_by_role("button", name="Approve", exact=True)).to_have_count(0)
+                    page.screenshot(path=str(artifacts / "interrupted-action.png"), full_page=True)
+                    page.reload(wait_until="domcontentloaded")
+                    toggle.click()
+                    popup.get_by_role("button", name="Recent actions").click()
+                    receipts = popup.get_by_role("region", name="Recent Copilot actions")
+                    expect(receipts).to_contain_text("Copilot lost confirmation")
+                    expect(receipts.get_by_role("button")).to_have_count(0)
+                    receipts.scroll_into_view_if_needed()
+                    assert len(decisions) == 1 and not errors
+                    page.screenshot(path=str(artifacts / "action-receipts.png"), full_page=True)
+                    print("PASS", name, "lost POST response, reload and read-only receipt")
+                    continue
                 waiting.pop().fulfill(json={"ok": True, "callId": decisions[-1]["callId"], "status": status})
                 if name.startswith('voice-'):
                     expect(popup.get_by_role('region', name='Voice action approvals')).to_have_count(0)

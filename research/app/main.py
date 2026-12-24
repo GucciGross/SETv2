@@ -11,6 +11,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import logging
 import os
+import time
 
 from fastapi import FastAPI
 from pydantic import BaseModel
@@ -28,6 +29,7 @@ app = FastAPI(title="SET Research Worker", version="0.1.0")
 
 class RunRequest(BaseModel):
     run_id: str
+    attempt: str
     question: str
     crawl_url: str | None = None
     notebook_id: str | None = None
@@ -66,6 +68,12 @@ async def create_run(req: RunRequest) -> dict:
 
 
 def _execute(req: RunRequest) -> None:
+    with db.claim(req.run_id, req.attempt) as job:
+        if job:
+            _run(req, job)
+
+
+def _run(req: RunRequest, job: dict) -> None:
     """Runs in a worker thread; owns status transitions around the flow.
     Everything up to kickoff sits inside the try: any construction failure
     must mark the run errored, not leave it pending forever."""
@@ -75,7 +83,9 @@ def _execute(req: RunRequest) -> None:
     llm_cfg = dict(req.llm_config)
     layer = None
     try:
-        if db.run_status(req.run_id) != "pending":
+        worker = db.Worker(req.run_id, req.attempt)
+        if job["deadline"].timestamp() <= time.time():
+            worker.fail()
             return
         layer = WebLayer(
             searxng_url=os.environ.get("SEARXNG_URL", ""),
@@ -91,28 +101,34 @@ def _execute(req: RunRequest) -> None:
         )
         state = ResearchState(
             run_id=req.run_id,
-            question=req.question,
-            crawl_url=req.crawl_url or "",
+            attempt=req.attempt,
+            question=job["question"],
+            crawl_url=job["seed_url"] or "",
             llm_config=req.llm_config,
-            style_instructions=req.style_instructions or "",
-            style=req.style or "ste",
-            pages_budget=max(1, min(req.max_pages, 120)),
-            deadline=__import__("time").time() + max(5, min(req.max_minutes, 4320)) * 60,
+            style_instructions=job["instructions"] or "",
+            style=job["style"],
+            pages_budget=job["page_limit"],
+            pages_visited=len(job["sources"]),
+            subquestions=job["outline"],
+            sources=job["sources"],
+            findings=job["findings"],
+            round_no=job["progress"].get("rounds", 0),
+            deadline=job["deadline"].timestamp(),
             search_enabled=layer.has_search,
         )
         flow_mod.WEB = layer
         flow_mod.STATE = None  # bound to the flow's live state inside @start
-        db.log_event(req.run_id, "start", "Research worker picked up the run",
+        worker.log_event("start", "Research worker picked up the run",
                      search_enabled=state.search_enabled, pages_budget=state.pages_budget)
         DeepResearchFlow().kickoff(inputs=state.model_dump())
-        db.set_status(req.run_id, "synthesized")  # Node ingests → finished
     except ResearchCancelled:
-        db.log_event(req.run_id, "cancel", "Run cancelled by user")
-        # keep 'cancelled' status set by the cancel endpoint
-    except Exception as e:  # noqa: BLE001 — surface every failure into the run row
-        log.exception("research run %s failed", req.run_id)
-        db.set_status(req.run_id, "error", error=str(e)[:800])
-        db.log_event(req.run_id, "error", f"Run failed: {str(e)[:200]}")
+        return
+    except Exception as exc:
+        log.warning("Research worker stopped (%s)", type(exc).__name__)
+        try:
+            worker.fail()
+        except ResearchCancelled:
+            return
     finally:
         flow_mod.STATE = None
         flow_mod.WEB = WebLayer()

@@ -4,6 +4,11 @@ import { requireSpace } from '../lib/http.js';
 import { pageActor } from '../mcp/actor.js';
 import { bus } from '../lib/events.js';
 
+// The general feed is shared. A group manager's counts come from the scoped
+// learner report, never another team's assignment or access-change entries.
+export const visibleActivity = (owner: boolean) =>
+  owner ? 'TRUE' : "a.type NOT IN ('procedure_assigned','procedure_group_changed')";
+
 /** Fire-and-forget activity recording; never breaks the parent request. */
 export async function recordActivity(spaceId: string, userId: string, type: string, payload: Record<string, any> = {}) {
   try {
@@ -25,13 +30,14 @@ export async function activityRoutes(app: FastifyInstance) {
   /** Feed + audit trail. `?type=` filters to one event type; .csv is the compliance export. */
   app.get('/spaces/:spaceId/activity', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId))) return;
+    const role = await requireSpace(req, reply, spaceId);
+    if (!role) return;
     const limit = Math.min(Number((req.query as any).limit ?? 50), 200);
     const type = (req.query as any).type as string | undefined;
     const rows = await q(
       `SELECT a.id, a.type, a.payload, a.created_at, u.name AS actor_name, u.email AS actor_email
        FROM activities a JOIN users u ON u.id = a.user_id
-       WHERE a.space_id = $1 AND ($2::text IS NULL OR a.type = $2)
+       WHERE a.space_id = $1 AND ($2::text IS NULL OR a.type = $2) AND ${visibleActivity(role === 'owner')}
        ORDER BY a.created_at DESC LIMIT $3`,
       [spaceId, type || null, limit]
     );
@@ -41,11 +47,12 @@ export async function activityRoutes(app: FastifyInstance) {
   /** Daily counts for the streak heatmap — one activity on a day lights that day. */
   app.get('/spaces/:spaceId/activity/heatmap', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId))) return;
+    const role = await requireSpace(req, reply, spaceId);
+    if (!role) return;
     const rows = await q<{ date: string; events: number }>(
       `SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS date, count(*)::int AS events
-       FROM activities
-       WHERE space_id = $1 AND created_at > now() - interval '372 days'
+       FROM activities a
+       WHERE space_id = $1 AND created_at > now() - interval '372 days' AND ${visibleActivity(role === 'owner')}
        GROUP BY 1 ORDER BY 1`,
       [spaceId]
     );
@@ -76,11 +83,12 @@ export async function activityRoutes(app: FastifyInstance) {
 
   app.get('/spaces/:spaceId/activity.csv', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
-    if (!(await requireSpace(req, reply, spaceId))) return;
+    const role = await requireSpace(req, reply, spaceId);
+    if (!role) return;
     const rows = await q(
       `SELECT a.type, a.payload, a.created_at, u.name AS actor_name, u.email AS actor_email
        FROM activities a JOIN users u ON u.id = a.user_id
-       WHERE a.space_id = $1 ORDER BY a.created_at DESC LIMIT 5000`,
+       WHERE a.space_id = $1 AND ${visibleActivity(role === 'owner')} ORDER BY a.created_at DESC LIMIT 5000`,
       [spaceId]
     );
     const cell = (v: unknown) => {

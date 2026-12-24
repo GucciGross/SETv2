@@ -110,6 +110,7 @@ test('a failed path insert rolls back the page writes and releases the connectio
   const steps: string[] = [];
   connect.mock.mockImplementation(async () => ({
     async query(sql: string) {
+      if (sql.includes("set_config('set.writer'")) { steps.push('writer'); return; }
       if (sql.includes('INSERT INTO training_imports')) return { rowCount: 1 };
       if (sql.includes('UPDATE training_drafts')) { steps.push('consume'); return { rowCount: 1 }; }
       if (sql.includes('INSERT INTO pages')) {
@@ -125,7 +126,7 @@ test('a failed path insert rolls back the page writes and releases the connectio
     release() { steps.push('release'); },
   }));
   assert.equal((await save({ ...draft, draftVersion: 2, lessons: [draft.lessons[1]] })).statusCode, 500);
-  assert.deepEqual(steps, ['BEGIN', 'consume', 'page', 'path', 'ROLLBACK', 'release']);
+  assert.deepEqual(steps, ['BEGIN', 'writer', 'consume', 'page', 'path', 'ROLLBACK', 'release']);
   assert.equal(state.activities, 0);
 });
 
@@ -135,6 +136,7 @@ test('publish rejects a newer draft or a saved draft opened without a version be
   connect.mock.mockImplementation(async () => ({
     async query(sql: string, args: unknown[]) {
       if (sql === 'BEGIN') return;
+      if (sql.includes("set_config('set.writer'")) return;
       if (sql === 'ROLLBACK') { rollbacks.push(sql); return; }
       if (sql.includes('INSERT INTO training_imports')) return { rowCount: 1 };
       if (sql.includes('UPDATE training_drafts')) {
@@ -172,6 +174,11 @@ test('a CSV preview publishes and replays one ordered import with checklists, fo
   connect.mock.mockImplementation(async () => ({
     async query(sql: string, params: string[]) {
       if (sql === 'BEGIN') return;
+      if (sql.includes("set_config('set.writer'")) {
+        const writer = JSON.parse(params[0]);
+        assert.deepEqual([writer.user, writer.key], [userId, requestId]);
+        return;
+      }
       if (sql === 'COMMIT') { commits++; return; }
       if (sql.startsWith('INSERT INTO training_imports')) {
         assert.match(sql, /ON CONFLICT DO NOTHING/);

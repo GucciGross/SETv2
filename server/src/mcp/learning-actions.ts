@@ -31,13 +31,13 @@ export const learningActions: Action[] = [
   },
   {
     name: 'create_document', title: 'Create a Markdown document with a revision', method: 'POST', path: documents,
-    input: z.object({ title: z.string().trim().min(1).max(160), markdown }).strict(), write: true,
+    input: z.object({ title: z.string().trim().min(1).max(160), markdown, requestId: z.string().uuid().optional() }).strict(), write: true,
     description: 'Create a new workspace page and return its Markdown and revision. Check for an existing copy before retrying.',
   },
   {
     name: 'update_document', title: 'Replace Markdown at a reviewed revision', method: 'PATCH', path: documents + '/:documentId',
-    input: z.object({ revision: z.string().regex(/^[0-9a-f]{32}$/), markdown }).strict(), write: true, destructive: true,
-    description: 'Replace the whole live document body only on explicit request. Rich blocks can be lost. Use the revision from read_document. On conflict, review the latest text with the user before retrying.',
+    input: z.object({ revision: z.string().regex(/^[0-9a-f]{32}$/), markdown, baseId: z.string().uuid().optional(), requestId: z.string().uuid().optional() }).strict(), write: true, destructive: true,
+    description: 'Replace live Markdown only on explicit request. Supply revision and history_id as baseId from read_document. Reuse a new requestId UUID on retries. Review conflicts and rich documents in SET.',
   },
   {
     name: 'list_learning_paths', title: 'List live learning paths and my progress', method: 'GET', path: '/spaces/:spaceId/paths',

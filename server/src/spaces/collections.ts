@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PoolClient } from 'pg';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { one, q } from '../db.js';
 import { delegatedUser } from '../lib/delegation.js';
@@ -11,8 +12,11 @@ export const noteInput = z
   .object({ id: uuid, title: name, markdown: z.string().max(120000), revision: z.number().int().min(0) })
   .strict();
 
-export async function accessible(space: string, user: string, agent?: string) {
-  return q<{ id: string; name: string; can_create: boolean; can_edit: boolean }>(
+export async function accessible(space: string, user: string, agent?: string, client?: PoolClient) {
+  type Entry = { id: string; name: string; can_create: boolean; can_edit: boolean };
+  const list = (sql:string,args:unknown[]) => client
+    ? client.query<Entry>(sql,args).then(r=>r.rows) : q<Entry>(sql,args);
+  return list(
     `
  SELECT c.id,c.name,
    m.role IN ('editor','owner') AND (m.role='owner' OR COALESCE(r.can_create,false))
@@ -74,7 +78,7 @@ export async function collectionRoutes(app: FastifyInstance) {
     pages: 'SELECT id,title AS label FROM pages WHERE space_id=$1 AND deleted_at IS NULL',
     databases: 'SELECT id,name AS label FROM databases WHERE space_id=$1',
     learning_paths: 'SELECT id,title AS label FROM learning_paths WHERE space_id=$1',
-    files: 'SELECT id,name AS label FROM files WHERE space_id=$1 AND pending_until IS NULL',
+    files: "SELECT id,details->>'name' AS label FROM file_heads WHERE space_id=$1",
   };
   app.get(base + '/:id/resources', async (req, reply) => {
     const a = await auth(req, reply, true);
@@ -160,7 +164,7 @@ export async function collectionRoutes(app: FastifyInstance) {
     const saved = await one(
       `INSERT INTO collection_grants(collection_id,kind,principal,role_id)
     SELECT r.collection_id,$2,$3,r.id FROM collection_roles r WHERE r.collection_id=$1 AND r.id=$4 AND
-    (($2='agent' AND EXISTS(SELECT 1 FROM workspace_agents WHERE space_id=$5 AND id=$3))
+    (($2='agent' AND EXISTS(SELECT 1 FROM workspace_agents WHERE space_id=$5 AND id=$3 AND revoked_at IS NULL))
     OR ($2='user' AND EXISTS(SELECT 1 FROM memberships WHERE space_id=$5 AND user_id=$3)))
     ON CONFLICT(collection_id,kind,principal) DO UPDATE SET role_id=excluded.role_id RETURNING role_id`,
       [...params, b.roleId, a.spaceId],

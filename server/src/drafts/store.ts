@@ -1,3 +1,4 @@
+import { setWriter } from '../pages/writer.js';
 import type { PoolClient } from 'pg';
 import { one, pool, q } from '../db.js';
 import { activeSpaceSql } from '../lib/cloud-access.js';
@@ -77,6 +78,7 @@ export async function publishCopy(scope: Key, version: number) {
   let pageId: string;
   try {
     await db.query('BEGIN');
+    await setWriter(db);
     const access = await db.query(`SELECT 1 FROM memberships WHERE space_id=$1 AND user_id=$2
       AND (role IN ('owner','editor') OR ((access_rules->>'drafts')::boolean AND (access_rules->>'pages')::boolean)) AND ${activeSpaceSql('space_id')} FOR SHARE`, [spaceId, userId]);
     if (!access.rowCount) throw new DraftError('Editor access required.', 403);

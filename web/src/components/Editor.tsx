@@ -19,7 +19,7 @@ import HighlightExt from '@tiptap/extension-highlight';
 import ImageExt from '@tiptap/extension-image';
 import Youtube from '@tiptap/extension-youtube';
 import { Youtube as YoutubeIcon } from 'lucide-react';
-import { mdToDoc, docToMd } from '../lib/markdown';
+import { mdToDoc, docToMd, type TNode } from '../lib/markdown';
 import { uuid } from '../lib/utils';
 import { api, ApiError } from '../lib/api';
 import EditorSuggestions from './EditorSuggestions';
@@ -174,8 +174,9 @@ export interface EditorHandle {
 
 interface EditorProps {
   markdown: string;
+  content?: TNode;
   readOnly?: boolean;
-  onSave: (md: string) => void;
+  onSave: (md: string, content?: TNode) => void;
   onTyping?: (flush: () => void) => void;
   onWikiClick?: (target: string) => void;
   debounceMs?: number;
@@ -234,8 +235,12 @@ function pageExtensions(readOnly: boolean) {
 }
 
 // Keep writer shortcuts, uploads, autosave and the editable agent bridge unmounted for readers.
-function PageReader({ markdown, onWikiClick }: Pick<EditorProps, 'markdown' | 'onWikiClick'>) {
-  const content = useMemo(() => mdToDoc(markdown), [markdown]);
+function pageDocument(markdown: string, rich?: TNode) {
+  return rich?.type === 'doc' && Array.isArray(rich.content) ? rich : mdToDoc(markdown);
+}
+
+function PageReader({ markdown, content: rich, onWikiClick }: Pick<EditorProps, 'markdown' | 'content' | 'onWikiClick'>) {
+  const content = useMemo(() => pageDocument(markdown, rich), [markdown, rich]);
   const editor = useEditor({
     editable: false,
     shouldRerenderOnTransaction: false,
@@ -257,10 +262,23 @@ function PageReader({ markdown, onWikiClick }: Pick<EditorProps, 'markdown' | 'o
 }
 
 export default function Editor({ readOnly = false, ...props }: EditorProps) {
-  return readOnly ? <PageReader markdown={props.markdown} onWikiClick={props.onWikiClick} /> : <PageEditor {...props} />;
+  return readOnly ? <PageReader markdown={props.markdown} content={props.content} onWikiClick={props.onWikiClick} /> : <PageEditor {...props} />;
 }
 
-function PageEditor({ markdown, onSave, onTyping, onWikiClick, onReady, debounceMs = 700 }: EditorProps) {
+function PageEditor({ markdown, content, onSave, onTyping, onWikiClick, onReady, debounceMs = 700 }: EditorProps) {
+  const lastSavedRef = useRef({ markdown, content });
+  function save(doc: import('@tiptap/pm/model').Node) {
+    const json = doc.toJSON() as TNode;
+    const md = docToMd(json);
+    // Compare through the same schema so default node attributes do not
+    // turn ordinary Markdown into an unreproducible rich document.
+    let rich: TNode | undefined = json;
+    try {
+      if (doc.eq(doc.type.schema.nodeFromJSON(mdToDoc(md)))) rich = undefined;
+    } catch { /* A block outside the Markdown subset needs its full JSON. */ }
+    lastSavedRef.current = { markdown: md, content: rich };
+    onSave(md, rich);
+  }
   const skipNext = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
@@ -301,7 +319,7 @@ function PageEditor({ markdown, onSave, onTyping, onWikiClick, onReady, debounce
 
   const editor = useEditor({
     extensions: pageExtensions(false),
-    content: markdown ? mdToDoc(markdown) : { type: 'doc', content: [{ type: 'paragraph' }] },
+    content: pageDocument(markdown, content),
     editorProps: {
       attributes: { role: 'textbox', 'aria-label': 'Page content', 'aria-multiline': 'true', 'aria-autocomplete': 'list' },
       handleClick: (_view, pos, event) => {
@@ -346,9 +364,7 @@ function PageEditor({ markdown, onSave, onTyping, onWikiClick, onReady, debounce
         if (!timer.current) return;
         clearTimeout(timer.current);
         timer.current = null;
-        const md = docToMd(doc.toJSON() as any);
-        lastSavedRef.current = md;
-        onSave(md);
+        save(doc);
       };
       timer.current = setTimeout(flush, debounceMs);
       onTyping?.(flush);
@@ -356,21 +372,20 @@ function PageEditor({ markdown, onSave, onTyping, onWikiClick, onReady, debounce
   });
 
   // remote updates (collab refresh) — but never clobber with our own save echo
-  const lastSavedRef = useRef<string>(markdown);
   useEffect(() => {
     if (!editor) return;
-    const current = docToMd(editor.getJSON() as any);
-    if (markdown === lastSavedRef.current) return; // echo of our own save
-    lastSavedRef.current = markdown;
-    if (markdown !== current) {
+    if (markdown === lastSavedRef.current.markdown && content === lastSavedRef.current.content) return;
+    lastSavedRef.current = { markdown, content };
+    const next = pageDocument(markdown, content);
+    if (!timer.current) {
       skipNext.current = true;
       const sel = editor.state.selection;
-      editor.commands.setContent(markdown ? (mdToDoc(markdown) as any) : '');
+      editor.commands.setContent(next);
       editor.commands.setTextSelection(Math.min(sel.from, editor.state.doc.content.size));
       requestAnimationFrame(() => (skipNext.current = false));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [markdown]);
+  }, [markdown, content]);
 
   // expose the live editor to the guide agent bridge
   const readyRef = useRef(onReady);
@@ -467,8 +482,7 @@ function PageEditor({ markdown, onSave, onTyping, onWikiClick, onReady, debounce
       editor.chain().focus().updateAttributes(target.type.name, { blockId }).setTextSelection({ from, to }).run();
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
-      lastSavedRef.current = docToMd(editor.getJSON() as any);
-      onSave(lastSavedRef.current);
+      save(editor.state.doc);
     }
     await navigator.clipboard.writeText(blockId);
     editor.chain().focus().setTextSelection({ from, to }).run();

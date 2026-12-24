@@ -15,6 +15,17 @@ function unfinished() {
 }
 
 describe('previewing several training documents', () => {
+  it('keeps an author package together for review without putting editable exercises in an ordinary draft', async () => {
+    const file=new File(['fixture'],'Practice.zip');
+    const practice={review:'b'.repeat(64),activities:[{title:'Cards',library:'H5P.Dialogcards 1.9',
+      lessons:[0],course:false,media:0}],dependencies:['H5P.Dialogcards 1.9'],issues:[],assetCount:0};
+    const read=async()=>({...preview('Parcel desk'),practice});
+    const result=await previewSources([file],undefined,read);
+    expect(result.practice).toEqual(practice);
+    expect(importPayload(result.draft)).not.toHaveProperty('practice');
+    await expect(previewSources([file,file],undefined,read)).rejects.toThrow(/on its own/);
+    await expect(previewSources([file],unfinished(),read)).rejects.toThrow(/on its own/);
+  });
   it('appends Office lessons and course packages sharing a file without duplicating media or replacing rich content', async () => {
     const asset = { id: 'f'.repeat(64), name: 'desk.png', mime: 'image/png', data: 'AQ==' };
     const content = { type: 'doc', content: [{ type: 'image', attrs: { src: 'media/' + asset.id } }] };

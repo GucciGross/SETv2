@@ -3,14 +3,16 @@ import { mergeTool } from '../pages/merges.js';
 import { H5P_TOOLS } from '../h5p/tools.js';
 import { q, one } from '../db.js';
 import crypto from 'node:crypto';
+import { z } from 'zod';
 import { mdToDoc } from '../lib/markdown.js';
 import { bus } from '../lib/events.js';
-import { syncLinks, relinkSpace, savePageContent } from '../pages/routes.js';
+import { createPage, savePageContent } from '../pages/routes.js';
+import { editPage, pageChange, pageHistory } from '../pages/history.js';
 import { retrieve } from '../rag/provider.js';
 import { getProvider } from '../llm/router.js';
 import { generateDeck, createDeckRecord, studySource } from '../study/generate.js';
 import { getSurfaces } from '../surfaces.js';
-import { recordActivity } from '../team/activity.js';
+import { recordActivity, visibleActivity } from '../team/activity.js';
 import { config } from '../config.js';
 import { extractWebText } from '../rag/routes.js';
 import { buildGradebookCsv, listStudyDecks } from '../study/routes.js';
@@ -35,6 +37,13 @@ import { canGrantCredits } from '../lib/privileged-actions.js';
  * descriptions, full JSON Schema inputs (required/enums/descriptions), titles
  * and annotations (readOnlyHint / destructiveHint / idempotentHint).
  */
+
+const editFields = {
+  baseId: { type: 'string', format: 'uuid', description: 'The history_id from get_page_details.' },
+  requestId: { type: 'string', format: 'uuid', description: 'Use a fresh UUID per change and reuse on retry.' },
+};
+const editCheck = (args: unknown) => z.object({ baseId: z.string().uuid().optional(),
+  requestId: z.string().uuid().optional() }).parse(args);
 
 export interface ToolCtx {
   personal?: boolean;
@@ -319,7 +328,8 @@ export const TOOLS: ToolDef[] = [
     async run(args, ctx) {
       return {
         activities: await q(
-          `SELECT a.type, a.payload, a.created_at, u.name AS actor FROM activities a JOIN users u ON u.id = a.user_id WHERE a.space_id = $1 ORDER BY a.created_at DESC LIMIT $2`,
+          `SELECT a.type, a.payload, a.created_at, u.name AS actor FROM activities a JOIN users u ON u.id = a.user_id
+           WHERE a.space_id = $1 AND ${visibleActivity(isOwner(ctx))} ORDER BY a.created_at DESC LIMIT $2`,
           [ctx.spaceId, Math.min(args.limit ?? 25, 100)]
         ),
       };
@@ -363,6 +373,7 @@ export const TOOLS: ToolDef[] = [
         title: { type: 'string', description: 'Page title' },
         markdown: { type: 'string', description: 'Page body in Markdown (headings, lists, tables, [[wiki links]], images)' },
         parentRef: { type: 'string', description: 'Optional parent page id or title to nest under' },
+        requestId: { type: 'string', format: 'uuid', description: 'Reuse this UUID on retry.' },
       },
       required: ['title'],
     },
@@ -375,14 +386,8 @@ export const TOOLS: ToolDef[] = [
         const parent = await pageByRef(ctx, args.parentRef);
         parentId = parent?.id ?? null;
       }
-      const page = await one<any>(
-        `INSERT INTO pages (space_id, parent_id, title, markdown, content, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, title`,
-        [ctx.spaceId, parentId, args.title, args.markdown ?? '', JSON.stringify(mdToDoc(args.markdown ?? '')), ctx.userId]
-      );
-      await syncLinks(page!.id, ctx.spaceId, args.markdown ?? '');
-      await relinkSpace(ctx.spaceId);
-      bus.publish({ spaceId: ctx.spaceId, type: 'page_created', payload: { pageId: page!.id } });
-      void recordActivity(ctx.spaceId, ctx.userId, 'page_created', { pageId: page!.id, title: args.title, via: 'mcp' });
+      const page = await createPage({ spaceId: ctx.spaceId, parentId, title: args.title,
+        markdown: args.markdown ?? '', requestId: editCheck(args).requestId }, ctx.userId);
       return { pageId: page!.id, title: page!.title };
     },
   },
@@ -392,7 +397,7 @@ export const TOOLS: ToolDef[] = [
     description: 'Append Markdown content to the end of an existing page (found by id or exact title).',
     inputSchema: {
       type: 'object',
-      properties: { ref: { type: 'string', description: 'Page id or exact title' }, markdown: { type: 'string', description: 'Markdown to append' } },
+      properties: { ref: { type: 'string', description: 'Page id or exact title' }, markdown: { type: 'string', description: 'Markdown to append' }, ...editFields },
       required: ['ref', 'markdown'],
     },
     annotations: { readOnlyHint: false, idempotentHint: false },
@@ -402,7 +407,9 @@ export const TOOLS: ToolDef[] = [
       const page = await pageByRef(ctx, args.ref);
       if (!page) throw new Error(`Page not found: ${args.ref}`);
       const next = (page.markdown ? page.markdown + '\n\n' : '') + args.markdown;
-      if (!await savePageContent(page.id, ctx.spaceId, { markdown: next, expectedMarkdown: page.markdown }, ctx.userId)) {
+      if (args.baseId || args.requestId) {
+        await editPage(ctx.spaceId, ctx.userId, page.id, { append: args.markdown, ...editCheck(args) }, true);
+      } else if (!await savePageContent(page.id, ctx.spaceId, { markdown: next, expectedMarkdown: page.markdown, markdownOnly: true }, ctx.userId)) {
         throw new Error('Page changed. Read it again before appending.');
       }
       return { pageId: page.id, title: page.title };
@@ -414,7 +421,7 @@ export const TOOLS: ToolDef[] = [
     description: 'Rename a page or change its icon.',
     inputSchema: {
       type: 'object',
-      properties: { ref: { type: 'string', description: 'Page id or exact title' }, title: { type: 'string', description: 'New title' }, icon: { type: 'string', description: 'New icon (single character or short text)' } },
+      properties: { ref: { type: 'string', description: 'Page id or exact title' }, title: { type: 'string', description: 'New title' }, icon: { type: 'string', description: 'New icon (single character or short text)' }, ...editFields },
       required: ['ref'],
     },
     annotations: { readOnlyHint: false },
@@ -424,10 +431,7 @@ export const TOOLS: ToolDef[] = [
       const page = await pageByRef(ctx, args.ref);
       if (!page) throw new Error(`Page not found: ${args.ref}`);
       await assertEdit(ctx.spaceId,ctx.userId,'pages',page.id);
-      if (args.title) await q(`UPDATE pages SET title = $2 WHERE id = $1`, [page.id, args.title]);
-      if (args.icon) await q(`UPDATE pages SET icon = $2 WHERE id = $1`, [page.id, args.icon]);
-      if (args.title) await relinkSpace(ctx.spaceId);
-      bus.publish({ spaceId: ctx.spaceId, type: 'page_updated', payload: { pageId: page.id } });
+      await editPage(ctx.spaceId, ctx.userId, page.id, { title: args.title, icon: args.icon, ...editCheck(args) });
       return { ok: true };
     },
   },
@@ -657,12 +661,7 @@ export const TOOLS: ToolDef[] = [
     async run(args, ctx) {
       const page = await pageByRef(ctx, args.ref);
       if (!page) throw new Error(`Page not found: ${args.ref}`);
-      const versions = await q(
-        `SELECT v.id, v.title, v.agent_id, v.agent_name, v.agent_tool, v.created_at, length(v.markdown) AS size, COALESCE(u.name, '') AS edited_by_name
-         FROM page_versions v LEFT JOIN users u ON u.id = v.edited_by
-         WHERE v.page_id = $1 ORDER BY v.created_at DESC,v.id DESC LIMIT 50 OFFSET $2`,
-        [page.id, Number.isSafeInteger(args.offset)&&args.offset>0?args.offset:0]
-      );
+      const versions = await pageHistory(ctx.spaceId, page.id, Number.isSafeInteger(args.offset) && args.offset > 0 ? args.offset : 0);
       return { versions };
     },
   },
@@ -680,7 +679,7 @@ export const TOOLS: ToolDef[] = [
     async run(args, ctx) {
       const page = await pageByRef(ctx, args.ref);
       if (!page) throw new Error(`Page not found: ${args.ref}`);
-      const v = await one<any>(`SELECT id, title, markdown, created_at FROM page_versions WHERE id::text = $2 AND page_id = $1`, [page.id, args.versionId]);
+      const v = await pageChange(ctx.spaceId, page.id, args.versionId);
       if (!v) throw new Error('Version not found');
       return v;
     },
@@ -691,18 +690,16 @@ export const TOOLS: ToolDef[] = [
     description: 'Restore a page to a previous version. The current content is snapshotted to history first, so the restore itself is undoable.',
     inputSchema: {
       type: 'object',
-      properties: { ref: { type: 'string', description: 'Page id or exact title' }, versionId: { type: 'string', description: 'Version id from list_page_versions' } },
-      required: ['ref', 'versionId'],
+      properties: { ref: { type: 'string', description: 'Page id or exact title' }, versionId: { type: 'string', description: 'Version id from list_page_versions' }, ...editFields },
+      required: ['ref', 'versionId', 'baseId'],
     },
     scope: 'mcp:write',
     async run(args, ctx) {
       if (!canWrite(ctx)) throw new Error('Viewer role cannot write');
       const page = await pageByRef(ctx, args.ref);
       if (!page) throw new Error(`Page not found: ${args.ref}`);
-      const v = await one<{ markdown: string }>(`SELECT markdown FROM page_versions WHERE id::text = $2 AND page_id = $1`, [page.id, args.versionId]);
-      if (!v) throw new Error('Version not found');
-      await savePageContent(page.id, ctx.spaceId, { markdown: v.markdown }, ctx.userId);
-      void recordActivity(ctx.spaceId, ctx.userId, 'page_restored', { pageId: page.id, title: page.title, via: 'mcp' });
+      if (!args.baseId) throw new Error('Compare the latest page and include its history_id as baseId.');
+      await editPage(ctx.spaceId, ctx.userId, page.id, { restore: args.versionId, ...editCheck(args) });
       return { pageId: page.id, restored: true };
     },
   },
@@ -901,7 +898,7 @@ export const TOOLS: ToolDef[] = [
       const events = await q(
         `SELECT a.type, a.payload, a.created_at, u.name AS actor_name, u.email AS actor_email
          FROM activities a JOIN users u ON u.id = a.user_id
-         WHERE a.space_id = $1 AND ($2::text IS NULL OR a.type = $2)
+         WHERE a.space_id = $1 AND ($2::text IS NULL OR a.type = $2) AND ${visibleActivity(isOwner(ctx))}
          ORDER BY a.created_at DESC LIMIT $3`,
         [ctx.spaceId, args.type ?? null, limit]
       );

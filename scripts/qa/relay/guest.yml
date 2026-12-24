@@ -1,0 +1,8 @@
+# Replace only the standby with a disposable second Docker host. The
+# operator inside the VM receives the verified kit, never a host socket.
+services:
+  beta:
+    image: ${DRILL_GUEST:?Use failover.py --kit}
+    tmpfs:
+      - /tmp:mode=1777,size=128m
+    volumes: !reset []

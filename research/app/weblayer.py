@@ -21,6 +21,7 @@ import httpx
 import trafilatura
 
 from .cdp import ChromeTab
+from .crawl import public_host
 
 USER_AGENT = "SET-Research/1.0 (self-hosted knowledge assistant; +https://github.com/GucciGross/SETv2)"
 MIN_DOMAIN_INTERVAL_S = 2.0
@@ -56,19 +57,31 @@ class WebLayer:
             time.sleep(wait)
         self._last_hit[domain] = time.monotonic()
 
+    def permitted(self, url: str) -> bool:
+        try:
+            parsed = urlparse(url)
+            host = parsed.hostname
+            return bool(host and len(url) <= 2048 and parsed.scheme in ("http", "https")
+                        and parsed.netloc.lower() == host and not parsed.fragment
+                        and not any(ord(c) < 33 or c == "\\" for c in url)
+                        and public_host(host) and self._robots_allows(url))
+        except ValueError:
+            return False
+
     def _robots_allows(self, url: str) -> bool:
-        """Direct-fetch paths only (a configured Firecrawl governs itself)."""
         parsed = urlparse(url)
         base = f"{parsed.scheme}://{parsed.netloc}"
         rp = self._robots_cache.get(base)
         if rp is None:
             rp = robotparser.RobotFileParser()
             try:
-                with httpx.Client(timeout=8, follow_redirects=True, headers={"user-agent": USER_AGENT}) as c:
+                with httpx.Client(timeout=8, follow_redirects=False, headers={"user-agent": USER_AGENT}) as c:
                     r = c.get(f"{base}/robots.txt")
+                if r.status_code not in (200, 404, 410):
+                    return False
                 rp.parse(r.text.splitlines() if r.status_code == 200 else [])
             except Exception:
-                rp.parse([])  # unreachable robots → allow
+                return False
             self._robots_cache[base] = rp
         return rp.can_fetch(USER_AGENT, url)
 
@@ -134,16 +147,13 @@ class WebLayer:
         """(title, markdown) or None when blocked/unreachable. Images found on
         the page are exposed via self.last_images for the flow to collect."""
         self.last_images = []
-        if url in self._blocked or self._domain_of(url) in self._domain_blocked:
+        if url in self._blocked or not self.permitted(url) or self._domain_of(url) in self._domain_blocked:
             return None
-        self._throttle(url)
         if self.firecrawl_url:
-            got = self._firecrawl_scrape(url)
-            if got is not None:
-                return got
-        html, _, _ = self._http_get(url)
-        if html:
-            self.last_images = self._page_images(html, url)
+            # A declined scrape never falls through to a different fetcher.
+            result = self.crawl_page(url)
+            return result[:2] if result else None
+        self._throttle(url)
         return self._direct_fetch(url)
 
     def crawl_page(self, url: str):
@@ -173,25 +183,6 @@ class WebLayer:
         except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
             return None
 
-    def _firecrawl_scrape(self, url: str) -> tuple[str, str] | None:
-        try:
-            r = httpx.post(
-                f"{self.firecrawl_url.rstrip('/')}/v1/scrape",
-                headers={"Authorization": f"Bearer {self.firecrawl_key or 'self-hosted'}"},
-                json={"url": url, "formats": ["markdown"], "onlyMainContent": True},
-                timeout=90,
-            )
-            if r.status_code in (402, 403, 429):
-                return None  # quota/blocked — fall through to direct fetch
-            r.raise_for_status()
-            data = r.json().get("data", {})
-            md = data.get("markdown")
-            if md:
-                return (data.get("metadata", {}).get("title") or url, md)
-            return None
-        except Exception:
-            return None
-
     def _direct_fetch(self, url: str) -> tuple[str, str] | None:
         if not self._robots_allows(url):
             self._blocked.add(url)
@@ -199,6 +190,7 @@ class WebLayer:
         html, final_url, ctype = self._http_get(url)
         if html is None:
             return None
+        self.last_images = self._page_images(html, url)
         extracted = self._extract(html, final_url)
         if extracted and len(extracted[1]) >= MIN_EXTRACT_CHARS:
             return extracted
@@ -342,7 +334,7 @@ class WebLayer:
     def _http_get(self, url: str) -> tuple[str | None, str, str]:
         try:
             with httpx.Client(
-                timeout=FETCH_TIMEOUT_S, follow_redirects=True, headers={"user-agent": USER_AGENT}
+                  timeout=FETCH_TIMEOUT_S, follow_redirects=False, headers={"user-agent": USER_AGENT}
             ) as c:
                 r = c.get(url)
             if r.status_code != 200 or len(r.content) > MAX_BYTES:

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { editMarkdown, importPayload, sourceError, splitLesson, startDraft, textLimit, validateDraft } from './trainingImport';
+import { editLessonText, editMarkdown, importPayload, markdownChanges, sourceError, splitLesson, startDraft, textLimit, validateDraft } from './trainingImport';
+import { mdToDoc, nodeToMd } from './markdown';
 
 const preview = {
   title: 'Lab orientation', warnings: [],
@@ -7,6 +8,24 @@ const preview = {
 };
 
 describe('training import', () => {
+  it('edits one matching run, keeps untouched rich blocks and previews specific conversion losses', () => {
+    const doc = mdToDoc('Same\n\nSame\n\n| Label | Tray |\n| --- | --- |\n| Red | A |');
+    const run = doc.content![1].content![0];
+    run.marks = [{ type: 'bold' }, { type: 'underline' }];
+    const row = doc.content![2].content![1];
+    row.content![0].attrs!.colspan = 2;
+    row.content!.pop();
+    const edit = editLessonText(doc, run, 'Revised');
+    expect(doc.content![1].content![0].text).toBe('Same');
+    expect(edit.content.content![0]).toBe(doc.content![0]);
+    expect(edit.content.content![2]).toBe(doc.content![2]);
+    expect(edit.content.content![1].content![0]).toEqual({ ...run, text: 'Revised' });
+    expect(edit.markdown).toBe(nodeToMd(edit.content));
+    expect(edit.markdown).toContain('Same\n\n**Revised**');
+    expect(markdownChanges({ title: 'Sheet', ...edit })).toEqual(expect.arrayContaining(['underline', 'merged cells']));
+    expect(editLessonText(doc, run, '').content.content![1].content).toEqual([]);
+  });
+
   it('checks extension and file size before uploading', () => {
     const size = 10 * 1024 * 1024;
     for (const name of ['guide.DOCX', 'deck.PPTX', 'guide.pdf', 'guide.md', 'guide.markdown', 'guide.txt', 'course.CSV', 'course.tsv']) {

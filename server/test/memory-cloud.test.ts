@@ -142,6 +142,7 @@ test('Dropbox paginates, filters siblings and stops on a moved file or revision 
     return new Response(null, { status: 409 });
   });
   const files = await client.files({ ...fixture, id: folder.id });
+  assert.equal(files[0].id,file.id);
   assert.deepEqual(
     files.map((f) => f.path),
     ['Sky.md'],

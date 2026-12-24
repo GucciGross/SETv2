@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { studyLinks } from './procedureStudy.js';
 import { presentedSession } from '../auth/session.js';
 import { pool } from '../db.js';
-import { delegatedUser, pairedBrowser } from '../lib/delegation.js';
+import { delegatedUser, pairedBrowser, phoneRead } from '../lib/delegation.js';
 import { requireSpace } from '../lib/http.js';
 import { mcpActor } from '../mcp/actor.js';
 import { gradeAttempt, normalizeQuizItems, stripAnswers } from '../study/quiz.js';
@@ -132,7 +132,8 @@ type Scope = { spaceId: string; releaseId: string };
 async function personal(req: FastifyRequest, reply: FastifyReply, spaceId: string, report = false) {
   reply.header('Cache-Control', 'private, no-store');
   if (!await requireSpace(req, reply, spaceId, report ? 'editor' : 'viewer')) return false;
-  if (mcpActor.getStore() || (!pairedBrowser(req) && (delegatedUser(req) || presentedSession(req)?.userId !== req.user!.id))) {
+  const personalRead = !report && phoneRead(req);
+  if (mcpActor.getStore() || (!personalRead && !pairedBrowser(req) && (delegatedUser(req) || presentedSession(req)?.userId !== req.user!.id))) {
     reply.code(403).send({ error: 'Open this task in your personal SET session.' });
     return false;
   }
@@ -191,7 +192,11 @@ export async function decisionRoutes(app: FastifyInstance) {
     const sql = selection + `,r.markdown,f.forms,v.snapshot->'lessons' AS lessons,${studyLinks('e')} AS study` + source + ' AND e.release_id=$3';
     if (req.method === 'GET') {
       const { rows } = await pool.query<Row>(sql, args);
-      return rows.length ? { task: task(rows[0]) } : missing(reply);
+      if (!rows.length) return missing(reply);
+      // Phones paired through Connect may read the assigned lessons. Keep
+      // scored forms, responses and any submissions in the personal client.
+      if (phoneRead(req)) rows[0].forms = undefined;
+      return { task: task(rows[0]) };
     }
     const parsed = submission.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Invalid procedure response.' });

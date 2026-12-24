@@ -32,7 +32,13 @@ test('standalone consolidation, retries and agent revision history in PostgreSQL
       table('007_security_activity', 'activities') +
       ');' +
       sql('024_share_links') +
-      sql('123_page_merges'),
+      sql('123_page_merges') +
+      sql('008_mcp') +
+      sql('021_page_versions') +
+      sql('122_workspace_agents') +
+      sql('124_collections') +
+      'CREATE TABLE comments(page_id uuid);CREATE TABLE files (' + table('001_init','files') + ');' +
+      sql('111_attachment_storage') + sql('127_resource_rules') + sql('152_knowledge_revisions') + sql('153_merge_reviews'),
   );
   const q = (sql, args) => db.query(sql, args);
   t.mock.method(pool, 'query', q);
@@ -65,7 +71,7 @@ test('standalone consolidation, retries and agent revision history in PostgreSQL
       method: 'POST',
       url: '/spaces/' + spaceId + '/merges/' + id,
       headers: { authorization: 'Bearer ' + token },
-      payload: { state },
+      payload: { state, ...(state === 'approved' && {digest:(await q("SELECT review->>'digest' AS digest FROM page_merges WHERE id=$1",[id])).rows[0].digest}) },
     });
     assert.equal(res.statusCode, code, res.body);
     return res.json();
@@ -91,14 +97,6 @@ test('standalone consolidation, retries and agent revision history in PostgreSQL
   await q("update pages set markdown='Changed' where id=$1", [result.pageId]);
   await decide(p3.id, 'undone', 409);
   assert.equal(await count(), 1);
-  await db.exec(
-    sql('008_mcp') +
-      sql('021_page_versions') +
-      sql('122_workspace_agents') +
-      sql('124_collections') +
-      'CREATE TABLE files(id uuid);' +
-      sql('127_resource_rules'),
-  );
   for (const [i, client] of ['Hermes', 'Codex', 'Hermes'].entries()) {
     await q('insert into mcp_tokens(user_id,space_id,client_id,token_hash) values($1,$2,$3,$4)', [
       userId,
@@ -107,8 +105,24 @@ test('standalone consolidation, retries and agent revision history in PostgreSQL
       String(i),
     ]);
   }
+  await db.exec(sql('132_agent_operations').split('-- A new binding')[0]);
+  await q("update workspace_agents set policy='observe',allowed_tools='{read_page}' where client_id='Hermes'");
+  const legacy = (await q("select id from workspace_agents where client_id='Hermes'")).rows[0].id;
+  const oldCollection = (await q("insert into knowledge_collections(space_id,name) values($1,'Existing') returning id",[spaceId])).rows[0].id;
+  const oldRole = (await q("insert into collection_roles(collection_id,name,can_create,can_edit) values($1,'Read',false,false) returning id",[oldCollection])).rows[0].id;
+  await q("insert into collection_grants values($1,$2,$3,'agent')",[oldCollection,oldRole,legacy]);
+  await db.exec(sql('154_agent_installations'));
   const agents = (await q('select * from workspace_agents order by client_id')).rows;
-  assert.equal(agents.length, 2);
+  assert.equal(agents.length, 3);
+  assert.ok(agents.some(a=>a.id===legacy));
+  for (const a of agents.slice(1)) {
+    assert.equal(a.policy,'observe');
+    assert.deepEqual(a.allowed_tools,['read_page']);
+    assert.equal((await accessible(spaceId,userId,a.id))[0].can_edit,false);
+  }
+  assert.equal((await q("select count(distinct agent_id)::int n from mcp_tokens")).rows[0].n,3);
+  await q('delete from knowledge_collections where id=$1',[oldCollection]);
+  await q("update workspace_agents set policy='granted',allowed_tools=null");
   const actor = { id: agents[1].id, name: 'Hermes', tool: 'append_to_page', spaceId, userId };
   const save = (expectedMarkdown: string, markdown: string) =>
     mcpActor.run(actor, () =>
@@ -118,6 +132,7 @@ test('standalone consolidation, retries and agent revision history in PostgreSQL
   assert.equal(await save('old', 'incorrect'), false);
   const history = (await q('select * from page_versions order by created_at desc')).rows;
   assert.equal(history.length, 55);
+  assert.equal((await q("SELECT count(*)::int n FROM knowledge_revisions JOIN page_versions USING(id) WHERE kind='page'")).rows[0].n, 55);
   const base = '/spaces/' + spaceId + '/collections';
   async function call(suffix: string, body?: object, code = 200) {
     const response = await app.inject({

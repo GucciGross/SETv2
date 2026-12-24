@@ -1,3 +1,4 @@
+import { setWriter } from '../pages/writer.js';
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -19,7 +20,9 @@ import {
   materialize,
   importBytes,
 } from './trainingSchema.js';
-import { exportPackage, readCourseFile } from './coursePackage.js';
+import { authorPackage, exportPackage, readCourseFile, readCourseUpload } from './coursePackage.js';
+import { attachPractice, describePractice, discardPractice, stagePractice, type Transfer, type StagedExercise } from './practicePackage.js';
+import { digest } from '../files/storage.js';
 import { stageAttachment } from '../files/attachments.js';
 
 export { trainingSchema };
@@ -68,15 +71,16 @@ export function prepare(lessons: { markdown: string }[]) {
 // A concurrent retry waits on the unique request key. The winner commits the
 // pages, links, ordered path and receipt together, with no automatic assignment.
 type Staged = Awaited<ReturnType<typeof stageAttachment>>;
-async function createTraining(spaceId: string, userId: string, body: Training) {
+async function createTraining(spaceId: string, userId: string, body: Training, transfer?: Transfer) {
   const key = [spaceId, userId, body.requestId];
-  const hash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
+  const hash = createHash('sha256').update(JSON.stringify(body)).update(transfer?.digest??'').digest('hex');
   const staged: Staged[] = [];
+  const practice: StagedExercise[] = [];
   const rich =
     body.assets?.length || body.lessons.some((l) => l.content)
       ? prepareRichLessons(body.lessons, body.assets)
       : null;
-  if (rich?.files.length) {
+  if (rich?.files.length || transfer) {
     // Do not charge quota a second time when retrying after a lost response.
     const prior = await pool.query(
       `SELECT lp.*, lp.due_date::text AS due_date FROM training_imports ti
@@ -95,9 +99,17 @@ async function createTraining(spaceId: string, userId: string, body: Training) {
     }
     const lessons = rich ? materialize(rich.lessons, locations) : body.lessons;
     const content = rich ? lessons.map((l) => JSON.stringify(l.content)) : prepare(lessons);
-    return await commitTraining(spaceId, userId, { ...body, lessons }, content, hash, staged);
+    if (transfer) {
+      try { await stagePractice(spaceId,transfer,lessons.length,practice); }
+      catch (error) {
+        if (error instanceof DocumentError) throw error;
+        throw new DocumentError('An exercise could not be validated in Studio. Check its content and libraries. No path was created.');
+      }
+    }
+    return await commitTraining(spaceId, userId, { ...body, lessons }, content, hash, staged, practice);
   } finally {
     for (const pending of staged) await pending.discard().catch(() => {});
+    await discardPractice(spaceId,practice);
   }
 }
 
@@ -108,11 +120,13 @@ async function commitTraining(
   content: string[],
   hash: string,
   staged: Staged[],
+  practice: StagedExercise[],
 ) {
   const key = [spaceId, userId, body.requestId];
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    await setWriter(client, { user: userId, key: body.requestId, hash });
     const claimed = await client.query(
       `INSERT INTO training_imports (space_id, created_by, request_id, body_hash)
        VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
@@ -180,6 +194,7 @@ async function commitTraining(
       `INSERT INTO learning_paths (space_id, title, description, items) VALUES ($1, $2, $3, $4) RETURNING *`,
       [spaceId, body.title, body.description, JSON.stringify(items)],
     );
+    await attachPractice(client,spaceId,userId,path.id,items.map(i=>i.pageId),practice);
     await client.query(
       'UPDATE training_imports SET path_id = $4 WHERE space_id = $1 AND created_by = $2 AND request_id = $3',
       [...key, path.id],
@@ -187,6 +202,7 @@ async function commitTraining(
     // A lost COMMIT response could mean the files are already visible.
     // Leave any remaining hidden reservations to the expiry cleanup.
     staged.length = 0;
+    practice.length = 0;
     await client.query('COMMIT');
     return { path, created: true };
   } catch (error) {
@@ -197,12 +213,13 @@ async function commitTraining(
   }
 }
 
-export async function importTraining(spaceId: string, userId: string, body: Training) {
-  const result = await createTraining(spaceId, userId, body);
+export async function importTraining(spaceId: string, userId: string, body: Training, transfer?:Transfer) {
+  const result = await createTraining(spaceId, userId, body,transfer);
   if (result.created) {
     const { path } = result;
     bus.publish({ spaceId, type: 'page_created', payload: { pageId: path.items[0].pageId } });
-    void recordActivity(spaceId, userId, 'training_imported', { pathId: path.id, lessons: path.items.length });
+    void recordActivity(spaceId, userId, 'training_imported', { pathId: path.id, lessons: path.items.length,
+      ...(transfer && { practiceDrafts:transfer.activities.length }) });
   }
   return result;
 }
@@ -217,6 +234,24 @@ export async function trainingRoutes(app: FastifyInstance) {
       if (!(await requireSpace(req, reply, spaceId))) return;
       if (!(await requireSurface(reply, spaceId, 'paths'))) return;
       reply.header('Cache-Control', 'private, no-store');
+      const options=z.object({version:z.enum(['1','2']).default('1'),review:z.string().regex(/^[a-f0-9]{64}$/).optional()})
+        .safeParse(req.query);
+      if (!options.success) return reply.code(400).send({error:'Unknown course package version.'});
+      if (options.data.version==='2') {
+        if (!await requireSpace(req,reply,spaceId,'editor','training') || !await requireSpace(req,reply,spaceId,'editor','h5p')) return;
+        try {
+          const file=await authorPackage(spaceId,pathId,editionId,req.user!);
+          if (!file) return reply.code(404).send({error:'Course or edition not found.'});
+          if (!options.data.review) return file.summary;
+          if (options.data.review!==file.summary.review || file.summary.issues.length)
+            return reply.code(409).send({error:'Review the current draft placements and library requirements before export.'});
+          const data=await file.build();
+          return reply.type('application/zip').header('Content-Disposition','attachment; filename="edition-'+file.number+'-practice.zip"').send(data);
+        } catch (error) {
+          return reply.code(400).send({error:error instanceof DocumentError ? error.message :
+            'A practice draft or local media file is unavailable. Check the attached activities in H5P Studio.'});
+        }
+      }
       try {
         const file = await exportPackage(spaceId, pathId, editionId);
         if (!file) return reply.code(404).send({ error: 'Course or edition not found.' });
@@ -239,12 +274,18 @@ export async function trainingRoutes(app: FastifyInstance) {
     try {
       reply.header('Cache-Control', 'private, no-store');
       const file = await readUpload(req, 36);
-      if (/\.zip$/i.test(file.filename)) return readCourseFile(file);
+      if (/\.zip$/i.test(file.filename)) {
+        const {preview,practice}=readCourseUpload(file);
+        if (!practice) return preview;
+        if (!await requireSpace(req,reply,spaceId,'editor','h5p')) return;
+        const summary=await describePractice(spaceId,req.user!,practice);
+        return {...preview,practice:{...summary,review:digest(file.data)}};
+      }
       if (file.data.length > 10 * 1024 * 1024)
         return reply.code(413).send({ error: 'Choose a document no larger than 10 MiB.' });
       if (/\.json$/i.test(file.filename)) return readCourseFile(file);
       const preview = await previewDocument(file, { rich: true });
-      if (preview.assets?.length) prepareRichLessons(preview.lessons, preview.assets);
+      if (preview.assets?.length || preview.lessons.some(lesson => lesson.content)) prepareRichLessons(preview.lessons, preview.assets);
       return preview;
     } catch (error) {
       if (error instanceof app.multipartErrors.RequestFileTooLargeError) {
@@ -253,6 +294,33 @@ export async function trainingRoutes(app: FastifyInstance) {
       return reply
         .code(400)
         .send({ error: error instanceof DocumentError ? error.message : 'Upload one readable document.' });
+    }
+  });
+
+  // Recheck the exact bytes reviewed, the new workspace and installed libraries.
+  // Raw H5P parameters never enter the ordinary draft or generation endpoints.
+  app.post<{Params:Params}>('/spaces/:spaceId/training/import-package',async (req,reply)=>{
+    const {spaceId}=req.params;
+    if (!await requireSpace(req,reply,spaceId,'editor','training') ||
+        !await requireSpace(req,reply,spaceId,'editor','h5p') || !await requireSurface(reply,spaceId,'paths')) return;
+    reply.header('Cache-Control','private, no-store');
+    const input=z.object({requestId:z.string().uuid(),review:z.string().regex(/^[a-f0-9]{64}$/),version:z.literal('2')}).safeParse(req.query);
+    if (!input.success || !req.isMultipart()) return reply.code(400).send({error:'Review a version 2 course ZIP before importing.'});
+    try {
+      const file=await readUpload(req,36);
+      if (input.data.review!==digest(file.data)) return reply.code(409).send({error:'The ZIP changed. Review it again.'});
+      const {preview,practice}=readCourseUpload(file);
+      if (!practice) throw new DocumentError('Use the standard course import for this file.');
+      if ((preview.assets?.length || practice.assets.length) && !await requireSpace(req,reply,spaceId,'editor','files')) return;
+      const {warnings,...course}=preview;
+      const result=await importTraining(spaceId,req.user!.id,{...course,requestId:input.data.requestId},
+        {...practice,user:req.user!,digest:input.data.review});
+      if (!result.path) return reply.code(409).send({error:'Import ID already used. Check the destination path.'});
+      return {path:result.path,practiceDrafts:practice.activities.length};
+    } catch (error) {
+      if (error instanceof app.multipartErrors.RequestFileTooLargeError) return reply.code(413).send({error:'Choose a course ZIP up to 36 MiB.'});
+      if (error instanceof DocumentError) return reply.code(400).send({error:error.message});
+      throw error;
     }
   });
 

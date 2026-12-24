@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import AdmZip from 'adm-zip';
-import { packageCourse, readCourseFile } from '../src/learning/coursePackage.js';
+import { packageCourse, readCourseFile, readCourseUpload } from '../src/learning/coursePackage.js';
 import {
   hasRichLesson,
   importDoc,
@@ -38,6 +38,25 @@ function archive(manifest: unknown = info, entries: Record<string, Buffer> = { [
   return { filename, data: zip.toBuffer() };
 }
 
+test('author packages validate every reference, bind placements and never silently degrade to a lesson import', () => {
+  const path='images/tray.png';
+  const item={title:'Label',language:'en',license:'U',library:'H5P.Dialogcards 1.9',
+    dependencies:[{machineName:'H5P.Dialogcards',majorVersion:1,minorVersion:9}],
+    params:{dialogs:[{text:'Tray?',answer:'Green',image:{path,mime:image.mime}}]},
+    media:[{path,id}],course:true,lessons:[0]};
+  const v2={...info,format:'set-course-bundle/2',activities:[item]};
+  assert.throws(()=>readCourseFile(archive(v2)),/author package/);
+  const {preview,practice}=readCourseUpload(archive(v2));
+  assert.deepEqual(preview.assets,[image]);
+  assert.deepEqual(practice,{activities:[item],assets:[image]});
+  for(const change of [
+    {lessons:[1]}, {lessons:[0,0]}, {course:false,lessons:[]}, {publishedRevision:1},
+    {params:{launchToken:'authority'}}, {params:{text:'/api/h5p/runtime/invalid/play'}},
+    {params:{path:'../image.png'}}, {media:[{path,id:'f'.repeat(64)}]},
+    {media:[]}, {dependencies:[{...item.dependencies[0],script:'code.js'}]},
+  ]) assert.throws(()=>readCourseUpload(archive({...v2,activities:[{...item,...change}]})));
+});
+
 test('media references preserve their roles, are deduplicated, and resolve to new workspace files', () => {
   const preview = readCourseFile(archive());
   assert.deepEqual(preview.assets, [image]);
@@ -49,6 +68,30 @@ test('media references preserve their roles, are deduplicated, and resolve to ne
   assert.equal(nodeToMd(lesson.content), lesson.markdown);
   assert.equal(prepareRichLessons([{ title: 'Revised', markdown: 'Done' }], [image]).files.length, 0);
   assert.equal(trainingSchema.safeParse({ ...course, requestId: crypto.randomUUID() }).success, false);
+});
+
+test('one edited paragraph preserves order, merged cells, recall pairs and shared captioned media', () => {
+  const lessons = ['Pack', 'Ship'].map(title => {
+    const content = mdToDoc('Read.\n\n| Desk | Tray |\n| --- | --- |\n| Pickup | |\n\n![Seal ' + title + '](media/' + id + ')');
+    const row = content.content![1].content![1];
+    row.content![0].attrs!.colspan = 2;
+    row.content!.pop();
+    content.content![0].content![0].marks = [{ type: 'underline' }];
+    return { title, content, markdown: nodeToMd(content), note: 'At the desk', recall: { question: 'Which step?', answer: title } };
+  });
+  const imported = readCourseFile(archive({ ...info, course: { ...course, lessons } }));
+  const before = structuredClone(imported.lessons);
+  const first = imported.lessons[0];
+  first.content!.content![0].content![0].text = 'Read carefully.';
+  first.markdown = nodeToMd(first.content!);
+  const checked = prepareRichLessons(imported.lessons, imported.assets);
+  assert.equal(checked.files.length, 1);
+  assert.deepEqual(checked.files[0].data, bytes);
+  assert.deepEqual(checked.lessons[1], before[1]);
+  assert.deepEqual(checked.lessons[0].content!.content!.slice(1), before[0].content!.content!.slice(1));
+  assert.deepEqual(checked.lessons[0].content!.content![0].content![0].marks, [{ type: 'underline' }]);
+  assert.deepEqual(checked.lessons.map(l => [l.title, l.note, l.recall]), lessons.map(l => [l.title, l.note, l.recall]));
+  assert.throws(() => prepareRichLessons(imported.lessons, []), /Missing/);
 });
 
 test('rich-only formatting and visible links survive a new export, with external players converted to links', async () => {

@@ -1,0 +1,65 @@
+# Private outage drill. No service publishes a host port.
+x-relay: &relay
+  image: ${DRILL_IMAGE:?Use the disposable drill runner}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pull_policy: never
+
+services:
+  alpha:
+    <<: *relay
+    environment: {SET_RELAY_DOMAIN: alpha.example.test}
+    volumes: [first:/app/data]
+  beta:
+    <<: *relay
+    environment: {SET_RELAY_DOMAIN: beta.example.test}
+    volumes: [second:/app/data]
+  proxy:
+    image: node:22-bookworm-slim
+    command: [tail, -f, /dev/null]
+    volumes: [trust:/trust]
+    tmpfs: [/private]
+    dns: ["${DRILL_NET}.53"]
+    networks:
+      default:
+        ipv4_address: ${DRILL_NET}.53
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: set
+      POSTGRES_DB: set
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U set -d set]
+      interval: 1s
+      retries: 30
+  workspace:
+    image: ${DRILL_API:?Use a disposable workspace image}
+    pull_policy: never
+    environment:
+      DATABASE_URL: postgres://set:${POSTGRES_PASSWORD:?}@db:5432/set
+      JWT_SECRET: ${JWT_SECRET:?}
+      SET_DEPLOYMENT_MODE: self-hosted
+      SET_RELAY_DOMAIN: ${DRILL_DOMAIN:-}
+      SET_RELAY_CLOUD_URL: ${DRILL_ORIGIN:-}
+      NODE_EXTRA_CA_CERTS: /trust/ca.crt
+      REGISTRATION_OPEN: "1"
+      TELEMETRY_ENABLED: "0"
+      HOST: 0.0.0.0
+      DATA_DIR: /app/data
+    depends_on:
+      db: {condition: service_healthy}
+    volumes: [trust:/trust:ro, content:/app/data]
+    dns: ["${DRILL_NET}.53"]
+networks:
+  default:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${DRILL_NET}.0/24
+volumes:
+  first:
+  second:
+  trust:
+  content:

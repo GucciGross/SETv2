@@ -21,7 +21,7 @@ fixture = """<!doctype html>
 window.H5PIntegration = {contents: {'cid-1': {library: 'LIBRARY'}}};
 document.querySelector('button').onclick = event => event.target.dataset.checked = 'yes';
 window.addEventListener('load', () => {
-  parent.postMessage({source: 'set-h5p', nonce: 'fixture-only', type: 'ready'}, location.origin);
+  parent.postMessage({source: 'set-h5p', nonce: 'fixture-only', type: 'ready', canResume: !'LIBRARY'.includes('Unknown')}, location.origin);
 });
 </script></body></html>"""
 
@@ -97,6 +97,7 @@ def exercise(browser, mobile, role, library):
     check = player.get_by_role('button', name='Check')
     expect(check).to_be_visible()
     expect(studio.get_by_text('Loading interactive content…')).to_have_count(0)
+    expect(studio.get_by_text('This activity can’t save your place.', exact=False)).to_have_count(int('Unknown' in library))
     assert launches and all(body == {'mode': 'preview' if editor else 'play'} for body in launches)
     count = len(launches)
     check.press('Enter')

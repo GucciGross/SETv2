@@ -4,15 +4,19 @@ import { pool } from '../src/db.js';
 import { runAgentLoop } from '../src/agents/engine.js';
 import { getTool } from '../src/agents/tools.js';
 import { ApprovalGates, approvalGates } from '../src/agents/approvals.js';
+import { approvalStore } from './helpers/approval-store.js';
 
+const store = approvalStore();
 for (const outcome of ['approve', 'reject', 'expired', 'cancelled', 'revoked'] as const) {
   test(`agent loop: ${outcome} preserves approval policy and prevents unapproved fallback writes`, async () => {
     const spaceId = crypto.randomUUID(), userId = crypto.randomUUID(), runId = crypto.randomUUID();
+    await store.seed(userId,spaceId,runId);
     const calls: string[] = [], events: { type: string; payload: any }[] = [], persisted: any[] = [];
     const abort = new AbortController();
     let providerCalls = 0, role = 'editor';
-    const gates = new ApprovalGates(outcome === 'expired' ? 10 : 1000);
+    const gates = new ApprovalGates(outcome === 'expired' ? 10 : 3000, 10);
     const query = mock.method(pool, 'query', (async (sql: string, params: any[] = []) => {
+      if (sql.includes('copilot_approvals')) return store.query(sql,params);
       if (sql.startsWith('UPDATE agent_runs') && sql.includes('tool_log')) persisted.push(JSON.parse(params[3]));
       return { rows: sql.includes('INSERT INTO agent_runs') ? [{ id: runId }]
         : sql.includes('FROM providers') ? [{ base_url: 'http://fixture.invalid', chat_model: 'fixture' }]
@@ -39,7 +43,7 @@ for (const outcome of ['approve', 'reject', 'expired', 'cancelled', 'revoked'] a
             if (outcome === 'cancelled') abort.abort();
             else if (outcome !== 'expired') {
               if (outcome === 'revoked') role = 'viewer';
-              gates.decide(runId, payload.callId, outcome === 'reject' ? 'reject' : 'approve');
+              void gates.decide(runId, payload.callId, userId, spaceId, outcome === 'reject' ? 'reject' : 'approve');
             }
           }
         },

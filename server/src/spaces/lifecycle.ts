@@ -56,6 +56,8 @@ export function lifecycleRoutes(app: FastifyInstance) {
           await db.query(`DELETE FROM collection_grants g USING knowledge_collections c
             WHERE g.collection_id=c.id AND c.space_id=$1 AND ((g.kind='user' AND g.principal=$2)
             OR (g.kind='agent' AND g.principal IN (SELECT id FROM workspace_agents WHERE space_id=$1 AND user_id=$2)))`, ids);
+          await db.query(`UPDATE workspace_agents SET policy='paused',revoked_at=now(),api_id=NULL,api_session=NULL,api_expires_at=NULL
+            WHERE space_id=$1 AND user_id=$2 AND revoked_at IS NULL`, ids);
           await db.query("UPDATE mcp_tokens SET status='revoked' WHERE space_id=$1 AND user_id=$2", ids);
           await db.query('DELETE FROM workspace_members WHERE space_id=$1 AND user_id=$2', ids);
         } else {

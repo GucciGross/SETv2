@@ -1,0 +1,45 @@
+# Disposable worker tests. Only the web proxy is reachable from loopback.
+services:
+  db:
+    image: pgvector/pgvector@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    environment: [POSTGRES_PASSWORD, POSTGRES_USER=set, POSTGRES_DB=set]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U set -d set]
+      interval: 1s
+      retries: 40
+    tmpfs: [/var/lib/postgresql/data]
+  server:
+    build:
+      context: ../../../server
+      target: runtime
+    environment:
+      DATABASE_URL: postgres://set:${POSTGRES_PASSWORD:?}@db:5432/set
+      JWT_SECRET: ${JWT_SECRET:?}
+      HOST: 0.0.0.0
+      DATA_DIR: /app/data
+      WEB_ORIGIN: http://127.0.0.1:${SET_TEST_PORT:?}
+      APP_URL: http://127.0.0.1:${SET_TEST_PORT:?}
+      TELEMETRY_ENABLED: '0'
+      COPILOTKIT_TELEMETRY_DISABLED: 'true'
+      REGISTRATION_OPEN: '1'
+      SET_DEPLOYMENT_MODE: self-hosted
+    depends_on:
+      db: {condition: service_healthy}
+  research:
+    build:
+      context: ../../../research
+      dockerfile: test.Dockerfile
+    environment:
+      DATABASE_URL: postgres://set:${POSTGRES_PASSWORD:?}@db:5432/set
+      SET_DISPOSABLE_TEST: '1'
+    depends_on:
+      db: {condition: service_healthy}
+    command: [python, test_worker.py]
+  web:
+    build: ../../../web
+    ports: ["127.0.0.1:${SET_TEST_PORT:?}:80"]
+    depends_on: [server]
+    networks: [default, loopback]
+networks:
+  default: {internal: true}
+  loopback:

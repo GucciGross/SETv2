@@ -12,7 +12,7 @@ const targets: Record<string, string> = {
   db_views: "SELECT 'databases',database_id FROM db_views WHERE id=$1",
   databases: "SELECT 'databases',$1::uuid",
   learning_paths: "SELECT 'learning_paths',$1::uuid",
-  files: "SELECT 'files',$1::uuid",
+  files: "SELECT 'files',$1::uuid UNION SELECT 'files',series_id FROM files WHERE id=$1 AND series_id IS NOT NULL",
   share_links: "SELECT 'pages',page_id FROM share_links WHERE id=$1",
 };
 export async function allowEdit(space: string, user: string, kind: string, id: string, delegated = false, client?: PoolClient) {

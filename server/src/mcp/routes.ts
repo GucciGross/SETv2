@@ -1,5 +1,7 @@
 import {remoteMcp} from '../relay/dispatch.js';
-import {allowed,reviewable} from '../operations/core.js';
+import {allowed,reviewable,tx} from '../operations/core.js';
+import { presentedSession } from '../auth/session.js';
+import { delegatedUser, pairedBrowser } from '../lib/delegation.js';
 import {opsUri,opsStamp} from '../operations/alerts.js';
 import {subscribeRoutes,subscribe,stamp,knowledgeUri} from './subscriptions.js';
 import { z } from 'zod';
@@ -104,8 +106,8 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         }, () => tool.run(args, { userId: auth.userId, spaceId: auth.spaceId, role: auth.role, server: req.server, request: req }));
         const duration = Date.now() - started;
         void q(
-          `INSERT INTO mcp_calls (user_id, space_id, client_id, tool, ok, duration_ms) VALUES ($1,$2,$3,$4,true,$5)`,
-          [auth.userId, auth.spaceId, auth.clientId, name, duration]
+          `INSERT INTO mcp_calls (user_id, space_id, client_id, tool, ok, duration_ms,agent_id) VALUES ($1,$2,$3,$4,true,$5,$6)`,
+          [auth.userId, auth.spaceId, auth.clientId, name, duration,auth.agentId]
         ).catch(() => {});
         void touchToken(auth.token, auth.userId, auth.clientId);
         return {
@@ -120,9 +122,9 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
       } catch (e: any) {
         const duration = Date.now() - started;
         void q(
-          `INSERT INTO mcp_calls (user_id, space_id, client_id, tool, ok, duration_ms, error) VALUES ($1,$2,$3,$4,false,$5,$6)`,
+          `INSERT INTO mcp_calls (user_id, space_id, client_id, tool, ok, duration_ms, error,agent_id) VALUES ($1,$2,$3,$4,false,$5,$6,$7)`,
           [auth.userId, auth.spaceId, auth.clientId, name ?? 'unknown', duration,
-            draft ? 'Private draft request failed' : e.message ?? String(e)]
+            draft ? 'Private draft request failed' : e.message ?? String(e),auth.agentId]
         ).catch(() => {});
         // tool execution errors are RESULTS (isError), not protocol errors
         return {
@@ -163,7 +165,7 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         return {jsonrpc:'2.0',id,result:{contents:[{uri,mimeType:'application/json',text:JSON.stringify({revision})}]}};
       }
       if(uri===knowledgeUri){
-        const revision=await stamp(auth.spaceId,auth.userId,auth.agentId);
+        const revision=await stamp(auth.spaceId,auth.userId,auth.agentId,allowed(auth,'recall_memory',true));
         return {jsonrpc:'2.0',id,result:{contents:[{uri,mimeType:'application/json',text:JSON.stringify({revision})}]}};
       }
       if (uri === 'set://mytasks') {
@@ -272,6 +274,11 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
   }
 }
 
+function human(req: FastifyRequest) {
+  return !mcpActor.getStore() && !remoteMcp.getStore() && (pairedBrowser(req)
+    || (!delegatedUser(req) && !!req.user && presentedSession(req)?.userId === req.user.id));
+}
+
 export async function mcpRoutes(app: FastifyInstance) {
   // ---- MCP endpoint (Streamable HTTP) ----
   app.post('/mcp', async (req, reply) => {
@@ -350,7 +357,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpAudit'))) return;
     const rows = await q(
-      `SELECT l.tool, l.ok, l.duration_ms, l.error, l.created_at, c.client_name, u.name AS user_name
+      `SELECT l.tool, l.ok, l.duration_ms, l.error, l.created_at, l.agent_id, c.client_name, u.name AS user_name
        FROM mcp_calls l LEFT JOIN mcp_clients c ON c.client_id = l.client_id
        LEFT JOIN users u ON u.id = l.user_id
        WHERE l.space_id = $1 ORDER BY l.created_at DESC LIMIT 200`,
@@ -363,7 +370,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpAudit'))) return;
     const rows = await q(
-      `SELECT t.id, t.client_id, c.client_name, t.scope, t.status, t.created_at, t.last_used_at
+      `SELECT t.id, t.agent_id, t.client_id, c.client_name, t.scope, t.status, t.created_at, t.last_used_at
        FROM mcp_tokens t LEFT JOIN mcp_clients c ON c.client_id = t.client_id
        WHERE t.space_id = $1 AND t.status = 'active' ORDER BY t.last_used_at DESC NULLS LAST`,
       [spaceId]
@@ -374,6 +381,7 @@ export async function mcpRoutes(app: FastifyInstance) {
   app.post('/spaces/:spaceId/mcp/tokens/:tokenId/revoke', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpRevoke'))) return;
+    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
     await q(`UPDATE mcp_tokens SET status = 'revoked' WHERE id = $1 AND space_id = $2`, [(req.params as any).tokenId, spaceId]);
     return { ok: true };
   });
@@ -382,12 +390,14 @@ export async function mcpRoutes(app: FastifyInstance) {
     const { spaceId } = req.params as { spaceId: string };
     if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpAudit'))) return;
     const agents = await q(
-      `SELECT a.id, a.label, a.policy,a.allowed_tools,a.review_tools, c.client_name, u.name AS sponsor,
-              count(t.id) FILTER (WHERE t.status = 'active') AS grants, max(t.last_used_at) AS last_used
+      `SELECT a.id, a.label, a.policy,a.allowed_tools,a.review_tools, coalesce(c.client_name,'Content API') AS client_name, u.name AS sponsor,
+              a.revoked_at,a.installed_at,a.api_expires_at,a.synced_at,cardinality(a.sync_conflicts) AS conflicts,
+              count(t.id) FILTER (WHERE t.status = 'active') + CASE WHEN a.api_id IS NOT NULL AND a.api_expires_at>now() THEN 1 ELSE 0 END AS grants,
+              max(t.last_used_at) AS last_used
        FROM workspace_agents a JOIN users u ON u.id = a.user_id
        LEFT JOIN mcp_clients c ON c.client_id = a.client_id
-       LEFT JOIN mcp_tokens t ON t.space_id = a.space_id AND t.user_id = a.user_id AND t.client_id = a.client_id
-       WHERE a.space_id = $1 GROUP BY a.id, c.client_name, u.name ORDER BY last_used DESC NULLS LAST, a.id`,
+       LEFT JOIN mcp_tokens t ON t.agent_id=a.id
+       WHERE a.space_id = $1 GROUP BY a.id, c.client_name, u.name ORDER BY a.revoked_at NULLS FIRST,last_used DESC NULLS LAST,a.installed_at DESC,a.id`,
       [spaceId]);
     return { agents,reviewable,tools:TOOLS.map(t=>t.name) };
   });
@@ -395,12 +405,29 @@ export async function mcpRoutes(app: FastifyInstance) {
   app.patch('/spaces/:spaceId/mcp/agents/:id', async (req, reply) => {
     const { spaceId, id } = req.params as { spaceId: string; id: string };
     if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpAgents'))) return;
+    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
     const body = z.object({ label: z.string().trim().max(80), policy: z.enum(['granted', 'observe', 'pages', 'paused']),allowedTools:z.array(z.string().refine(n=>TOOLS.some(t=>t.name===n))).max(512).nullable().optional(),reviewTools:z.array(z.string().refine(n=>reviewable.includes(n))).max(10).optional() }).strict().parse(req.body);
     const saved = await one(
-      `UPDATE workspace_agents SET label = NULLIF($3, ''), policy = $4,allowed_tools=CASE WHEN $5 THEN $6 ELSE allowed_tools END,review_tools=coalesce($7,review_tools) WHERE id = $1 AND space_id = $2 RETURNING id`,
+      `UPDATE workspace_agents SET label = NULLIF($3, ''), policy = $4,allowed_tools=CASE WHEN $5 THEN $6 ELSE allowed_tools END,review_tools=coalesce($7,review_tools) WHERE id = $1 AND space_id = $2 AND revoked_at IS NULL RETURNING id`,
       [z.string().uuid().parse(id), spaceId, body.label, body.policy,body.allowedTools!==undefined,body.allowedTools,body.reviewTools]);
     if (!saved) return reply.code(404).send({ error: 'Agent not found' });
     await q("INSERT INTO agent_events(space_id,user_id,agent,action,note) VALUES($1,$2,$3,'policy_changed',$4)",[spaceId,req.user!.id,id,JSON.stringify({policy:body.policy,allowed:body.allowedTools,review:body.reviewTools})]);
+    return { ok: true };
+  });
+
+  app.post('/spaces/:spaceId/mcp/agents/:id/revoke', async (req, reply) => {
+    const { spaceId, id } = z.object({spaceId:z.string().uuid(),id:z.string().uuid()}).parse(req.params);
+    if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpRevoke'))) return;
+    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
+    await tx(async db => {
+      const revoked = await db.query(`UPDATE workspace_agents SET policy='paused',revoked_at=now(),
+        api_id=NULL,api_session=NULL,api_expires_at=NULL
+        WHERE id=$1 AND space_id=$2 AND revoked_at IS NULL`, [id,spaceId]);
+      if (!revoked.rowCount) return;
+      await db.query("UPDATE mcp_tokens SET status='revoked' WHERE agent_id=$1 AND status='active'", [id]);
+      await db.query("DELETE FROM collection_grants WHERE kind='agent' AND principal=$1", [id]);
+      await db.query("INSERT INTO agent_events(space_id,user_id,agent,action) VALUES($1,$2,$3,'installation_revoked')", [spaceId,req.user!.id,id]);
+    });
     return { ok: true };
   });
 

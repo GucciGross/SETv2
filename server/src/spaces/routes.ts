@@ -24,7 +24,10 @@ export async function spaceRoutes(app: FastifyInstance) {
     const user = await requireUser(req, reply);
     if (!user) return;
     const rows = await q(
-      `SELECT s.*, m.role, m.custom_roles, m.overrides, a.roles, a.defaults
+      `SELECT s.*, m.role, m.custom_roles, m.overrides, a.roles, a.defaults,
+        m.role='viewer' AND EXISTS (SELECT 1 FROM procedure_group_members p
+          WHERE p.space_id=m.space_id AND p.user_id=m.user_id AND p.membership_version=m.membership_version
+            AND (p.report OR p.assign)) AS "procedureManager"
        FROM spaces s JOIN memberships m ON m.space_id = s.id
        LEFT JOIN workspace_access a ON a.space_id=s.id
        WHERE m.user_id = $1 ORDER BY s.created_at`,

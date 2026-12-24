@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, Download, Upload, X } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
-import { lessonLimit, sourceError, sourceFormats, sourceTypes, textLimit, type TrainingDraft, type TrainingPreview } from '../lib/trainingImport';
+import { lessonLimit, sourceError, sourceFormats, sourceTypes, textLimit, type PracticeSummary, type TrainingDraft, type TrainingPreview } from '../lib/trainingImport';
 import { previewSources, trainingSheetCsv, type SourceResult } from '../lib/trainingSources';
 
 interface Preview {
@@ -9,6 +9,7 @@ interface Preview {
   warnings: string[];
 }
 interface Props {
+  onPractice?: (file:File,summary:PracticeSummary,preview:Preview)=>void;
   endpoint: string;
   existing?: Preview;
   onChange: (dirty: boolean) => void;
@@ -34,7 +35,7 @@ Each kit needs a numbered case, a reading light and a charging cable.
 Q: A kit comes back without its cable. What should you do?
 A: Put the kit on the incomplete shelf and note the missing cable in the shift log.`;
 
-export default function TrainingSources({ endpoint, existing, onChange, onReady, onCancel }: Props) {
+export default function TrainingSources({ endpoint, existing, onChange, onReady, onCancel, onPractice }: Props) {
   const formatId = useId();
   const [showFormat, setShowFormat] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
@@ -131,7 +132,11 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
         ready.push(files.length ? source : { ...source, name: 'Pasted text' });
         if (ready.length < batch.length) setProgress({ ready: [...ready], failed: false });
       });
-      if (!controller.signal.aborted) onReady(result, ready);
+      if (controller.signal.aborted) return;
+      if (result.practice) {
+        if (!onPractice) throw Error('Open Import training to review this author package with its exercises.');
+        onPractice(batch[0],result.practice,result);
+      } else onReady(result, ready);
     } catch (e) {
       if (controller.signal.aborted) return;
       setError(e instanceof Error ? e.message : 'Could not read this document.');

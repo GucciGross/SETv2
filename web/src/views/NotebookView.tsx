@@ -274,7 +274,9 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
           <NotebookChat notebookId={nbId} spaceId={spaceId} sources={sources} />
         </div>
         {tab === 'views' && <KnowledgeViews notebookId={nbId!} spaceId={spaceId!} />}
-        {tab === 'h5p' && <H5PCollection spaceId={spaceId!} placement={{ kind: 'notebook', id: nbId! }} />}
+        {tab === 'h5p' && <div className="h-full overflow-y-auto px-4 pb-8 max-w-4xl mx-auto">
+          <H5PCollection spaceId={spaceId} placement={{ kind: 'notebook', id: nbId }} sources={sources} />
+        </div>}
         {tab === 'study' && <StudyGenerator notebookId={nbId!} spaceId={spaceId!} />}
       </div>
 

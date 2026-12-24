@@ -30,12 +30,12 @@ async function fixture(t: TestContext) {
       ? [{ client_name: 'Test client' }] : [] };
     if (sql.includes('FROM memberships')) return { rows: values[0] !== userId ? []
       : values[1] === spaceId ? [{ role: access.role }] : values[1] === viewer ? [{ role: 'viewer' }] : [] };
-    if (sql.includes('INSERT INTO mcp_tokens')) return { rows: [] };
     if (sql.includes('UPDATE mcp_tokens') && sql.includes('refresh_hash')) {
-      if (used.has(values[0])) return { rows: [] };
-      used.add(values[0]);
-      return { rows: [{ id: randomUUID() }] };
+      if (used.has(values[6])) return { rows: [] };
+      used.add(values[6]);
+      return { rows: [{ agent_id: randomUUID() }] };
     }
+    if (sql.includes('INSERT INTO mcp_tokens')) return { rows: [{ agent_id: randomUUID() }] };
     throw new Error('Unexpected SQL in OAuth fixture');
   });
   await app.register(mcpDiscovery);

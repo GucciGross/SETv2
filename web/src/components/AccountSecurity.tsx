@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, clearToken } from '../lib/api';
 import { useApp } from '../stores/app';
 import { PasswordField } from '../views/PublicEntry';
+import { SignInMethods } from './SignInMethods';
 
 const actions = {
   password: ['Change password', 'Changing your password signs you out of all SET sessions and cancels unused reset links and recovery codes.'],
@@ -50,7 +51,7 @@ export default function AccountSecurity() {
     } catch (err: any) { fail(err.message); }
     finally { setBusy(false); }
   }
-  return <form className="max-w-xl text-sm" onSubmit={submit}>
+  return <><SignInMethods/><form className="max-w-xl text-sm" onSubmit={submit}>
     <p className="mb-5 leading-relaxed text-set-dim">These settings apply to <strong className="text-set-text">{user?.email}</strong> across all workspaces. For single sign-on, manage your provider password with your organization.</p>
     <fieldset disabled={busy} className="min-w-0 space-y-5">
       <label className="block font-medium">Account action
@@ -81,5 +82,5 @@ export default function AccountSecurity() {
         <Link to="/reset" className="py-3 underline underline-offset-4">Reset password</Link>
       </div>
     </fieldset>
-  </form>;
+  </form></>;
 }

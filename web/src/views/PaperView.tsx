@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { ResearchEvidence, sourceUrl, useResearchRun } from '../components/ResearchEvidence';
 import { useParams, Link } from 'react-router-dom';
 import { marked } from 'marked';
 import { api } from '../lib/api';
@@ -11,24 +12,59 @@ import { ArrowLeft, Printer, BookOpen } from 'lucide-react';
  * Print-optimized — Ctrl-P produces a clean PDF.
  */
 
-const md = (s: string) => ({ __html: marked.parse(s ?? '', { async: false }) as string });
+// Keep document structure, text and safe links. Images may only reference this
+// run's authenticated assets and never load straight from imported HTML.
+function render(text:string,id:string) {
+  const template=document.createElement('template');
+  template.innerHTML=marked.parse(text,{async:false}) as string;
+  for (const node of template.content.querySelectorAll('*')) {
+    const tag=node.localName;
+    if (node.namespaceURI!=='http://www.w3.org/1999/xhtml' ||
+      !/^(p|h[1-6]|ul|ol|li|em|strong|del|blockquote|pre|code|table|thead|tbody|tr|th|td|br|hr|sup|a|img)$/.test(tag)) {
+      node.replaceWith(document.createTextNode(node.textContent || ''));
+      continue;
+    }
+    const href=node.getAttribute('href') ?? '', src=node.getAttribute('src') ?? '', alt=node.getAttribute('alt') ?? '';
+    for (const attr of [...node.attributes]) node.removeAttribute(attr.name);
+    if (tag==='a') {
+      const safe=sourceUrl(href);
+      if (safe) {node.setAttribute('href',safe);node.setAttribute('rel','noreferrer');node.setAttribute('target','_blank');}
+    }
+    if (tag==='sup') {
+      node.className='cite';
+      const jump=document.createElement('a');
+      jump.textContent=node.textContent; jump.href='#research-evidence'; jump.title='Check source passages';
+      node.replaceChildren(jump);
+    }
+    if (tag==='img') {
+      if (src.startsWith('/api/research/'+id+'/assets/') && /^[\w-]+\.(png|jpg|jpeg)$/.test(src.slice(('/api/research/'+id+'/assets/').length))) {
+        node.setAttribute('data-figure',src.slice(4));
+        node.setAttribute('alt',alt);
+      } else node.replaceWith(document.createTextNode(alt));
+    }
+  }
+  return template.innerHTML;
+}
 
 export default function PaperView() {
   const { spaceId, runId } = useParams();
-  const [run, setRun] = useState<any>(null);
-  const [error, setError] = useState<string | null>(null);
+  const {run,error}=useResearchRun(runId);
+  const body=useRef<HTMLDivElement>(null);
+  const paper=useMemo(()=>buildPaper(run),[run?.id,run?.report_md,run?.revision]);
 
-  useEffect(() => {
-    if (!runId) return;
-    setRun(null);
-    setError(null);
-    api.get(`/research/${runId}`)
-      .then((r) => setRun(r.run))
-      .catch((e) => setError(e?.message ?? 'Could not load this run'));
-  }, [runId]);
-
-  // runs on the first render while `run` is still null — buildPaper handles it
-  const paper = useMemo(() => buildPaper(run), [run]);
+  useEffect(()=>{
+    let closed=false;
+    const urls:string[]=[];
+    body.current?.querySelectorAll<HTMLImageElement>('img[data-figure]').forEach(async img=>{
+      try {
+        const response=await api.raw(img.dataset.figure!);
+        if (!response.ok || !/^image\/(png|jpeg)$/.test(response.headers.get('content-type') ?? '')) return;
+        const data=await response.blob();
+        if (!closed) {img.src=URL.createObjectURL(data);urls.push(img.src);}
+      } catch { /* Keep the descriptive alt text when access is unavailable. */ }
+    });
+    return ()=>{closed=true;urls.forEach(url=>URL.revokeObjectURL(url));};
+  },[paper]);
 
   if (error) return (
     <div className="p-8 text-set-dim">
@@ -40,6 +76,7 @@ export default function PaperView() {
     </div>
   );
   if (!run) return <div className="p-8 text-set-dim">Loading paper…</div>;
+  if (run.changed) return <p className="p-8 text-set-dim" role="alert">A source changed or was removed. Run the research again before using the report.</p>;
   if (!run.report_md) return (
     <div className="p-8 text-set-dim">
       No report yet — <Link className="underline" to={`/app/space/${spaceId}/research/${runId}`}>view the run</Link>.
@@ -47,7 +84,7 @@ export default function PaperView() {
   );
 
   return (
-    <div className="paper-shell min-h-full bg-set-bg">
+    <div ref={body} className="paper-shell min-h-full bg-set-bg">
       {/* Screen chrome (hidden on print) */}
       <div className="print:hidden sticky top-0 z-10 bg-set-panel/95 backdrop-blur border-b border-set-border">
         <div className="max-w-3xl mx-auto px-4 py-2.5 flex items-center gap-3">
@@ -86,6 +123,7 @@ export default function PaperView() {
         {/* Body */}
         <div className="paper-prose" dangerouslySetInnerHTML={{ __html: paper.body }} />
 
+        {run.revision && <ResearchEvidence key={run.revision} id={run.id} revision={run.revision}/>}
         {/* References */}
         {paper.references.length > 0 && (
           <section className="mt-10 pt-6 border-t border-set-border">
@@ -93,9 +131,9 @@ export default function PaperView() {
             <ol className="space-y-1.5">
               {paper.references.map((ref: any, i: number) => (
                 <li key={i} className="text-xs text-set-dim leading-relaxed flex gap-2">
-                  <span className="set-mono-num text-set-accent/80 shrink-0">[{i + 1}]</span>
+                  <span className="set-mono-num text-set-accent/80 shrink-0">[{ref.ordinal}]</span>
                   <span className="min-w-0">
-                    <a href={ref.uri ?? '#'} target="_blank" rel="noreferrer" className="text-set-text/80 hover:text-set-accent break-all">
+                    <a href={sourceUrl(ref.uri)} target="_blank" rel="noreferrer" className="text-set-text/80 hover:text-set-accent break-all">
                       {ref.name || ref.uri}
                     </a>
                   </span>
@@ -144,11 +182,11 @@ function buildPaper(run: any) {
   const used = new Set<number>();
   const bodyMd = mdText.replace(/\[S(\d+)\]/g, (_m, n) => {
     const idx = parseInt(n, 10) - 1;
-    if (idx >= 0 && idx < sources.length) {
+    if (sources.some((s:any)=>s.ordinal===idx+1)) {
       used.add(idx);
       return `<sup class="cite">[${idx + 1}]</sup>`;
     }
-    return '';
+    return '[S' + n + ' missing]';
   });
 
   // strip the TL;DR block from body (it's the abstract now)
@@ -163,21 +201,20 @@ function buildPaper(run: any) {
     // re-apply citation remap for this path
     body = body.replace(/\[S(\d+)\]/g, (_m, n) => {
       const idx = parseInt(n, 10) - 1;
-      return idx >= 0 && idx < sources.length ? `<sup class="cite">[${idx + 1}]</sup>` : '';
+      return sources.some((s:any)=>s.ordinal===idx+1) ? `<sup class="cite">[${idx + 1}]</sup>` : '[S' + n + ' missing]';
     });
   }
 
   // references list: sources actually cited (or all, if few)
-  const refIdxs = used.size > 0 ? [...used].sort((a, b) => a - b) : sources.map((_: any, i: number) => i);
-  const references = refIdxs.map((i: number) => sources[i]).filter(Boolean);
+  const references = sources.filter((s:any)=>!used.size || used.has(s.ordinal-1));
 
   const wordCount = mdText.split(/\s+/).filter(Boolean).length;
   const mins = run.progress?.pages_budget ? `${run.progress.pages_visited ?? 0} pages read` : '';
 
   return {
     title,
-    abstract: abstract ? String(marked.parse(abstract, { async: false })) : '',
-    body: String(marked.parse(body, { async: false })),
+    abstract: abstract ? render(abstract,run.id) : '',
+    body: render(body,run.id),
     references,
     wordCount,
     duration: mins,

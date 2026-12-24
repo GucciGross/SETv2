@@ -14,6 +14,7 @@ import { ContentError } from './editions.js';
 import { approvedProcedures, procedureConflicts } from './procedureImpact.js';
 import { repair, targetSchema } from './repairs.js';
 import { learnerFollowUp } from './learners.js';
+import { groupDirectory, groupScope, saveGroup, type GroupScope } from './groups.js';
 
 // Include everyone with an opportunity to respond, even if they never opened
 // My Tasks. A quiz score uses only submitted decisions, with coverage alongside.
@@ -29,7 +30,7 @@ function stageStats(stage: 'immediate' | 'delayed', alias: 'i' | 'd') {
     'total',coalesce(sum(cardinality(${alias}.answers)),0)) AS ${stage}`;
 }
 
-async function overview(db: PoolClient, space: string, user: string, owner: boolean) {
+async function overview(db: PoolClient, space: string, user: string, owner: boolean, scope?: GroupScope) {
   const { rows: procedures } = await db.query(
     `SELECT g.release_id AS "releaseId",g.path_id AS "pathId",coalesce(p.changed,g.page_id) AS "pageId",
        r.edition_id AS "editionId",r.title,r.approved_at AS "approvedAt",
@@ -49,6 +50,7 @@ async function overview(db: PoolClient, space: string, user: string, owner: bool
      LEFT JOIN procedure_onboarding o ON o.release_id=g.release_id
      LEFT JOIN procedure_decision_forms f ON f.release_id=g.release_id
      LEFT JOIN procedure_enrollments e ON e.release_id=g.release_id
+       AND ($2::uuid[] IS NULL OR e.user_id=ANY($2::uuid[]))
      LEFT JOIN procedure_responses a ON a.release_id=e.release_id AND a.user_id=e.user_id AND a.stage='ack'
      LEFT JOIN procedure_responses i ON i.release_id=e.release_id AND i.user_id=e.user_id AND i.stage='immediate'
      LEFT JOIN procedure_responses d ON d.release_id=e.release_id AND d.user_id=e.user_id AND d.stage='delayed'
@@ -56,8 +58,16 @@ async function overview(db: PoolClient, space: string, user: string, owner: bool
      GROUP BY g.release_id,g.path_id,g.page_id,r.id,v.id,
        p.changed,p.ready,o.release_id,f.release_id
      ORDER BY r.approved_at DESC,g.release_id`,
-    [space],
+    [space, scope ? [...scope.report.keys()] : null],
   );
+  if (scope) {
+    const canReport = scope.groups.some(g => g.report);
+    return {
+      limited: true, canApprove: false, canReport, canAssign: scope.groups.some(g => g.assign),
+      procedures: procedures.map(({ releaseId, title, approvedAt, assigned, acknowledged, immediate, delayed }) =>
+        ({ releaseId, title, approvedAt, ...(canReport && { assigned, acknowledged, immediate, delayed }) })),
+    };
+  }
   const { rows: pending } = await db.query(
     `SELECT p.id,p.path_id AS "pathId",lp.title,u.name author FROM procedure_proposals p
      JOIN learning_paths lp ON lp.id=p.path_id AND lp.space_id=p.space_id JOIN users u ON u.id=p.author
@@ -107,11 +117,12 @@ async function checkGuidance(db: PoolClient, space: string, release: string) {
 
 export function alignmentRoutes(app: FastifyInstance) {
   const base = '/spaces/:spaceId/alignment';
-  async function handle(req: FastifyRequest, reply: FastifyReply, mode: 'overview' | 'guidance' | 'repair' | 'learners') {
+  async function handle(req: FastifyRequest, reply: FastifyReply, mode: 'overview' | 'guidance' | 'repair' | 'learners' | 'groups') {
     reply.header('Cache-Control', 'private, no-store');
     const { spaceId, releaseId } = req.params as { spaceId: string; releaseId?: string };
     const write = req.method === 'POST';
-    const role = await requireSpace(req, reply, spaceId, write || mode === 'repair' ? 'owner' : 'editor');
+    const role = await requireSpace(req, reply, spaceId,
+      mode === 'groups' || mode === 'repair' ? 'owner' : mode === 'guidance' ? 'editor' : 'viewer');
     if (!role || !(await requireSurface(reply, spaceId, 'paths'))) return;
     const user = req.user!.id;
     if (mcpActor.getStore() || delegatedUser(req) || presentedSession(req)?.userId !== user)
@@ -128,15 +139,19 @@ export function alignmentRoutes(app: FastifyInstance) {
         [spaceId, user, role],
       );
       if (!member.rowCount) throw new ContentError(403, 'Check your current access.');
+      const scope = role === 'viewer' || (role === 'owner' && mode === 'learners' && !write)
+        ? await groupScope(db, spaceId, user, role === 'owner', write) : undefined;
       let result;
-      if (mode === 'repair') result = await repair(db, targetSchema.parse(req.params), user, write, req.body);
-      else if (mode === 'overview') result = await overview(db, spaceId, user, role === 'owner');
+      if (mode === 'groups') result = write ? await saveGroup(db, spaceId, user, req.body) : await groupDirectory(db, spaceId);
+      else if (mode === 'repair') result = await repair(db, targetSchema.parse(req.params), user, write, req.body);
+      else if (mode === 'overview') result = await overview(db, spaceId, user, role === 'owner', scope);
       else {
         const release = z.string().uuid().toLowerCase().parse(releaseId);
         result = mode === 'guidance' ? await checkGuidance(db, spaceId.toLowerCase(), release)
-          : await learnerFollowUp(db, spaceId, release, user, role === 'owner', write, req.body);
+          : await learnerFollowUp(db, spaceId, release, user, role === 'owner', write, req.body, scope);
       }
       await db.query('COMMIT');
+      if (write && mode === 'groups') bus.publish({ spaceId, type: 'access_changed', payload: {} });
       if (write && (mode === 'repair' || (result && 'added' in result && result.added)))
         bus.publish({ spaceId, type: 'training_changed', payload: {} });
       return result;
@@ -153,6 +168,10 @@ export function alignmentRoutes(app: FastifyInstance) {
     }
   }
   app.get(base, (req, reply) => handle(req, reply, 'overview'));
+  app.route({
+    method: ['GET', 'POST'], url: base + '/groups',
+    handler: (req, reply) => handle(req, reply, 'groups'),
+  });
   app.get(base + '/:releaseId/guidance', (req, reply) => handle(req, reply, 'guidance'));
   app.route({
     method: ['GET', 'POST'],

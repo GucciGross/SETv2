@@ -82,6 +82,8 @@ try {
   check('viewer launch cannot save', (await call('POST', playBase + '/save', body)).status === 403);
   check('runtime cannot cross content ids', (await call('GET', playBase + '/content/9999999999999/content.json')).status === 403);
   const statePath = `${playBase}/contentUserData/${rev.content_id}/state/0`;
+  const attempts = async () => (await one('SELECT count(*)::int AS n FROM quiz_attempts WHERE space_id=$1', [testSpace])).n;
+  const beforePractice = await attempts();
   check('save private resume state', (await call('POST', statePath, { data: '{"progress":1}', invalidate: 1, preload: 1 })).status === 200);
   check('resume state round-trips', (await call('GET', statePath)).json.data === '{"progress":1}');
   check('cannot impersonate another learner', (await call('GET', `${statePath}?asUserId=${owner.id}`)).status === 403);
@@ -89,6 +91,7 @@ try {
   check('invalid practice result is rejected', (await call('POST', playBase + '/finishedData', { contentId: rev.content_id, score: 4, maxScore: 2, opened: 10, finished: 20 })).status === 422);
   const results = (await call('GET', `/h5p/activities/${activity.id}/results`, undefined, viewer)).json;
   check('practice is explicitly non-authoritative', results.authoritative === false && results.results.length === 1, results);
+  check('practice did not create an assessed attempt', await attempts() === beforePractice);
   const edit2 = (await call('POST', `/h5p/activities/${activity.id}/launch`, { mode: 'edit' })).json.url.replace(/\/editor$/, '');
   const changed = structuredClone(body); changed.params.metadata.title = 'Private second draft'; changed.params.params.text = 'Version two';
   check('editing creates a second revision', (await call('POST', edit2 + '/save', changed)).json.activity?.draftRevision === 2);

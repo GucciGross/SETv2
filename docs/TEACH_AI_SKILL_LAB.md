@@ -2,7 +2,21 @@
 
 SET should teach the person and their AI from the same knowledge, without creating a second content silo. A robotics learner should be able to collect their lessons and demonstrations, capture how they model a part in Blender, and turn the demonstrated procedure into a portable skill an authorized Codex/MCP client can use in Blender and Unreal.
 
-This change implements the **selected notebook evidence → validated draft → review → portable skill bundle** slice. It does not claim video understanding, model-weight training, or successful execution in either application.
+Teach AI accepts indexed notebook sources or a human demonstration. Both produce inactive candidates for review. SET does not train model weights or run the resulting skill in either application.
+
+## Record a human demonstration
+
+A reviewer reading a transcript alone has to guess what appeared on screen each time the speaker skips an action. In **Notebooks → Teach AI**, choose **Record a demonstration**. Use a personal login with both skill and teaching permissions. Select a notebook, describe the application version and settings, then confirm that you have permission to share the window. Use synthetic examples whenever possible.
+
+1. Select one application window in the browser picker. SET rejects screens, tabs, audio tracks and sources it cannot identify as a window. Keep the recording controls visible while you work. No keys, mouse events or microphone audio are recorded.
+2. Choose **Take frame** at each step you want to show. SET holds up to eight stills in the current tab for up to an hour of recording. **Pause** disconnects the window. **Resume** asks for a window again and marks the gap. **Stop** ends capture and opens local review. **Discard** clears the unsaved demonstration.
+3. Drag across private regions or choose **Hide top fifth**. The selected pixels are replaced with black. Recheck the actual result before including that frame. A mask applies to one frame. Remove any frame that cannot safely be shared. Describe the observed action and visible result, and optionally enter a transcript excerpt at the frame time. Mark steps you missed and suggestions separately.
+4. Give the skill a name and goal. Confirm the selected frames and text are safe to share, then save. SET builds a draft from these observations without calling an AI provider. A failed upload retains the selection while the tab stays open. Retry the same selection to recover the original candidate if the response was lost.
+5. Open **Inspect frame** on each step to compare the time, action, transcript excerpt and result. Use **Suggest a correction** to propose a different action, outcome or check. The original frame and observations stay available. The new candidate requires a fresh review of every frame before personal approval. Existing downloads and previous approvals remain tied to their own revisions.
+
+The browser provides the [window picker](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia). SET checks [displaySurface on the selected track](https://developer.mozilla.org/en-US/docs/Web/API/MediaStreamTrack/getSettings) and [stops its tracks](https://developer.mozilla.org/en-US/docs/Web/API/MediaStreamTrack/stop) on pause, stop, discard and navigation. Use HTTPS or localhost. If the browser cannot identify a window, use written teaching material. The companion's agent reports and screenshot history are separate. The recorder cannot invoke its capture or input tools.
+
+Migration 159 stores a single evidence set for the related revisions. The server checks each bounded RGB frame, time, mask and pause interval. It rejects a nonblack pixel in a marked area. Reviewers remain responsible for recognizing private content outside those areas. Only authorized personal sessions can list, inspect, change, review or export these demonstration drafts. They are excluded from MCP, notebook indexing and public file routes. Deleting the final linked revision or the notebook removes the stored demonstration. The text bundle carries source fingerprints, timestamps, observations, gaps and suggested-correction labels. It omits image pixels and transcript excerpts. Human descriptions are claims to review. A still cannot establish every action that occurred between frames.
 
 ## Use the implemented workflow
 
@@ -42,6 +56,8 @@ All HTTP endpoints live under `/api/spaces/:spaceId/skill-drafts` and use the ex
 | --- | --- |
 | GET collection | Most recent 50 summaries and caller edit capability |
 | POST collection | Compile selected sources into a new inactive draft |
+| POST `/demonstrations` | Create an inactive candidate from selected human evidence with permission and a retry ID |
+| GET `/:id/demonstration` | Check and inspect the original redacted frames, times and reported actions |
 | GET `/:id` | Read a workspace-scoped draft |
 | POST `/:id/revisions` | Save a validated new revision; requires expectedHash |
 | POST `/:id/review` | Approve exact hash with acknowledgeUnverified=true |
@@ -49,7 +65,7 @@ All HTTP endpoints live under `/api/spaces/:spaceId/skill-drafts` and use the ex
 | DELETE `/:id` | Remove this stored draft, not notebook sources |
 | GET `/:id/export.zip` | Recheck approval, integrity and evidence before ZIP export |
 
-Existing SET MCP transport and consent scopes expose:
+Existing SET MCP transport and consent scopes expose these notebook-source operations. Human demonstration drafts are excluded.
 
 - `list_skill_drafts` and `read_skill_draft` (`mcp:read`).
 - `compile_skill_draft` (`mcp:write`, editor required; calls the configured provider).
@@ -92,11 +108,11 @@ Approval binds an exact content hash and records reviewer/time. Export revalidat
 
 ## Validation
 
-The added `server/test/skill-lab.test.ts` exercises pure contracts and the domain service with a deterministic model and an in-memory query adapter. It is included in the existing `npm test` glob. Run specifically with:
+The server tests cover the contracts, evidence integrity and the domain service. The web tests exercise the recorder lifecycle and redaction. On a fresh isolated stack with registration open, run `SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 python3 scripts/qa/knowledge/demonstrations.py` from the checkout root with Playwright Chromium installed. Substitute the port for your test stack. This writes fictional accounts, demonstrations and reviews. The local test substitutes a canvas for the browser picker and never captures the desktop. Run the focused server checks with the commands below.
 
 ```sh
 cd server
-npx tsx --test test/skill-lab.test.ts
+npx tsx --test test/skill-lab.test.ts test/skill-demonstrations.test.ts
 npm run typecheck
 ```
 

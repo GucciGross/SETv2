@@ -12,6 +12,7 @@ import { authRoutes } from './auth/routes.js';
 import { oidcRoutes } from './auth/oidc.js';
 import { installSessionGuard } from './auth/session.js';
 import { installRequestScope } from './security/request-scope.js';
+import { installWriter } from './pages/writer.js';
 import { installHealth } from './ops/health.js';
 import { spaceRoutes } from './spaces/routes.js';
 import { pageRoutes } from './pages/routes.js';
@@ -80,6 +81,7 @@ async function main() {
   });
   const health = installHealth(app);
   installSessionGuard(app);
+  installWriter(app);
   installRequestScope(app);
 
   app.addHook('onRequest', async (req, reply) => {
@@ -111,11 +113,11 @@ async function main() {
     await oidcRoutes(api);
     api.get('/meta', async (_req, reply) => {
       reply.header('Cache-Control', 'no-store');
-      const { oidcEnabled } = await import('./auth/oidc.js');
+      const { oidcOptions } = await import('./auth/oidc.js');
       const { previewEnabled } = await import('./auth/preview.js');
       const { edition, exposure, revision } = deployment;
       return { version: '2.2.0-rc.1', deployment: { edition, exposure, revision }, privatePreview: previewEnabled(),
-        resetEmail: !!(config.smtp.host || config.forwardEmail.apiKey), registrationOpen: config.registrationOpen && !previewEnabled(), sso: { enabled: oidcEnabled(), name: config.oidc.displayName } };
+        resetEmail: !!(config.smtp.host || config.forwardEmail.apiKey), registrationOpen: config.registrationOpen && !previewEnabled(), sso: oidcOptions() };
     });
     await spaceRoutes(api);
     await (await import('./spaces/collections.js')).collectionRoutes(api);

@@ -3,8 +3,9 @@ import { useBlocker, type BlockerFunction } from 'react-router-dom';
 import { confirmDialog } from '../components/Confirm';
 import { toast } from '../components/Toast';
 import type { PageLesson } from './learningPaths';
-import type { TNode } from './markdown';
+import { mdToDoc, type TNode } from './markdown';
 import { api, ApiError } from './api';
+import { uuid } from './utils';
 import { useApp } from '../stores/app';
 
 interface PageData {
@@ -16,6 +17,7 @@ interface PageData {
   content?: TNode;
   richLesson?: boolean;
   revision?: string | null;
+  history_id?: string;
   updated_at: string;
   is_daily: boolean;
   lessons?: PageLesson[];
@@ -24,19 +26,20 @@ interface PageData {
   editionUrl?: string;
 }
 
-type Change = { markdown: string } | { title: string };
+type Change = { markdown: string; content?: TNode } | { title: string };
 type Problem = 'failed' | 'conflict';
 type Status = 'idle' | 'unsaved' | 'saving' | 'saved' | Problem;
 
 function newDraft() {
   return {
     revision: null as string | null,
+    historyId: undefined as string | undefined,
     flush: null as (() => void) | null,
     title: undefined as string | undefined,
     markdown: '',
     saving: false,
     problem: null as Problem | null,
-    changes: [] as Change[],
+    changes: [] as (Change & { requestId?: string })[],
   };
 }
 
@@ -64,7 +67,7 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
       const { page: result } = await api.get<{ page: PageData }>(path);
       if (request !== generation.current) return;
       if (result?.space_id !== spaceId || result.id !== pageId) throw Error('Page unavailable');
-      draft.current = { ...newDraft(), markdown: result.markdown, revision: result.revision ?? null };
+      draft.current = { ...newDraft(), markdown: result.markdown, revision: result.revision ?? null, historyId: result.history_id };
       setPage(result);
       setTitle(result.title);
       setStatus('idle');
@@ -84,8 +87,10 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
     try {
       while (current.changes.length) {
         const change = current.changes[0];
-        const body = 'markdown' in change && current.revision ? { ...change, revision: current.revision } : change;
+        const body = current.historyId ? { ...change, baseId: current.historyId }
+          : 'markdown' in change && current.revision ? { ...change, revision: current.revision } : change;
         const { page: saved } = await api.patch<{ page: PageData }>(path, body);
+        current.historyId = saved.history_id;
         if ('markdown' in change) {
           if (saved.markdown !== change.markdown) throw new ApiError(409, 'Page changed');
           current.revision = saved.revision ?? null;
@@ -93,7 +98,7 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
           void useApp.getState().loadPages(spaceId).catch(() => {});
         }
         // An acknowledgement must never replace text typed during the request.
-        setPage(previous => previous && { ...previous, updated_at: saved.updated_at,
+        setPage(previous => previous && { ...previous, updated_at: saved.updated_at, history_id: saved.history_id,
           ...('title' in change ? { title: change.title } : {}) });
         current.changes.shift();
       }
@@ -108,8 +113,9 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
     const { changes } = draft.current;
     // The first payload may already be on the server. Coalesce only unsent edits.
     const index = changes.findIndex((item, i) => i > 0 && ('title' in item) === ('title' in change));
-    if (index < 0) changes.push(change);
-    else changes[index] = change;
+    const queued = draft.current.historyId ? { ...change, requestId: uuid() } : change;
+    if (index < 0) changes.push(queued);
+    else changes[index] = queued;
     void drain();
   }
 
@@ -139,12 +145,14 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
     edited();
   }
 
-  function saveMarkdown(markdown: string) {
+  function saveMarkdown(markdown: string, content?: TNode) {
     generation.current++;
     draft.current.flush = null;
     draft.current.markdown = markdown;
-    setPage(previous => previous && { ...previous, markdown, richLesson: false, content: undefined });
-    enqueue({ markdown });
+    setPage(previous => previous && { ...previous, markdown, richLesson: false, content });
+    // Removing the last unsupported mark can leave the Markdown identical.
+    // Send the canonical plain document too, so that removal is explicit.
+    enqueue(draft.current.historyId ? { markdown, content: content ?? mdToDoc(markdown) } : { markdown });
   }
 
   function retry() {

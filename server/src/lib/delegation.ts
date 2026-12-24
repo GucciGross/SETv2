@@ -4,7 +4,7 @@ import type { JwtUser } from './tokens.js';
 
 // Only internal dispatch of a named, allowlisted operation can establish this
 // context. It is never serialized, passed in a header or minted as a login.
-type Dispatch = { relayBrowser?:boolean; fullPhoneIntelligence?:boolean; user: JwtUser; spaceId: string; method: string; route: string };
+type Dispatch = { relayBrowser?:boolean; pairedPhone?:boolean; fullPhoneIntelligence?:boolean; user: JwtUser; spaceId: string; method: string; route: string };
 const current = new AsyncLocalStorage<Dispatch>();
 
 export function runDelegated<T>(dispatch: Dispatch, run: () => Promise<T>) {
@@ -18,6 +18,10 @@ export function delegatedUser(req: FastifyRequest) {
 }
 
 export function pairedBrowser(req:FastifyRequest){ return !!delegatedUser(req) && current.getStore()?.relayBrowser===true; }
+
+export function phoneRead(req: FastifyRequest) {
+  return req.method === 'GET' && !!delegatedUser(req) && current.getStore()?.pairedPhone === true;
+}
 
 // This flag comes only from the authenticated phone's database row.
 export function hasPhoneIntelligence(req:FastifyRequest){

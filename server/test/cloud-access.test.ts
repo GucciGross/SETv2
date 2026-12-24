@@ -43,7 +43,8 @@ function fixture(t: TestContext) {
     }
     if (sql.startsWith('SELECT space_id FROM pages')) return { rows: [{ space_id: space }] };
     if (sql.includes('FROM files WHERE')) return { rows: [{ id: file, spaceId: space }] };
-    if (sql.includes('INSERT INTO mcp_tokens')) return { rows: [] };
+    if (sql.includes('INSERT INTO mcp_tokens')) return { rows: [{ agent_id: crypto.randomUUID() }] };
+    if (sql.includes('INSERT INTO workspace_agents')) return { rows: [{ id: crypto.randomUUID() }] };
     if (sql.includes('SELECT t.status, a.policy')) return { rows: [{ status: 'active', policy: 'granted' }] };
     if (sql.includes('SELECT 1 FROM users')) return { rows: [{}] };
     // Public shares, launched activities and scheduled briefs use independent

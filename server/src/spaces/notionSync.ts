@@ -76,6 +76,9 @@ async function sync(job: Job, transport: typeof fetch) {
       const path = id + '/markdown';
       const markdown = readText(await request(path));
       const local = digest(markdown);
+      if (previous && previous.title !== title) {
+        await exchange(source,root,{op:'rename',key,to:key,title,expected:previous.current});
+      }
       if (previous?.current === local) {
         if (previous.base !== local) await exchange(source, root, { op: 'ack', key, expected: local });
       } else if (!previous || previous.base === previous.current) {

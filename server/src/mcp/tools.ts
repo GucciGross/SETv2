@@ -1,4 +1,5 @@
 import { documentTools } from '../operations/documents.js';
+import { replayChanges } from './replay.js';
 import { trainingTools } from '../operations/training.js';
 import { workTools } from '../operations/work.js';
 import { alertTools } from '../operations/alerts.js';
@@ -42,6 +43,7 @@ export const TOOLS = [
   ...trainingTools,
   ...workTools,
   ...alertTools,
+  replayChanges,
   ...slackTools,
   presentation,
 ];

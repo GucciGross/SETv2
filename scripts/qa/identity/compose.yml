@@ -1,0 +1,62 @@
+# Disposable issuer and account-linking tests. Both published ports are loopback-only.
+services:
+  db:
+    image: pgvector/pgvector@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    environment: [POSTGRES_PASSWORD, POSTGRES_USER=set, POSTGRES_DB=set]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U set -d set]
+      interval: 1s
+      retries: 40
+    tmpfs: [/var/lib/postgresql/data]
+  server:
+    build:
+      context: ../../../server
+      target: runtime
+    environment:
+      DATABASE_URL: postgres://set:${POSTGRES_PASSWORD:?}@db:5432/set
+      JWT_SECRET: ${JWT_SECRET:?}
+      HOST: 0.0.0.0
+      DATA_DIR: /app/data
+      WEB_ORIGIN: http://127.0.0.1:${SET_TEST_PORT:?}
+      APP_URL: http://127.0.0.1:${SET_TEST_PORT:?}
+      TELEMETRY_ENABLED: '0'
+      COPILOTKIT_TELEMETRY_DISABLED: 'true'
+      REGISTRATION_OPEN: '1'
+      SET_DEPLOYMENT_MODE: self-hosted
+      OIDC_ISSUER: https://issuer:8443/first
+      OIDC_NAME: North campus
+      OIDC_CLIENT_ID: first
+      OIDC_CLIENT_SECRET: ${JWT_SECRET:?}-first
+      OIDC_SECONDARY_ISSUER: https://issuer:8443/second
+      OIDC_SECONDARY_NAME: South campus
+      OIDC_SECONDARY_CLIENT_ID: second
+      OIDC_SECONDARY_CLIENT_SECRET: ${JWT_SECRET:?}-second
+      NODE_EXTRA_CA_CERTS: /trust/issuer.pem
+    volumes: [trust:/trust:ro]
+    depends_on:
+      db: {condition: service_healthy}
+  issuer:
+    image: node:22-bookworm-slim
+    command: [tail, -f, /dev/null]
+    environment:
+      SET_DISPOSABLE_TEST: '1'
+      SET_TEST_PORT: ${SET_TEST_PORT:?}
+      SET_ISSUER_PORT: ${SET_ISSUER_PORT:?}
+      FIRST_SECRET: ${JWT_SECRET:?}-first
+      SECOND_SECRET: ${JWT_SECRET:?}-second
+    volumes: [trust:/trust]
+    tmpfs: [/private]
+    ports: ["127.0.0.1:${SET_ISSUER_PORT:?}:8443"]
+    networks: [default, loopback]
+  web:
+    build: ../../../web
+    ports: ["127.0.0.1:${SET_TEST_PORT:?}:80"]
+    depends_on: [server]
+    networks: [default, loopback]
+networks:
+  default: {internal: true}
+  loopback:
+
+
+volumes:
+  trust:

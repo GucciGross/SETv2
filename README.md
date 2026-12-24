@@ -81,6 +81,8 @@ The course ZIP includes formatted lessons, notes, recall questions and copies of
 
 These are the seven formats SET can build from a path. [H5P Studio](docs/H5P_STUDIO.md) also supports manual authoring, package import and export, and publishing revisions. Editors and authorized agents can build games from existing paths.
 
+To start from a saved page or a notebook, choose [Make recall cards](docs/H5P_STUDIO.md#recall-cards-from-a-page-or-notebook) under **Interactive activities**. Review the questions and answers, play the saved draft, then publish and attach it to a path.
+
 ### Practice over time
 
 Completing a lesson with a recall question puts it in the learner's practice queue. **Daily challenge** draws up to five due questions. Ratings schedule the next review. Typed practice answers stay in the browser.
@@ -218,7 +220,7 @@ New attachments use local storage by default. Operators can configure [private S
 
 Use a trusted TLS reverse proxy or private network. Set `APP_URL` and `WEB_ORIGIN` to the actual origin. Restrict published ports and protect the database, data volume and backups. The default private mode assumes trusted users. Review [deployment modes](docs/DEPLOYMENT_MODES.md), [security guidance](SECURITY.md) and the [configuration reference](.env.example) before exposing the service.
 
-For organization sign-in, configure `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. Register `<SET origin>/api/auth/oidc/callback` with the identity provider and restrict who can join there. This signs people into SET. Personal Codex sign-in is a separate choice.
+For organization sign-in, configure `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. Register `<SET origin>/api/auth/oidc/callback` with the identity provider and restrict who can join there. Read [linked sign-in methods](docs/SHARED_KNOWLEDGE.md#linked-sign-in-methods) before upgrading SSO or enabling a second issuer. Existing members must confirm links from their SET account. Personal Codex sign-in is a separate choice.
 
 ### Account security and recovery
 

@@ -115,7 +115,7 @@ test('impact reads only active approved peer text and never retires a managed pa
     CREATE TABLE decks(id uuid,space_id uuid,title text,page_id uuid,kind text,items jsonb,settings jsonb);
     CREATE TABLE training_rules(id uuid,space_id uuid,enabled boolean,edition uuid,quiz uuid);
     CREATE TABLE path_editions(id uuid,path_id uuid,number integer,snapshot jsonb);
-    CREATE TABLE h5p_activities(id uuid,space_id uuid,title text,draft_revision integer,published_revision integer,archived boolean,source_deck_id uuid,source_activity_id uuid);
+    CREATE TABLE h5p_activities(id uuid,space_id uuid,title text,draft_revision integer,published_revision integer,archived boolean,source_deck_id uuid,source_activity_id uuid,card_source jsonb);
     CREATE TABLE training_activities(space_id uuid,activity_id uuid,source_path_id uuid);
     CREATE TABLE h5p_placements(activity_id uuid,path_id uuid,page_id uuid);
   `);
@@ -207,4 +207,13 @@ test('impact reads only active approved peer text and never retires a managed pa
     (await run()).materials.map((m) => m.id),
     [replacement],
   );
+  const card = randomUUID(), copy = randomUUID();
+  await db.query(
+    `INSERT INTO h5p_activities(id,space_id,title,draft_revision,published_revision,source_activity_id,card_source)
+      VALUES($1,$2,'Moved',1,1,NULL,$3),($4,$2,'Copy',1,1,$1,NULL),($5,$2,'Notebook',1,1,NULL,$6)`,
+    [card, space, { kind: 'page', id: source.id }, copy, randomUUID(), { kind: 'notebook', id: source.id }],
+  );
+  const affected = (await run()).materials.filter(m => m.kind === 'activity');
+  assert.deepEqual(affected.map(m => m.id).sort(), [card, copy].sort());
+  assert.ok(affected.every(m => m.required));
 });

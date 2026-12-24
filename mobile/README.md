@@ -1,6 +1,6 @@
 # SET on iOS
 
-Use Node 22 and the committed Expo SDK 58 lockfile. From this directory run the following checks.
+Use Node 22.13 or later in the 22 series and the committed Expo SDK 58 lockfile. Keep the full checkout because Metro imports the same agenda and calendar functions as web Home. From this directory run the following checks.
 
 ```sh
 npm ci
@@ -8,6 +8,14 @@ node --test test/*.test.cjs
 npm run typecheck
 npm run export:ios
 ```
+
+## Learning and recovery
+
+Home orders required work, scheduled checks and missed windows using the same rules as web Home. Pull down to refresh. Completed work and previous releases have separate sections. A previous score or acknowledgement stays with that release. Only the learner can confirm a text lesson, after an online recheck of the assigned release, edition and lesson. Browsing or reconnecting never sends an acknowledgement. Interactive activities, rich lessons and exams open in the personal web client. Sign in to the same account. A paired phone can read the assignment. For decisions and confirmations use the web handoff. If there is no direct HTTPS address, open My Tasks on the workspace computer.
+
+Home and page copies show when they were saved. They can be up to 24 hours old. Open Connect to review pending notes, edits and conflicts for this workspace. When the phone reconnects, it checks membership before sending anything. The server also checks page access, the original revision, the current release and the retry key. If an edit is blocked, copy it, open the latest page, compare the two versions and apply the changes you want. Discard the local draft only after checking the result. Older queued edits without release information require the same manual review.
+
+With local signup open on a fresh disposable loopback stack, run `SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 node mobile/learning-smoke.cjs` from the repository root. Substitute the port for your test stack. It writes two synthetic accounts, pairs and revokes a test phone, creates two releases and tests a personal acknowledgement. Run `scripts/qa/procedure-change/lessons.py` under the same conditions to exercise an unchanged offline source across release replacement. Never point either check at a shared or live instance. The Node tests exercise SQLite statements with a simulated key store. A real device is needed to validate SQLCipher, native controls and sharing.
 
 ## Server selection
 
@@ -27,12 +35,12 @@ Run `npx expo start --go --lan` and scan the QR code on the same trusted network
 
 The export checks the JavaScript bundle only. SQLCipher, notifications and the share extension require a native build. On macOS with Xcode, configure your own bundle identifier, development team, App Group and provisioning for both targets. Add your Expo project ID under expo.extra.eas.projectId for push. Generate with `npx expo prebuild --platform ios` in a clean checkout and run `npx expo run:ios --device`. Keep signing material outside the repository.
 
-Use an isolated SET installation with migrations 124 through 126 over trusted HTTPS. Enter its origin and a synthetic account. The native client uses password login. Browser SSO and agent management are separate.
+Use an isolated SET installation on the matching server revision with all migrations applied over trusted HTTPS. Enter its origin and a synthetic account. The native client uses password login. Browser SSO and agent management are separate.
 
 - Home shows assignments, lesson progress and recent updates. Opening a lesson does not record completion.
 - Library searches titles. Share page exports text through iOS. Edit Markdown queues changes with a base revision. The server rejects stale changes and rich content that would be lost in conversion. Open Connect to copy and reconcile rejected drafts before discarding them.
 - Create accepts text, links or a single attachment from the share extension. File upload requires connectivity and shares the file with workspace members immediately. Saving the note is a separate action. A request ID protects against duplicate page creation on retry.
-- Connect switches workspaces and retries pending writes. While active, the app also retries on foreground and every minute. Cached reads expire after 24 hours. Access revocations cannot take effect on a disconnected device immediately. Logout attempts to clear cached reads. Queued changes stay encrypted for the same server and account. Do not use a shared phone for sensitive data.
+- Connect switches workspaces and retries pending writes for the selected workspace. While active, the app also retries on foreground and every minute. Access revocations cannot take effect on a disconnected device immediately. Logout and server switching attempt to clear cached reads. Queued changes stay encrypted for the same server and account. Do not use a shared phone for sensitive data.
 - Activity shows agent changes. Use the web app to review proposals and administer collections.
 - Push is off by default. Enable SET_MOBILE_PUSH=1 on an approved server and configure Expo and APNs credentials privately. Opt in on the phone. Generic notices go through Expo and Apple. Delivery tickets are checked, final delivery receipts are not collected. Disable while connected before switching accounts.
 

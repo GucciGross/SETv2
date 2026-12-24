@@ -1399,6 +1399,7 @@ function CompanionTab({ spaceId }: { spaceId: string }) {
   const [companions, setCompanions] = useState<any[] | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
   const [retentionDays, setRetentionDays] = useState<number>(30);
+  const [stopMessage, setStopMessage] = useState('');
 
   const load = () => {
     api.get(`/spaces/${spaceId}/companion/tokens`).then((r) => setTokens(r.tokens)).catch(() => {});
@@ -1426,10 +1427,20 @@ function CompanionTab({ spaceId }: { spaceId: string }) {
     <div>
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <p className="text-sm text-set-dim flex-1 min-w-[260px]">
-          The teaching companion runs <strong className="text-set-text">on your own machine</strong> and demonstrates SET
-          live in your real browser — it opens pages, highlights elements and shows captions. Visible actions only:
-          it never clicks, edits, or runs in the background, and you can stop it (Ctrl-C) or revoke its token at any time.
+          The companion shows browser demos on your machine. For desktop capture, confirm the window in your terminal
+          and keep it focused. Input is off unless you start with <code>SET_ALLOW_INPUT=1</code>. Press Ctrl+C to
+          quit locally. Stopping pending work cancels the workspace queue. Revoke a token to disconnect a device.
         </p>
+        <button className="set-btn-ghost text-xs text-set-err" type="button" onClick={async () => {
+          setStopMessage('Stopping…');
+          try {
+            await api.post(`/spaces/${spaceId}/companion/stop`, {});
+            setStopMessage('Pending tasks stopped.');
+          } catch {
+            setStopMessage('Could not confirm stop. Press Ctrl+C on the companion machine.');
+          }
+        }}>Stop pending work</button>
+        <span role="status" className="text-xs text-set-dim">{stopMessage}</span>
         <a className="set-btn text-xs flex items-center gap-1" href={`/app/space/${spaceId}/captures`}>
           <Camera size={13} /> Capture history
         </a>

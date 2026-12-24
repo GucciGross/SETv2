@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api';
 import { isRunNotebook } from '../lib/utils';
 import { DitherAvatar } from '../components/dither-kit';
+import { ResearchEvidence, SaveResearch, sourceUrl, useResearchRun } from '../components/ResearchEvidence';
 import {
   BookOpen, FileText, Loader2, Search, Telescope, XCircle, CheckCircle2, AlertTriangle, Sparkles, Package, Link2,
 } from 'lucide-react';
@@ -73,7 +74,8 @@ export function ResearchList() {
         ...(crawlUrl.trim() && q === question ? { crawlUrl: crawlUrl.trim() } : {}),
         maxMinutes: minutes,
         style,
-        ...(notebookId ? { notebookId } : {}),
+        saveToNotebook: !!notebookId,
+        ...(notebookId && notebookId !== 'new' ? { notebookId } : {}),
       });
       navigate(`/app/space/${spaceId}/research/${run.id}`);
     } catch (e: any) {
@@ -83,18 +85,10 @@ export function ResearchList() {
     }
   };
 
-  // shared research link: /research?q=…&style=…&minutes=…&go=1
-  const sharedQ = searchParams.get('q');
-  useEffect(() => {
-    if (searchParams.get('go') === '1' && sharedQ && sharedQ.trim().length >= 8) {
-      void launch(sharedQ);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sharedQ]);
-
+  // Shared links prefill the form. Only the explicit Start action spends a run budget.
   const shareLink = () => {
     const u = new URL(window.location.href);
-    u.search = `?q=${encodeURIComponent(question)}&style=${style}&minutes=${minutes}&go=1`;
+    u.search = `?q=${encodeURIComponent(question)}&style=${style}&minutes=${minutes}`;
     navigator.clipboard?.writeText(u.toString());
   };
 
@@ -105,7 +99,7 @@ export function ResearchList() {
         <h1 className="set-display text-4xl sm:text-[2.625rem]">Deep research</h1>
       </div>
       <p className="text-sm text-set-dim mb-4">
-        Ask a question to create a notebook with a report and searchable web sources.
+        Review a cited report privately or choose a workspace notebook to share the report and sources.
       </p>
 
       <div className="set-card p-4 mb-6">
@@ -146,10 +140,11 @@ export function ResearchList() {
           </select>
           <select
             className="set-input text-xs flex-1 min-w-[180px]"
-            value={notebookId}
+            aria-label="Research destination" value={notebookId}
             onChange={(e) => setNotebookId(e.target.value)}
           >
-            <option value="">→ new notebook per run</option>
+            <option value="">Review privately</option>
+            <option value="new">Share in a new workspace notebook</option>
             {notebooks.map((n) => (
               <option key={n.id} value={n.id}>add to “{n.title}”</option>
             ))}
@@ -198,8 +193,21 @@ export function ResearchList() {
 export function ResearchRun() {
   const { spaceId, runId } = useParams();
   const navigate = useNavigate();
-  const [run, setRun] = useState<any>(null);
+  const {run,setRun,error}=useResearchRun(runId);
   const [simplifying, setSimplifying] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const [actionError, setActionError] = useState('');
+  async function changeRun(action: 'resume' | 'cancel') {
+    setChanging(true);
+    setActionError('');
+    try {
+      await api.post('/research/' + runId + '/' + action);
+      const result = await api.get('/research/' + runId);
+      setRun(result.run);
+    } catch (error: any) {
+      setActionError(error.message || 'Refresh to check the current status before trying again.');
+    } finally { setChanging(false); }
+  }
   const active = ACTIVE.has(run?.status ?? 'pending');
   const exportH5P = async () => {
     const deckId = run?.progress?.auto_deck_id;
@@ -237,25 +245,14 @@ export function ResearchRun() {
     }
   };
 
-  useEffect(() => {
-    let stop = false;
-    const tick = async () => {
-      try {
-        const { run } = await api.get(`/research/${runId}`);
-        if (!stop) setRun(run);
-      } catch { /* transient */ }
-    };
-    tick();
-    const t = setInterval(tick, 2500);
-    return () => { stop = true; clearInterval(t); };
-  }, [runId]);
-
   const outline = useMemo(() => (run?.outline ?? []) as any[], [run?.outline]);
   const log = useMemo(() => (run?.log ?? []) as any[], [run?.log]);
   const sources = useMemo(() => (run?.sources ?? []) as any[], [run?.sources]);
   const progress = run?.progress ?? {};
 
+  if (error) return <div role="alert" className="p-8 text-set-dim">{error}</div>;
   if (!run) return <div className="p-8 text-set-dim">Loading run…</div>;
+  if (run.changed) return <div role="alert" className="p-8 text-set-dim">A source changed or was removed. Run the research again before using the report.</div>;
 
   return (
     <div className="set-view !max-w-[60rem] pb-24">
@@ -277,25 +274,29 @@ export function ResearchRun() {
             )}
           </div>
         </div>
-        {active && (
+        {active && run.canManage && (
           <button
             className="set-btn-ghost text-xs flex items-center gap-1 shrink-0"
-            onClick={() => api.post(`/research/${runId}/cancel`)}
+            disabled={changing} onClick={() => changeRun('cancel')}
           >
             <XCircle size={13} /> Cancel
           </button>
         )}
       </div>
 
-      {run.status === 'error' && (
-        <div className="set-card p-3 mb-4 border-red-500/40 text-sm text-red-300">{run.error}</div>
-      )}
+      {run.status === 'error' && <p className="mb-3 text-sm text-set-err">{run.error}</p>}
+      {run.status === 'cancelled' && <p role="status" className="mb-4 text-sm text-set-dim">Cancelled. This run will not publish a report or create a deck.</p>}
+      {run.resumable && run.canManage && <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-l-2 border-set-accent pl-3 text-sm">
+        <span className="flex-1 min-w-48">An interrupted run can continue with the saved sources and original limits.</span>
+        <button className="set-btn min-h-11" disabled={changing} onClick={() => changeRun('resume')}>Resume research</button>
+      </div>}
+      {actionError && <p role="alert" className="mb-3 text-sm text-set-err">{actionError}</p>}
 
       <div className="grid md:grid-cols-2 gap-4">
         {/* outline — min-w-0: long source URLs elsewhere on mobile must not inflate the column */}
         <div className="set-card p-4 min-w-0">
           <h3 className="set-mono set-mono-dim mb-2">Research outline</h3>
-          {outline.length === 0 && <p className="text-xs text-set-dim">Planning…</p>}
+          {outline.length === 0 && <p className="text-xs text-set-dim">{active ? 'Planning…' : 'No saved outline.'}</p>}
           <div className="space-y-1.5">
             {outline.map((sq: any) => (
               <div key={sq.id} className="flex items-start gap-2 text-sm min-w-0">
@@ -314,13 +315,13 @@ export function ResearchRun() {
           {sources.length === 0 && <p className="text-xs text-set-dim">None yet.</p>}
           <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
             {sources.map((s: any) => (
-              <a key={s.id} href={s.uri ?? '#'} target="_blank" rel="noreferrer"
+              <a key={s.id} href={sourceUrl(s.uri)} target="_blank" rel="noreferrer"
                  className="block text-xs text-set-dim hover:text-set-text truncate min-w-0"
                  title={s.name}>
                 <span className={
                   s.status === 'ready' ? 'text-green-400' : s.status === 'error' ? 'text-red-400' : 'text-amber-300'
                 }>● </span>
-                {s.name}
+                S{s.ordinal} · {s.name}
               </a>
             ))}
           </div>
@@ -346,7 +347,7 @@ export function ResearchRun() {
           <div className="flex items-center gap-2.5 mb-3">
             <CheckCircle2 className="text-green-400 shrink-0" size={18} />
             <span className="text-sm text-set-text flex-1">
-              Research complete — {sources.length} sources indexed, report ready.
+              {run.audience==='collection' ? 'Saved to a restricted collection.' : 'Research complete.'} {sources.length} sources reviewed.
             </span>
           </div>
           {/* actions wrap on narrow screens; one primary (read), the rest secondary */}
@@ -365,28 +366,31 @@ export function ResearchRun() {
               <Link to={`/app/space/${spaceId}/notebook/${run.notebook_id}/deck/${run.progress.auto_deck_id}`} className="set-btn text-xs flex items-center gap-1.5">
                 <Sparkles size={13} /> Open study deck
               </Link>
-            ) : (
+            ) : run.canManage && run.notebook_id && (
               <button className="set-btn text-xs flex items-center gap-1.5" disabled={simplifying} onClick={() => makeDeck('flashcards')}>
                 <Sparkles size={13} /> Study deck
               </button>
             )}
-            <button className="set-btn text-xs flex items-center gap-1.5" disabled={simplifying} onClick={() => makeDeck('quiz')}>
+            {run.canManage && run.notebook_id && <button className="set-btn text-xs flex items-center gap-1.5" disabled={simplifying} onClick={() => makeDeck('quiz')}>
               <BookOpen size={13} /> Quiz me
-            </button>
+            </button>}
             {run.progress?.auto_deck_id && (
               <button className="set-btn text-xs flex items-center gap-1.5" onClick={exportH5P}>
                 <Package size={13} /> Export H5P
               </button>
             )}
-            {run.report_page_id && (
+            {run.report_page_id && run.canManage && (
               <button className="set-btn-ghost text-xs flex items-center gap-1.5" disabled={simplifying} onClick={simplify} title="Re-write the report page in Simplified Technical English">
                 {simplifying ? <Loader2 size={12} className="animate-spin" /> : <FileText size={12} />}
                 {simplifying ? 'Rewriting…' : 'Plain-English rewrite'}
               </button>
             )}
           </div>
+          {run.audience==='private' && run.canManage && run.revision && <SaveResearch key={run.id} space={spaceId!} id={run.id} revision={run.revision} onSave={setRun}/>}
         </div>
       )}
+      {run.revision && <ResearchEvidence key={run.revision} id={run.id} revision={run.revision}/>}
+      {run.status==='finished' && !run.revision && <p className="mt-3 text-sm text-set-dim">This earlier report has no verified passage history.</p>}
     </div>
   );
 }

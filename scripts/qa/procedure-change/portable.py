@@ -62,6 +62,67 @@ def docx():
     })
 
 
+def office(kind):
+    """Two lessons, repeated asset, native-only formatting and an inert external link."""
+    ns = 'http://schemas.openxmlformats.org/'
+    rel = ns + 'officeDocument/2006/relationships'
+    a, p, w = (ns + name + '/2006/main' for name in ('drawingml', 'presentationml', 'wordprocessingml'))
+    titles = ['Check the parcel', 'Release the parcel']
+
+    def relations(items):
+        return f'<Relationships xmlns="{ns}package/2006/relationships">' + ''.join(
+            f'<Relationship Id="{key}" Type="{rel}/{role}" Target="{target}"' +
+            (' TargetMode="External"' if role == 'hyperlink' else '') + '/>' for key, role, target in items) + '</Relationships>'
+
+    def links(path):
+        return relations([('img', 'image', path + 'media/seal.png'),
+                          ('web', 'hyperlink', 'https://example.invalid/training')])
+
+    if kind == 'docx':
+        def cell(text, props=''):
+            return f'<w:tc><w:tcPr>{props}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>'
+
+        body = ''.join(f'''
+          <w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>{title}</w:t></w:r></w:p>
+          <w:p><w:r><w:rPr><w:b/><w:u w:val="single"/></w:rPr><w:t>Check the seal.</w:t></w:r></w:p>
+          <w:p><w:hyperlink r:id="web"><w:r><w:t>Desk guide</w:t></w:r></w:hyperlink></w:p>
+          <w:tbl><w:tr>{cell('Step')}{cell('Desk')}</w:tr>
+          <w:tr>{cell('Parcel pickup', '<w:gridSpan w:val="2"/>')}</w:tr></w:tbl>
+          <w:p><w:r><w:drawing><wp:inline><wp:docPr id="{i}" name="Seal" descr="Seal diagram {i}"/>
+          <a:graphic><a:graphicData><a:blip r:embed="img"/></a:graphicData></a:graphic>
+          </wp:inline></w:drawing></w:r></w:p>''' for i, title in enumerate(titles, 1))
+        files = {'word/document.xml': f'<w:document xmlns:w="{w}" xmlns:r="{rel}" xmlns:a="{a}" '
+                 f'xmlns:wp="{ns}drawingml/2006/wordprocessingDrawing"><w:body>{body}</w:body></w:document>',
+                 'word/_rels/document.xml.rels': links(''), 'word/media/seal.png': png}
+        mime = 'wordprocessingml.document'
+    else:
+        def cell(text, attrs=''):
+            return f'<a:tc {attrs}><a:txBody><a:p><a:r><a:t>{text}</a:t></a:r></a:p></a:txBody></a:tc>'
+
+        files = {'ppt/presentation.xml': f'<p:presentation xmlns:p="{p}" xmlns:r="{rel}"><p:sldIdLst>'
+                 '<p:sldId r:id="one"/><p:sldId r:id="two"/></p:sldIdLst></p:presentation>',
+                 'ppt/_rels/presentation.xml.rels': relations([('one', 'slide', 'slides/slide1.xml'),
+                                                              ('two', 'slide', 'slides/slide2.xml')]),
+                 'ppt/media/seal.png': png}
+        for i, title in enumerate(titles, 1):
+            files[f'ppt/slides/slide{i}.xml'] = f'''<p:sld xmlns:p="{p}" xmlns:r="{rel}" xmlns:a="{a}"><p:cSld><p:spTree>
+              <p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>
+              <p:txBody><a:p><a:r><a:t>{title}</a:t></a:r></a:p></p:txBody></p:sp>
+              <p:sp><p:txBody><a:p><a:r><a:rPr b="1" u="sng"/><a:t>Check the seal.</a:t></a:r></a:p>
+              <a:p><a:r><a:rPr><a:hlinkClick r:id="web"/></a:rPr><a:t>Desk guide</a:t></a:r></a:p></p:txBody></p:sp>
+              <p:graphicFrame><a:graphic><a:graphicData><a:tbl>
+              <a:tr>{cell('Step')}{cell('Desk')}</a:tr>
+              <a:tr>{cell('Parcel pickup', 'gridSpan="2"')}{cell('', 'hMerge="1"')}</a:tr>
+              </a:tbl></a:graphicData></a:graphic></p:graphicFrame>
+              <p:pic><p:nvPicPr><p:cNvPr descr="Seal diagram {i}"/></p:nvPicPr>
+              <p:blipFill><a:blip r:embed="img"/></p:blipFill></p:pic>
+              </p:spTree></p:cSld></p:sld>'''
+            files[f'ppt/slides/_rels/slide{i}.xml.rels'] = links('../')
+        mime = 'presentationml.presentation'
+    return dict(name='Parcel release.' + kind, buffer=archive(files),
+                mimeType='application/vnd.openxmlformats-officedocument.' + mime)
+
+
 def clips():
     buffer = BytesIO()
     with wave.open(buffer, 'wb') as audio:
@@ -168,7 +229,7 @@ with sync_playwright() as p:
 
     def check_lesson(scope):
         expect(scope.locator('strong').filter(has_text='Check the seal.')).to_be_visible()
-        expect(scope.get_by_role('cell', name='Green', exact=True)).to_be_visible()
+        expect(scope.get_by_role('cell').filter(has_text='Green')).to_be_visible()
         scope.locator('img').scroll_into_view_if_needed()
         expect(scope.locator('img')).to_have_js_property('naturalWidth', 1)
 
@@ -202,6 +263,7 @@ with sync_playwright() as p:
         call(user, target+'/training/preview', code=code, multipart=dict(file=upload(data)))
 
     reject(b'not a zip')
+    reject(archive({name: data for name, data in entries.items() if name != 'media/'+seal}))
     # A valid ZIP checksum must not hide an incorrect media digest.
     reject(archive({**entries, 'media/'+seal: png[:-1] + bytes([png[-1] ^ 1])}))
     reject(exported, learner, 403)
@@ -225,6 +287,7 @@ with sync_playwright() as p:
     formatted = form.get_by_role('region', name='Formatted lesson')
     check_lesson(formatted)
     button(form, 'Edit Markdown').click()
+    button(form, 'Continue to Markdown').click()
     form.get_by_label('Lesson text (Markdown)').fill('Temporary edit')
     button(form, 'Restore original text and formatting').click()
     check_lesson(formatted)
@@ -264,7 +327,7 @@ with sync_playwright() as p:
     assert not call(editor, copied+'/assignments')['assignments']
     assert not call(learner, copied)['edition']['receipts']
 
-    def normalized(space, snapshot, outsider):
+    def normalized(space, snapshot, outsider, media=media):
         files = call(learner, space+'/files')['files']
         assert len(files) == len(media)
         serialized = json.dumps(snapshot)
@@ -305,6 +368,96 @@ with sync_playwright() as p:
     expect(writer.locator('[data-reading-body] u')).to_have_text('Use the scale')
     button(writer, 'Edit Markdown').click()
     expect(writer.get_by_role('textbox', name='Page content')).to_be_visible()
+    def office_roundtrip(kind):
+        # Repeated text and a repeated source image must stay independent on edit.
+        src = workspace(owner, kind + ' source')
+        dst = workspace(editor, kind + ' destination')
+        author = page(owner, src)
+        outgoing = []
+        author.on('request', lambda req: outgoing.append(req.url) if req.url.startswith('https://example.invalid/') else None)
+        button(author, 'Import training').click()
+        form = author.get_by_role('form', name='Import training')
+        form.get_by_label('Training document', exact=True).set_input_files(office(kind))
+        with author.expect_response('**/training/preview') as response:
+            button(form, 'Preview lessons').click()
+        assert response.value.ok, (kind, response.value.status)
+        initial = response.value.json()
+        titles = ['Check the parcel', 'Release the parcel']
+        assert [lesson['title'] for lesson in initial['lessons']] == titles and len(initial['assets']) == 1
+        region = form.get_by_role('region', name='Formatted lesson')
+        expect(region.locator('a')).to_have_count(0)
+        expect(region.locator('td[colspan="2"]')).to_have_text('Parcel pickup')
+        run = region.get_by_role('textbox', name='Edit text Check the seal.')
+        run.fill('Cancel this change')
+        run.press('Escape')
+        expect(run).to_have_text('Check the seal.')
+        run.fill('Check both seals.')
+        run.press('Enter')
+        expect(region.locator('u strong')).to_have_text('Check both seals.')
+        form.get_by_label('Lesson note').fill('At the counter')
+        form.get_by_role('checkbox', name='Add recall question').check()
+        form.locator('textarea[name="question"]').fill('Which seals?')
+        form.locator('textarea[name="answer"]').fill('Both')
+        region.scroll_into_view_if_needed()
+        snap(author, kind + '-formatted')
+        button(form, 'Edit Markdown').click()
+        converted = form.get_by_role('region', name='Markdown preview')
+        expect(converted.locator('u,td[colspan="2"],a')).to_have_count(0)
+        expect(form.get_by_text(re.compile('Check for changes to .*merged cells'))).to_be_visible()
+        converted.scroll_into_view_if_needed()
+        snap(author, kind + '-loss')
+        button(form, 'Keep formatting').click()
+        expect(region.locator('u strong')).to_have_text('Check both seals.')
+        button(form, 'Edit Markdown').click()
+        button(form, 'Continue to Markdown').click()
+        form.get_by_label('Lesson text (Markdown)').fill('Temporary')
+        button(form, 'Move lesson down').click()
+        outline = form.get_by_role('list', name='Lesson outline')
+        outline.get_by_role('button', name=re.compile('Release the parcel')).click()
+        expect(region.locator('u strong')).to_have_text('Check the seal.')
+        outline.get_by_role('button', name=re.compile('Check the parcel')).click()
+        button(form, 'Restore original text and formatting').click()
+        button(form, 'Move lesson up').click()
+        expect(region.locator('u strong')).to_have_text('Check both seals.')
+        expect(region.locator('td[colspan="2"]')).to_have_text('Parcel pickup')
+        form.get_by_role('combobox', name='Practice game').select_option(label='Skip the game')
+        with author.expect_response('**/training/import') as created:
+            button(form, 'Create path').click()
+        assert created.value.ok, (kind, created.value.status)
+        sent = created.value.request.post_data_json
+        expected = initial['lessons']
+        expected[0]['content']['content'][0]['content'][0]['text'] = 'Check both seals.'
+        expected[0]['markdown'] = expected[0]['markdown'].replace('Check the seal.', 'Check both seals.')
+        expected[0].update(note='At the counter', recall=dict(question='Which seals?', answer='Both'))
+        assert sent['lessons'] == expected, kind
+        assert not outgoing
+        _, download, snapshot = publish(owner, src, created.value.json()['path'])
+        author.close()
+        bundle = call(owner, download, raw=True)
+        with ZipFile(BytesIO(bundle)) as z:
+            assert z.read('media/' + seal) == png and len(z.namelist()) == 2
+        copied = call(editor, dst + '/training/preview', multipart=dict(file=upload(bundle)))
+        assert [l['title'] for l in copied['lessons']] == titles
+        assert len(copied['assets']) == 1 and base64.b64decode(copied['assets'][0]['data']) == png
+        for index, l in enumerate(copied['lessons'], 1):
+            assert 'Seal diagram ' + str(index) in l['markdown'] and 'https://example.invalid/training' in l['markdown']
+        payload = {k: copied[k] for k in ('title', 'lessons', 'assets')}
+        payload['requestId'] = str(uuid4())
+        call(editor, dst + '/training/import', dict(payload, assets=[]), code=400)
+        bad = dict(payload['assets'][0], data=base64.b64encode(png + b'damaged').decode())
+        call(editor, dst + '/training/import', dict(payload, assets=[bad]), code=400)
+        assert not call(editor, dst + '/files')['files'] and not call(editor, dst + '/paths')['paths']
+        received = call(editor, dst + '/training/import', payload)['path']
+        _, again, restored = publish(editor, dst, received)
+        assert normalized(src, snapshot, editor, {seal: png}) == normalized(dst, restored, owner, {seal: png})
+        with ZipFile(BytesIO(call(editor, again, raw=True))) as exported, ZipFile(BytesIO(bundle)) as original:
+            for path in original.namelist():
+                assert exported.read(path) == original.read(path)
+        print(kind.upper(), 'two lessons, one formatted edit, cancel, reorder, restore and clean import passed.')
+
+    for kind in ['docx', 'pptx']:
+        office_roundtrip(kind)
+
     assert not errors, errors
     browser.close()
     print('Portable course passed with 3 lessons and', len(media), 'distinct local media files.')

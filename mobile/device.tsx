@@ -7,7 +7,7 @@ import Constants from 'expo-constants';
 import { request, useWorkspace, useTheme, type Session } from './session';
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
-import { flush, drafts, discard } from './offline';
+import { flush, drafts, discard, draftStatus } from './offline';
 import * as Crypto from 'expo-crypto';
 async function deviceKey(s: Session) {
   return (
@@ -24,14 +24,14 @@ export async function disable(s: Session) {
   }
 }
 export function Sync() {
-  const { session } = useWorkspace();
+  const { session, space } = useWorkspace();
   useEffect(() => {
     let running = false;
     async function run() {
       if (!running && AppState.currentState === 'active') {
         running = true;
         try {
-          await flush(session);
+          await flush(session, space.id);
         } catch {
         } finally {
           running = false;
@@ -45,19 +45,23 @@ export function Sync() {
       event.remove();
       clearInterval(timer);
     };
-  }, [session]);
+  }, [session, space.id]);
   return null;
 }
 export function PushSettings() {
   const { session, space } = useWorkspace(),
     s = useTheme();
-  const [blocked, setBlocked] = useState<Awaited<ReturnType<typeof drafts>>>([]);
+  const [changes, setChanges] = useState<Awaited<ReturnType<typeof drafts>>>([]);
   const refresh = useCallback(() => {
     void drafts(session, space.id)
-      .then(setBlocked)
+      .then(setChanges)
       .catch(() => {});
   }, [session, space.id]);
-  useFocusEffect(refresh);
+  useFocusEffect(useCallback(() => {
+    refresh();
+    const timer = setInterval(refresh, 5000);
+    return () => clearInterval(timer);
+  }, [refresh]));
   const [enabled, setEnabled] = useState(false),
     [message, status] = useState('');
   useEffect(() => {
@@ -91,7 +95,7 @@ export function PushSettings() {
   }
   return (
     <>
-      <Pressable
+      {!session.connection && <Pressable
         onPress={() =>
           enabled
             ? toggle()
@@ -103,10 +107,11 @@ export function PushSettings() {
         }
       >
         <Text style={s.action}>{enabled ? 'Disable notifications' : 'Enable notifications'}</Text>
-      </Pressable>
+      </Pressable>}
+      <Text style={s.title}>Changes on this device</Text>
       <Pressable
         onPress={() =>
-          flush(session)
+          flush(session, space.id)
             .then((n) => {
               refresh();
               status(n ? n + ' changes waiting for sync.' : 'All changes synced.');
@@ -116,17 +121,14 @@ export function PushSettings() {
       >
         <Text style={s.action}>Sync changes now</Text>
       </Pressable>
-      {blocked.map((d) => (
+      {changes.map((d) => (
         <React.Fragment key={d.id}>
           <Text style={s.title}>{d.title}</Text>
-          <Text style={s.note}>
-            SET could not apply this edit. The page may have changed or require the web editor. Copy your text
-            before discarding.
-          </Text>
+          <Text style={s.note}>{draftStatus(d)}</Text>
           <Text selectable style={s.body}>
             {d.markdown}
           </Text>
-          <Pressable
+          {d.blocked > 0 && <Pressable
             onPress={() =>
               Alert.alert('Discard local edit?', d.title, [
                 { text: 'Cancel' },
@@ -134,7 +136,7 @@ export function PushSettings() {
                   text: 'Discard',
                   style: 'destructive',
                   onPress: () =>
-                    void discard(session, d.id)
+                    void discard(session, space.id, d.id)
                       .then(refresh)
                       .catch(() => status('Could not discard draft.')),
                 },
@@ -142,7 +144,7 @@ export function PushSettings() {
             }
           >
             <Text style={s.action}>Discard local edit</Text>
-          </Pressable>
+          </Pressable>}
         </React.Fragment>
       ))}
       {!!message && <Text style={s.note}>{message}</Text>}

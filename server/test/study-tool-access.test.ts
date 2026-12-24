@@ -47,6 +47,7 @@ test('browser, named HTTP and read-only MCP tools consistently scope quiz result
   Object.assign(config, { jwtSecret: randomUUID(), mcpEnabled: true });
   t.after(async () => { Object.assign(config, prior); await app.close(); });
   t.mock.method(pool, 'query', async (sql: string, args: unknown[]) => {
+    if (sql.includes('INSERT INTO mcp_tokens')) return { rows: [{ agent_id: crypto.randomUUID() }] };
     if (sql.includes('SELECT t.status, a.policy')) return { rows: [{ status: 'active', policy: 'granted' }] };
     if (/^(INSERT INTO|UPDATE) (mcp_|activities)/.test(sql.trim())) return { rows: [] };
     if (sql.includes('FROM memberships WHERE user_id')) {

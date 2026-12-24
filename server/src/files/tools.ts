@@ -7,6 +7,7 @@ import { ContentError } from '../learning/editions.js';
 import { getRole } from '../lib/http.js';
 import type { ToolCtx } from '../mcp/tools.js';
 import { saveAttachment } from './attachments.js';
+import { uploadOnce } from './history.js';
 import { digest, readAttachment, type Location } from './storage.js';
 
 const limit = 10 * 1024 * 1024;
@@ -15,6 +16,7 @@ const name = z.string().min(1).max(255).regex(/^[^<>:"/\\|?*\x00-\x1f\x7f\uD800-
     !/\.(?:html?|xhtml?|shtml|mht(?:ml)?|svgz?|xml|js|mjs)$/i.test(value));
 const upload = z.object({
   name, base64: z.string().min(4).max(4 * Math.ceil(limit / 3)),
+  requestId: z.string().uuid().optional(),
 }).strict();
 const reference = z.object({ fileId: z.string().uuid().toLowerCase() }).strict();
 const types: Record<string, string> = {
@@ -92,7 +94,7 @@ export const FILE_TOOLS = [
     name: 'upload_workspace_file', title: 'Upload a workspace attachment', scope: 'mcp:write' as const,
     inputSchema: zodToJsonSchema(upload),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: false },
-    description: 'Editors can create a shared attachment of up to 10 MiB. Supply a plain file name and standard base64 without a data URL. MIME type follows the extension. Check list_workspace_files before retrying to avoid duplicates.',
+    description: 'Editors can create a shared attachment of up to 10 MiB. Supply a plain file name and standard base64 without a data URL. MIME type follows the extension. Reuse the same requestId UUID on retry.',
     async run(args: unknown, ctx: ToolCtx) {
       const input = upload.safeParse(args);
       if (!input.success) throw new ContentError(400, 'Supply a plain file name and up to 10 MiB of base64-encoded data.');
@@ -104,7 +106,10 @@ export const FILE_TOOLS = [
       }
       checkContent(name, data);
       const mime = types[extname(name).toLowerCase()] ?? 'application/octet-stream';
-      const saved = await saveAttachment(ctx.spaceId, name, mime, data).catch(() => {
+      const saved = await (input.data.requestId
+        ? uploadOnce(ctx.spaceId,ctx.userId,input.data.requestId,{ name,mime,data })
+        : saveAttachment(ctx.spaceId, name, mime, data)).catch(error => {
+        if (error.statusCode === 409) throw new ContentError(409, 'File changed or retry key reused.');
         throw new ContentError(503, 'Could not confirm upload. Check workspace files before retrying.');
       });
       return { file: { id: saved.id, name, mime, size_bytes: data.length, sha256: digest(data) } };

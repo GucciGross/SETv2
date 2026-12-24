@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, BookOpen, KeyRound } from 'lucide-react';
 import { api, ApiError, setToken } from '../lib/api';
@@ -17,7 +17,8 @@ export default function Login() {
   const [error, setError] = useState('');
   const [invalid, setInvalid] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [sso, setSso] = useState<{ enabled: boolean; name: string } | null>(null);
+  const [sso, setSso] = useState<{enabled:boolean; name:string; providers?:{id:string;name:string}[]} | null>(null);
+  const exchanging=useRef(false);
   const [preview, setPreview] = useState<boolean | null>(null);
   const [registration, setRegistration] = useState<boolean | null>(null);
   const [cloud, setCloud] = useState(false);
@@ -27,15 +28,27 @@ export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // SSO callback handoff: /login?set_token=<jwt> from the OIDC redirect
+  // The one-use handoff stays in an HTTP-only cookie. A pasted URL cannot
+  // set a session or choose which identity the browser signs in as.
   useEffect(() => {
-    const token = params.get('set_token');
-    if (token) {
-      setToken(token);
-      params.delete('set_token');
-      const id = consentRequest(sessionStorage.getItem(pendingConsent));
-      sessionStorage.removeItem(pendingConsent);
-      navigate(id ? '/oauth/consent?request=' + id : '/app', { replace: true });
+    if (params.get('oidc')==='complete') {
+      if (exchanging.current) return;
+      exchanging.current=true;
+      setBusy(true);
+      void fetch('/api/auth/oidc/finish',{method:'POST',headers:{'x-set-login':'oidc'}}).then(async response=>{
+        if (!response.ok) throw Error();
+        const {token}=await response.json();
+        if (!token) throw Error();
+        setToken(token);
+        const id=consentRequest(sessionStorage.getItem(pendingConsent));
+        sessionStorage.removeItem(pendingConsent);
+        window.location.replace(id?'/oauth/consent?request='+id:'/app');
+      }).catch(()=>{
+        setError('The sign-in request expired. Please sign in again.');
+        setBusy(false);
+        params.delete('oidc');
+        setParams(params,{replace:true});
+      });
       return;
     }
     const ssoError = params.get('sso_error');
@@ -43,7 +56,10 @@ export default function Login() {
       const id = consentRequest(sessionStorage.getItem(pendingConsent));
       sessionStorage.removeItem(pendingConsent);
       if (id) params.set('mcp', id);
-      setError(`Single sign-on failed (${ssoError}) — try again or use email/password.`);
+      setError(ssoError==='link_required'
+        ? 'This email already has a SET account. Sign in with your current method, then link this provider in Settings → Account security.'
+        : ssoError==='registration_closed' ? 'Registration is closed. Use an existing sign-in method.'
+        : 'Single sign-on could not be completed. Try again or use your current sign-in method.');
       params.delete('sso_error');
       setParams(params, { replace: true });
     }
@@ -165,11 +181,12 @@ export default function Login() {
           <div className="flex items-center gap-3 text-sm text-set-dim" aria-hidden>
             <span className="h-px flex-1 bg-set-border" /> or <span className="h-px flex-1 bg-set-border" />
           </div>
-          <a href="/api/auth/oidc/login" className="set-btn flex min-h-12 items-center justify-center gap-2"
+          {(sso.providers ?? [{id:'primary',name:sso.name}]).map(provider=><a key={provider.id}
+            href={'/api/auth/oidc/login?provider='+provider.id} className="set-btn flex min-h-12 items-center justify-center gap-2"
             onClick={() => request ? sessionStorage.setItem(pendingConsent, request) : sessionStorage.removeItem(pendingConsent)}>
             <KeyRound size={16} aria-hidden className="shrink-0" />
-            <span className="min-w-0 break-words">Continue with {sso.name}</span>
-          </a>
+            <span className="min-w-0 break-words">Continue with {provider.name}</span>
+          </a>)}
         </>}
       </form>
       <div className="mt-6 flex justify-center">

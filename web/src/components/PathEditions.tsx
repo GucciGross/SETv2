@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, BookOpen, Check, ChevronDown, ChevronRight, Download } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { assignmentUrl } from '../lib/learningPaths';
-import type { Lesson } from '../lib/trainingImport';
+import type { Lesson, PracticeSummary } from '../lib/trainingImport';
+import PracticeTransfer from './PracticeTransfer';
+import { useApp } from '../stores/app';
 import type { TNode } from '../lib/markdown';
 import { useApiResource } from '../lib/useApiResource';
 import { lessonBody } from './TrainingPreview';
@@ -121,6 +123,10 @@ function AssignmentReader({ url, editionId, spaceId }: { url: string; editionId:
 }
 
 function Editions({ spaceId, pathId, canManage, onWorkChanged,currentId }: Props) {
+  const member=useApp(state=>state.spaces.find(s=>s.id===spaceId));
+  const author=member?.role==='owner' || member?.role==='editor' ||
+    (member?.permissions?.includes('training') && member.permissions.includes('h5p'));
+  const [practice,setPractice]=useState<{id:string;summary:PracticeSummary}>();
   const base = '/v1/spaces/' + spaceId + '/courses/' + pathId;
   const [before, setBefore] = useState<number>();
   const [choice, setChoice] = useState<string>();
@@ -138,20 +144,29 @@ function Editions({ spaceId, pathId, canManage, onWorkChanged,currentId }: Props
   const loading = list.loading || review.loading || saved.loading;
   const select = (value?: string) => { setProblem(''); setMessage(''); setChoice(value); };
 
-  async function exportCourse() {
+  async function exportCourse(mode:'lessons'|'review'|'author'='lessons') {
     if (!edition || saving) return;
     setSaving(true);
     setProblem('');
     setMessage('Preparing course files…');
     try {
-      const response = await api.raw(`/spaces/${spaceId}/training/paths/${pathId}/editions/${edition.id}/package`);
+      const endpoint=`/spaces/${spaceId}/training/paths/${pathId}/editions/${edition.id}/package`;
+      if (mode==='review') {
+        const summary=await api.get<PracticeSummary>(endpoint+'?version=2');
+        setPractice({id:edition.id,summary});
+        setMessage('');
+        return;
+      }
+      const response = await api.raw(endpoint+(mode==='author'?'?version=2&review='+practice?.summary.review:''));
       if (!response.ok) {
         const details = await response.json().catch(() => null);
         throw new ApiError(response.status, details?.error ?? 'Could not export this edition.');
       }
-      saveFile(await response.blob(), 'edition-' + edition.number + '.zip');
+      saveFile(await response.blob(), 'edition-' + edition.number + (mode==='author'?'-practice.zip':'.zip'));
+      setPractice(undefined);
       setMessage('Course downloaded. Open Import training in the destination workspace to review it.');
     } catch (error) {
+      setPractice(undefined);
       setMessage('');
       setProblem(error instanceof ApiError ? error.message : 'Could not download the course. Try again.');
     } finally { setSaving(false); }
@@ -183,15 +198,19 @@ function Editions({ spaceId, pathId, canManage, onWorkChanged,currentId }: Props
       {canManage && selected !== 'review' && <button className={action} disabled={saving} onClick={() => select('review')}>Review changes</button>}
       {before && <button className={action} disabled={saving} onClick={() => { setBefore(undefined); select(); }}>Newest</button>}
       {list.data?.next && <button className={action} disabled={saving} onClick={() => { setBefore(list.data!.next!); select(); }}>Older editions</button>}
-      {edition && <button className="set-btn inline-flex min-h-11 items-center gap-1.5" disabled={saving} onClick={exportCourse}>
+      {edition && <button className="set-btn inline-flex min-h-11 items-center gap-1.5" disabled={saving} onClick={()=>exportCourse()}>
         <Download size={15} aria-hidden /> Export course</button>}
+      {edition && author && <button type="button" className={action} disabled={saving} onClick={()=>exportCourse('review')}>
+        <Download size={15} aria-hidden/> Include practice drafts</button>}
       {edition && <button className={action} onClick={() => download(edition)}><Download size={15} aria-hidden /> Export text</button>}
       {edition?.snapshot.lessons.some(l=>l.content) && <button className={action} onClick={() => download(edition,true)}
         title="Includes formatting and workspace file references. Media files stay in the workspace.">
         <Download size={15} aria-hidden /> Export formatted copy</button>}
     </div>}
     {edition && <p className="mt-2 max-w-prose text-xs text-set-dim">The course ZIP includes formatted lessons and workspace media.
-      External media stays linked. Review the files before sharing.</p>}
+      External media stays linked. Exercises are available in the separate author ZIP.</p>}
+    {edition && author && practice?.id===edition.id && <PracticeTransfer key={practice.summary.review}
+      exporting summary={practice.summary} busy={saving} onCancel={()=>setPractice(undefined)} onConfirm={()=>exportCourse('author')}/>}
     {loading && <p role="status" className="py-3">Loading lessons…</p>}
     {(problem || error) && <div role="alert" className="mt-2">
       {problem || (error instanceof ApiError ? error.message : 'Could not load this edition.')}

@@ -162,6 +162,7 @@ export function connectRoutes(app: FastifyInstance) {
       method === 'GET' &&
       [
         prefix + '/mytasks',
+        prefix + '/procedure-tasks',
         prefix + '/pages',
         prefix + '/activity?limit=100',
         prefix + '/activity?limit=100&type=agent_edit',
@@ -169,6 +170,9 @@ export function connectRoutes(app: FastifyInstance) {
       ].includes(path)
     )
       route = path.split('?')[0].replace(prefix, '/spaces/:spaceId');
+    if (method === 'GET' && path.startsWith(prefix + '/procedure-tasks/') &&
+        /^[a-f0-9-]{36}$/.test(path.slice((prefix + '/procedure-tasks/').length)))
+      route = '/spaces/:spaceId/procedure-tasks/:releaseId';
     if (method === 'POST' && path === prefix + '/capture') route = '/spaces/:spaceId/capture';
     if (
       page &&
@@ -179,6 +183,7 @@ export function connectRoutes(app: FastifyInstance) {
     if (!route) return error(403, 'Operation unavailable on paired devices.');
     const result = await runDelegated(
       {
+        pairedPhone: true,
         fullPhoneIntelligence: user.full_intelligence,
         user: { id: user.id, email: user.email, name: user.name },
         spaceId,

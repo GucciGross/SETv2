@@ -41,7 +41,7 @@ export function verifyMcpToken(token: string): McpTokenClaims | null {
   }
 }
 
-export async function issueTokenPair(userId: string, spaceId: string, clientId: string, scope: string) {
+export async function issueTokenPair(userId: string, spaceId: string, clientId: string, scope: string, previous?: string) {
   const access = jwt.sign({ sub: userId, space: spaceId, scope, client_id: clientId, typ: 'access' }, config.jwtSecret, {
     expiresIn: '12h',
     jwtid: crypto.randomUUID(),
@@ -50,11 +50,22 @@ export async function issueTokenPair(userId: string, spaceId: string, clientId: 
     expiresIn: '30d',
     jwtid: crypto.randomUUID(),
   });
-  await q(
-    `INSERT INTO mcp_tokens (user_id, space_id, client_id, scope, token_hash, refresh_hash) VALUES ($1, $2, $3, $4, $5, $6)`,
-    [userId, spaceId, clientId, scope, sha(access), sha(refresh)]
-  );
-  return { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: 12 * 3600, scope };
+  const args = [userId, spaceId, clientId, scope, sha(access), sha(refresh)];
+  const saved = previous
+    ? await one(`WITH installation AS (
+        SELECT a.id FROM workspace_agents a JOIN mcp_tokens t ON t.agent_id=a.id
+        WHERE t.refresh_hash=$7 AND t.user_id=$1 AND t.space_id=$2 AND t.client_id=$3
+          AND a.revoked_at IS NULL AND a.policy<>'paused' FOR UPDATE OF a
+      ), used AS (
+        UPDATE mcp_tokens SET status = 'revoked'
+        WHERE refresh_hash=$7 AND status='active' AND agent_id IN (SELECT id FROM installation)
+        RETURNING agent_id
+      ) INSERT INTO mcp_tokens(user_id,space_id,client_id,scope,token_hash,refresh_hash,agent_id)
+        SELECT $1,$2,$3,$4,$5,$6,agent_id FROM used RETURNING agent_id`, [...args,sha(previous)])
+    : await one(`INSERT INTO mcp_tokens (user_id, space_id, client_id, scope, token_hash, refresh_hash)
+        VALUES ($1, $2, $3, $4, $5, $6) RETURNING agent_id`, args);
+  if (!saved) throw Object.assign(new Error('Inactive refresh token'), { code: 'invalid_grant' });
+  return { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: 12 * 3600, scope, installation_id: saved.agent_id };
 }
 
 export async function touchToken(accessToken: string, userId: string, clientId: string) {
@@ -68,7 +79,7 @@ export async function touchToken(accessToken: string, userId: string, clientId: 
 export async function connectionForToken(accessToken: string) {
   return one<{ status: string; policy: string; token_id: string; agent_id: string; agent_name: string; allowed_tools: string[] | null; review_tools: string[] }>(
     `SELECT t.status, a.policy, a.allowed_tools, a.review_tools, t.id AS token_id, a.id AS agent_id, COALESCE(a.label, c.client_name, 'MCP client') AS agent_name
-     FROM mcp_tokens t JOIN workspace_agents a USING (space_id, user_id, client_id)
+     FROM mcp_tokens t JOIN workspace_agents a ON a.id=t.agent_id AND a.revoked_at IS NULL
      LEFT JOIN mcp_clients c ON c.client_id = t.client_id
      WHERE t.token_hash = $1`, [sha(accessToken)]);
 }

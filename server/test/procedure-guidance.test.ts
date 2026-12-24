@@ -30,7 +30,8 @@ test('approved guidance survives live edits, filters retired copies and respects
     CREATE TABLE workspace_agents(space_id uuid,id uuid,user_id uuid,policy text);
     CREATE TABLE settings(space_id uuid,data jsonb);
     CREATE TABLE pages(id uuid PRIMARY KEY,space_id uuid,title text,markdown text,updated_at timestamptz DEFAULT now(),
-      parent_id uuid,icon text,is_daily boolean,is_template boolean DEFAULT false,deleted_at timestamptz);
+      parent_id uuid,icon text,is_daily boolean,is_template boolean DEFAULT false,deleted_at timestamptz,
+      history_id uuid DEFAULT gen_random_uuid());
     CREATE TABLE links(space_id uuid,source_id uuid,target_id uuid);
     CREATE TABLE page_versions(id uuid);
     CREATE TABLE mcp_tokens(id uuid PRIMARY KEY);

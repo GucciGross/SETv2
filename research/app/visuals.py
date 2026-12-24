@@ -130,7 +130,7 @@ def render_fences(report_md: str, data_dir: str, run_id: str, base_url: str) -> 
 
 def download_image(url: str, dest: Path) -> bool:
     try:
-        with httpx.Client(timeout=20, follow_redirects=True, headers={"user-agent": "SET-Research/1.0"}) as c:
+        with httpx.Client(timeout=20, follow_redirects=False, headers={"user-agent": "SET-Research/1.0"}) as c:
             r = c.get(url)
         if r.status_code != 200 or not (100 < len(r.content) <= 8_000_000):
             return False
@@ -144,7 +144,7 @@ def download_image(url: str, dest: Path) -> bool:
         return False
 
 
-def build_gallery(images: list[dict], data_dir: str, run_id: str, base_url: str, max_images: int = 6) -> str:
+def build_gallery(images: list[dict], data_dir: str, run_id: str, base_url: str, allowed, max_images: int = 6) -> str:
     """Download the best source images, return a markdown gallery section."""
     lines = ["", "## Pictures from sources", ""]
     saved = 0
@@ -153,7 +153,7 @@ def build_gallery(images: list[dict], data_dir: str, run_id: str, base_url: str,
         if saved >= max_images:
             break
         url = img.get("url") or ""
-        if not url.startswith("http") or url in seen:
+        if not url.startswith("http") or url in seen or not allowed(url):
             continue
         seen.add(url)
         dest = assets_dir(data_dir, run_id) / f"img-{saved + 1}"

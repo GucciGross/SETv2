@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { authorize } from '../api/access.js';
+import { asInstallation, authorize } from '../api/access.js';
 import { requireSpace } from '../lib/http.js';
 import { DocumentError } from '../learning/documents.js';
 import { ContentError } from '../learning/editions.js';
@@ -44,8 +44,10 @@ export async function pageDraftRoutes(app: FastifyInstance, paths?: Record<strin
           const spaceId = uuid.parse(req.params.spaceId);
           const id = action.path.includes(':id') ? uuid.parse(req.params.id) : '';
           let userId: string;
+          let access: Awaited<ReturnType<typeof authorize>> | undefined;
           if (paths) {
-            userId = (await authorize(req, spaceId, scope)).userId;
+            access = await authorize(req, spaceId, scope, undefined, {name:action.name,read:method==='GET'});
+            userId = access.userId;
           } else {
             if (!(await requireSpace(req, reply, spaceId, 'editor', 'drafts'))) return;
             userId = req.user!.id;
@@ -61,7 +63,7 @@ export async function pageDraftRoutes(app: FastifyInstance, paths?: Record<strin
             }
           }
           const body = method === 'DELETE' ? discardQuery.parse(req.query) : method === 'GET' ? req.query : req.body;
-          return await action.execute({ spaceId, userId, id }, body);
+          return await asInstallation(access ?? {}, () => action.execute({ spaceId, userId, id }, body));
         } catch (error) {
           if (error instanceof ContentError) return reply.code(error.status).send({ error: error.message });
           if (error instanceof DraftError || error instanceof DraftAIError) {

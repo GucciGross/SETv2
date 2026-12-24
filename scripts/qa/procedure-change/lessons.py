@@ -66,6 +66,57 @@ with sync_playwright() as p:
     def button(tab, label):
         return tab.get_by_role('button', name=label, exact=True)
 
+    def tool(name, **args):
+        return call(learner, '/v1'+space+'/tools/'+name, dict(arguments=args))['result']
+
+    def check_release(label, release, word, obsolete, prior=()):
+        rid = release['id']
+        course = call(learner, current)['procedure']
+        assert course['releaseId'] == rid and word in course['markdown'] and obsolete not in course['markdown']
+        tasks = space+'/procedure-tasks'
+        assigned = [t for t in call(learner, tasks)['tasks'] if t['pathId'] == path and t['active']]
+        assert [t['releaseId'] for t in assigned] == [rid]
+        task = call(learner, tasks+'/'+rid)['task']
+        assert task['lessons'] == course['lessons'] and not task.get('acknowledgedAt')
+        assert not any(k in str(task) for k in ['answerIndex', 'Both seals'])
+        for old in prior:
+            previous = call(learner, tasks+'/'+old['id'])['task']
+            assert not previous['active'] and 'markdown' not in previous and 'study' not in previous
+            assert previous.get('acknowledgedAt') == old['ack']
+            call(owner, space+'/alignment/'+old['id']+'/learners', code=404)
+        notices = [n for n in call(learner, '/notifications')['notifications']
+                   if n['payload'].get('releaseId') == rid and n['type'] == 'assigned']
+        assert len(notices) == 1
+        roster = space+'/alignment/'+rid+'/learners'
+        people = call(editor, roster)
+        assert people['release']['releaseId'] == rid
+        assert [m['userId'] for m in people['learners'] if m.get('assignedAt')] == [learner['user']['id']]
+        assert not any(k in str(people) for k in ['version', 'answerIndex', 'markdown', 'email'])
+        call(learner, roster, code=403)
+        panel = page(learner, 390)
+        panel.goto(root)
+        home = panel.get_by_role('region', name='Next required task')
+        expect(home.get_by_role('link', name='Start lesson 1')).to_have_attribute('href', re.compile(rid))
+        panel.close()
+        print('PASS', label, 'required lessons, Home, single assignment, follow-up and access')
+        source = steps[1]['pageId']
+        for ref in [source, names[1]]:
+            read = tool('read_page', ref=ref)
+            assert read['releaseId'] == rid and read['markdown'] == course['lessons'][1]['markdown']
+        for name in ['search_intelligence', 'ask_intelligence']:
+            result = tool(name, query=names[1], limit=5)
+            hits = result.get('hits', result.get('sources', []))
+            current_hits = [h for h in hits if not h.get('superseded') and not h.get('historical')]
+            assert all(obsolete not in h['excerpt'] for h in current_hits)
+            if name == 'ask_intelligence':
+                assert obsolete not in result['answer']
+                if result['mode'] == 'extractive':
+                    assert word in result['answer'] and any(h['id'] == source for h in current_hits)
+                else:
+                    assert result['mode'] in ['insufficient', 'conflicting']
+            print('PASS', label, name, result.get('mode', len(current_hits)))
+        print('PASS', label, 'agent reads by ID and title')
+
     assert call(None, '/ready')['ok']
     owner, editor, learner = member('Course owner'), member('Lesson editor'), member('Trainee')
     space = '/spaces/' + call(owner, '/spaces', dict(name='Packing workshop'))['space']['id']
@@ -151,6 +202,7 @@ with sync_playwright() as p:
     assert len(approved['lessons']) == 3 and approved['releaseId'] == live['id']
     assert all('recall' not in lesson for lesson in approved['lessons'])
     assert 'Green' in approved['markdown'] and 'Draft step' not in approved['markdown']
+    check_release('initial', live, 'Green', 'purple')
     call(learner, '/paths/'+path+'/procedure', code=403)
     call(learner, space+'/alignment/'+live['id']+'/learners', code=403)
     print('PASS editor proposal, frozen rich preview, owner approval, API and role boundaries')
@@ -189,6 +241,7 @@ with sync_playwright() as p:
     expect(links).to_be_visible()
     expect(links.get_by_role('link')).to_have_count(4)
     destinations = {item.inner_text().strip(): item.get_attribute('href') for item in links.get_by_role('link').all()}
+    live['ack'] = call(learner, space+'/procedure-tasks/'+live['id'])['task']['acknowledgedAt']
     assert not external
     print('PASS phone reading, local attachments, remote media opt-in, progress resume and manager counts')
 
@@ -250,11 +303,31 @@ with sync_playwright() as p:
                    dict(arguments=dict(search='Parcel handoff')))['result']['paths']
     assert len(matches) == 1 and matches[0]['lessonCount'] == 3 and matches[0]['questionCount'] == 2
     assert 'Both seals' not in str(matches)
+    games = []
     for kind in ['cards', 'blanks', 'sequence', 'quiz', 'roleplay', 'mistake', 'branching']:
         request = dict(pathId=path, type=kind, requestId=str(uuid4()))
         game = call(editor, space+'/h5p/from-training', request)
         assert game['activity']['draftRevision'] == 1 and game['activity']['publishedRevision'] is None
         assert call(editor, space+'/h5p/from-training', request)['activity']['id'] == game['activity']['id']
+        games.append('/h5p/activities/'+game['activity']['id'])
+    # A page-built card keeps its source even when moved to another location.
+    source = dict(kind='page', id=steps[1]['pageId'])
+    review = call(editor, space+'/h5p/card-source?kind=page&id='+source['id'])
+    assert review['origin']['releaseId'] == live['id']
+    moved = call(editor, space+'/h5p/from-source', dict(requestId=str(uuid4()), source=source,
+                 revision=review['origin']['revision'], title='Tray cards',
+                 cards=[dict(question='Under 1 kg?', answer='Green')]))['activity']
+    destination = call(editor, space+'/notebooks', dict(title='Practice'))['notebook']
+    game = '/h5p/activities/'+moved['id']
+    call(owner, game+'/placements', dict(kind='notebook', id=destination['id']), 'PUT')
+    call(owner, game+'/placements/remove', source)
+    games.append(game)
+    games.append('/h5p/activities/'+call(editor, game+'/duplicate', method='POST')['activity']['id'])
+    launches = []
+    for url in games:
+        call(owner, url+'/publish', dict(expectedRevision=1))
+        launches.append(base+call(learner, url+'/launch', dict(mode='play'))['url'])
+    assert api.get(launches[-1], max_redirects=0).ok
     print('PASS four learning formats and seven H5P formats with replay')
     missing = '/pages/'+steps[2]['pageId']
     call(owner, missing, method='DELETE')
@@ -263,6 +336,12 @@ with sync_playwright() as p:
     call(owner, missing+'/restore', method='POST')
     assert call(learner, current)['procedure']['releaseId'] == live['id']
     print('PASS missing lesson withholds incomplete guidance and game generation')
+
+    # A phone saved lesson 3 while offline. Only lesson 2 will change.
+    saved = call(editor, missing)['page']
+    assert saved['activeReleaseId'] == live['id']
+    draft = dict(baseId=saved['history_id'], revision=saved['revision'], expectedReleaseId=live['id'],
+                 requestId=str(uuid4()), markdown='Reconcile the handoff log before leaving.')
 
     reader.goto(root+'/page/'+steps[1]['pageId'])
     open_source = reader.locator('[data-scroll-root] .ProseMirror')
@@ -282,10 +361,29 @@ with sync_playwright() as p:
         button(manager, 'Approve and assign').click()
     assert response.value.ok, response.value.status
     replacement = response.value.json()
+    assert call(owner, '/paths/'+path+'/procedure/activate', response.value.request.post_data_json) == replacement
     expect(open_source).to_contain_text('Use the purple tray')
+    check_release('replacement', replacement, 'purple', 'Green', [live])
+    fresh = call(editor, missing)['page']
+    assert fresh['activeReleaseId'] == replacement['id'] and fresh['revision'] == saved['revision']
+    assert fresh['history_id'] == saved['history_id'], 'This scenario requires an unchanged page'
+    for _ in range(2):
+        result = call(editor, missing+'?markdownOnly=1', draft, 'PATCH', 409)
+        assert 'release changed' in result.get('message', result.get('error', '')), result
+    assert call(editor, missing)['page']['markdown'] == saved['markdown']
+    call(learner, space+'/procedure-tasks/'+live['id'], dict(stage='ack', index=0), 'PUT')
+    assert call(learner, space+'/procedure-tasks/'+replacement['id'])['task']['lessonsDone'] == 0
+    print('PASS offline draft rejected across releases despite identical page, retry and old receipt isolated')
+    replacement['ack'] = None
+    for url, launch in zip(games, launches, strict=True):
+        assert call(owner, url)['activity']['publishedRevision'] is None, 'An obsolete game remained playable'
+        call(learner, url+'/launch', dict(mode='play'), code=404)
+        call(owner, url+'/publish', dict(expectedRevision=1), code=409)
+        assert api.get(launch, max_redirects=0).status in (403, 404)
     assert 'purple' in call(learner, current)['procedure']['markdown']
     for href in destinations.values():
         call(learner, '/decks/'+href.split('/')[-1], code=404)
+    print('PASS replacement withheld older study formats and games')
     manager.goto(edit)
     unsaved = manager.get_by_role('textbox', name='Proposed lesson 1')
     unsaved.fill('Temporary wording')
@@ -303,6 +401,15 @@ with sync_playwright() as p:
     assert response.value.ok, response.value.status
     back = response.value.json()
     assert back['id'] not in [live['id'], replacement['id']] and back['editionId'] == live['editionId']
+    check_release('rollback', back, 'Green', 'purple', [live, replacement])
+    call(learner, space+'/procedure-tasks/'+replacement['id'], dict(stage='ack', index=0), 'PUT', 409)
+    assert call(learner, space+'/procedure-tasks/'+back['id'])['task']['lessonsDone'] == 0
+    print('PASS late offline acknowledgement cannot complete the current release')
+    for url in games:
+        call(learner, url+'/launch', dict(mode='play'), code=404)
+    for href in destinations.values():
+        call(learner, '/decks/'+href.split('/')[-1], code=404)
+    print('PASS rollback did not revive older study formats or games')
     assert call(learner, current)['procedure']['lessons'] == approved['lessons']
     assert 'purple' in call(owner, '/pages/'+steps[1]['pageId'])['page']['markdown']
     reader.goto(root+'/paths#'+path)
@@ -362,4 +469,26 @@ with sync_playwright() as p:
     assert call(owner, '/pages/'+last['id'])['page']['superseded']
     assert not errors and not external, (errors, external)
     print('PASS added lesson, stale page protection, editor submission and rollback to a shorter edition')
+    release_id = response.value.json()['id']
+    roster = space+'/alignment/'+release_id+'/learners'
+    target = editor['user']['id']
+    def selection():
+        row = next(m for m in call(owner, roster)['learners'] if m['userId'] == target)
+        return dict(members=[dict(userId=target, version=row['version'])])
+
+    pending = selection()
+    assert not call(editor, roster)['canAssign']
+    call(owner, space+'/members/'+target, dict(role='viewer'), 'PATCH')
+    call(editor, roster, code=403)
+    call(owner, roster, pending, code=409)
+    assert not [t for t in call(editor, space+'/procedure-tasks')['tasks'] if t['active']]
+    batch = selection()
+    assert call(owner, roster, batch) == dict(added=1, unchanged=0)
+    assert call(owner, roster, batch) == dict(added=0, unchanged=1)
+    assignments = call(editor, space+'/procedure-tasks')['tasks']
+    assert [t['releaseId'] for t in assignments if t['active']] == [release_id]
+    assert len([n for n in call(editor, '/notifications')['notifications']
+                if n['payload'].get('releaseId') == release_id and n['type'] == 'assigned']) == 1
+    assert call(learner, space+'/procedure-tasks/'+live['id'])['task']['acknowledgedAt'] == live['ack']
+    print('PASS current membership version required, single delivery and earlier receipt retained')
     browser.close()

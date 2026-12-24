@@ -39,7 +39,10 @@ export default function AlignmentOverview({ spaceId, owner }: { spaceId: string;
           <RefreshCw size={15} aria-hidden />Refresh
         </button>
       </div>
-      <h1 ref={title} tabIndex={-1} className="set-display text-4xl focus:outline-none sm:text-[2.625rem]">Alignment overview</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 ref={title} tabIndex={-1} className="set-display text-4xl focus:outline-none sm:text-[2.625rem]">Alignment overview</h1>
+        {canApprove && <Link className="set-btn min-h-11" to={pathUrl(spaceId) + '?alignment=groups'}>Manage groups</Link>}
+      </div>
       {loading ? <p role="status" className="mt-5">Checking approved procedures…</p>
         : error || !data ? <p role="alert" className="mt-5">Could not load procedures. Check your access and try again.{' '}
           <button type="button" className={action} onClick={reload}>Retry</button></p>

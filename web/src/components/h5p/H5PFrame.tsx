@@ -15,12 +15,13 @@ export default function H5PFrame({ activity, mode, onSaved, onDirty, onProgress 
   useLayoutEffect(() => () => { cleanupTheme.current?.(); cleanupTheme.current = undefined; }, [launch]);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
+  const [restart, setRestart] = useState(false);
   const [retry, setRetry] = useState(0);
   const handlers = useRef({ onSaved, onDirty, onProgress });
   handlers.current = { onSaved, onDirty, onProgress };
   useEffect(() => {
     let active = true;
-    setLaunch(null); setError(''); setReady(false);
+    setLaunch(null); setError(''); setReady(false); setRestart(false);
     api.post<Launch>(activityApi(activity.id, '/launch'), { mode }).then((result) => {
       if (active) setLaunch(result);
     }).catch((reason) => { if (active) setError(reason.message); });
@@ -31,7 +32,10 @@ export default function H5PFrame({ activity, mode, onSaved, onDirty, onProgress 
     const origin = new URL(launch.url, location.href).origin;
     const receive = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow || event.origin !== origin || event.data?.source !== 'set-h5p' || event.data?.nonce !== launch.nonce) return;
-      if (event.data.type === 'ready') setReady(true);
+      if (event.data.type === 'ready') {
+        setReady(true);
+        setRestart(event.data.canResume === false);
+      }
       if (event.data.type === 'error') setError(typeof event.data.message === 'string' ? event.data.message : 'The activity could not load.');
       if (event.data.type === 'dirty') handlers.current.onDirty?.(true);
       if (event.data.type === 'saved' && event.data.activity?.id === activity.id) {
@@ -77,6 +81,9 @@ export default function H5PFrame({ activity, mode, onSaved, onDirty, onProgress 
       }}>Reopen activity</button>
     </div>}
     {!ready && !error && <p role="status" className="p-4 text-sm text-set-dim">Loading {mode === 'edit' ? 'the H5P editor' : 'interactive content'}…</p>}
+    {mode === 'play' && restart && !error && <p role="status" className="mb-3 text-sm text-set-dim">
+      This activity can’t save your place. You’ll start from the beginning each time you open it.
+    </p>}
     {launch && <iframe ref={frame} src={launch.url} onLoad={inspectDocument} title={`${mode === 'edit' ? 'Edit' : 'Play'} ${activity.title}`}
       className="block w-full rounded-xl border border-set-border bg-set-panel" style={{ height: mode === 'edit' ? 'min(80vh, 1000px)' : 'min(72vh, 850px)', minHeight: 420 }}
       sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" allow="fullscreen" allowFullScreen referrerPolicy="no-referrer" />}

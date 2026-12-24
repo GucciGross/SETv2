@@ -350,14 +350,15 @@ Workflow integrity:
         }
 
         // Human decisions are scoped to the exact call, not merely a run.
-        if (tool.write && approvals) {
+        const proposal = tool.write && approvals ? {
+          runId: run.id, userId, threadId, spaceId, callId: tc.id, tool: tc.function.name, args,
+        } : undefined;
+        if (proposal) {
           const requestedAt = Date.now();
           const audit: any = { callId: tc.id, name: tc.function.name, approval: { status: 'pending', requestedAt } };
           toolLog.push(audit);
           await persist('awaiting_approval');
-          const status = await approvalGates.request({
-            runId: run.id, threadId, spaceId, callId: tc.id, tool: tc.function.name, args,
-          }, {
+          const status = await approvalGates.request(proposal, {
             signal,
             onRequest: (request) => emit('CUSTOM', { subtype: 'approval_request', ...request }),
           });
@@ -378,14 +379,16 @@ Workflow integrity:
           if (signal?.aborted) { approvalStop = 'cancelled'; throw new Error('Run cancelled before execution'); }
           // Re-check permissions after the human has had time to review.
           if (tool.write || isCloud()) {
-            const role = await getRole(userId, spaceId);
+            const role = await getRole(userId, spaceId, 'aiUse');
             if (!role || (tool.write && role === 'viewer')) {
               approvalStop = 'cancelled';
               if (!tool.write) throw new Error('Workspace access is unavailable.');
               throw new Error('This action requires current editor access to the workspace. No change was made; request stopped.');
             }
           }
-          const out = await tool.run(args, { spaceId, userId, provider });
+          const perform = () => tool.run(args, { spaceId, userId, provider });
+          const out = proposal ? await approvalGates.execute(proposal, signal, perform) : await perform();
+          if (proposal && !out.ok) approvalStop = 'cancelled';
           // The emitted event must stay small: strip inline screenshots (the
           // full result with data-URL still reaches the model via the thread).
           const emitted = out.result && typeof out.result === 'object'
@@ -396,6 +399,12 @@ Workflow integrity:
           thread.push({ role: 'tool', tool_call_id: tc.id, name: tc.function.name, content: JSON.stringify(out.result).slice(0, 12000) } as ChatMessage);
           toolLog.push({ name: tc.function.name, args, ok: out.ok, result: out.result });
         } catch (e: any) {
+          if (proposal) {
+            approvalStop = 'cancelled';
+            // Only an unclaimed action can be stopped. An interrupted write
+            // retains its own receipt and must never be repeated by the model.
+            await approvalGates.stop(proposal);
+          }
           const res = { error: e.message ?? String(e) };
           emit('TOOL_CALL_END', { callId: tc.id, name: tc.function.name, ok: false, result: res });
           thread.push({ role: 'tool', tool_call_id: tc.id, name: tc.function.name, content: JSON.stringify(res) } as ChatMessage);

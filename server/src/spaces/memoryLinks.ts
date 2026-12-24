@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { one, pool, q } from '../db.js';
+import { conflict, prepareWrite, writeTransaction } from '../pages/history.js';
 import { requireSpace } from '../lib/http.js';
 import { command, digest, exchange, hash, name, body, SyncError, type Source } from './memorySync.js';
 import { notionInput, seal } from './notionSync.js';
@@ -51,7 +52,7 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
     const { spaceId } = req.params;
     if (!(await requireSpace(req, reply, spaceId))) return;
     const links = await q(
-      `SELECT l.id,l.name,l.provider,l.mode,l.checked_at AS "checkedAt",l.failed,l.user_id AS creator,
+      `SELECT l.id,l.name,l.provider,l.mode,l.checked_at AS "checkedAt",l.synced_at AS "syncedAt",l.failed,l.user_id AS creator,
        l.user_id=$2 AS mine,a.editable,l.managed,l.agents,l.audience,
        (l.managed AND m.role='owner') AS manage,
        CASE WHEN l.user_id=$2 OR m.role='owner' THEN
@@ -105,7 +106,7 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
     if (!uuid.safeParse(id).success || !parsed.success) return invalid(reply);
     const key = 'setmem_' + randomBytes(32).toString('hex');
     const row = await one(
-      `UPDATE memory_links l SET mode=$4,key_hash=$5,source_hash=NULL,checked_at=NULL,secret=NULL,failed=false,issues='[]',
+      `UPDATE memory_links l SET mode=$4,key_hash=$5,source_hash=NULL,checked_at=NULL,synced_at=NULL,secret=NULL,failed=false,issues='[]',
          session_version=u.session_version
        FROM users u JOIN memberships m ON m.user_id=u.id
        WHERE l.id=$1 AND l.space_id=$2 AND l.user_id=$3 AND u.id=l.user_id
@@ -209,28 +210,52 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
     if (!(await requireSpace(req, reply, spaceId))) return;
     if (!uuid.safeParse(id).success) return invalid(reply);
     const note = await one(
-      `SELECT n.title,n.markdown,n.revision,n.link_id AS "linkId",a.editable
+      `SELECT n.title,n.markdown,n.revision,n.history_id,n.link_id AS "linkId",a.editable
       FROM memory_access($1,$2) a JOIN memory_link_pages n USING(link_id) WHERE n.page_id=$3`,
       [spaceId, req.user!.id, id],
     );
     return note ?? missing(reply);
   });
 
+  app.get<{ Params: Link }>(notes + '/revisions', async (req,reply) => {
+    const { spaceId,id } = req.params;
+    if (!await requireSpace(req,reply,spaceId)) return;
+    const parsed = z.object({ offset: z.coerce.number().int().min(0).max(10000000).default(0),
+      version: uuid.optional() }).safeParse(req.query);
+    if (!parsed.success || !uuid.safeParse(id).success) return invalid(reply);
+    const versions = await q(`SELECT v.id,v.source,v.operation,v.created_at,v.id=n.history_id AS current,
+        CASE WHEN v.id=$4 THEN v.result_snapshot->>'markdown' END AS markdown
+      FROM memory_access($1,$2) a JOIN memory_link_pages n USING(link_id)
+      JOIN knowledge_revisions v ON v.kind='memory' AND v.space_id=$1 AND v.resource_id=n.page_id
+        AND v.result_snapshot->>'link_id'=a.link_id::text
+      WHERE n.page_id=$3 AND ($4::uuid IS NULL OR v.id=$4) ORDER BY v.seq DESC LIMIT 50 OFFSET $5`,
+      [spaceId,req.user!.id,id,parsed.data.version,parsed.data.offset]);
+    if (!versions.length && !await one(`SELECT 1 FROM memory_access($1,$2) a
+      JOIN memory_link_pages n USING(link_id) WHERE n.page_id=$3`,[spaceId,req.user!.id,id])) return missing(reply);
+    return { versions };
+  });
+
   app.patch<{ Params: Link }>(notes, async (req, reply) => {
     const { spaceId, id } = req.params;
     if (!(await requireSpace(req, reply, spaceId, 'editor', 'memoryLinks'))) return;
-    const parsed = z.object({ markdown: body, revision: hash }).strict().safeParse(req.body);
+    const parsed = z.object({ markdown: body, revision: hash, baseId: uuid.optional(), requestId: uuid.optional() }).strict().safeParse(req.body);
     if (!uuid.safeParse(id).success || !parsed.success) return invalid(reply);
     const text = parsed.data.markdown.replace(/\r\n/g, '\n');
-    const row = await one(
-      `UPDATE memory_link_pages n SET markdown=$4,revision=$5,updated_at=now()
-      FROM memory_access($1,$2) a WHERE a.link_id=n.link_id AND a.editable AND n.page_id=$3
-      AND n.revision IN ($5,$6) RETURNING n.revision`,
-      [spaceId, req.user!.id, id, text, digest(text), parsed.data.revision],
-    );
-    return (
-      row ?? reply.code(409).send({ error: 'Note changed or access ended. Reopen the note to compare.' })
-    );
+    const user = req.user!.id;
+    return writeTransaction(async db => {
+      const prior = await prepareWrite(db,spaceId,user,'memory',id,parsed.data);
+      const { rows: [note] } = await db.query(`SELECT n.history_id,n.revision FROM memory_access($1,$2) a
+        JOIN memory_link_pages n USING(link_id) WHERE a.editable AND n.page_id=$3 FOR UPDATE OF n`, [spaceId,user,id]);
+      if (!note) conflict('Note changed or access ended. Reopen the note to compare.');
+      if (prior?.id === note.history_id) return note;
+      if (prior || (parsed.data.baseId && parsed.data.baseId !== note.history_id) ||
+          ![parsed.data.revision,digest(text)].includes(note.revision)) conflict();
+      const result = await db.query(`UPDATE memory_link_pages n SET markdown=$4,revision=$5,updated_at=now()
+        FROM memory_access($1,$2) a WHERE a.link_id=n.link_id AND a.editable AND n.page_id=$3
+        RETURNING n.revision,n.history_id`, [spaceId,user,id,text,digest(text)]);
+      if (!result.rowCount) conflict();
+      return result.rows[0];
+    });
   });
 
   app.post<{ Params: Link }>(collection + '/:id/sync', async (req, reply) => {
