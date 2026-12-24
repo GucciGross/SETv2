@@ -5,11 +5,6 @@ import { createBrowserRouter, RouterProvider, Navigate, useRouteError } from 're
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/newsreader';
 import './index.css';
-// CopilotKit v2 styles are Tailwind v4 output; a virtual module (see
-// vite.config.ts) hands them over as a string, bypassing our Tailwind v3
-// PostCSS pipeline — injected as a <style> tag here.
-// @ts-expect-error virtual module provided by copilotkitRawStyles() plugin
-import cpkStyles from 'virtual:copilotkit-v2-styles';
 
 // iPhones in Safari's "Request Desktop Website" mode render at ~980px layout
 // width — fixed overlays anchored right (copilot launcher + popup) end up
@@ -23,47 +18,19 @@ function syncForceMobile() {
 syncForceMobile();
 window.addEventListener('resize', syncForceMobile);
 
-const cpkStyleEl = document.createElement('style');
-cpkStyleEl.dataset.copilotkit = 'v2-styles';
-cpkStyleEl.textContent = cpkStyles;
-document.head.appendChild(cpkStyleEl);
 import App from './App';
 import Login from './views/Login';
 import { MemoryReturn } from './components/MemoryCloud';
 import SelfHost from './views/SelfHost';
-import AppShell from './components/AppShell';
 import ErrorBoundary from './components/ErrorBoundary';
-import PageView from './views/PageView';
-import GraphView from './views/GraphView';
-import DatabaseView from './views/DatabaseView';
-import NotebookList from './views/NotebookList';
-import NotebookView from './views/NotebookView';
-import ModelsView from './views/ModelsView';
-import PathsView from './views/PathsView';
-import SettingsView from './views/SettingsView';
-import StudyView from './views/StudyView';
-import H5PStudioView from './views/H5PStudioView';
-import LibraryView from './views/LibraryView';
-import TerminalView from './views/TerminalView';
-import DocsView from './views/DocsView';
-import Landing from './views/PublicHome';
 import Consent from './views/Consent';
-import AgentsLanding from './views/AgentsLanding';
-import DashboardView from './views/DashboardView';
 import Reset from './views/Reset';
 import Join from './views/Join';
-import ShareView from './views/ShareView';
-import ActivityView from './views/ActivityView';
-import CapturesView from './views/CapturesView';
-import MyTasksView from './views/MyTasksView';
-import PracticeView from './views/PracticeView';
-import { PagesList, DatabasesList } from './views/ListsView';
-import { ResearchList, ResearchRun } from './views/ResearchView';
-import PaperView from './views/PaperView';
 import { Compass, RefreshCw } from 'lucide-react';
 
-// Load Three.js and CodeMirror only on their own routes. Keep navigation
-// available if the connection drops or a deployment replaces a chunk.
+// Defer each screen until it actually renders. App checks the session before
+// rendering its outlet, including on signed-out visits to shared workspace links.
+// Keep navigation available if a deployment replaces a chunk.
 function optionalView(label: string, load: () => Promise<{ default: React.ComponentType }>) {
   const View = React.lazy(load);
   return (
@@ -85,51 +52,54 @@ const router = createBrowserRouter([
   { path: '/login', element: <Login /> },
   { path: '/private/login', element: <Login /> },
   { path: '/self-host', element: <SelfHost /> },
-  { path: '/docs', element: <DocsView standalone /> },
+  { path: '/docs', element: optionalView('documentation', async () => {
+    const { default: Docs } = await import('./views/DocsView');
+    return { default: () => <Docs standalone /> };
+  }) },
   { path: '/reset', element: <Reset /> },
-  { path: '/share/:token', element: <ShareView /> },
+  { path: '/share/:token', element: optionalView('shared page', () => import('./views/ShareView')) },
   { path: '/join', element: <Join /> },
   { path: '/oauth/consent', element: <Consent /> },
   { path: '/memory/return/:provider', element: <MemoryReturn /> },
-  { path: '/agents', element: <AgentsLanding /> },
-  { path: '/', element: <Landing /> },
+  { path: '/agents', element: optionalView('agent guide', () => import('./views/AgentsLanding')) },
+  { path: '/', element: optionalView('home page', () => import('./views/PublicHome')) },
   {
     path: '/',
     element: <App />,
     children: [
       {
         path: '/app',
-        element: <AppShell />,
+        element: optionalView('workspace', () => import('./Workspace')),
         errorElement: <RouteError />,
         children: [
           { index: true, element: <Home /> },
-          { path: 'space/:spaceId', element: <DashboardView /> },
-          { path: 'space/:spaceId/pages', element: <PagesList /> },
-          { path: 'space/:spaceId/databases', element: <DatabasesList /> },
-          { path: 'space/:spaceId/page/:pageId', element: <PageView /> },
-          { path: 'space/:spaceId/graph', element: <GraphView /> },
-          { path: 'space/:spaceId/db/:dbId', element: <DatabaseView /> },
-          { path: 'space/:spaceId/notebooks', element: <NotebookList /> },
-          { path: 'space/:spaceId/research', element: <ResearchList /> },
-          { path: 'space/:spaceId/research/:runId', element: <ResearchRun /> },
-          { path: 'space/:spaceId/research/:runId/paper', element: <PaperView /> },
-          { path: 'space/:spaceId/notebook/:nbId', element: <NotebookView /> },
-          { path: 'space/:spaceId/notebook/:nbId/deck/:deckId', element: <StudyView /> },
-          { path: 'space/:spaceId/models', element: <ModelsView /> },
+          { path: 'space/:spaceId', element: optionalView('workspace home', () => import('./views/DashboardView')) },
+          { path: 'space/:spaceId/pages', element: optionalView('pages', async () => ({ default: (await import('./views/ListsView')).PagesList })) },
+          { path: 'space/:spaceId/databases', element: optionalView('databases', async () => ({ default: (await import('./views/ListsView')).DatabasesList })) },
+          { path: 'space/:spaceId/page/:pageId', element: optionalView('page', () => import('./views/PageView')) },
+          { path: 'space/:spaceId/graph', element: optionalView('graph', () => import('./views/GraphView')) },
+          { path: 'space/:spaceId/db/:dbId', element: optionalView('database', () => import('./views/DatabaseView')) },
+          { path: 'space/:spaceId/notebooks', element: optionalView('notebooks', () => import('./views/NotebookList')) },
+          { path: 'space/:spaceId/research', element: optionalView('research', async () => ({ default: (await import('./views/ResearchView')).ResearchList })) },
+          { path: 'space/:spaceId/research/:runId', element: optionalView('research run', async () => ({ default: (await import('./views/ResearchView')).ResearchRun })) },
+          { path: 'space/:spaceId/research/:runId/paper', element: optionalView('paper', () => import('./views/PaperView')) },
+          { path: 'space/:spaceId/notebook/:nbId', element: optionalView('notebook', () => import('./views/NotebookView')) },
+          { path: 'space/:spaceId/notebook/:nbId/deck/:deckId', element: optionalView('study deck', () => import('./views/StudyView')) },
+          { path: 'space/:spaceId/models', element: optionalView('models', () => import('./views/ModelsView')) },
           { path: 'space/:spaceId/model/:modelId', element: optionalView('3D viewer', () => import('./views/ModelView')) },
-          { path: 'space/:spaceId/h5p', element: <H5PStudioView /> },
-          { path: 'space/:spaceId/h5p/:activityId', element: <H5PStudioView /> },
-          { path: 'space/:spaceId/paths', element: <PathsView /> },
-          { path: 'space/:spaceId/library', element: <LibraryView /> },
+          { path: 'space/:spaceId/h5p', element: optionalView('H5P Studio', () => import('./views/H5PStudioView')) },
+          { path: 'space/:spaceId/h5p/:activityId', element: optionalView('H5P Studio', () => import('./views/H5PStudioView')) },
+          { path: 'space/:spaceId/paths', element: optionalView('learning paths', () => import('./views/PathsView')) },
+          { path: 'space/:spaceId/library', element: optionalView('library', () => import('./views/LibraryView')) },
           { path: 'space/:spaceId/coding', element: optionalView('code editor', () => import('./views/CodingView')) },
-          { path: 'space/:spaceId/terminal', element: <TerminalView /> },
-          { path: 'space/:spaceId/docs', element: <DocsView /> },
-          { path: 'space/:spaceId/tasks', element: <MyTasksView /> },
-          { path: 'space/:spaceId/practice', element: <PracticeView /> },
-          { path: 'space/:spaceId/activity', element: <ActivityView /> },
-          { path: 'space/:spaceId/captures', element: <CapturesView /> },
+          { path: 'space/:spaceId/terminal', element: optionalView('terminal', () => import('./views/TerminalView')) },
+          { path: 'space/:spaceId/docs', element: optionalView('documentation', () => import('./views/DocsView')) },
+          { path: 'space/:spaceId/tasks', element: optionalView('tasks', () => import('./views/MyTasksView')) },
+          { path: 'space/:spaceId/practice', element: optionalView('practice', () => import('./views/PracticeView')) },
+          { path: 'space/:spaceId/activity', element: optionalView('activity', () => import('./views/ActivityView')) },
+          { path: 'space/:spaceId/captures', element: optionalView('captures', () => import('./views/CapturesView')) },
           { path: 'space/:spaceId/canvas', element: optionalView('canvas', () => import('./views/CanvasView')) },
-          { path: 'space/:spaceId/settings', element: <SettingsView /> },
+          { path: 'space/:spaceId/settings', element: optionalView('settings', () => import('./views/SettingsView')) },
         ],
       },
       // catch-all: unmatched URLs (including agent-driven navigations) render

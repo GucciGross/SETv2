@@ -59,7 +59,12 @@ with sync_playwright() as p:
     # The new tab must reuse the workspace session without a second sign-in.
     page.add_init_script("""localStorage.setItem('set_token', 'fixture-only');
         localStorage.setItem('set_shell_mode', 'studio')""")
+    page.route('**/src/Workspace.tsx*', lambda route: route.abort())
     page.goto(f'{base}/app/space/{space}/tasks', wait_until='domcontentloaded', timeout=60000)
+    expect(page.get_by_role('alert').filter(has_text='Could not open the workspace')).to_be_visible(timeout=60000)
+    with context.expect_page() as retry:
+        page.get_by_role('link', name='Open in new tab', exact=True).click()
+    page = retry.value
     expect(page.get_by_role('region', name='Page tasks')).to_be_visible(timeout=60000)
     assert not modules, modules
 
@@ -91,4 +96,4 @@ with sync_playwright() as p:
     for route in metadata:
         route.fulfill(json={'model': None})
     browser.close()
-    print('PASS optional views load on demand, survive a failed import and open mocked code and model data')
+    print('PASS workspace and optional views survive failed imports and open mocked code and model data')

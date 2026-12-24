@@ -36,7 +36,7 @@ function memoryAddons() {
 
 // CopilotKit v2's stylesheet is Tailwind v4 output (@layer …). Our Tailwind v3
 // PostCSS pipeline rejects it, and even ?raw imports of .css go through the
-// vite:css plugin — so serve it as a virtual string module instead; main.tsx
+// vite:css plugin — so serve it as a virtual string module instead; Workspace.tsx
 // injects it as a <style> tag at runtime.
 function copilotkitRawStyles() {
   const pkgDir = nodeRequire.resolve('@copilotkit/react-core/package.json').replace(/package\.json$/, '');
