@@ -1,4 +1,5 @@
 import { consentLogin } from './mcpUrl';
+import { saveWorkspaceLink, workspaceLink } from './workspaceLink';
 import { uuid } from './utils';
 const retries = new WeakMap<File, { url: string; requestId: string }>();
 
@@ -44,7 +45,10 @@ async function request<T = any>(method: string, path: string, body?: any, signal
   // A rejected sign-in belongs to the form, including on /private/login.
   if (res.status === 401 && !(method === 'POST' && path === '/auth/login')) {
     clearToken();
-    window.location.href = window.location.pathname === '/oauth/consent' ? consentLogin(window.location.search) : '/login';
+    const { pathname, search, hash } = window.location;
+    const destination = workspaceLink(pathname + search + hash);
+    if (destination) saveWorkspaceLink(destination);
+    window.location.href = pathname === '/oauth/consent' ? consentLogin(search) : destination ? '/login?resume=workspace' : '/login';
     throw new ApiError(401, 'Session expired');
   }
   if (!res.ok) {

@@ -11,6 +11,7 @@ import HomeAgenda from '../components/HomeAgenda';
 import PracticeLink from '../components/PracticeLink';
 import AssignmentLink from '../components/AssignmentLink';
 import { useApp } from '../stores/app';
+import { rememberWorkspace } from '../lib/workspaceNavigation';
 import { BotButton } from '../components/BotCustomizer';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, DitherHeatmap } from '../components/DitherChart';
 import { weeklyActivity, type ActivityDay } from '../lib/workspaceActivity';
@@ -138,6 +139,7 @@ function Dashboard({ spaceId }: { spaceId: string }) {
   const space = spaces.find((s) => s.id === spaceId);
   const canWrite = space?.role === 'owner' || space?.role === 'editor';
   const base = '/app/space/' + spaceId;
+  const teams = space?.kind === 'personal' ? spaces.filter(s => s.kind === 'team' && (!s.cloud || s.cloud.active)) : [];
   const statsRequest = useRef(0);
   const loadStats = useCallback(async () => {
     const request = ++statsRequest.current;
@@ -223,12 +225,19 @@ function Dashboard({ spaceId }: { spaceId: string }) {
           </div>
         </div>
 
-        {space?.kind === 'personal' && spaces.some(s => s.kind === 'team') && (
+        {teams.length > 0 && (
           <div className="mb-4 flex flex-wrap items-center gap-x-3 border-y border-set-border py-1 text-sm">
             <p className="text-set-dim">You’re in your personal workspace. Looking for team assignments?</p>
-            <button type="button" onClick={openGuide} aria-haspopup="dialog" className="inline-flex min-h-11 items-center gap-1.5 font-medium hover:underline">
+            {teams.length === 1 ? <Link to={'/app/space/' + teams[0].id}
+              onClick={e => {
+                if (user && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey)
+                  rememberWorkspace(user.id, teams[0].id);
+              }}
+              className="inline-flex min-h-11 min-w-0 items-center gap-1.5 font-medium hover:underline">
+              <span className="break-words">Open {teams[0].name}</span> <ArrowRight size={15} className="shrink-0" aria-hidden />
+            </Link> : <button type="button" onClick={openGuide} aria-haspopup="dialog" className="inline-flex min-h-11 items-center gap-1.5 font-medium hover:underline">
               Choose workspace <ArrowRight size={15} aria-hidden />
-            </button>
+            </button>}
           </div>
         )}
         {waiting && <p role="status" className="py-6 text-sm text-set-dim">Loading your assignments…</p>}

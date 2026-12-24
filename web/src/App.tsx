@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Outlet, Navigate, useMatch } from 'react-router-dom';
+import { Outlet, Navigate, useLocation, useMatch } from 'react-router-dom';
 import { useApp } from './stores/app';
 import { ACCESS_REQUIRED, api, getToken } from './lib/api';
 import { WorkspaceAccess } from './components/CloudSubscription';
+import { workspaceLink } from './lib/workspaceLink';
 
 export default function App() {
+  const location = useLocation();
   const route = useMatch('/app/space/:spaceId/*')?.params;
   const routeId = route?.spaceId;
   const initialId = useRef(routeId);
@@ -47,13 +49,21 @@ export default function App() {
     if (boot === 'ready' && switching && space) useApp.getState().setCurrentSpace(space.id);
   }, [boot, switching, space]);
 
-  if (!getToken()) return <Navigate to="/login" replace />;
+  if (!getToken()) return <Navigate to="/login" replace state={{
+    workspace: workspaceLink(location.pathname + location.search + location.hash),
+  }} />;
   if (boot === 'failed') return <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-5">
     <p role="alert">Couldn’t load your workspaces. Check your connection and try again.</p>
     <button className="set-btn" onClick={() => window.location.reload()}>Try again</button>
     <button className="set-btn-ghost" onClick={useApp.getState().logout}>Sign out</button>
   </main>;
   if (boot === 'loading' || switching) return <div role="status" className="h-screen flex items-center justify-center text-set-dim">Loading SET…</div>;
+  if (routeId && !space) return <main className="mx-auto flex min-h-screen max-w-lg flex-col items-center justify-center gap-4 p-5 text-center">
+    <h1 className="set-display text-3xl">Workspace unavailable</h1>
+    <p>This account can’t open the workspace in that link. Check which account you used or ask the workspace owner for access.</p>
+    <a className="set-btn-primary inline-flex min-h-11 items-center" href="/app">Open my workspace</a>
+    <button type="button" className="set-btn-ghost min-h-11" onClick={useApp.getState().logout}>Sign out</button>
+  </main>;
   if (space?.cloud && !space.cloud.active) {
     if (!routeId) return <Navigate to={`/app/space/${space.id}`} replace />;
     return <WorkspaceAccess key={space.id} space={space} cloud={space.cloud} />;

@@ -1,0 +1,60 @@
+// A lesson link should survive sign-in without accepting a general return URL.
+// Rebuild only known workspace views. Never copy search text, credentials,
+// import actions or arbitrary query strings into history or an SSO callback.
+const id = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const workspace = new RegExp('^/app/space/' + id + '(?=/|$)');
+const routes = new RegExp('^/(?:page/' + id + '|h5p/' + id + '|notebook/(?:' + id + '|none)/deck/' + id +
+  '|notebook/' + id + '|tasks|paths|practice|settings|pages|notebooks|activity|h5p)$');
+const uuid = new RegExp('^' + id + '$');
+
+export function workspaceLink(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 1024 || /[\\\s]/.test(value)) return null;
+  const path = value.split(/[?#]/, 1)[0];
+  const root = workspace.exec(path)?.[0];
+  if (!root) return null;
+  const url = new URL(value, 'https://set.invalid');
+  if (url.pathname !== path) return null;
+  const route = url.pathname.slice(root.length);
+  if (!route || route === '/') return root;
+  if (!routes.test(route)) return null;
+  const q = url.searchParams;
+  const valid = (key: string) => uuid.test(q.get(key) ?? '');
+  const base = root + route;
+  if (route.startsWith('/page/') && valid('path') && /^\d{1,8}$/.test(q.get('step') ?? ''))
+    return base + '?path=' + q.get('path') + '&step=' + q.get('step');
+  if (route === '/tasks' && valid('release')) return base + '?release=' + q.get('release');
+  if (route === '/paths') {
+    if (valid('path') && valid('edition')) return base + '?path=' + q.get('path') + '&edition=' + q.get('edition');
+    if (uuid.test(url.hash.slice(1))) return base + url.hash;
+    if (q.has('alignment')) return base + '?alignment';
+  }
+  if (route === '/settings') {
+    if (q.get('tab') !== 'mcp') return root;
+    const tab = q.get('connect');
+    return base + '?tab=mcp' + (tab && ['api', 'access', 'sources', 'manage'].includes(tab) ? '&connect=' + tab : '');
+  }
+  if (route === '/practice') {
+    const params = new URLSearchParams();
+    if (valid('path')) params.set('path', q.get('path')!);
+    if (['challenge', 'plan'].includes(q.get('view') ?? '')) params.set('view', q.get('view')!);
+    if (q.get('filter') === 'again') params.set('filter', 'again');
+    if (params.size) return base + '?' + params;
+  }
+  return base;
+}
+
+const key = 'set_workspace_return';
+export function saveWorkspaceLink(link: string | null) {
+  try {
+    if (!link) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, JSON.stringify({ link, until: Date.now() + 15 * 60_000 }));
+  } catch { /* A working sign-in takes precedence over restoring a location. */ }
+}
+
+export function savedWorkspaceLink() {
+  try {
+    const row = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    if (row && row.until > Date.now()) return workspaceLink(row.link);
+  } catch { /* A browser can disable session storage. */ }
+  return null;
+}

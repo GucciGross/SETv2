@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { AlertCircle, BookOpen, KeyRound } from 'lucide-react';
 import { api, ApiError, setToken } from '../lib/api';
 import { consentRequest } from '../lib/mcpUrl';
+import { saveWorkspaceLink, savedWorkspaceLink, workspaceLink } from '../lib/workspaceLink';
 import { useApp } from '../stores/app';
 import { AuthFrame, PasswordField, TwoWayChoice } from './PublicEntry';
 import SelfHost from './SelfHost';
@@ -27,6 +28,8 @@ export default function Login() {
   const request = consentRequest(params.get('mcp'));
   const navigate = useNavigate();
   const location = useLocation();
+  const destination = !request && (workspaceLink(location.state?.workspace) ??
+    (params.get('resume') === 'workspace' ? savedWorkspaceLink() : null));
 
   // The one-use handoff stays in an HTTP-only cookie. A pasted URL cannot
   // set a session or choose which identity the browser signs in as.
@@ -42,7 +45,9 @@ export default function Login() {
         setToken(token);
         const id=consentRequest(sessionStorage.getItem(pendingConsent));
         sessionStorage.removeItem(pendingConsent);
-        window.location.replace(id?'/oauth/consent?request='+id:'/app');
+        const link = savedWorkspaceLink();
+        saveWorkspaceLink(null);
+        window.location.replace(id ? '/oauth/consent?request=' + id : link ?? '/app');
       }).catch(()=>{
         setError('The sign-in request expired. Please sign in again.');
         setBusy(false);
@@ -56,6 +61,7 @@ export default function Login() {
       const id = consentRequest(sessionStorage.getItem(pendingConsent));
       sessionStorage.removeItem(pendingConsent);
       if (id) params.set('mcp', id);
+      else if (savedWorkspaceLink()) params.set('resume', 'workspace');
       setError(ssoError==='link_required'
         ? 'This email already has a SET account. Sign in with your current method, then link this provider in Settings → Account security.'
         : ssoError==='registration_closed' ? 'Registration is closed. Use an existing sign-in method.'
@@ -101,6 +107,7 @@ export default function Login() {
         return;
       }
       setToken(res.token);
+      saveWorkspaceLink(null);
       useApp.setState({ user: res.user });
       if (request) {
         navigate('/oauth/consent?request=' + request, { replace: true });
@@ -112,7 +119,7 @@ export default function Login() {
         sessionStorage.removeItem('set_join_token');
         navigate(`/join?token=${encodeURIComponent(pendingJoin)}`);
       } else {
-        navigate('/app');
+        navigate(destination || '/app', { replace: true });
       }
     } catch (err: any) {
       if (mode === 'register' && err instanceof ApiError && err.field && ['email', 'name', 'password'].includes(err.field)) {
@@ -144,6 +151,7 @@ export default function Login() {
       <h1 className="set-display mb-7 text-balance text-center text-[clamp(2.25rem,11vw,2.65rem)]">{preview ? 'Private tester sign in' : cloud ? 'Welcome to SET Cloud' : 'Welcome to SET Community'}</h1>
       {params.get('changed') === '1' && <p role="status" className="mb-5 text-center text-sm text-set-ok">Password saved. Sign in with your new password.</p>}
       {request && <p className="mb-5 text-center text-sm text-set-dim">Sign in to review an MCP access request. You can approve or deny it next.</p>}
+      {destination && <p className="mb-5 text-center text-sm text-set-dim">Sign in to open your workspace link.</p>}
       <form onSubmit={submit} className="space-y-5" aria-busy={busy}
         onChange={() => { setInvalid(undefined); setError(''); }}>
         {!preview && registration && <div className="pb-1 text-sm">
@@ -183,7 +191,11 @@ export default function Login() {
           </div>
           {(sso.providers ?? [{id:'primary',name:sso.name}]).map(provider=><a key={provider.id}
             href={'/api/auth/oidc/login?provider='+provider.id} className="set-btn flex min-h-12 items-center justify-center gap-2"
-            onClick={() => request ? sessionStorage.setItem(pendingConsent, request) : sessionStorage.removeItem(pendingConsent)}>
+            onClick={() => {
+              saveWorkspaceLink(destination || null);
+              if (request) sessionStorage.setItem(pendingConsent, request);
+              else sessionStorage.removeItem(pendingConsent);
+            }}>
             <KeyRound size={16} aria-hidden className="shrink-0" />
             <span className="min-w-0 break-words">Continue with {provider.name}</span>
           </a>)}

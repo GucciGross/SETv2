@@ -109,6 +109,7 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:5173/ > /dev/null
           python3 scripts/signup-smoke.py
+          python3 scripts/workspace-links-smoke.py
           python3 scripts/copilot-approval-smoke.py
           python3 scripts/copilot-controls-smoke.py
           python3 scripts/workspace-design-smoke.py

@@ -5,18 +5,22 @@ import type { Space } from '../stores/app';
 export function rememberWorkspace(userId: string, spaceId: string) {
   try {
     localStorage.setItem('set_workspace:' + userId, spaceId);
-  } catch { /* Private browsing can disable local preferences. */ }
+    return true;
+  } catch { return false; }
+}
+
+export function savedWorkspace(userId: string) {
+  try { return localStorage.getItem('set_workspace:' + userId); }
+  catch { return null; }
 }
 
 export function initialWorkspace(spaces: Space[], requested?: string | null, userId?: string) {
   const target = spaces.find(s => s.id === requested);
   if (target) return target;
   if (userId) {
-    try {
-      const saved = localStorage.getItem('set_workspace:' + userId);
-      const choice = spaces.find(s => s.id === saved && (!s.cloud || s.cloud.active));
-      if (choice) return choice;
-    } catch { /* Use the deployment default. */ }
+    const saved = savedWorkspace(userId);
+    const choice = spaces.find(s => s.id === saved && (!s.cloud || s.cloud.active));
+    if (choice) return choice;
   }
   return spaces.find(s => s.cloud?.active) ?? spaces[0];
 }

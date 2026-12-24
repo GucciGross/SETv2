@@ -1,7 +1,8 @@
 import { ArrowRight, BookOpen, Bot, ChevronRight, Compass, FileText, GraduationCap, ListChecks, Plug, Settings2, Users, X } from 'lucide-react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, type Space, type User } from '../../stores/app';
-import { rememberWorkspace } from '../../lib/workspaceNavigation';
+import { rememberWorkspace, savedWorkspace } from '../../lib/workspaceNavigation';
 import { BotButton, customizeBot } from '../BotCustomizer';
 
 export function openGuide() {
@@ -20,6 +21,13 @@ export default function QuickGuide({ user, space, onSetup, onFinish }: Props) {
   const paths = useApp(s => s.surfaces.paths);
   const navigate = useNavigate();
   const first = !user.onboarding?.welcomed;
+  const [saved, setSaved] = useState(() => savedWorkspace(user.id));
+  const [storageError, setStorageError] = useState(false);
+  function choose(id: string) {
+    const ok = rememberWorkspace(user.id, id);
+    if (ok) setSaved(id);
+    setStorageError(!ok);
+  }
   const editor = space.role === 'owner' || space.role === 'editor';
   const write = editor || space.permissions?.includes('pages');
   const manage = space.role === 'owner' || space.permissions?.includes('surfaces');
@@ -66,14 +74,21 @@ export default function QuickGuide({ user, space, onSetup, onFinish }: Props) {
       </div>
       {spaces.length > 1 ? <select className="set-input min-h-11 truncate pr-6 text-base font-medium sm:text-sm"
         aria-label="Choose workspace" value={space.id} onChange={e => {
-          rememberWorkspace(user.id, e.target.value);
+          choose(e.target.value);
           navigate('/app/space/' + e.target.value);
         }}>
         {spaces.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select> : <p className="text-base font-semibold">{space.name}</p>}
-      {teamAvailable && <p className="mt-2 text-[13px] leading-snug text-set-dim">
-        Expecting an assignment? Select your team above. SET remembers your choice on this device.
+      {teamAvailable && <p className="mt-2 text-sm leading-snug text-set-dim">
+        Expecting an assignment? Choose your team above.
       </p>}
+      {spaces.length > 1 && <div className="flex min-h-11 items-center text-sm" role="status">
+        {storageError ? <span className="text-set-warn">This browser couldn’t save your choice.</span>
+          : saved === space.id ? <span className="text-set-dim">This workspace opens after sign-in on this device.</span>
+          : <button type="button" className="min-h-11 font-medium text-set-accent hover:underline" onClick={() => choose(space.id)}>
+            Open here after sign-in on this device
+          </button>}
+      </div>}
     </div>
 
     <div className="my-4 flex flex-wrap items-center gap-1.5 sm:my-5 sm:gap-3">
