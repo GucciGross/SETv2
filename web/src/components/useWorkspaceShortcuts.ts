@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import {
-  BookOpen, Bot, Compass, Cpu, FileText, GraduationCap, Home, KeyRound, ListTodo, Network,
+  BookOpen, Bot, Compass, Cpu, FileText, GraduationCap, Home, Inbox, KeyRound, ListTodo, Network,
   Plug, Settings, type LucideIcon,
 } from 'lucide-react';
 import { matchesShortcut } from '../lib/workspaceSearch';
@@ -31,6 +31,7 @@ export function useWorkspaceShortcuts(spaceId: string, query: string) {
   };
 
   add(Home, 'Home', '', 'dashboard recent work start');
+  add(Inbox, 'Inbox', '/inbox', 'notifications approvals mentions alerts unread updates');
   add(ListTodo, 'My Tasks', '/tasks', 'assignments assigned due next task to-do todo');
   if (pathsEnabled) {
     add(GraduationCap, 'Learning Paths', '/paths', 'courses lessons training');

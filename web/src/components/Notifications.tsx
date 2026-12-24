@@ -1,29 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Bell, Users, CalendarClock, MessageSquare, CheckCheck } from 'lucide-react';
 import { api } from '../lib/api';
-import { assignmentUrl, dueInfo } from '../lib/learningPaths';
+import { dueInfo } from '../lib/learningPaths';
+import { inboxChanged, notificationLabel, notificationTarget, type Notification } from '../lib/notifications';
 import { useApiResource } from '../lib/useApiResource';
-
-interface Notification {
-  id: string;
-  type: string;
-  payload: {
-    spaceId?: string;
-    pathId?: string;
-    editionId?: string;
-    releaseId?: string;
-    pageId?: string;
-    fromName?: string;
-    pageTitle?: string;
-    title?: string;
-    dueDate?: string;
-    done?: number;
-    total?: number;
-  };
-  spaceName: string;
-  read: boolean;
-}
 
 const icons: Record<string, typeof Bell> = {
   assigned: Users,
@@ -48,7 +29,8 @@ export default function Notifications() {
   useEffect(() => {
     if (marking) return;
     const timer = window.setInterval(reload, 30000);
-    return () => window.clearInterval(timer);
+    window.addEventListener(inboxChanged, reload);
+    return () => { window.clearInterval(timer); window.removeEventListener(inboxChanged, reload); };
   }, [marking, reload]);
 
   useEffect(() => {
@@ -70,6 +52,7 @@ export default function Notifications() {
     try {
       await api.post('/notifications/read');
       update(current => ({ unread: 0, notifications: current.notifications.map(n => ({ ...n, read: true })) }));
+      window.dispatchEvent(new Event(inboxChanged));
       trigger.current?.focus();
     } catch {
       setMarkFailed(true);
@@ -77,11 +60,8 @@ export default function Notifications() {
   };
 
   function openTarget(n: Notification) {
-    const target = n.payload.spaceId ?? spaceId;
-    if (!target) return;
-    if (n.type === 'assigned' || n.type === 'due_soon') navigate(assignmentUrl(target, n.payload));
-    else if (n.type === 'procedure_review' && n.payload.pathId) navigate(`/app/space/${target}/paths?procedure=${n.payload.pathId}`);
-    else if (n.payload.pageId) navigate(`/app/space/${target}/page/${n.payload.pageId}`);
+    const url = notificationTarget(n, spaceId);
+    if (url) navigate(url);
     setOpen(false);
   }
 
@@ -108,6 +88,10 @@ export default function Notifications() {
               </button>
             )}
           </div>
+          {spaceId && <Link to={'/app/space/' + spaceId + '/inbox'} onClick={() => setOpen(false)}
+            className="flex min-h-11 items-center border-b border-set-border px-2 text-sm font-medium text-set-accent hover:underline">
+            Open workspace inbox
+          </Link>}
           {markFailed && <p role="alert" className="p-2 text-sm">Could not mark notifications as read. Try again.</p>}
           {loading && !data && <p role="status" className="p-2 text-sm text-set-dim">Loading notifications…</p>}
           {error && <p role="alert" className="p-2 text-sm">Could not load notifications.
@@ -117,15 +101,7 @@ export default function Notifications() {
           {items.map(n => {
             const Icon = icons[n.type] ?? Bell;
             const p = n.payload;
-            const label = n.type === 'procedure_review'
-              ? `Review procedure · ${p.title}`
-              : n.type === 'assigned' && p.releaseId
-              ? `Procedure update · ${p.title}`
-              : n.type === 'assigned'
-              ? `${p.fromName ?? 'Someone'} assigned you “${p.title}”`
-              : n.type === 'due_soon'
-                ? `${p.title} · ${p.done}/${p.total} complete`
-                : `${p.fromName ?? 'Someone'} ${n.type === 'mention' ? 'mentioned you on' : 'commented on'} “${p.pageTitle ?? 'a page'}”`;
+            const label = notificationLabel(n);
             // Assignment events describe a past action. Only a live reminder
             // knows whether this member still has lessons to finish.
             const date = n.type === 'due_soon' && p.dueDate && dueInfo(p.dueDate, (p.done ?? 0) < (p.total ?? 0));

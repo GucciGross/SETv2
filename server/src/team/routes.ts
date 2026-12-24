@@ -8,7 +8,7 @@ import { activeSpaceSql } from '../lib/cloud-access.js';
 import { requireSurface } from '../surfaces.js';
 import { recordActivity } from './activity.js';
 import { notifyUser } from './push.js';
-import { notificationFeed } from './notifications.js';
+import { inboxPage, notificationFeed } from './notifications.js';
 
 /**
  * Team layer v1: notifications feed, page comments, and per-member progress
@@ -17,6 +17,33 @@ import { notificationFeed } from './notifications.js';
 
 /** GET /notifications — stored notifications + synthesized due-soon entries. */
 export async function notificationRoutes(app: FastifyInstance) {
+  app.get('/spaces/:spaceId/inbox', async (req, reply) => {
+    const spaceId = rid((req.params as any).spaceId);
+    if (!spaceId) return reply.code(400).send({ error: 'Invalid workspace' });
+    if (!await requireSpace(req, reply, spaceId)) return;
+    const userId = req.user!.id;
+    if (presentedSession(req)?.userId !== userId) return reply.code(403).send({ error: 'Sign in to open your inbox.' });
+    const query = z.object({ before: z.string().uuid().optional(), unread: z.literal('1').optional() }).safeParse(req.query);
+    if (!query.success) return reply.code(400).send({ error: 'Invalid inbox page' });
+    reply.header('Cache-Control', 'no-store');
+    return inboxPage(userId, spaceId, { before: query.data.before, unread: !!query.data.unread });
+  });
+
+  app.put('/spaces/:spaceId/inbox/:noticeId', async (req, reply) => {
+    const spaceId = rid((req.params as any).spaceId);
+    const noticeId = rid((req.params as any).noticeId);
+    const body = z.object({ read: z.boolean() }).strict().safeParse(req.body);
+    if (!spaceId || !noticeId || !body.success) return reply.code(400).send({ error: 'Invalid notification update' });
+    if (!await requireSpace(req, reply, spaceId)) return;
+    const userId = req.user!.id;
+    if (presentedSession(req)?.userId !== userId) return reply.code(403).send({ error: 'Sign in to update your inbox.' });
+    const row = await one<{ read: boolean }>(
+      'UPDATE notifications SET read=$4 WHERE user_id=$1 AND space_id=$2 AND id=$3 RETURNING read',
+      [userId, spaceId, noticeId, body.data.read]);
+    if (!row) return reply.code(404).send({ error: 'Notification unavailable' });
+    return row;
+  });
+
   app.get('/notifications', async (req, reply) => {
     const user = await requireUser(req, reply);
     if (!user) return;

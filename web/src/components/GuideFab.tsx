@@ -11,7 +11,7 @@ import {
 import { useApp } from '../stores/app';
 import { GuideTools } from './copilot/GuideTools';
 import { SetToolRenderers } from './copilot/ToolRenderers';
-import { ApprovalProvider, RecentActions, SetToolCallsView } from './copilot/ApprovalWatcher';
+import { RecentActions, SetToolCallsView } from './copilot/ApprovalWatcher';
 import { askAgent, GUIDE_AGENT } from '../lib/copilot';
 import { closeSetCopilot, openSetCopilot } from '../lib/copilotLauncher';
 import { CopilotModeControls, useCopilotInteraction } from './copilot/CopilotDock';
@@ -581,7 +581,7 @@ export default function GuideFab({ editingBot }: { editingBot: boolean }) {
   }, [agent]);
 
   return (
-    <ApprovalProvider>
+    <>
       <GuideTools />
       <SetToolRenderers />
       <SheetModeWatcher />
@@ -605,6 +605,6 @@ export default function GuideFab({ editingBot }: { editingBot: boolean }) {
         messageView={{ userMessage: UserMessageView, assistantMessage: SetAssistantMessage as any }}
         toggleButton={{ openIcon: CopilotOpenIcon, closeIcon: CopilotCloseIcon }}
       />}
-    </ApprovalProvider>
+    </>
   );
 }

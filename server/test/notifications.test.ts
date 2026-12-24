@@ -66,3 +66,49 @@ test('the signed-in bell includes all spaces and only counts stored notices as u
     ['a', spaceId, false], ['b', otherSpace, false], ['due-p', spaceId, true], ['due-another', otherSpace, true],
   ]);
 });
+
+test('the inbox uses the signed-in workspace, a stable unread cursor and idempotent per-person writes', async t => {
+  const app = Fastify();
+  t.after(() => app.close());
+  await app.register(notificationRoutes);
+  const url = '/spaces/' + spaceId + '/inbox';
+  const headers = { authorization: 'Bearer ' + signToken({ id: userId, email: 'test@example.invalid', name: 'Reader' }) };
+  const id = crypto.randomUUID(), cursor = crypto.randomUUID(), updates: boolean[] = [];
+  t.mock.method(pool, 'query', (async (sql: string, params: unknown[]) => {
+    if (sql.includes('SELECT role FROM memberships')) {
+      assert.equal(params[0], userId);
+      return { rows: params[1] === spaceId ? [{ role: 'viewer' }] : [] };
+    }
+    assert.deepEqual(params.slice(0, 2), [userId, spaceId]);
+    if (sql.includes('UPDATE notifications')) {
+      assert.match(sql, /WHERE user_id=\$1 AND space_id=\$2 AND id=\$3/);
+      if (params[2] !== id) return { rows: [] };
+      updates.push(params[3] as boolean);
+      return { rows: [{ read: params[3] }] };
+    }
+    assert.match(sql, /m.role='owner'/);
+    assert.match(sql, /n.space_id = \$2::uuid/);
+    assert.match(sql, /ORDER BY n.created_at DESC, n.id DESC LIMIT 51/);
+    if (params[2]) {
+      assert.equal(params[2], cursor);
+      assert.match(sql, /AND NOT n.read/);
+      assert.match(sql, /AND \(n.created_at,n.id\) </);
+      return { rows: [] };
+    }
+    return { rows: Array.from({ length: 51 }, (_, index) => ({ ...stored[0], id: index === 49 ? cursor : crypto.randomUUID() })) };
+  }) as any);
+  assert.equal((await app.inject({ url })).statusCode, 401);
+  assert.equal((await app.inject({ url: url.replace(spaceId, otherSpace), headers })).statusCode, 404);
+  const response = await app.inject({ url, headers });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.headers['cache-control'], 'no-store');
+  assert.equal(response.json().notifications.length, 50);
+  assert.equal(response.json().next, cursor);
+  assert.deepEqual((await app.inject({ url: url + '?unread=1&before=' + cursor, headers })).json(), { notifications: [], next: null });
+  assert.equal((await app.inject({ url: url + '?before=bad', headers })).statusCode, 400);
+  const write = (notice: string, read: unknown) => app.inject({ url: url + '/' + notice, headers, method: 'PUT', payload: { read } });
+  assert.equal((await write(id, 'true')).statusCode, 400);
+  assert.equal((await write(cursor, true)).statusCode, 404);
+  for (const read of [true, true, false]) assert.deepEqual((await write(id, read)).json(), { read });
+  assert.deepEqual(updates, [true, true, false]);
+});

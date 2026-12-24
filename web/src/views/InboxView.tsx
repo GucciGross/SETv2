@@ -1,0 +1,205 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  ArrowRight, AtSign, Bell, BookOpen, CalendarClock, CheckCheck, FileText, Mail, MailOpen,
+  MessageSquare, RefreshCw, ShieldQuestion, type LucideIcon,
+} from 'lucide-react';
+import { api } from '../lib/api';
+import { useApp, type Space } from '../stores/app';
+import { useApiResource } from '../lib/useApiResource';
+import { useProcedureSchedule, useScheduleRefresh } from '../lib/procedureSchedule';
+import { type TaskList } from '../lib/learningCalendar';
+import { type AgendaItem } from '../lib/homeAgenda';
+import { inboxChanged, notificationLabel, notificationTarget, type Notification } from '../lib/notifications';
+import { groupInbox, inboxLearning, needsAttention, receiptText, type ActionReceipt } from '../lib/inbox';
+import { openSetCopilot } from '../lib/copilotLauncher';
+import { labels, useLiveApproval } from '../components/copilot/ApprovalWatcher';
+
+type Feed = { notifications: Notification[]; next: string | null };
+type Filter = 'All' | 'Unread' | 'Learning' | 'Approvals';
+const button = 'set-btn-ghost inline-flex min-h-11 items-center justify-center gap-2 text-sm';
+const link = 'inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-set-accent hover:underline';
+const icons: Record<string, LucideIcon> = { mention: AtSign, comment: MessageSquare, assigned: BookOpen, procedure_review: ShieldQuestion };
+const time = (value: string | number) => new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+function Retry({ label, reload }: { label: string; reload: () => void }) {
+  return <p role="alert" className="flex flex-wrap items-center gap-x-3 text-sm">
+    Couldn’t check {label}. <button type="button" className={link} onClick={reload}>Retry</button>
+  </p>;
+}
+
+function Group({ title, children, more }: { title: string; children: ReactNode; more?: ReactNode }) {
+  return <section aria-label={title} className="mt-6">
+    <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 border-b border-set-border">
+      <h2 className="text-lg font-semibold">{title}</h2>{more}
+    </div>
+    <ul className="divide-y divide-set-border">{children}</ul>
+  </section>;
+}
+
+function ReadButton({ notice }: { notice: Notification }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const action = notice.read ? 'Mark unread' : 'Mark read';
+  async function change() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const result = await api.put<{ read: boolean }>('/spaces/' + notice.payload.spaceId + '/inbox/' + notice.id, { read: !notice.read });
+      if (result.read !== !notice.read) throw Error('Save unconfirmed');
+      window.dispatchEvent(new Event(inboxChanged));
+    } catch { setFailed(true); }
+    finally { setBusy(false); }
+  }
+  return <div className="flex shrink-0 flex-col items-end">
+    <button type="button" title={action} aria-label={action} disabled={busy} onClick={change}
+      className={button + ' w-11 px-0 ' + (notice.read ? 'text-set-dim' : 'text-set-accent')}>
+      {busy ? <RefreshCw className="motion-safe:animate-spin" size={18}/> : notice.read ? <Mail size={18}/> : <MailOpen size={18}/>}
+    </button>
+    {failed && <span role="alert" className="max-w-20 text-right text-xs text-set-err">Save failed. Try again.</span>}
+  </div>;
+}
+
+function Row({ icon: Icon, title, detail, url, notice, children }: {
+  icon: LucideIcon; title: string; detail: ReactNode; url?: string; notice?: Notification; children?: ReactNode;
+}) {
+  const unread = notice && !notice.read;
+  const content = <>
+    <span className={'mt-1 shrink-0 ' + (unread ? 'text-set-accent' : 'text-set-dim')}><Icon size={18} aria-hidden/></span>
+    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+      <span className={'block ' + (unread ? 'font-semibold' : 'font-medium') + (url ? ' group-hover:underline underline-offset-4' : '')}>
+        {unread && <span className="mr-2 inline-block size-2 rounded-full bg-set-accent align-middle"><span className="sr-only">Unread </span></span>}
+        {title}
+      </span>
+      <span className="mt-1 block text-sm leading-relaxed text-set-dim">{detail}</span>
+      {children}
+    </span>
+  </>;
+  const row = 'flex min-w-0 flex-1 items-start gap-3 py-4';
+  return <li className="flex items-center gap-1 sm:gap-3">
+    {url ? <Link to={url} className={row + ' group'}>{content}</Link> : <div className={row}>{content}</div>}
+    {notice && <ReadButton notice={notice}/>}
+  </li>;
+}
+
+function Lesson({ item, notice }: { item: AgendaItem; notice?: Notification }) {
+  return <Row icon={item.when ? CalendarClock : BookOpen} title={item.title} url={item.url} notice={notice}
+    detail={<>{item.kind}{item.timeLabel && <> · <span className={item.late ? 'font-medium text-set-err' : ''}>{item.timeLabel}</span></>}
+      {' · '}{item.detail}{notice?.payload.fromName && <> · Assigned by {notice.payload.fromName}</>}</>}>
+    <span className="mt-2 inline-flex items-center gap-2 text-sm font-medium text-set-accent">
+      {item.action}<ArrowRight size={14} aria-hidden/>
+    </span>
+  </Row>;
+}
+
+export default function InboxView() {
+  const { spaceId } = useParams();
+  const userId = useApp(s => s.user?.id);
+  const space = useApp(s => s.currentSpaceId === spaceId ? s.spaces.find(item => item.id === spaceId) : undefined);
+  return space && userId ? <Inbox key={userId + space.id} space={space}/> : null;
+}
+
+function Inbox({ space }: { space: Space }) {
+  const id = space.id;
+  const base = '/app/space/' + id;
+  const paths = useApp(s => !!s.surfaces.paths);
+  const capture = useApp(s => s.pages.find(p => p.title.toLowerCase() === 'inbox'));
+  const approvals = space.role === 'owner' || !!space.permissions?.includes('aiUse') && !!space.permissions?.includes('approvals');
+  const tabs: Filter[] = ['All', 'Unread'];
+  if (paths) tabs.push('Learning');
+  if (approvals) tabs.push('Approvals');
+  const [tab, select] = useState<Filter>('All');
+  const filter = tabs.includes(tab) ? tab : 'All';
+  const [before, setBefore] = useState<string>();
+  const page = new URLSearchParams();
+  if (filter === 'Unread') page.set('unread', '1');
+  if (before) page.set('before', before);
+  const showFeed = filter === 'All' || filter === 'Unread';
+  const showLearning = paths && !before && (filter === 'All' || filter === 'Learning');
+  const showActions = approvals && !before && (filter === 'All' || filter === 'Approvals');
+  const root = '/spaces/' + id;
+  const feed = useApiResource<Feed>(showFeed ? root + '/inbox' + (page.size ? '?' + page : '') : null);
+  const tasks = useApiResource<TaskList>(showLearning ? root + '/mytasks' : null);
+  const checks = useProcedureSchedule(showLearning ? id : null);
+  const actions = useApiResource<{ receipts: ActionReceipt[] }>(showActions ? root + '/agent/receipts' : null);
+  const live = useLiveApproval(id);
+  const receipts = actions.error ? [] : actions.data?.receipts ?? [];
+  const pending = receipts.some(r => r.status === 'pending');
+  const decisions = filter === 'Approvals' ? receipts : receipts.filter(needsAttention);
+  useScheduleRefresh(tasks.reload);
+  useScheduleRefresh(feed.reload);
+  useEffect(() => {
+    window.addEventListener(inboxChanged, feed.reload);
+    const refresh = () => { if (!document.hidden) { feed.reload(); tasks.reload(); } };
+    const timer = window.setInterval(refresh, 30000);
+    return () => { window.clearInterval(timer); window.removeEventListener(inboxChanged, feed.reload); };
+  }, [feed.reload, tasks.reload]);
+  useEffect(() => {
+    if (!showActions) return;
+    const refresh = () => { if (!document.hidden) actions.reload(); };
+    const timer = window.setInterval(refresh, pending ? 4000 : 30000);
+    window.addEventListener('focus', refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [showActions, pending, actions.reload]);
+
+  const parts = [feed, tasks, checks, actions];
+  const loading = parts.some(r => r.loading);
+  const learning = inboxLearning(id, tasks.error ? undefined : tasks.data, checks.error ? undefined : checks.data?.tasks);
+  const { linked, updates } = groupInbox(learning.current, feed.error ? [] : feed.data?.notifications ?? [], tasks.data);
+  const schedule = filter === 'Learning' ? [...learning.upcoming, ...learning.missed] : [];
+  const empty = !loading && !parts.some(r => r.error) && !decisions.length && !learning.current.length && !updates.length && !schedule.length;
+  function switchView(value: Filter, cursor?: string) {
+    select(value);
+    setBefore(cursor);
+    document.querySelector('[data-scroll-root]')?.scrollTo({ top: 0 });
+  }
+
+  return <div className="set-view">
+    <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <h1 className="set-display text-4xl sm:text-[2.625rem]">Inbox</h1>
+      <div className="flex flex-wrap items-center gap-2">
+        {capture && <Link className={button} to={base + '/page/' + capture.id}><FileText size={16} aria-hidden/>Quick captures</Link>}
+        <button className={button} type="button" disabled={loading} onClick={() => parts.forEach(r => r.reload())}>
+          <RefreshCw className={loading ? 'motion-safe:animate-spin' : ''} size={15} aria-hidden/>Refresh
+        </button>
+      </div>
+    </header>
+    <div role="group" aria-label="Filter inbox" className="flex flex-wrap gap-x-5 border-b border-set-border text-sm">
+      {tabs.map(t => <button key={t} type="button" className={'-mb-px min-h-11 border-b-2 font-medium ' +
+        (filter === t ? 'border-set-accent text-set-accent' : 'border-transparent text-set-dim hover:text-set-text')}
+        aria-pressed={filter === t} onClick={() => switchView(t)}>{t}</button>)}
+    </div>
+    {before && <button type="button" className={link} onClick={() => switchView(filter)}>Back to latest updates</button>}
+    {loading && !parts.some(r => r.data) && <p role="status" className="mt-6 text-sm text-set-dim">Checking your inbox…</p>}
+    {actions.error && <Retry label="Copilot actions" reload={actions.reload}/>}
+    {decisions.length > 0 && <Group title={filter === 'Approvals' ? 'Recent Copilot actions' : 'Needs attention'}>
+      {decisions.map(r => <Row key={r.runId + r.callId} icon={ShieldQuestion} title={labels[r.tool] ?? r.tool.replaceAll('_', ' ')}
+        detail={<>{time(r.requestedAt)} · {receiptText(r)}</>}>
+        {r.status === 'pending' && (live(r)
+          ? <button type="button" className={link} onClick={() => openSetCopilot()}>Review in Copilot <ArrowRight size={14}/></button>
+          : <span className="mt-1 block text-sm">Return to the tab or device where you made this request.</span>)}
+      </Row>)}
+    </Group>}
+    {tasks.error && <Retry label="assignments" reload={tasks.reload}/>}
+    {checks.error && <Retry label="procedure checks" reload={checks.reload}/>}
+    {learning.current.length > 0 && <Group title="Learning" more={<Link className={link} to={base + '/tasks'}>My Tasks <ArrowRight size={15}/></Link>}>
+      {learning.current.map(item => <Lesson key={item.id} item={item} notice={linked.get(item)}/>)}
+    </Group>}
+    {schedule.length > 0 && <Group title="Scheduled and missed checks">
+      {schedule.map(item => <Lesson key={[item.id, item.when, item.detail].join('/')} item={item}/>)}
+    </Group>}
+    {feed.error && <Retry label="updates" reload={feed.reload}/>}
+    {updates.length > 0 && <Group title={filter === 'Unread' ? 'Unread updates' : 'Updates'}>
+      {updates.map(n => <Row key={n.id} icon={icons[n.type] ?? Bell} title={notificationLabel(n)} url={notificationTarget(n, id)}
+        notice={n} detail={n.createdAt ? time(n.createdAt) : null} />)}
+    </Group>}
+    {feed.data?.next && !feed.error && <button type="button" className={link + ' mt-3'}
+      onClick={() => switchView(filter, feed.data?.next ?? undefined)}>Older updates <ArrowRight size={15}/></button>}
+    {empty && <div role="status" className="mt-12 flex flex-col items-center gap-3 text-center">
+      <CheckCheck size={26} className="text-set-accent" aria-hidden/>
+      <p className="text-lg font-semibold">{before ? 'No older updates' : filter === 'Unread' ? 'No unread updates'
+        : filter === 'Approvals' ? 'No recent Copilot actions' : filter === 'Learning' ? 'No assignments or checks' : 'You’re caught up'}</p>
+      <Link className={link} to={base + '/tasks'}>View My Tasks <ArrowRight size={15}/></Link>
+    </div>}
+  </div>;
+}

@@ -1,4 +1,4 @@
-import { Layers, Plug } from 'lucide-react';
+import { Layers, Plug, Inbox } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useNavigate, useParams, Link, useLocation } from 'react-router-dom';
 import {
@@ -29,6 +29,7 @@ import { openGuide } from './onboarding/QuickGuide';
 import { stopTour } from '../lib/tour';
 import { BotDialog } from './BotCustomizer';
 import GuideFab from './GuideFab';
+import { ApprovalProvider } from './copilot/ApprovalWatcher';
 import CopilotDock from './copilot/CopilotDock';
 import { openSetCopilot } from '../lib/copilotLauncher';
 import { installViewport } from '../lib/viewport';
@@ -474,6 +475,7 @@ export function AppShellInner() {
   );
 
   return (
+    <ApprovalProvider>
     <div
       className="app-shell flex overflow-hidden"
       onTouchStart={onTouchStart}
@@ -563,6 +565,7 @@ export function AppShellInner() {
             {[
               { label: null, items: simple ? [
                 { icon: <LayoutDashboard size={17} />, label: 'Home', to: link(''), surface: null, exact: true },
+                { icon: <Inbox size={17} />, label: 'Inbox', to: link('/inbox'), surface: null },
                 { icon: <FileText size={17} />, label: 'Pages', to: link('/pages'), surface: null },
                 { icon: <Plug size={17} />, label: 'Connections', to: link('/settings?tab=mcp'), surface: null },
                 { icon: <ListTodo size={17} />, label: 'My Tasks', to: link('/tasks'), surface: null },
@@ -571,6 +574,7 @@ export function AppShellInner() {
                 { icon: <Layers size={17} />, label: 'H5P Studio', to: link('/h5p'), surface: null },
               ] : [
                 { icon: <LayoutDashboard size={17} />, label: 'Home', to: link(''), surface: null, exact: true },
+                { icon: <Inbox size={17} />, label: 'Inbox', to: link('/inbox'), surface: null },
                 { icon: <FileText size={17} />, label: 'Pages', to: link('/pages'), surface: null },
                 { icon: <ActivityIcon size={17} />, label: 'Activity', to: link('/activity'), surface: null },
                 { icon: <Plug size={17} />, label: 'Connections', to: link('/settings?tab=mcp'), surface: null },
@@ -896,6 +900,7 @@ export function AppShellInner() {
           onDone={() => useApp.setState({ guideOpenFor: null })} />
       )}
     </div>
+    </ApprovalProvider>
   );
 }
 

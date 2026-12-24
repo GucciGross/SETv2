@@ -1,12 +1,13 @@
-import { createContext, useContext, useEffect, useReducer, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { ShieldQuestion, Check, X, Loader2 } from 'lucide-react';
 import { CopilotChatToolCallsView, type CopilotChatToolCallsViewProps, useAgent } from '@copilotkit/react-core/v2';
 import { api, ApiError } from '../../lib/api';
+import { receiptText, type ActionReceipt } from '../../lib/inbox';
 import { GUIDE_AGENT } from '../../lib/copilot';
 import { useApp } from '../../stores/app';
 import { approvalKey, approvalReducer, isApprovalStatus, readApproval, executionText, settled, type Approval, type ApprovalDecision, type ApprovalStatus } from '../../lib/approvals';
 
-type Receipt = Pick<Approval, 'callId' | 'status' | 'execution' | 'tool' | 'runId'> & { requestedAt: number };
+type Receipt = ActionReceipt;
 const receiptFor = (a: Approval) => api.get<Receipt>(`/agent/runs/${a.runId}/approvals/${encodeURIComponent(a.callId)}`);
 
 type Decide = (approval: Approval, decision: ApprovalDecision) => Promise<void>;
@@ -21,7 +22,12 @@ const ApprovalContext = createContext<{
 export function ApprovalProvider({ children }: { children: React.ReactNode }) {
   const { agent } = useAgent({ agentId: GUIDE_AGENT });
   const spaceId = useApp((s) => s.currentSpaceId);
-  const [approvals, dispatch] = useReducer(approvalReducer, []);
+  const userId = useApp(s => s.user?.id);
+  const [approvals, dispatch] = useReducer((list: Approval[], event: Parameters<typeof approvalReducer>[1] | null) =>
+    event ? approvalReducer(list, event) : [], []);
+  // Keep the shell and voice controls mounted. Only the personal approval
+  // queue resets when the account changes.
+  useLayoutEffect(() => { dispatch(null); }, [userId]);
   const inFlight = useRef(new Set<string>());
   const current = useRef(approvals);
   current.current = approvals;
@@ -44,7 +50,7 @@ export function ApprovalProvider({ children }: { children: React.ReactNode }) {
       onRunFinalized: () => dispatch({ type: 'end', threadId: agent.threadId }),
     });
     return () => subscription.unsubscribe();
-  }, [agent, spaceId]);
+  }, [agent, spaceId, userId]);
 
   // Read receipts even if the original event stream died. Never replay a write.
   useEffect(() => {
@@ -139,7 +145,16 @@ export function VoiceApprovals() {
   </div>;
 }
 
-const labels: Record<string, string> = {
+// Only link to a live card for this exact request. The inbox never gets
+// raw tool arguments or a second decision handler.
+export function useLiveApproval(spaceId: string) {
+  const context = useContext(ApprovalContext);
+  const { agent } = useAgent({ agentId: GUIDE_AGENT });
+  return (r: Pick<Receipt, 'runId' | 'callId'>) => !!context?.approvals.some(a => a.spaceId === spaceId
+    && a.threadId === agent.threadId && a.runId === r.runId && a.callId === r.callId && a.status === 'pending');
+}
+
+export const labels: Record<string, string> = {
   h5p_create_from_training: 'Create a private practice game and attach it to the learning path',
   h5p_create_draft: 'Create an H5P draft', h5p_save_draft: 'Save the H5P draft',
   h5p_publish_activity: 'Publish this learning activity', h5p_attach_activity: 'Attach this learning activity',
@@ -188,9 +203,7 @@ function ReceiptList({space}: {space:string}) {
         : items.map(r => <div className="border-b border-set-border p-3 last:border-0" key={r.runId+r.callId}>
           <div className="font-medium">{labels[r.tool] ?? r.tool.replace(/_/g,' ')}</div>
           <div className="my-1 text-set-dim">{new Date(r.requestedAt).toLocaleString()} · {r.callId.slice(-8)}</div>
-          <p className={r.execution === 'uncertain' ? 'text-set-warn' : ''}>{r.status === 'approved'
-            ? executionText[r.execution ?? 'ready'] : r.status === 'pending' ? 'Waiting for a decision in the original chat.'
-              : r.status === 'rejected' ? 'Rejected.' : r.status === 'expired' ? 'Expired without a decision.' : 'Cancelled.'}</p>
+          <p className={r.execution === 'uncertain' ? 'text-set-warn' : ''}>{receiptText(r)}</p>
         </div>)}
     </div>}
   </div>;

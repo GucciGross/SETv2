@@ -33,7 +33,7 @@ const sections: Record<string, string> = {
 };
 const titles: Record<string, string> = {
   '': 'Home', pages: 'Pages', graph: 'Graph', databases: 'Databases',
-  notebooks: 'Notebooks', tasks: 'My Tasks', paths: 'Learning Paths',
+  notebooks: 'Notebooks', inbox: 'Inbox', tasks: 'My Tasks', paths: 'Learning Paths',
   settings: 'Settings', coding: 'Coding', research: 'Deep Research', activity: 'Activity',
   h5p: 'H5P Studio', models: '3D & CAD', terminal: 'Terminal', canvas: 'Canvas',
   library: 'Library', docs: 'Documentation', captures: 'Captures', skills: 'Skills',
