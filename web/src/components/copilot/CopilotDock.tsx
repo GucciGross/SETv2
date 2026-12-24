@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Mic, Square, Keyboard } from 'lucide-react';
 import { useAgent, useCopilotKit } from '@copilotkit/react-core/v2';
 import { askAgent, GUIDE_AGENT } from '../../lib/copilot';
+import { uuid } from '../../lib/utils';
 import { openSetCopilot, focusCopilotInput, isSetCopilotOpen, COPILOT_TOGGLE_SELECTOR } from '../../lib/copilotLauncher';
 import { useCopilotVoice, type VoiceState } from './useCopilotVoice';
 import { useCodexVoice } from './useCodexVoice';
@@ -14,7 +15,8 @@ interface Interaction {
   sending: boolean; ready: boolean; spoken: boolean; speaking: boolean;
   inputStream: MediaStream | null; outputStream: MediaStream | null;
   text: (source?: HTMLElement) => void; voice: (source?: HTMLElement) => void;
-  sendPrompt: (text: string, source?: HTMLElement) => boolean;
+  sendPrompt: (text: string, summary: string, source?: HTMLElement) => boolean;
+  promptSummary: (id: string, content: unknown) => string | undefined;
   toggleSpoken: () => void; stopRun: () => void;
 }
 const InteractionContext = createContext<Interaction | null>(null);
@@ -26,6 +28,9 @@ export function useCopilotInteraction() {
 /** One interaction state for the dock AND the open chat's header. Never a second agent. */
 export function CopilotInteractionProvider({ children }: { children: ReactNode }) {
   const { agent } = useAgent({ agentId: GUIDE_AGENT });
+  // Keep display labels local to the active chat. A typed, edited or restored
+  // message must never be hidden because its text resembles a template.
+  const prompts = useRef(new Map<string, { text: string; summary: string }>());
   const { copilotkit } = useCopilotKit();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'voice' | 'text'>('text');
@@ -199,12 +204,21 @@ export function CopilotInteractionProvider({ children }: { children: ReactNode }
     inputStream: nativeSelected ? native.inputStream : dictation.inputStream,
     outputStream: spoken ? native.outputStream : null,
     text, voice: toggleVoice,
-    sendPrompt: (question, source) => {
+    promptSummary: (id, content) => {
+      const prompt = prompts.current.get(id);
+      if (prompt && prompt.text === content) return prompt.summary;
+    },
+    sendPrompt: (question, summary, source) => {
       if (!question.trim() || !agent || sending || agent.isRunning || voice.state !== 'idle' || !ensureOpen(source)) return false;
       setMode('text');
       setSending(true);
       setSendError('');
-      void askAgent(agent, question).catch(() => {
+      const id = uuid();
+      for (const key of prompts.current.keys()) {
+        if (!agent.messages.some(message => message.id === key)) prompts.current.delete(key);
+      }
+      prompts.current.set(id, { text: question, summary });
+      void askAgent(agent, question, id).catch(() => {
         if (live.current) setSendError('Couldn’t send the question. Check your connection and try again.');
       }).finally(() => { if (live.current) setSending(false); });
       focusCleanup.current?.();

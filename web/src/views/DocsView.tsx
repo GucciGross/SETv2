@@ -150,6 +150,11 @@ Open **Notebooks** to read sources, study material or ask questions about a coll
 ### Adding sources
 If you can add sources, upload PDFs, Markdown or text, or paste a transcript. On a self-hosted server you can also fetch a web page by URL. Notebook titles, subjects, source editing and study generation have separate permissions.
 
+### Ask about a page or notebook
+On a saved page or in a notebook with searchable sources, select **Ask an agent**. Choose **Explain**, **Checklist** or **Quiz me**. Give the notebook a topic, or leave a page question blank to cover its main points.
+
+Choose **Preview prompt** to see the instructions, your question and the source ID. Copy them into an app connected to the same workspace or send them to Copilot in the current chat. Copilot receives the usual screen context and can retrieve content from SET. Click the source name in a notebook result to check the original text.
+
 ### Read an original source
 Choose **Read** next to the source. The reader opens the original extracted text. Use **Aa** to change text size and line spacing or **Show plain text** to see formatting marks. For long sources use the section arrows. Close the reader with Escape to return to your place.
 

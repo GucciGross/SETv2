@@ -134,6 +134,12 @@ def exercise(browser, width):
     expect(dialog).to_have_count(0)
     result = page.locator('[data-copilot-popup]').get_by_role('region', name='Next learning step')
     expect(result.get_by_role('link', name='Shift handover')).to_have_attribute('href', lesson)
+    sent = page.locator('[data-copilot-popup] .copilotKitUserMessage').last
+    expect(sent.get_by_text('What should I learn next?', exact=True)).to_be_visible()
+    expect(sent.get_by_text(question, exact=True)).not_to_be_visible()
+    sent.get_by_text('Full prompt', exact=True).click()
+    expect(sent.get_by_text(question, exact=True)).to_be_visible()
+    sent.get_by_text('Full prompt', exact=True).click()
     assert page.evaluate('theme => document.documentElement.classList.contains(theme) && !document.documentElement.classList.contains(theme === "light" ? "dark" : "light")', theme)
     assert result.evaluate("""el => {
       const reference = document.createElement('div');

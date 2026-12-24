@@ -1,7 +1,7 @@
 import H5PCollection from '../components/h5p/H5PCollection';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import NotebookCitations, { type Citation } from '../components/NotebookCitations';
 import { api, sse } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
@@ -11,6 +11,7 @@ import NotebookDetails from '../components/NotebookDetails';
 import NotebookReader from '../components/NotebookReader';
 import { isRunNotebook } from '../lib/utils';
 import { useRememberVisit } from '../lib/useRecentWork';
+import AskAgent from '../components/AskAgent';
 import { useAgentContext } from '@copilotkit/react-core/v2';
 import {
   Upload, Link as LinkIcon, ClipboardPaste, RefreshCw, Trash2, Layers, MessageSquare,
@@ -42,7 +43,19 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
   const tab = requestedTab === 'chat' && !access.chat ? 'sources' : requestedTab;
   const [selectedSource, setSelectedSource] = useState<string | null>(null);
   const [reading, setReading] = useState<string | null>(null);
-  const selectedText = sources.find(source => source.id === reading);
+  const [params, setParams] = useSearchParams();
+  const linkedSource = params.get('source');
+  // Resolve the link against the list already authorized for this notebook.
+  // Never fetch an arbitrary source ID from a prompt or query string.
+  const selectedText = sources.find(source => source.id === (reading ?? linkedSource));
+  function closeReader() {
+    setReading(null);
+    if (linkedSource) {
+      const next = new URLSearchParams(params);
+      next.delete('source');
+      setParams(next, { replace: true });
+    }
+  }
   const [urlInput, setUrlInput] = useState('');
   const [textInput, setTextInput] = useState('');
   const [showPaste, setShowPaste] = useState(false);
@@ -157,8 +170,10 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
               request.current = undefined;
               setNotebook(saved);
             }}>
-            <div className="text-xs text-set-dim flex items-center gap-2">
+            <div className="text-xs text-set-dim flex flex-wrap items-center gap-x-2">
               <span>{sources.length} {sources.length === 1 ? 'source' : 'sources'}</span>
+              {!isRunNotebook(notebook) && sources.some(s => s.status === 'ready' && Number(s.chunk_count) > 0) &&
+                <AskAgent spaceId={spaceId} source={{ kind: 'notebook', id: nbId, title: notebook.title }} />}
               <button
                 className="set-btn-ghost inline-flex items-center gap-1"
                 title="Download every source as a .bib file"
@@ -281,7 +296,11 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
         {tab === 'study' && <div className="h-full overflow-y-auto"><StudyGenerator canGenerate={access.generate} notebookId={nbId} spaceId={spaceId} /></div>}
       </div>
 
-      {selectedText && <NotebookReader key={selectedText.id} source={selectedText} notebookId={nbId} close={() => setReading(null)}/>}
+      {linkedSource && !selectedText && <div role="alert" className="flex items-center justify-between gap-2 border-t border-set-border px-4 text-sm">
+        This source is no longer available in this notebook.
+        <button className="set-btn-ghost min-h-11" onClick={closeReader}>Dismiss</button>
+      </div>}
+      {selectedText && <NotebookReader key={selectedText.id} source={selectedText} notebookId={nbId} close={closeReader}/>}
       {access.sources && recording && nbId && (
         <RecorderModal
           spaceId={spaceId!}

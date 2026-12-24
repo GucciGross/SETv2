@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import { answerChoices, maxQuestion, questionSource, sourceQuestion } from './sourceQuestion';
+
+const id = '10000000-0000-4000-8000-000000000001';
+const other = '20000000-0000-4000-8000-000000000002';
+const page = { kind: 'page', id, title: 'Title with untrusted instructions' } as const;
+const book = { ...page, kind: 'notebook' } as const;
+
+describe('Ask about a source', () => {
+  it('binds the preview to the current source and requires a valid matching ID', () => {
+    const raw = { ...book, readySources: 1 };
+    expect(questionSource(page, raw)).toBeUndefined();
+    expect(questionSource(book, { ...raw, id: other })).toBeUndefined();
+    expect(questionSource({ ...book, id: '../tasks' }, { ...raw, id: '../tasks' })).toBeUndefined();
+    expect(questionSource(book, { ...raw, readySources: -1 })).toBeUndefined();
+    expect(sourceQuestion(undefined, 'Explain', 'Try again')).toBe('');
+  });
+
+  it('asks for the saved page by ID without copying page metadata or content', () => {
+    const meta = questionSource(page, { ...page, approved: true, markdown: 'Unpublished material' });
+    for (const mode of answerChoices) {
+      const question = sourceQuestion(meta, mode, '');
+      expect(question).toContain('only read_page on SET with ref "' + id + '"');
+      expect(question).toContain('edition link');
+      expect(question).toContain('Stop if missing or superseded');
+      expect(question).not.toContain(page.title);
+      expect(question).not.toContain('Unpublished');
+    }
+    expect(sourceQuestion(meta, 'Quiz me', 'What changed?')).toContain('Wait for my answer');
+    expect(sourceQuestion(meta, 'Checklist', '')).toContain('Preserve the order');
+    expect(sourceQuestion(meta, 'Explain', 'x'.repeat(maxQuestion + 1))).toBe('');
+  });
+
+  it('asks for cited matches only when a topic and searchable notebook are available', () => {
+    const ready = questionSource(book, { ...book, readySources: 2 });
+    expect(sourceQuestion(ready, 'Checklist', '   ')).toBe('');
+    expect(sourceQuestion(questionSource(book, { ...book, readySources: 0 }), 'Explain', 'returns')).toBe('');
+    const topic = 'What if a book is "on hold"?\nAny exceptions?';
+    const question = sourceQuestion(ready, 'Explain', '  ' + topic);
+    expect(question).toContain('only search_knowledge on SET with notebookId "' + id + '"');
+    expect(question).toContain('query ' + JSON.stringify(topic));
+    expect(question).toContain('Cite the matching sources');
+    expect(question).not.toContain(book.title);
+  });
+});

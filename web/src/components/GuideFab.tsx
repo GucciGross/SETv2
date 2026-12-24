@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MessageSquarePlus, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import {
   CopilotPopup,
+  CopilotChatUserMessage,
   CopilotChatAssistantMessage,
   useAgent,
   UseAgentUpdate,
@@ -456,6 +457,21 @@ function ChatBottomPinner() {
   return null;
 }
 
+function SetUserMessage(props: React.ComponentProps<typeof CopilotChatUserMessage>) {
+  const summary = useCopilotInteraction()?.promptSummary(props.message.id, props.message.content);
+  if (!summary) return <CopilotChatUserMessage {...props}/>;
+  return <CopilotChatUserMessage {...props} messageRenderer={({ content }) => (
+    <div className="max-w-[85%] rounded-[18px] px-4 pt-3 [overflow-wrap:anywhere]">
+      <p className="whitespace-pre-wrap">{summary}</p>
+      <details>
+        <summary className="min-h-11 cursor-pointer py-3 text-xs font-medium underline underline-offset-4">Full prompt</summary>
+        <p className="pb-3 text-xs leading-relaxed whitespace-pre-wrap">{content}</p>
+      </details>
+    </div>
+  )}/>;
+}
+const UserMessageView = Object.assign(SetUserMessage, CopilotChatUserMessage);
+
 /**
  * Assistant messages: keep ALL of CopilotKit's message machinery (markdown,
  * tool-call view, hover toolbar) by composing the stock component with its
@@ -580,7 +596,7 @@ export default function GuideFab({ editingBot }: { editingBot: boolean }) {
         header={SET_HEADER}
         welcomeScreen={voiceMode ? false : SetWelcomeScreen}
         children={voiceMode ? renderVoiceBody : undefined}
-        messageView={{ assistantMessage: SetAssistantMessage as any }}
+        messageView={{ userMessage: UserMessageView, assistantMessage: SetAssistantMessage as any }}
         toggleButton={{ openIcon: CopilotOpenIcon, closeIcon: CopilotCloseIcon }}
       />}
     </ApprovalProvider>

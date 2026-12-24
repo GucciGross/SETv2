@@ -2,6 +2,7 @@ import H5PCollection from '../components/h5p/H5PCollection';
 import PathLessonBar from '../components/PathLessonBar';
 import LearningMilestone from '../components/LearningMilestone';
 import { useRememberVisit } from '../lib/useRecentWork';
+import AskAgent from '../components/AskAgent';
 import { useEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -509,7 +510,9 @@ function PageContent() {
   const [editingText, setEditingText] = useState(false);
   const { page, title, load, loadFailed, changeTitle, saveTitle, onTyping, saveMarkdown,
     status, retry, loadLatest, downloadDraft, updateLesson, noteGuard } = usePageDraft(pageId, spaceId);
-  useRememberVisit(spaceId, 'page', page && !loadFailed && !page.superseded && !page.workingCopy ? page.id : undefined);
+  const currentPage = page && !loadFailed && !page.superseded && !page.workingCopy &&
+    page.id === pageId && page.space_id === spaceId ? page : undefined;
+  useRememberVisit(spaceId, 'page', currentPage?.id);
   const [tab, setTab] = useState<'backlinks' | 'mentions' | 'history' | 'checkpoints' | 'map'>('backlinks');
   const [backlinks, setBacklinks] = useState<any[]>([]);
   const [outgoing, setOutgoing] = useState<any[]>([]);
@@ -640,6 +643,8 @@ function PageContent() {
               </div>
               <div className="-mx-2 flex min-w-0 flex-wrap items-center text-sm [&>button]:min-h-11">
                 <ReadingPreferences />
+                {currentPage && spaceId && (status === 'idle' || status === 'saved') &&
+                  <AskAgent key={page.id} spaceId={spaceId} source={{ kind: 'page', id: page.id, title: page.title }} />}
                 {(editor || space?.permissions?.includes('drafts')) && page.revision !== null && spaceId && <PageDraftReview spaceId={spaceId} pageId={page.id}
                   guard={noteGuard} disabled={status !== 'idle' && status !== 'saved'} />}
                 <button

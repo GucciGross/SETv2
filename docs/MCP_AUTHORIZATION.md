@@ -17,6 +17,14 @@ Members use their personal SET session for `GET /api/spaces/{spaceId}/mcp/mine` 
 
 After the agent runs `get_agent_permissions`, return to **Connections → Agents → Refresh connections**. Match the installation ID and time. Two logins with the same app name are separate. The signed-in member can see the latest recorded permission check for each current installation. Discovery, signing in and other successful calls do not count as a permission check. If the result is missing, refresh after the agent responds. A previous success does not override a pause, expiry, role change or tool restriction.
 
+### Ask about a page or notebook
+
+On a saved page or in a notebook with searchable sources, select **Ask an agent**. Choose **Explain**, **Checklist** or **Quiz me**. Enter a topic for a notebook. A page question can cover the whole page. **Preview prompt** shows exactly what the copy button will put on your clipboard. Opening the dialog checks the current member’s connections in SET without searching the notebook or calling a model.
+
+**Copy question** includes the instructions, your input and the source ID. Paste it only into an app authorized for this workspace. Pages use `read_page` with an explicit `ref`. Notebooks use `search_knowledge` with a specific `notebookId`. The suggested clients have the matching tool and scope. The question leaves their existing permissions unchanged. Working copies, superseded pages and templates are unavailable through this shortcut.
+
+**Send to Copilot** uses the current chat, its configured provider and normal screen context. Page context can include text. Notebook context includes source names. The tool can return saved page content or excerpts to that provider. Use **Full prompt** to inspect the instructions in chat. Follow a notebook citation to compare the original with an indexed excerpt. Editing a chunk can make them differ.
+
 ### Ask what to learn next
 
 In a workspace with Learning Paths on, choose **Ask an agent** on Home, in My Tasks or below the agent check. SET previews the result of `get_next_learning_step` locally. Copy the question into your chosen client or use the MCP prompt `set/next-learning-step` if available. In Copilot, **Send to Copilot** sends the question to the configured provider in the current chat. A prompt does not limit an agent’s other grants. For access to this tool alone, use the [single-tool API key](CONTENT_API.md#read-the-next-learning-step).

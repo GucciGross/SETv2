@@ -10,7 +10,7 @@ import { useApiResource } from '../lib/useApiResource';
 import AssignmentLink from '../components/AssignmentLink';
 import { EditionAssignments } from '../components/EditionAssignmentLink';
 import { StudyNotes } from '../components/StudyNotes';
-import AskLearningAgent from '../components/AskLearningAgent';
+import AskAgent from '../components/AskAgent';
 import { useApp } from '../stores/app';
 
 function RequiredTraining({ spaceId, items }: { spaceId: string; items: TrainingCycle[] }) {
@@ -108,7 +108,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
       <header className="mb-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:mb-7">
         <h1 className="set-display text-4xl sm:text-[2.625rem]">My Tasks</h1>
         {pathsEnabled && <div className="flex flex-wrap items-center gap-x-4">
-          <AskLearningAgent spaceId={spaceId} />
+          <AskAgent spaceId={spaceId} />
           <StudyNotes spaceId={spaceId} />
         </div>}
       </header>

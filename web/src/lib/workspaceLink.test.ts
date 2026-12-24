@@ -11,7 +11,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 it('keeps the specific workspace, occurrence, release and safe view options', () => {
   for (const view of ['', '/page/' + page, '/paths#' + path, '/tasks?release=' + page,
     '/paths?path=' + path + '&edition=' + page, '/practice?path=' + path + '&view=plan&filter=again',
-    '/notebook/none/deck/' + page, '/notebook/' + page, '/paths?alignment', '/h5p/' + page,
+    '/notebook/none/deck/' + page, '/notebook/' + page, '/notebook/' + page + '?source=' + path, '/paths?alignment', '/h5p/' + page,
     '/settings?tab=mcp&connect=api']) {
     expect(workspaceLink(space + view)).toBe(space + view);
   }
@@ -25,6 +25,10 @@ it('rejects non-workspace destinations and rebuilds known routes without activat
     expect(workspaceLink(input)).toBeNull();
   }
   expect(workspaceLink(space + '/paths?import&token=demo')).toBe(space + '/paths');
+  const book = space + '/notebook/' + page;
+  expect(workspaceLink(book + '?source=../other')).toBe(book);
+  expect(workspaceLink(book + '?source=' + path + '&token=ignored')).toBe(book + '?source=' + path);
+  expect(workspaceLink(book + '/deck/' + path + '?source=' + page)).toBe(book + '/deck/' + path);
   expect(workspaceLink(space + '/settings?tab=mcp&connect=unknown')).toBe(space + '/settings?tab=mcp');
   expect(workspaceLink(lesson + 'abc')).toBe(space + '/page/' + page);
 });

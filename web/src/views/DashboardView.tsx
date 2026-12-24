@@ -15,7 +15,7 @@ import { rememberWorkspace } from '../lib/workspaceNavigation';
 import HomeGreeting from '../components/HomeGreeting';
 import RecentWork from '../components/RecentWork';
 import { useRecentWork } from '../lib/useRecentWork';
-import AskLearningAgent from '../components/AskLearningAgent';
+import AskAgent from '../components/AskAgent';
 import { botGreeting, chooseFocus } from '../lib/nextLearningTask';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, DitherHeatmap } from '../components/DitherChart';
 import { weeklyActivity, type ActivityDay } from '../lib/workspaceActivity';
@@ -230,7 +230,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
     <PullToRefresh onRefresh={refresh}>
       <div className="set-view">
         <HomeGreeting today={today} spaceName={space?.name} thinking={!!focus?.late} message={greeting}>
-          {pathsEnabled && <AskLearningAgent spaceId={spaceId}/>}
+          {pathsEnabled && <AskAgent spaceId={spaceId}/>}
           {pathsEnabled && (canWrite || space?.procedureManager) && <Link className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
             to={base + '/paths?alignment'}>Team follow-up</Link>}
           <Link className="set-btn inline-flex min-h-11 items-center gap-3 text-sm" to={base + '/tasks'}>

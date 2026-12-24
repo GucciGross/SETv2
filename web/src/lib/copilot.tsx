@@ -116,9 +116,9 @@ export function CopilotCoreBridge() {
  * triggers like "Explain this actuator"). Adds the message to the agent's
  * visible history and runs through the core: calling agent.runAgent({messages})
  * directly streams a reply but never lands the user's message in the chat. */
-export async function askAgent(agent: any, text: string) {
+export async function askAgent(agent: any, text: string, id = uuid()) {
   if (!agent) return;
-  agent.addMessage({ id: uuid(), role: 'user', content: text });
+  agent.addMessage({ id, role: 'user', content: text });
   const core = copilotCoreRef.current;
   if (core) await core.runAgent({ agent });
   else await agent.runAgent();

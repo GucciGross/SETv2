@@ -297,7 +297,24 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('read-only discovery lists exactly the permitted public reads',
     catalog.includes('get_agent_permissions') && catalog.includes('list_my_tasks') && catalog.includes('get_next_learning_step') &&
     !catalog.includes('create_page') && JSON.stringify(catalog) === JSON.stringify(readTools));
-  const restricted = await update(access.version, {});
+  const askPage = (await http('POST', '/pages', { spaceId, title: 'Private input', markdown: 'Sample text' })).json.page;
+  const askBook = (await http('POST', url + '/notebooks', { title: 'Test notebook' })).json.notebook;
+  const ask = (kind, id, token = member.token) => http('GET', url + '/mcp/ask/' + kind + '/' + id,
+    undefined, { authorization: 'Bearer ' + token });
+  const pageOptions = () => ask('page', askPage.id);
+  const bookOptions = () => ask('notebook', askBook.id);
+  const options = await pageOptions();
+  check('asking about a page returns only connection and source metadata',
+    options.status === 200 && options.headers.get('cache-control')?.includes('no-store') &&
+    options.json.clients.join() === 'Smoke MCP Client' && options.json.source.id === askPage.id &&
+    Object.keys(options.json.source).sort().join() === 'approved,id,kind' &&
+    !JSON.stringify(options.json).includes('Sample text') && !JSON.stringify(options.json).includes(grant.access_token));
+  check('a notebook must belong to this workspace and have searchable material',
+    (await bookOptions()).json.source.readySources === 0 &&
+    (await ask('notebook', nb.id)).status === 404 && (await ask('page', askBook.id)).status === 404);
+  check('an agent token cannot stand in for a member', [401, 403].includes((await ask('page', askPage.id, grant.access_token)).status));
+  const restricted = await update(access.version, { aiUse: false });
+  check('disabling both channels denies source handoff', (await pageOptions()).status === 403 && (await bookOptions()).status === 403);
   const learning = () => http('GET', url + '/mcp/learning', undefined, { authorization: 'Bearer ' + member.token }).then(r => r.json);
   check('MCP deny immediately hides the handoff option', (await learning()).mcp === 'denied' && (await learning()).clients.length === 0);
   check('MCP deny blocks current token and new consent',
@@ -345,6 +362,12 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     !(await http('GET', mine)).json.connections.some(c => c.id === fresh.installation_id));
   const restrict = allowedTools => http('PATCH', url + '/mcp/agents/' + fresh.installation_id,
     { label: '', policy: 'observe', allowedTools });
+  await restrict(['read_page']);
+  check('a page-only client is not offered for a notebook', (await pageOptions()).json.clients.length === 1 &&
+    !(await bookOptions()).json.clients.length);
+  await restrict(['search_knowledge']);
+  check('a search-only client is not offered for a page', !(await pageOptions()).json.clients.length &&
+    (await bookOptions()).json.clients.length === 1);
   await restrict(['list_my_tasks']);
   const deniedProbe = await who();
   const failedProbe = await probe(false);
@@ -364,7 +387,8 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('personal disconnect invalidates MCP access and refresh credentials',
     (await http('POST', revoke, {}, current)).status === 200 && (await who()).status === 401 &&
     (await http('POST', '/oauth/token', { grant_type: 'refresh_token', refresh_token: fresh.refresh_token })).status === 400 &&
-    !(await list()).some(c => c.id === fresh.installation_id) && (await learning()).clients.length === 0);
+    !(await list()).some(c => c.id === fresh.installation_id) && (await learning()).clients.length === 0 &&
+    !(await pageOptions()).json.clients.length && !(await bookOptions()).json.clients.length);
 }
 
 // ---------- 11. manifest ----------

@@ -19,6 +19,10 @@ def exercise(browser, width):
     tab = browser.new_page(viewport={'width': width, 'height': 820}, reduced_motion='reduce', service_workers='block')
     tab.route_web_socket('**/*', lambda socket: None)
     tab.add_init_script("localStorage.setItem('set_token', 'fictional-session')")
+    tab.add_init_script("""Object.defineProperty(navigator, 'clipboard', {value: {writeText: async value => {
+      if (!window.permitCopy) throw new Error('clipboard blocked')
+      window.copied = value
+    }}})""")
     tab.set_default_timeout(20000)
     issues, writes, pending = [], [], []
     tab.on('pageerror', lambda error: issues.append(str(error)))
@@ -29,6 +33,8 @@ def exercise(browser, width):
     notebook = dict(id=book, space_id=space, title='Visitor desk', source_count=1, chunk_count=1)
     chunk = dict(id=item, idx=1, content='Check the return tray.')
     books = [notebook]
+    question = dict(copilot='denied', mcp='enabled', clients=['Library agent'],
+                    source=dict(kind='notebook', id=book, readySources=1))
     faults = {'save', 'source', 'edit', 'embed'}
     original = '# Sorting returns\n\nCheck the return tray.\n\n![no network](https://example.invalid/photo)\n\n[External](https://example.invalid/)\n\n<img src=x onerror="alert(1)">'
     original += '\n\n' + 'Two short sentences. ' * 1300 + '\n\nEnd of the guide.'
@@ -43,6 +49,13 @@ def exercise(browser, width):
             return route.continue_()
         p = url.path[4:]
         method = request.method
+        if p == '/spaces/' + space + '/mcp/ask/notebook/' + book and method == 'GET':
+            if 'question' in faults:
+                return route.fulfill(status=503)
+            return route.fulfill(json=question)
+        if p.startswith('/sources/') and p.split('/')[2] != source:
+            issues.append('unverified source request')
+            return route.fulfill(status=404)
         if p == '/spaces/' + other + '/notebooks':
             pending.append(route)
             return
@@ -122,7 +135,7 @@ def exercise(browser, width):
     expect(tab).to_have_url(path)
     expect(main.get_by_role('heading', name='Visitor desk')).to_be_visible()
     expect(main.get_by_label('Notebook title')).to_have_count(0)
-    for label in ['Record', 'Chat', 'Remove Desk notes', 'Paste text']:
+    for label in ['Record', 'Chat', 'Remove Desk notes', 'Paste text', 'Ask an agent']:
         expect(button(label)).to_have_count(0)
     expect(main.locator('input[type="file"]')).to_have_count(0)
     button('Read Desk notes').click()
@@ -222,6 +235,61 @@ def exercise(browser, width):
     expect(main.get_by_text('Book cart', exact=True)).to_be_visible()
     expect(title).to_have_value('Book cart')
     assert writes.count('create') == 1
+    assert_size()
+
+    # Only a source in this notebook can be opened by a shared result link.
+    workspace.update(role='viewer', permissions=['mcpUse'])
+    open_url(path + '?source=' + other)
+    expect(main.get_by_role('alert')).to_contain_text('no longer available')
+    expect(reader).to_have_count(0)
+    button('Dismiss').click()
+    expect(tab).to_have_url(path)
+    open_url(path + '?source=' + source)
+    expect(reader.locator('article')).to_contain_text('Sorting returns')
+    tab.keyboard.press('Escape')
+    expect(tab).to_have_url(path)
+
+    # No AI permission is needed to prepare a question for an authorized MCP
+    # client. Opening or copying must never invoke chat, search or a write.
+    faults.add('question')
+    button('Ask an agent').click()
+    ask = tab.get_by_role('dialog', name='Ask about this notebook')
+    expect(ask.get_by_role('alert')).to_be_visible()
+    faults.remove('question')
+    button('Retry').click()
+    expect(ask).to_contain_text('Library agent')
+    expect(button('Send to Copilot')).to_have_count(0)
+    expect(button('Copy question')).to_be_disabled()
+    ask.get_by_role('textbox').fill('Which tray for holds?')
+    button('Checklist').click()
+    review = ask.get_by_role('link', name='Review access')
+    expect(review).to_have_attribute('target', '_blank')
+    expect(review).to_have_attribute('rel', 'noopener noreferrer')
+    tab.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(ask.get_by_role('textbox')).to_have_value('Which tray for holds?')
+    expect(button('Checklist')).to_have_attribute('aria-pressed', 'true')
+    button('Copy question').click()
+    expect(ask).to_contain_text('Copy the selected text manually.')
+    tab.evaluate('window.permitCopy = true')
+    button('Copy question').click()
+    tab.wait_for_function('window.copied !== undefined')
+    value = tab.evaluate('window.copied')
+    assert book in value and 'search_knowledge' in value and 'Make a checklist' in value
+    assert 'Which tray for holds?' in value and 'Desk notes' not in value and 'New visitor desk' not in value
+    expect(ask.locator('code')).to_have_text(value)
+    assert ask.evaluate('node => node.scrollWidth <= node.clientWidth + 1')
+    ask.get_by_role('textbox').fill('Where is the desk?')
+    expect(ask.get_by_text('Copied', exact=True)).to_have_count(0)
+    tab.keyboard.press('Escape')
+    expect(ask).to_have_count(0)
+    question['source']['id'] = other
+    button('Ask an agent').click()
+    expect(ask.get_by_role('alert')).to_be_visible()
+    expect(button('Copy question')).to_have_count(0)
+    question['source'].update(id=book, readySources=0)
+    button('Retry').click()
+    expect(ask).to_contain_text('No searchable sources yet')
+    expect(button('Copy question')).to_have_count(0)
     assert_size()
     tab.close()
     assert not issues, issues

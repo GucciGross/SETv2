@@ -160,6 +160,8 @@ Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/
 
 ### Connect agents with MCP
 
+On a saved page or a notebook with indexed sources, choose **Ask an agent**. Try **Explain**, **Checklist** or **Quiz me**. Enter a topic for a notebook. **Preview prompt** shows the instructions and source ID before you copy them to a connected app or send them to Copilot. Setup opens in a separate tab so you can return to your question.
+
 Give your agent the [SET agent instructions](web/public/SET-AGENT.md) and your MCP endpoint. The file includes Hermes and Codex setup, a read-only permission check, example workflows and a searchable tool index. Download it from `/SET-AGENT.md` on your SET web server.
 
 For procedure questions, have the agent verify the approved text and cite its edition. The [agent workflow](docs/WORKSPACE_ACTIONS.md#approved-procedures) explains how to hand decisions back to people in SET. A course-scoped integration can [resolve the current approved procedure](docs/CONTENT_API.md#look-up-an-approved-procedure) even after a rollback.

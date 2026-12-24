@@ -97,7 +97,10 @@ test('approved guidance survives live edits, filters retired copies and respects
   assert.equal((await currentProcedure()).statusCode, 404);
   await db.exec('ROLLBACK');
   assert.equal((await tool('read_page', { ref: 'Shipping' })).markdown, approved);
-  assert.equal((await getTool('read_page')!.run({ ref: current }, ctx)).result.markdown, approved);
+  const fromChat = (await getTool('read_page')!.run({ ref: current }, ctx)).result;
+  assert.equal(fromChat.markdown, approved);
+  assert.equal(fromChat.spaceId, ctx.spaceId);
+  assert.equal(fromChat.id, current);
   assert.equal((await tool('read_page', { ref: retired })).superseded, true);
   await assert.rejects(tool('read_page', { ref: 'Old shipping' }), /not found/);
   const draft = (await app.inject({ url: '/v1/spaces/' + spaceId + '/documents/' + current, headers })).json();

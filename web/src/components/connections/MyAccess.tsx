@@ -4,7 +4,7 @@ import { CheckCircle2, RefreshCw, Unplug } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useApiResource } from '../../lib/useApiResource';
 import { useApp } from '../../stores/app';
-import AskLearningAgent from '../AskLearningAgent';
+import AskAgent from '../AskAgent';
 import { confirmDialog } from '../Confirm';
 
 type Connection = {
@@ -72,7 +72,7 @@ export function AgentCheck({ spaceId, list }: { spaceId: string; list: ReturnTyp
         </>}
     </div>
     {agent && <div className="mt-1 flex flex-wrap items-center gap-x-6">
-      {paths && agent.canSuggest && <AskLearningAgent key={agent.id} spaceId={spaceId}/>}
+      {paths && agent.canSuggest && <AskAgent key={agent.id} spaceId={spaceId}/>}
       <Link className="inline-flex min-h-11 items-center font-semibold text-set-accent hover:underline" to="?tab=mcp&connect=access">My access</Link>
     </div>}
   </section>;

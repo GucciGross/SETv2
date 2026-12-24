@@ -30,7 +30,8 @@ test('agent tools reject a foreign notebook before reading chunks or generating 
     }
   }
   for (const notebookId of [own, undefined]) {
-    assert.deepEqual(await search.run({ notebookId, query: 'orientation' }, ctx), { ok: true, result: { hits: [] } });
+    assert.deepEqual(await search.run({ notebookId, query: 'orientation' }, ctx),
+      { ok: true, result: { spaceId: ctx.spaceId, notebookId: own, hits: [] } });
   }
 });
 

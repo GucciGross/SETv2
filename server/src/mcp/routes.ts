@@ -75,7 +75,7 @@ function canSuggest(auth: Connection) {
   return tool && !toolDenied(auth, tool);
 }
 
-// These two tools are read-only. The same installation can have a narrower
+// These tools are read-only. The same installation can have a narrower
 // policy than its token, or keep an older check after its policy changed.
 function permitsRead(row: Pick<Connection, 'policy' | 'allowed_tools' | 'review_tools'>, scope: string | null, tool: string) {
   return !!scope && scopeIncludes(scope, 'mcp:read') && allowed(row, tool, true);
@@ -449,16 +449,9 @@ export async function mcpRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // Members can inspect and disconnect their own installations even if the
-  // workspace no longer lets them authorize new ones. Never expose token data.
-  // On demand only. Preview the exact limited tool result in SET before a
-  // person decides whether to ask a client. No provider or client is called.
-  app.get('/spaces/:spaceId/mcp/learning', async (req, reply) => {
-    const { spaceId } = req.params as { spaceId: string };
-    if (!(await requireSpace(req, reply, spaceId))) return;
-    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
-    reply.header('Cache-Control', 'private, no-store');
-    const userId = req.user!.id;
+  // Show only the member's own installations that can run the intended read.
+  // Looking up a destination never invokes an agent or a retrieval provider.
+  async function destinations(spaceId: string, userId: string, tool: typeof stepToolName | 'read_page' | 'search_knowledge') {
     const [mcpRole, aiRole] = await Promise.all([getRole(userId, spaceId, 'mcpUse'), getRole(userId, spaceId, 'aiUse')]);
     const mcp = !config.mcpEnabled ? 'disabled' : mcpRole ? 'enabled' : 'denied';
     const clients = mcp === 'enabled' ? await q(
@@ -467,7 +460,7 @@ export async function mcpRoutes(app: FastifyInstance) {
        LEFT JOIN mcp_clients c ON c.client_id=a.client_id
        WHERE a.space_id=$1 AND a.user_id=$2 AND a.revoked_at IS NULL AND t.status='active'
        ORDER BY t.last_used_at DESC NULLS LAST, a.installed_at DESC`, [spaceId, userId]) : [];
-    const names = clients.filter(c => permitsRead(c, c.scope, stepToolName)).map(c => c.name);
+    const names = clients.filter(c => permitsRead(c, c.scope, tool)).map(c => c.name);
     let copilot = 'denied';
     if (aiRole) {
       const selected = await codexSessions.selected(userId).catch(() => null);
@@ -475,10 +468,47 @@ export async function mcpRoutes(app: FastifyInstance) {
         await one("SELECT 1 FROM providers WHERE space_id=$1 AND nullif(chat_model,'') IS NOT NULL LIMIT 1", [spaceId])
           ? 'workspace' : 'setup';
     }
-    return { mcp, clients: [...new Set(names)], copilot, question: stepPrompt,
+    return { mcp, clients: [...new Set(names)], copilot };
+  }
+
+  // Preview the limited tool result before the person decides whether to ask.
+  app.get('/spaces/:spaceId/mcp/learning', async (req, reply) => {
+    const { spaceId } = req.params as { spaceId: string };
+    if (!(await requireSpace(req, reply, spaceId))) return;
+    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
+    reply.header('Cache-Control', 'private, no-store');
+    const userId = req.user!.id;
+    return { ...await destinations(spaceId, userId, stepToolName), question: stepPrompt,
       preview: await nextLearningStep({}, { spaceId, userId }) };
   });
 
+  app.get('/spaces/:spaceId/mcp/ask/:kind/:id', async (req, reply) => {
+    const { spaceId, kind, id } = z.object({
+      spaceId: z.string().uuid(), kind: z.enum(['page', 'notebook']), id: z.string().uuid(),
+    }).parse(req.params);
+    if (!(await requireSpace(req, reply, spaceId))) return;
+    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
+    reply.header('Cache-Control', 'private, no-store');
+    const tool = kind === 'page' ? 'read_page' : 'search_knowledge';
+    const options = await destinations(spaceId, req.user!.id, tool);
+    if (options.mcp !== 'enabled' && options.copilot === 'denied') {
+      return reply.code(403).send({ error: 'Agent access is unavailable.' });
+    }
+    // Check identity by ID only. A page title may itself resemble a UUID.
+    // Do not return any source text or run notebook search during preview.
+    const source = kind === 'page'
+      ? await one(`SELECT id, release_id IS NOT NULL AS approved FROM guidance_pages
+          WHERE space_id=$1 AND id=$2 AND NOT superseded AND NOT working_copy AND NOT is_template`, [spaceId, id])
+      : await one(`SELECT n.id, (SELECT count(*)::int FROM sources s
+            WHERE s.notebook_id=n.id AND s.status='ready' AND EXISTS (
+              SELECT 1 FROM chunks c WHERE c.notebook_id=n.id AND c.source_id=s.id)) AS "readySources"
+          FROM notebooks n WHERE n.space_id=$1 AND n.id=$2 AND n.description IS DISTINCT FROM 'Deep research run'`, [spaceId, id]);
+    if (!source) return reply.code(404).send({ error: 'This source is unavailable. Reopen it and check its status.' });
+    return { ...options, source: { kind, ...source } };
+  });
+
+  // Members can inspect and disconnect their own installations even if the
+  // workspace no longer lets them authorize new ones. Never expose token data.
   app.get('/spaces/:spaceId/mcp/mine', async (req, reply) => {
     const { spaceId } = req.params as { spaceId: string };
     if (!(await requireSpace(req, reply, spaceId))) return;

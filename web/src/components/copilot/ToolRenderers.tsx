@@ -7,6 +7,8 @@ import { A2UIRenderer, type A2UIComponent } from '../A2UI';
 import { getToken } from '../../lib/api';
 import { askAgent, GUIDE_AGENT } from '../../lib/copilot';
 import { closeSetCopilot } from '../../lib/copilotLauncher';
+import { notebookEvidence, pageEvidence } from '../../lib/copilotEvidence';
+import { workspaceLink } from '../../lib/workspaceLink';
 import { useApp } from '../../stores/app';
 import { parseToolResult, toolFailure } from '../../lib/approvals';
 import { workspaceItemPath, workspaceResults } from '../../lib/workspaceSearch';
@@ -223,29 +225,49 @@ export function SetToolRenderers() {
     ),
   });
 
-  // search_knowledge → grounded excerpt list
+  useRenderTool({
+    name: 'read_page',
+    parameters: z.object({ ref: z.string() }),
+    render: ({ result }) => {
+      const page = pageEvidence(spaceId, parseResult(result));
+      return <RunState result={result}>
+        <div className="px-3 py-2 text-sm [overflow-wrap:anywhere]">
+          {!page ? 'Page details unavailable here.' : <>
+            <div className="flex items-center gap-1.5 text-xs text-set-dim">
+              <FileText size={14} aria-hidden/>{page.label}
+            </div>
+            {page.url ? <Link className="flex min-h-11 items-center justify-between gap-2 font-medium hover:underline"
+              to={page.url === location.pathname ? workspaceLink(page.url + location.search) ?? page.url : page.url}>
+              {page.title || 'Untitled'} <ArrowRight size={15} className="shrink-0" aria-hidden/>
+            </Link> : <p>{page.title || 'Untitled'}</p>}
+          </>}
+        </div>
+      </RunState>;
+    },
+  });
+
+
   useRenderTool({
     name: 'search_knowledge',
     parameters: z.object({ query: z.string(), notebookId: z.string().optional() }),
-    render: ({ parameters, result }) => {
-      const res = parseResult(result);
-      return (
-      <RunState result={result}>
-        <div className="px-2.5 py-2">
-          <div className="flex items-center gap-1.5 text-[11px] text-set-dim mb-1.5">
-            <BookOpen size={11} /> knowledge · <span className="font-mono">{parameters?.query}</span>
-          </div>
-          <div className="space-y-1.5">
-            {(res?.results ?? res?.hits ?? []).slice(0, 4).map((h: any, i: number) => (
-              <div key={i} className="text-xs text-set-dim border-l-2 border-set-accent/40 pl-2">
-                <span className="text-set-text/80">{(h.text ?? h.excerpt ?? '').slice(0, 220)}</span>
-                {h.source_title && <span className="block text-[10px] mt-0.5">— {h.source_title}</span>}
-              </div>
-            ))}
-          </div>
+    render: ({ result }) => {
+      const hits = notebookEvidence(spaceId, parseResult(result));
+      return <RunState result={result}>
+        <div className="divide-y divide-set-border px-3 py-1 text-sm [overflow-wrap:anywhere]">
+          {!hits?.length && <p className="py-2">{hits ? 'No matching passages.' : 'Notebook details unavailable here.'}</p>}
+          {hits?.map((hit, i) => <div key={i} className="pb-2">
+            {hit.url ? <Link className="flex min-h-11 items-center gap-2 font-semibold hover:underline"
+              aria-label={'Read original source ' + hit.source} to={hit.url}>
+              <BookOpen size={15} className="shrink-0 text-set-accent" aria-hidden/>{hit.source}
+              <ArrowRight size={15} className="ml-auto shrink-0" aria-hidden/>
+            </Link> : <p className="pt-2 font-semibold">{hit.source}</p>}
+            {hit.passages.map((passage, j) => <div key={j} className="mt-2 first-of-type:mt-0">
+              {passage.location && <p className="mb-1 text-xs text-set-dim">{passage.location}</p>}
+              <p className="line-clamp-4">{passage.excerpt}</p>
+            </div>)}
+          </div>)}
         </div>
-      </RunState>
-      );
+      </RunState>;
     },
   });
 

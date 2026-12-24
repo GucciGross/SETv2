@@ -391,7 +391,7 @@ export const TOOLS: ToolDef2[] = [
     async run(args, ctx) {
       const page = await readGuidance(ctx.spaceId, args.ref);
       return page
-        ? { ok: true, result: { ...page, markdown: page.markdown.slice(0, 8000) } }
+        ? { ok: true, result: { ...page, spaceId: ctx.spaceId, markdown: page.markdown.slice(0, 8000) } }
         : { ok: false, result: { error: 'Page not found' } };
     },
   },
@@ -485,7 +485,14 @@ export const TOOLS: ToolDef2[] = [
       }
       if (!notebookId) return { ok: false, result: { error: 'No notebook available' } };
       const hits = await retrieve(notebookId, args.query, 6,ctx);
-      return { ok: true, result: { ...(hits[0]?.evidence?{evidence:hits[0].evidence}:{}),hits: hits.map((h) => ({ source: h.sourceName, page: h.pageLabel, heading: h.heading, excerpt: h.content.slice(0, 600), score: Math.round(h.score * 1000) / 1000 })) } };
+      return { ok: true, result: {
+        spaceId: ctx.spaceId, notebookId,
+        ...(hits[0]?.evidence ? { evidence: hits[0].evidence } : {}),
+        hits: hits.map(h => ({
+          sourceId: h.sourceId, source: h.sourceName, page: h.pageLabel, heading: h.heading,
+          excerpt: h.content.slice(0, 600), score: Math.round(h.score * 1000) / 1000,
+        })),
+      } };
     },
   },
   {
