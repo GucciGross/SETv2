@@ -78,16 +78,18 @@ async function init() {
   await app.register(contentRoutes, { prefix: '/api/v1' });
   if (stage !== 'seed') {
     const { skillLabRoutes } = await import('./dist/skills/lab-routes.js');
+    const { spaceRoutes } = await import('./dist/spaces/routes.js');
     await app.register(skillLabRoutes, { prefix:'/api' });
+    await app.register(spaceRoutes, { prefix:'/api' });
   }
   base = (await app.listen({ port: 0, host: '127.0.0.1' })) + '/api';
   health.started();
   assert.equal((await (await fetch(base + '/ready')).json()).ok, true);
 }
 
-function api(token, path, data) {
+function api(token, path, data, method = data ? 'POST' : 'GET') {
   const json = data && !(data instanceof FormData);
-  return fetch(base + path, { method: data ? 'POST' : 'GET', signal: AbortSignal.timeout(8000),
+  return fetch(base + path, { method, signal: AbortSignal.timeout(8000),
     headers: { ...(token && { authorization: 'Bearer ' + token }), ...(json && { 'content-type': 'application/json' }) },
     body: json ? JSON.stringify(data) : data });
 }
@@ -261,6 +263,28 @@ async function currentFixtures(s) {
   assert.equal(response.status,201);
 }
 
+async function checkWorkspaceBots(s) {
+  operation = 'workspace bot recovery';
+  const look = { name: 'Pip ' + s.id.slice(0, 8), species: 'fox', eyes: 'happy', accessory: 'sprout',
+    bodyColor: '#ff9944', accentColor: '#ffffcc' };
+  const profile = { ...look, looks: [look], assistant: { tone: 'coach', length: 'short', teaching: 'steps' } };
+  const save = (member, revision, value) => api(member.token, '/spaces/' + s.id + '/my-bot',
+    { revision, profile: value }, 'PUT');
+  if (stage === 'inventory') {
+    assert.equal((await save(s.learner, 0, profile)).status, 200);
+    assert.equal((await save(s.manager, 0, look)).status, 200);
+    assert.equal((await save(s.manager, 1, null)).status, 200);
+  }
+  // A device retrying a pre-reset edit must not resurrect the discarded copy.
+  assert.equal((await save(s.manager, 1, look)).status, 409);
+  for (const [member, expected] of [[s.learner, { revision: 1, profile }],
+    [s.manager, { revision: 2, profile: null }], [s.owner, undefined]]) {
+    const { spaces } = await call(member.token, '/spaces');
+    assert.deepEqual(spaces.map(row => row.id), [s.id]);
+    assert.deepEqual(spaces[0].personalBot, expected);
+  }
+}
+
 async function inventory() {
   operation = 'bucket inventory';
   const listing = await (await signer.fetch(root + '?list-type=2')).text();
@@ -273,7 +297,7 @@ async function inventory() {
     tables.push('_migrations', 'procedure_groups', 'procedure_group_members', 'knowledge_revisions', 'file_heads',
       'connector_events', 'connector_heads', 'workspace_agents', 'agent_runs', 'copilot_approvals', 'notebooks',
       'research_runs', 'sources', 'research_origins', 'research_reviews', 'research_jobs', 'research_captures',
-      'oidc_identities', 'skill_demonstrations', 'skill_drafts');
+      'oidc_identities', 'skill_demonstrations', 'skill_drafts', 'workspace_bots');
     for (const s of sample) {
       operation = 'current manager grant';
       // The source cut is after migration, including new scoped grants.
@@ -285,6 +309,7 @@ async function inventory() {
           FROM memberships WHERE space_id=$1 AND user_id IN ($3,$4)`, [s.id, id, s.learner.id, s.manager.id]);
         await currentFixtures(s);
       }
+      await checkWorkspaceBots(s);
       operation = 'private demonstration restoration';
       const { id } = await one('SELECT id FROM skill_drafts WHERE space_id=$1',[s.id]);
       const url = '/spaces/' + s.id + '/skill-drafts/' + id + '/demonstration';

@@ -25,7 +25,7 @@ Two low-priority labels remain. The owner group list uses the plural for a singl
 
 ### Upgrade considerations
 
-Use the [recovery rehearsal](../scripts/qa/recovery/README.md) before changing a private installation. These tests cover the schema change from 146 to 159. Confirm an independent sign-in path for existing SSO accounts first. Older unbound Content API credentials need replacement. Update the companion alongside the server. Review uncertain approval receipts before repeating a write. Historical uploads count toward storage.
+Use the [recovery rehearsal](../scripts/qa/recovery/README.md) before changing a private installation. These tests cover the schema change from 146 to 160. Confirm an independent sign-in path for existing SSO accounts first. Older unbound Content API credentials need replacement. Update the companion alongside the server. Review uncertain approval receipts before repeating a write. Historical uploads count toward storage.
 
 ## Wave 1
 
@@ -101,16 +101,18 @@ The [second-host run](../CONTRIBUTING.md#standalone-relay) used a separate Linux
 
 Every bucket-backed file would be missing from a volume-only restore. The [recovery rehearsal and rollback steps](../scripts/qa/recovery/README.md) define the budgets and isolate two fresh Compose projects. The probe runs only a loopback subset of the compiled API. The source stopped before the destination opened the encrypted copy. No public ingress, deliveries or scheduled work ran.
 
-| Check | Local measurement with schema 159 |
+The latest rehearsal used server commit `7a03ffe905a90d904cf5ad5d7c49c3539b333d01` and the updated recovery probe. Each of the four workspaces had a learner with a saved bot and reply style, a manager who reset their bot, and an owner using the account default. The probe checked each member’s view and rejected a stale save after reset, including after the restart.
+
+| Check | Local measurement with schema 160 |
 | --- | --- |
-| Baseline image | `sha256:b02966bdc509820fccca083f5e8b9acf5729f4b2006532eb4e4985be5098542f` |
-| Updated image | `sha256:ded8e7b4a1e0c61e416a5ee4c02913dc3972c7b46c4b95e1645148b4d7becf3f` |
+| Baseline image | `sha256:be40fe916af326d35fe8d953a9706ca896a649878ae162f5a93f431ad7c8b3c6` |
+| Updated image | `sha256:95c024b5ce92b2ee9d3f0b469fdabf9fffb5406bbf04e5e975793bcb4b719759` |
 | Migration from 146 | 102 baseline rows, four media, active releases and prior receipts matched. Old API credentials were rejected and replaced within their original scope. |
-| Encrypted recovery | 9.55 s of 180 s, damaged copy and wrong key rejected |
-| Restart | 7.74 s of 90 s, migration replay unchanged |
-| Loss | Zero changed or lost records across 282 inventoried rows, two local files and two RustFS objects |
-| Access | 24 permitted and 36 denied checks on upgrade. 28 permitted and 44 denied checks on restore, restart and final inspection including private demonstration evidence |
-| Concurrent reads | Four workspaces and 12 clients, 600 calls, 120 deliberate denials, 0 unexpected results, p95 58.96 ms of 500 ms |
+| Encrypted recovery | 10.44 s of 180 s, damaged copy and wrong key rejected |
+| Restart | 8.5 s of 90 s, migration replay unchanged |
+| Loss | Zero changed or lost records across 291 inventoried rows, two local files and two RustFS objects |
+| Access | 24 permitted and 36 denied checks on upgrade. 40 permitted and 44 denied checks on restore, restart and final inspection including private demonstration evidence and personal bot settings |
+| Concurrent reads | Four workspaces and 12 clients, 600 calls, 120 deliberate denials, 0 unexpected results, p95 63.61 ms of 500 ms |
 
 All gates passed. The write-free cut and small synthetic data set do not measure live traffic, replication lag, provider performance, post-cut data loss or key escrow.
 
