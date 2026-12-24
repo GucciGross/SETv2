@@ -585,6 +585,14 @@ check('viewer cannot comment (403)', viewerComment.status === 403);
 // A custom role grants only the selected actions. Older edits must not overwrite it.
 const accessPath = `/spaces/${team.id}/access`;
 const resetPath = `/spaces/${team.id}/members/${smokeId}/reset`;
+const original = (await call('GET', `/sources/${pasted.id}`)).json.source;
+check('viewer reads the original extracted text independent of chunk edits',
+  original?.notebook_id === nbs[0].id && original.text_content.includes('Extra Notes') && !original.text_content.includes('[edited]'));
+check('viewer cannot rename a notebook, change sources or regenerate embeddings',
+  (await call('PATCH', `/notebooks/${demoNb.id}`, { title: 'Blocked' })).status === 403 &&
+  (await call('POST', `/notebooks/${demoNb.id}/sources`, { text: 'Blocked' })).status === 403 &&
+  (await call('PATCH', `/chunks/${chunks2[0].id}`, { content: 'Blocked' })).status === 403 &&
+  (await call('POST', `/chunks/${chunks2[0].id}/reembed`, {})).status === 403);
 check('viewer cannot edit access or send reset emails',
   (await call('GET', accessPath)).status === 403 && (await call('POST', resetPath, {})).status === 403);
 token = demoToken2;
@@ -610,8 +618,14 @@ check('role grants progress without assignment or comment access',
 check('custom role does not grant billing or settings access',
   (await call('PATCH', `/spaces/${team.id}/settings`, { settings: { surfaces: { coding: true } } })).status === 403);
 
+const reviewBook = (await call('POST', `/spaces/${team.id}/notebooks`, { title: 'Review' })).json.notebook;
+check('custom role can retry a rename without gaining source or subject permissions',
+  reviewBook && (await call('PATCH', `/notebooks/${reviewBook.id}`, { title: 'Desk review' })).status === 200 &&
+  (await call('PATCH', `/notebooks/${reviewBook.id}`, { title: 'Desk review' })).json.notebook?.title === 'Desk review' &&
+  (await call('POST', `/notebooks/${reviewBook.id}/sources`, { text: 'Blocked' })).status === 403 &&
+  (await call('POST', `/spaces/${team.id}/subjects`, { title: 'Blocked' })).status === 403);
 check('custom role separates notebooks, files, database creation and AI chat',
-  (await call('POST', `/spaces/${team.id}/notebooks`, { title: 'Review' })).status === 200 &&
+  !!reviewBook &&
   (await call('GET', `/spaces/${team.id}/files/storage`)).status === 200 &&
   (await call('POST', '/databases', { spaceId: team.id, name: 'Review' })).status === 403 &&
   (await call('POST', `/spaces/${team.id}/chat`, { message: 'test' })).status === 404);

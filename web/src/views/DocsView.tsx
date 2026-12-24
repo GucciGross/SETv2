@@ -145,16 +145,19 @@ Text, number, select, multi-select, date, checkbox, person, URL. Configure optio
     id: 'notebooks',
     title: 'Research notebooks',
     md: `
-Notebooks are citation-grade research grounded in *your* sources.
+Open **Notebooks** to read sources, study material or ask questions about a collection. On **Home**, **Continue your work** remembers up to five pages and notebooks per account and workspace on this device. Select **On this device** to remove shortcuts or clear and turn off this list.
 
 ### Adding sources
-Upload **PDFs, Markdown, text**, paste transcripts, or fetch **web pages** by URL. (Self-hosters can also bulk-import from open datasets via the Library surface.) Sources are parsed and chunked along headings with page tracking.
+If you can add sources, upload PDFs, Markdown or text, or paste a transcript. On a self-hosted server you can also fetch a web page by URL. Notebook titles, subjects, source editing and study generation have separate permissions.
+
+### Read an original source
+Choose **Read** next to the source. The reader opens the original extracted text. Use **Aa** to change text size and line spacing or **Show plain text** to see formatting marks. For long sources use the section arrows. Close the reader with Escape to return to your place.
 
 ### Grounded chat
 Ask anything — answers stream with inline citations \`[1] [2]\`. Click a citation chip to read the exact source chunk. Answers are constrained to your sources; if the answer isn't there, it says so.
 
 ### Inspect and correct the index
-The **Chunks** tab shows exactly how each source was split. Edit any chunk (typo fixes, boundary changes) and re-embed it — human-in-the-loop retrieval.
+Open **Chunks** to see the excerpts SET uses for search. With source editing access, choose **Edit** and **Save** to correct an excerpt. **Re-embed** updates semantic search for that chunk using the configured embedding provider if available. The original text remains unchanged.
 
 ### Knowledge views
 The **Knowledge views** tab compiles your sources into browsable structures: a mind-map tree of sections, a timeline of every date found, and a page index.

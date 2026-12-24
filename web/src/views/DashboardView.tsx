@@ -13,6 +13,8 @@ import AssignmentLink from '../components/AssignmentLink';
 import { useApp } from '../stores/app';
 import { rememberWorkspace } from '../lib/workspaceNavigation';
 import HomeGreeting from '../components/HomeGreeting';
+import RecentWork from '../components/RecentWork';
+import { useRecentWork } from '../lib/useRecentWork';
 import AskLearningAgent from '../components/AskLearningAgent';
 import { botGreeting, chooseFocus } from '../lib/nextLearningTask';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, DitherHeatmap } from '../components/DitherChart';
@@ -121,10 +123,10 @@ function BriefCard({ spaceId, canWrite, brief }: { spaceId: string; canWrite: bo
 export default function DashboardView() {
   const { spaceId } = useParams();
   const userId = useApp(s => s.user?.id);
-  return spaceId && userId ? <Dashboard key={spaceId + userId} spaceId={spaceId} /> : null;
+  return spaceId && userId ? <Dashboard key={spaceId + userId} spaceId={spaceId} userId={userId} /> : null;
 }
 
-function Dashboard({ spaceId }: { spaceId: string }) {
+function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   const user = useApp((s) => s.user);
   const spaces = useApp((s) => s.spaces);
   const pages = useApp((s) => s.pages);
@@ -172,12 +174,16 @@ function Dashboard({ spaceId }: { spaceId: string }) {
   const waiting = (loading && !tasks) || (schedule.loading && !schedule.data);
   const incomplete = !!(error || schedule.error);
   const focus = !waiting && list ? chooseFocus(spaceId, list, agenda) : null;
-  const greeting = !waiting && !incomplete && list ? botGreeting(focus, agenda, list, pathsEnabled, canWrite) : undefined;
+  const history = useRecentWork(userId, spaceId);
+  const returning = history.items.length > 0;
   const started = (list?.started ?? []).filter(path => focus?.source !== 'started' || path.id !== focus.id);
   const taskItems = (tasks?.tasks ?? []).slice(focus?.source === 'page' ? 1 : 0);
   const practice = focus?.source === 'practice' ? undefined : list?.practice;
   const hasLearning = !!(focus || agenda.finished || started.length);
-  const compact = hasLearning && !practice && !started.length && !taskItems.length;
+  const greeting = !waiting && !incomplete && list
+    ? returning && !hasLearning ? 'Here’s what you opened last on this device.' : botGreeting(focus, agenda, list, pathsEnabled, canWrite)
+    : undefined;
+  const compact = hasLearning && !practice && !started.length && !taskItems.length && !returning && !history.paused;
   // A daily suggestion can point straight back to the lesson already in focus.
   // Preserve another occurrence of the same page on a different path or step.
   const daily = brief.data?.brief;
@@ -196,10 +202,11 @@ function Dashboard({ spaceId }: { spaceId: string }) {
 
   // Recent workspace edits, regardless of author.
   const recentPages = useMemo(() => {
-    return [...pages]
+    const opened = new Set(history.items.map(item => item.route));
+    return pages.filter(p => !opened.has('page/' + p.id))
       .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
       .slice(0, 5);
-  }, [pages]);
+  }, [pages, history.items]);
 
   const ago = (ts: string) => {
     const m = Math.floor((Date.now() - new Date(ts).getTime()) / 60000);
@@ -262,7 +269,7 @@ function Dashboard({ spaceId }: { spaceId: string }) {
         <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1.9fr)_minmax(16rem,1fr)] xl:gap-12">
           <div className="min-w-0 empty:hidden">
             {practice && <PracticeLink spaceId={spaceId} practice={practice} />}
-            {tasks && !waiting && !error && !schedule.error && !hasLearning && (
+            {tasks && !waiting && !error && !schedule.error && !hasLearning && !returning && (
               <section className="flex items-center justify-between gap-4 rounded-2xl border border-set-border bg-set-panel p-5 sm:p-7">
                 <div className="min-w-0">
                   <h2 className="text-xl font-semibold">{importReady ? 'Create a learning path' : pathsEnabled ? 'Explore learning paths' : 'Explore your notebooks'}</h2>
@@ -306,12 +313,13 @@ function Dashboard({ spaceId }: { spaceId: string }) {
                 ))}
               </section>
             )}
+            <RecentWork history={history} base={base}/>
           </div>
           <div className={compact
             ? 'col-span-full grid min-w-0 items-start gap-7 lg:grid-cols-2 xl:gap-x-12'
             : 'min-w-0 space-y-7'}>
             <BriefCard spaceId={spaceId} canWrite={canWrite} brief={daily && { ...daily, next: suggestions }} />
-            <section>
+            {(!returning || recentPages.length > 0) && <section>
               <h2 className="mb-2 text-lg font-semibold">Recent pages</h2>
               {recentPages.length === 0 && (
                 <p className="text-sm text-set-dim">Pages will appear here as your team updates them.</p>
@@ -324,7 +332,7 @@ function Dashboard({ spaceId }: { spaceId: string }) {
                   {p.updated_at && <time className="shrink-0 text-xs text-set-dim" dateTime={p.updated_at}>{ago(p.updated_at)}</time>}
                 </Link>
               ))}
-            </section>
+            </section>}
             <section>
               <h2 className="mb-2 text-lg font-semibold">Workspace</h2>
               {[
@@ -337,7 +345,7 @@ function Dashboard({ spaceId }: { spaceId: string }) {
                   <span className="ml-auto tabular-nums text-set-dim">{count ?? <ArrowRight aria-hidden size={15} />}</span>
                 </Link>
               ))}
-              {importReady && hasLearning && <Link className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-set-accent hover:underline" to={base + '/paths?import'}>
+              {importReady && (hasLearning || returning) && <Link className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-set-accent hover:underline" to={base + '/paths?import'}>
                 Import training <ArrowRight size={15} aria-hidden />
               </Link>}
             </section>

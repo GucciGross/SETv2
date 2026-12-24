@@ -120,6 +120,7 @@ jobs:
           python3 scripts/onboarding-smoke.py
           python3 scripts/reading-preferences-smoke.py
           python3 scripts/notebook-citations-smoke.py
+          python3 scripts/notebook-work-smoke.py
           python3 scripts/workspace-search-smoke.py
           python3 scripts/learning-paths-smoke.py
           python3 scripts/training-smoke.py

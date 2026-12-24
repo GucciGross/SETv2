@@ -29,7 +29,7 @@ function load() {
 // A collapsed range tracks a character as lines reflow, without changing the
 // user's selection or dispatching a transaction to the editor.
 function readingPosition(page: HTMLElement, panel: HTMLElement) {
-  const prose = page.querySelector('[data-reading-body] .ProseMirror');
+  const prose = page.querySelector('[data-reading-body] .ProseMirror, [data-source-text]');
   if (!prose || !page.scrollTop) return;
   const text = prose.getBoundingClientRect();
   const y = panel.getBoundingClientRect().bottom + 32;
@@ -99,7 +99,7 @@ export default function ReadingPreferences() {
     place();
     const observer = new ResizeObserver(place);
     observer.observe(page);
-    const prose = page.querySelector('[data-reading-body] .ProseMirror');
+    const prose = page.querySelector('[data-reading-body] .ProseMirror, [data-source-text]');
     if (prose && prose.getBoundingClientRect().top > page.getBoundingClientRect().bottom - 100) {
       page.scrollTop += prose.getBoundingClientRect().top - card.getBoundingClientRect().bottom - 12;
     }
@@ -124,7 +124,7 @@ export default function ReadingPreferences() {
   return <>
     <button {...events} ref={trigger} type="button" aria-label="Reading preferences" aria-haspopup="dialog"
       aria-expanded={open} aria-controls={open ? id : undefined} data-hint={open ? undefined : ''}
-      className="set-btn-ghost grid size-11 place-items-center aria-expanded:bg-set-panel2 aria-expanded:text-set-text"
+      className="set-btn-ghost grid size-11 shrink-0 place-items-center whitespace-nowrap !p-0 aria-expanded:bg-set-panel2 aria-expanded:text-set-text"
       onClick={() => { hide(); setOpen(!open); }}>
       <span className="set-display text-xl" aria-hidden>Aa</span>
     </button>

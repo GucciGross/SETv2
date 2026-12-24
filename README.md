@@ -109,6 +109,12 @@ Comparison runs when you supply a replacement. Check removals and order manually
 
 To assign fixed wording, open **Text editions**, review the lessons and choose **Publish text to workspace**. Select the numbered edition, choose **Assign edition**, pick members and save. Their **My Tasks** links keep opening that text after you edit the source. Each edition has its own acknowledgements. The original **Assign** button still assigns live pages. On a lesson page, **Check training impact** lists related paths and activities. See [text editions, retention and export](docs/CONTENT_API.md).
 
+## Return to a page or notebook
+
+**Home → Continue your work** shows up to five pages and notebooks you opened in this workspace. The browser remembers item IDs for this account on this device. Titles come from the current workspace. Select **On this device** to remove a shortcut, clear the list or turn it off. These controls leave the documents and your learning progress alone. Shared lesson links resume through your learning plan.
+
+In a notebook, choose **Read** beside a source to open its extracted text. Select **Aa** to adjust the text size and line spacing. **Show plain text** reveals the original formatting marks. The **Chunks** tab shows the excerpts used in search. Correcting an excerpt leaves the imported text intact.
+
 ## Draft and review documents
 
 Open **Pages → Draft & review** for a blank document or choose **Draft & review** on a saved page. Combine up to 12 sources from SET pages, Google Docs, Sheets, Slides, Gmail, Calendar, uploads and pasted notes. Work manually or ask the workspace AI to merge sources, summarize or rewrite a selection. Check the quoted evidence, decide what to keep and resolve conflicting details in the side panel.

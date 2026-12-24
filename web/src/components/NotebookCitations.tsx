@@ -48,6 +48,17 @@ function render(token: Token, prose: (text: string) => ReactNode): ReactNode {
   }
 }
 
+// The source reader uses the same restricted formatting as notebook answers.
+// Keep bracketed numbers literal and never open URLs from imported content.
+export const SourceText = memo(function SourceText({ text }: { text: string }) {
+  try {
+    return <>{marked.lexer(text).map((token, i) =>
+      <Fragment key={i}>{render(token, value => value)}</Fragment>)}</>;
+  } catch {
+    return <div className="whitespace-pre-wrap">{text}</div>;
+  }
+});
+
 function name(c: Citation) {
   return `[${c.marker}] ${c.sourceName}${c.pageLabel ? ` · ${c.pageLabel}` : ''}`;
 }

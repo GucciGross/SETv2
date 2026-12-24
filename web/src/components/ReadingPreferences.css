@@ -11,3 +11,10 @@
 [data-reading-size] [data-reading-body] .ProseMirror pre code { font-size: inherit; }
 [data-reading-spacing] [data-reading-body] .ProseMirror,
 [data-reading-spacing] [data-reading-body] .ProseMirror table { line-height: var(--reading-spacing); }
+
+[data-source-text] { font-size: var(--reading-size, 1rem); line-height: var(--reading-spacing, 1.72); }
+[data-source-text] :is(h2, h3) { color: inherit; line-height: 1.35; }
+[data-source-text] h2 { font-size: 1.35em; }
+[data-source-text] h3 { font-size: 1.18em; }
+[data-source-text] :is(table, pre, code) { font-size: .9em; }
+[data-source-text] pre code { font-size: inherit; }

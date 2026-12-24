@@ -13,6 +13,8 @@ import { api, ApiError } from '../lib/api';
 import { watchFolders } from '../lib/memoryFolder';
 import { canAddWorkspace } from '../lib/cloudPlans';
 import { isRunNotebook } from '../lib/utils';
+import { useApiResource } from '../lib/useApiResource';
+import type { NotebookList, SubjectList } from '../lib/notebookCatalog';
 import { Toasts } from './Toast';
 import { haptic } from '../lib/haptic';
 import { syncThemeFromAccount } from '../lib/theme';
@@ -211,9 +213,16 @@ export function AppShellInner() {
   const setShellMode = useApp((s) => s.setShellMode);
   const navigate = useNavigate();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [dbs, setDbs] = useState<any[]>([]);
-  const [nbs, setNbs] = useState<any[]>([]);
-  const [subjects, setSubjects] = useState<any[]>([]);
+  // A route change can precede the store switch. Hide the old titles during
+  // that render and ignore any late responses from the previous workspace.
+  const metaRoot = spaceId && spaceId === currentSpaceId ? '/spaces/' + spaceId : null;
+  const databases = useApiResource<{ databases: { id: string; name: string; row_count: number }[] }>(
+    metaRoot && metaRoot + '/databases');
+  const notebooks = useApiResource<NotebookList>(metaRoot && metaRoot + '/notebooks');
+  const topics = useApiResource<SubjectList>(metaRoot && metaRoot + '/subjects');
+  const dbs = databases.data?.databases ?? [];
+  const subjects = topics.data?.subjects ?? [];
+  const nbs = useMemo(() => (notebooks.data?.notebooks ?? []).filter(n => !isRunNotebook(n)), [notebooks.data]);
   const [recordOpen, setRecordOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
   const [trash, setTrash] = useState<any[]>([]);
@@ -277,17 +286,12 @@ export function AppShellInner() {
     }
   }, [location.pathname, currentSpaceId, navigate]);
 
-  // sidebar space meta — loaded on space switch and live-refreshed when the
-  // copilot or an MCP client adds notebooks/databases/models (set:space-meta-changed)
+  // Also refresh after changes made by Copilot or an MCP client.
   const loadMeta = useCallback(() => {
-    if (!currentSpaceId) return;
-    api.get(`/spaces/${currentSpaceId}/databases`).then((r) => setDbs(r.databases)).catch(() => {});
-    api.get(`/spaces/${currentSpaceId}/notebooks`).then((r) => setNbs(r.notebooks.filter((n: any) => !isRunNotebook(n)))).catch(() => {});
-    api.get(`/spaces/${currentSpaceId}/subjects`).then((r) => setSubjects(r.subjects)).catch(() => {});
-  }, [currentSpaceId]);
-  useEffect(() => {
-    loadMeta();
-  }, [loadMeta, spaceId]);
+    databases.reload();
+    notebooks.reload();
+    topics.reload();
+  }, [databases.reload, notebooks.reload, topics.reload]);
   useEffect(() => {
     window.addEventListener('set:space-meta-changed', loadMeta);
     return () => window.removeEventListener('set:space-meta-changed', loadMeta);
@@ -756,7 +760,7 @@ export function AppShellInner() {
           <div className="flex items-center gap-0.5 md:gap-1"><AIConnectionButton /><Notifications /></div>
         </header>
         <div data-scroll-root className="flex-1 min-h-0 overflow-y-auto">
-          <Outlet />
+          <Outlet context={{ notebooks: nbs, allNotebooks: notebooks, topics }} />
         </div>
 
         {/* Phones use a single navigation row and open Copilot from the header. */}

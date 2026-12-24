@@ -4,7 +4,13 @@ import { confirmDialog } from '../components/Confirm';
 import { useParams, useNavigate } from 'react-router-dom';
 import NotebookCitations, { type Citation } from '../components/NotebookCitations';
 import { api, sse } from '../lib/api';
+import { useApiResource } from '../lib/useApiResource';
 import { useApp } from '../stores/app';
+import { notebookAccess } from '../lib/notebookAccess';
+import NotebookDetails from '../components/NotebookDetails';
+import NotebookReader from '../components/NotebookReader';
+import { isRunNotebook } from '../lib/utils';
+import { useRememberVisit } from '../lib/useRecentWork';
 import { useAgentContext } from '@copilotkit/react-core/v2';
 import {
   Upload, Link as LinkIcon, ClipboardPaste, RefreshCw, Trash2, Layers, MessageSquare,
@@ -16,30 +22,33 @@ interface ChatMsg { role: 'user' | 'assistant'; text: string; citations?: Citati
 
 export default function NotebookView() {
   const { spaceId, nbId } = useParams();
-  if (!spaceId || !nbId) return null;
+  const userId = useApp(s => s.user?.id);
+  if (!spaceId || !nbId || !userId) return null;
   // Notebook state, including the chat session, belongs to a single route.
-  return <Notebook key={`${spaceId}/${nbId}`} spaceId={spaceId} nbId={nbId} />;
+  return <Notebook key={`${userId}/${spaceId}/${nbId}`} spaceId={spaceId} nbId={nbId} />;
 }
 
 function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
-  const cloud = useApp(s => !!s.spaces.find(space => space.id === spaceId)?.cloud);
+  const space = useApp(s => s.currentSpaceId === spaceId ? s.spaces.find(item => item.id === spaceId) : undefined);
+  const access = notebookAccess(space);
+  const cloud = !!space?.cloud;
   const navigate = useNavigate();
   const [notebook, setNotebook] = useState<any>(null);
   const [unavailable, setUnavailable] = useState(false);
+  useRememberVisit(spaceId, 'notebook', !unavailable && !isRunNotebook(notebook) ? notebook?.id : undefined);
   const request = useRef<AbortController>();
   const [sources, setSources] = useState<any[]>([]);
-  const [tab, setTab] = useState<'sources' | 'chunks' | 'chat' | 'views' | 'study' | 'h5p'>('sources');
+  const [requestedTab, setTab] = useState<'sources' | 'chunks' | 'chat' | 'views' | 'study' | 'h5p'>('sources');
+  const tab = requestedTab === 'chat' && !access.chat ? 'sources' : requestedTab;
   const [selectedSource, setSelectedSource] = useState<string | null>(null);
+  const [reading, setReading] = useState<string | null>(null);
+  const selectedText = sources.find(source => source.id === reading);
   const [urlInput, setUrlInput] = useState('');
   const [textInput, setTextInput] = useState('');
   const [showPaste, setShowPaste] = useState(false);
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
-  const [subjects, setSubjects] = useState<any[]>([]);
-
-  useEffect(() => {
-    api.get(`/spaces/${spaceId}/subjects`).then((r) => setSubjects(r.subjects)).catch(() => {});
-  }, [spaceId]);
+  const [sourceError, setSourceError] = useState('');
 
   useAgentContext({
     description: 'The research notebook on screen',
@@ -143,12 +152,11 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
       <div className="p-3 sm:p-4 border-b border-set-border">
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <div className="min-w-0 flex-1">
-            <input aria-label="Notebook title"
-              className="w-full rounded-md bg-transparent py-1 text-2xl font-semibold tracking-tight text-set-text"
-              value={notebook.title}
-              onChange={(e) => setNotebook({ ...notebook, title: e.target.value })}
-              onBlur={() => api.patch(`/notebooks/${nbId}`, { title: notebook.title }).catch(() => {})}
-            />
+            <NotebookDetails notebook={notebook} canEdit={access.notebooks} onSaved={saved => {
+              request.current?.abort();
+              request.current = undefined;
+              setNotebook(saved);
+            }}>
             <div className="text-xs text-set-dim flex items-center gap-2">
               <span>{sources.length} {sources.length === 1 ? 'source' : 'sources'}</span>
               <button
@@ -168,26 +176,11 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
                 <BookMarked size={12} /> Export citations
               </button>
             </div>
-            {subjects.length > 0 && (
-              <select
-                aria-label="Subject" className="set-input text-sm mt-1.5 w-44"
-                value={notebook.subject_id ?? ''}
-                onChange={async (e) => {
-                  const subjectId = e.target.value || null;
-                  setNotebook({ ...notebook, subject_id: subjectId });
-                  await api.patch(`/notebooks/${nbId}`, { subjectId }).catch(() => {});
-                }}
-              >
-                <option value="">No subject</option>
-                {subjects.map((s) => (
-                  <option key={s.id} value={s.id}>{s.title}</option>
-                ))}
-              </select>
-            )}
+            </NotebookDetails>
           </div>
         </div>
         <div className="mt-3 flex gap-1 overflow-x-auto p-1" role="group" aria-label="Notebook sections">
-          {tabs.map((t) => (
+          {tabs.filter(t => t.id !== 'chat' || access.chat).map((t) => (
             <button
               key={t.id}
               aria-pressed={tab === t.id}
@@ -203,8 +196,8 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
       <div className="flex-1 overflow-hidden">
         {tab === 'sources' && (
           <div className="h-full overflow-y-auto p-5 max-w-3xl mx-auto w-full">
-            <div className="set-card p-4 mb-4">
-              <div className="text-sm font-medium text-white mb-3">Add sources</div>
+            {access.sources && <div className="set-card p-4 mb-4">
+              <div className="text-sm font-medium text-set-text mb-3">Add sources</div>
               <div className="flex flex-wrap items-center gap-2">
                 <button className="set-btn-primary flex items-center gap-1.5" onClick={() => setRecording(true)} disabled={busy}>
                   <Mic size={14} /> Record
@@ -228,14 +221,15 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
                   <button className="set-btn-primary mt-2" onClick={addText} disabled={busy}>Add as source</button>
                 </div>
               )}
-            </div>
+            </div>}
+            {sourceError && <p role="alert" className="mb-3 text-sm text-set-err">{sourceError}</p>}
 
             <div className="space-y-2">
               {sources.map((s) => (
-                <div key={s.id} className="set-card p-3 flex items-center gap-3">
-                  <span className="text-lg">{s.kind === 'recording' ? '🎙' : s.kind === 'pdf' ? '' : s.kind === 'web' ? '' : s.kind === 'md' ? '' : ''}</span>
+                <div key={s.id} className="set-card p-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <BookOpen size={16} className="text-set-dim" aria-hidden />
                   <div className="flex-1 min-w-0">
-                    <div className="text-sm text-white truncate">{s.name}</div>
+                    <div className="text-sm text-set-text truncate">{s.name}</div>
                     <div className="text-xs text-set-dim">
                       {s.chunk_count} chunks · {s.status === 'ready' ? <span className="text-set-ok">ready</span> : s.status === 'error' ? <span className="text-set-err" title={s.error}>error</span> : <span className="text-set-warn animate-pulse">{s.status}…</span>}
                       {s.meta?.ocr && <span className="ml-1 text-set-accent" title="No text layer — extracted via Firecrawl AnyDoc OCR">· OCR</span>}
@@ -251,36 +245,44 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
                       notes
                     </button>
                   )}
-                  {s.status === 'ready' && (
-                    <button className="set-btn-ghost" title="Re-ingest" onClick={async () => {
-                      await api.post(`/chunks/${(await api.get(`/sources/${s.id}/chunks`)).chunks[0]?.id}/reembed`).catch(() => {});
-                      alert('First chunk re-embedded. Full re-ingest: delete and re-add the source.');
-                    }}><RefreshCw size={13} /></button>
-                  )}
-                  <button className="set-btn-ghost hover:text-set-err" onClick={async () => {
+                  <button type="button" className="set-btn-ghost min-h-11 text-sm" aria-haspopup="dialog"
+                    aria-label={'Read ' + s.name} onClick={event => {
+                      // WebKit leaves tapped buttons unfocused. Give the native
+                      // dialog a concrete return target before showModal().
+                      event.currentTarget.focus({ preventScroll: true });
+                      setSelectedSource(s.id);
+                      setReading(s.id);
+                    }}>Read</button>
+                  {access.sources && <button className="set-btn-ghost grid size-11 shrink-0 place-items-center p-0 hover:text-set-err" aria-label={'Remove ' + s.name} disabled={busy} onClick={async () => {
                     if (!(await confirmDialog({ title: `Remove source "${s.name}"?`, body: 'Its indexed chunks are removed too.', danger: true, confirmLabel: 'Remove' }))) return;
-                    await api.del(`/sources/${s.id}`);
-                    load();
-                  }}><Trash2 size={13} /></button>
+                    setSourceError('');
+                    setBusy(true);
+                    try { await api.del(`/sources/${s.id}`); }
+                    catch { setSourceError('Couldn’t confirm removal. Check the sources before trying again.'); }
+                    finally { await load(); setBusy(false); }
+                  }}><Trash2 size={15} /></button>}
                 </div>
               ))}
-              {sources.length === 0 && <p className="text-sm text-set-dim">Add PDFs, Markdown files, web pages or pasted text above. Chunks are indexed automatically (layout-aware headings + pages) and searchable immediately — even without an LLM provider.</p>}
+              {sources.length === 0 && <p className="text-sm text-set-dim">{access.sources
+                ? 'Add PDFs, Markdown files, web pages or pasted text. SET indexes them for search.'
+                : 'This notebook has no sources yet.'}</p>}
             </div>
           </div>
         )}
 
-        {tab === 'chunks' && <ChunkInspector notebookId={nbId!} sources={sources} selectedSource={selectedSource} setSelectedSource={setSelectedSource} />}
-        <div hidden={tab !== 'chat'} className="h-full">
+        {tab === 'chunks' && <ChunkInspector canEdit={access.sources} key={selectedSource + '/' + access.sources} sources={sources} selectedSource={selectedSource} setSelectedSource={setSelectedSource} />}
+        {access.chat && <div hidden={tab !== 'chat'} className="h-full">
           <NotebookChat notebookId={nbId} spaceId={spaceId} sources={sources} />
-        </div>
+        </div>}
         {tab === 'views' && <KnowledgeViews notebookId={nbId!} spaceId={spaceId!} />}
         {tab === 'h5p' && <div className="h-full overflow-y-auto px-4 pb-8 max-w-4xl mx-auto">
           <H5PCollection spaceId={spaceId} placement={{ kind: 'notebook', id: nbId }} sources={sources} />
         </div>}
-        {tab === 'study' && <StudyGenerator notebookId={nbId!} spaceId={spaceId!} />}
+        {tab === 'study' && <div className="h-full overflow-y-auto"><StudyGenerator canGenerate={access.generate} notebookId={nbId} spaceId={spaceId} /></div>}
       </div>
 
-      {recording && nbId && (
+      {selectedText && <NotebookReader key={selectedText.id} source={selectedText} notebookId={nbId} close={() => setReading(null)}/>}
+      {access.sources && recording && nbId && (
         <RecorderModal
           spaceId={spaceId!}
           notebookId={nbId}
@@ -296,63 +298,86 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
   );
 }
 
-/** Visual chunk inspection + human-in-the-loop correction. */
-function ChunkInspector({ notebookId, sources, selectedSource, setSelectedSource }: any) {
-  const [chunks, setChunks] = useState<any[]>([]);
+type NotebookChunk = { id: string; idx: number; heading: string | null; page_label?: string; content: string };
+
+function ChunkInspector({ canEdit, sources, selectedSource, setSelectedSource }: {
+  canEdit: boolean; sources: { id: string; name: string; kind: string }[];
+  selectedSource: string | null; setSelectedSource: (id: string) => void;
+}) {
+  const chunks = useApiResource<{ chunks: NotebookChunk[] }>(selectedSource ? '/sources/' + selectedSource + '/chunks' : null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [editText, setEditText] = useState('');
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState('');
+  const [message, setMessage] = useState<{ id: string; error?: boolean; text: string }>();
 
-  useEffect(() => {
-    if (!selectedSource) return;
-    api.get(`/sources/${selectedSource}/chunks`).then((r) => setChunks(r.chunks)).catch(() => setChunks([]));
-  }, [selectedSource, notebookId]);
-
+  async function update(id: string, action: 'save' | 'embed') {
+    if (busy || !canEdit) return;
+    setBusy(id);
+    setMessage(undefined);
+    try {
+      const result = action === 'save'
+        ? await api.patch('/chunks/' + id, { content: text })
+        : await api.post('/chunks/' + id + '/reembed');
+      if (!result?.ok) throw Error();
+      if (action === 'save') {
+        chunks.update(list => ({ chunks: list.chunks.map(c => c.id === id ? { ...c, content: text } : c) }));
+        setEditing(null);
+      }
+      setMessage({ id, text: action === 'save' ? 'Saved. Re-embed this chunk to update semantic search.' : 'Embedding updated for this chunk.' });
+    } catch {
+      setMessage({ id, error: true, text: action === 'save'
+        ? 'Couldn’t save this edit. Your text is still here. Try saving again.'
+        : 'Couldn’t confirm the embedding update. Check your provider settings and try again.' });
+    } finally { setBusy(''); }
+  }
   return (
     <div className="h-full flex flex-col md:flex-row">
       <div className="md:w-60 max-md:max-h-40 shrink-0 bg-set-panel border-b md:border-r border-set-border overflow-y-auto p-3">
         <h2 className="text-sm font-semibold mb-2">Sources · {sources.length}</h2>
-        {sources.map((s: any) => (
-          <button
-            key={s.id}
-            className={`w-full text-left px-2 py-1.5 rounded-md text-sm truncate ${selectedSource === s.id ? 'bg-set-accent/15 text-set-accent' : 'hover:bg-set-panel2 text-set-text'}`}
-            onClick={() => setSelectedSource(s.id)}
-          >
-            <span className="text-xs text-set-dim mr-2 uppercase">{s.kind}</span>{s.name}
-          </button>
-        ))}
-        {sources.length === 0 && <p className="text-xs text-set-dim p-2">No sources yet.</p>}
+        {sources.map(s => <button key={s.id} disabled={!!busy || !!editing} aria-pressed={selectedSource === s.id}
+          className="w-full min-h-11 text-left px-2 py-1.5 rounded-md text-sm truncate aria-pressed:bg-set-accent/15 aria-pressed:text-set-accent hover:bg-set-panel2"
+          onClick={() => setSelectedSource(s.id)}>
+          <span className="text-xs text-set-dim mr-2 uppercase">{s.kind}</span>{s.name}
+        </button>)}
+        {!sources.length && <p className="text-xs text-set-dim p-2">No sources yet.</p>}
       </div>
       <div className="min-w-0 min-h-0 flex-1 overflow-y-auto p-4 md:p-6 space-y-3">
-        <div className="text-xs text-set-dim mb-2">Inspect and correct chunks — edits clear the stale embedding; re-embed after editing.</div>
-        {chunks.map((c) => (
-          <div key={c.id} className="set-card p-3">
-            <div className="flex items-center gap-2 text-xs text-set-dim mb-1">
-              <span className="set-chip border-set-border">#{c.idx}</span>
-              {c.heading && <span className="font-medium text-set-text">{c.heading}</span>}
-              {c.page_label && <span>{c.page_label}</span>}
-              <button className="ml-auto set-btn-ghost" onClick={() => {
-                if (editing === c.id) {
-                  api.patch(`/chunks/${c.id}`, { content: editText }).then(() => {
-                    setChunks((cs) => cs.map((x) => (x.id === c.id ? { ...x, content: editText } : x)));
-                    setEditing(null);
-                  });
-                } else {
-                  setEditing(c.id);
-                  setEditText(c.content);
-                }
-              }}>{editing === c.id ? 'Save' : 'Edit'}</button>
-              {editing !== c.id && (
-                <button className="set-btn-ghost" title="Re-embed" onClick={() => api.post(`/chunks/${c.id}/reembed`)}></button>
-              )}
-            </div>
-            {editing === c.id ? (
-              <textarea className="set-input h-40 text-xs" value={editText} onChange={(e) => setEditText(e.target.value)} />
-            ) : (
-              <pre className="text-xs whitespace-pre-wrap text-set-text/90">{c.content}</pre>
-            )}
+        {canEdit && selectedSource && <p className="text-sm text-set-dim">Edit individual chunks here. Re-embedding uses the workspace’s configured embedding provider, if available.</p>}
+        {chunks.loading && <p role="status">Loading source…</p>}
+        {chunks.error && <p role="alert">Couldn’t load this source. <button type="button" className="set-btn min-h-11" onClick={chunks.reload}>Retry</button></p>}
+        {chunks.data?.chunks.map(c => <div key={c.id} className="set-card p-4">
+          <div className="flex flex-wrap items-center gap-2 text-sm text-set-dim mb-2">
+            <span className="set-chip border-set-border">#{c.idx}</span>
+            {c.heading && <span className="min-w-0 break-words font-medium text-set-text">{c.heading}</span>}
+            {c.page_label && <span>{c.page_label}</span>}
+            {canEdit && <div className="ml-auto flex items-center gap-2">
+              {editing === c.id ? <>
+                <button className="set-btn-ghost min-h-11" disabled={!!busy} onClick={() => {
+                  setEditing(null); setMessage(undefined);
+                }}>Cancel</button>
+                <button className="set-btn-primary min-h-11" disabled={!!busy || !text.trim()} onClick={() => update(c.id, 'save')}>
+                  {busy ? 'Saving…' : 'Save'}
+                </button>
+              </> : <>
+                <button className="set-btn-ghost min-h-11" disabled={!!busy || !!editing} onClick={() => {
+                  setEditing(c.id); setText(c.content); setMessage(undefined);
+                }}>Edit</button>
+                <button className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5" disabled={!!busy || !!editing}
+                  onClick={() => update(c.id, 'embed')}>
+                  <RefreshCw size={14} aria-hidden/>{busy === c.id ? 'Updating…' : 'Re-embed'}
+                </button>
+              </>}
+            </div>}
           </div>
-        ))}
-        {chunks.length === 0 && <p className="text-sm text-set-dim">No chunks (source may still be indexing).</p>}
+          {canEdit && editing === c.id ?
+            <textarea aria-label={'Chunk ' + c.idx} className="set-input h-40 text-base" readOnly={!!busy} value={text} onChange={e => setText(e.target.value)} />
+            : <div className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{c.content}</div>}
+          {message?.id === c.id && <p className={'mt-3 text-sm ' + (message.error ? 'text-set-err' : 'text-set-ok')}
+            role={message.error ? 'alert' : 'status'}>{message.text}</p>}
+        </div>)}
+        {chunks.data?.chunks.length === 0 && <p className="text-sm text-set-dim">
+          This source has no text yet. <button type="button" className="set-btn min-h-11" onClick={chunks.reload}>Refresh</button>
+        </p>}
       </div>
     </div>
   );
@@ -529,7 +554,7 @@ function KnowledgeViews({ notebookId }: { notebookId: string; spaceId: string })
   );
 }
 
-function StudyGenerator({ notebookId, spaceId }: { notebookId: string; spaceId: string }) {
+function StudyGenerator({ notebookId, spaceId, canGenerate }: { notebookId: string; spaceId: string; canGenerate: boolean }) {
   const navigate = useNavigate();
   const [topic, setTopic] = useState('');
   const [openCount, setOpenCount] = useState(0);
@@ -568,8 +593,8 @@ function StudyGenerator({ notebookId, spaceId }: { notebookId: string; spaceId: 
 
   return (
     <div className="p-5 max-w-2xl mx-auto">
-      <div className="set-card p-4 mb-4">
-        <div className="text-sm font-medium text-white mb-2">Generate study material from this notebook</div>
+      {canGenerate && <div className="set-card p-4 mb-4">
+        <div className="text-sm font-medium text-set-text mb-2">Generate study material from this notebook</div>
         <input className="set-input mb-3" placeholder="Optional topic focus (e.g. 'actuator torque limits')" value={topic} onChange={(e) => setTopic(e.target.value)} />
         <label className="flex items-center gap-2 text-xs text-set-dim mb-3" title="Short-answer questions graded manually by an editor — for assessed quizzes">
           open-answer questions:
@@ -592,12 +617,12 @@ function StudyGenerator({ notebookId, spaceId }: { notebookId: string; spaceId: 
             </button>
           ))}
         </div>
-      </div>
-      <div className="text-[11px] uppercase text-set-dim font-semibold mb-2">Existing decks</div>
+      </div>}
+      <h2 className="text-base font-semibold mb-2">Existing decks</h2>
       {decks.map((d) => (
         <button key={d.id} className="set-card p-3 w-full text-left mb-2 hover:border-set-accent/40 flex items-center justify-between"
           onClick={() => navigate(`/app/space/${spaceId}/notebook/${notebookId}/deck/${d.id}`)}>
-          <span className="text-sm text-white">{d.title}</span>
+          <span className="text-sm text-set-text">{d.title}</span>
           <span className="text-xs text-set-dim">{d.kind} · {d.item_count} items</span>
         </button>
       ))}

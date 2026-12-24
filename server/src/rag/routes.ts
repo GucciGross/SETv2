@@ -130,6 +130,7 @@ export async function ragRoutes(app: FastifyInstance) {
     }
     if (!sets.length) return reply.code(400).send({ error: 'Nothing to update' });
     const notebook = await one<any>(`UPDATE notebooks SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, vals);
+    bus.publish({ spaceId: ctx.spaceId, type: 'notebook_updated', payload: { notebookId: id } });
     return { notebook };
   });
 
@@ -138,6 +139,7 @@ export async function ragRoutes(app: FastifyInstance) {
     const ctx = await requireResourceSpace(req, reply, 'notebooks', id, 'editor', 'notebooks');
     if (!ctx) return;
     await q(`DELETE FROM notebooks WHERE id = $1`, [id]);
+    bus.publish({ spaceId: ctx.spaceId, type: 'notebook_updated', payload: { notebookId: id } });
     return { ok: true };
   });
 
