@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, type Space, type User } from '../../stores/app';
 import { rememberWorkspace, savedWorkspace } from '../../lib/workspaceNavigation';
+import { guideGoals, type GuideGoal } from '../../lib/guideGoals';
 import { BotButton, customizeBot } from '../BotCustomizer';
 
 export function openGuide() {
@@ -13,7 +14,7 @@ interface Props {
   user: User;
   space: Space;
   onSetup: () => void;
-  onFinish: (destination?: string) => void;
+  onFinish: (destination?: string, goal?: GuideGoal['id']) => void;
 }
 
 export default function QuickGuide({ user, space, onSetup, onFinish }: Props) {
@@ -29,30 +30,13 @@ export default function QuickGuide({ user, space, onSetup, onFinish }: Props) {
     setStorageError(!ok);
   }
   const editor = space.role === 'owner' || space.role === 'editor';
-  const write = editor || space.permissions?.includes('pages');
-  const manage = space.role === 'owner' || space.permissions?.includes('surfaces');
+  const [guided, setGuided] = useState(true);
   const role = space.roleNames?.[0]?.name || (space.procedureManager ? 'Manager' : space.role);
   const personal = space.kind === 'personal';
   const teamAvailable = personal && spaces.some(s => s.kind === 'team');
-  const shortcuts = [
-    { icon: ListChecks, title: 'Find my work', to: '/tasks', detail: paths
-      ? 'Open My Tasks to see assignments and resume a lesson.'
-      : 'Open My Tasks to see your to-do list.' },
-    ...(paths && space.procedureManager ? [
-      { icon: Users, title: 'Team follow-up', to: '/paths?alignment', detail: 'Find approved procedures for the groups you manage.' },
-    ] : []),
-    write
-      ? { icon: FileText, title: 'Write a page', to: '/pages', detail: 'Choose New page to start a note or a team guide.' }
-      : { icon: FileText, title: 'Read a page', to: '/pages', detail: 'Browse the notes and guides shared in this workspace.' },
-    ...(paths && !space.procedureManager ? [editor
-      ? { icon: GraduationCap, title: 'Create training', to: '/paths?import', detail: 'Import notes, slides or a document to draft lessons.' }
-      : { icon: GraduationCap, title: 'Explore learning paths', to: '/paths', detail: 'Browse lessons you can take at your own pace.' }]
-      : !paths ? [manage
-        ? { icon: GraduationCap, title: 'Set up training', to: '/settings?tab=surfaces', detail: 'Turn on Learning Paths to create and assign lessons.' }
-        : { icon: BookOpen, title: 'Explore notebooks', to: '/notebooks', detail: 'Find sources and study materials by subject.' }] : []),
-    { icon: Plug, title: 'Connect an agent or script',
-      to: '/settings?tab=mcp', detail: 'Set up MCP, test an API key or review your connected apps.' },
-  ];
+  const goals = guideGoals(space, paths);
+  const icons = { tasks: ListChecks, manage: Users, write: FileText, read: FileText, train: GraduationCap,
+    study: GraduationCap, enable: GraduationCap, notebooks: BookOpen, agent: Plug, api: Plug, access: Plug };
 
   return <>
     <div className="flex items-center gap-2 sm:gap-3">
@@ -96,18 +80,28 @@ export default function QuickGuide({ user, space, onSetup, onFinish }: Props) {
         onClick={() => onFinish('tour')}><Compass size={18} aria-hidden /> {first ? 'Take the tour' : 'Replay tour'}</button>
       <button type="button" className="set-btn-ghost min-h-11 px-2" onClick={() => onFinish()}>{first ? 'Skip for now' : 'Close'}</button>
     </div>
-    <h3 className="mb-1.5 text-sm font-semibold">Jump straight in</h3>
+    <div className="mb-1 flex flex-wrap items-center justify-between gap-x-3">
+      <h3 className="text-base font-semibold">What do you want to do?</h3>
+      <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+        <input type="checkbox" className="size-4 accent-set-accent" checked={guided} onChange={e => setGuided(e.target.checked)}/>
+        Show steps as I go
+      </label>
+    </div>
     <div className="divide-y divide-set-border border-y border-set-border">
-      {shortcuts.map(({ icon: Icon, title, to, detail }) => (
-        <button key={to} type="button" className="group flex w-full items-center gap-3 py-3 text-left" onClick={() => onFinish(to)}>
+      {goals.map(({ id, label, steps }) => {
+        const Icon = icons[id];
+        return (
+        <button key={id} type="button" className="group flex w-full items-center gap-3 py-3 text-left"
+          onClick={() => onFinish(steps[0].to, guided ? id : undefined)}>
           <Icon size={19} className="shrink-0 text-set-accent" aria-hidden />
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold group-hover:underline">{title}</span>
-            <span className="mt-0.5 block text-[13px] leading-snug text-set-dim">{detail}</span>
+            <span className="block text-sm font-semibold group-hover:underline">{label}</span>
+            <span className="mt-0.5 block text-[13px] leading-snug text-set-dim">{guided ? steps.map(s => s.title).join(' → ') : steps[0].hint}</span>
           </span>
           <ChevronRight size={16} className="shrink-0 text-set-dim group-hover:text-set-text" aria-hidden />
         </button>
-      ))}
+        );
+      })}
     </div>
     <div className="-mb-2 mt-2 flex flex-wrap items-center justify-between gap-x-2 text-[13px] font-medium text-set-dim">
       <button type="button" onClick={customizeBot} aria-haspopup="dialog" className="inline-flex min-h-11 items-center gap-1.5 hover:text-set-text">

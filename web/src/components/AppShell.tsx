@@ -35,6 +35,7 @@ import { openSetCopilot } from '../lib/copilotLauncher';
 import { installViewport } from '../lib/viewport';
 import AIConnectionButton from './copilot/AIConnectionButton';
 import Notifications from './Notifications';
+import GuideSteps from './onboarding/GuideSteps';
 import CommandPalette from './CommandPalette';
 import WorkspaceSearch from './WorkspaceSearch';
 import RecorderModal from './Recorder';
@@ -98,7 +99,7 @@ function NavGroup({ label, items, surfaces, railMode, onNavigate }: { label: str
             to={item.to}
             onClick={onNavigate}
             className="set-nav-link"
-            data-tour={item.exact ? 'home' : item.to.split('/').at(-1)}
+            data-tour={item.exact ? 'home' : item.to.endsWith('/settings?tab=mcp') ? 'connections' : item.to.split('/').at(-1)}
             aria-current={active ? 'page' : undefined}
             data-hint={railMode ? item.label : undefined} data-hint-side="right"
           >
@@ -763,6 +764,8 @@ export function AppShellInner() {
           {searchSpaceId && <CommandPalette key={searchSpaceId} spaceId={searchSpaceId} />}
           <div className="flex items-center gap-0.5 md:gap-1"><AIConnectionButton /><Notifications /></div>
         </header>
+        {user && currentSpace && currentSpace.id === currentSpaceId && <GuideSteps
+          key={user.id + currentSpace.id} space={currentSpace} userId={user.id}/>}
         <div data-scroll-root className="flex-1 min-h-0 overflow-y-auto">
           <Outlet context={{ notebooks: nbs, allNotebooks: notebooks, topics }} />
         </div>

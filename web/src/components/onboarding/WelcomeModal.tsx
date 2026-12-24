@@ -8,6 +8,8 @@ import { useApp, type Space, type User } from '../../stores/app';
 import { startTour } from '../../lib/tour';
 import { toast } from '../Toast';
 import QuickGuide from './QuickGuide';
+import { setGuideGoal } from './GuideSteps';
+import type { GuideGoal } from '../../lib/guideGoals';
 import CodexSettings from '../copilot/CodexSettings';
 import ModelSettings from '../ModelSettings';
 import LocalSetup from './LocalSetup';
@@ -34,6 +36,7 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
   const seeded = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef<string>();
+  const goal = useRef<GuideGoal['id']>();
   const codexBack = useRef<HTMLButtonElement>(null);
   // Only read deployment metadata until someone asks to connect an account.
   const codex = useApiResource<{ available: boolean; deploymentMode: string }>(step === 'guide' ? null : '/codex/capabilities');
@@ -51,6 +54,7 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
   }, [step]);
 
   function leave(destination?: string) {
+    if (destination) setGuideGoal(user.id, spaceId, goal.current);
     if (destination === 'tour') {
       // Close the native dialog before the spotlight takes keyboard focus.
       flushSync(onDone);
@@ -121,7 +125,7 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
     <div className="p-4 sm:p-7">
       <fieldset key={step} disabled={saving || !!failed} className="set-onboarding-step min-w-0">
         {step === 'guide' && <QuickGuide user={user} space={space} onSetup={() => setStep(offerStarter ? 'starter' : 'choose')}
-          onFinish={destination => void finish(null, destination)} />}
+          onFinish={(destination, id) => { goal.current = id; void finish(null, destination); }} />}
         {(step === 'local' || step === 'choose' || step === 'starter') && (
           <button type="button" onClick={back} className="-mt-2 mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-set-dim hover:text-set-text">
             <ArrowLeft size={16} /> Back

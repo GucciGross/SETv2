@@ -143,6 +143,9 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             expect(dialog.get_by_text('Read a page', exact=True)).to_be_visible()
             expect(dialog.get_by_text('Write a page', exact=True)).to_have_count(0)
             expect(dialog.get_by_text('Create training', exact=True)).to_have_count(0)
+            if folder := os.environ.get('SET_DESIGN_SCREENSHOTS'):
+                Path(folder).mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(Path(folder) / ('goals-' + str(page.viewport_size['width']) + '.png')), animations='disabled')
             choose('Take the tour')
             check_tour(page, mobile, writes)
             page.goto(base + '/app', wait_until='domcontentloaded')
@@ -159,6 +162,27 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             expect(button('Replay tour')).to_be_visible()
             dialog.get_by_text('Find my work', exact=True).click()
             expect(page).to_have_url(f'{base}/app/space/{space}/tasks')
+            steps = page.get_by_role('complementary', name='Step-by-step guide')
+            expect(steps).to_contain_text('Step 1 of 3')
+            expect(page.get_by_role('heading', name='Page tasks')).to_be_visible()
+            if folder:
+                page.screenshot(path=str(Path(folder) / ('steps-' + str(page.viewport_size['width']) + '.png')), animations='disabled')
+            steps.get_by_role('link', name='Next · Inbox').click()
+            expect(steps).to_contain_text('Step 2 of 3')
+            page.reload(wait_until='domcontentloaded')
+            expect(steps).to_contain_text('Step 2 of 3', timeout=30000)
+            expand = steps.get_by_role('button', name='Find my work', exact=False)
+            expand.click()
+            expect(steps.get_by_role('link', name='Next · Home')).to_be_hidden()
+            expand.click()
+            steps.get_by_role('link', name='Next · Home').click()
+            steps.get_by_role('button', name='Finish guide').click()
+            expect(steps).to_have_count(0)
+            page.get_by_role('button', name='Open quick guide').click()
+            dialog.get_by_label('Show steps as I go').uncheck()
+            dialog.get_by_text('Find my work', exact=True).click()
+            expect(page).to_have_url(f'{base}/app/space/{space}/tasks')
+            expect(steps).to_have_count(0)
             assert len(writes) == 2
         elif flow == 'manager':
             expect(dialog.get_by_text('Write a page', exact=True)).to_have_count(0)
@@ -308,8 +332,9 @@ def check_tour(page, mobile, writes):
         sidebar.get_by_role('button', name='Collapse', exact=True).click()
     page.get_by_role('button', name='Open quick guide').click()
     page.get_by_role('button', name='Replay tour', exact=True).click()
-    for index, key in enumerate(['space-switcher', 'mode', 'home', 'tasks', 'pages', 'paths', 'guide'], 1):
-        expect(tip).to_contain_text(f'{index} of 7')
+    stops = ['space-switcher', 'mode', 'home', 'inbox', 'tasks', 'pages', 'paths', 'connections', 'guide']
+    for index, key in enumerate(stops, 1):
+        expect(tip).to_contain_text(f'{index} of {len(stops)}')
         expect(sidebar.locator('.driver-active-element')).to_have_attribute('data-tour', key)
         expect(sidebar.locator('.driver-active-element')).to_be_in_viewport(ratio=0.95)
         expect(tip).to_be_in_viewport(ratio=0.99)

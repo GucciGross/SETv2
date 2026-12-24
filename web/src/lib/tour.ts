@@ -36,6 +36,7 @@ function visibleSteps(sidebar: HTMLElement): DriveStep[] {
   stop('home', 'Start at Home', surfaces.paths
     ? 'Come back here to see what’s due and pick up your next lesson. Select the bot by your greeting to change its look.'
     : 'Come back here for open tasks and recent pages. You can personalize the bot beside your greeting.');
+  stop('inbox', 'Catch up in Inbox', 'Open unread mentions and assignments here. Use the envelope to mark an update read or unread.');
   stop('tasks', 'Find your work', surfaces.paths
     ? 'My Tasks brings your assignments and to-do list together. Open an assignment to start or resume it.'
     : 'My Tasks collects your open to-dos. Select a task to jump back to its page.');
@@ -51,7 +52,8 @@ function visibleSteps(sidebar: HTMLElement): DriveStep[] {
   } else {
     stop('notebooks', 'Find study materials', 'Notebooks group sources and study materials by subject. Open one to read its sources together.');
   }
-  stop('guide', 'Come back anytime', 'Open Quick guide to replay the tour, jump to a task or customize your bot. You can also find it beside your greeting on Home.');
+  stop('connections', 'Connect an app', 'Choose Guided setup for an MCP client. The API tab has keys for scripts. My access lists your connections.');
+  stop('guide', 'Come back anytime', 'Open Quick guide to replay the tour, pick a goal or customize your bot. You can also find it beside your greeting on Home.');
   return steps;
 }
 
