@@ -94,8 +94,10 @@ with sync_playwright() as p:
                     path = urlparse(route.request.url).path
                     if path.endswith('/voice/capabilities'):
                         route.fulfill(json={'serverTranscription':True})
-                    elif path.endswith('/terminal/exec'):
-                        route.fulfill(json={'output':'pages: 37 notebooks: 15 databases: 3'})
+                    elif path.endswith('/pages'):
+                        route.fulfill(json={'pages': [
+                            dict(id=f'page-{i}', title=f'Lab page {i}', parent_id=None) for i in range(37)
+                        ]})
                     elif path.endswith('/brief'):
                         route.fulfill(json={'brief':{'reviews':{'dueNow':0},'decaying':[],'builds':[],'next':[]}})
                     else:
@@ -105,7 +107,7 @@ with sync_playwright() as p:
                     page.goto(BASE + '/scripts/fixtures/copilot-controls.html?dashboard=1', wait_until='domcontentloaded')
                     expect(page.locator('.set-copilot-command-dock')).to_be_visible(timeout=60000)
                     expect(page.get_by_role('heading', name='Good', exact=False)).to_be_visible()
-                    expect(page.get_by_text('37', exact=True)).to_be_visible()
+                    expect(page.get_by_role('link', name='Pages 37', exact=True)).to_be_visible()
                     page.wait_for_function("document.documentElement.hasAttribute('data-set-viewport')")
                     safe = 34 if width < 768 else 0
                     page.evaluate("([top,bottom]) => {document.documentElement.style.setProperty('--set-safe-top',top+'px');document.documentElement.style.setProperty('--set-safe-bottom',bottom+'px')}", [62 if width<768 else 0, safe])

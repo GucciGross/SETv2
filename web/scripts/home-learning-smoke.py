@@ -73,7 +73,7 @@ def exercise(browser, width):
             return route.fulfill(json={'result': preview})
         if url.path.endswith('/fixture/revoke'):
             return route.fulfill(json={'ok': True})
-        if req.method != 'GET' and not url.path.endswith('/terminal/exec'):
+        if req.method != 'GET':
             writes.append(url.path)
         return route.fulfill(json=dict(settings=dict(surfaces=dict(paths=True)), tasks=[], pages=[], notebooks=[],
             subjects=[], members=[], presets=[], providers=[], databases=[], notifications=[], connections=[], available=False))

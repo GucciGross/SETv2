@@ -89,7 +89,7 @@ def exercise(browser, width):
             if action == 'edit':
                 chunk.update(request.post_data_json)
             return route.fulfill(json={'ok': True})
-        if method != 'GET' and p != '/terminal/exec':
+        if method != 'GET':
             issues.append(p)
         return route.fulfill(json=dict(user=user, spaces=spaces, settings=dict(surfaces=dict(paths=False)), pages=[],
             tasks=[], paths=[], notebooks=[], databases=[], members=[], subjects=[dict(id=source, title='Training')],
