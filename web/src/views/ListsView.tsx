@@ -8,7 +8,7 @@ import { toast } from '../components/Toast';
 import { confirmDialog } from '../components/Confirm';
 import { useLongPress } from '../lib/useLongPress';
 import { haptic } from '../lib/haptic';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useApp } from '../stores/app';
 import { Copy, Database, FileText, GitBranch, Plus, Share2, Trash2, Upload } from 'lucide-react';
@@ -217,6 +217,8 @@ export function PagesList() {
       <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 max-md:py-2">
         <h1 className="set-display text-4xl sm:text-[2.625rem]">Pages</h1>
         <span className="mr-auto text-sm tabular-nums text-set-dim">{pages.length}</span>
+        {(canEdit || grants?.includes('pages')) && <Link className="inline-flex min-h-11 items-center text-sm font-medium text-set-accent hover:underline"
+          to={'/app/space/' + spaceId + '/knowledge-health'}>Knowledge health</Link>}
         {(canEdit || grants?.includes('drafts')) && <StartPageDraft spaceId={spaceId!} />}
         {(canEdit || grants?.includes('pages')) && (
           <button className="set-btn-primary inline-flex min-h-11 items-center gap-1.5" onClick={newPage}>

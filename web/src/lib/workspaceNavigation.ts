@@ -28,7 +28,7 @@ export function initialWorkspace(spaces: Space[], requested?: string | null, use
 /** Detail pages keep their collection selected. Keep database and page IDs
  * out of breadcrumbs, even while their titles are still loading. */
 const sections: Record<string, string> = {
-  page: 'pages', db: 'databases', notebook: 'notebooks', model: 'models',
+  page: 'pages', 'knowledge-health': 'pages', db: 'databases', notebook: 'notebooks', model: 'models',
   practice: 'tasks',
 };
 const titles: Record<string, string> = {

@@ -39,6 +39,7 @@ await call(manager, 'PATCH', space + '/settings', { settings: { surfaces: { path
 await call(learner, 'GET', space + '/paths', null, 404); // not yet a member
 await call(learner, 'GET', space + '/inbox', null, 404);
 await call(learner, 'GET', space + '/system-health', null, 404);
+await call(learner, 'GET', space + '/knowledge-health', null, 404);
 await call(learner, 'GET', space + '/mastery', null, 404);
 const onboardingChecklist = '/users/onboarding?spaceId=' + spaceId;
 const seedStudy = (status = 200) => call(learner, 'POST', space + '/onboarding/seed', { persona: 'study' }, status);
@@ -82,6 +83,7 @@ assert.deepEqual((await notices()).map(n => n.payload.spaceId), [spaceId]);
   assert.equal(typeof health.studio, 'boolean');
   assert.ok(!JSON.stringify(health).includes(spaceId));
   await call(learner, 'GET', space + '/system-health', null, 403);
+  await call(learner, 'GET', space + '/knowledge-health', null, 403);
   const inbox = space + '/inbox';
   const [notice] = await notices();
   const byId = async () => (await call(learner, 'GET', inbox + '?unread=1')).notifications.find(n => n.id === notice.id);
@@ -637,3 +639,22 @@ await checkPath(manager, clone.id, [], true);
   console.log('PASS: private drafts, resume, stale edits, discarded drafts, publish and retry');
 }
 console.log('PASS: synthetic assignments, calendar links, roles, progress, step locks, clones, checkpoints, task retries, conflicts, undo and activity visibility');
+{
+  const url = space + '/knowledge-health';
+  const source = await newPage('Fixture index', '[[Card legend|Legend]] and [[Missing tool|Fixture link]]');
+  const first = await newPage('Card legend', 'One');
+  const second = await newPage('CARD   legend', 'Two');
+  const read = async () => (await call(manager, 'GET', url + '?days=180')).groups;
+  const findings = await read();
+  const item = findings.find(g => g.kind === 'links').items.find(p => p.id === source);
+  assert.equal(item.matches, 1);
+  assert.equal(item.example, 'Missing tool');
+  assert.equal(item.markdown, undefined);
+  const duplicates = findings.find(g => g.kind === 'titles').items;
+  for (const id of [first, second]) assert.equal(duplicates.find(p => p.id === id).matches, 2);
+  await newPage('Missing tool', 'Recovered target');
+  assert.ok(!(await read()).find(g => g.kind === 'links')?.items.some(p => p.id === source));
+  await call(manager, 'GET', url + '?offset=-1', null, 400);
+  await call(manager, 'GET', url + '?days=1', null, 400);
+  console.log('PASS: current wiki targets, duplicate titles, scoped knowledge review and rescan');
+}

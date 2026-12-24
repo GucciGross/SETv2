@@ -38,6 +38,9 @@ export function useWorkspaceShortcuts(spaceId: string, query: string) {
     add(GraduationCap, 'Practice', '/practice', 'review study');
   }
   add(FileText, 'Pages', '/pages', 'documents notes');
+  if (space && (space.role === 'owner' || space.role === 'editor' || space.permissions?.includes('pages'))) {
+    add(HeartPulse, 'Knowledge health', '/knowledge-health', 'broken links duplicates older pages sources review');
+  }
   add(BookOpen, 'Notebooks', '/notebooks', 'research');
   add(Network, 'Graph', '/graph');
   add(Compass, 'Quick guide and tour', openGuide, 'help onboarding replay welcome getting started walkthrough');

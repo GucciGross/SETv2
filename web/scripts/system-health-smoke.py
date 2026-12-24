@@ -2,7 +2,7 @@
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -21,6 +21,7 @@ def run(browser, width, role):
     page.route_web_socket('**/*', lambda socket: None)
     page.add_init_script("localStorage.setItem('set_token', 'synthetic');window.copied = ''; Object.defineProperty(navigator, 'clipboard', {value:{writeText: async value=>{ window.copied = value }}})")
     errors, reads, writes = [], [], []
+    reviews = []
     phase = 'offline'
     page.on('pageerror', lambda error: errors.append(str(error)))
 
@@ -33,6 +34,21 @@ def run(browser, width, role):
             return route.continue_()
         if req.method != 'GET':
             writes.append(parsed.path)
+        if parsed.path.endswith('/knowledge-health'):
+            reviews.append(parsed.path)
+            options = parse_qs(parsed.query)
+            days = int(options['days'][0])
+            offset = int(options['offset'][0])
+
+            def group(kind, titles, count=1):
+                rows = [dict(id=kind + '-' + str(i), title=t, matches=count, updatedAt=report['checkedAt'],
+                             example='Spare parts' if kind == 'links' else None) for i, t in enumerate(titles)]
+                return dict(kind=kind, total=len(rows), items=rows[offset:offset+25])
+            groups = [group('links', ['Bench setup', 'Field kit']),
+                      group('titles', ['New member guide', 'New Member Guide'], 2),
+                      group('age', ['Handbook ' + str(i) for i in range(1, 28)] if days == 90 else ['Earlier edition'] if days == 180 else []),
+                      group('sources', ['Workshop notes'], 2)]
+            return route.fulfill(json=dict(groups=groups, limit=25, offset=offset, days=days, checkedAt=report['checkedAt']))
         if parsed.path.endswith('/system-health'):
             reads.append(parsed.path)
             if phase == 'offline':
@@ -55,6 +71,7 @@ def run(browser, width, role):
         expect(view).to_contain_text('2 items need review')
         expect(view).to_contain_text('Verify separately')
         expect(view.get_by_role('link', name='View activity')).to_have_attribute('href', root + '/settings?tab=mcp&connect=manage')
+        expect(view.get_by_role('link', name='Review sources')).to_have_attribute('href', root + '/knowledge-health?issue=sources')
         assert view.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
         if folder := os.environ.get('SET_DESIGN_SCREENSHOTS'):
             Path(folder).mkdir(parents=True, exist_ok=True)
@@ -73,6 +90,29 @@ def run(browser, width, role):
         expect(nav.get_by_role('button', name='System health')).to_have_count(0)
         expect(page.get_by_role('region', name='System health')).to_have_count(0)
         assert not reads
+    page.goto(base + root + '/knowledge-health', wait_until='domcontentloaded')
+    main = page.locator('main')
+    if role == 'viewer':
+        expect(main).to_contain_text('Page editing access is required', timeout=30000)
+        assert not reviews
+    else:
+        expect(main.get_by_text('Missing [[Spare parts]]', exact=False)).to_have_count(2, timeout=30000)
+        expect(main.get_by_role('link').filter(has_text='Bench setup')).to_have_attribute('href', root + '/page/links-0')
+        if folder := os.environ.get('SET_DESIGN_SCREENSHOTS'):
+            page.screenshot(path=str(Path(folder) / ('knowledge-' + str(width) + '.png')), animations='disabled')
+        main.get_by_role('button').filter(has_text='Duplicate titles').click()
+        expect(main.get_by_text('2 pages with this title', exact=False)).to_have_count(2)
+        main.get_by_role('button').filter(has_text='Failed sources').click()
+        expect(main.get_by_role('link').filter(has_text='Workshop notes')).to_have_attribute('href', root + '/notebook/sources-0')
+        main.get_by_role('button').filter(has_text='Older pages').click()
+        main.get_by_role('button', name='Next', exact=True).click()
+        expect(main).to_contain_text('Handbook 27')
+        age = main.get_by_label('Last updated over')
+        age.select_option('180')
+        expect(main).to_contain_text('Earlier edition')
+        age.select_option('365')
+        expect(main).to_contain_text('Nothing to review')
+        assert main.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
     assert not writes and not errors, (writes, errors)
     page.close()
 
@@ -83,4 +123,4 @@ with sync_playwright() as pw:
         run(browser, width, 'owner')
         run(browser, width, 'viewer' if width < 500 else 'editor')
         browser.close()
-        print('PASS', engine, 'owner health, failed probes, retry, safe copy and role-gated navigation')
+        print('PASS', engine, 'owner health, safe copy, knowledge review, age filters and role-gated navigation')

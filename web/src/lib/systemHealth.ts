@@ -30,7 +30,8 @@ export function systemChecks(data: SystemHealth): Check[] {
       status: sources.errors ? 'review' as const : 'ok' as const,
       result: sources.errors ? sources.errors + ' failed' : sources.processing ? 'Processing' : sources.ready ? 'Indexed' : 'No sources',
       detail: sources.ready + ' ready · ' + sources.processing + ' processing' + (sources.errors ? '. Review failed uploads in your notebooks.' : ''),
-    }), label: 'Notebook sources', to: '/notebooks', action: 'View notebooks' },
+    }), label: 'Notebook sources', to: sources?.errors ? '/knowledge-health?issue=sources' : '/notebooks',
+      action: sources?.errors ? 'Review sources' : 'View notebooks' },
     { ...(mcp.calls === null ? unknown : {
       status: mcp.calls.failed ? 'review' as const : 'info' as const, result: mcp.enabled ? 'Enabled' : 'Off',
       detail: mcp.calls.total + ' calls in 24 hours · ' + mcp.calls.failed + ' failed' +

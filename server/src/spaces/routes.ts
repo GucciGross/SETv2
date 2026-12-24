@@ -5,6 +5,7 @@ import { one, pool, q } from '../db.js';
 import { requireSpace, requireUser } from '../lib/http.js';
 import { recordActivity } from '../team/activity.js';
 import { accessRoutes } from './access.js';
+import { knowledgeHealthRoutes } from './knowledgeHealth.js';
 import { catalog, effectivePermissions } from './permissions.js';
 import { authRateLimited } from '../auth/rate-limit.js';
 import { presentedSession } from '../auth/session.js';
@@ -19,6 +20,7 @@ import { isCloud, spaceActive } from '../lib/cloud-access.js';
 export async function spaceRoutes(app: FastifyInstance) {
 
   await accessRoutes(app);
+  knowledgeHealthRoutes(app);
   lifecycleRoutes(app);
   app.get('/spaces', async (req, reply) => {
     const user = await requireUser(req, reply);
