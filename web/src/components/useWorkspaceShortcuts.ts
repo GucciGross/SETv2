@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import {
   BookOpen, Bot, Compass, Cpu, FileText, GraduationCap, Home, Inbox, KeyRound, ListTodo, Network,
-  Plug, Settings, type LucideIcon,
+  HeartPulse, Plug, Settings, type LucideIcon,
 } from 'lucide-react';
 import { matchesShortcut } from '../lib/workspaceSearch';
 import { useApp } from '../stores/app';
@@ -50,6 +50,7 @@ export function useWorkspaceShortcuts(spaceId: string, query: string) {
   }
   add(Plug, 'My access and connected apps', '/settings?tab=mcp&connect=access', 'connections permissions revoke disconnect');
   add(Cpu, 'AI providers', '/settings?tab=providers', 'setup connect copilot chatgpt models voice');
+  if (space?.role === 'owner') add(HeartPulse, 'System health', '/settings?tab=health', 'status diagnostics service checks backups indexing');
   add(BookOpen, 'Docs', '/docs', 'documentation help');
   add(Settings, 'Settings', '/settings', 'preferences');
   return { shortcuts, pathsEnabled };

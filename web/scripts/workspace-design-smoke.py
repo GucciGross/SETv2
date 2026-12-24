@@ -95,10 +95,13 @@ with sync_playwright() as p:
         expect(main.get_by_text('Before opening')).to_be_visible()
         capture(page, theme)
         sidebar.get_by_role('button', name='Collapse', exact=True).click()
-        # Pages now follows Home in the rail (Pages and Connections were added to the sidebar).
-        after_home = sidebar.get_by_role('link', name='Pages', exact=True)
+        # The collapsed rail keeps the same order and names as the open sidebar.
         sidebar.get_by_role('link', name='Home', exact=True).press('Tab')
-        expect(after_home).to_be_focused()
+        inbox = sidebar.get_by_role('link', name='Inbox', exact=True)
+        expect(inbox).to_be_focused()
+        expect(page.get_by_role('tooltip')).to_have_text('Inbox')
+        inbox.press('Tab')
+        expect(sidebar.get_by_role('link', name='Pages', exact=True)).to_be_focused()
         expect(page.get_by_role('tooltip')).to_have_text('Pages')
         page.keyboard.press('Escape')
         expect(page.get_by_role('tooltip')).to_have_count(0)

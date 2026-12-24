@@ -14,6 +14,7 @@ import { installSessionGuard } from './auth/session.js';
 import { installRequestScope } from './security/request-scope.js';
 import { installWriter } from './pages/writer.js';
 import { installHealth } from './ops/health.js';
+import { workspaceHealthRoutes } from './ops/workspaceHealth.js';
 import { spaceRoutes } from './spaces/routes.js';
 import { pageRoutes } from './pages/routes.js';
 import { pageDraftRoutes } from './drafts/routes.js';
@@ -109,7 +110,8 @@ async function main() {
   await app.register(async (api) => {
     await authRoutes(api);
     if(deployment.edition==='cloud') (await import('./relay/cloud.js')).cloudRelay(api);
-    if(deployment.edition!=='cloud') (await import('./connect/routes.js')).connectRoutes(api);
+    const hostedOnline = deployment.edition === 'cloud' ? undefined : (await import('./connect/routes.js')).connectRoutes(api);
+    workspaceHealthRoutes(api, hostedOnline);
     await oidcRoutes(api);
     api.get('/meta', async (_req, reply) => {
       reply.header('Cache-Control', 'no-store');

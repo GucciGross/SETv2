@@ -37,6 +37,8 @@ await call(manager, 'GET', space + '/practice', null, 403);
 await call(manager, 'POST', space + '/training/import', {}, 403);
 await call(manager, 'PATCH', space + '/settings', { settings: { surfaces: { paths: true } } });
 await call(learner, 'GET', space + '/paths', null, 404); // not yet a member
+await call(learner, 'GET', space + '/inbox', null, 404);
+await call(learner, 'GET', space + '/system-health', null, 404);
 await call(learner, 'GET', space + '/mastery', null, 404);
 const onboardingChecklist = '/users/onboarding?spaceId=' + spaceId;
 const seedStudy = (status = 200) => call(learner, 'POST', space + '/onboarding/seed', { persona: 'study' }, status);
@@ -73,6 +75,25 @@ await call(manager, 'PATCH', url, { items: [] }, 409); // assignment alone locks
 const notices = async () => (await call(learner, 'GET', '/notifications')).notifications
   .filter(n => n.type === 'assigned' && n.payload.pathId === path.id);
 assert.deepEqual((await notices()).map(n => n.payload.spaceId), [spaceId]);
+{
+  const health = await call(manager, 'GET', space + '/system-health');
+  assert.equal(health.sources.ready, 0);
+  assert.equal(typeof health.mcp.calls.total, 'number');
+  assert.equal(typeof health.studio, 'boolean');
+  assert.ok(!JSON.stringify(health).includes(spaceId));
+  await call(learner, 'GET', space + '/system-health', null, 403);
+  const inbox = space + '/inbox';
+  const [notice] = await notices();
+  const byId = async () => (await call(learner, 'GET', inbox + '?unread=1')).notifications.find(n => n.id === notice.id);
+  assert.equal((await byId()).payload.spaceId, spaceId);
+  assert.equal((await call(manager, 'GET', inbox)).notifications.some(n => n.id === notice.id), false);
+  await call(manager, 'PUT', inbox + '/' + notice.id, { read: true }, 404);
+  for (const read of [true, true, false]) {
+    await call(learner, 'PUT', inbox + '/' + notice.id, { read });
+    assert.equal(!!await byId(), !read);
+    assert.equal((await notices())[0].read, read);
+  }
+}
 const calendar = await call(learner, 'GET', space + '/assignments.ics');
 assert.ok(calendar.includes(`/app/space/${spaceId}/paths#${path.id}\r\n`));
 const grades = await call(manager, 'GET', space + '/gradebook.csv');
@@ -133,6 +154,7 @@ const clone = (await call(manager, 'POST', url + '/clone')).path;
 await checkPath(manager, clone.id, [], true);
 await checkPath(learner, clone.id, [], false);
 await call(manager, 'PATCH', space + '/members/' + learner.user.id, { role: 'editor' });
+await call(learner, 'GET', space + '/system-health', null, 403);
 await checkPath(learner, clone.id, [], true);
 await checkPath(learner, path.id, [0], false);
 // Two editor tabs starting at once get one set of pages and one locally

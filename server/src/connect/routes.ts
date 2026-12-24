@@ -319,4 +319,5 @@ export function connectRoutes(app: FastifyInstance) {
     ]);
     return { ok: true };
   });
+  return hostedOnline;
 }

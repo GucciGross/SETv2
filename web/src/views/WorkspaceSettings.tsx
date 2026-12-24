@@ -1,4 +1,5 @@
 import RemoteAccess from '../components/RemoteAccess';
+import SystemHealth from '../components/SystemHealth';
 import AccountSecurity from '../components/AccountSecurity';
 import RoleStudio from '../components/RoleStudio';
 import { KeyRound, UserCog } from 'lucide-react';
@@ -35,6 +36,7 @@ const settingsGroups: { group: string; items: [id: string, label: string, icon: 
     ['members', 'Members', Users],
     ['roles', 'Role studio', UserCog],
     ['workspace', 'Workspace', ShieldCheck],
+    ['health', 'System health', HeartPulse],
     ['billing', 'Billing', CreditCard],
   ] },
   { group: 'Personal', items: [
@@ -62,7 +64,10 @@ const communityGroups = settingsGroups.map(group => ({
 export default function SettingsView() {
   const { spaceId } = useParams();
   const cloud = useApp(s => !!s.spaces.find(space => space.id === spaceId)?.cloud);
-  const groups = cloud ? cloudGroups : communityGroups;
+  const owner = useApp(s => s.currentSpaceId === spaceId && s.spaces.some(space => space.id === spaceId && space.role === 'owner'));
+  const groups = (cloud ? cloudGroups : communityGroups).map(group => ({
+    ...group, items: group.items.filter(([id]) => id !== 'health' || owner),
+  }));
   const settingsItems = groups.flatMap(group => group.items);
   const [search, setSearch] = useSearchParams();
   const [expanded, setExpanded] = useState(false);
@@ -137,6 +142,7 @@ export default function SettingsView() {
           {tab === 'security' && <AccountSecurity />}
           {tab === 'roles' && <RoleStudio key={spaceId} spaceId={spaceId!} initialMember={search.get('member') ?? undefined} />}
           {tab === 'workspace' && <WorkspaceTab key={spaceId} spaceId={spaceId!} />}
+          {tab === 'health' && owner && spaceId && <SystemHealth key={spaceId} spaceId={spaceId} />}
           {tab === 'research' && <ResearchTab spaceId={spaceId!} />}
           {tab === 'companion' && <CompanionTab spaceId={spaceId!} />}
           {tab === 'clipper' && <ClipperTab />}
