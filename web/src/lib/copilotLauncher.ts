@@ -12,6 +12,11 @@ export function openSetCopilot(): boolean {
   return true;
 }
 
+export function closeSetCopilot() {
+  const button = document.querySelector<HTMLButtonElement>(COPILOT_TOGGLE_SELECTOR);
+  if (button && isSetCopilotOpen(button)) button.click();
+}
+
 export function focusCopilotInput(): () => void {
   let stopped = false;
   let raf = 0;

@@ -86,6 +86,8 @@ def exercise(browser, width):
         page.evaluate("window.dispatchEvent(new CustomEvent('set:space-meta-changed'))")
 
     page.route('**/*', transport)
+    theme = 'light' if width > 768 else 'dark'
+    page.add_init_script(f"localStorage.setItem('set_theme', '{theme}')")
     page.add_init_script("""Object.defineProperty(navigator, 'clipboard', { value: {
       writeText: async text => { if (window.deny) throw Error(); window.copied = text; }
     }});""")
@@ -132,9 +134,29 @@ def exercise(browser, width):
     expect(dialog).to_have_count(0)
     result = page.locator('[data-copilot-popup]').get_by_role('region', name='Next learning step')
     expect(result.get_by_role('link', name='Shift handover')).to_have_attribute('href', lesson)
+    assert page.evaluate('theme => document.documentElement.classList.contains(theme) && !document.documentElement.classList.contains(theme === "light" ? "dark" : "light")', theme)
+    assert result.evaluate("""el => {
+      const reference = document.createElement('div');
+      reference.style.color = 'rgb(var(--set-text))';
+      reference.style.backgroundColor = 'rgb(var(--set-panel))';
+      document.body.append(reference);
+      const expected = getComputedStyle(reference);
+      const title = el.querySelector('a span.font-semibold');
+      const chat = el.closest('[data-copilotkit]');
+      const correct = getComputedStyle(title).color === expected.color &&
+        getComputedStyle(chat).getPropertyValue('--background').trim() ===
+          'rgb(' + expected.getPropertyValue('--set-panel').trim() + ')';
+      reference.remove();
+      return correct;
+    }""")
     assert page.evaluate('window.controlsFixture.calls.length') == 1
     assert page.evaluate('window.controlsFixture.calls[0].messages.filter(m=>m.role==="user").at(-1).content') == question
     assert all(call == 'GET' for call in calls) and not writes, writes
+    result.get_by_role('link', name='Shift handover').click()
+    if width < 768:
+        expect(page.locator('[data-copilot-popup]')).not_to_be_visible()
+    else:
+        expect(result).to_be_visible()
     page.goto(base + '/scripts/fixtures/copilot-controls.html?settings&viewer', wait_until='domcontentloaded')
     sections = page.get_by_role('navigation', name='Settings sections')
     expect(sections).to_be_visible(timeout=50000)

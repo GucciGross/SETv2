@@ -650,9 +650,10 @@ svg[data-still=true] * { animation: none; }
 }
 .mascot-wing { animation: mascot-flap 0.5s ease-in-out infinite; transform-origin: 50% 45%; transform-box: fill-box; }
 
-/* CopilotKit resets its theme at the chat, message list and individual messages. */
+/* CopilotKit resets the theme at each message. The SDK injects a
+   .dark [data-copilotkit] rule after this stylesheet. */
 [data-copilot-popup],
-[data-copilot-popup] [data-copilotkit] {
+:root [data-copilot-popup] [data-copilotkit] {
   --background: rgb(var(--set-panel));
   --card: var(--background);
   --popover: var(--background);
@@ -755,7 +756,7 @@ svg[data-still=true] * { animation: none; }
   --muted: rgb(var(--set-accent) / .1);
 }
 [data-copilot-popup] .copilotKitUserMessage [class*='rounded-[18px]'] {
-  background-color: var(--muted) !important;
+  background-color: rgb(var(--set-accent) / .1) !important;
   border: 1px solid rgb(var(--set-accent) / .28) !important;
   border-radius: 12px 12px 4px 12px !important;
   color: rgb(var(--set-text)) !important;

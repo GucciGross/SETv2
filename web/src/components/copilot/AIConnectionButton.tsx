@@ -1,7 +1,7 @@
 import { Plug } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../stores/app';
-import { COPILOT_TOGGLE_SELECTOR, isSetCopilotOpen } from '../../lib/copilotLauncher';
+import { closeSetCopilot } from '../../lib/copilotLauncher';
 
 /** One route from the workspace, chat header and voice error surface. */
 export default function AIConnectionButton({ compact = false }: { compact?: boolean }) {
@@ -11,8 +11,7 @@ export default function AIConnectionButton({ compact = false }: { compact?: bool
     aria-label="AI connection settings" title="Connect Codex or an LLM; check voice setup" disabled={!spaceId}
     onClick={() => {
       window.dispatchEvent(new Event('set:copilot-reset-input'));
-      const toggle = document.querySelector<HTMLButtonElement>(COPILOT_TOGGLE_SELECTOR);
-      if (toggle && isSetCopilotOpen(toggle)) toggle.click();
+      closeSetCopilot();
       navigate(`/app/space/${spaceId}/settings?tab=providers`);
     }}>
     <Plug size={16} aria-hidden />{!compact && <span>AI setup</span>}

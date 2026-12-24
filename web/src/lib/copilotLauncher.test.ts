@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { isSetCopilotOpen, openSetCopilot } from './copilotLauncher';
+import { closeSetCopilot, isSetCopilotOpen, openSetCopilot } from './copilotLauncher';
 
 afterEach(() => vi.unstubAllGlobals());
 describe('CopilotKit v2 launcher contract', () => {
@@ -19,5 +19,9 @@ describe('CopilotKit v2 launcher contract', () => {
     expect(openSetCopilot()).toBe(true);
     expect(click).toHaveBeenCalledTimes(1);
     expect(pressed).toBe(true);
+    closeSetCopilot();
+    closeSetCopilot();
+    expect(click).toHaveBeenCalledTimes(2);
+    expect(pressed).toBe(false);
   });
 });

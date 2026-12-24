@@ -5,6 +5,9 @@ const scheme = window.matchMedia('(prefers-color-scheme: light)');
 export function applyTheme(theme: Theme) {
   const light = theme === 'light' || (theme === 'system' && scheme.matches);
   document.documentElement.classList.toggle('light', light);
+  // Embedded controls, including CopilotKit, also consult the dark class
+  // supplied by index.html before SET loads the account preference.
+  document.documentElement.classList.toggle('dark', !light);
   try {
     localStorage.setItem('set_theme', theme);
   } catch {

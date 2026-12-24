@@ -6,6 +6,7 @@ import { useRenderTool, useDefaultRenderTool, useAgent } from '@copilotkit/react
 import { A2UIRenderer, type A2UIComponent } from '../A2UI';
 import { getToken } from '../../lib/api';
 import { askAgent, GUIDE_AGENT } from '../../lib/copilot';
+import { closeSetCopilot } from '../../lib/copilotLauncher';
 import { useApp } from '../../stores/app';
 import { parseToolResult, toolFailure } from '../../lib/approvals';
 import { workspaceItemPath, workspaceResults } from '../../lib/workspaceSearch';
@@ -82,9 +83,18 @@ function MyTasksPreview({ spaceId, result }: { spaceId: string | null; result: u
 function RunState({ result, children }: { result?: unknown; children: React.ReactNode }) {
   const busy = result === undefined || result === null;
   const failure = toolFailure(result);
-  return <div className="fadein my-1.5 min-w-0 border border-set-border rounded-lg overflow-hidden bg-set-panel2">
+  return <div className="fadein my-1.5 min-w-0 border border-set-border rounded-lg overflow-hidden bg-set-panel2 text-set-text"
+    onClick={event => {
+      // Keep the conversation when opening a second tab or using a desktop
+      // panel. On phones the sheet would cover the destination completely.
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+          !matchMedia('(max-width: 767px)').matches) return;
+      const link = (event.target as Element).closest('a[href]');
+      if (link instanceof HTMLAnchorElement && (!link.target || link.target === '_self') &&
+          link.origin === location.origin && link.pathname.startsWith('/app/space/')) closeSetCopilot();
+    }}>
     {busy ? <div role="status" className="p-2.5 text-xs text-set-dim">Working…</div>
-      : failure ? <div role="status" className="p-2.5 text-xs text-red-300 break-words">{failure}</div>
+      : failure ? <div role="status" className="p-2.5 text-xs text-set-err break-words">{failure}</div>
         : children}
   </div>;
 }
