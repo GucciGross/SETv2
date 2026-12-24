@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Bot, ChevronRight, Compass, FileText, GraduationCap, ListChecks, Settings2, Users, X } from 'lucide-react';
+import { ArrowRight, BookOpen, Bot, ChevronRight, Compass, FileText, GraduationCap, ListChecks, Plug, Settings2, Users, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, type Space, type User } from '../../stores/app';
 import { rememberWorkspace } from '../../lib/workspaceNavigation';
@@ -42,6 +42,8 @@ export default function QuickGuide({ user, space, onSetup, onFinish }: Props) {
       : !paths ? [manage
         ? { icon: GraduationCap, title: 'Set up training', to: '/settings?tab=surfaces', detail: 'Turn on Learning Paths to create and assign lessons.' }
         : { icon: BookOpen, title: 'Explore notebooks', to: '/notebooks', detail: 'Find sources and study materials by subject.' }] : []),
+    { icon: Plug, title: 'Connect an agent or script',
+      to: '/settings?tab=mcp', detail: 'Set up MCP, test an API key or review your connected apps.' },
   ];
 
   return <>

@@ -1,111 +1,126 @@
 import { AgentOperations, SlackSetup } from './AgentOperations';
 import { useEffect, useState } from 'react';
 import { confirmDialog } from './Confirm';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { api } from '../lib/api';
-import { Plug, Activity, ScrollText, KeyRound, Ban, Copy, Check } from 'lucide-react';
+import { Activity, ScrollText, KeyRound, Ban, Copy } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip } from './DitherChart';
-import { mcpEndpoint } from '../lib/mcpUrl';
-import { useApp } from '../stores/app';
+import { useApp, type Space } from '../stores/app';
+import { useApiResource } from '../lib/useApiResource';
 import MemoryLinks from './MemoryLinks';
-import { Link } from 'react-router-dom';
 import AgentMemorySetup from './AgentMemorySetup';
+import AgentSetup from './connections/AgentSetup';
+import ContentSetup from './connections/ContentSetup';
+import MyAccess, { useConnections } from './connections/MyAccess';
 
-/** Settings → MCP: endpoint info, connected clients, tokens, analytics, logs. */
 export default function McpSettings() {
   const { spaceId } = useParams();
-  const role = useApp(s => s.spaces.find(space => space.id === spaceId)?.role);
+  const userId = useApp(s => s.user?.id);
+  const space = useApp(s => s.currentSpaceId === spaceId ? s.spaces.find(item => item.id === spaceId) : undefined);
+  return space && userId ? <Connections key={userId + space.id} space={space}/> : null;
+}
+
+function Connections({ space }: { space: Space }) {
+  const [search] = useSearchParams();
+  const { id: spaceId, role, permissions: grants } = space;
   const owner = role === 'owner';
-  const grants = useApp(s => s.spaces.find(space => space.id === spaceId)?.permissions);
-  const inspect = owner || !!grants?.includes('mcpAudit');
   const canEdit = owner || role === 'editor';
-  const [stats, setStats] = useState<any>(null);
-  const [logs, setLogs] = useState<any[]>([]);
-  const [tokens, setTokens] = useState<any[]>([]);
-  const [tab, setTab] = useState<'analytics' | 'logs' | 'tokens'>('analytics');
-  const [copied, setCopied] = useState(false);
-  const mcpUrl = mcpEndpoint();
+  const canManage = canEdit || grants?.includes('mcpAudit') || grants?.includes('slackWorkspace');
+  const links = [['agents', 'Agents'], ['api', 'API'], ['access', 'My access'], ['sources', 'Sources'],
+    ...(canManage ? [['manage', 'Manage']] : [])];
+  const view = links.find(([id]) => id === search.get('connect'))?.[0] ?? 'agents';
+  const mine = useConnections(view === 'access' || view === 'agents' ? spaceId : null);
+  const mcp = owner || !grants || grants.includes('mcpUse');
+  const content = owner || !grants || grants.includes('contentApi');
 
-  const load = async () => {
-    if (!spaceId || !inspect) { setStats(null); setLogs([]); setTokens([]); return; }
-    const s = await api.get(`/spaces/${spaceId}/mcp/stats`).catch(() => null);
-    setStats(s);
-    const l = await api.get(`/spaces/${spaceId}/mcp/logs`).catch(() => ({ logs: [] }));
-    setLogs(l.logs ?? []);
-    const t = await api.get(`/spaces/${spaceId}/mcp/tokens`).catch(() => ({ tokens: [] }));
-    setTokens(t.tokens ?? []);
-  };
-  useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spaceId, inspect]);
-
-  const copy = async () => {
-    await navigator.clipboard.writeText(mcpUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
-
-
-  return (
-    <div>
-      {spaceId && <section className="set-card mb-4 space-y-2 p-4">
+  return <div className="min-w-0">
+    <nav aria-label="Connection options" className="mb-5 flex min-w-0 flex-wrap items-center justify-between gap-x-2 border-b border-set-border text-[.8125rem] sm:justify-start sm:gap-x-7 sm:text-sm">
+      {links.map(([id, label]) => <Link key={id} to={id === 'agents' ? '?tab=mcp' : '?tab=mcp&connect=' + id}
+        aria-current={view === id ? 'page' : undefined}
+        className="-mb-px inline-flex min-h-11 min-w-11 items-center justify-center border-b-2 border-transparent font-semibold text-set-dim hover:text-set-text aria-[current=page]:border-set-accent aria-[current=page]:text-set-accent">
+        {label}
+      </Link>)}
+    </nav>
+    {view === 'agents' && <>
+      {!mcp ? <p>Ask the workspace owner for permission to use MCP.</p> :
+        mine.data?.mcpEnabled === false ? <p>MCP is off on this server. Ask the operator to enable MCP or use the Content API.</p> :
+        <AgentSetup workspace={space.name} installations={mine.error ? undefined :
+          mine.data?.connections?.filter(c => c.mcpScope).length}/>}
+      {mcp && mine.data?.mcpEnabled !== false && <AgentMemorySetup/>}
+      <div className="mt-3 flex flex-wrap gap-x-5 text-sm text-set-accent">
+        <a href="/agents" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4">Client guides</a>
+        <a href="/api/mcp/docs.json" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4">MCP tool catalog</a>
+        <Link className="inline-flex min-h-11 items-center underline underline-offset-4" to="?tab=providers">Connect an AI provider</Link>
+      </div>
+    </>}
+    {view === 'api' && <ContentSetup spaceId={spaceId} workspace={space.name} allowed={content}/>}
+    {view === 'access' && <MyAccess list={mine} spaceId={spaceId} workspace={space.name}/>}
+    {view === 'manage' && <Manage space={space}/>}
+      {view === 'sources' && <section className="set-card mb-4 space-y-2 p-4">
         <h3 className="font-semibold">Knowledge sources</h3>
         <p className="text-sm text-set-dim">Open Memory to connect Miyo, an Obsidian vault, Dropbox, Notion or a local folder.</p>
         <MemoryLinks key={spaceId} spaceId={spaceId} canEdit={canEdit || !!grants?.includes('memoryLinks')} />
         {canEdit && <p className="text-sm">Google Docs, Sheets and Slides support a one-time import into a private draft. To import, <Link className="text-set-accent underline"
           to={`/app/space/${spaceId}/pages?draft=new`}>open a private draft</Link> and choose a file in Sources. Requires Google Workspace setup.</p>}
       </section>}
-      <p className="text-sm text-set-dim mb-4">
-        Connect AI clients (Claude, ChatGPT, Cursor, custom agents) to this workspace over the Model Context Protocol.
-        Each user chooses a workspace and access level. Private page drafts require separate approval.
-      </p>
+  </div>;
+}
 
-      {/* Endpoint card */}
-      <div className="set-card p-4 mb-4">
-        <div className="text-xs uppercase tracking-widest text-set-dim mb-2 flex items-center gap-1.5"><Plug size={12} /> MCP endpoint</div>
-        <div className="flex items-center gap-2">
-          <code className="flex-1 font-mono text-xs bg-set-panel2 rounded px-2.5 py-2 truncate border border-set-border">{mcpUrl}</code>
-          <button className="set-btn text-xs flex items-center gap-1 shrink-0" onClick={copy}>
-            {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? 'Copied' : 'Copy'}
-          </button>
-        </div>
-        <div className="text-[11px] text-set-dim mt-2">
-          Quickstart and client guides: <a href="/agents" target="_blank" className="text-set-accent hover:underline">/agents</a> ·
-          Machine-readable manifest: <a href="/api/mcp/docs.json" target="_blank" className="text-set-accent hover:underline">/api/mcp/docs.json</a>
-        </div>
-        <AgentMemorySetup />
-      </div>
+function Manage({ space }: { space: Space }) {
+  const { id: spaceId, role, permissions: grants } = space;
+  const owner = role === 'owner';
+  const inspect = owner || !!grants?.includes('mcpAudit');
+  const canEdit = owner || role === 'editor';
+  const [tab, setTab] = useState<'analytics' | 'logs' | 'tokens'>('analytics');
+  const [failed, setFailed] = useState(false);
+  const root = '/spaces/' + spaceId + '/mcp/';
+  const statsResult = useApiResource<any>(inspect ? root + 'stats' : null);
+  const calls = useApiResource<{logs: any[]}>(inspect ? root + 'logs' : null);
+  const access = useApiResource<{tokens: any[]}>(inspect ? root + 'tokens' : null);
+  const stats = statsResult.data, logs = calls.data?.logs ?? [], tokens = access.data?.tokens ?? [];
+  const error = statsResult.error || calls.error || access.error;
+  const loading = statsResult.loading || calls.loading || access.loading;
+  function load() {
+    setFailed(false);
+    statsResult.reload();
+    calls.reload();
+    access.reload();
+  }
 
+  return <>
       {canEdit && spaceId && <AgentOperations key={'ops'+spaceId} spaceId={spaceId} />}
       {spaceId && (owner || grants?.includes('slackWorkspace')) &&
         <SlackSetup key={'slack'+spaceId} spaceId={spaceId} owner={owner} />}
       {inspect && spaceId && (owner || grants?.includes('mcpAgents') || grants?.includes('mcpRevoke')) &&
         <AgentControls key={spaceId} spaceId={spaceId} edit={owner || !!grants?.includes('mcpAgents')}
-          revoke={owner || !!grants?.includes('mcpRevoke')} refresh={load} />}
+          revoke={owner || !!grants?.includes('mcpRevoke')} refresh={async () => { load(); }} />}
+      {inspect && (error || failed ? <p role="alert" className="text-sm">
+        {failed ? 'Couldn’t confirm revocation.' : 'Couldn’t load access and activity.'}{' '}
+        <button type="button" className="set-btn min-h-11" onClick={load}>Refresh</button>
+      </p> : loading ? <p role="status">Loading access and activity…</p> : <>
       {/* Summary */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
         <div className="set-card p-3 text-center">
-          <div className="text-xl font-bold text-white">{stats?.totals?.calls_7d ?? 0}</div>
+          <div className="text-xl font-bold text-set-text">{stats?.totals?.calls_7d ?? 0}</div>
           <div className="text-[10px] text-set-dim uppercase">calls (7d)</div>
         </div>
         <div className="set-card p-3 text-center">
-          <div className="text-xl font-bold text-white">{stats?.totals?.success_rate ?? 100}%</div>
+          <div className="text-xl font-bold text-set-text">{stats?.totals?.calls_7d > 0 ? stats.totals.success_rate + '%' : '—'}</div>
           <div className="text-[10px] text-set-dim uppercase">success</div>
         </div>
         <div className="set-card p-3 text-center">
-          <div className="text-xl font-bold text-white">{stats?.clients?.length ?? 0}</div>
+          <div className="text-xl font-bold text-set-text">{stats?.clients?.length ?? 0}</div>
           <div className="text-[10px] text-set-dim uppercase">clients</div>
         </div>
         <div className="set-card p-3 text-center">
-          <div className="text-xl font-bold text-white">{tokens.length}</div>
+          <div className="text-xl font-bold text-set-text">{tokens.length}</div>
           <div className="text-[10px] text-set-dim uppercase">active tokens</div>
         </div>
       </div>
 
       <div className="flex gap-1 mb-3">
         {([['analytics', 'Analytics', <Activity key="a" size={13} />], ['logs', 'Logs', <ScrollText key="b" size={13} />], ['tokens', 'Access', <KeyRound key="c" size={13} />]] as const).map(([id, label, icon]) => (
-          <button key={id} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm ${tab === id ? 'bg-set-accent/20 text-blue-200' : 'text-set-dim hover:text-set-text'}`} onClick={() => setTab(id as any)}>
+          <button key={id} className={`flex min-h-11 items-center gap-1.5 px-2 py-1.5 rounded-lg text-sm ${tab === id ? 'bg-set-accent/10 text-set-accent' : 'text-set-dim hover:text-set-text'}`} onClick={() => setTab(id as any)}>
             {icon} {label}
           </button>
         ))}
@@ -147,7 +162,7 @@ export default function McpSettings() {
               <div className="text-xs uppercase text-set-dim mb-2">Connected clients</div>
               {stats.clients.map((c: any) => (
                 <div key={c.client_id} className="flex items-center justify-between text-sm py-1 border-t border-set-border/40">
-                  <span className="text-white">{c.client_name}</span>
+                  <span className="text-set-text">{c.client_name}</span>
                   <span className="text-xs text-set-dim">{c.active_tokens} token(s) · last seen {c.last_seen_at ? new Date(c.last_seen_at).toLocaleDateString() : 'never'}</span>
                 </div>
               ))}
@@ -180,7 +195,7 @@ export default function McpSettings() {
           {tokens.map((t) => (
             <div key={t.id} className="px-3 py-2.5 flex items-center gap-2 text-sm">
               <div className="flex-1 min-w-0">
-                <div className="text-white truncate">{t.client_name ?? t.client_id.slice(0, 12)} · {t.agent_id?.slice(0,8)}</div>
+                <div className="text-set-text truncate">{t.client_name ?? t.client_id.slice(0, 12)} · {t.agent_id?.slice(0,8)}</div>
                 <div className="text-[11px] text-set-dim">
                   {t.scope.split(' ').includes('mcp:write') ? 'Read and write' : 'Read only'}
                   {t.scope.split(' ').includes('mcp:drafts') && <strong className="text-set-text"> · Includes private drafts and study notes</strong>} ·
@@ -192,8 +207,8 @@ export default function McpSettings() {
                 className="set-btn text-xs flex items-center gap-1 text-red-300 shrink-0"
                 onClick={async () => {
                   if (!(await confirmDialog({ title: `Revoke access for ${t.client_name ?? 'this client'}?`, body: 'Connected agents stop working immediately.', confirmLabel: 'Revoke', danger: true }))) return;
-                  await api.post(`/spaces/${spaceId}/mcp/tokens/${t.id}/revoke`);
-                  load();
+                  try { await api.post(root + 'tokens/' + t.id + '/revoke'); load(); }
+                  catch { setFailed(true); }
                 }}
               >
                 <Ban size={12} /> Revoke
@@ -202,8 +217,8 @@ export default function McpSettings() {
           ))}
         </div>
       )}
-    </div>
-  );
+      </>)}
+  </>;
 }
 
 type Agent = {

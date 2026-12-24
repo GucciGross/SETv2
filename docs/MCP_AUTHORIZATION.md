@@ -2,7 +2,16 @@
 
 SET exposes Streamable HTTP on `POST /api/mcp`. Point your client at that URL and open its authorization link in a browser. Sign in to SET, check the client name and full return address, then choose a workspace. Client names are self-declared. Deny the request if you do not recognize the destination.
 
-Read access is selected first. A client can receive write access only when you choose it and your role permits the action. Changing workspace resets the selection. A write grant can include deleting content, creating share links, sending content to configured providers and publishing activities. Review the [workspace actions](WORKSPACE_ACTIONS.md) before granting access. Workspace owners can review and revoke grants in **Settings → MCP → Access**. Revocation stops future calls. Previously shared content can remain with the client.
+Read access is selected first. A client can receive write access only when you choose it and your role permits the action. Changing workspace resets the selection. A write grant can include deleting content, creating share links, sending content to configured providers and publishing activities. Review the [workspace actions](WORKSPACE_ACTIONS.md) before granting access. Members can disconnect their own apps in **Connections → My access**. Workspace owners can review activity and retire installations in **Connections → Manage**. Revocation stops future calls. Previously shared content can remain with the client.
+
+## Check the connection
+
+1. Open **Connections → Agents** in the workspace or visit `/agents`. **Check endpoint** verifies public discovery and the unauthenticated sign-in challenge. This check does not register a client, grant access or verify reachability from a different machine.
+2. Choose the client, copy its setup instructions and sign in. Use the exact advertised URL, including its port. For an existing connection, check the saved address before signing in again. Each new authorization creates its own installation.
+3. Ask the agent to call only `get_agent_permissions`. Match the returned ID to **Connections → My access**. Check the scope and any tool restrictions. Refresh the list if you switched devices. A paused installation needs an administrator to restore it.
+4. To disconnect your app, select its installation and confirm **Disconnect**. This also revokes an API credential and collection grants attached to that installation. Other installations keep their own access.
+
+Members use their personal SET session for `GET /api/spaces/{spaceId}/mcp/mine` and `POST /api/spaces/{spaceId}/mcp/mine/{id}/revoke`. The list returns metadata for that member in this workspace. It never returns a token. Repeating a disconnect after a lost reply is safe.
 
 ## Operator setup
 

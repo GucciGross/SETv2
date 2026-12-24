@@ -27,6 +27,7 @@ with sync_playwright() as p:
   tab.route('**/*',intercept)
   tab.goto(base+'/scripts/fixtures/copilot-controls.html?settings',wait_until='domcontentloaded',timeout=60000)
   tab.get_by_text('Connections & MCP',exact=True).first.click(timeout=55000)
+  tab.get_by_role('link',name='Manage',exact=True).click()
   tab.get_by_text('Review policy',exact=False).first.click()
   tab.get_by_text('Approve and apply',exact=True).wait_for()
   tab.get_by_text('Tool permissions and approvals',exact=True).click()

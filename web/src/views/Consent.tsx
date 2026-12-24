@@ -149,7 +149,7 @@ function Review({ request }: { request: string }) {
           {busy === 'approve' ? 'Connecting…' : 'Approve access'}
         </button>
       </div>
-      <p className="text-sm text-set-dim">Workspace owners can revoke access in Settings under MCP.</p>
+      <p className="text-sm text-set-dim">You can disconnect this app in Connections → My access.</p>
     </div>
   </AuthFrame>;
 }

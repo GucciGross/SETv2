@@ -415,21 +415,58 @@ export async function mcpRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.post('/spaces/:spaceId/mcp/agents/:id/revoke', async (req, reply) => {
-    const { spaceId, id } = z.object({spaceId:z.string().uuid(),id:z.string().uuid()}).parse(req.params);
-    if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpRevoke'))) return;
+  // Members can inspect and disconnect their own installations even if the
+  // workspace no longer lets them authorize new ones. Never expose token data.
+  app.get('/spaces/:spaceId/mcp/mine', async (req, reply) => {
+    const { spaceId } = req.params as { spaceId: string };
+    if (!(await requireSpace(req, reply, spaceId))) return;
     if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
-    await tx(async db => {
+    reply.header('Cache-Control', 'private, no-store');
+    const connections = await q(
+      `SELECT a.id, coalesce(a.label, c.client_name, 'Content API') AS name, a.policy,
+              a.installed_at AS "installedAt", max(t.last_used_at) AS "lastUsed",
+              string_agg(DISTINCT t.scope, ' ') AS "mcpScope",
+              CASE WHEN a.api_expires_at > now() THEN a.api_expires_at END AS "apiExpiresAt",
+              CASE WHEN a.api_expires_at > now() THEN a.api_scopes END AS "apiScopes",
+              CASE WHEN a.api_expires_at > now() THEN a.api_tools END AS "apiTools"
+       FROM workspace_agents a
+       LEFT JOIN mcp_clients c ON c.client_id=a.client_id
+       LEFT JOIN mcp_tokens t ON t.agent_id=a.id AND t.user_id=a.user_id AND t.space_id=a.space_id AND t.status='active'
+       WHERE a.space_id=$1 AND a.user_id=$2 AND a.revoked_at IS NULL AND
+             (t.id IS NOT NULL OR (a.api_id IS NOT NULL AND a.api_expires_at>now()))
+       GROUP BY a.id, c.client_name ORDER BY a.installed_at DESC, a.id`,
+      [spaceId, req.user!.id]);
+    return { connections, mcpEnabled: config.mcpEnabled };
+  });
+
+  async function revoke(req: FastifyRequest, reply: FastifyReply, personal: boolean) {
+    const { spaceId, id } = z.object({spaceId:z.string().uuid(),id:z.string().uuid()}).parse(req.params);
+    if (personal) {
+      if (!(await requireSpace(req, reply, spaceId))) return;
+    } else if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpRevoke'))) return;
+    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
+    const found = await tx(async db => {
       const revoked = await db.query(`UPDATE workspace_agents SET policy='paused',revoked_at=now(),
         api_id=NULL,api_session=NULL,api_expires_at=NULL
-        WHERE id=$1 AND space_id=$2 AND revoked_at IS NULL`, [id,spaceId]);
-      if (!revoked.rowCount) return;
+        WHERE id=$1 AND space_id=$2 AND revoked_at IS NULL AND ($3::uuid IS NULL OR user_id=$3)`,
+        [id, spaceId, personal ? req.user!.id : null]);
+      if (!revoked.rowCount) {
+        // An own retry after a lost response is safe. Hide other sponsors' IDs.
+        if (!personal) return true;
+        const prior = await db.query('SELECT 1 FROM workspace_agents WHERE id=$1 AND space_id=$2 AND user_id=$3 AND revoked_at IS NOT NULL',
+          [id, spaceId, req.user!.id]);
+        return !!prior.rowCount;
+      }
       await db.query("UPDATE mcp_tokens SET status='revoked' WHERE agent_id=$1 AND status='active'", [id]);
       await db.query("DELETE FROM collection_grants WHERE kind='agent' AND principal=$1", [id]);
       await db.query("INSERT INTO agent_events(space_id,user_id,agent,action) VALUES($1,$2,$3,'installation_revoked')", [spaceId,req.user!.id,id]);
+      return true;
     });
+    if (!found) return reply.code(404).send({ error: 'Connection not found.' });
     return { ok: true };
-  });
+  }
+  app.post('/spaces/:spaceId/mcp/mine/:id/revoke', (req, reply) => revoke(req, reply, true));
+  app.post('/spaces/:spaceId/mcp/agents/:id/revoke', (req, reply) => revoke(req, reply, false));
 
   // Machine-readable tool manifest (store review material)
   app.get('/mcp/docs.json', async (req) => ({

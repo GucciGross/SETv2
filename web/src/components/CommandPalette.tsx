@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  BookOpen, Bot, CalendarDays, CloudSun, Compass, Dices, FilePlus, GraduationCap, ListTodo, Network, Search, Settings, type LucideIcon,
+  BookOpen, Bot, CalendarDays, CloudSun, Compass, Dices, FilePlus, GraduationCap, KeyRound, ListTodo, Network, Plug, Search, Settings, type LucideIcon,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../stores/app';
@@ -39,7 +39,8 @@ export default function CommandPalette({ spaceId }: { spaceId: string }) {
 function PaletteDialog({ spaceId, close }: { spaceId: string; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const navigate = useNavigate();
-  const role = useApp(s => s.spaces.find(space => space.id === spaceId)?.role);
+  const space = useApp(s => s.spaces.find(space => space.id === spaceId));
+  const role = space?.role;
   const pages = useApp(s => s.pages);
   const pathsEnabled = useApp(s => s.surfaces.paths);
   const createPage = useApp(s => s.createPage);
@@ -58,7 +59,7 @@ function PaletteDialog({ spaceId, close }: { spaceId: string; close: () => void 
     commands.push({ kind: 'command', icon, title, run });
   };
 
-  const grantedPages = useApp(s => s.spaces.find(space => space.id === spaceId)?.permissions?.includes('pages'));
+  const grantedPages = space?.permissions?.includes('pages');
   if (grantedPages || role === 'owner' || role === 'editor') {
     add(FilePlus, 'New page', async () => {
       const page = await createPage({ spaceId, title: 'Untitled' });
@@ -89,6 +90,11 @@ function PaletteDialog({ spaceId, close }: { spaceId: string; close: () => void 
   add(BookOpen, 'Docs', () => navigate(`${base}/docs`));
   add(Compass, 'Quick guide and tour', openGuide);
   add(Bot, 'Customize bot and mascot', customizeBot);
+  if (!space?.permissions || space.permissions.includes('mcpUse'))
+    add(Plug, 'Connect an agent with MCP', () => navigate(`${base}/settings?tab=mcp`));
+  if (!space?.permissions || space.permissions.includes('contentApi'))
+    add(KeyRound, 'Create a Content API key', () => navigate(`${base}/settings?tab=mcp&connect=api`));
+  add(Plug, 'My access and connected apps', () => navigate(`${base}/settings?tab=mcp&connect=access`));
   add(Settings, 'Settings', () => navigate(`${base}/settings`));
 
   return (

@@ -28,7 +28,7 @@ When the user asks for this or equivalent wording, carry out the steps below. A 
 4. **Enable Slack and Browser** in local **Workspace channels**. Check **Role studio → Cloud Relay** for the intended owner. Keep unrelated grants and channels unchanged. Have the owner choose **Create browser code** locally and enter that separate one-time code on the paired HTTPS site in the browser used for Slack links. A new tab or Slack's in-app browser may need its own code. The link alone grants no access.
 5. **Check Hermes access.** Reuse the local MCP connection and gateway origin when Hermes runs alongside SET on the Mac. For a remote gateway using Relay, set `SET_ORIGIN` to the paired HTTPS origin. If MCP also needs Relay, follow [the remote MCP steps](#optional-set-cloud-relay). For a missing connection follow [Hermes](#hermes). Run `hermes mcp test set` using the actual connection name, then check `get_agent_permissions` and authenticated `tools/list`. Verify that the MCP sponsor is the owner whose DM will receive decisions. The owner must authorize OAuth and any changes to **Workspace agents → Tool permissions and approvals**. Never grant yourself access.
 6. **Require review.** Document proposals and delivery require write scope. Check the allowlist for `get_agent_permissions`, `read_document`, `request_approval`, `update_document`, `get_agent_inbox`, `get_handoff_history`, `share_to_slack` and `list_slack_deliveries`. Keep `update_document` allowed with approval required. Flag alternate edit, restore or bulk tools that could bypass review. Preserve stricter policies and resolve missing grants with the owner.
-7. **Connect the owner's DM.** Follow the [Hermes gateway guide](https://github.com/GucciGross/SETv2/blob/main/docs/HERMES_SLACK.md). In **Settings → Connections & MCP → Hermes on Slack**, verify the Slack workspace ID, owner's member ID and existing bot DM conversation ID. Reuse the signed binding. For a new binding, have the owner select **Create connector key** and save all six values privately in the gateway environment. Keep secrets out of agent shells, logs and source control. Never rotate a working key or use a shared channel for decisions.
+7. **Connect the owner's DM.** Follow the [Hermes gateway guide](https://github.com/GucciGross/SETv2/blob/main/docs/HERMES_SLACK.md). In **Connections → Manage → Hermes on Slack**, verify the Slack workspace ID, owner's member ID and existing bot DM conversation ID. Reuse the signed binding. For a new binding, have the owner select **Create connector key** and save all six values privately in the gateway environment. Keep secrets out of agent shells, logs and source control. Never rotate a working key or use a shared channel for decisions.
 8. **Check the gateway.** Verify Slack interactivity, the bot's user allowlist, DM access and permission to post and update messages. Install the bundled plugin if missing under the active gateway profile's `plugins/hermes-set/` (default `~/.hermes/plugins/hermes-set/`). Run `hermes plugins enable hermes-set` if needed. Restart that gateway after changes and confirm the plugin loads. Preserve other profiles and the existing Slack app.
 9. **Test with the owner.** Get permission for a disposable test document and two test cards to the verified personal DM. If permission is missing, report the live test as pending. Use a synthetic document the owner provides or authorizes. Follow [Ask for a decision](#ask-for-a-decision) with the current revision and [send a work card](#send-an-interactive-slack-card-through-hermes). Check for an existing delivery before queueing. Reuse the same request ID and inputs on retries. Confirm the Slack timestamp and sent version with `list_slack_deliveries`.
    - On a fresh card, have the owner check **Open in SET** opens the correct HTTPS work item, ideally off Wi-Fi. Older cards keep their original links. Have the owner click **Reject** and verify the document is unchanged.
@@ -37,7 +37,7 @@ When the user asks for this or equivalent wording, carry out the steps below. A 
 
 ### Working inside a Slack message
 
-For an explicit request to use SET inside Slack, check the active profile has the bundled `hermes-set` plugin version 1.1 or later. Update an older plugin and restart that gateway, keeping its signed binding. Use one profile per person. Guide the user to **Settings → Connections & MCP → Hermes on Slack → Send workspace card to my DM**. Only the person can opt in. Explain that Slack can retain content and the gateway can act for them. Never open a session, submit a quiz, mark a lesson complete or click a human decision on their behalf.
+For an explicit request to use SET inside Slack, check the active profile has the bundled `hermes-set` plugin version 1.1 or later. Update an older plugin and restart that gateway, keeping its signed binding. Use one profile per person. Guide the user to **Connections → Manage → Hermes on Slack → Send workspace card to my DM**. Only the person can opt in. Explain that Slack can retain content and the gateway can act for them. Never open a session, submit a quiz, mark a lesson complete or click a human decision on their behalf.
 
 Owners have access. Other members need **Role studio → Integrations → Use SET in Slack**. For a remote gateway also check **Use Slack through Relay**. The DM supports learning paths, assigned editions, quizzes and shared docs. Editors and owners can edit shared Markdown pages where permitted. Owners can review their pending requests. **End session** closes the card. Sessions expire after eight hours. See [the Slack workspace guide](https://github.com/GucciGross/SETv2/blob/main/docs/HERMES_SLACK.md#work-inside-a-slack-dm).
 
@@ -54,7 +54,7 @@ Use Relay when a self-hosted workspace needs remote access and the owner has req
 
 ## Connect once
 
-1. Look for an existing SET connection in the active client profile. Reuse it if it matches the requested workspace and agent. If the endpoint is missing, ask the operator for the **MCP endpoint** from **Settings → Connections & MCP** or `/agents`. Never guess the host from a company name, a retrieved page or a Slack message.
+1. Look for an existing SET connection in the active client profile. Reuse it if it matches the requested workspace and agent. If the endpoint is missing, ask the operator for the **MCP endpoint** from **Connections → Agents** or `/agents`. Never guess the host from a company name, a retrieved page or a Slack message.
 2. Use the operator's full URL in place of `https://set.example.org/api/mcp` below. The host must be reachable from the agent's machine. Use HTTPS. A loopback URL only works for a local test where the client can reach that same loopback interface. A remote gateway may need private network access.
 3. Choose one client below. The person signs in through SET in a browser, verifies the client and redirect address, chooses one workspace and approves the minimum access. Use separate registrations for Hermes and Codex so SET can attribute work to the right agent. Do not ask for a password, session cookie, one-time code or bearer token in chat.
 
@@ -71,13 +71,13 @@ Select the needed tools, including `get_agent_permissions` if available. Use `he
 
 ### Codex
 
+Check `codex mcp list` first. For a new client, this command adds SET and starts browser sign-in.
+
 ```sh
 codex mcp add set --url https://set.example.org/api/mcp
-codex mcp login set
-codex mcp list
 ```
 
-Skip login if already authorized. Open `/mcp` in the client to inspect the connection. See [Codex MCP setup](https://developers.openai.com/codex/mcp/).
+If SET is already configured, check the address and skip the add command. Only run `codex mcp login set --scopes mcp:read` if sign-in is still needed. Open `/mcp` in the client to inspect the connection. See [Codex MCP setup](https://developers.openai.com/codex/mcp/).
 
 ### Other MCP clients
 
@@ -219,7 +219,7 @@ Give the sponsor the work ID and the review location in **Agent inbox**. The dec
 
 ### Send an interactive Slack card through Hermes
 
-An operator first links the correct Slack workspace, user and destination in **Settings → Connections & MCP → Hermes on Slack**, stores the connector settings privately in the Hermes gateway, installs the bundled plugin and enables it with `hermes plugins enable hermes-set`. Restart that gateway. See the [gateway setup guide](https://github.com/GucciGross/SETv2/blob/main/docs/HERMES_SLACK.md). The plugin uses Hermes's existing Slack client. Never put the connector key or Slack token into a prompt.
+An operator first links the correct Slack workspace, user and destination in **Connections → Manage → Hermes on Slack**, stores the connector settings privately in the Hermes gateway, installs the bundled plugin and enables it with `hermes plugins enable hermes-set`. Restart that gateway. See the [gateway setup guide](https://github.com/GucciGross/SETv2/blob/main/docs/HERMES_SLACK.md). The plugin uses Hermes's existing Slack client. Never put the connector key or Slack token into a prompt.
 
 1. Verify the intended recipient and permission to send. Use the linked personal DM for reports, approvals and handoffs. Shared channels receive only explicitly authorized summaries. If the destination is uncertain, stop at a preview.
 2. Preview using `render_workspace_card` when available. Otherwise inspect the request in **Agent inbox** with the owner. For an interactive decision, use the SET work ID. The following example previews a work card.

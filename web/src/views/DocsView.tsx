@@ -412,11 +412,13 @@ In **Settings → Members**, choose **Actions** to suspend, restore or remove a 
     md: `
 ## Connect AI clients over MCP
 
-SET speaks the **Model Context Protocol** (Streamable HTTP, OAuth 2.1 + PKCE). Point any MCP client — Claude Desktop, Claude.ai connectors, Cursor, Claude Code, custom agents — at your server URL and complete a one-time consent.
+Open **Connections → Agents** and choose your app. Use **Check endpoint** to test discovery and sign-in availability. Copy the setup command or the address ending in \`/api/mcp\`. The public **/agents** page also has client instructions. A local address only works for a client that can reach this computer.
 
-**Endpoint:** \`http://localhost:8080/api/mcp\` in the default compose stack (\`http://localhost:4000\` in dev) · Quickstart guides: the **/agents** page on any deployment.
+SET supports the **Model Context Protocol** over Streamable HTTP with OAuth and PKCE. Sign in to SET, check the client name and return address, and choose the workspace. Start with **Read only** and keep private drafts off. Ask the agent to call only \`get_agent_permissions\`. Compare the installation ID in **Connections → My access**, where you can also disconnect it. Workspace owners can review activity in **Connections → Manage**.
 
-**Auth flow:** the client discovers our authorization server via RFC 9728 metadata, registers itself (RFC 7591), and opens the consent page where you pick the workspace and **Read-only** or **Read & write** scope. Tokens are revocable from Settings → MCP, where owners also see per-tool analytics and full call logs.
+### Try the Content API
+
+Open **Connections → API**. Use **Check permissions only** for a first test, or choose a single page or course. Select **Create read-only key** and **Test key**. You can test access in SET or copy a script example and set \`SET_API_KEY\` privately in its environment. Keep the key out of chat, logs and source code. Revoke it when finished. Keys expire within 15 minutes.
 
 ### Link existing notes
 
@@ -428,7 +430,7 @@ Connections start private. Under **Privacy and connection**, choose whether to i
 
 ### Use SET as agent memory
 
-Choose **Read only** and copy the agent instructions from **Settings → MCP**. Try asking “What did we decide about the launch date? Check the project notes and link to the page.”
+Choose **Read only** and copy the agent instructions from **Connections → Agents**. Try asking “What did we decide about the launch date? Check the project notes and link to the page.”
 
 An agent can call \`recall_memory({"query":"launch date","limit":3})\` to find excerpts, then pass a matching page ID to \`read_page\` as \`ref\` to check the wording. Each lookup reads saved pages in the connected workspace. After an edit, the agent can call \`recall_memory\` again with \`pageId\` to check the revision. SET does not push updates to the client.
 

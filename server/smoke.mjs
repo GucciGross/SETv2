@@ -444,8 +444,40 @@ const pageDrafts = '/spaces/' + team.id + '/page-drafts';
 check('viewers cannot open page drafts', (await call('GET', pageDrafts)).status === 403);
 check('viewers cannot collect draft sources', (await call('POST', pageDrafts + '/pages', { ids: [home.id] })).status === 403);
 
+// A viewer can test just the current installation, then withdraw their own
+// access. No administrator, another sponsor or a delegated token can use the
+// personal endpoint to manage it on their behalf.
+const myConnections = '/spaces/' + team.id + '/mcp/mine';
+const contentBase = '/v1/spaces/' + team.id;
+const probe = await call('POST', contentBase + '/grants', { scopes: ['tools:call'], toolNames: ['get_agent_permissions'] });
+check('viewer can issue a permissions-only key', probe.status === 200 && !!probe.json.installationId);
+const probeId = probe.json.installationId;
+const disconnect = myConnections + '/' + probeId + '/revoke';
+const ownConnections = await call('GET', myConnections);
+const ownKey = ownConnections.json.connections?.find(c => c.id === probeId);
+check('own connection reports expiry and scope without secrets',
+  ownKey?.apiTools?.join() === 'get_agent_permissions' && ownKey.apiExpiresAt && !ownKey.mcpScope &&
+  !JSON.stringify(ownConnections.json).includes(probe.json.token) &&
+  !Object.keys(ownKey).some(k => /token|hash|session|secret/i.test(k)));
+token = probe.json.token;
+const testPermissions = () => call('POST', contentBase + '/tools/get_agent_permissions', { arguments: {} });
+check('a permissions check identifies the installation', (await testPermissions()).json.result?.id === probeId);
+check('permissions-only key cannot read a document', (await call('GET', contentBase + '/documents/' + home.id)).status === 403);
+check('an agent cannot list or revoke personal connections',
+  (await call('GET', myConnections)).status >= 400 && (await call('POST', disconnect)).status >= 400);
+
 // 18. settings (re-login as space owner — current token is the invited viewer)
 const relogin = await call('POST', '/auth/login', { email: 'demo@set.local', password: 'demo-demo' });
+token = relogin.json.token;
+check('personal connection list and revocation exclude another sponsor',
+  !(await call('GET', myConnections)).json.connections.some(c => c.id === probeId) &&
+  (await call('POST', disconnect)).status === 404);
+token = reg.json.token;
+check('members can disconnect their own key and safely replay the request',
+  (await call('POST', disconnect)).status === 200 && (await call('POST', disconnect)).status === 200 &&
+  !(await call('GET', myConnections)).json.connections.some(c => c.id === probeId));
+token = probe.json.token;
+check('disconnected key stops working immediately', (await testPermissions()).status === 401);
 token = relogin.json.token;
 check('personal bot changes do not affect a workspace owner',
   JSON.stringify(relogin.json.user.mascot) === JSON.stringify(user.mascot));

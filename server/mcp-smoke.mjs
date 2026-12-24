@@ -299,6 +299,28 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   await change('remove');
   await http('POST', url + '/invite', { email, role: 'viewer' });
   check('readmission does not revive removed tokens', (await run()).status === 401);
+
+  // A member can compare the ID their agent reports and disconnect just that
+  // installation. The workspace owner cannot use a personal route on their behalf.
+  const newCode = new URL((await consent()).json.redirect_to).searchParams.get('code');
+  const fresh = (await http('POST', '/oauth/token',
+    { grant_type: 'authorization_code', code: newCode, redirect_uri: redirectUri, code_verifier: verifier })).json;
+  const current = { authorization: 'Bearer ' + member.token };
+  const mine = url + '/mcp/mine';
+  const list = () => http('GET', mine, undefined, current).then(r => r.json.connections);
+  const who = () => http('POST', '/mcp', rpc(44, 'tools/call', { name: 'get_agent_permissions', arguments: {} }),
+    { authorization: 'Bearer ' + fresh.access_token });
+  const installation = (await list()).find(c => c.id === fresh.installation_id);
+  check('personal MCP entry matches the read-only agent', installation?.mcpScope === 'mcp:read' &&
+    installation.name === 'Smoke MCP Client' && installation.lastUsed == null &&
+    (await who()).json?.result?.structuredContent?.id === installation.id);
+  const revoke = mine + '/' + fresh.installation_id + '/revoke';
+  check('owner cannot disconnect another member through My access',
+    (await http('POST', revoke, {})).status === 404 && (await who()).status === 200);
+  check('personal disconnect invalidates MCP access and refresh credentials',
+    (await http('POST', revoke, {}, current)).status === 200 && (await who()).status === 401 &&
+    (await http('POST', '/oauth/token', { grant_type: 'refresh_token', refresh_token: fresh.refresh_token })).status === 400 &&
+    !(await list()).some(c => c.id === fresh.installation_id));
 }
 
 // ---------- 11. manifest ----------

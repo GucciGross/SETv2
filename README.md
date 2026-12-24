@@ -124,7 +124,7 @@ Select **Review setup** on the dashboard to revisit the choices. Use **Settings 
 | Personal ChatGPT access for interactive Copilot | **Settings → AI Providers → Sign in with ChatGPT** | The connected SET user on an eligible installation |
 | Local help drafting training games | **Settings → AI Providers → Local game builder** | Editors and authorized agents in an approved workspace |
 | Chat, notebook generation or embeddings | **Settings → AI Providers → Workspace providers** | Workspace members, using the configured provider |
-| Access to SET tools from an external client | **Settings → MCP** | The client, within the user's granted workspace and permissions |
+| Access to SET tools from an external client | **Connections → Agents** | The client, within the user's granted workspace and permissions |
 
 ### ChatGPT for personal Copilot
 
@@ -156,11 +156,13 @@ See [Hermes on Slack and agent workflows](docs/HERMES_SLACK.md) for the optional
 
 With the Model Context Protocol (MCP), a client such as Claude can request permission to search or edit a SET workspace. The person authorizes that client in SET. Their subscription stays with the client.
 
-- Find the Streamable HTTP endpoint under **Settings → MCP**. The path is `/api/mcp`. See `/agents` for client instructions and `/api/mcp/docs.json` for the tool catalog.
+- Open **Connections → Agents** and choose your app. Use **Check endpoint** to verify discovery and the sign-in challenge. Copy the setup command or the address ending in `/api/mcp`. See `/agents` for client instructions and `/api/mcp/docs.json` for the tool catalog.
 - Start with read-only access. Creating a training game requires write access and an editor or owner role. Ask the agent to return the draft for review. Publishing is a separate action.
-- Review or revoke grants under **Settings → MCP → Access**. Treat content returned to an external client as shared with that client.
+- Ask the agent to call only `get_agent_permissions`. Match the installation ID under **Connections → My access**, where you can disconnect an app. Treat content returned to an external client as shared with that client.
 
 **Connector setup.** Set `APP_URL` to the exact SET origin your client uses, including any port. Keep `/.well-known/`, `/api/`, `/login` and `/oauth/consent` on that origin. Sign in and check the workspace and return address before approving access. See [MCP discovery and consent](docs/MCP_AUTHORIZATION.md) for the supported flow and disposable browser test. [Claude's remote connector](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) requires a reachable HTTPS endpoint on port 443. It cannot reach a loopback installation.
+
+For a script, open **Connections → API**. Try **Check permissions only** with **Create read-only key** and **Test key**. Copy a PowerShell, curl, JavaScript or Python example, or revoke the key without copying it. See the [Content API quickstart](docs/CONTENT_API.md#try-a-read-only-request).
 
 ### Keep existing notes in sync
 
@@ -170,7 +172,7 @@ For files stored only on your computer, **Choose local folder** syncs while SET 
 
 ### Use SET as agent memory
 
-Connect an MCP client with read-only access and copy the instructions from **Settings → MCP**. Try asking “When is the project due? Check the latest meeting notes and link to the page.”
+Connect an MCP client with read-only access and copy the instructions from **Connections → Agents**. Try asking “When is the project due? Check the latest meeting notes and link to the page.”
 
 Choose **Enable SET Local** during onboarding for bundled CPU embeddings and reranking. The image build downloads two pinned model files. Choose separate providers in **Settings → Intelligence**. See the [answer and status API](docs/SET_INTELLIGENCE.md#versioned-api).
 

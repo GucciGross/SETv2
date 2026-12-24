@@ -1,0 +1,69 @@
+export const resources = {
+  permissions: 'Check permissions only',
+  page: 'Read one page',
+  course: 'Read one course',
+};
+export type Resource = keyof typeof resources;
+export type Syntax = 'PowerShell' | 'curl' | 'JavaScript' | 'Python';
+export type Grant = { installationId: string; expiresAt: string; token: string };
+
+export function readRequest(spaceId: string, kind: Resource, id = '') {
+  const root = '/api/v1/spaces/' + encodeURIComponent(spaceId);
+  const target = encodeURIComponent(id);
+  if (kind === 'page') return {
+    path: root + '/documents/' + target, grant: { scopes: ['documents:read'], resourceId: id },
+    valid: (data: {id?: string}) => data?.id === id,
+  };
+  if (kind === 'course') return {
+    path: root + '/courses/' + target + '/editions', grant: { scopes: ['courses:read'], resourceId: id },
+    valid: (data: {editions?: unknown[]}) => Array.isArray(data?.editions),
+  };
+  return {
+    path: root + '/tools/get_agent_permissions', grant: { scopes: ['tools:call'], toolNames: ['get_agent_permissions'] },
+    valid: (data: {result?: {id?: string}}, installation: string) => data?.result?.id === installation,
+  };
+}
+export type ReadRequest = ReturnType<typeof readRequest>;
+const args = '{"arguments":{}}';
+
+// Test the new grant itself. Using the interactive API helper would send the
+// user's broader session and sign them out if only this grant expired.
+export async function checkGrant(request: ReadRequest, grant: Grant, signal: AbortSignal) {
+  const body = request.grant.toolNames ? args : undefined;
+  const response = await fetch(request.path, {
+    method: body ? 'POST' : 'GET', body, signal, cache: 'no-store', redirect: 'error', credentials: 'omit',
+    headers: { Authorization: 'Bearer ' + grant.token, ...(body && { 'Content-Type': 'application/json' }) },
+  });
+  if (response.status === 401) return 'expired';
+  if (response.status === 403 || response.status === 404) return 'denied';
+  if (!response.ok || !request.valid(await response.json(), grant.installationId)) throw new Error('Check failed');
+  return 'verified';
+}
+
+// Templates contain a variable reference only, even after a key is issued.
+export function example(origin: string, request: ReadRequest, syntax: Syntax) {
+  const url = origin + request.path;
+  const tool = !!request.grant.toolNames;
+  switch (syntax) {
+    case 'PowerShell':
+      return '$headers = @{ Authorization = "Bearer $env:SET_API_KEY" }\n' +
+        'Invoke-RestMethod -Uri "' + url + '" -Headers $headers' +
+        (tool ? ' -Method Post -ContentType "application/json" -Body \'' + args + '\'' : '');
+    case 'curl':
+      return 'curl -fsS "' + url + '" -H "Authorization: Bearer $SET_API_KEY"' +
+        (tool ? ' -H "Content-Type: application/json" -d \'' + args + '\'' : '');
+    case 'JavaScript':
+      return 'const response = await fetch("' + url + '", {\n' +
+        (tool ? '  method: "POST", body: JSON.stringify({ arguments: {} }),\n' : '') +
+        '  headers: { Authorization: "Bearer " + process.env.SET_API_KEY' +
+        (tool ? ', "Content-Type": "application/json"' : '') + ' },\n  redirect: "error"\n});\n' +
+        'if (!response.ok) throw new Error(String(response.status));\nconst data = await response.json();';
+    case 'Python':
+      return 'import json, os, urllib.request\n' +
+        'request = urllib.request.Request(\n    "' + url + '",\n' +
+        (tool ? '    data=b\'' + args + '\',\n' : '') +
+        (tool ? '    headers={"Content-Type": "application/json"}\n' : '') + ')\n' +
+        'request.add_unredirected_header("Authorization", "Bearer " + os.environ["SET_API_KEY"])\n' +
+        'with urllib.request.urlopen(request, timeout=15) as result:\n    data = json.load(result)';
+  }
+}

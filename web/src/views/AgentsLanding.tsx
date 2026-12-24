@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, BookOpen, Github, Terminal, Plug, ShieldCheck, Wrench, Zap, Server } from 'lucide-react';
-import { mcpEndpoint } from '../lib/mcpUrl';
+import { ArrowRight, BookOpen, Github, Terminal, Plug, ShieldCheck, Wrench, Zap } from 'lucide-react';
+import AgentSetup from '../components/connections/AgentSetup';
 import AgentMemorySetup from '../components/AgentMemorySetup';
 
 const TOOLS = [
@@ -10,8 +10,6 @@ const TOOLS = [
 
 /** Landing page for agentic visitors: connect any MCP client to a SET workspace in under a minute. */
 export default function AgentsLanding() {
-  const mcpUrl = mcpEndpoint();
-
   return (
     <div className="min-h-screen bg-set-bg text-set-text overflow-x-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
       <header className="border-b border-set-border/60 bg-set-panel/40 backdrop-blur sticky top-0 z-30">
@@ -43,57 +41,15 @@ export default function AgentsLanding() {
             and link you to the next review in SET.
           </p>
 
-          <div className="mt-8 max-w-xl mx-auto text-left">
-            <div className="text-xs text-set-dim mb-2 flex items-center gap-1.5"><Server size={13} /> Your MCP endpoint</div>
-            <div className="set-card bg-set-panel/95 p-3.5 font-mono text-[13px] overflow-x-auto flex items-center justify-between gap-3">
-              <span className="truncate">{mcpUrl}</span>
-              <button
-                className="set-btn text-xs shrink-0"
-                onClick={() => navigator.clipboard.writeText(mcpUrl)}
-              >
-                Copy
-              </button>
-            </div>
+          <div className="mx-auto mt-8 max-w-2xl text-left">
+            <AgentSetup/>
           </div>
         </div>
       </section>
 
       <section className="border-t border-set-border/60 bg-set-panel/20">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12">
-          <h2 className="text-2xl font-bold text-white mb-2">Connect a client</h2>
-          <p className="text-set-dim mb-6 text-sm">
-            The first connection opens a consent screen — pick the workspace and access level, approve, and you are in.
-            Authentication is OAuth 2.1 with PKCE; dynamic client registration is supported.
-          </p>
-          <div className="grid md:grid-cols-3 gap-4">
-            <div className="set-card p-4">
-              <div className="text-sm font-semibold text-white mb-2">Claude Desktop / Claude.ai</div>
-              <ol className="text-xs text-set-dim space-y-1.5 list-decimal pl-4">
-                <li>Settings → Connectors → Add custom connector</li>
-                <li>Paste the MCP URL above</li>
-                <li>Sign in with your SET account and approve</li>
-              </ol>
-            </div>
-            <div className="set-card p-4">
-              <div className="text-sm font-semibold text-white mb-2">Cursor</div>
-              <ol className="text-xs text-set-dim space-y-1.5 list-decimal pl-4">
-                <li>Settings → MCP → Add server</li>
-                <li>Type: Streamable HTTP, URL above</li>
-                <li>Complete the OAuth consent in the browser</li>
-              </ol>
-            </div>
-            <div className="set-card p-4">
-              <div className="text-sm font-semibold text-white mb-2">Any OpenAI-compatible agent</div>
-              <ol className="text-xs text-set-dim space-y-1.5 list-decimal pl-4">
-                <li>Point your MCP client at the URL</li>
-                <li>Use OAuth (discovery is published)</li>
-                <li>Grant read or read+write scope</li>
-              </ol>
-            </div>
-          </div>
-          <div className="mt-4 set-card bg-set-panel2/60 p-3.5 font-mono text-xs overflow-x-auto text-set-dim">
-            {`# Claude Code\nclaude mcp add --transport http set "${mcpUrl}"\n\n# Generic client config\n{ "mcpServers": { "set": { "type": "http", "url": "${mcpUrl}" } } }`}
-          </div>
+        <div className="mx-auto max-w-3xl px-4 py-9 sm:px-6">
+          <h2 className="text-xl font-semibold">Reference</h2>
           <div className="mt-3 flex flex-wrap gap-2">
             <a href="/docs?section=mcp" className="set-btn text-xs flex items-center gap-1.5">
               <BookOpen size={13} /> Tool documentation and examples
@@ -136,7 +92,7 @@ export default function AgentsLanding() {
           {[
             { icon: <ShieldCheck size={16} />, title: 'User-consented access', desc: 'OAuth 2.1 + PKCE, per-workspace grants, read or read-write scopes, revoke anytime from Settings.' },
             { icon: <Zap size={16} />, title: 'Citations built in', desc: 'search_knowledge returns grounded excerpts with source names and page labels — agents cite your documents correctly.' },
-            { icon: <Terminal size={16} />, title: 'Operable', desc: 'Owners see every client, token, call, latency and error in Settings → MCP, with one-click revocation.' },
+            { icon: <Terminal size={16} />, title: 'Operable', desc: 'Review your clients in Connections → My access. Workspace owners can inspect activity under Manage.' },
           ].map((f) => (
             <div key={f.title} className="set-card p-4">
               <div className="text-blue-300 mb-2">{f.icon}</div>

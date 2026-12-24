@@ -2,6 +2,16 @@
 
 See [workspace actions](WORKSPACE_ACTIONS.md) for the complete HTTP and MCP tool catalog and [private page drafts](#private-page-drafts) for document workflows. Course publishing and embedding are described below.
 
+## Try a read-only request
+
+1. Open **Connections → API** in the intended workspace. **Workspace URL and ID** shows where requests will go. Use HTTPS or a disposable loopback installation.
+2. Keep **Check permissions only** to call just `get_agent_permissions`. You can instead select one page to read its live contents or one course to list its editions. Course read access includes approved procedures in that course. Use the [approved procedure lookup](#look-up-an-approved-procedure) for approved instructions.
+3. Choose **Create read-only key** and **Test key**. SET sends the selected request with the new key and checks the result. You can test entirely in the browser. The key expires within 15 minutes.
+4. For a local script, choose PowerShell, curl, JavaScript (Node.js) or Python. Copy the example and set `SET_API_KEY` privately in the environment that runs it. **Copy key** puts the credential on your clipboard. Keep it out of shell history, chat, logs and source files. Leaving the tab clears the in-page copy. The example contains only a variable reference.
+5. Choose **Revoke key** or open **Connections → My access** to disconnect it. If a connection drops during creation, check **My access** before retrying. SET can list and retire the installation without returning the key again.
+
+Use [MCP](MCP_AUTHORIZATION.md) for an agent that stays connected. For a trusted backend that rotates short-lived grants, see [Authentication](#authentication).
+
 ## Inside SET
 
 Open a learning path and choose **Text editions**. As an editor or owner, choose **Review current lessons** or **Review changes**. Check the wording, order, notes, recall answers and related activity titles. Choose **Publish text to workspace** to save that exact text. A concurrent edit requires a new review.
@@ -112,7 +122,7 @@ The response contains `token`, `installationId` and `expiresAt`. Store the insta
 
 Give the trusted host app only the short-lived token. Keep tokens out of URLs, markup, persistent browser storage and logs. Use exact allowed origins in `WEB_ORIGIN`. Any script running on the host page may exercise its grants.
 
-- A grant expires within 15 minutes or at parent session expiry, whichever comes first. Logout invalidates the grant. Get a fresh grant from the backend after checking the user's identity again. Pause or retire an installation under **Settings → Connections & MCP**. Its tool restrictions apply to named tool calls and the corresponding direct API operations. An action requiring review cannot be performed through a direct write.
+- A grant expires within 15 minutes or at parent session expiry, whichever comes first. Logout invalidates the grant. Get a fresh grant from the backend after checking the user's identity again. Authorized administrators can pause or retire an installation under **Connections → Manage**. Its tool restrictions apply to named tool calls and the corresponding direct API operations. An action requiring review cannot be performed through a direct write.
 - Each call checks the current role and workspace. A grant cannot issue grants, access the legacy API, authorize MCP or download private files. A personal session can call the API directly within its permissions.
 - `resourceId` allows operations on one document or one path, including all its editions. It excludes collection creation and canvas requests. Issue a separate grant for another resource. A path grant does not authorize reading live source pages. Review and impact responses include related titles and IDs.
 - Enable **Learning Paths** for course, impact and receipt operations. Enable **Canvas** for board operations.

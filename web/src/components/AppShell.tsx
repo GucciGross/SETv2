@@ -86,6 +86,7 @@ function NavGroup({ label, items, surfaces, railMode, onNavigate }: { label: str
       {(expanded || railMode || !label) && visible.map((item) => {
         const active = item.exact
           ? location.pathname === item.to
+          : item.to.endsWith('?tab=mcp') ? location.pathname === item.to.split('?')[0] && new URLSearchParams(location.search).get('tab') === 'mcp'
           : item.to.includes('?') ? location.pathname + location.search === item.to
           : workspaceSection(location.pathname.replace(/^\/app\/space\/[^/]+\/?/, '')) === item.to.split('/').at(-1);
         return (
