@@ -134,14 +134,20 @@ def exercise(browser, mobile):
         assert posts[-1] == {'index': i, 'rating': rating, 'pageId': desk, 'version': card['version']}
     assert posts[0] == posts[1] and len(posts) == 6
     summary = page.get_by_role('heading', name='Round complete')
-    expect(summary).to_be_focused()
     milestone = page.get_by_role('complementary', name='Learning milestone')
-    if mobile:
-        expect(milestone).to_contain_text('Maple')
-        expect(milestone.get_by_role('link')).to_have_attribute('href', root + '/practice')
-    else:
-        expect(milestone).to_have_count(0)
-        assert not suggestions
+
+    def expect_saved_round():
+        expect(summary).to_be_focused()
+        # A saved round loads the next task after focusing the summary.
+        # Let both reads finish before leaving the results or starting a retry.
+        if mobile:
+            expect(milestone).to_contain_text('Maple')
+            expect(milestone.get_by_role('link')).to_have_attribute('href', root + '/practice')
+        else:
+            expect(milestone).to_have_count(0)
+            assert not suggestions
+
+    expect_saved_round()
     fits()
     button('Retry 1 question').press('Enter')
     expect(page.get_by_role('heading', name=cards[5]['question'])).to_be_focused()
@@ -192,6 +198,7 @@ def exercise(browser, mobile):
     expect(draft).to_be_focused()
     reveal()
     page.get_by_role('button', name=re.compile('^again', re.I)).press('Enter')
+    expect_saved_round()
     button('Retry 1 question').press('Enter')
     expect(page.get_by_text('Guided recall')).to_be_visible()
     gap.fill(private)
@@ -223,7 +230,7 @@ def exercise(browser, mobile):
     draft.fill(private)
     reveal()
     page.get_by_role('button', name=re.compile('^good', re.I)).press('Enter')
-    expect(summary).to_be_focused()
+    expect_saved_round()
     assert posts[-1] == {'index': 2, 'rating': 'good', 'pageId': desk, 'version': 'second-return'}
 
     adaptive.update(mode='apply', version='later-success')
