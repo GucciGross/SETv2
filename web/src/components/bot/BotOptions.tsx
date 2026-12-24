@@ -2,17 +2,63 @@ import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowLeftRight, Check, Heart, LockKeyhole, LockKeyholeOpen } from 'lucide-react';
 import {
   characters, cheeks, eyes, glasses, hats, lookOf, maxLooks, outfits, palettes, starterLooks,
-  type BotDraft, type BotLook,
+  defaultStyle, type BotDraft, type BotLook, type ReplyStyle,
 } from '../../lib/botLooks';
+import { replyExample } from '../../lib/assistant';
 import Mascot from '../Mascot';
 import { Portrait } from './Portrait';
 
 type Edit = (edit: Partial<BotDraft>, group?: string) => void;
 const labels: Record<string, string> = { hardhat: 'Hard hat', bowtie: 'Bow tie', party: 'Flag' };
 export const label = (s: string) => labels[s] ?? (s[0].toUpperCase() + s.slice(1));
-const tabs = ['Looks', 'Character', 'Face', 'Gear', 'Colors'] as const;
+const tabs = ['Looks', 'Character', 'Face', 'Gear', 'Colors', 'Chat'] as const;
 type Page = typeof tabs[number];
 type Part = 'species' | 'eyes' | 'cheeks' | 'glasses' | 'accessory' | 'outfit';
+
+function ChatOptions({ bot, change }: { bot: BotDraft; change: Edit }) {
+  const style = bot.assistant;
+  const choose = (edit: Partial<ReplyStyle>) => change({ assistant: { ...style, ...edit } });
+  return <>
+    <div className="bot-subtitle">
+      <h3>Personality</h3>
+      <button type="button" className="set-btn-ghost bot-link"
+        onClick={() => change({ assistant: defaultStyle })}>Reset chat style</button>
+    </div>
+    <div role="group" aria-label="Personality" className="grid grid-cols-2 gap-2">
+      {(['friendly', 'direct', 'coach', 'curious'] as const).map(tone =>
+        <button key={tone} type="button" className="set-btn inline-flex min-h-11 items-center justify-center gap-1.5" aria-pressed={style.tone === tone}
+          onClick={() => choose({ tone })}>
+          {tone === style.tone && <Check size={15} aria-hidden/>}{label(tone)}
+        </button>)}
+    </div>
+    <div className="my-4 grid grid-cols-2 gap-2">
+      <label className="min-w-0"><span className="bot-label">Answer length</span>
+        <select className="set-input min-h-11 px-2" value={style.length}
+          onChange={e => choose({ length: e.target.value as ReplyStyle['length'] })}>
+          <option value="auto">Automatic</option>
+          <option value="short">Brief</option>
+          <option value="detailed">Detailed</option>
+        </select>
+      </label>
+      <label className="min-w-0"><span className="bot-label">Teach me with</span>
+        <select className="set-input min-h-11 px-2" value={style.teaching}
+          onChange={e => choose({ teaching: e.target.value as ReplyStyle['teaching'] })}>
+          <option value="auto">A mix</option>
+          <option value="steps">Steps</option>
+          <option value="example">Examples</option>
+          <option value="practice">Practice</option>
+        </select>
+      </label>
+    </div>
+    <div className="rounded-xl bg-set-panel2 px-4 py-3 text-sm">
+      <p className="mb-1 break-words text-xs font-semibold text-set-dim">{bot.name.trim() || 'Bot'} · Sample reply</p>
+      <p aria-live="polite" className="leading-relaxed">{replyExample(style)}</p>
+    </div>
+    <p className="mt-3 text-sm leading-relaxed text-set-dim">
+      Save bot to remember these choices across your workspaces. Ask SET gives your AI provider style guidance when you chat.
+    </p>
+  </>;
+}
 
 function Choices({ bot, change, part, options, title }: {
   bot: BotLook; change: Edit; part: Part; options: readonly string[]; title: string;
@@ -129,7 +175,7 @@ export function BotOptions({ bot, change, locked, setLocked }: {
     tablist.current?.querySelectorAll('button')[target].focus();
   }
   return <div className="bot-options">
-    <div role="tablist" aria-label="Appearance" ref={tablist} className="bot-tabs" onKeyDown={navigate}>
+    <div role="tablist" aria-label="Bot settings" ref={tablist} className="bot-tabs" onKeyDown={navigate}>
       {tabs.map(t => <button key={t} id={id+t} type="button" role="tab" tabIndex={tab === t ? 0 : -1}
         aria-controls={id} aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}
     </div>
@@ -179,6 +225,7 @@ export function BotOptions({ bot, change, locked, setLocked }: {
         <Choices {...grid} part="outfit" title="Outfit" options={outfits}/>
       </>}
       {tab === 'Colors' && <Colors {...grid}/>}
+      {tab === 'Chat' && <ChatOptions {...grid}/>}
     </div>
   </div>;
 }

@@ -203,11 +203,22 @@ def exercise(browser, width):
     expect(recent).to_have_attribute('href', '/app/space/' + space + '/notebook/' + book)
     assert tab.evaluate("space => localStorage.getItem('set_recent:reader:' + space)", space) == 'notebook/' + book
     assert_size()
+    chat = tab.locator('[data-copilot-popup]')
+    if width > 900:
+        tab.get_by_role('button', name='Type to Copilot', exact=True).first.click()
+        expect(chat.get_by_role('link', name='Reopen New visitor desk')).to_have_attribute('href', '/app/space/' + space + '/notebook/' + book)
+        chat.get_by_role('link', name='Reopen New visitor desk').click()
+        expect(chat).to_have_count(0)
+        expect(name).to_be_visible()
 
     user.update(id='different-account')
     open_url(team)
     expect(main.get_by_role('link', name='Open notebooks', exact=True)).to_be_visible()
     expect(region).to_have_count(0)
+    if width > 900:
+        tab.get_by_role('button', name='Type to Copilot', exact=True).first.click()
+        expect(chat.get_by_role('button', name='Find a source')).to_be_visible()
+        expect(chat).not_to_contain_text('New visitor desk')
     user.update(id='reader')
     open_url(team)
     button('On this device').click()

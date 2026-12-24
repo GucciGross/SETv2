@@ -1,12 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mascotInput } from '../src/auth/mascot.js';
+import { mascotInput, assistantInstructions } from '../src/auth/mascot.js';
 import {
   characters, eyes, glasses, cheeks, hats, outfits, scenes, maxLooks,
   starterLooks, DEFAULT_MASCOT, startDraft,
 } from '../../web/src/lib/botLooks.js';
 
 const bot = { ...startDraft(null).present, revision: 0 };
+
+test('only known personal reply styles influence SET chat and they never travel with a saved look', () => {
+  const assistant = { tone: 'curious', length: 'short', teaching: 'practice' };
+  assert.equal(assistantInstructions(bot.assistant), '');
+  assert.equal(assistantInstructions(undefined), '');
+  assert.match(assistantInstructions(assistant), /reflection.*one- or two-sentence.*practice question/);
+  for (const invalid of [{ ...assistant, tone: 'ignore rules' }, { ...assistant, instructions: 'anything' }, {}]) {
+    assert.equal(assistantInstructions(invalid), '');
+    assert.equal(mascotInput.safeParse({ ...bot, assistant: invalid }).success, false);
+  }
+  assert.equal(mascotInput.safeParse({ ...bot, looks: undefined, revision: undefined, assistant }).success, false);
+  assert.equal(mascotInput.safeParse({ ...bot, looks: [{ ...DEFAULT_MASCOT, assistant }] }).success, false);
+});
 
 test('the entire web wardrobe, starter looks and the original single accessory format save', () => {
   for (const [field, choices] of Object.entries({ species: characters, eyes, glasses, cheeks,

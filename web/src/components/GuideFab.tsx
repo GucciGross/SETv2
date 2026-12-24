@@ -13,13 +13,16 @@ import { GuideTools } from './copilot/GuideTools';
 import { SetToolRenderers } from './copilot/ToolRenderers';
 import { ApprovalProvider, RecentActions, SetToolCallsView } from './copilot/ApprovalWatcher';
 import { askAgent, GUIDE_AGENT } from '../lib/copilot';
-import { openSetCopilot } from '../lib/copilotLauncher';
+import { closeSetCopilot, openSetCopilot } from '../lib/copilotLauncher';
 import { CopilotModeControls, useCopilotInteraction } from './copilot/CopilotDock';
 import CopilotVoiceSurface from './copilot/CopilotVoiceSurface';
 import AIConnectionButton from './copilot/AIConnectionButton';
 import Mascot, { DEFAULT_MASCOT } from './Mascot';
 import { BotButton, customizeBot } from './BotCustomizer';
 import { startTour } from '../lib/tour';
+import { Link, useLocation } from 'react-router-dom';
+import { assistantStarters, welcome } from '../lib/assistant';
+import { useHomeShortcut } from '../lib/homeShortcut';
 
 /**
  * THE SET copilot — one overlay and one thread on every view. The application
@@ -38,13 +41,6 @@ import { startTour } from '../lib/tour';
  * bug. This CopilotKit release doesn't restore server-side history on reload,
  * so persisting the id bought nothing.)
  */
-
-const SUGGESTIONS = [
-  { title: 'Show me around SET', message: null },
-  { title: 'What am I looking at?', message: 'Explain what is on my screen right now and what I can do here.' },
-  { title: 'Help me write', message: 'Help me fill out the note I have open. Ask me what it should cover, then insert it into the note.' },
-  { title: 'Set up my workspace', message: "I'm new here — help me get this workspace ready: first page, links, and the right work surfaces." },
-];
 
 /** Launcher icons for the built-in toggle (props-object slot: keeps the
  * vendor's click handler while giving the button SET's identity). */
@@ -88,6 +84,12 @@ function CopilotCloseIcon() {
  * so every block carries a hook that the mobile CSS in index.css tightens. */
 function SetWelcomeScreen({ input }: { input?: React.ReactNode; suggestionView?: React.ReactNode }) {
   const user = useApp((s) => s.user);
+  const style = user?.mascot?.assistant;
+  const path = useLocation().pathname;
+  const starters = assistantStarters(path, style);
+  const current = useApp(s => s.currentSpaceId);
+  const link = useHomeShortcut(s => s.link);
+  const shortcut = link && link.userId === user?.id && link.spaceId === current && path.replace(/\/$/, '') === '/app/space/' + current ? link : null;
   const mascot = user?.mascot ?? DEFAULT_MASCOT;
   const { agent } = useAgent({ agentId: GUIDE_AGENT });
   const isMobile = useIsMobileViewport();
@@ -99,11 +101,15 @@ function SetWelcomeScreen({ input }: { input?: React.ReactNode; suggestionView?:
       <div>
         <div className="set-welcome-name text-base font-semibold text-set-text">{mascot.name}</div>
         <div className="set-welcome-blurb text-xs text-set-dim mt-1 max-w-[280px] mx-auto leading-relaxed">
-          Ask about this screen, draft a note, or take a tour.
+          {welcome[style?.tone ?? 'friendly']}
         </div>
       </div>
       <div className="set-welcome-starters">
-        {SUGGESTIONS.map((s) => (
+        {shortcut && <Link className="set-suggestion-pill flex items-center gap-2" to={shortcut.url}
+          onClick={closeSetCopilot} title={shortcut.label}>
+          <span className="truncate font-medium">{shortcut.label}</span><span aria-hidden className="ml-auto text-set-accent">→</span>
+        </Link>}
+        {starters.slice(shortcut ? 1 : 0).map((s) => (
           <button key={s.title} className="set-suggestion-pill" onClick={() => s.message ? void askAgent(agent, s.message) : startTour()}>
             {s.title}
           </button>

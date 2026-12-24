@@ -20,11 +20,46 @@ const look = z.object({
   scene: z.enum(['moonlight', 'library', 'meadow', 'studio']).optional(),
 }).strict();
 
+const replyStyle = z.object({
+  tone: z.enum(['friendly', 'direct', 'coach', 'curious']),
+  length: z.enum(['auto', 'short', 'detailed']),
+  teaching: z.enum(['auto', 'steps', 'example', 'practice']),
+}).strict();
+
+// Use only our own sentences in the system message. No account names, artwork,
+// conversation summaries, free-form instructions or values from another space.
+export function assistantInstructions(value: unknown) {
+  const parsed = replyStyle.safeParse(value);
+  if (!parsed.success) return '';
+  const { tone, length, teaching } = parsed.data;
+  const choices = [
+    {
+      friendly: '',
+      direct: 'Lead with the answer. Use plain, direct language without small talk.',
+      coach: 'Use an encouraging coaching tone. Recognize concrete progress and suggest one achievable next step.',
+      curious: 'Invite reflection with a short, relevant question when it would help the learner.',
+    }[tone],
+    {
+      auto: '',
+      short: 'Prefer a one- or two-sentence answer when possible.',
+      detailed: 'The user prefers detail. Include the reasoning and important caveats when explaining a topic.',
+    }[length],
+    {
+      auto: '',
+      steps: 'Explain procedures in numbered steps.',
+      example: 'Include a concrete, clearly labeled example when teaching.',
+      practice: 'Offer one optional practice question after an explanation. Wait for the learner to answer.',
+    }[teaching],
+  ].filter(Boolean);
+  return choices.length ? '\nPersonal reply preferences, subject to the current request and all existing rules. ' + choices.join(' ') : '';
+}
+
 export const mascotInput = look.extend({
+  assistant: replyStyle.optional(),
   enabled: z.boolean().optional(),
   animate: z.boolean().optional(),
   milestones: z.boolean().optional(),
   looks: z.array(look).max(12).optional(),
   revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1).optional(),
-}).refine(value => value.looks === undefined || value.revision !== undefined,
-  'Refresh before changing saved looks.');
+}).refine(value => (value.looks === undefined && value.assistant === undefined) || value.revision !== undefined,
+  'Refresh before changing saved looks or reply preferences.');

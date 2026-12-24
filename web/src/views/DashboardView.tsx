@@ -15,6 +15,7 @@ import { rememberWorkspace } from '../lib/workspaceNavigation';
 import HomeGreeting from '../components/HomeGreeting';
 import RecentWork from '../components/RecentWork';
 import { useRecentWork } from '../lib/useRecentWork';
+import { useOfferShortcut } from '../lib/homeShortcut';
 import AskAgent from '../components/AskAgent';
 import { botGreeting, chooseFocus } from '../lib/nextLearningTask';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, DitherHeatmap } from '../components/DitherChart';
@@ -176,6 +177,9 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   const focus = !waiting && list ? chooseFocus(spaceId, list, agenda) : null;
   const history = useRecentWork(userId, spaceId);
   const returning = history.items.length > 0;
+  const next = !incomplete && !waiting && focus ? { label: focus.action, url: focus.url }
+    : returning ? { label: 'Reopen ' + history.items[0].title, url: base + '/' + history.items[0].route } : null;
+  useOfferShortcut(userId, spaceId, next?.label, next?.url);
   const started = (list?.started ?? []).filter(path => focus?.source !== 'started' || path.id !== focus.id);
   const taskItems = (tasks?.tasks ?? []).slice(focus?.source === 'page' ? 1 : 0);
   const practice = focus?.source === 'practice' ? undefined : list?.practice;

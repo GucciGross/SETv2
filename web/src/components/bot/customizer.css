@@ -101,7 +101,7 @@
 }
 .bot-tabs button {
   min-height: 44px;
-  padding: 0 10px;
+  padding: 0 5px;
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
 }
@@ -117,6 +117,11 @@
   overscroll-behavior: contain;
 }
 .bot-panel:focus-visible { outline-offset: -2px; }
+.bot-panel .set-btn[aria-pressed=true] {
+  background: rgb(var(--set-accent) / .09);
+  color: rgb(var(--set-accent));
+  border-color: currentColor;
+}
 .bot-panel h3 { font-size: 1rem; line-height: 1.35; font-weight: 640; margin: 18px 0 10px; }
 .bot-panel h3 span { margin-left: 6px; font-weight: 480; font-size: .875rem; color: rgb(var(--set-dim)); }
 .bot-subtitle { justify-content: space-between; gap: 8px; margin: 4px 0; }

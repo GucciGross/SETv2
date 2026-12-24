@@ -3,6 +3,8 @@ import type { BaseEvent, RunAgentInput, Message } from '@ag-ui/core';
 import { EventType } from '@ag-ui/core';
 import { AbstractAgent } from '@ag-ui/client';
 import { getRole } from '../lib/http.js';
+import { one } from '../db.js';
+import { assistantInstructions } from '../auth/mascot.js';
 import type { ChatMessage, ToolDef } from '../llm/router.js';
 import { runAgentLoop, BASE_SYSTEM_PROMPT, type AgentContext } from '../agents/engine.js';
 
@@ -122,13 +124,15 @@ export class SetAgent extends AbstractAgent {
             }
           };
 
+          const account = await one<{ style: unknown }>(
+            "SELECT mascot->'assistant' AS style FROM users WHERE id = $1", [user.id]);
           await runAgentLoop({
             spaceId,
             userId: user.id,
             threadId,
             message,
             context,
-            systemPrompt: guide ? GUIDE_SYSTEM_PROMPT : BASE_SYSTEM_PROMPT,
+            systemPrompt: (guide ? GUIDE_SYSTEM_PROMPT : BASE_SYSTEM_PROMPT) + assistantInstructions(account?.style),
             source: guide ? 'guide' : 'copilot',
             ...(guide
               ? {

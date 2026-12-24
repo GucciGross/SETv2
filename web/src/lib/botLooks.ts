@@ -24,6 +24,13 @@ export interface BotLook {
   scene: typeof scenes[number];
 }
 
+export interface ReplyStyle {
+  tone: 'friendly' | 'direct' | 'coach' | 'curious';
+  length: 'auto' | 'short' | 'detailed';
+  teaching: 'auto' | 'steps' | 'example' | 'practice';
+}
+export const defaultStyle: ReplyStyle = { tone: 'friendly', length: 'auto', teaching: 'auto' };
+
 // Earlier servers saved just one accessory, including scarves.
 export type MascotConfig = Pick<BotLook, 'name' | 'species' | 'bodyColor' | 'accentColor' | 'eyes'> &
   Partial<Pick<BotLook, 'gearColor' | 'glasses' | 'cheeks' | 'scene' | 'outfit'>> & {
@@ -31,6 +38,7 @@ export type MascotConfig = Pick<BotLook, 'name' | 'species' | 'bodyColor' | 'acc
     enabled?: boolean;
     animate?: boolean;
     milestones?: boolean;
+    assistant?: ReplyStyle;
     looks?: BotLook[];
     revision?: number;
   };
@@ -99,7 +107,7 @@ export function randomLook(current: BotLook, keepCharacter: boolean): BotLook {
   };
 }
 
-export type BotDraft = BotLook & { enabled: boolean; animate: boolean; milestones: boolean; looks: BotLook[] };
+export type BotDraft = BotLook & { enabled: boolean; animate: boolean; milestones: boolean; looks: BotLook[]; assistant: ReplyStyle };
 export interface BotHistory {
   present: BotDraft;
   past: BotDraft[];
@@ -111,6 +119,7 @@ export function startDraft(config: MascotConfig | null | undefined): BotHistory 
     present: {
       ...lookOf(config ?? DEFAULT_MASCOT), enabled: config?.enabled !== false, animate: config?.animate !== false,
       milestones: config?.milestones !== false,
+      assistant: config?.assistant ?? defaultStyle,
       looks: (config?.looks ?? []).map(lookOf),
     },
     past: [], future: [],

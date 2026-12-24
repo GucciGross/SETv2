@@ -9,14 +9,19 @@ for (const mode of ['final-only', 'streamed', 'empty', 'failure'] as const) {
     const spaceId = crypto.randomUUID(), userId = crypto.randomUUID(), runId = crypto.randomUUID();
     let closed = 0, requests = 0, persistedStatus = '';
     const query = mock.method(pool, 'query', (async (sql: string, params: any[]) => {
+      if (sql.includes("mascot->'assistant'")) {
+        assert.deepEqual(params, [userId]);
+        return { rows: [{ style: { tone: 'coach', teaching: 'steps', length: 'short' } }] };
+      }
       if (sql.startsWith('UPDATE agent_runs')) persistedStatus = sql.includes("status = 'error'") ? 'error' : params[2];
       return { rows: sql.includes('FROM memberships') ? [{ role: 'owner' }]
         : sql.includes('INSERT INTO agent_runs') ? [{ id: runId }] : [] };
     }) as any);
     const acquire = mock.method(codexSessions, 'acquire', (async () => ({
       signal: new AbortController().signal,
-      async complete(_opts: unknown, onDelta: (text: string) => void) {
+      async complete(opts: { messages: Array<{ content: string }> }, onDelta: (text: string) => void) {
         requests++;
+        assert.match(opts.messages[0].content, /encouraging coaching tone.*numbered steps/);
         if (mode === 'failure') throw new Error('Selected Codex account needs sign-in.');
         if (mode === 'streamed') { onDelta('Hello'); onDelta(' from SET.'); }
         return { content: mode === 'empty' ? null : 'Hello from SET.', tool_calls: [], raw: {} };

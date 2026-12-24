@@ -359,6 +359,19 @@ def check_bot(page, user, writes):
     editor.get_by_role('button', name='Scarf', exact=True).click()
     expect(editor.get_by_role('button', name='Scarf', exact=True)).to_be_in_viewport(ratio=0.98)
     editor.get_by_role('button', name='Keep look').click()
+    tabs.get_by_role('tab', name='Chat').click()
+    editor.get_by_role('button', name='Coach', exact=True).click()
+    editor.get_by_label('Teach me with').select_option('practice')
+    editor.get_by_label('Answer length').select_option('detailed')
+    expect(editor.get_by_text('Start small.', exact=False)).to_contain_text('Without looking')
+    assert tabs.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
+    if directory := os.environ.get('SET_DESIGN_SCREENSHOTS'):
+        Path(directory).mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(Path(directory) / 'bot-personality.png'), animations='disabled')
+        original = page.viewport_size
+        page.set_viewport_size({'width': 1330, 'height': 920})
+        page.screenshot(path=str(Path(directory) / 'bot-personality-desktop.png'), animations='disabled')
+        page.set_viewport_size(original)
     tabs.get_by_role('tab', name='Looks').click()
     editor.get_by_role('group', name='Starter looks').get_by_role('button', name='Pond').click()
     expect(name).to_have_value('Pond')
@@ -387,11 +400,17 @@ def check_bot(page, user, writes):
     assert user['mascot']['accessory'] == 'beanie' and user['mascot']['outfit'] == 'scarf'
     assert user['mascot']['glasses'] == 'round' and len(user['mascot']['looks']) == 1
     assert user['mascot']['milestones'] is False and 'milestones' not in user['mascot']['looks'][0]
+    assert user['mascot']['assistant'] == {'teaching': 'practice', 'tone': 'coach', 'length': 'detailed'}
+    assert 'assistant' not in user['mascot']['looks'][0]
     page.reload(wait_until='domcontentloaded')
     expect(home.locator('svg[role=img]')).to_have_attribute('aria-label', 'Clover the fox', timeout=30000)
     home.click()
     expect(editor.get_by_role('group', name='My looks').get_by_role('button', name='Clover')).to_be_visible()
     expect(celebrations).not_to_be_checked()
+    tabs.get_by_role('tab', name='Chat').click()
+    expect(editor.get_by_role('button', name='Coach', exact=True)).to_have_attribute('aria-pressed', 'true')
+    editor.get_by_role('button', name='Reset chat style').click()
+    expect(editor.get_by_label('Teach me with')).to_have_value('auto')
     editor.get_by_role('button', name='Randomize').click()
     page.keyboard.press('Escape')
     assert len(writes) == 3
@@ -420,6 +439,10 @@ def check_bot(page, user, writes):
     # must leave the same conversation open, including on cancel.
     page.get_by_role('button', name='Open Copilot', exact=True).tap()
     chat = page.locator('[data-copilot-popup]')
+    expect(chat.get_by_role('button', name='Quiz me')).to_be_visible()
+    expect(chat).to_contain_text('Let’s take the next step')
+    if directory := os.environ.get('SET_DESIGN_SCREENSHOTS'):
+        page.screenshot(path=str(Path(directory) / 'bot-welcome.png'), animations='disabled')
     chat.get_by_role('button', name='Customize bot').tap()
     editor.get_by_role('button', name='Randomize').tap()
     editor.get_by_role('button', name='Close bot editor').tap()
