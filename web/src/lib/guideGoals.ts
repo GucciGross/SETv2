@@ -34,7 +34,8 @@ export function guideGoals(space: Space, paths: boolean): GuideGoal[] {
       { title: 'Learning Paths', to: '/paths', hint: 'Open the draft and check each lesson in order. Confirm the audience before assigning it.' },
       alignment,
     ] } : { id: 'study', label: 'Explore learning paths', steps: [
-      { title: 'Learning Paths', to: '/paths', hint: 'Choose a path and open the first lesson. You can leave and return to it later.' }, tasks, home,
+      { title: 'Learning Paths', to: '/paths', hint: 'Choose a path and open the first lesson. You can leave and return to it later.' },
+      { title: 'My learning', to: '/learning', hint: 'See your progress this week. Choose a study goal or open a topic that needs review.' }, tasks,
     ] });
   } else if (!paths) {
     list.push(can('surfaces') ? { id: 'enable', label: 'Set up training', steps: [

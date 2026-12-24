@@ -777,11 +777,11 @@ export function AppShellInner() {
             { icon: <LayoutDashboard size={19} />, label: 'Home', to: link(''), active: subPath === '' },
             ...(simple ? [
               { icon: <BookOpen size={19} />, label: 'Notebooks', to: link('/notebooks'), active: subPath.startsWith('notebook') },
-              { icon: <ListTodo size={19} />, label: 'Tasks', to: link('/tasks'), active: subPath.startsWith('tasks') || subPath === 'practice' },
+              { icon: <ListTodo size={19} />, label: 'Tasks', to: link('/tasks'), active: workspaceSection(subPath) === 'tasks' },
             ] : [
               { icon: <FileText size={19} />, label: 'Pages', to: link('/pages'), active: subPath.startsWith('pages') || subPath.startsWith('page/') },
               ...(canEdit ? [{ icon: <Plus size={19} />, label: 'Create', to: link('/pages'), active: false }]
-                : [{ icon: <ListTodo size={19} />, label: 'Tasks', to: link('/tasks'), active: subPath.startsWith('tasks') }]),
+                : [{ icon: <ListTodo size={19} />, label: 'Tasks', to: link('/tasks'), active: workspaceSection(subPath) === 'tasks' }]),
               { icon: <ActivityIcon size={19} />, label: 'Activity', to: link('/activity'), active: subPath === 'activity' },
               { icon: <Plug size={19} />, label: 'Connect', to: link('/settings?tab=mcp'), active: subPath === 'settings' },
             ]),

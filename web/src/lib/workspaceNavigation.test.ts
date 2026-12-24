@@ -7,6 +7,8 @@ describe('workspace navigation', () => {
     expect(workspaceSection('db/123')).toBe('databases');
     expect(workspaceSection('page/123')).toBe('pages');
     expect(workspaceSection('practice')).toBe('tasks');
+    expect(workspaceSection('learning')).toBe('tasks');
+    expect(workspaceTitle('learning', '')).toBe('My learning');
     expect(workspaceTitle('practice', '?path=123&view=plan')).toBe('Review plan');
     expect(workspaceTitle('page/123', '')).toBe('Pages');
     expect(workspaceTitle('unknown/123', '')).toBe('Workspace');

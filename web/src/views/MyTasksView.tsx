@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowUpRight, CheckSquare, Loader2, RotateCcw, Search, Square } from 'lucide-react';
+import { ArrowUpRight, CheckSquare, GraduationCap, Loader2, RotateCcw, Search, Square } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import PracticeLink from '../components/PracticeLink';
 import { useProcedureSchedule, useScheduleRefresh, localTime } from '../lib/procedureSchedule';
@@ -108,6 +108,9 @@ function Tasks({ spaceId }: { spaceId: string }) {
       <header className="mb-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:mb-7">
         <h1 className="set-display text-4xl sm:text-[2.625rem]">My Tasks</h1>
         {pathsEnabled && <div className="flex flex-wrap items-center gap-x-4">
+          <Link className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium hover:underline" to={'/app/space/' + spaceId + '/learning'}>
+            <GraduationCap size={17} aria-hidden /> My learning
+          </Link>
           <AskAgent spaceId={spaceId} />
           <StudyNotes spaceId={spaceId} />
         </div>}

@@ -8,6 +8,8 @@ import { one, q } from '../db.js';
 import { requireResourceSpace, requireSpace, rid } from '../lib/http.js';
 import { generateDeck, sm2, createDeckRecord, studySource, StudySourceError } from './generate.js';
 import { computeMastery } from './mastery.js';
+import { learningWeek, weekQuery } from './learningWeek.js';
+import { requireSurface } from '../surfaces.js';
 import { computeBrief, writeBriefToDaily } from './brief.js';
 import { getCheckpointStates, parseCheckpoints, gradeCheckpoint, recordCheckpointRun, allCheckpointsPassed, autoTickPathsForPage } from './checkpoints.js';
 import { deckToH5P } from './h5p.js';
@@ -197,6 +199,20 @@ export async function studyRoutes(app: FastifyInstance) {
       (!delegatedUser(req) && presentedSession(req)?.userId === req.user!.id));
     const mastery = await computeMastery(spaceId, req.user!.id, personal ? 'personal' : 'delegated');
     return { mastery };
+  });
+
+  app.get('/spaces/:spaceId/learning-week', async (req, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    const spaceId = rid((req.params as any).spaceId);
+    if (!(await requireSpace(req, reply, spaceId))) return;
+    if (mcpActor.getStore() || (!pairedBrowser(req) &&
+        (delegatedUser(req) || presentedSession(req)?.userId !== req.user!.id))) {
+      return reply.code(403).send({ error: 'Open My learning with your own account.' });
+    }
+    if (!(await requireSurface(reply, spaceId, 'paths'))) return;
+    const zone = weekQuery.safeParse(req.query);
+    if (!zone.success) return reply.code(400).send({ error: 'Choose a valid time zone.' });
+    return { days: await learningWeek(spaceId, req.user!.id, zone.data) };
   });
 
   /** Daily Brief: reviews due, decaying pages, ranked next-steps, recent builds, stale-but-linked pages. */

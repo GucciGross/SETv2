@@ -35,6 +35,7 @@ export function useWorkspaceShortcuts(spaceId: string, query: string) {
   add(ListTodo, 'My Tasks', '/tasks', 'assignments assigned due next task to-do todo');
   if (pathsEnabled) {
     add(GraduationCap, 'Learning Paths', '/paths', 'courses lessons training');
+    add(GraduationCap, 'My learning', '/learning', 'study progress mastery milestones weekly goal');
     add(GraduationCap, 'Practice', '/practice', 'review study');
   }
   add(FileText, 'Pages', '/pages', 'documents notes');

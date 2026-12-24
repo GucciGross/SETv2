@@ -22,6 +22,8 @@ const learner = await register('FixtureLearner');
 const spaceId = (await call(manager, 'POST', '/spaces', { name: 'Synthetic training' })).space.id;
 const space = '/spaces/' + spaceId;
 const mastery = async (who, id) => (await call(who, 'GET', space + '/mastery')).mastery[id];
+const week = space + '/learning-week';
+const learningDays = async who => (await call(who, 'GET', week + '?zone=America%2FChicago')).days;
 async function checkPath(who, id, doneIndices, canEditSteps, hasActivities = false) {
   const { paths } = await call(who, 'GET', space + '/paths');
   const row = paths.find(p => p.id === id);
@@ -33,6 +35,7 @@ async function checkPath(who, id, doneIndices, canEditSteps, hasActivities = fal
   assert.equal(row.has_activities, hasActivities);
 }
 await call(manager, 'GET', space + '/paths', null, 403); // disabled by default
+await call(manager, 'GET', week, null, 403);
 await call(manager, 'GET', space + '/practice', null, 403);
 await call(manager, 'POST', space + '/training/import', {}, 403);
 await call(manager, 'PATCH', space + '/settings', { settings: { surfaces: { paths: true } } });
@@ -41,6 +44,7 @@ await call(learner, 'GET', space + '/inbox', null, 404);
 await call(learner, 'GET', space + '/system-health', null, 404);
 await call(learner, 'GET', space + '/knowledge-health', null, 404);
 await call(learner, 'GET', space + '/mastery', null, 404);
+await call(learner, 'GET', week, null, 404);
 const onboardingChecklist = '/users/onboarding?spaceId=' + spaceId;
 const seedStudy = (status = 200) => call(learner, 'POST', space + '/onboarding/seed', { persona: 'study' }, status);
 await call(learner, 'GET', onboardingChecklist, null, 404);
@@ -123,6 +127,12 @@ const mark = done => call(learner, 'POST', url + '/progress', { itemIndex: 0, pa
 assert.equal((await mastery(learner, pageId)).state, 'learning');
 assert.equal(await mastery(manager, pageId), undefined);
 await Promise.all([mark(true), mark(true)]);
+const days = await learningDays(learner);
+assert.equal(days.length, 7);
+assert.equal(days.reduce((sum, row) => sum + row.lessons, 0), 1);
+assert.ok((await learningDays(manager)).every(row => !row.lessons && !row.submissions));
+await call(manager, 'GET', week + '?user=' + learner.user.id, null, 400);
+await call(learner, 'GET', week + '?zone=invalid', null, 400);
 const completed = await mastery(learner, pageId);
 assert.deepEqual(await findCourse(learner), [{
   kind: 'course', id: path.id, title: path.title, total: 1, done: 1,

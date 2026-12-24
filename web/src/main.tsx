@@ -95,6 +95,7 @@ const router = createBrowserRouter([
           { path: 'space/:spaceId/terminal', element: optionalView('terminal', () => import('./views/TerminalView')) },
           { path: 'space/:spaceId/docs', element: optionalView('documentation', () => import('./views/DocsView')) },
           { path: 'space/:spaceId/tasks', element: optionalView('tasks', () => import('./views/MyTasksView')) },
+          { path: 'space/:spaceId/learning', element: optionalView('my learning', () => import('./views/MyLearningView')) },
           { path: 'space/:spaceId/inbox', element: optionalView('inbox', () => import('./views/InboxView')) },
           { path: 'space/:spaceId/knowledge-health', element: optionalView('knowledge health', () => import('./views/KnowledgeHealthView')) },
           { path: 'space/:spaceId/practice', element: optionalView('practice', () => import('./views/PracticeView')) },

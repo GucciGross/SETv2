@@ -29,7 +29,7 @@ export function replyExample({ tone, length, teaching }: ReplyStyle) {
 export function assistantStarters(path: string, style = defaultStyle) {
   const view = path.split('/')[4];
   const source = view === 'page' ? 'page' : view === 'notebook' ? 'notebook' : null;
-  const learning = ['paths', 'practice', 'tasks', 'inbox', 'learn'].includes(view);
+  const learning = ['paths', 'practice', 'tasks', 'inbox', 'learn', 'learning'].includes(view);
   const explain = { title: 'What am I looking at?', message: 'Explain what is on my screen right now and what I can do here.' };
   const next = { title: 'Plan my next step', message: 'Help me decide what to tackle next from what you can see. If you cannot see my tasks, ask me what is on my list.' };
   const find = { title: 'Find a source', message: 'Ask what I want to find, then help me locate relevant material in this workspace. Include links to the sources you used.' };
