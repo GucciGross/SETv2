@@ -148,6 +148,14 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             expect(page).to_have_url(f'{base}/app/space/{space}', timeout=30000)
             expect(dialog).to_have_count(0)
             page.get_by_role('button', name='Open quick guide').click()
+            # A returning member does not get the first-run auto-open when
+            # switching teams replaces the chat and the shell underneath it.
+            picker = dialog.get_by_label('Choose workspace')
+            picker.select_option('personal')
+            expect(dialog.get_by_text('Write a page', exact=True)).to_be_visible()
+            picker.select_option(space)
+            expect(dialog.get_by_text('Read a page', exact=True)).to_be_visible()
+            expect(button('Replay tour')).to_be_visible()
             dialog.get_by_text('Find my work', exact=True).click()
             expect(page).to_have_url(f'{base}/app/space/{space}/tasks')
             assert len(writes) == 2
@@ -359,8 +367,10 @@ def check_bot(page, user, writes):
     editor.get_by_role('checkbox', name='Show bot').check()
     editor.get_by_role('button', name='Reset appearance').click()
     save.click()
+    expect(editor).to_have_count(0)
     expect(guide).to_be_visible()
     page.keyboard.press('Escape')
+    expect(guide).to_have_count(0)
     expect(home.locator('svg[role=img]')).to_have_attribute('aria-label', 'Pixel the bot')
     assert user['onboarding']['welcomed'] and len(writes) == 5
 

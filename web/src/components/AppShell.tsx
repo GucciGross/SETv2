@@ -23,6 +23,7 @@ import { useControlHints } from './useControlHints';
 import { drawerWidth as DRAWER_W, drawerPosition, rememberWorkspace, workspaceSection, workspaceTitle } from '../lib/workspaceNavigation';
 import './workspaceShell.css';
 import WelcomeModal from './onboarding/WelcomeModal';
+import { openGuide } from './onboarding/QuickGuide';
 import { stopTour } from '../lib/tour';
 import { BotDialog } from './BotCustomizer';
 import GuideFab from './GuideFab';
@@ -231,7 +232,7 @@ export function AppShellInner() {
   const [newSpaceName, setNewSpaceName] = useState('');
   const [creatingSpace, setCreatingSpace] = useState(false);
   const [createError, setCreateError] = useState('');
-  const [welcomeOpen, setWelcomeOpen] = useState(false);
+  const welcomeOpen = useApp(s => s.guideOpenFor === s.user?.id);
   const [botOpen, setBotOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
@@ -307,13 +308,8 @@ export function AppShellInner() {
 
   // First run or an explicit restart from the dashboard. The tour stays optional.
   useEffect(() => {
-    if (user && currentSpaceId && onboarding && !onboarding.welcomed) setWelcomeOpen(true);
-  }, [user, currentSpaceId, onboarding]);
-  useEffect(() => {
-    const open = () => setWelcomeOpen(true);
-    window.addEventListener('set:open-welcome', open);
-    return () => window.removeEventListener('set:open-welcome', open);
-  }, []);
+    if (user && currentSpaceId && onboarding && !onboarding.welcomed) openGuide();
+  }, [user?.id, currentSpaceId, onboarding?.welcomed]);
   useEffect(() => {
     const open = () => setBotOpen(true);
     window.addEventListener('set:customize-bot', open);
@@ -697,7 +693,7 @@ export function AppShellInner() {
         <div className={railMode ? 'px-2 pb-2' : 'px-3 pb-2'} data-tour="guide">
           <button type="button" className="set-nav-link w-full text-set-dim" aria-label="Quick guide" aria-haspopup="dialog"
             data-hint={railMode ? 'Quick guide' : undefined} data-hint-side="right"
-            onClick={() => { setMobileNav(false); setWelcomeOpen(true); }}>
+            onClick={() => { setMobileNav(false); openGuide(); }}>
             <Compass size={17} /> {!railMode && 'Quick guide'}
           </button>
         </div>
@@ -891,7 +887,8 @@ export function AppShellInner() {
 
       {/* First-run welcome */}
       {welcomeOpen && user && currentSpaceId && currentSpaceId === searchSpaceId && currentSpace && (
-        <WelcomeModal key={`${user.id}:${currentSpaceId}:${role}`} user={user} space={currentSpace} onDone={() => setWelcomeOpen(false)} />
+        <WelcomeModal key={`${user.id}:${currentSpaceId}:${role}`} user={user} space={currentSpace}
+          onDone={() => useApp.setState({ guideOpenFor: null })} />
       )}
     </div>
   );

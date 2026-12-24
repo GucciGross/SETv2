@@ -5,7 +5,7 @@ import { rememberWorkspace } from '../../lib/workspaceNavigation';
 import { BotButton, customizeBot } from '../BotCustomizer';
 
 export function openGuide() {
-  window.dispatchEvent(new Event('set:open-welcome'));
+  useApp.setState(s => ({ guideOpenFor: s.user?.id ?? null }));
 }
 
 interface Props {

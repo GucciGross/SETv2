@@ -64,6 +64,8 @@ interface AppState {
   permissionCatalog?: Record<string, [string, string, string]>;
   pages: PageMeta[];
   currentSpaceId: string | null;
+  /** Keep the guide open while switching workspaces remounts the Copilot provider. */
+  guideOpenFor: string | null;
   /** Session-scoped Codex voice choice, keyed by user id: in-memory only, never persisted. */
   codexVoiceChoice: { userId: string; voice: string | null };
   setCodexVoiceChoice: (userId: string, voice: string | null) => void;
@@ -106,6 +108,7 @@ export const useApp = create<AppState>((set, get) => ({
   spaces: [],
   pages: [],
   currentSpaceId: null,
+  guideOpenFor: null,
   codexVoiceChoice: { userId: '', voice: null },
   setCodexVoiceChoice: (userId, voice) => set({ codexVoiceChoice: { userId, voice } }),
   ws: null,
