@@ -44,13 +44,35 @@ function draftDenied(auth: { scope: string; role: string }, readOnly: boolean) {
   if (missing) return `Private drafts and notes require the ${missing} scope.`;
 }
 
+type Connection = {
+  userId: string; spaceId: string; clientId: string; role: string; scope: string; token: string;
+  tokenId: string; agentId: string; agentName: string; policy: string;
+  allowed_tools: string[] | null; review_tools: string[];
+};
+
+// Use the registered scope for both discovery and execution. A tool's UI
+// annotations cannot grant access. Resource-specific checks still run on call.
+function toolDenied(auth: Connection, tool: typeof TOOLS[number]) {
+  const read = tool.scope === 'mcp:read';
+  if (isDraftTool(tool.name)) {
+    const denied = draftDenied(auth, read);
+    if (denied) return denied;
+  } else if (!scopeIncludes(auth.scope, tool.scope)) {
+    return `Tool requires the ${tool.scope} scope (granted: ${auth.scope})`;
+  }
+  if (!allowed(auth, tool.name, read && tool.annotations?.readOnlyHint !== false)) {
+    if (auth.review_tools?.includes(tool.name)) return 'Request human approval with request_approval.';
+    return auth.policy === 'observe' ? 'This agent has read-only access.' : 'Agent policy does not allow this tool.';
+  }
+}
+
 const rpcError = (id: any, code: number, message: string) => ({
   jsonrpc: '2.0',
   id: id ?? null,
   error: { code, message },
 });
 
-async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any, auth: { userId: string; spaceId: string; clientId: string; scope: string; role: string; token: string; tokenId: string; agentId: string; agentName: string; policy: string; allowed_tools: string[] | null; review_tools: string[] }) {
+async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any, auth: Connection) {
   const { method, id, params } = message ?? {};
   switch (method) {
     case 'initialize':
@@ -78,7 +100,7 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
     case 'logging/setLevel':
       return { jsonrpc: '2.0', id, result: {} };
     case 'tools/list': {
-      const tools = toolList().filter(tool => allowed(auth, tool.name, tool.annotations.readOnlyHint) && (!isDraftTool(tool.name) || !draftDenied(auth, tool.annotations.readOnlyHint)));
+      const tools = toolList(TOOLS.filter(tool => !toolDenied(auth, tool)));
       return { jsonrpc: '2.0', id, result: { tools } };
     }
     case 'tools/call': {
@@ -89,18 +111,8 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
       try {
         const tool = TOOLS.find(t => t.name === name);
         if (!tool) throw new Error(`Unknown tool: ${name}`);
-        // A workspace editor can delegate read-only access. Check the grant
-        // before dispatch, including each individual call in a JSON-RPC batch.
-        if (draft) {
-          const denied = draftDenied(auth, tool.scope === 'mcp:read');
-          if (denied) throw new Error(denied);
-        } else if (!scopeIncludes(auth.scope, tool.scope)) {
-          throw new Error(`Tool requires the ${tool.scope} scope (granted: ${auth.scope})`);
-        }
-        if (!allowed(auth, name, tool.scope === 'mcp:read' && tool.annotations?.readOnlyHint !== false)) {
-          if(auth.review_tools?.includes(name)) throw new Error('Request human approval with request_approval.');
-          throw new Error(auth.policy === 'observe' ? 'This agent has read-only access.' : 'Agent policy does not allow this tool.');
-        }
+        const denied = toolDenied(auth, tool);
+        if (denied) throw new Error(denied);
         const result = await mcpActor.run({
           tokenId:auth.tokenId,id: auth.agentId, name: auth.agentName, tool: name, userId: auth.userId, spaceId: auth.spaceId,
         }, () => tool.run(args, { userId: auth.userId, spaceId: auth.spaceId, role: auth.role, server: req.server, request: req }));

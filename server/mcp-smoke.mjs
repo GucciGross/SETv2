@@ -284,6 +284,11 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     assignments: [{ id: member.user.id, roles: [role.id], overrides }],
   });
   check('viewer can connect before a restriction', (await run()).status === 200);
+  const catalog = (await run()).json.result.tools.map(tool => tool.name).sort();
+  const readTools = TOOLS.filter(t => t.scope === 'mcp:read' && !isDraftTool(t.name)).map(t => t.name).sort();
+  check('read-only discovery lists exactly the permitted public reads',
+    catalog.includes('get_agent_permissions') && catalog.includes('list_my_tasks') &&
+    !catalog.includes('create_page') && JSON.stringify(catalog) === JSON.stringify(readTools));
   const restricted = await update(access.version, {});
   check('MCP deny blocks current token and new consent',
     restricted.status === 200 && (await run()).status === 403 && (await consent()).status === 403);

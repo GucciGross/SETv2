@@ -47,8 +47,8 @@ export const TOOLS = [
   ...slackTools,
   presentation,
 ];
-export function toolList() {
-  return TOOLS.map((t) => ({
+export function toolList(tools = TOOLS) {
+  return tools.map((t) => ({
     name: t.name,
     title: t.title,
     description: t.description,

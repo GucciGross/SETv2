@@ -52,7 +52,8 @@ test('draft tools require explicit consent, a current author role and the matchi
     const [list, ...results] = response.json();
     const names = list.result.tools.map((tool: { name: string }) => tool.name);
     assert.deepEqual(names.filter(isDraftTool), expected);
-    assert.ok(names.includes('read_page'));
+    const shared = TOOLS.filter(tool => !isDraftTool(tool.name) && scope.split(' ').includes(tool.scope));
+    assert.deepEqual(names.filter((name: string) => !isDraftTool(name)), shared.map(tool => tool.name));
     assert.deepEqual(called, expected);
     for (const [i, name] of all.entries()) assert.equal(results[i].result.isError, !expected.includes(name));
   }
