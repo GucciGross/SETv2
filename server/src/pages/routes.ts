@@ -15,6 +15,7 @@ import { applySuggestion, findSuggestions } from './suggest.js';
 import { bus } from '../lib/events.js';
 import { recordActivity } from '../team/activity.js';
 import { searchWorkspace } from '../spaces/search.js';
+import { searchMyLearning } from '../team/tasks.js';
 
 function normalizeTitle(t: string) {
   return t.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -531,9 +532,13 @@ export async function pageRoutes(app: FastifyInstance) {
   app.get('/spaces/:spaceId/search', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
+    reply.header('Cache-Control', 'private, no-store');
     const term = String((req.query as any).q ?? '').trim();
     if (term.length < 2) return { pages: [], notebooks: [], databases: [] };
-    return searchWorkspace(spaceId, term, { source: 'web' });
+    const content = searchWorkspace(spaceId, term, { source: 'web' });
+    if ((req.query as any).learning !== '1') return content;
+    const [results, learning] = await Promise.all([content, searchMyLearning(spaceId, req.user!.id, term)]);
+    return { ...results, learning };
   });
 
   // Markdown import (front-matter aware)

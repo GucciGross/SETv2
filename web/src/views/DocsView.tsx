@@ -69,6 +69,8 @@ cd web && npm install && npm run dev       # UI on :5173
 3. Open **Home** for your next step. **My Tasks** shows the full schedule. In a workspace with Learning Paths, **Ask an agent** previews one lesson or practice suggestion. Open it directly, copy a question into your connected app or choose **Send to Copilot** to ask in your current chat.
 4. If you can write in the workspace, open **Pages → New page**. Type \`[[\` to link pages or \`/\` for the block menu. Sample pages and AI setup are optional.
 5. Switch from **Simple** to **Studio** for tools like Graph and Databases. A workspace owner can enable **Learning Paths** under **Settings → Work surfaces**.
+
+**Find your way around.** Tap the magnifying glass or press **Ctrl+K** or **⌘ K**. Search for **onboarding** to replay the guide, **my bot** to customize your companion, or **connections** to set up an agent. With Learning Paths on, enter your assigned course title. Choose the next lesson to resume or a numbered edition to open that exact version.
 `,
   },
   {

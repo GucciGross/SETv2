@@ -50,7 +50,7 @@ type AssignedEdition = {
 
 // Use the frozen snapshot for every label and position, including when the
 // live lesson has been renamed, reordered or deleted. Keep completed rows.
-export function assignedEditions(spaceId: string, userId: string) {
+export function assignedEditions(spaceId: string, userId: string, titleSearch?: string) {
   return q<AssignedEdition>(
     `SELECT e.path_id AS "pathId", e.id AS "editionId", e.number, e.snapshot->>'title' AS title,
        a.assigned_at AS "assignedAt", progress.total, progress.done, progress.next AS "nextIndex",
@@ -68,7 +68,10 @@ export function assignedEditions(spaceId: string, userId: string) {
          AND r.lesson_index = i
      ) progress
      WHERE a.user_id = $2
+       ${titleSearch ? "AND strpos(lower(e.snapshot->>'title'), lower($3)) > 0" : ''}
        AND NOT EXISTS (SELECT 1 FROM (${procedurePaths}) managed WHERE managed.path_id=p.id)
        AND NOT EXISTS (SELECT 1 FROM procedure_retired t WHERE t.kind='edition' AND t.target_id=e.id)
-     ORDER BY (progress.next IS NULL), a.assigned_at DESC, e.id`, [spaceId, userId]);
+     ORDER BY ${titleSearch ? "lower(e.snapshot->>'title') = lower($3) DESC," : ''}
+       (progress.next IS NULL), a.assigned_at DESC, e.id ${titleSearch ? 'LIMIT 5' : ''}`,
+    titleSearch ? [spaceId, userId, titleSearch] : [spaceId, userId]);
 }

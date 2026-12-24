@@ -59,6 +59,15 @@ await checkPath(learner, path.id, [], false);
 await call(learner, 'PATCH', url, { items: [] }, 403);
 const assign = () => call(manager, 'PATCH', url + '/assign', { assignees: [learner.user.id], dueDate: '2025-01-02' });
 await Promise.all([assign(), assign()]);
+const findCourse = async (who, title = path.title) => (await call(who, 'GET',
+  space + '/search?learning=1&q=' + encodeURIComponent(title) + '&userId=' + learner.user.id)).learning;
+assert.deepEqual(await findCourse(learner, 'BOARDING'), [{
+  kind: 'course', id: path.id, title: path.title, total: 1, done: 0,
+  nextIndex: 0, nextPageId: pageId, nextPageTitle: 'Color cards v1',
+}]);
+assert.deepEqual(await findCourse(manager), []);
+assert.deepEqual(await findCourse(learner, 'Onboarding %'), []);
+assert.equal((await call(learner, 'GET', space + '/search?q=Onboarding')).learning, undefined);
 await checkPath(manager, path.id, [], false);
 await call(manager, 'PATCH', url, { items: [] }, 409); // assignment alone locks steps
 const notices = async () => (await call(learner, 'GET', '/notifications')).notifications
@@ -92,6 +101,10 @@ assert.equal((await mastery(learner, pageId)).state, 'learning');
 assert.equal(await mastery(manager, pageId), undefined);
 await Promise.all([mark(true), mark(true)]);
 const completed = await mastery(learner, pageId);
+assert.deepEqual(await findCourse(learner), [{
+  kind: 'course', id: path.id, title: path.title, total: 1, done: 1,
+  nextIndex: null, nextPageId: null, nextPageTitle: null,
+}]);
 assert.equal(completed.state, 'learning');
 assert.deepEqual(completed.signals.paths, { done: 1, total: 1 });
 await checkPath(learner, path.id, [0], false);
@@ -165,6 +178,7 @@ for (const who of [manager, learner]) {
   })));
 }
 await call(manager, 'PATCH', space + '/settings', { settings: { surfaces: { paths: false } } });
+assert.deepEqual(await findCourse(learner), []);
 assert.equal(await mastery(learner, pageId), undefined);
 assert.equal(await pageLessons(learner, cp), undefined);
 await call(learner, 'GET', space + '/study-notes', null, 403);
@@ -216,6 +230,11 @@ assert.deepEqual((await myTasks(manager)).started, [{
   nextPageId: pageId, nextPageTitle: 'Color cards v1', nextIndex: 1,
 }]);
 assert.equal((await myTasks(learner)).started, undefined);
+assert.deepEqual((await findCourse(manager, auto.title)).find(course => course.id === auto.id), {
+  kind: 'course', id: auto.id, title: auto.title, total: 3, done: 2,
+  nextIndex: 1, nextPageId: pageId, nextPageTitle: 'Color cards v1',
+});
+assert.ok(!(await findCourse(learner, auto.title)).some(course => course.id === auto.id));
 assert.deepEqual(await briefSteps(manager), [[auto.id, pageId, 1]]);
 assert.deepEqual(await briefSteps(learner), []);
 assert.deepEqual((await teamProgress(auto.id)).lessonCompletions, [0, 0, 0]);

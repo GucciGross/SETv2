@@ -1,19 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookOpen, CornerDownLeft, Database, FileText, Search, X, type LucideIcon } from 'lucide-react';
+import { BookOpen, CornerDownLeft, Database, FileText, GraduationCap, Search, X } from 'lucide-react';
 import { api } from '../lib/api';
-import { workspaceItemPath, workspaceResults, type WorkspaceMatch } from '../lib/workspaceSearch';
+import { learningLabel, searchDestination, searchResults, type SearchResult } from '../lib/workspaceSearch';
+import { useWorkspaceShortcuts, type Command } from './useWorkspaceShortcuts';
 import { toast } from './Toast';
 
-export interface Command {
-  kind: 'command';
-  title: string;
-  icon: LucideIcon;
-  run: () => void | Promise<void>;
-}
-
-type Option = WorkspaceMatch | Command;
-const icons = { page: FileText, notebook: BookOpen, database: Database };
+type Option = SearchResult | Command;
+const icons = { page: FileText, notebook: BookOpen, database: Database, course: GraduationCap, edition: GraduationCap };
+const optionKey = (item: Option) => item.kind === 'command' ? item.title : `${item.kind}-${item.id}`;
 
 export function ResultLabel({ item, compact }: { item: Option; compact?: boolean }) {
   const Icon = item.kind === 'command' ? item.icon : icons[item.kind];
@@ -21,15 +16,19 @@ export function ResultLabel({ item, compact }: { item: Option; compact?: boolean
     <span aria-hidden="true" className="shrink-0 text-set-dim group-aria-selected:text-set-accent">
       {item.kind === 'page' && item.icon ? item.icon : <Icon size={15} />}
     </span>
-    <span className="min-w-0 flex-1 truncate">{item.title || 'Untitled'}</span>
-    <span className={compact ? 'sr-only' : 'shrink-0 text-xs text-set-dim capitalize'}>{item.kind}</span>
+    <span className="min-w-0 flex-1">
+      <span className="line-clamp-2 [overflow-wrap:anywhere]">{item.title || 'Untitled'}</span>
+      {(item.kind === 'course' || item.kind === 'edition') &&
+        <span className="mt-0.5 line-clamp-2 text-xs text-set-dim [overflow-wrap:anywhere]">{learningLabel(item)}</span>}
+    </span>
+    <span className={compact ? 'sr-only' : 'shrink-0 text-xs text-set-dim capitalize max-md:sr-only'}>{item.kind}</span>
   </>;
 }
 
-function useWorkspaceSearch(spaceId: string, term: string) {
-  const url = term.length >= 2 ? `/spaces/${spaceId}/search?q=${encodeURIComponent(term)}` : '';
+function useWorkspaceSearch(spaceId: string, term: string, learning: boolean) {
+  const url = term.length >= 2 ? `/spaces/${spaceId}/search?q=${encodeURIComponent(term)}${learning ? '&learning=1' : ''}` : '';
   const [attempt, setAttempt] = useState(0);
-  const [response, setResponse] = useState<{ url: string; matches: WorkspaceMatch[] | null }>();
+  const [response, setResponse] = useState<{ url: string; matches: SearchResult[] | null }>();
 
   useEffect(() => {
     setResponse(undefined);
@@ -38,7 +37,7 @@ function useWorkspaceSearch(spaceId: string, term: string) {
     const { signal } = controller;
     const timer = window.setTimeout(async () => {
       try {
-        const matches = workspaceResults.parse(await api.get<unknown>(url, signal));
+        const matches = searchResults(await api.get<unknown>(url, signal));
         if (!signal.aborted) setResponse({ url, matches });
       } catch {
         if (!signal.aborted) setResponse({ url, matches: null });
@@ -74,16 +73,21 @@ export default function WorkspaceSearch({ spaceId, commands, onDismiss }: Search
   const input = useRef<HTMLInputElement>(null);
   const activeRow = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
-  const [index, setIndex] = useState(0);
+  const [selection, setSelection] = useState<string>();
   const term = query.trim();
-  const { matches, pending, failed, retry } = useWorkspaceSearch(spaceId, term);
+  const { shortcuts, pathsEnabled } = useWorkspaceShortcuts(spaceId, term);
+  const { matches, pending, failed, retry } = useWorkspaceSearch(spaceId, term, pathsEnabled);
   const palette = !!commands;
   const expanded = palette || !!term;
-  const items: Option[] = [
-    ...(commands ?? []).filter(c => c.title.toLowerCase().includes(term.toLowerCase())),
-    ...matches,
-  ];
-  const selected = Math.min(index, items.length - 1);
+  const actions = (commands ?? []).filter(c => c.title.toLowerCase().includes(term.toLowerCase()));
+  const exact = (item: Option) => item.title.toLowerCase() === term.toLowerCase();
+  const items: Option[] = [...shortcuts, ...matches, ...actions]
+    .sort((a, b) => Number(exact(b)) - Number(exact(a)));
+  // Don't let a late response move a keyboard selection onto a different item.
+  // A partial match is never consent to create or modify a page.
+  const first = items[0];
+  const selected = selection !== undefined ? items.findIndex(item => optionKey(item) === selection)
+    : !term || (first?.kind === 'command' && first.writes && !exact(first)) ? -1 : 0;
   const active = items[selected];
   const feedback = pending ? 'Searching…' : failed ? 'Search failed.'
     : term.length === 1 ? 'Type one more character to search.'
@@ -95,7 +99,7 @@ export default function WorkspaceSearch({ spaceId, commands, onDismiss }: Search
 
   const changeQuery = (value: string) => {
     setQuery(value);
-    setIndex(0);
+    setSelection(undefined);
   };
 
   const choose = async (item: Option) => {
@@ -104,7 +108,7 @@ export default function WorkspaceSearch({ spaceId, commands, onDismiss }: Search
     if (item.kind === 'command') {
       try { await item.run(); } catch { toast(`Could not run “${item.title}”.`, 'error'); }
     } else {
-      navigate(workspaceItemPath(spaceId, item.kind, item.id));
+      navigate(searchDestination(spaceId, item));
     }
   };
 
@@ -125,8 +129,8 @@ export default function WorkspaceSearch({ spaceId, commands, onDismiss }: Search
           aria-controls={expanded ? listId : undefined}
           aria-activedescendant={active ? `${listId}-${selected}` : undefined}
           autoComplete="off"
-          placeholder={palette ? 'Search workspace or run a command…' : 'Search workspace…'}
-          className="min-w-0 h-9 max-md:h-11 flex-1 bg-transparent text-sm text-set-text placeholder:text-set-dim focus:outline-none"
+          placeholder={palette ? 'Search or run a command…' : 'Search workspace…'}
+          className="min-w-0 h-9 max-md:h-11 flex-1 bg-transparent text-base text-set-text placeholder:text-set-dim focus:outline-none md:text-sm"
           value={query}
           onChange={e => changeQuery(e.target.value)}
           onKeyDown={e => {
@@ -136,7 +140,11 @@ export default function WorkspaceSearch({ spaceId, commands, onDismiss }: Search
               changeQuery('');
             } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault();
-              if (active) setIndex(Math.max(0, Math.min(items.length - 1, selected + (e.key === 'ArrowDown' ? 1 : -1))));
+              if (items.length) {
+                const next = selected < 0 ? (e.key === 'ArrowDown' ? 0 : items.length - 1)
+                  : Math.max(0, Math.min(items.length - 1, selected + (e.key === 'ArrowDown' ? 1 : -1)));
+                setSelection(optionKey(items[next]));
+              }
             } else if (e.key === 'Enter' && active) {
               e.preventDefault();
               void choose(active);
@@ -145,10 +153,11 @@ export default function WorkspaceSearch({ spaceId, commands, onDismiss }: Search
         />
         {(palette || query) && (
           <button type="button" aria-label={palette ? 'Close command palette' : 'Clear search'}
-            className="grid h-9 min-w-8 place-items-center rounded-md text-set-dim hover:text-set-text"
+            className="grid h-11 min-w-11 place-items-center rounded-md text-set-dim hover:text-set-text md:h-9 md:min-w-8"
             onMouseDown={e => e.preventDefault()}
             onClick={() => { if (palette) onDismiss(); else { changeQuery(''); input.current?.focus(); } }}>
-            {palette ? <kbd className="rounded border border-set-border px-1.5 py-0.5 text-xs">Esc</kbd> : <X size={15} />}
+            {palette && <kbd className="hidden rounded border border-set-border px-1.5 py-0.5 text-xs md:block">Esc</kbd>}
+            <X size={17} className={palette ? 'md:hidden' : undefined} />
           </button>
         )}
       </div>
@@ -157,15 +166,15 @@ export default function WorkspaceSearch({ spaceId, commands, onDismiss }: Search
           <div id={listId} role="listbox" aria-label="Search results" aria-busy={pending}
             className={`overflow-y-auto overscroll-contain ${items.length ? 'p-1.5' : ''} ${palette ? 'max-h-[min(24rem,50dvh)]' : 'max-h-80'}`}>
             {items.map((item, i) => (
-              <div key={item.kind === 'command' ? item.title : `${item.kind}-${item.id}`}
+              <div key={optionKey(item)}
                 ref={i === selected ? activeRow : undefined}
                 id={`${listId}-${i}`} role="option" aria-selected={i === selected}
-                className="set-search-option group flex min-h-10 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-sm text-set-text max-md:min-h-11"
+                className="set-search-option group flex min-h-10 cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm text-set-text max-md:min-h-11"
                 onMouseDown={e => e.preventDefault()}
-                onPointerMove={e => { if (e.pointerType === 'mouse' && selected !== i) setIndex(i); }}
+                onPointerMove={e => { if (e.pointerType === 'mouse' && selected !== i) setSelection(optionKey(item)); }}
                 onClick={() => void choose(item)}>
                 <ResultLabel item={item} compact={!palette} />
-                {palette && <CornerDownLeft aria-hidden="true" size={14} className="invisible shrink-0 text-set-accent group-aria-selected:visible" />}
+                {palette && <CornerDownLeft aria-hidden="true" size={14} className="invisible hidden shrink-0 text-set-accent group-aria-selected:visible md:block" />}
               </div>
             ))}
           </div>

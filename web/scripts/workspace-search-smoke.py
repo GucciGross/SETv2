@@ -16,11 +16,14 @@ matches = {
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.environ.get('SET_BROWSER_EXECUTABLE'))
     page = browser.new_page(viewport={'width': 1440, 'height': 900}, reduced_motion='reduce')
-    errors, queries, pending = [], [], {}
+    errors, queries, pending, writes = [], [], {}, []
     page.on('pageerror', lambda error: errors.append(str(error)))
 
     def transport(route):
         url = urlparse(route.request.url)
+        if url.path == '/api/pages' and route.request.method == 'POST':
+            writes.append(url.path)
+            return route.fulfill(status=403, json={'error': 'No writes in this fixture'})
         if not url.path.endswith('/search'):
             route.fulfill(json={**empty, 'settings': {}, 'subjects': [], 'notifications': [],
                                 'providers': [], 'presets': [], 'members': [], 'available': False})
@@ -63,6 +66,11 @@ with sync_playwright() as p:
     sidebar.press('Escape')
     expect(sidebar).to_have_value('')
     expect(sidebar).to_be_focused()
+    sidebar.fill('onboarding')
+    expect(options.filter(has_text='Quick guide and tour')).to_be_visible()
+    sidebar.fill('my bot')
+    expect(options.filter(has_text='Customize bot')).to_be_visible()
+    sidebar.press('Escape')
     sidebar.fill('gear')
     page.get_by_role('button', name='Retry', exact=True).click()
     open_result(sidebar, 'Gear notes', '/notebook/n1')
@@ -71,6 +79,19 @@ with sync_playwright() as p:
     sidebar.focus()
     page.keyboard.press('Control+k')
     expect(palette).to_be_focused()
+    palette.press('Enter')
+    expect(palette).to_be_focused()
+    palette.fill('new')
+    expect(options.filter(has_text='New page')).to_be_visible()
+    palette.press('Enter')
+    expect(palette).to_be_focused()
+    assert not writes
+    palette.press('ArrowDown')
+    expect(options.filter(has_text='New page')).to_have_attribute('aria-selected', 'true')
+    palette.fill('connections')
+    expect(options.filter(has_text='Connect an agent with MCP')).to_be_visible()
+    palette.fill('api keys')
+    expect(options.filter(has_text='Create a Content API key')).to_be_visible()
     palette.press('Escape')
     expect(dialog).to_be_hidden()
     expect(sidebar).to_be_focused()

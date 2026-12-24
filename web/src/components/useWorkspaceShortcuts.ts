@@ -1,0 +1,55 @@
+import { useNavigate } from 'react-router-dom';
+import {
+  BookOpen, Bot, Compass, Cpu, FileText, GraduationCap, Home, KeyRound, ListTodo, Network,
+  Plug, Settings, type LucideIcon,
+} from 'lucide-react';
+import { matchesShortcut } from '../lib/workspaceSearch';
+import { useApp } from '../stores/app';
+import { customizeBot } from './BotCustomizer';
+import { openGuide } from './onboarding/QuickGuide';
+
+export interface Command {
+  kind: 'command';
+  title: string;
+  icon: LucideIcon;
+  run: () => void | Promise<void>;
+  writes?: boolean;
+}
+
+/** Safe destinations shared by the sidebar and command palette. Search the
+ * words people use as well as the labels they will see at the destination. */
+export function useWorkspaceShortcuts(spaceId: string, query: string) {
+  const navigate = useNavigate();
+  const space = useApp(s => s.spaces.find(space => space.id === spaceId));
+  const pathsEnabled = useApp(s => s.currentSpaceId === spaceId && s.surfaces.paths);
+  const shortcuts: Command[] = [];
+  const add = (icon: LucideIcon, title: string, destination: string | Command['run'], aliases = '') => {
+    if (matchesShortcut(query, title, aliases)) shortcuts.push({
+      kind: 'command', title, icon,
+      run: typeof destination === 'string' ? () => navigate('/app/space/' + spaceId + destination) : destination,
+    });
+  };
+
+  add(Home, 'Home', '', 'dashboard recent work start');
+  add(ListTodo, 'My Tasks', '/tasks', 'assignments assigned due next task to-do todo');
+  if (pathsEnabled) {
+    add(GraduationCap, 'Learning Paths', '/paths', 'courses lessons training');
+    add(GraduationCap, 'Practice', '/practice', 'review study');
+  }
+  add(FileText, 'Pages', '/pages', 'documents notes');
+  add(BookOpen, 'Notebooks', '/notebooks', 'research');
+  add(Network, 'Graph', '/graph');
+  add(Compass, 'Quick guide and tour', openGuide, 'help onboarding replay welcome getting started walkthrough');
+  add(Bot, 'Customize bot and mascot', customizeBot, 'my bots avatar pet look costume wardrobe change name');
+  if (space && (space.role === 'owner' || !space.permissions || space.permissions.includes('mcpUse'))) {
+    add(Plug, 'Connect an agent with MCP', '/settings?tab=mcp', 'connections agents setup codex claude cursor hermes');
+  }
+  if (space && (space.role === 'owner' || !space.permissions || space.permissions.includes('contentApi'))) {
+    add(KeyRound, 'Create a Content API key', '/settings?tab=mcp&connect=api', 'connect keys tokens scripts');
+  }
+  add(Plug, 'My access and connected apps', '/settings?tab=mcp&connect=access', 'connections permissions revoke disconnect');
+  add(Cpu, 'AI providers', '/settings?tab=providers', 'setup connect copilot chatgpt models voice');
+  add(BookOpen, 'Docs', '/docs', 'documentation help');
+  add(Settings, 'Settings', '/settings', 'preferences');
+  return { shortcuts, pathsEnabled };
+}

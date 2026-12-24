@@ -118,8 +118,26 @@ def exercise(browser, owner, learner, peer, call):
     expect(button(author, 'Acknowledge lesson 1')).to_be_visible()
     first = call(owner, 'GET', editions)['editions'][0]['id']
     assign(author, 1)
+    search = root + '/search?q=handover&learning=1'
+    results = call(learner, 'GET', search)['learning']
+    assert [row['kind'] for row in results] == ['course', 'edition']
+    assert results[1] == dict(kind='edition', pathId=path['id'], id=first, title=course['title'], number=1, done=0, total=2)
+    assert call(peer, 'GET', search)['learning'] == []
 
     phone = open_page(browser, learner, path_url, 320, errors)
+    expect(button(phone, 'Text editions')).to_be_visible()
+    button(phone, 'Open command palette').tap()
+    palette = phone.get_by_role('dialog', name='Command palette')
+    palette.get_by_role('combobox').fill('handover')
+    expect(palette.get_by_role('option').filter(has_text='Start lesson 1')).to_be_visible()
+    capture_view(phone, 'search-course-and-edition')
+    palette.get_by_role('option').filter(has_text='Edition 1').tap()
+    expect(phone).to_have_url(base + workspace + '/paths?path=' + path['id'] + '&edition=' + first)
+    expect(phone.get_by_role('article')).to_contain_text('blue rack')
+    expect(button(phone, 'Acknowledge lesson 1')).to_be_visible()
+    # The direct link opens a pinned edition. Return to the path's own
+    # selector to keep exercising the multi-edition browser below.
+    phone.go_back()
     button(phone, 'Text editions').tap()
     expect(phone.get_by_role('article')).to_contain_text('blue rack')
     expect(button(phone, 'Publish text to workspace')).to_have_count(0)

@@ -1,13 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  BookOpen, Bot, CalendarDays, CloudSun, Compass, Dices, FilePlus, GraduationCap, KeyRound, ListTodo, Network, Plug, Search, Settings, type LucideIcon,
-} from 'lucide-react';
+import { CalendarDays, CloudSun, Dices, FilePlus, Search, type LucideIcon } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../stores/app';
-import WorkspaceSearch, { type Command } from './WorkspaceSearch';
-import { customizeBot } from './BotCustomizer';
-import { openGuide } from './onboarding/QuickGuide';
+import WorkspaceSearch from './WorkspaceSearch';
+import type { Command } from './useWorkspaceShortcuts';
 
 export default function CommandPalette({ spaceId }: { spaceId: string }) {
   const [open, setOpen] = useState(false);
@@ -42,7 +39,6 @@ function PaletteDialog({ spaceId, close }: { spaceId: string; close: () => void 
   const space = useApp(s => s.spaces.find(space => space.id === spaceId));
   const role = space?.role;
   const pages = useApp(s => s.pages);
-  const pathsEnabled = useApp(s => s.surfaces.paths);
   const createPage = useApp(s => s.createPage);
 
   // Native modal focus scope also restores the previous field on dismissal.
@@ -55,8 +51,8 @@ function PaletteDialog({ spaceId, close }: { spaceId: string; close: () => void 
   const base = `/app/space/${spaceId}`;
   const openPage = (id: string) => navigate(`${base}/page/${id}`);
   const commands: Command[] = [];
-  const add = (icon: LucideIcon, title: string, run: Command['run']) => {
-    commands.push({ kind: 'command', icon, title, run });
+  const add = (icon: LucideIcon, title: string, run: Command['run'], writes = true) => {
+    commands.push({ kind: 'command', icon, title, run, writes });
   };
 
   const grantedPages = space?.permissions?.includes('pages');
@@ -79,23 +75,7 @@ function PaletteDialog({ spaceId, close }: { spaceId: string; close: () => void 
   const pool = pages.filter(page => page.title);
   if (pool.length) add(Dices, 'Surprise me — open a random page', () => {
     openPage(pool[Math.floor(Math.random() * pool.length)].id);
-  });
-  add(ListTodo, 'My Tasks', () => navigate(`${base}/tasks`));
-  if (pathsEnabled) {
-    add(GraduationCap, 'Learning Paths', () => navigate(`${base}/paths`));
-    add(GraduationCap, 'Practice', () => navigate(`${base}/practice`));
-  }
-  add(Network, 'Graph', () => navigate(`${base}/graph`));
-  add(BookOpen, 'Notebooks', () => navigate(`${base}/notebooks`));
-  add(BookOpen, 'Docs', () => navigate(`${base}/docs`));
-  add(Compass, 'Quick guide and tour', openGuide);
-  add(Bot, 'Customize bot and mascot', customizeBot);
-  if (!space?.permissions || space.permissions.includes('mcpUse'))
-    add(Plug, 'Connect an agent with MCP', () => navigate(`${base}/settings?tab=mcp`));
-  if (!space?.permissions || space.permissions.includes('contentApi'))
-    add(KeyRound, 'Create a Content API key', () => navigate(`${base}/settings?tab=mcp&connect=api`));
-  add(Plug, 'My access and connected apps', () => navigate(`${base}/settings?tab=mcp&connect=access`));
-  add(Settings, 'Settings', () => navigate(`${base}/settings`));
+  }, false);
 
   return (
     <dialog ref={dialog} aria-label="Command palette"
@@ -103,7 +83,7 @@ function PaletteDialog({ spaceId, close }: { spaceId: string; close: () => void 
       onCancel={close}
       onClick={event => { if (event.target === event.currentTarget) close(); }}>
       <WorkspaceSearch spaceId={spaceId} commands={commands} onDismiss={close} />
-      <div className="flex gap-4 border-t border-set-border px-4 py-2.5 text-xs text-set-dim">
+      <div className="hidden gap-4 border-t border-set-border px-4 py-2.5 text-xs text-set-dim md:flex">
         <span>↑↓ Navigate</span><span>↵ Open</span><span className="ml-auto">Ctrl / ⌘ K</span>
       </div>
     </dialog>

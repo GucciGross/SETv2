@@ -214,7 +214,9 @@ For Ollama in the same Compose project use `http://ollama:11434/v1`. Inside the 
 
 ## The rest of the workspace
 
-Switch from **Simple** to **Studio** to see more of the workspace. Press **Ctrl+K** or **Cmd+K** to search and run commands.
+Switch from **Simple** to **Studio** to see more of the workspace. Open the magnifying glass or press **Ctrl+K** or **Cmd+K** to search and run commands. Try **onboarding**, **my bot**, **connections** or **API keys**. Shortcuts follow your workspace permissions.
+
+With Learning Paths on, search for a course by title. A live assignment or a course in progress opens at your next lesson. A completed assignment opens its path. For an assigned edition, choose the numbered result to read that version. Searching and opening a result leave progress unchanged.
 
 - **[Canvas](docs/CANVAS.md)** lets you arrange page cards, images, shapes and text, then guide a class through frames and launch a published H5P activity. Saving shares the board and notes with workspace members.
 - **Pages and databases** support linked handbooks, backlinks, version history, comments, Markdown import and export, and table, board, calendar and gallery views.

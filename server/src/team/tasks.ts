@@ -49,7 +49,7 @@ interface Assignment {
 
 /** Assignments remain visible even when complete or blocked. For other paths
  * only current, accessible progress can qualify a learner to resume. */
-export async function listLearningWork(spaceId: string, userId: string) {
+export async function listLearningWork(spaceId: string, userId: string, titleSearch?: string) {
   const rows = await q<Assignment & { assigned: boolean }>(
     `WITH work AS (
        SELECT lp.id, lp.title, lp.items, lp.space_id, lp.created_at, lp.due_date,
@@ -63,6 +63,7 @@ export async function listLearningWork(spaceId: string, userId: string) {
        LEFT JOIN pages p ON p.space_id = lp.space_id AND p.id::text = (lp.items -> pp.item_index ->> 'pageId')
          AND p.deleted_at IS NULL AND NOT p.is_template
        WHERE lp.space_id = $1 AND ${livePath} AND (lp.assignees ? m.user_id::text OR p.id IS NOT NULL)
+         ${titleSearch ? 'AND strpos(lower(lp.title), lower($3)) > 0' : ''}
        GROUP BY lp.id, m.user_id
      )
      SELECT w.id, w.title, w.assigned, CASE WHEN w.assigned THEN w.due_date::text END AS due_date,
@@ -80,14 +81,33 @@ export async function listLearningWork(spaceId: string, userId: string) {
        ORDER BY step.pos LIMIT 1
      ) upcoming ON true
      WHERE w.assigned OR upcoming.id IS NOT NULL
-     ORDER BY (upcoming.id IS NULL), due_date NULLS LAST, w.created_at, w.id`,
-    [spaceId, userId]
+     ORDER BY ${titleSearch ? 'lower(w.title) = lower($3) DESC,' : ''}
+       (upcoming.id IS NULL), due_date NULLS LAST, w.created_at, w.id ${titleSearch ? 'LIMIT 8' : ''}`,
+    titleSearch ? [spaceId, userId, titleSearch] : [spaceId, userId]
   );
   const paths: Assignment[] = [], started: Assignment[] = [];
   for (const { assigned, ...path } of rows) {
     (assigned ? paths : started).push(path);
   }
   return { paths, started };
+}
+
+/** Reuse My Tasks visibility, progress and snapshot rules. Return destinations
+ * only for this member, without doing a checkbox or practice scan per keystroke. */
+export async function searchMyLearning(spaceId: string, userId: string, title: string) {
+  const [{ paths, started }, editions] = await Promise.all([
+    listLearningWork(spaceId, userId, title),
+    assignedEditions(spaceId, userId, title),
+  ]);
+  const course = ({ id, title, nextIndex, nextPageId, nextPageTitle, done, total }: Assignment) => ({
+    kind: 'course', id, title, nextIndex, nextPageId, nextPageTitle, done, total,
+  });
+  return [
+    ...paths.map(course),
+    ...started.map(course),
+    ...editions.map(({ pathId, editionId, title, number, done, total }) =>
+      ({ kind: 'edition', id: editionId, pathId, title, number, done, total })),
+  ];
 }
 
 interface TaskPage {
