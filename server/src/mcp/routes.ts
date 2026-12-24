@@ -451,7 +451,8 @@ export async function mcpRoutes(app: FastifyInstance) {
 
   // Show only the member's own installations that can run the intended read.
   // Looking up a destination never invokes an agent or a retrieval provider.
-  async function destinations(spaceId: string, userId: string, tool: typeof stepToolName | 'read_page' | 'search_knowledge') {
+  type ReadTool = typeof stepToolName | 'read_page' | 'search_knowledge';
+  async function destinations(spaceId: string, userId: string, ...tools: ReadTool[]) {
     const [mcpRole, aiRole] = await Promise.all([getRole(userId, spaceId, 'mcpUse'), getRole(userId, spaceId, 'aiUse')]);
     const mcp = !config.mcpEnabled ? 'disabled' : mcpRole ? 'enabled' : 'denied';
     const clients = mcp === 'enabled' ? await q(
@@ -460,7 +461,8 @@ export async function mcpRoutes(app: FastifyInstance) {
        LEFT JOIN mcp_clients c ON c.client_id=a.client_id
        WHERE a.space_id=$1 AND a.user_id=$2 AND a.revoked_at IS NULL AND t.status='active'
        ORDER BY t.last_used_at DESC NULLS LAST, a.installed_at DESC`, [spaceId, userId]) : [];
-    const names = clients.filter(c => permitsRead(c, c.scope, tool)).map(c => c.name);
+    // Check all tools on one installation before grouping by display name.
+    const names = clients.filter(c => tools.every(tool => permitsRead(c, c.scope, tool))).map(c => c.name);
     let copilot = 'denied';
     if (aiRole) {
       const selected = await codexSessions.selected(userId).catch(() => null);
@@ -482,29 +484,63 @@ export async function mcpRoutes(app: FastifyInstance) {
       preview: await nextLearningStep({}, { spaceId, userId }) };
   });
 
-  app.get('/spaces/:spaceId/mcp/ask/:kind/:id', async (req, reply) => {
-    const { spaceId, kind, id } = z.object({
-      spaceId: z.string().uuid(), kind: z.enum(['page', 'notebook']), id: z.string().uuid(),
-    }).parse(req.params);
+  const refSchema = z.object({ kind: z.enum(['page', 'notebook']), id: z.string().uuid() });
+  type Ref = z.infer<typeof refSchema>;
+  // Exact IDs only. Previewing one or several sources never reads their
+  // contents, invokes a model or searches an index.
+  async function previewSources(req: FastifyRequest, reply: FastifyReply, spaceId: string, refs: Ref[], single = false) {
     if (!(await requireSpace(req, reply, spaceId))) return;
     if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
     reply.header('Cache-Control', 'private, no-store');
-    const tool = kind === 'page' ? 'read_page' : 'search_knowledge';
-    const options = await destinations(spaceId, req.user!.id, tool);
+    const ids = (kind: Ref['kind']) => refs.filter(ref => ref.kind === kind).map(ref => ref.id.toLowerCase());
+    const pages = ids('page'), books = ids('notebook');
+    const tools: ReadTool[] = [];
+    if (pages.length) tools.push('read_page');
+    if (books.length) tools.push('search_knowledge');
+    const options = await destinations(spaceId, req.user!.id, ...tools);
     if (options.mcp !== 'enabled' && options.copilot === 'denied') {
       return reply.code(403).send({ error: 'Agent access is unavailable.' });
     }
-    // Check identity by ID only. A page title may itself resemble a UUID.
-    // Do not return any source text or run notebook search during preview.
-    const source = kind === 'page'
-      ? await one(`SELECT id, release_id IS NOT NULL AS approved FROM guidance_pages
-          WHERE space_id=$1 AND id=$2 AND NOT superseded AND NOT working_copy AND NOT is_template`, [spaceId, id])
-      : await one(`SELECT n.id, (SELECT count(*)::int FROM sources s
+    const [pageRows, bookRows] = await Promise.all([
+      pages.length ? q<{ id: string; approved: boolean }>(
+        `SELECT id, release_id IS NOT NULL AS approved FROM guidance_pages
+          WHERE space_id=$1 AND id=ANY($2::uuid[]) AND NOT superseded AND NOT working_copy AND NOT is_template`,
+        [spaceId, pages]) : [],
+      books.length ? q<{ id: string; readySources: number }>(
+        `SELECT n.id, (SELECT count(*)::int FROM sources s
             WHERE s.notebook_id=n.id AND s.status='ready' AND EXISTS (
               SELECT 1 FROM chunks c WHERE c.notebook_id=n.id AND c.source_id=s.id)) AS "readySources"
-          FROM notebooks n WHERE n.space_id=$1 AND n.id=$2 AND n.description IS DISTINCT FROM 'Deep research run'`, [spaceId, id]);
-    if (!source) return reply.code(404).send({ error: 'This source is unavailable. Reopen it and check its status.' });
-    return { ...options, source: { kind, ...source } };
+          FROM notebooks n WHERE n.space_id=$1 AND n.id=ANY($2::uuid[]) AND n.description IS DISTINCT FROM 'Deep research run'`,
+        [spaceId, books]) : [],
+    ]);
+    const sources = refs.map(({ kind, id }) => {
+      const found = (kind === 'page' ? pageRows : bookRows).find(row => row.id === id.toLowerCase());
+      return found && { kind, ...found };
+    });
+    if (sources.some(source => !source)) {
+      return reply.code(404).send({ error: 'A source is unavailable. Reopen it and check its status.' });
+    }
+    return single ? { ...options, source: sources[0] } : { ...options, sources };
+  }
+
+  app.get('/spaces/:spaceId/mcp/ask/:kind/:id', async (req, reply) => {
+    const { spaceId, ...ref } = refSchema.extend({ spaceId: z.string().uuid() }).parse(req.params);
+    return previewSources(req, reply, spaceId, [ref], true);
+  });
+
+  app.get('/spaces/:spaceId/mcp/reading-list', async (req, reply) => {
+    const params = z.object({ spaceId: z.string().uuid() }).safeParse(req.params);
+    const parsed = z.object({
+      refs: z.string().max(240).transform(list => list.toLowerCase().split(',').map(ref => {
+        const separator = ref.indexOf(':');
+        return { kind: ref.slice(0, separator), id: ref.slice(separator + 1) };
+      })).pipe(z.array(refSchema).min(1).max(5).refine(refs =>
+        new Set(refs.map(ref => ref.kind + ':' + ref.id)).size === refs.length)),
+    }).strict().safeParse(req.query);
+    if (!params.success || !parsed.success) {
+      return reply.code(400).send({ error: 'Choose one to five different pages or notebooks.' });
+    }
+    return previewSources(req, reply, params.data.spaceId, parsed.data.refs);
   });
 
   // Members can inspect and disconnect their own installations even if the

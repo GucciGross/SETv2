@@ -4,7 +4,7 @@
 const id = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const workspace = new RegExp('^/app/space/' + id + '(?=/|$)');
 const routes = new RegExp('^/(?:page/' + id + '|h5p/' + id + '|notebook/(?:' + id + '|none)/deck/' + id +
-  '|notebook/' + id + '|tasks|paths|practice|settings|pages|notebooks|activity|h5p)$');
+  '|notebook/' + id + '|tasks|paths|practice|settings|pages|notebooks|activity|h5p|inbox|learning|knowledge-health|workflows)$');
 const uuid = new RegExp('^' + id + '$');
 
 export function workspaceLink(value: unknown): string | null {
@@ -31,10 +31,12 @@ export function workspaceLink(value: unknown): string | null {
     if (q.has('alignment')) return base + '?alignment';
   }
   if (route === '/settings') {
+    if (q.get('tab') === 'health') return base + '?tab=health';
     if (q.get('tab') !== 'mcp') return root;
     const tab = q.get('connect');
     return base + '?tab=mcp' + (tab && ['api', 'access', 'sources', 'manage'].includes(tab) ? '&connect=' + tab : '');
   }
+  if (route === '/workflows' && q.get('view') === 'agent') return base + '?view=agent';
   if (route === '/practice') {
     const params = new URLSearchParams();
     if (valid('path')) params.set('path', q.get('path')!);

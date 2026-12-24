@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowRight, AtSign, Bell, BookOpen, CalendarClock, CheckCheck, FileText, Mail, MailOpen,
-  MessageSquare, RefreshCw, ShieldQuestion, type LucideIcon,
+  MessageSquare, RefreshCw, ShieldQuestion, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp, type Space } from '../stores/app';
@@ -158,6 +158,7 @@ function Inbox({ space }: { space: Space }) {
     <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
       <h1 className="set-display text-4xl sm:text-[2.625rem]">Inbox</h1>
       <div className="flex flex-wrap items-center gap-2">
+        <Link className={button} to={base + '/workflows'}><Workflow size={16} aria-hidden/>Workflows</Link>
         {capture && <Link className={button} to={base + '/page/' + capture.id}><FileText size={16} aria-hidden/>Quick captures</Link>}
         <button className={button} type="button" disabled={loading} onClick={() => parts.forEach(r => r.reload())}>
           <RefreshCw className={loading ? 'motion-safe:animate-spin' : ''} size={15} aria-hidden/>Refresh

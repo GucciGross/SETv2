@@ -141,6 +141,7 @@ jobs:
           python3 scripts/inbox-smoke.py
           python3 scripts/system-health-smoke.py
           python3 scripts/learning-dashboard-smoke.py
+          python3 scripts/workflows-smoke.py
           python3 scripts/viewer-controls-smoke.py
           python3 scripts/page-sheets-smoke.py
           python3 scripts/page-autosave-smoke.py

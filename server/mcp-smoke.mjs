@@ -303,6 +303,20 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     undefined, { authorization: 'Bearer ' + token });
   const pageOptions = () => ask('page', askPage.id);
   const bookOptions = () => ask('notebook', askBook.id);
+  const pair = 'notebook:' + askBook.id + ',page:' + askPage.id;
+  const preview = (refs = pair, token = member.token) => http('GET', url + '/mcp/reading-list?refs=' + encodeURIComponent(refs),
+    undefined, { authorization: 'Bearer ' + token });
+  const mixed = await preview();
+  check('mixed handoff checks ordered source identities without exposing content',
+    mixed.status === 200 && mixed.headers.get('cache-control')?.includes('no-store') &&
+    mixed.json.clients.join() === 'Smoke MCP Client' &&
+    mixed.json.sources.map(s => s.kind + ':' + s.id).join() === pair &&
+    mixed.json.sources[0].readySources === 0 && mixed.json.sources[1].approved === false &&
+    !JSON.stringify(mixed.json).includes('Private input') && !JSON.stringify(mixed.json).includes('Sample text'));
+  check('mixed handoff is all-or-nothing, scoped to the member, bounded and unique',
+    (await preview(pair + ',notebook:' + nb.id)).status === 404 && (await preview(pair + ',page:' + askPage.id)).status === 400 &&
+    (await preview(Array.from({ length: 6 }, () => 'page:' + crypto.randomUUID()).join())).status === 400 &&
+    [401, 403].includes((await preview(pair, grant.access_token)).status));
   const options = await pageOptions();
   check('asking about a page returns only connection and source metadata',
     options.status === 200 && options.headers.get('cache-control')?.includes('no-store') &&
@@ -315,6 +329,7 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('an agent token cannot stand in for a member', [401, 403].includes((await ask('page', askPage.id, grant.access_token)).status));
   const restricted = await update(access.version, { aiUse: false });
   check('disabling both channels denies source handoff', (await pageOptions()).status === 403 && (await bookOptions()).status === 403);
+  check('the same restriction covers a mixed handoff', (await preview()).status === 403);
   const learning = () => http('GET', url + '/mcp/learning', undefined, { authorization: 'Bearer ' + member.token }).then(r => r.json);
   check('MCP deny immediately hides the handoff option', (await learning()).mcp === 'denied' && (await learning()).clients.length === 0);
   check('MCP deny blocks current token and new consent',
@@ -363,9 +378,12 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const restrict = allowedTools => http('PATCH', url + '/mcp/agents/' + fresh.installation_id,
     { label: '', policy: 'observe', allowedTools });
   await restrict(['read_page']);
+  check('a page-only client is unavailable for a mixed task', !(await preview()).json.clients.length &&
+    (await preview('page:' + askPage.id)).json.sources[0].id === askPage.id);
   check('a page-only client is not offered for a notebook', (await pageOptions()).json.clients.length === 1 &&
     !(await bookOptions()).json.clients.length);
   await restrict(['search_knowledge']);
+  check('a search-only client is unavailable for a mixed task', !(await preview()).json.clients.length);
   check('a search-only client is not offered for a page', !(await pageOptions()).json.clients.length &&
     (await bookOptions()).json.clients.length === 1);
   await restrict(['list_my_tasks']);
@@ -389,6 +407,7 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     (await http('POST', '/oauth/token', { grant_type: 'refresh_token', refresh_token: fresh.refresh_token })).status === 400 &&
     !(await list()).some(c => c.id === fresh.installation_id) && (await learning()).clients.length === 0 &&
     !(await pageOptions()).json.clients.length && !(await bookOptions()).json.clients.length);
+  check('disconnect clears mixed handoff candidates', !(await preview()).json.clients.length);
 }
 
 // ---------- 11. manifest ----------

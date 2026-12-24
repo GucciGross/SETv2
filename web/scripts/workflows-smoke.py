@@ -1,0 +1,156 @@
+"""Synthetic checklist and agent handoff. No external page or provider."""
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from playwright.sync_api import expect, sync_playwright
+
+base = os.environ.get('SET_WEB_TEST_BASE', 'http://127.0.0.1:5173').rstrip('/')
+assert urlparse(base).hostname in {'localhost', '127.0.0.1'}
+space = '10000000-0000-4000-8000-000000000001'
+root = '/app/space/' + space
+api = '/api/spaces/' + space
+gears = '20000000-0000-4000-8000-000000000002'
+motor = '30000000-0000-4000-8000-000000000003'
+book = '40000000-0000-4000-8000-000000000004'
+now = datetime.now(timezone.utc).isoformat()
+
+
+def exercise(browser, width, fixture):
+    page = browser.new_page(viewport={'width': width, 'height': 945}, reduced_motion='reduce', service_workers='block')
+    page.route_web_socket('**/*', lambda socket: None)
+    page.add_init_script("localStorage.setItem('set_token', 'test-only')")
+    page.add_init_script("localStorage.setItem('set_theme', '" + ('light' if fixture else 'dark') + "')")
+    errors, writes, requests, previews = [], [], [], []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    state = dict(offline=True, ready=0, blocked=False)
+    pages = [dict(id=gears, title='Drive train assembly', parent_id=None, updated_at=now),
+             dict(id=motor, title='Motor test procedure', parent_id=None, updated_at=now)]
+    assignment = dict(id='test', title='Build a rover', nextPageId=gears, nextIndex=1, done=1, total=4)
+    notice = dict(id='comment', type='comment', read=False, payload=dict(spaceId=space, pageId=gears,
+                  pageTitle=pages[0]['title'], fromName='Sam'), createdAt=now)
+
+    def transport(route):
+        req, url = route.request, urlparse(route.request.url)
+        if url.netloc != urlparse(base).netloc:
+            return route.abort()
+        p = url.path
+        if not p.startswith('/api/'):
+            return route.continue_()
+        requests.append(p)
+        if req.method != 'GET':
+            writes.append((req.method, p))
+        if p == api + '/inbox':
+            if state['offline']:
+                return route.fulfill(status=503)
+            return route.fulfill(json=dict(notifications=[notice], next=None))
+        if p == api + '/mytasks':
+            return route.fulfill(json=dict(tasks=[
+                dict(pageId=motor, pageTitle=pages[1]['title'], index=1, text='Check wheel alignment'),
+                dict(pageId=gears, pageTitle=pages[0]['title'], index=1, text='Measure the axle length')],
+                paths=[assignment], completedToday=0))
+        if p == api + '/mcp/reading-list':
+            refs = parse_qs(url.query)
+            previews.append(refs)
+            assert list(refs) == ['refs']
+            if state['blocked']:
+                return route.fulfill(status=403)
+            checked = []
+            for ref in refs['refs'][0].split(','):
+                kind, source = ref.split(':')
+                assert source in {gears, motor, book}
+                if kind == 'page':
+                    checked.append(dict(kind=kind, id=source, approved=source == motor))
+                else:
+                    checked.append(dict(kind=kind, id=source, readySources=state['ready']))
+            return route.fulfill(json=dict(copilot='workspace', clients=['Lab assistant'], mcp='enabled', sources=checked))
+        return route.fulfill(json=dict(user=dict(id='member', name='Casey', email='member@example.invalid',
+            onboarding=dict(welcomed=True)), spaces=[dict(id=space, name='Robotics lab', role='viewer', kind='team',
+            permissions=[])], settings=dict(surfaces=dict(paths=True)), pages=pages,
+            notebooks=[dict(id=book, title='Bench test notes', source_count=2, chunk_count=1)],
+            tasks=[], paths=[], subjects=[], activities=[], notifications=[], databases=[], providers=[], presets=[],
+            available=False, agents=dict(set_guide={})))
+
+    def shot(name):
+        assert main.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
+        if folder := os.environ.get('SET_DESIGN_SCREENSHOTS'):
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(Path(folder) / (name + '-' + str(width) + '.png')), animations='disabled')
+
+    page.route('**/*', transport)
+    path = '/scripts/fixtures/copilot-controls.html?workflows' if fixture else root + '/workflows'
+    page.goto(base + path, wait_until='domcontentloaded')
+    main = page.locator('main')
+    button = lambda name: main.get_by_role('button', name=name, exact=True)
+    expect(button('Run plan')).to_be_visible(timeout=45000)
+    if not fixture:
+        expect(button('Ask across sources')).to_have_count(0)
+        expect(main.get_by_text('Knowledge health')).to_have_count(0)
+    button('Run plan').click()
+    expect(main.get_by_role('alert')).to_contain_text('Unread updates')
+    expect(button('Copy checklist')).to_have_count(0)
+    state['offline'] = False
+    button('Retry').click()
+    expect(main).to_contain_text('Sam commented on')
+    expect(main).to_contain_text('Build a rover')
+    main.get_by_role('checkbox', name='Measure the axle length', exact=False).uncheck()
+    shot('checklist')
+    with page.expect_download() as saved:
+        button('Download text').click()
+    result = saved.value.path().read_text(encoding='utf-8')
+    assert 'Measure the axle length' not in result and 'Check wheel alignment' in result
+    assert 'test-only' not in result and root + '/page/' + gears + '?path=test&step=1' in result
+    if fixture:
+        assert not page.evaluate('controlsFixture.calls.length')
+        button('Ask about 2 pages').click()
+        expect(main).to_contain_text('2 of 5 selected')
+        assert not previews
+        button('Notebooks').click()
+        button('Bench test notes').click()
+        expect(button('Check sources and access')).to_be_disabled()
+        main.get_by_role('textbox', name='What should the agent look for?', exact=False).fill('Which checks changed before the next build?')
+        button('My plan').click()
+        expect(main.get_by_role('checkbox', name='Measure the axle length', exact=False)).not_to_be_checked()
+        button('Ask across sources').click()
+        expect(main.get_by_role('textbox', name='What should the agent look for?', exact=False)).to_have_value(
+            'Which checks changed before the next build?')
+        expect(main).to_contain_text('3 of 5 selected')
+        assert not previews
+        button('Check sources and access').click()
+        expect(main).to_contain_text('no indexed sources')
+        expect(button('Copy question')).to_have_count(0)
+        state['ready'] = 2
+        state['blocked'] = True
+        button('Retry').click()
+        expect(main).to_contain_text('Check your agent access')
+        expect(button('Send to workspace Copilot')).to_have_count(0)
+        state['blocked'] = False
+        button('Retry').click()
+        expect(main).to_contain_text('Lab assistant')
+        shot('ask')
+        main.get_by_text('Preview prompt', exact=True).click()
+        prompt = main.locator('code').inner_text()
+        assert 'search_knowledge' in prompt and 'approved edition' in prompt and prompt.count('read_page') == 2
+        assert 'Check wheel' not in prompt and 'Bench test notes' not in prompt and 'test-only' not in prompt
+        assert not page.evaluate('controlsFixture.calls.length')
+        button('Send to workspace Copilot').click()
+        page.wait_for_function('controlsFixture.calls.length === 1')
+        assert page.evaluate('controlsFixture.calls[0].messages.at(-1).content') == prompt
+    else:
+        main.get_by_role('checkbox', name='Unread updates').uncheck()
+        button('Save choices').click()
+        page.reload(wait_until='domcontentloaded')
+        expect(main.get_by_role('checkbox', name='Unread updates')).not_to_be_checked(timeout=30000)
+        assert not any('reading-list' in p or 'knowledge-health' in p for p in requests)
+    assert not errors, errors
+    assert not writes, writes
+    page.close()
+
+
+with sync_playwright() as pw:
+    for engine, width, fixture in [('chromium', 1360, True), ('webkit', 390, False)]:
+        client = getattr(pw, engine).launch()
+        exercise(client, width, fixture)
+        client.close()
+        print('PASS', engine, 'workflows, private plan, handoff role, retry and explicit send')

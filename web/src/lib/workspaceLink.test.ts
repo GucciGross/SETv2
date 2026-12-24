@@ -12,7 +12,8 @@ it('keeps the specific workspace, occurrence, release and safe view options', ()
   for (const view of ['', '/page/' + page, '/paths#' + path, '/tasks?release=' + page,
     '/paths?path=' + path + '&edition=' + page, '/practice?path=' + path + '&view=plan&filter=again',
     '/notebook/none/deck/' + page, '/notebook/' + page, '/notebook/' + page + '?source=' + path, '/paths?alignment', '/h5p/' + page,
-    '/settings?tab=mcp&connect=api']) {
+    '/settings?tab=mcp&connect=api', '/settings?tab=health', '/inbox', '/learning', '/knowledge-health',
+    '/workflows', '/workflows?view=agent']) {
     expect(workspaceLink(space + view)).toBe(space + view);
   }
   expect(workspaceLink(lesson + '&extra=ignored')).toBe(lesson);
@@ -25,6 +26,8 @@ it('rejects non-workspace destinations and rebuilds known routes without activat
     expect(workspaceLink(input)).toBeNull();
   }
   expect(workspaceLink(space + '/paths?import&token=demo')).toBe(space + '/paths');
+  expect(workspaceLink(space + '/workflows?view=agent&question=private')).toBe(space + '/workflows?view=agent');
+  expect(workspaceLink(space + '/inbox?token=demo')).toBe(space + '/inbox');
   const book = space + '/notebook/' + page;
   expect(workspaceLink(book + '?source=../other')).toBe(book);
   expect(workspaceLink(book + '?source=' + path + '&token=ignored')).toBe(book + '?source=' + path);

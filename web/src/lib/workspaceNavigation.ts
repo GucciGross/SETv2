@@ -29,7 +29,7 @@ export function initialWorkspace(spaces: Space[], requested?: string | null, use
  * out of breadcrumbs, even while their titles are still loading. */
 const sections: Record<string, string> = {
   page: 'pages', 'knowledge-health': 'pages', db: 'databases', notebook: 'notebooks', model: 'models',
-  practice: 'tasks', learning: 'tasks',
+  practice: 'tasks', learning: 'tasks', workflows: 'inbox',
 };
 const titles: Record<string, string> = {
   '': 'Home', pages: 'Pages', graph: 'Graph', databases: 'Databases',
@@ -47,6 +47,7 @@ export function workspaceSection(path: string) {
 
 export function workspaceTitle(path: string, search: string) {
   if (path === 'learning') return 'My learning';
+  if (path === 'workflows') return 'Workflows';
   if (path === 'practice') return new URLSearchParams(search).get('view') === 'plan' ? 'Review plan' : 'Practice';
   const section = workspaceSection(path);
   return Object.hasOwn(titles, section) ? titles[section] : 'Workspace';

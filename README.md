@@ -46,11 +46,19 @@ This setup is for a trusted local machine. Read [Operating SET](#operating-set) 
 5. **Play before publishing.** Select **Review game**, try a wrong answer, check the correction and use the phone preview. Choose **Publish saved draft** when ready. If game creation fails, the path is still saved. Retry from **Activities → Make a game**.
 6. **Assign the path.** Pick members and an optional due date. They find the assignment in **My Tasks**. Use **Team progress** to see completion by learner or by lesson.
 
+### Get oriented
+
+Open **Quick guide** from Home or the sidebar. Pick a workspace and a goal, then follow three steps on the actual screens. You can collapse the hints, stop at any time or turn off **Show steps as I go**. Return to **Quick guide** to repeat a goal or choose **Replay tour**. Select your bot to customize its look, celebrations and reply style.
+
+**Inbox** brings together updates, learning deadlines and pending Copilot decisions for the current workspace. Open the original chat to make a decision. For a checklist you can take with you, try **Inbox → Workflows → My plan**. Select the inputs, choose **Run plan**, then remove anything you want to leave out. Copying or downloading includes the selected text and workspace links. **Save choices** remembers which inputs to read on this device. The checklist runs only when you ask.
+
 ### Find the next lesson
 
 Open **Home** in your team workspace. Your bot greets you beside the next assignment, practice review or lesson in progress. The main button returns you to the lesson. **My Tasks** has the full schedule, including procedure checks. If you land in a personal workspace, select the team on Home or use **Quick guide**. SET remembers your choice in this browser. You can also follow a shared lesson link through sign-in.
 
-With Learning Paths on, **Ask an agent** previews one learning suggestion in SET. Open it directly, copy the question for an authorized client or choose **Send to Copilot** to ask in your current chat. Previewing alone makes no model request. The question requests a single tool call and leaves the agent’s existing permissions unchanged.
+With Learning Paths on, **My Tasks → My learning** shows your next step, topic progress and seven days of recorded lessons, quiz submissions and procedure checks in your local time zone. Select a day for details. The optional goal stays on this device. Undoing a live completion can change the chart. A submission counts as activity even if it needs grading. Open a topic to see the source or assignment behind its current status.
+
+**Ask an agent** previews one learning suggestion in SET. Open it directly, copy the question for an authorized client or choose **Send to Copilot** to ask in your current chat. Previewing alone makes no model request. The question requests a single tool call and leaves the agent’s existing permissions unchanged.
 
 ### Keep a procedure current
 
@@ -160,7 +168,11 @@ Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/
 
 ### Connect agents with MCP
 
+Choose **Connections → Agents → Guided setup**. Select your app, follow the sign-in instructions and choose the installation you just authorized. Send the test prompt from that app. Match its installation ID with the one in SET. You can review or disconnect the installation under **My access**. For a script, open **Connections → API** and follow the [Content API guide](docs/CONTENT_API.md).
+
 On a saved page or a notebook with indexed sources, choose **Ask an agent**. Try **Explain**, **Checklist** or **Quiz me**. Enter a topic for a notebook. **Preview prompt** shows the instructions and source ID before you copy them to a connected app or send them to Copilot. Setup opens in a separate tab so you can return to your question.
+
+For multiple sources, open **Inbox → Workflows → Ask across sources**. Choose up to five pages or notebooks, enter your question and choose **Compare**, **Summarize** or **Checklist**. **Check sources and access** checks source availability and connected apps inside SET. A mixed list requires both `read_page` and `search_knowledge` on one installation. Preview the prompt before you copy or send it. The prompt includes your question and source IDs. The receiving agent can retrieve content under its own permissions. Verify the citations before relying on the answer.
 
 Give your agent the [SET agent instructions](web/public/SET-AGENT.md) and your MCP endpoint. The file includes Hermes and Codex setup, a read-only permission check, example workflows and a searchable tool index. Download it from `/SET-AGENT.md` on your SET web server.
 
@@ -231,6 +243,8 @@ The [workspace action catalog](docs/WORKSPACE_ACTIONS.md) lists API and MCP cove
 The [Content API](docs/CONTENT_API.md) supports scoped access to Markdown pages, text courses, personal lesson receipts and the shared canvas. Discover its OpenAPI contract at `/api/v1/openapi.json`. The [standalone example](examples/content/) embeds a Markdown editor and lesson reader in a Python-hosted app. Operators can also opt a workspace into [signed publication and receipt events](docs/EVENTS.md).
 
 ## Operating SET
+
+Workspace owners can open **Settings → System health** for a read-only report and a summary they can review before sharing. Configuration checks cannot establish that a backup can be restored or a remote service is reachable. Page editors can use **Pages → Knowledge health** to review missing links, duplicate titles, older pages and failed sources. A review leaves the originals unchanged.
 
 New attachments use local storage by default. Operators can configure [private S3-compatible storage](docs/ATTACHMENT_STORAGE.md) for one workspace or as the managed default. Back up remote objects separately. Existing files stay in their original store.
 

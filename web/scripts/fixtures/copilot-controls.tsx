@@ -9,6 +9,7 @@ import { Observable } from 'rxjs';
 import { AppShellInner } from '../../src/components/AppShell';
 import SettingsView from '../../src/views/SettingsView';
 import DashboardView from '../../src/views/DashboardView';
+import WorkflowsView from '../../src/views/WorkflowsView';
 import PathsView from '../../src/views/PathsView';
 import MyTasksView from '../../src/views/MyTasksView';
 import { PagesList } from '../../src/views/ListsView';
@@ -22,10 +23,10 @@ const style = document.createElement('style'); style.textContent = styles; docum
 const spaceId = '10000000-0000-4000-8000-000000000001';
 const params = new URLSearchParams(location.search);
 const training = params.has('paths') || params.has('tasks');
-const startAt = params.has('settings') ? '/settings' : params.has('paths') ? '/paths' : params.has('tasks') ? '/tasks' : '';
+const startAt = params.has('workflows') ? '/workflows' : params.has('settings') ? '/settings' : params.has('paths') ? '/paths' : params.has('tasks') ? '/tasks' : '';
 const fixture = (window as any).controlsFixture = { calls: [] as any[], nextRun: '' as string, stoppedTracks: 0, permissionRequests: 0, deferPermission: false, denyPermission: false, grant: () => {}, hideMascot: () => {}, studio: () => {} };
 useApp.setState({ currentSpaceId: spaceId, user: { id: 'tester', name: 'Test author', email: 'tester@example.invalid', onboarding: { welcomed: true }, mascot: { ...DEFAULT_MASCOT, enabled: false } } as any, spaces: [{ id: spaceId, name: 'Robotics lab', kind: 'team', icon: '', role: params.has('viewer') ? 'viewer' : training ? 'editor' : 'owner' }], shellMode: 'simple' });
-if (training) void useApp.getState().loadPages(spaceId);
+if (training || params.has('workflows')) void useApp.getState().loadPages(spaceId);
 fixture.hideMascot = () => useApp.setState(s => ({ user: { ...s.user, mascot: { ...DEFAULT_MASCOT, enabled: false } } as any }));
 fixture.studio = () => useApp.getState().setShellMode('studio');
 class FixtureAgent extends AbstractAgent {
@@ -121,6 +122,7 @@ function Shell() {
 const router = createMemoryRouter(createRoutesFromElements(
   <Route element={<Shell />}>
     <Route path="/app/space/:spaceId" element={<AppShellInner />}>
+      <Route path="workflows" element={<WorkflowsView />} />
       {training && <Route path="paths" element={<PathsView />} />}
       {training && <Route path="tasks" element={<MyTasksView />} />}
       {training && <Route path="pages" element={<PagesList />} />}
