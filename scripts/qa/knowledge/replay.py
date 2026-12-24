@@ -29,7 +29,7 @@ def run(t):
     exchange(issue)
     failure = t.call(owner, links)["links"][0]
     assert failure["syncedAt"] == success["syncedAt"] and len(failure["issues"]) == 1
-    tab = t.tab("/settings?tab=mcp&showMemory=1")
+    tab = t.tab("/settings?tab=mcp&connect=sources&showMemory=1")
     tab.get_by_text("Review 1 issue", exact=False).click()
     expect(tab.get_by_text("Locker count · conflict")).to_be_visible()
     t.capture(tab, "connector-conflict")
@@ -97,7 +97,7 @@ def run(t):
         assert result["conflicts"] == failed["confirm"]["conflicts"]
         assert [e["resourceId"] for e in result["events"]] == [late["id"]]
     print("PASS  Replayed twice with four stable event IDs, an edit, rename, deletion and one unchanged file. No echo.")
-    tab = t.tab("/settings?tab=mcp")
+    tab = t.tab("/settings?tab=mcp&connect=manage")
     form = tab.locator("form").filter(has_text=rid[:8])
     expect(form.get_by_text("1 conflict", exact=False)).to_be_visible()
     tab.get_by_role("heading", name="Workspace agents").evaluate("e => e.scrollIntoView({block:'start'})")

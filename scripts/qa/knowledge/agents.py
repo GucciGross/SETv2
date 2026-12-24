@@ -104,6 +104,7 @@ def test(t):
     print("PASS  Collection, approval and tool limits enforced on direct REST calls. Edit attributed to the installation.")
     with watch(t, first) as stopped, watch(t, second) as active:
         tab = t.tab("/settings?tab=mcp", height=900)
+        tab.get_by_role("navigation", name="Connection options").get_by_role("link", name="Manage", exact=True).click()
         control = tab.locator("form").filter(has_text=left[:8])
         expect(control).to_be_visible()
         control.locator("select").select_option("paused")
