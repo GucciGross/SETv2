@@ -7,6 +7,7 @@ import {
 import { api, ApiError } from '../lib/api';
 import { useApp, type Space } from '../stores/app';
 import { useApiResource } from '../lib/useApiResource';
+import { useInboxRefresh } from '../lib/useInboxRefresh';
 import { useProcedureSchedule, useScheduleRefresh } from '../lib/procedureSchedule';
 import { type TaskList } from '../lib/learningCalendar';
 import { type AgendaItem } from '../lib/homeAgenda';
@@ -28,16 +29,6 @@ const button = 'set-btn-ghost inline-flex min-h-11 items-center justify-center g
 const link = 'inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-set-accent hover:underline';
 const icons: Record<string, LucideIcon> = { mention: AtSign, comment: MessageSquare, assigned: BookOpen, procedure_review: ShieldQuestion };
 const time = (value: string | number) => new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-
-function useInboxRefresh(open: boolean, interval: number, reload: () => void) {
-  useEffect(() => {
-    if (!open) return;
-    const refresh = () => { if (!document.hidden) reload(); };
-    const timer = window.setInterval(refresh, interval);
-    window.addEventListener('focus', refresh);
-    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); };
-  }, [open, interval, reload]);
-}
 
 function Retry({ label, reload }: { label: string; reload: () => void }) {
   return <p role="alert" className="flex flex-wrap items-center gap-x-3 text-sm">

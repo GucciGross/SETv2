@@ -253,6 +253,25 @@ def exercise(browser, width, owner):
         state['empty'] = False
         page.goto(base + root, wait_until='domcontentloaded')
         expect(button('Ask about learning')).to_be_visible(timeout=30000)
+        mailbox = main.get_by_role('region', name='Agent work')
+        expect(mailbox.get_by_role('listitem')).to_have_count(2)
+        recent = mailbox.get_by_role('link').filter(has_text=work[0]['summary'])
+        expect(recent).to_have_attribute('href', root + '/inbox?view=agents&requestId=a')
+        expect(mailbox).not_to_contain_text(work[0]['instructions'])
+        expect(mailbox).not_to_contain_text(work[0]['reply'])
+        expect(mailbox).not_to_contain_text(work[2]['summary'])
+        shot('mailbox')
+        state['agent_error'] = 503
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(mailbox.get_by_role('alert')).to_contain_text('Couldn’t refresh')
+        expect(recent).to_have_count(0)
+        state['agent_error'] = 0
+        mailbox.get_by_role('button', name='Retry').click()
+        expect(recent).to_be_visible()
+        state['agent_error'] = 403
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(mailbox).to_have_count(0)
+        state['agent_error'] = 0
         main.get_by_role('link', name='Assign to agent').click()
         field = main.get_by_role('textbox', name='Instructions for Safety desk')
         expect(field).to_be_visible()
@@ -286,7 +305,15 @@ def exercise(browser, width, owner):
         expect(main).to_contain_text('Check the inspection sheet.')
         expect(button('Copy agent prompt')).to_have_count(0)
         shot('complete')
+        page.goto(base + root, wait_until='domcontentloaded')
+        delivery = mailbox.get_by_role('link').filter(has_text=sent[0]['summary'])
+        expect(delivery).to_contain_text('Completed')
+        delivery.click()
+        expect(main).to_contain_text('Check the inspection sheet.')
     else:
+        page.goto(base + root, wait_until='domcontentloaded')
+        expect(main.get_by_role('navigation', name='Workspace shortcuts')).to_be_visible(timeout=30000)
+        expect(main.get_by_role('region', name='Agent work')).to_have_count(0)
         page.goto(base + root + '/inbox?view=agents&new=1', wait_until='domcontentloaded')
         expect(main.get_by_role('heading', name='Inbox')).to_be_visible(timeout=30000)
         expect(main.get_by_role('link', name='Assign to agent')).to_have_count(0)

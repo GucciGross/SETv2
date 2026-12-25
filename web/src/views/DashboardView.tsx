@@ -14,6 +14,7 @@ import AssignmentLink from '../components/AssignmentLink';
 import { useApp } from '../stores/app';
 import { agentTaskPath, hasAgentWork } from '../lib/inbox';
 import { rememberWorkspace } from '../lib/workspaceNavigation';
+import AgentMailbox, { useAgentPreview } from '../components/AgentMailbox';
 import HomeGreeting from '../components/HomeGreeting';
 import RecentWork from '../components/RecentWork';
 import { useRecentWork } from '../lib/useRecentWork';
@@ -148,6 +149,8 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   const space = spaces.find((s) => s.id === spaceId);
   const canWrite = space?.role === 'owner' || space?.role === 'editor';
   const base = '/app/space/' + spaceId;
+  const current = useApp(s => s.currentSpaceId === spaceId && s.user?.id === userId);
+  const agentPreview = useAgentPreview(current && hasAgentWork(space) ? spaceId : null);
   const teams = space?.kind === 'personal' ? spaces.filter(s => s.kind === 'team' && (!s.cloud || s.cloud.active)) : [];
   const refresh = () => {
     reload();
@@ -155,6 +158,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
     brief.reload();
     usage.reload();
     activity.reload();
+    agentPreview.reload();
     catalog.refresh();
     return useApp.getState().loadPages(spaceId).catch(() => undefined);
   };
@@ -178,7 +182,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   const greeting = !waiting && !incomplete && list
     ? returning && !hasLearning ? 'Here’s what you opened last on this device.' : botGreeting(focus, agenda, list, pathsEnabled, canWrite)
     : undefined;
-  const compact = hasLearning && !practice && !started.length && !taskItems.length && !returning && !history.paused;
+  const compact = hasLearning && !agentPreview.items.length && !practice && !started.length && !taskItems.length && !returning && !history.paused;
   // A daily suggestion can point straight back to the lesson already in focus.
   // Preserve another occurrence of the same page on a different path or step.
   const daily = brief.data?.brief;
@@ -309,6 +313,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
                 ))}
               </section>
             )}
+            <AgentMailbox preview={agentPreview} base={base} artwork={scenery.scene !== 'off'} ago={ago}/>
             <RecentWork history={history} base={base} scene={!hasLearning && !waiting ? scenery.scene : undefined}/>
           </div>
           <div className={compact
