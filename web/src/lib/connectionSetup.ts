@@ -119,6 +119,13 @@ export function setupRequest(address: Address, task: FirstTask, spaceId?: string
   ].join(' ');
 }
 
+// Only use the paired route returned by this workspace's Relay status.
+// Neither a device key nor the contents of a setup field belong in chat.
+export function relaySetupRequest(origin: string, spaceId: string) {
+  if (!spaceId || !/^https:\/\/[0-9a-f]{32}\.(?:[a-z0-9-]+\.)+[a-z0-9-]+$/.test(origin)) return '';
+  return setupRequest({ origin, endpoint: mcpEndpoint(origin), local: false, alias: false, privateNetwork: false }, 'check', spaceId);
+}
+
 export type AgentTask = { name: string; title: string; tool: string; description: string; request: string };
 
 export function taskRequest(id: string, task: AgentTask, canCheck: boolean) {

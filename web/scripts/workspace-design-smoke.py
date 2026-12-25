@@ -192,6 +192,84 @@ with sync_playwright() as p:
         else:
             expect(main.get_by_text('A workspace owner can pair', exact=False)).to_be_visible()
             expect(setup).to_have_count(0)
+        # No external Relay, Cloud or OAuth requests. An operator grants access separately.
+        relay_origin = 'https://' + 'a' * 32 + '.relay.example.test'
+        relay_status = dict(owner=owner, enabled=True, manage=owner, browser=owner, mcp=True,
+                            write=owner, events=[], devices=[], mobile=False,
+                            link=dict(url=relay_origin, state='Online', features=dict(mcp=True, browser=True)))
+        relay_calls = []
+        relay_mocks = {'failed': True}
+
+        def connected_relay(r):
+            assert r.request.method == 'GET'
+            if relay_mocks['failed']:
+                return r.fulfill(status=503)
+            return r.fulfill(json=relay_status)
+
+        def device_key(r):
+            relay_calls.append(r.request.post_data_json)
+            return r.fulfill(json={'key': 'synthetic-device-only'})
+
+        page.route('**/api/spaces/*/relay', connected_relay)
+        page.route('**/api/spaces/*/relay/devices', device_key)
+        page.goto(root + '/settings?tab=relay', wait_until='domcontentloaded')
+        relay = main.get_by_role('region', name='Remote access', exact=True)
+        expect(relay.get_by_role('alert')).to_contain_text('Couldn’t check the Relay connection.')
+        expect(relay.get_by_role('button', name='Create MCP key')).to_have_count(0)
+        relay_mocks['failed'] = False
+        relay.get_by_role('button', name='Try again').click()
+        expect(relay.get_by_text('Online', exact=True)).to_be_visible()
+        page.evaluate("""() => Object.defineProperty(navigator, 'clipboard', {value: {
+            writeText: async text => { window.copied = text; }
+        }})""")
+        if owner:
+            expect(relay.get_by_role('button', name='Create browser code')).to_be_disabled()
+            relay.get_by_role('button', name='MCP agent').click()
+        else:
+            expect(relay.get_by_role('button', name='MCP agent')).to_have_count(0)
+            expect(relay.get_by_text('Workspace channels', exact=True)).to_have_count(0)
+        relay.get_by_role('button', name='Copy remote MCP address').click()
+        assert page.evaluate('window.copied') == relay_origin + '/api/mcp'
+        request_button = relay.get_by_role('button', name='Copy remote setup request')
+        if owner:
+            request_button.click()
+            request = page.evaluate('window.copied')
+            assert relay_origin + '/api/mcp' in request and space in request
+            assert 'mcp:read only' in request and 'mcp:write' not in request and 'Bearer' not in request
+            expect(relay.get_by_role('button', name='Create MCP key')).to_have_count(0)
+            page.set_viewport_size({'width': 1280, 'height': 900})
+            relay.get_by_text('Connect a device', exact=True).evaluate("e=>e.scrollIntoView({block:'center'})")
+            capture(page, 'remote-setup')
+            relay.get_by_text('Use a bearer key instead', exact=True).click()
+        else:
+            expect(request_button).to_have_count(0)
+        writes = relay.get_by_role('checkbox', name='Allow MCP writes within my permissions')
+        expect(writes).to_have_count(int(owner))
+        if owner:
+            expect(writes).not_to_be_checked()
+        assert not relay_calls
+        page.set_viewport_size({'width': 320, 'height': 822})
+        name = relay.get_by_role('textbox', name='Device or client name')
+        name.fill(' Kit ')
+        name.evaluate("e=>e.scrollIntoView({block:'center'})")
+        assert relay.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+        capture(page, 'remote-device-' + role)
+        relay.get_by_role('button', name='Create MCP key').click()
+        expect(relay.get_by_label('MCP bearer key · 30 days')).to_have_value('synthetic-device-only')
+        assert relay_calls == [dict(kind='mcp', label='Kit', write=False)]
+        relay.get_by_role('button', name='Hide', exact=True).click()
+        expect(relay.get_by_label('MCP bearer key · 30 days')).to_have_count(0)
+        assert 'synthetic-device-only' not in page.evaluate('JSON.stringify([localStorage, sessionStorage, window.copied])')
+        relay_mocks['failed'] = True
+        relay.get_by_role('button', name='Refresh status').click()
+        expect(relay.get_by_role('alert')).to_be_visible()
+        expect(relay.get_by_text('Online', exact=True)).to_have_count(0)
+        relay_mocks['failed'] = False
+        relay_status['link']['state'] = 'Connecting'
+        relay.get_by_role('button', name='Try again').click()
+        expect(relay.get_by_text('Connecting', exact=True)).to_be_visible()
+        expect(request_button).to_have_count(0)
+        assert len(relay_calls) == 1
         # Workspace settings must reflect grants and preserve the typed confirmation.
         account_deletes, exports = [], []
         page.on('request', lambda r: account_deletes.append(r) if r.method == 'DELETE' and r.url.endswith('/users/me') else None)

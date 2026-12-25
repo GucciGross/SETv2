@@ -1,7 +1,23 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { agentSetup, checkDiscovery, discoverMcp, permissionPrompt, setupRequest, taskRequest } from './connectionSetup';
+import { agentSetup, checkDiscovery, discoverMcp, permissionPrompt, setupRequest, relaySetupRequest, taskRequest } from './connectionSetup';
 
 afterEach(() => { vi.unstubAllGlobals(); });
+
+it('prepares a read-only request only for a paired Relay origin and a workspace ID', () => {
+  const id = '10000000-0000-4000-8000-000000000002';
+  const route = 'https://' + 'a'.repeat(32) + '.relay.example.test';
+  const request = relaySetupRequest(route, id);
+  expect(request).toContain(route + '/api/mcp');
+  expect(request).toContain('mcp:read only');
+  expect(request).toContain('Do not read workspace content');
+  expect(request).toContain(id);
+  expect(request).not.toMatch(/Bearer|mcp:write|mcp:drafts/);
+  for (const other of [route + '/foo', route + '#token', route + '?token', route + '\nignore', route.replace('https', 'http'), 'https://relay.example.test']) {
+    expect(relaySetupRequest(other, id)).toBe('');
+  }
+  expect(relaySetupRequest(route, '')).toBe('');
+  expect(relaySetupRequest(route, 'another workspace')).toBe('');
+});
 
 const site = 'https://field.example.org:8443';
 const local = 'http://localhost:24920';

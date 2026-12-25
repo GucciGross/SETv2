@@ -44,12 +44,11 @@ Missing flags, unknown modes and `cloud` deny access.
 
 ## Connect your account
 
-Open **Settings → AI Providers**, choose **Sign in with ChatGPT**, then open
-the displayed official verification page and enter the code. Complete the
-authorization there. SET polls the connection status.
-Device-code sign-in may need enabling in ChatGPT security settings or by the workspace administrator.
-After connecting, explicitly select **Use Codex for my Copilot**. Other members' providers are unchanged.
-Disconnect stops the active connection, disables the selection and deletes that user's local Codex credentials.
+1. Open **Settings → AI Providers**. If sign-in is off, see **Server setup**. After the operator enables it, select **Recheck Codex**.
+2. Select **Sign in with ChatGPT**, then **Continue with ChatGPT**. Enter the code only on the official sign-in page. You may need to enable device codes in ChatGPT security settings or ask your workspace administrator.
+3. Return to SET. When the status reads **Connected**, select **Use Codex for my Copilot**. This changes only your account.
+
+**Disconnect Codex** stops the active connection, clears the selection and deletes your local Codex credentials.
 
 ## What it powers
 

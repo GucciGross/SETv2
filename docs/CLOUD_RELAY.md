@@ -118,11 +118,19 @@ The relay operator (Cloud or standalone) serves `GET /api/relay/status`. A 404 t
 | Browser | Name the device, create a browser code and enter it on the paired HTTPS site. Codes last ten minutes and work once. The tab holds a session for up to 30 days. | Active membership, session version and browser grant. Page edits check authoring rights, collection restrictions and the page revision. Work decisions check the recipient, current version and agent policy. |
 | Mobile | Grant both Mobile and SET Connect. Scan a fresh QR in SET Connect to pick up the route. Use the phone controls to review or revoke a device. | Encrypted SET Connect envelopes, device key, workspace binding and current permissions. The short numeric code is local only. A configured standalone Connect relay remains the fallback when Cloud Relay is off. |
 | Slack | Keep the [Hermes plugin and signed binding](HERMES_SLACK.md). For remote Hermes set `SET_ORIGIN` to the paired origin. For links enable Browser too. | Owners can approve requests. Other members need **Use SET in Slack** for their personal workspace card. Remote access also requires **Use Slack through Relay**. Slack actions check the signature, time, nonce, team, member, DM and version. Open long approvals in the browser to read the entire request. |
-| MCP | Use `https://<route>.relay.example.net/api/mcp`. Grant both MCP and Connect MCP clients. Create a bearer key locally, or enable Browser too for OAuth consent. | Workspace and sponsor, read or write scope, MCP server setting, agent policy, tool list and live token status. Review clients in **Connections & MCP**. |
+| MCP | Grant **MCP** and **Connect MCP clients**. Enable **Browser** for OAuth. Use the **Remote MCP address** shown in SET. | Workspace and sponsor, read or write scope, MCP server setting, agent policy, tool list and live token status. Review clients in **Connections & MCP**. |
 
 The remote browser is a focused workspace view. It includes the agent inbox, full approval details, Markdown pages, live learning paths and notebook summaries. Manage accounts, integrations, roles and personal Codex sessions locally. A Slack link identifies a destination and grants no access on its own. Older cards retain their original links. A private HTTPS address with `APP_URL` also supports Slack links for users on that network.
 
-Relay MCP supports JSON-RPC over HTTP POST. Automatic setup uses discovery, dynamic registration, authorization code with S256 PKCE, a paired browser and explicit consent. The user can reduce a write request to read only. Check the full callback address before approving. OAuth and manually issued keys expire in 30 days. Reconnect to renew. Private draft scopes, refresh grants, batch calls and event streams are unavailable over Relay. Use direct SET for clients that need those features.
+### Connect a remote agent
+
+1. Open **Remote access** on the self-host. Check the relay address and wait for **Online**. Choose **MCP agent** if the browser option is also available.
+2. With Browser and MCP access, select **Copy remote setup request**. Paste the request into your agent. It asks for a read-only permission check and includes the workspace ID and public endpoint. Keep pairing codes and keys private.
+3. Pair the consent tab yourself. Check the full callback address and choose read-only access. In **Connections → My access**, match the installation ID to the agent’s reply.
+
+For a client that needs a bearer key, name it and select **Create MCP key**. Store the key in the client’s credential settings. Leave write access off unless the task needs it.
+
+Relay accepts JSON-RPC over HTTP POST. OAuth uses discovery, dynamic registration and an authorization code with S256 PKCE. Grants and manual keys expire in 30 days. Reconnect to renew. Use a direct connection for private drafts, refresh grants, batch calls or event streams.
 
 ## Trust, revocation and troubleshooting
 

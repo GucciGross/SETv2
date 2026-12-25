@@ -53,7 +53,7 @@ export default function CodexSettings({ onboarding }: {
       setAvailable(true);
       const next = await api.get<Status>('/codex/account');
       if (active) setStatus(next);
-    }).catch(() => { if (active) setError('The personal Codex connection could not be loaded. Check the server installation.'); })
+    }).catch(() => { if (active) setError('Couldn’t check your Codex connection. Check the server and try again.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; mounted.current = false; generation.current++; };
   }, [userId, retry]);
@@ -138,13 +138,13 @@ export default function CodexSettings({ onboarding }: {
     <h2 id="codex-setup-heading" className="font-semibold">Personal Codex connection</h2>
     {loading ? <p role="status" className="mt-2 text-sm text-set-dim">Checking this deployment…</p> : <>
       {error ? <p role="alert" className="mt-2 text-sm text-set-err">{error}</p> : <>
-        <p className="mt-2 text-sm text-set-dim">
-          Codex is not enabled in the SET server that this app is currently using. Current Docker self-hosts include the official Codex CLI and personal ChatGPT sign-in by default after a rebuild.
-        </p>
-        <pre className="mt-3 rounded-lg bg-set-panel2 p-3 text-xs overflow-x-auto whitespace-pre-wrap break-words">git pull{`\n`}docker compose up -d --build</pre>
-        <p className="mt-2 text-xs text-set-dim">
-          Non-Docker: install the supported Codex CLI, set SET_DEPLOYMENT_MODE=self-hosted and SET_CODEX_OAUTH_ENABLED=1, then restart SET. This button only checks the server again; browser code cannot turn a server feature on.
-        </p>
+        <p className="mt-2 text-sm text-set-dim">ChatGPT sign-in is off. Ask your server operator to enable Codex.</p>
+        <details className="mt-1 min-w-0 text-sm">
+          <summary className="w-fit cursor-pointer py-3 text-set-accent">Server setup</summary>
+          <p>For Docker, rebuild from your chosen SET release with your existing project and configuration.</p>
+          <pre className="my-2 overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-set-panel2 p-3 text-xs">docker compose up -d --build</pre>
+          <p className="text-set-dim [overflow-wrap:anywhere]">Without Docker, install the supported Codex CLI. Set <code>SET_DEPLOYMENT_MODE=self-hosted</code> and <code>SET_CODEX_OAUTH_ENABLED=1</code>, then restart SET.</p>
+        </details>
       </>}
       <button type="button" className="set-btn-primary mt-3 min-h-11" onClick={() => setRetry(v => v + 1)}>Recheck Codex</button>
     </>}
@@ -154,27 +154,27 @@ export default function CodexSettings({ onboarding }: {
     <section className={setup ? 'min-w-0 [overflow-wrap:anywhere]' : 'set-card p-4 mb-5'} aria-labelledby="personal-codex-heading" aria-busy={busy || loading}>
       {back}
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          {title}
-          <p className="text-xs text-set-dim mt-1">Personal connection · self-hosted only</p>
-        </div>
-        {(!setup || loading || status?.connected) && <span className="text-xs text-set-dim">{loading ? 'Checking connection…' : status?.connected ? 'Connected' : 'Not connected'}</span>}
+        {title}
+        {(!setup || loading || status?.connected) && <span role="status" className="text-xs text-set-dim">
+          {loading ? 'Checking connection…' : !status ? 'Status unavailable' : status.connected ? 'Connected' : status.login ? 'Waiting for sign-in' : 'Not connected'}
+        </span>}
       </div>
-      <p className="text-sm text-set-dim mt-3 mb-3">
-        {setup
-          ? 'Use your ChatGPT plan for your own Copilot conversations. Prompts and relevant workspace content go to OpenAI. Only connect on a server you trust.'
-          : 'Run SET Copilot through the official Codex app server using your own ChatGPT account. Workspace permissions and approval prompts still apply.'}
+      <p className="my-3 text-sm text-set-dim">
+        Copilot sends your prompts and relevant workspace content to OpenAI. Workspace permissions and approvals still apply.
+      </p>
+      <p className="mb-3 text-xs text-set-dim">
+        Only connect on a server you trust. This self-host stores your credentials in a private Codex directory for your account.
       </p>
       {status?.account && <p className="text-sm text-set-text mb-3">{status.account.email}{status.account.planType ? ` · ${status.account.planType}` : ''}</p>}
       {status?.login ? (
         <div className="rounded-lg border border-set-border p-3 space-y-3">
-          <p className="text-sm text-set-text">Open ChatGPT sign-in and enter this code:</p>
+          <p className="text-sm text-set-text">Enter this code on the ChatGPT sign-in page.</p>
           <code className="block text-xl tracking-widest text-set-text select-all">{status.login.userCode}</code>
           <div className="flex flex-wrap gap-2">
             <a className="set-btn-primary text-sm min-h-11 inline-flex items-center" href={status.login.verificationUrl} target="_blank" rel="noopener noreferrer">Continue with ChatGPT</a>
             <button className="set-btn-ghost text-sm min-h-11" disabled={busy || loading} onClick={() => void action(() => api.post<Status>('/codex/login/cancel', {}))}>Cancel sign-in</button>
           </div>
-          <p className="text-xs text-set-dim">SET never asks you to paste a subscription token or device code into a form.</p>
+          <p className="text-xs text-set-dim">Keep this code private. Never paste a device code or subscription token into SET.</p>
         </div>
       ) : status?.connected ? (
         <div className="space-y-3">
@@ -187,14 +187,13 @@ export default function CodexSettings({ onboarding }: {
               }} />
             Use Codex for my Copilot
           </label>
-          <p className="text-xs text-set-dim">This applies only to your account. Other members keep their own provider choices.</p>
           {onboarding && status.selected && <button type="button" className="set-btn-primary min-h-11 w-full"
             disabled={busy || loading} onClick={onboarding.done}>Continue to SET</button>}
           {!setup && status.selected && (modelPage
             ? <div className="flex flex-col gap-3">
                 <label className="flex flex-wrap items-center gap-2 text-sm text-set-text min-h-11">
                   <span>Model</span>
-                  <select className="set-input text-sm min-h-11" value={status.selectedModel ?? ''} disabled={busy || loading || status.busy}
+                  <select className="set-input min-h-11 max-w-full text-sm" value={status.selectedModel ?? ''} disabled={busy || loading || status.busy}
                     onChange={e => {
                       const model = e.target.value || null;
                       // status owns the selection; every save sends the full model+effort pair, keeping a
@@ -208,7 +207,7 @@ export default function CodexSettings({ onboarding }: {
                 </label>
                 {efforts.length > 0 && <label className="flex flex-wrap items-center gap-2 text-sm text-set-text min-h-11">
                   <span>Reasoning effort</span>
-                  <select className="set-input text-sm min-h-11" value={status.selectedEffort ?? ''} disabled={busy || loading || status.busy}
+                  <select className="set-input min-h-11 max-w-full text-sm" value={status.selectedEffort ?? ''} disabled={busy || loading || status.busy}
                     onChange={e => {
                       const effort = e.target.value || null;
                       void action(() => api.put<{ selectedModel: string | null; selectedEffort: string | null }>('/codex/model', { model: status.selectedModel, effort }));
@@ -234,7 +233,6 @@ export default function CodexSettings({ onboarding }: {
       )}
       {(error || status?.error) && <div><p role="alert" className="text-sm text-set-err mt-3">{error || status?.error}</p><button type="button" className="set-btn mt-2 min-h-11" disabled={busy} onClick={() => setRetry(v => v + 1)}>Refresh connection</button></div>}
       {status?.busy && <p role="status" className="text-xs text-set-dim mt-3">A Codex run is in progress. Disconnecting stops that connection.</p>}
-      <p className="text-xs text-set-dim mt-4">Credentials are stored in this self-hosted server’s private per-user Codex directory.</p>
     </section>
   );
 }

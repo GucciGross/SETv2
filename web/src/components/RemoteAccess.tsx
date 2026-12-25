@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useApiResource } from '../lib/useApiResource';
+import { relaySetupRequest } from '../lib/connectionSetup';
+import Snippet from './connections/Snippet';
 import { api } from '../lib/api';
 import { confirmDialog } from './Confirm';
 import ConnectDevices from './ConnectDevices';
@@ -58,7 +61,7 @@ function Command({ text, label }: { text: string; label: string }) {
             await navigator.clipboard.writeText(text);
             setResult('Copied');
           } catch {
-            setResult('Select the command to copy it manually.');
+            setResult('Select the text and copy it manually.');
           }
         }}
       >
@@ -124,48 +127,43 @@ export function RelaySetup({ spaceId, owner }: { spaceId?: string; owner: boolea
 
 export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
   const base = spaceId ? '/spaces/' + spaceId + '/relay' : '/relay';
-  const [data, setData] = useState<Status>();
+  const { data, error: readError, loading, reload } = useApiResource<Status>(base);
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState('');
   const [code, setCode] = useState('');
   const [label, setLabel] = useState('');
   const [write, setWrite] = useState(false);
   const [issued, setIssued] = useState<{ title: string; value: string }>();
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'manual'>('idle');
+  const [device, setDevice] = useState<'browser' | 'mcp'>('browser');
   async function run(fn: () => Promise<void>) {
+    if (busy || readError) return;
     setBusy(true);
     fail('');
     setIssued(undefined);
-    setCopied(false);
+    setCopyState('idle');
     try {
       await fn();
-      setData(await api.get(base));
+      reload();
     } catch (e: any) {
-      fail(e.message);
+      fail(e.message || 'Couldn’t save remote access settings. Try again.');
     } finally {
       setBusy(false);
     }
   }
   useEffect(() => {
-    let here = true;
-    const load = () =>
-      api
-        .get(base)
-        .then((result) => {
-          if (here) setData(result);
-        })
-        .catch((e) => {
-          if (here) fail(e.message);
-        });
-    void load();
-    const timer = setInterval(() => {
-      if (!document.hidden) void load();
+    if (busy || loading) return;
+    const timer = setTimeout(() => {
+      if (!document.hidden) reload();
     }, 20000);
+    const refresh = () => { if (!document.hidden) reload(); };
+    document.addEventListener('visibilitychange', refresh);
     return () => {
-      here = false;
-      clearInterval(timer);
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
     };
-  }, [base]);
+  }, [busy, loading, reload]);
+
   async function revoke(path: string, title: string) {
     if (
       await confirmDialog({
@@ -180,9 +178,10 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
       });
   }
   const link = data?.link;
+  const kind = data?.mcp && (!data.browser || device === 'mcp') ? 'mcp' : 'browser';
   const issue = (kind: 'browser' | 'mcp') =>
     run(async () => {
-      const { key } = await api.post(base + '/devices', { kind, label, write: kind === 'mcp' && write });
+      const { key } = await api.post(base + '/devices', { kind, label: label.trim(), write: kind === 'mcp' && !!data?.write && write });
       setIssued({
         title: kind === 'browser' ? 'One-time browser code · 10 minutes' : 'MCP bearer key · 30 days',
         value: key,
@@ -190,6 +189,33 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
       setLabel('');
       setWrite(false);
     });
+  const remoteRequest = data?.browser && data.mcp && link?.state === 'Online' && spaceId
+    ? relaySetupRequest(link.url, spaceId) : '';
+  const deviceForm = data && <div className="space-y-3">
+    <label className="block">
+      Device or client name
+      <input
+        className="set-input mt-2 w-full"
+        value={label}
+        maxLength={64}
+        onChange={(e) => setLabel(e.target.value)}
+        placeholder={kind === 'mcp' ? 'Research agent' : 'Travel laptop'}
+      />
+    </label>
+    {kind === 'mcp' && data.write && (
+      <label className="flex min-h-11 items-center gap-2">
+        <input
+          type="checkbox"
+          checked={write}
+          onChange={(e) => setWrite(e.target.checked)}
+        />{' '}
+        Allow MCP writes within my permissions
+      </label>
+    )}
+    <button type="button" disabled={!label.trim()} className={primary} onClick={() => issue(kind)}>
+      {kind === 'browser' ? 'Create browser code' : 'Create MCP key'}
+    </button>
+  </div>;
   const output = issued && (
     <div className={box} role="status">
       <h4 className="font-semibold">{issued.title}</h4>
@@ -206,46 +232,50 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(issued.value);
-            setCopied(true);
+            setCopyState('copied');
           } catch {
-            fail('Select the value and copy it manually.');
+            setCopyState('manual');
           }
         }}
       >
-        {copied ? 'Copied' : 'Copy'}
+        {copyState === 'copied' ? 'Copied' : 'Copy'}
       </button>
+      {copyState === 'manual' && <p role="alert">Select the value and copy it manually.</p>}
       <button className={secondary} onClick={() => setIssued(undefined)}>
         Hide
       </button>
     </div>
   );
   return (
-    <div className="max-w-3xl space-y-5 text-sm leading-relaxed">
+    <div className="max-w-3xl space-y-5 text-sm leading-relaxed [overflow-wrap:anywhere]">
       <div className={row}>
         <h3 className="text-lg font-semibold">{spaceId ? 'SET Relay' : 'SET Cloud Relay'}</h3>
-        <span className="text-set-dim">Free · Optional</span>
+        <span className="text-set-dim">Optional · No subscription required</span>
       </div>
       <p className="text-set-dim">
-        Reach your self-hosted workspace over HTTPS while its server is online. Your server keeps the data and
-        checks permissions. The relay operator can read browser, MCP and Slack traffic in transit. Mobile requests stay
-        encrypted between the app and your server.
+        Your server stores the data and checks permissions. The relay operator can read browser, MCP and
+        Slack traffic in transit. Mobile requests stay encrypted between the app and your server.
       </p>
       {error && (
         <p role="alert" className="text-set-err">
           {error}
         </p>
       )}
-      {!data && !error && <p>Checking connection…</p>}
-      {data && <RelaySetup owner={data.owner} spaceId={spaceId} />}
-      {data && (
+      {readError && <p role="alert" className="flex flex-wrap items-center gap-3">
+        Couldn’t check the Relay connection.
+        <button type="button" className={secondary} onClick={reload}>Try again</button>
+      </p>}
+      {!data && loading && <p role="status">Checking connection…</p>}
+      {readError && output}
+      {data && !readError && (
         <fieldset className="min-w-0 space-y-5" disabled={busy}>
           {!spaceId ? (
             <>
               {data.available ? (
                 <div className={box}>
                   <p>
-                    Generate a code here, then paste it in your self-hosted workspace under Settings → Remote
-                    access. A new code replaces your last unused one.
+                    Paste the code in your self-hosted workspace under Settings → Remote access.
+                    A new code replaces your last unused one.
                   </p>
                   <button
                     className={primary}
@@ -283,11 +313,13 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
               {!data.enabled && (
                 <div className={box}>
                   <h4 className="font-semibold">Relay is off</h4>
-                  <p>
-                    To opt in, set <code>SET_RELAY_CLOUD_URL</code> and <code>SET_RELAY_DOMAIN</code> on your
-                    server and recreate the server container. You can keep using your private network without
-                    Relay.
-                  </p>
+                  <p>You can still use SET on your private network.</p>
+                  {data.owner ? <details>
+                    <summary className="w-fit cursor-pointer py-3">Enable Relay on the server</summary>
+                    Set <code>SET_RELAY_CLOUD_URL</code> and <code>SET_RELAY_DOMAIN</code> for a trusted operator.
+                    Recreate the server container with its existing configuration, then refresh.
+                  </details> : <p>Ask a workspace owner for remote access.</p>}
+                  <button type="button" className={secondary} onClick={reload}>Refresh status</button>
                 </div>
               )}
               {data.enabled &&
@@ -334,7 +366,7 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
                         onChange={(e) => setCode(e.target.value)}
                       />
                     </label>
-                    <button className={primary}>Pair workspace</button>
+                    <button className={primary} disabled={!code.trim()}>{busy ? 'Pairing…' : 'Pair workspace'}</button>
                   </form>
                 ) : (
                   <p>A workspace owner can pair this server with the configured relay.</p>
@@ -343,8 +375,8 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
                 <>
                   <div className={box}>
                     <div className={row}>
-                      <strong>{link.state}</strong>
-                      <button className={secondary} onClick={() => run(async () => {})}>
+                      <strong role="status">{link.state}</strong>
+                      <button className={secondary} type="button" disabled={loading} onClick={reload}>
                         Refresh status
                       </button>
                     </div>
@@ -381,11 +413,11 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
                     <div className={box}>
                       <h4 className="font-semibold">Workspace channels</h4>
                       <p>
-                        Grant members access in{' '}
+                        Only owners have access by default. Grant access in{' '}
                         <Link className="text-set-accent underline" to="?tab=roles">
                           Role studio
                         </Link>
-                        . Only owners have access by default.
+                        .
                       </p>
                       {(Object.keys(options) as Channel[]).map((k) => (
                         <label key={k} className="flex min-h-12 cursor-pointer items-start gap-3 py-1">
@@ -428,62 +460,35 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
                   {(data.browser || data.mcp) && (
                     <div className={box}>
                       <h4 className="font-semibold">Connect a device</h4>
-                      {data.browser && (
-                        <p>
-                          Open the Relay address on another browser and enter a one-time code. Paired tabs
-                          expire after 30 days.
-                        </p>
+                      {data.browser && data.mcp && <div role="group" aria-label="Device type" className="flex flex-wrap gap-2">
+                        {(['browser', 'mcp'] as const).map(k => <button type="button" key={k}
+                          className="set-btn min-h-11 aria-pressed:border-set-accent aria-pressed:text-set-accent"
+                          aria-pressed={kind === k} onClick={() => {
+                            if (k === kind) return;
+                            setDevice(k);
+                            setWrite(false);
+                            setIssued(undefined);
+                            setLabel('');
+                            fail('');
+                          }}>{k === 'browser' ? 'Browser' : 'MCP agent'}</button>)}
+                      </div>}
+                      {kind === 'browser' ? (
+                        <p>Open the Relay address in the other browser and enter a one-time code. Access expires after 30 days.</p>
+                      ) : (
+                        <>
+                          <p className="font-medium">Remote MCP address</p>
+                          <Command key={link.url} text={link.url + '/api/mcp'} label="remote MCP address" />
+                          {remoteRequest ? <>
+                            <p>Paste the read-only request into your agent. Pair the consent tab yourself and check the callback address.</p>
+                            <Snippet preview value={remoteRequest} label="Copy remote setup request" />
+                          </> : <p>OAuth requires an online relay, Browser access and a paired consent tab.</p>}
+                          <Link className="inline-flex min-h-11 items-center text-set-accent underline" to="?tab=mcp">Check agent access</Link>
+                        </>
                       )}
-                      {data.mcp && (
-                        <p>
-                          Connect to <code>{link.url}/api/mcp</code> using a bearer key or OAuth. For OAuth,
-                          enable Browser and pair the consent tab. Review tool policies in{' '}
-                          <Link className="text-set-accent underline" to="?tab=mcp">
-                            Connections &amp; MCP
-                          </Link>
-                          .
-                        </p>
-                      )}
-                      <label className="block">
-                        Device or client name
-                        <input
-                          className="set-input mt-2 w-full"
-                          value={label}
-                          maxLength={64}
-                          onChange={(e) => setLabel(e.target.value)}
-                          placeholder="Travel laptop"
-                        />
-                      </label>
-                      {data.mcp && data.write && (
-                        <label className="flex min-h-11 items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={write}
-                            onChange={(e) => setWrite(e.target.checked)}
-                          />{' '}
-                          Allow MCP writes within my permissions
-                        </label>
-                      )}
-                      <div className="flex flex-wrap gap-3">
-                        {data.browser && (
-                          <button
-                            disabled={!label.trim()}
-                            className={primary}
-                            onClick={() => issue('browser')}
-                          >
-                            Create browser code
-                          </button>
-                        )}
-                        {data.mcp && (
-                          <button
-                            disabled={!label.trim()}
-                            className="set-btn min-h-11"
-                            onClick={() => issue('mcp')}
-                          >
-                            Create MCP key
-                          </button>
-                        )}
-                      </div>
+                      {kind === 'mcp' && remoteRequest ? <details>
+                        <summary className="w-fit cursor-pointer py-3">Use a bearer key instead</summary>
+                        {deviceForm}
+                      </details> : deviceForm}
                       {output}
                     </div>
                   )}
@@ -527,6 +532,7 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
           )}
         </fieldset>
       )}
+      {data && <RelaySetup owner={data.owner} spaceId={spaceId} />}
     </div>
   );
 }
