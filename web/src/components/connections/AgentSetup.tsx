@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
-import { type Address, type Client, agentSetup, clients, discoverMcp, firstTasks, permissionPrompt, setupRequest, type FirstTask } from '../../lib/connectionSetup';
+import { type Address, type Client, SignInIssue, agentSetup, clients, discoverMcp, firstTasks, permissionPrompt, setupRequest, type FirstTask } from '../../lib/connectionSetup';
 import Snippet from './Snippet';
 import { AgentDesk } from '../scenery/AgentDesk';
 
@@ -13,18 +13,20 @@ async function checkEndpoint(address: Address, signal: AbortSignal) {
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize',
       params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'SET setup', version: '1' } } }),
   });
-  if (response.status === 404) throw new Error('MCP is disabled or the /api/mcp route is missing. Check with the server operator.');
+  if (response.status === 404) throw new SignInIssue('Agent sign-in is unavailable. Ask your admin to check MCP.',
+    'POST /api/mcp returned HTTP 404. Check that MCP is enabled and the route is available.');
   const challenge = response.headers.get('www-authenticate') ?? '';
   if (response.status !== 401 || !/^Bearer /i.test(challenge) ||
       !challenge.includes('resource_metadata="' + address.origin + '/.well-known/oauth-protected-resource"')) {
-    throw new Error('SET’s sign-in challenge was missing. Check that the proxy forwards /api/mcp and WWW-Authenticate.');
+    throw new SignInIssue('SET couldn’t verify agent sign-in. Ask your admin to check the connection.',
+      'The sign-in challenge was missing or invalid. Check that the proxy forwards /api/mcp and WWW-Authenticate.');
   }
 }
 
 export function useEndpoint(testOnMount = false) {
   const [attempt, setAttempt] = useState(testOnMount ? 1 : 0);
   const [address, setAddress] = useState<Address>();
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ message: string; details?: string }>();
   useEffect(() => {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 10000);
@@ -35,15 +37,16 @@ export function useEndpoint(testOnMount = false) {
         if (attempt > 0) await checkEndpoint(value, controller.signal);
         if (current) setAddress(value);
       } catch (e) {
-        if (current) setError(controller.signal.aborted ? 'The endpoint check timed out. Check your connection.' :
-          e instanceof Error && !(e instanceof TypeError) ? e.message : 'Couldn’t reach SET. Check your network or proxy.');
+        if (current) setError(controller.signal.aborted ? { message: 'The sign-in check timed out. Try again.' } :
+          e instanceof SignInIssue ? { message: e.guidance, details: e.message }
+            : { message: 'Couldn’t reach SET. Check your connection and try again.' });
       } finally { window.clearTimeout(timeout); }
     }
     void load();
     return () => { current = false; controller.abort(); window.clearTimeout(timeout); };
   }, [attempt]);
   return { address, error, verified: attempt > 0 && !!address,
-    retry: () => { setAddress(undefined); setError(''); setAttempt(n => n + 1); } };
+    retry: () => { setAddress(undefined); setError(undefined); setAttempt(n => n + 1); } };
 }
 
 export default function AgentSetup({ workspace, spaceId, onCopy, paths = true, canEdit = true, replies, waiting, startAssignment }: {
@@ -72,7 +75,13 @@ export default function AgentSetup({ workspace, spaceId, onCopy, paths = true, c
         {checking ? 'Checking address…' : error ? 'Try again' : 'Check address'}
       </button>
     </AgentDesk>
-    {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
+    {error && <>
+      <p role="alert" className="mt-2 text-set-err">{error.message}</p>
+      {error.details && <details>
+        <summary className="min-h-11 cursor-pointer py-3 font-medium text-set-accent">Server details</summary>
+        <p className="select-text text-set-dim">{error.details}</p>
+      </details>}
+    </>}
     {checking && <p role="status" className="mt-2 text-set-dim">Checking SET sign-in…</p>}
     {address && <>
       <div role="status" className="flex items-center gap-2 text-set-dim">

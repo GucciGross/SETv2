@@ -16,13 +16,24 @@ function privateNetwork(host: string) {
     /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.)/.test(host);
 }
 
+// Public guidance stays separate from diagnostics intended for the operator.
+// Both come from SET, never from the response body.
+export class SignInIssue extends Error {
+  readonly guidance: string;
+  constructor(guidance: string, details: string) {
+    super(details);
+    this.guidance = guidance;
+  }
+}
+
 // Metadata is input, never a list of URLs to fetch. Only accept a different
 // origin for the same local server through its configured loopback alias.
 export function checkDiscovery(browserOrigin: string, resource: Resource, auth: Issuer): Address {
   const here = new URL(browserOrigin);
   const endpoint = resource?.resource;
-  const invalid = 'Check that your server serves SET’s OAuth metadata at /.well-known/ and the API at /api/.';
-  if (typeof endpoint !== 'string' || !URL.canParse(endpoint)) throw new Error(invalid);
+  const invalid = () => new SignInIssue('SET’s sign-in settings don’t match. Ask your admin to check them.',
+    'Check the OAuth metadata at /.well-known/ and the API routes under /api/.');
+  if (typeof endpoint !== 'string' || !URL.canParse(endpoint)) throw invalid();
   const target = new URL(endpoint);
   const origin = target.origin;
   if (!/^https?:\/\/[a-z0-9.:\[\]-]+$/i.test(origin) || endpoint !== mcpEndpoint(origin) ||
@@ -30,11 +41,12 @@ export function checkDiscovery(browserOrigin: string, resource: Resource, auth: 
     auth.authorization_endpoint !== origin + '/api/oauth/authorize' || auth.token_endpoint !== origin + '/api/oauth/token' ||
     auth.registration_endpoint !== origin + '/api/oauth/register' ||
     !auth.code_challenge_methods_supported?.includes('S256') || !auth.scopes_supported?.includes('mcp:read')) {
-    throw new Error(invalid);
+    throw invalid();
   }
   const alias = origin !== here.origin;
   if (alias && !(local(here.hostname) && local(target.hostname) && here.protocol === target.protocol && here.port === target.port)) {
-    throw new Error('SET advertises a different address. Open your trusted SET address or ask the operator to match APP_URL to ' + here.origin + '.');
+    throw new SignInIssue('The sign-in address differs from this site. Open your trusted SET address.',
+      'Check that APP_URL matches the trusted origin. This site uses ' + here.origin + '.');
   }
   const supportsReply = [auth, resource].every(meta =>
     Array.isArray(meta.scopes_supported) && meta.scopes_supported.includes('mcp:reply'));
@@ -44,12 +56,17 @@ export function checkDiscovery(browserOrigin: string, resource: Resource, auth: 
 export async function discoverMcp(signal: AbortSignal) {
   async function read(path: string) {
     const response = await fetch(path, { credentials: 'omit', cache: 'no-store', redirect: 'error', signal });
-    if (!response.ok) throw new Error();
+    if (!response.ok) throw new SignInIssue('Couldn’t load SET’s sign-in settings. Try again or contact your admin.',
+      'OAuth discovery failed. GET ' + path + ' returned HTTP ' + response.status + '.');
     return response.json();
   }
   const [resource, auth] = await Promise.all([
     read('/.well-known/oauth-protected-resource/api/mcp'), read('/.well-known/oauth-authorization-server'),
-  ]).catch(() => { throw new Error('Couldn’t load OAuth discovery. Check your connection and the /.well-known/ routes.'); });
+  ]).catch(error => {
+    if (error instanceof SignInIssue) throw error;
+    throw new SignInIssue('Couldn’t load SET’s sign-in settings. Check your connection and try again.',
+      'OAuth discovery failed. Check that both /.well-known/ routes return JSON without redirects.');
+  });
   return checkDiscovery(window.location.origin, resource, auth);
 }
 

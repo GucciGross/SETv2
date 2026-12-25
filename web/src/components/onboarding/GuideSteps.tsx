@@ -58,9 +58,9 @@ export default function GuideSteps({ space, userId }: { space: Space; userId: st
       </div>
       <div id="guide-step" hidden={collapsed}>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1 pb-2">
-          <p className="min-w-0 flex-1 basis-80 text-sm leading-relaxed text-set-dim" aria-live="polite">
+          {step.hint && <p className="min-w-0 flex-1 basis-80 text-sm leading-relaxed text-set-dim" aria-live="polite">
             {step.title !== goal.label && <strong className="font-medium text-set-text">{step.title} · </strong>}{step.hint}
-          </p>
+          </p>}
           {/* Sending the assignment advances to its receipt. A Next link
               would discard an unfinished draft. */}
           {!(id === 'assign' && index === 0) && <div className="flex flex-wrap items-center gap-x-4 text-sm">

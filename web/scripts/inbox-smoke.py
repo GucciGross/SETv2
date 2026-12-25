@@ -279,6 +279,14 @@ def exercise(browser, width, owner):
         sources_link = main.get_by_role('link', name='Ask about sources')
         expect(sources_link).to_have_attribute('href', root + '/workflows?view=agent')
         shot('compose')
+        button('Can you edit pages?').press('Enter')
+        expect(field).to_be_focused()
+        assert 'without opening or changing a page' in field.input_value()
+        assert not sent and not delivery_checks
+        field.fill('')
+        agent['canCheck'] = False
+        button('Refresh connections').click()
+        expect(button('Can you edit pages?')).to_have_count(0)
         button('Prioritize my tasks').click()
         expect(field).to_be_focused()
         expect(sources_link).to_have_count(0)

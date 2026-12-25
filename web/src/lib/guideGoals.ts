@@ -2,7 +2,7 @@ import type { Space } from '../stores/app';
 import { agentTaskPath, hasAgentWork } from './inbox';
 import { canUseMcp } from './workspaceNavigation';
 
-export type GuideStep = { title: string; to: string; hint: string };
+export type GuideStep = { title: string; to: string; hint?: string };
 export type GuideGoal = {
   id: 'tasks' | 'manage' | 'write' | 'read' | 'train' | 'study' | 'enable' | 'notebooks' | 'agent' | 'api' | 'access' | 'assign';
   label: string;
@@ -56,7 +56,7 @@ export function guideGoals(space: Space, paths: boolean): GuideGoal[] {
   else list.push({ id: 'access', label: 'Review connected apps', steps: [access, inbox, home] });
   if (hasAgentWork(space)) list.push({ id: 'assign', label: 'Assign to agent', steps: [
     { title: 'Assign to agent', to: agentTaskPath, hint: 'Choose an agent with Read and reply access.' },
-    { title: 'Agent work', to: '/inbox?view=agents', hint: 'If the agent doesn’t check SET, paste the prompt into its chat.' },
+    { title: 'Agent work', to: '/inbox?view=agents' },
     access,
   ] });
   return list;
