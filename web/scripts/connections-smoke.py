@@ -41,11 +41,11 @@ def test(browser):
             discoveries.append(req.headers.get('authorization'))
             if len(discoveries) == 1:
                 return r.fulfill(status=503)
-            return r.fulfill(json={'resource': base + '/api/mcp', 'authorization_servers': [base]})
+            return r.fulfill(json={'resource': base + '/api/mcp', 'authorization_servers': [base], 'scopes_supported': ['mcp:read', 'mcp:reply']})
         if path == '/.well-known/oauth-authorization-server':
             return r.fulfill(json={'issuer': base, 'authorization_endpoint': base + '/api/oauth/authorize',
                                    'token_endpoint': base + '/api/oauth/token', 'registration_endpoint': base + '/api/oauth/register',
-                                   'scopes_supported': ['mcp:read'], 'code_challenge_methods_supported': ['S256']})
+                                   'scopes_supported': ['mcp:read', 'mcp:reply'], 'code_challenge_methods_supported': ['S256']})
         if not path.startswith('/api/'):
             return r.continue_()
         if path == '/api/mcp':
@@ -140,6 +140,7 @@ def test(browser):
     assert base + '/api/mcp' in request and 'mcp:read only' in request and 'list_my_tasks' not in request
     assert space in request and 'Robotics lab' not in request and 'Bearer' not in request
     expect(panel).to_contain_text('Waiting for sign-in')
+    expect(setup.get_by_label('First task').locator('option[value="replies"]')).to_have_count(0)
     setup.get_by_label('First task').select_option('tasks')
     expect(button('Copy setup request')).to_contain_text('Copy setup request')
     page.evaluate('window.blockCopy = true')
@@ -181,6 +182,7 @@ def test(browser):
     button('Refresh connections').click()
     expect(button('Copy task request')).to_have_count(0)
     panel.get_by_label('Check installation').select_option(second['id'])
+    expect(button('Set up replies')).to_have_count(0)
     button('Check again').click()
     expect(panel).to_contain_text('Waiting for a new check')
     button('Copy test prompt').click()
@@ -289,11 +291,29 @@ def test(browser):
     expect(sources).to_contain_text('No notes shared with you yet.')
     expect(button('Connect a source')).to_have_count(0)
     capture('sources-empty', sources)
-    agents.append(dict(agent(3), name='Shelf assistant', mcpScope='mcp:read mcp:write', canAssign=True))
+    agents.append(dict(agent(3), name='Shelf assistant'))
     page.set_viewport_size({'width': 1340, 'height': 960})
     page.goto(base + '/scripts/fixtures/copilot-controls.html?settings', wait_until='domcontentloaded')
     button('Connections & MCP').click(timeout=50000)
+    button('Set up replies').click()
+    expect(setup.get_by_label('First task')).to_have_value('replies')
+    expect(setup).to_contain_text('Read and reply')
+    button('Copy setup request').click()
+    reply_request = page.evaluate('window.copied')
+    assert 'mcp:read mcp:reply only' in reply_request and 'canReceiveHandoffs' in reply_request
+    assert space in reply_request and 'mcp:write' not in reply_request
+    capture('reply-setup', setup)
+    page.set_viewport_size({'width': 360, 'height': 780})
+    capture('reply-setup-phone', setup)
+    button('Back to my agents').click()
+    button('Set up replies').click()
+    expect(setup.get_by_label('First task')).to_have_value('replies')
+    agents[0] = dict(agent(4), name='Shelf assistant', mcpScope='mcp:read mcp:reply', canAssign=True)
+    button('Refresh connections').click()
+    page.set_viewport_size({'width': 1340, 'height': 960})
     expect(button('Quick task')).to_have_attribute('aria-pressed', 'true')
+    expect(panel).to_contain_text('Read and reply')
+    expect(button('Set up replies')).to_have_count(0)
     button('Assign work').click()
     expect(button('Copy task request')).to_have_count(0)
     work = page.get_by_role('region', name='Assigned work')

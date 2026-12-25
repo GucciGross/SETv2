@@ -68,16 +68,17 @@ const target = z.discriminatedUnion('tool', [
 ]);
 // Keep the owner's tool picker in sync with the permissions enforced below.
 const inboxReads = ['get_agent_inbox', 'get_handoff_history'];
-const inboxWrites = ['accept_handoff', 'decline_handoff', 'complete_handoff'];
-export const assignmentTools = [...inboxReads, ...inboxWrites];
+export const replyTools = ['accept_handoff', 'decline_handoff', 'complete_handoff'];
+export const assignmentTools = [...inboxReads, ...replyTools];
 
 // Check a single live OAuth grant before offering a two-way assignment.
 // Existing handoffs to people and API installations have different capabilities.
 export function acceptsMcpWork(agent: Parameters<typeof allowed>[0], scope: string) {
   const scopes = scope.split(' ');
-  return agent.policy === 'granted' && scopes.includes('mcp:read') && scopes.includes('mcp:write') &&
+  return agent.policy === 'granted' && scopes.includes('mcp:read') &&
+    (scopes.includes('mcp:reply') || scopes.includes('mcp:write')) &&
     inboxReads.every(name => allowed(agent, name, true)) &&
-    inboxWrites.every(name => allowed(agent, name, false));
+    replyTools.every(name => allowed(agent, name, false));
 }
 
 const common = { requestId: id, summary: z.string().trim().min(1).max(200) };
@@ -334,7 +335,8 @@ export const workTools = [
           `SELECT a.policy, a.allowed_tools, a.review_tools, t.scope
            FROM workspace_agents a JOIN mcp_tokens t ON t.agent_id=a.id AND t.user_id=a.user_id AND t.space_id=a.space_id
            WHERE a.id=$1 AND a.user_id=$2 AND a.space_id=$3 AND a.revoked_at IS NULL AND t.status='active'
-             AND 'mcp:write'=ANY(string_to_array(t.scope,' ')) AND 'mcp:read'=ANY(string_to_array(t.scope,' '))`,
+             AND string_to_array(t.scope,' ') && ARRAY['mcp:reply','mcp:write']
+             AND 'mcp:read'=ANY(string_to_array(t.scope,' '))`,
           [a.agentId, c.userId, c.spaceId]);
         if (!grant || !acceptsMcpWork(grant, grant.scope) || !await getRole(c.userId, c.spaceId, 'mcpUse'))
           fail('This agent can no longer receive and answer handoffs.', 403);

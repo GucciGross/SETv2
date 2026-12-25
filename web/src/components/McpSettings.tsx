@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { Activity, ScrollText, KeyRound, Ban } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip } from './DitherChart';
 import { useApp, type Space } from '../stores/app';
+import { accessLabel } from '../lib/connectionSetup';
 import { connectionNavigation } from '../lib/workspaceNavigation';
 import { useApiResource } from '../lib/useApiResource';
 import MemoryLinks from './MemoryLinks';
@@ -43,7 +44,7 @@ function Connections({ space }: { space: Space }) {
     {view === 'agents' && <>
       {!mcp ? <p>Ask the workspace owner for permission to use MCP.</p> :
         mine.data?.mcpEnabled === false ? <p>MCP is off on this server. Ask the operator to enable MCP or use the Content API.</p> :
-        <AgentWizard spaceId={spaceId} workspace={space.name} list={mine}/>}
+        <AgentWizard canEdit={canEdit} spaceId={spaceId} workspace={space.name} list={mine}/>}
       {mcp && mine.data?.mcpEnabled !== false && <AgentMemorySetup showSources/>}
       <div className="mt-3 flex flex-wrap gap-x-5 text-sm text-set-accent">
         <Link to={`/app/space/${spaceId}/docs?section=mcp`} className="inline-flex min-h-11 items-center underline underline-offset-4">Agent setup and tasks</Link>
@@ -197,7 +198,7 @@ function Manage({ space }: { space: Space }) {
               <div className="flex-1 min-w-0">
                 <div className="text-set-text truncate">{t.client_name ?? t.client_id.slice(0, 12)} · {t.agent_id?.slice(0,8)}</div>
                 <div className="text-[11px] text-set-dim">
-                  {t.scope.split(' ').includes('mcp:write') ? 'Read and write' : 'Read only'}
+                  {accessLabel(t.scope)}
                   {t.scope.split(' ').includes('mcp:drafts') && <strong className="text-set-text"> · Includes private drafts and study notes</strong>} ·
                   granted {new Date(t.created_at).toLocaleDateString()} ·
                   last used {t.last_used_at ? new Date(t.last_used_at).toLocaleString() : 'never'}

@@ -174,7 +174,9 @@ Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/
 2. Sign in yourself. Check the app and return address. Choose your workspace and **Read only**. Leave private drafts off.
 3. Match the installation ID in **My access** to the one from `get_agent_permissions`. Select a task, then paste the request into your agent. Check the result there. Treat anything the agent reads as shared with that app.
 
-**Assign work** lets editors and owners send an assignment to a connected agent that can read and answer handoffs. The agent must check its SET inbox. If it needs a prompt, copy it from the assignment. Return to **Assigned work** for replies or to cancel. See [connection checks and troubleshooting](docs/MCP_AUTHORIZATION.md).
+**Need replies in SET?** Editors and owners can choose **Set up replies** on a read-only connection or **Set up replies in SET** under **First task**. Sign in and choose **Read and reply**. This lets the agent answer its assignments without editing pages. A separate sign-in leaves earlier installations active. Review them in **My access**.
+
+Select **Assign work**. The agent must check its SET inbox. If it needs a prompt, copy it from the assignment. Return to **Assigned work** for replies or to cancel. See [connection checks and troubleshooting](docs/MCP_AUTHORIZATION.md).
 
 - On a page or notebook, choose **Ask an agent**. For an explanation or checklist, an eligible editor can assign the question directly. Review the recipient, due time and source IDs, then read the reply in SET. Use **Copy question** or Copilot for **Quiz me**.
 - In **Inbox → Workflows → Ask across sources**, choose up to five pages or notebooks. To assign a comparison, the same connection needs both source tools (`read_page` and `search_knowledge`) for a mixed list and permission to reply. Verify the citations.

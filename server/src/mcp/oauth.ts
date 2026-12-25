@@ -128,7 +128,7 @@ export function pkceMatches(challenge: string, verifier: string): boolean {
     && crypto.createHash('sha256').update(verifier).digest('base64url') === challenge;
 }
 
-export const MCP_SCOPES = ['mcp:read', 'mcp:write', 'mcp:drafts'];
+export const MCP_SCOPES = ['mcp:read', 'mcp:write', 'mcp:drafts', 'mcp:reply'];
 
 // Keep a canonical order on grants, regardless of the client's scope order.
 export function normalizeMcpScope(value: string): string | null {

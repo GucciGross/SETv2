@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { mcpActor } from './actor.js';
 import { readGuidance } from '../intelligence/guidance.js';
 import { procedureInstructions } from '../agents/procedures.js';
-import { acceptsMcpWork, assignmentTools } from '../operations/work.js';
+import { acceptsMcpWork, assignmentTools, replyTools } from '../operations/work.js';
 import { refSchema, questionSources, questionTools, resolveQuestionSources, type Ref } from './question-sources.js';
 import { promptInfo, starterPrompts, starters, workPrompt, workRequest } from './starters.js';
 import { nextLearningStep, stepPrompt, stepToolName } from '../team/next-learning.js';
@@ -64,6 +64,10 @@ function toolDenied(auth: ToolAccess, tool: typeof TOOLS[number]) {
   if (isDraftTool(tool.name)) {
     const denied = draftDenied(auth, read);
     if (denied) return denied;
+  } else if (replyTools.includes(tool.name)) {
+    if (auth.role !== 'editor' && auth.role !== 'owner') return 'Replies require an editor or owner.';
+    if (!scopeIncludes(auth.scope, 'mcp:read mcp:reply') && !scopeIncludes(auth.scope, 'mcp:write'))
+      return 'Replying to an assignment requires mcp:reply or mcp:write.';
   } else if (!scopeIncludes(auth.scope, tool.scope)) {
     return `Tool requires the ${tool.scope} scope (granted: ${auth.scope})`;
   }
@@ -687,7 +691,9 @@ export async function mcpRoutes(app: FastifyInstance) {
     },
     tools: toolList().map(tool => isDraftTool(tool.name)
       ? { ...tool, requiredScopes: draftScopes(tool.annotations.readOnlyHint) }
-      : tool),
+      : replyTools.includes(tool.name)
+        ? { ...tool, scopeOptions: [['mcp:read', 'mcp:reply'], ['mcp:read', 'mcp:write']] }
+        : tool),
     prompts: [...starters.map(task => task.name), workPrompt.name, 'set/daily-brief', 'set/research-brief', 'set/page-outline'],
     resources: [opsUri,knowledgeUri, 'set://pages', 'set://pages/{id}', 'set://mytasks'],
   }));

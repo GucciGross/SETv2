@@ -8,21 +8,26 @@ import { AuthFrame, textLink } from './PublicEntry';
 interface RequestDetails {
   clientName: string;
   redirectUri: string;
+  canReply?: boolean;
   canWrite: boolean;
   canDrafts: boolean;
   email: string;
   userId: string;
 }
 
-export function consentAccess(request: Pick<RequestDetails, 'canWrite' | 'canDrafts'>,
-  role?: string, write = false, drafts = false) {
+type Access = 'read' | 'reply' | 'write';
+
+export function consentAccess(request: Pick<RequestDetails, 'canReply' | 'canWrite' | 'canDrafts'>,
+  role?: string, access: Access = 'read', drafts = false) {
   const author = role === 'editor' || role === 'owner';
+  const allowReply = author && !!request.canReply;
   const allowWrite = author && request.canWrite;
   const allowDrafts = author && request.canDrafts;
   const scopes = ['mcp:read'];
-  if (allowWrite && write) scopes.push('mcp:write');
+  if (allowWrite && access === 'write') scopes.push('mcp:write');
   if (allowDrafts && drafts) scopes.push('mcp:drafts');
-  return { allowWrite, allowDrafts, scope: scopes.join(' ') };
+  if (allowReply && access === 'reply') scopes.push('mcp:reply');
+  return { allowReply, allowWrite, allowDrafts, scope: scopes.join(' ') };
 }
 
 export default function Consent() {
@@ -45,7 +50,7 @@ function Review({ request }: { request: string }) {
   const [details, setDetails] = useState<RequestDetails>();
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [spaceId, setSpaceId] = useState('');
-  const [write, setWrite] = useState(false);
+  const [access, setAccess] = useState<Access>('read');
   const [drafts, setDrafts] = useState(false);
   const [busy, setBusy] = useState<'approve' | 'deny'>();
   const [unavailable, setUnavailable] = useState(false);
@@ -82,8 +87,8 @@ function Review({ request }: { request: string }) {
   </AuthFrame>;
 
   const current = spaces.find(space => space.id === spaceId);
-  const { allowWrite, allowDrafts, scope } = consentAccess(details, current?.role, write, drafts);
-  const changeAccess = (value: boolean) => { setWrite(value); setDrafts(false); };
+  const { allowReply, allowWrite, allowDrafts, scope } = consentAccess(details, current?.role, access, drafts);
+  const changeAccess = (value: Access) => { setAccess(value); setDrafts(false); };
   const decide = async (action: 'approve' | 'deny') => {
     if (busy || (action === 'approve' && (stale || !current))) return;
     setBusy(action);
@@ -117,7 +122,7 @@ function Review({ request }: { request: string }) {
         <div>
           <label htmlFor="grant-space" className="mb-2 block text-sm font-medium">Workspace</label>
           <select id="grant-space" className="set-input min-h-12 text-base" value={spaceId} disabled={!!busy}
-            onChange={e => { setSpaceId(e.target.value); changeAccess(false); }}>
+            onChange={e => { setSpaceId(e.target.value); changeAccess('read'); }}>
             {!spaceId && <option value="">Choose a workspace</option>}
             {spaces.map(space => <option key={space.id} value={space.id}>{space.name} ({space.role})</option>)}
           </select>
@@ -125,12 +130,16 @@ function Review({ request }: { request: string }) {
         <fieldset disabled={!!busy} className="min-w-0">
           <legend className="mb-2 text-sm font-medium">Access level</legend>
           <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
-            <input type="radio" name="access" className="mt-1 size-4 shrink-0 accent-set-accent" checked={!write} onChange={() => changeAccess(false)} />
+            <input type="radio" name="access" className="mt-1 size-4 shrink-0 accent-set-accent" checked={access === 'read'} onChange={() => changeAccess('read')} />
             <span>Read only<span className="block text-sm text-set-dim">Search and read pages, databases, notebooks, tasks and activity.</span></span>
           </label>
+          {allowReply && <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
+            <input type="radio" name="access" className="mt-1 size-4 shrink-0 accent-set-accent" checked={access === 'reply'} onChange={() => changeAccess('reply')} />
+            <span>Read and reply<span className="block text-sm text-set-dim">Also accept, decline and answer assignments sent to this agent. No page edits or publishing.</span></span>
+          </label>}
           {allowWrite && <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
-            <input type="radio" name="access" className="mt-1 size-4 shrink-0 accent-set-accent" checked={write} onChange={() => changeAccess(true)} />
-            <span>Read and write<span className="block text-sm text-set-dim">Also edit or delete content, publish activities, create share links and use configured providers within your permissions.</span></span>
+            <input type="radio" name="access" className="mt-1 size-4 shrink-0 accent-set-accent" checked={access === 'write'} onChange={() => changeAccess('write')} />
+            <span>Read and write<span className="block text-sm text-set-dim">Also reply to assignments, edit or delete content, publish activities, create share links and use configured providers within your permissions.</span></span>
           </label>}
           {allowDrafts && <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-3 border-t border-set-border pt-3">
             <input type="checkbox" className="mt-1 size-4 shrink-0 accent-set-accent" checked={drafts}
@@ -138,7 +147,7 @@ function Review({ request }: { request: string }) {
             <span>Include my private drafts and study notes
               <span className="block text-sm text-set-dim">
                 Includes page and course drafts, personal study notes, saved uploads and any Google files, messages or events copied into drafts here.
-                {write && ' It can also edit or discard drafts, send text to the workspace AI provider and publish new pages.'}
+                {access === 'write' && ' It can also edit or discard drafts, send text to the workspace AI provider and publish new pages.'}
               </span>
             </span>
           </label>}

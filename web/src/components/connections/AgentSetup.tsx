@@ -45,16 +45,18 @@ export function useEndpoint(testOnMount = false) {
     retry: () => { setAddress(undefined); setError(''); setAttempt(n => n + 1); } };
 }
 
-export default function AgentSetup({ workspace, spaceId, onCopy, paths = true }: {
-  workspace?: string; spaceId?: string; onCopy?: () => void; paths?: boolean;
+export default function AgentSetup({ workspace, spaceId, onCopy, paths = true, canEdit = true, replies }: {
+  workspace?: string; spaceId?: string; onCopy?: () => void; paths?: boolean; canEdit?: boolean; replies?: boolean;
 }) {
   const Heading = workspace ? 'h3' : 'h1';
   const [client, setClient] = useState<Client | 'ask'>('ask');
-  const [task, setTask] = useState<FirstTask>('check');
+  const [choice, setTask] = useState<FirstTask>(replies ? 'replies' : 'check');
   const { address, error, retry } = useEndpoint(true);
   const checking = !address && !error;
   const ask = client === 'ask';
   const insecure = address && !address.local && !address.endpoint.startsWith('https:');
+  const offerReplies = canEdit && address?.supportsReply;
+  const task = choice === 'replies' && !offerReplies ? 'check' : choice;
   const request = address && setupRequest(address, task, spaceId);
   const manual = address && !ask && agentSetup(client, address);
 
@@ -89,15 +91,18 @@ export default function AgentSetup({ workspace, spaceId, onCopy, paths = true }:
           {ask && <label className="min-w-0 font-medium">First task
             <select value={task} onChange={e => setTask(e.target.value as FirstTask)}
               className="set-input mt-1 block min-h-11 w-full text-base">
-              {Object.entries(firstTasks).map(([id, title]) => (paths || id !== 'lesson') &&
+              {Object.entries(firstTasks).map(([id, title]) => (paths || id !== 'lesson') && (offerReplies || id !== 'replies') &&
                 <option key={id} value={id}>{title}</option>)}
             </select>
           </label>}
         </div>
-        {ask && <p className="mt-3 text-set-dim">If your agent can’t add MCP servers, select your app above.</p>}
+        {ask && <p className="mt-3 text-set-dim">{task === 'replies'
+          ? 'Your agent can answer assignments without editing pages. You may need to sign in again.'
+          : replies && !offerReplies ? 'This address doesn’t offer reply access. You can still check read access.'
+          : 'If your agent can’t add MCP servers, select your app above.'}</p>}
         {manual && <ClientInstructions address={address} client={client as Client} onCopy={onCopy}/>}
         {(ask || (manual && manual.code)) && <p className="mt-3">
-          Confirm the app and return address. Choose {workspace ? <strong>{workspace}</strong> : 'your workspace'} and <strong>Read only</strong>. Leave private drafts off.
+          Confirm the app and return address. Choose {workspace ? <strong>{workspace}</strong> : 'your workspace'} and <strong>{ask && task === 'replies' ? 'Read and reply' : 'Read only'}</strong>. Leave private drafts off.
         </p>}
         {ask && (request ? <Snippet value={request} label="Copy setup request" preview onCopy={onCopy}/>
           : <p role="alert" className="mt-3">Reopen the workspace or select your app for manual setup.</p>)}

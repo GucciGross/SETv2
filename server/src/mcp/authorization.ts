@@ -69,10 +69,10 @@ function registeredClient(clientId: string, uri: string) {
     'SELECT client_name FROM mcp_clients WHERE client_id = $1 AND redirect_uris ? $2', [clientId, uri]);
 }
 async function canIssue(userId: string, spaceId: string, scope: string) {
-  const drafts = scopeIncludes(scope, 'mcp:drafts');
-  if (!drafts && !isCloud()) return true;
+  const needsAuthor = scopeIncludes(scope, 'mcp:drafts') || scopeIncludes(scope, 'mcp:reply');
+  if (!needsAuthor && !isCloud()) return true;
   const role = await getRole(userId, spaceId, 'mcpUse');
-  return !!role && (!drafts || role === 'editor' || role === 'owner');
+  return !!role && (!needsAuthor || role === 'editor' || role === 'owner');
 }
 function invalid(reply: FastifyReply, description: string) {
   return reply.code(400).send({ error: 'invalid_request', error_description: description });
@@ -131,9 +131,9 @@ export async function authorizationRoutes(app: FastifyInstance) {
     if (resource !== undefined && resource !== issuerUrl(req) + '/api/mcp') {
       return reply.code(400).send({ error: 'invalid_target' });
     }
-    // An omitted scope preserves the old choices. Private drafts require a
-    // separate client request and a separate decision by the workspace author.
-    const requested = normalizeMcpScope(scope ?? 'mcp:read mcp:write');
+    // With no scope, offer the narrower reply option alongside ordinary writes.
+    // Explicit scopes are binding. Private drafts always need a separate request.
+    const requested = normalizeMcpScope(scope ?? 'mcp:read mcp:reply mcp:write');
     if (!requested) return reply.code(400).send({ error: 'invalid_scope' });
     const client = await registeredClient(clientId, redirectUri);
     if (!client) return invalid(reply, 'Unknown client or unregistered redirect_uri');
@@ -152,6 +152,7 @@ export async function authorizationRoutes(app: FastifyInstance) {
     const { clientName, redirectUri, scope } = request;
     return {
       clientName, redirectUri, userId: user.id, email: user.email,
+      canReply: scopeIncludes(scope, 'mcp:reply'),
       canWrite: scopeIncludes(scope, 'mcp:write'), canDrafts: scopeIncludes(scope, 'mcp:drafts'),
     };
   });
@@ -183,7 +184,7 @@ export async function authorizationRoutes(app: FastifyInstance) {
       if (!parsed.success) return invalid(reply, 'Invalid consent request');
       grant = parsed.data;
       const role = await getRole(user.id, grant.spaceId, 'mcpUse');
-      if (!role || (role === 'viewer' && scopeIncludes(grant.scope, 'mcp:drafts'))) {
+      if (!role || (role === 'viewer' && (scopeIncludes(grant.scope, 'mcp:drafts') || scopeIncludes(grant.scope, 'mcp:reply')))) {
         return reply.code(403).send({ error: 'Insufficient workspace access' });
       }
       if (!(await registeredClient(grant.clientId, grant.redirectUri))) return invalid(reply, 'Unknown client or redirect_uri');

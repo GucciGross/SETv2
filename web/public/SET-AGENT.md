@@ -112,6 +112,7 @@ Custom clients use OAuth discovery, dynamic registration and authorization code 
 | Requires review | Targets in `review_tools` that the agent can propose via `request_approval`. A review target may be hidden from direct calls. |
 | Unavailable or unverified | Missing tools, insufficient scope, unknown workspace, unconfirmed resource access or an untested integration. Explain the smallest missing step. |
 
+- For assignments, request `mcp:read mcp:reply` at a direct SET endpoint that advertises both scopes. Ask the person to select **Read and reply**. Verify the scope and `canReceiveHandoffs` before responding. If the client lacks reply support, keep read access and return the answer in the client. Never substitute a broader grant.
 - `mcp:read` covers reads. Editing requires `mcp:write`. Private drafts and study notes additionally require `mcp:drafts` and editor or owner access. This consent includes current and future private material in that workspace. Request it only when necessary.
 - `paused` blocks access. `observe` permits reads. `pages` permits reads and a limited set of page operations. `granted` follows the grant. A null allowlist adds no name restriction. An empty list permits no tools. Review restrictions still apply.
 - Never route around a restriction with another tool, REST grant, account or agent. If a person must act, use `review_workspace_action` when supported and give them the returned SET link. A review link alone changes nothing.
@@ -297,7 +298,7 @@ Finish with what changed, the verified source or resource link, relevant revisio
 
 This snapshot covers all 220 names in the self-hosted registry. Cloud editions, older versions, enabled features and individual grants can differ. Always follow the live schema and permissions. The index lists required top-level keys only. A dash means the schema declares none. Nested fields, alternatives, role checks and other runtime requirements still apply.
 
-**R** requires `mcp:read`. **W** requires write access. **D** additionally requires `mcp:drafts`. These marks describe scopes only. Human decisions and verified gateway callbacks remain reserved for their respective callers.
+**R** requires `mcp:read`. **W** requires write access. **Reply** requires read access and either `mcp:reply` or `mcp:write`. **D** additionally requires `mcp:drafts`. These marks describe scopes only. Human decisions and verified gateway callbacks remain reserved for their respective callers.
 
 ### Knowledge, recall and search
 
@@ -572,10 +573,10 @@ This snapshot covers all 220 names in the self-hosted registry. Cloud editions, 
 | `get_agent_permissions` | R | Inspect effective tool restrictions and required decisions | — |
 | `list_workspace_agents` | R | Find workspace agent IDs for handoffs | — |
 | `create_handoff` | W | Assign a tracked objective to an agent or person | `requestId`, `summary`, `recipientId`, `dueAt`, `instructions` |
-| `accept_handoff` | W | Accept a handoff at its current version | `id`, `version`, `note` |
+| `accept_handoff` | Reply | Accept a handoff at its current version | `id`, `version`, `note` |
 | `update_handoff` | W | Update a handoff at its current version | `id`, `version`, `note` |
-| `complete_handoff` | W | Complete a handoff at its current version | `id`, `version`, `note` |
-| `decline_handoff` | W | Decline a handoff at its current version | `id`, `version`, `note` |
+| `complete_handoff` | Reply | Complete a handoff at its current version | `id`, `version`, `note` |
+| `decline_handoff` | Reply | Decline a handoff at its current version | `id`, `version`, `note` |
 | `cancel_handoff` | W | Cancel a handoff at its current version | `id`, `version`, `note` |
 | `get_agent_inbox` | R | Pending approvals, sent work and received handoffs | — |
 | `get_handoff_history` | R | Inspect a work item and chronological decisions | `id` |

@@ -260,7 +260,7 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const who = (await mcp(rpc(131, 'tools/call', { name: 'get_agent_permissions', arguments: {} }))).json.result.structuredContent;
   const writer = installations.find(c => c.id === who.id);
   const reader = installations.find(c => c.id === t4.json.installation_id);
-  check('only an eligible write connection accepts tracked work',
+  check('a write connection accepts tracked work, read-only does not',
     writer?.canAssign && who.canReceiveHandoffs && reader && !reader.canAssign);
   const handoff = {
     recipientId: login.json.user.id, agentId: writer.id, requireMcpReply: true, requestId: crypto.randomUUID(),
@@ -323,6 +323,54 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('a real tool result reaches the sponsor, never the setup list',
     reply.state === 'completed' && reply.reply === home.title &&
     !JSON.stringify((await http('GET', own)).json).includes(handoff.summary));
+
+  // The same account and client may also have an independent, narrower grant.
+  const consent5 = await http('POST', '/oauth/consent', {
+    clientId, spaceId: team.id, scope: 'mcp:read mcp:reply', redirectUri, codeChallenge: challenge,
+  });
+  const t5 = (await http('POST', '/oauth/token', {
+    grant_type: 'authorization_code', code: new URL(consent5.json.redirect_to).searchParams.get('code'),
+    redirect_uri: redirectUri, code_verifier: verifier,
+  })).json;
+  const target = t5.installation_id;
+  const narrowRpc = async (method, args) => (await http('POST', '/mcp', rpc(151, method, args),
+    { authorization: 'Bearer ' + t5.access_token })).json.result;
+  const narrow = (name, args = {}) => narrowRpc('tools/call', { name, arguments: args });
+  const available = (await narrowRpc('tools/list')).tools.map(t => t.name).sort();
+  const expected = TOOLS.filter(t => !isDraftTool(t.name) && (t.scope === 'mcp:read' ||
+    ['accept_handoff', 'decline_handoff', 'complete_handoff'].includes(t.name))).map(t => t.name).sort();
+  check('read and reply exposes only shared reads and three responses', available.join() === expected.join());
+  const permission = (await narrow('get_agent_permissions')).structuredContent;
+  check('read and reply accepts assignments without a content grant',
+    target !== writer.id && permission.id === target && permission.scope === 'mcp:read mcp:reply' &&
+    permission.canReceiveHandoffs && (await pageChoices()).some(c => c.id === target));
+  check('a responder cannot send assignments, edit pages or read another installation’s work',
+    (await narrow('create_handoff', handoff)).isError &&
+    (await narrow('create_page', { title: 'Forbidden page' })).isError &&
+    (await narrow('get_handoff_history', { id: job.id })).isError);
+  const question = { ...handoff, agentId: target, requestId: crypto.randomUUID() };
+  const pending = (await send(question)).json.result;
+  const answer = { id: pending.id, version: pending.version, note: 'Checking the home page.' };
+  check('only the addressed installation can respond, even for the same user',
+    (await call('accept_handoff', answer)).isError && (await narrow('cancel_handoff', answer)).isError);
+  const picked = (await narrow('accept_handoff', answer)).structuredContent;
+  const completed = await narrow('complete_handoff', { ...answer, version: picked.version, note: home.title });
+  check('the reply reaches the sponsor and a stale response cannot overwrite it',
+    completed.structuredContent.state === 'completed' &&
+    (await narrow('decline_handoff', answer)).isError &&
+    (await byRequest(target, question.requestId))[0]?.reply === home.title);
+  const second = (await send({ ...question, requestId: crypto.randomUUID() })).json.result;
+  const no = { id: second.id, version: second.version, note: 'Unavailable.' };
+  const restrict = allowedTools => http('PATCH', '/spaces/' + team.id + '/mcp/agents/' + target,
+    { policy: 'granted', label: '', allowedTools });
+  check('a narrower owner policy blocks a new assignment and an existing reply',
+    (await restrict(['get_agent_inbox', 'get_handoff_history', 'read_page'])).status === 200 &&
+    (await narrow('decline_handoff', no)).isError &&
+    (await send({ ...question, requestId: crypto.randomUUID() })).status === 403);
+  check('a responder may decline after the owner restores access',
+    (await restrict(null)).status === 200 && (await narrow('decline_handoff', no)).structuredContent.state === 'declined');
+  await http('POST', '/oauth/revoke', { token: t5.access_token });
+  check('revoking a responder removes its source destination', !(await pageChoices()).some(c => c.id === target));
 }
 
 // ---------- 10. management endpoints + call logging ----------

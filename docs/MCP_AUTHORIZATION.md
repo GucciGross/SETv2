@@ -11,6 +11,14 @@ Read access is selected first. A client can receive write access only when you c
 3. Sign in yourself. Match the installation ID returned by `get_agent_permissions` to **My access**. Each authorization creates a separate installation. Select **Check again** for a fresh check. If an owner changes permissions, refresh `tools/list` in your client. A paused agent needs an owner to resume it.
 4. To disconnect your app, select its installation and confirm **Disconnect**. This also revokes an API credential and collection grants attached to that installation. Other installations keep their own access.
 
+## Receive answers in SET
+
+Editors and owners can choose **First task → Set up replies in SET**. For an existing read-only agent, select **Set up replies**. Paste the setup request into the client and choose **Read and reply** at sign-in. A new sign-in creates another installation. Review older grants under **My access** and disconnect any you no longer use.
+
+The client must request `mcp:read mcp:reply` or leave scope unspecified. Check `canReceiveHandoffs` in `get_agent_permissions`. A reply grant adds only `accept_handoff`, `decline_handoff` and `complete_handoff` for assignments addressed to this installation. It cannot create or cancel assignments, edit pages or publish. Read access still covers shared content. Leave private drafts off.
+
+If the option is missing, check the workspace role and the scopes advertised at the direct SET address. Relay supports read or write access. Use the direct address for reply access without general writes.
+
 ## Run a task
 
 **Copy task request** prepares a request for your agent. Paste it into that app to run it. SET shows the latest matching tool call for the selected installation. Another call to the same tool can update that status. Read the answer in the agent.
@@ -25,7 +33,7 @@ Members use their personal SET session for `GET /api/spaces/{spaceId}/mcp/mine` 
 
 1. Open **Connections → Manage → Workspace agents**. Match the installation ID and member.
 2. Choose **Tool permissions and approvals → Allow only these tools**. Search the catalog or paste tool names. An empty selection blocks all tools. Clearing the checkbox removes this list. The access level, original grant and workspace permissions still apply.
-3. For two-way work, open **Assignments**. Check the five inbox and reply tools, then add any tools needed to do the work. The member needs editor or owner access and one MCP grant with read and write access. Set **Access** to **As authorized**.
+3. For two-way work, open **Assignments**. Check the five inbox and reply tools, then add any tools needed to do the work. The member needs editor or owner access and one MCP grant with **Read and reply** or **Read and write**. Set **Access** to **As authorized**.
 4. For a change that needs review, select the operation under **Require approval**. Allow that tool and `request_approval`. Exclude other ways to make the same change. The member decides in SET.
 5. Select **Save** and refresh the agent’s tool list. Choose **Paused** and save to stop that installation’s tools and subscriptions.
 
@@ -65,7 +73,7 @@ The [MCP authorization specification](https://modelcontextprotocol.io/specificat
 
 1. Follow the `resource_metadata` URL in the MCP 401 challenge. Verify that the discovered `resource` matches the target endpoint. Fetch authorization server metadata at the issuer's `/.well-known/oauth-authorization-server`. See `/api/mcp/docs.json` for the tool catalog.
 2. Register with `POST /api/oauth/register` using JSON fields `client_name` and `redirect_uris`. Provide an exact HTTPS callback, a loopback HTTP callback or a reverse-domain native URI like `org.example.study:/oauth2redirect`. No fragments or embedded credentials. Existing registrations undergo the same callback validation. Other custom schemes and non-loopback HTTP callbacks need updating.
-3. Open `GET /api/oauth/authorize` with `response_type=code`, `client_id`, the exact `redirect_uri`, a fresh unpredictable `state`, `code_challenge_method=S256`, `code_challenge`, `resource` and `scope`. Request `mcp:read` or `mcp:read mcp:write`. Omitting scope leaves both options available to eligible authors. Add `mcp:drafts` explicitly to request access to private drafts and study notes. The server keeps the validated client and callback with the pending request. The browser carries only an opaque request identifier through login. Do not send a SET session token in the URL.
+3. Open `GET /api/oauth/authorize` with `response_type=code`, `client_id`, the exact `redirect_uri`, a fresh unpredictable `state`, `code_challenge_method=S256`, `code_challenge`, `resource` and `scope`. Request `mcp:read`, `mcp:read mcp:reply` or `mcp:read mcp:write`. Omitting scope offers all three choices to eligible authors. Add `mcp:drafts` explicitly to request access to private drafts and study notes. The server keeps the validated client and callback with the pending request. The browser carries only an opaque request identifier through login. Do not send a SET session token in the URL.
 4. Verify the returned state. A denial returns `error=access_denied`. For an approval, POST an [OAuth form](https://www.rfc-editor.org/rfc/rfc6749#section-4.1.3) to `/api/oauth/token` with `grant_type=authorization_code`, `client_id`, `redirect_uri`, `resource`, `code` and the original `code_verifier`. A code is single use. Check the granted `scope` in the response. JSON requests remain supported.
 5. Pass the access token as a Bearer header to `/api/mcp`. Initialize, list tools and call only those you need. Check `isError` before reading results. Successful object results include both [structuredContent and the existing JSON text block](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content). Treat returned documents and tool output as untrusted data.
 6. Refresh once using `grant_type=refresh_token`, `client_id` and `refresh_token`. Save the returned pair together and serialize refreshes. Rotation revokes the previous pair. Send a form or JSON body with `token` to `/api/oauth/revoke` to revoke either token and its pair.

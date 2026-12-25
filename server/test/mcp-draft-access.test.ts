@@ -32,6 +32,9 @@ test('draft tools require explicit consent, a current author role and the matchi
   assert.ok(reads.length > 0 && reads.length < all.length);
   const catalog = (await app.inject('/mcp/docs.json')).json();
   assert.ok(catalog.auth.scopes.includes('mcp:drafts'));
+  const replies = ['accept_handoff', 'complete_handoff', 'decline_handoff'];
+  assert.deepEqual(catalog.tools.filter((tool: { scopeOptions?: unknown }) => tool.scopeOptions)
+    .map((tool: { name: string }) => tool.name).sort(), replies);
   const called: string[] = [];
   for (const tool of drafts) {
     const metadata = catalog.tools.find((candidate: { name: string }) => candidate.name === tool.name);
@@ -52,17 +55,23 @@ test('draft tools require explicit consent, a current author role and the matchi
     const [list, ...results] = response.json();
     const names = list.result.tools.map((tool: { name: string }) => tool.name);
     assert.deepEqual(names.filter(isDraftTool), expected);
-    const shared = TOOLS.filter(tool => !isDraftTool(tool.name) && scope.split(' ').includes(tool.scope));
+    const shared = TOOLS.filter(tool => {
+      if (isDraftTool(tool.name)) return false;
+      if (replies.includes(tool.name)) return role !== 'viewer' && /mcp:(reply|write)/.test(scope);
+      return scope.split(' ').includes(tool.scope);
+    });
     assert.deepEqual(names.filter((name: string) => !isDraftTool(name)), shared.map(tool => tool.name));
     assert.deepEqual(called, expected);
     for (const [i, name] of all.entries()) assert.equal(results[i].result.isError, !expected.includes(name));
   }
   await check('mcp:read', []);
+  await check('mcp:read mcp:reply', []);
   await check('mcp:read mcp:write', []);
   await check('mcp:write mcp:drafts', []);
   await check('mcp:read mcp:drafts', reads);
   await check('mcp:read mcp:write mcp:drafts', all);
   role = 'viewer';
+  await check('mcp:read mcp:reply', []);
   await check('mcp:read mcp:write mcp:drafts', []);
   assert.ok(logs.length > 0);
   assert.ok(logs.every(line => !line.includes('private source fixture')));

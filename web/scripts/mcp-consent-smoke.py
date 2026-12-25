@@ -145,6 +145,32 @@ def run(p):
     api("/oauth/revoke", form={"token": tokens["access_token"]})
     api("/mcp", data={"jsonrpc": "2.0", "id": 2, "method": "ping"}, headers=bearer, status=401)
     api("/oauth/token", form={"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"]}, status=400)
+    # The app asked to answer assignments, without general writes or private access.
+    state = authorize("mcp:read mcp:reply")
+    workspace.select_option(space)
+    respond = page.get_by_role("radio", name="Read and reply")
+    expect(read).to_be_checked()
+    expect(page.get_by_role("radio", name="Read and write")).to_have_count(0)
+    expect(page.get_by_role("checkbox")).to_have_count(0)
+    read.press("ArrowDown")
+    expect(respond).to_be_checked()
+    workspace.select_option(personal)
+    expect(read).to_be_checked()
+    workspace.select_option(space)
+    respond.check()
+    for width in (320, 1280):
+        page.set_viewport_size({"width": width, "height": 850})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        if screenshots:
+            page.screenshot(path=Path(screenshots) / f"consent-reply-{width}.png", full_page=True)
+    result = decision("Approve access", state)
+    tokens = api("/oauth/token", form={**form, "code": result["code"][0]})
+    assert tokens["scope"] == "mcp:read mcp:reply"
+    bearer = {"authorization": "Bearer " + tokens["access_token"]}
+    assert tool("get_agent_permissions", {})["canReceiveHandoffs"]
+    tool("create_page", {"title": "Forbidden edit"}, denied=True)
+    api("/oauth/revoke", form={"token": tokens["access_token"]})
+
     # A different account signed in while the original approval tab was open.
     state = authorize("mcp:read mcp:write mcp:drafts")
     workspace.select_option(space)
@@ -167,7 +193,7 @@ def run(p):
     assert decision("Deny", state)["error"] == ["access_denied"]
     browser.close()
     client.dispose()
-    print("PASS MCP discovery, sign-in, reload, account switch, keyboard, three widths, denial, consent, PKCE, scope, isolation and revocation")
+    print("PASS reply-only consent, MCP discovery, sign-in, reload, account switch, keyboard, three widths, denial, consent, PKCE, scope, isolation and revocation")
 
 
 with sync_playwright() as playwright:

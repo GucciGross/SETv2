@@ -62,7 +62,9 @@ Choose the connected app and a task under **Quick task**. Select **Copy task req
 
 ### Assign work and get a reply
 
-Editors and owners can select **Assign work** with their own agent. It needs read and write access and permission to answer handoffs. Describe the result you want, then assign the work.
+Editors and owners can use **Set up replies** on a read-only connection. For a new agent, choose **Set up replies in SET** under **First task**. Choose **Read and reply** at sign-in to allow answers without page edits.
+
+Select **Assign work** and describe the result you need. If you signed in again, check the installation ID in **My access**. Older connections stay active until you disconnect them.
 
 The agent must check its SET inbox. If it doesn’t check automatically, choose **Copy agent prompt** and paste it into the agent. Refresh the assignment to read its reply. If sending fails, retry the same assignment. Cancelling cannot reverse completed changes.
 
@@ -533,6 +535,10 @@ For a protected change, use \`request_approval\` and wait for a human decision. 
 - **list_activity** *(limit?: number)* — the workspace activity feed.
 - **list_notifications** *()* — the user's assignments, due-soon, @mentions, comments.
 - **list_models_3d** *()* — 3D/CAD models (requires the 3D & CAD surface).
+
+### Replies (\`mcp:reply\`)
+
+With read access, an editor’s or owner’s agent can accept, decline and complete its own assignments. General write access also permits these replies.
 
 ### Write tools (\`mcp:write\`)
 

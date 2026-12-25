@@ -1,7 +1,23 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { agentSetup, checkDiscovery, discoverMcp, permissionPrompt, setupRequest, relaySetupRequest, taskRequest } from './connectionSetup';
+import { accessLabel, agentSetup, checkDiscovery, discoverMcp, permissionPrompt, setupRequest, relaySetupRequest, taskRequest } from './connectionSetup';
 
 afterEach(() => { vi.unstubAllGlobals(); });
+
+it('offers replies only when SET advertises them, without broader access', () => {
+  const [resource, issuer] = discovery(site);
+  const scopes_supported = ['mcp:read', 'mcp:reply', 'mcp:write'];
+  const address = checkDiscovery(site, { ...resource, scopes_supported }, { ...issuer, scopes_supported });
+  expect(setupRequest(address, 'replies')).toContain('mcp:read mcp:reply only');
+  expect(setupRequest(address, 'replies')).toContain('canReceiveHandoffs');
+  expect(setupRequest(address, 'replies')).not.toMatch(/mcp:write|mcp:drafts/);
+  expect(setupRequest(address, 'check')).not.toContain('mcp:reply');
+  expect(setupRequest(checkDiscovery(site, resource, { ...issuer, scopes_supported }), 'replies')).toBe('');
+  expect(setupRequest(checkDiscovery(site, { ...resource, scopes_supported }, issuer), 'replies')).toBe('');
+  expect(accessLabel(null)).toBe('No MCP access');
+  expect(accessLabel('mcp:read')).toBe('Read only');
+  expect(accessLabel('mcp:read mcp:reply')).toBe('Read and reply');
+  expect(accessLabel('mcp:read mcp:write mcp:reply')).toBe('Read and write');
+});
 
 it('prepares a read-only request only for a paired Relay origin and a workspace ID', () => {
   const id = '10000000-0000-4000-8000-000000000002';

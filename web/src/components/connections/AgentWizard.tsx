@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Plus, RefreshCw } from 'lucide-react';
-import { permissionPrompt, taskRequest } from '../../lib/connectionSetup';
+import { accessLabel, permissionPrompt, taskRequest } from '../../lib/connectionSetup';
 import { useApp } from '../../stores/app';
 import AgentSetup from './AgentSetup';
 import type { Connection, useConnections } from './MyAccess';
@@ -9,24 +9,24 @@ import Snippet from './Snippet';
 import AskAgent from '../AskAgent';
 import AssignedWork from './AssignedWork';
 
-type Props = { spaceId: string; workspace: string; list: ReturnType<typeof useConnections> };
+type Props = { canEdit: boolean; spaceId: string; workspace: string; list: ReturnType<typeof useConnections> };
 const secondary = 'inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline';
 const format = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export default function AgentWizard({ spaceId, workspace, list }: Props) {
+export default function AgentWizard({ canEdit, spaceId, workspace, list }: Props) {
   const { data, error, loading, reload } = list;
   const paths = useApp(s => s.surfaces.paths);
   const [params] = useSearchParams();
   const assigned = params.get('assigned');
   const [selected, select] = useState(assigned ?? '');
-  const [adding, setAdding] = useState<string[]>();
+  const [adding, setAdding] = useState<{ ids: string[]; replies?: boolean }>();
   const [watchUntil, watch] = useState(0);
   const [expired, setExpired] = useState(false);
   const unavailable = !!error || (!loading && !data?.connections);
   const agents = data?.connections?.filter(c => c.mcpScope) ?? [];
   // Never infer identity from an app name. After “Connect another”, only a
   // single new installation can become the selection without user input.
-  const choices = adding ? agents.filter(a => !adding.includes(a.id)) : agents;
+  const choices = adding ? agents.filter(a => !adding.ids.includes(a.id)) : agents;
   const id = !adding && selected ? selected : choices.length === 1 ? choices[0].id : '';
   const agent = choices.find(a => a.id === id);
   const setup = !!data?.connections && !choices.length;
@@ -51,7 +51,7 @@ export default function AgentWizard({ spaceId, workspace, list }: Props) {
     return () => window.clearTimeout(timer);
   }, [waiting, unavailable, loading, reload, data, agent?.policy]);
 
-  function reset(id: string, start?: string[]) {
+  function reset(id: string, start?: typeof adding) {
     select(id);
     setAdding(start);
     watch(0);
@@ -59,7 +59,8 @@ export default function AgentWizard({ spaceId, workspace, list }: Props) {
   }
 
   return <>
-    {setup && <AgentSetup workspace={workspace} spaceId={spaceId} paths={paths} onCopy={follow}/>}
+    {setup && <AgentSetup workspace={workspace} spaceId={spaceId} paths={paths} onCopy={follow}
+      canEdit={canEdit} replies={adding?.replies}/>}
     <section aria-label="Agent check" className={(setup ? 'mt-2' : 'set-card p-4 sm:p-6') +
       ' min-w-0 text-sm leading-relaxed [overflow-wrap:anywhere]'}>
       <div className="flex flex-wrap items-center justify-between gap-x-3">
@@ -85,8 +86,11 @@ export default function AgentWizard({ spaceId, workspace, list }: Props) {
         {agent && <Connected key={agent.id} agent={agent} spaceId={spaceId} paths={paths} follow={follow} showWork={agent.id === assigned}/>}
       </div>}
       {data && !unavailable && (adding || agents.length > 0) && <div className="mt-2 flex flex-wrap items-center gap-x-6 border-t border-set-border pt-2">
+        {canEdit && !adding && agent && agent.policy !== 'paused' && accessLabel(agent.mcpScope) === 'Read only' &&
+          !agents.some(a => a.canAssign) && <button type="button" className={secondary}
+            onClick={() => reset('', { ids: agents.map(a => a.id), replies: true })}>Set up replies</button>}
         {adding ? <button className={secondary} type="button" onClick={() => reset(agent?.id ?? '')}>Back to my agents</button>
-          : <button type="button" className={secondary} onClick={() => reset('', agents.map(a => a.id))}>
+          : <button type="button" className={secondary} onClick={() => reset('', { ids: agents.map(a => a.id) })}>
             <Plus size={16} aria-hidden/>Connect another agent
           </button>}
         <Link className={secondary} to="?tab=mcp&connect=access">My access</Link>
@@ -120,7 +124,7 @@ function Connected({ agent, spaceId, paths, follow, showWork }: {
   const checking = useRef<HTMLDivElement>(null);
 
   return <>
-    <p className="text-set-dim">{agent.mcpScope?.includes('mcp:write') ? 'Read and write' : 'Read only'}
+    <p className="text-set-dim">{accessLabel(agent.mcpScope)}
       {agent.mcpScope?.includes('mcp:drafts') && ' · Includes private drafts and study notes'}</p>
     <div ref={checking} tabIndex={-1} className="mt-2 focus:outline-none">
       <div role="status">

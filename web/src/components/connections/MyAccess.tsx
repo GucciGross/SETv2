@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { RefreshCw, Unplug } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useApiResource } from '../../lib/useApiResource';
-import type { AgentTask } from '../../lib/connectionSetup';
+import { accessLabel, type AgentTask } from '../../lib/connectionSetup';
 import { confirmDialog } from '../Confirm';
 
 export type Connection = {
@@ -77,7 +77,7 @@ export default function MyAccess({ spaceId, workspace, list }: {
         <div className="min-w-0 flex-1 basis-56">
           <h4 className="text-base font-semibold">{c.name}{c.policy === 'paused' && ' · Paused'}</h4>
           <p className="my-1 select-text font-mono text-xs text-set-dim">{c.id}</p>
-          {c.mcpScope && <p>MCP · {c.mcpScope.includes('mcp:write') ? 'Read and write' : 'Read only'}
+          {c.mcpScope && <p>MCP · {accessLabel(c.mcpScope)}
             {c.mcpScope.includes('mcp:drafts') && ' · Includes private drafts and study notes'}
           </p>}
           {c.apiExpiresAt && <p>API · {c.apiTools?.length === 1 && c.apiTools[0] === 'get_agent_permissions' &&

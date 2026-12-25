@@ -145,7 +145,7 @@ export async function oauth(space: string, route: string, op: string, body: unkn
     const a = parsed.data;
     if (a.resource !== undefined && a.resource !== resource) return error('invalid_target');
     const scope = normalizeMcpScope(a.scope ?? 'mcp:read mcp:write');
-    if (!scope || scope.includes('mcp:drafts')) return error('invalid_scope');
+    if (!scope || scope.includes('mcp:drafts') || scope.includes('mcp:reply')) return error('invalid_scope');
     const client =
       a.client_id.startsWith(prefix) &&
       (await one('SELECT client_name FROM mcp_clients WHERE client_id=$1 AND redirect_uris ? $2', [

@@ -138,6 +138,7 @@ test('Relay OAuth ties consent to one route and rechecks the browser at code exc
   };
   const authorize = (extra = {}) => oauth(space, route, 'authorize', { ...input, ...extra });
   assert.equal((await authorize({ scope: 'mcp:read mcp:drafts' })).status, 400);
+  assert.equal((await authorize({ scope: 'mcp:read mcp:reply' })).status, 400);
   assert.equal((await authorize({ code_challenge_method: 'plain' })).status, 400);
   assert.equal((await authorize({ resource: 'https://unrelated.invalid/api/mcp' })).status, 400);
   const { request } = (await authorize()).data as any;
