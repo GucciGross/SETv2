@@ -189,9 +189,9 @@ For a script, open **Connections → API**. Try **Check permissions only** with 
 
 ### Keep existing notes in sync
 
-Under **Pages → Memory**, select **Connect Miyo** or **Connect Dropbox** on a configured server. Approve access and choose one folder. SET keeps Markdown notes in sync on the server while your browser is closed. For Obsidian, choose a vault already available through Miyo Relay or Dropbox. This works through the browser on Mac and Windows without a SET add-on. Miyo needs to stay online.
+Open **Connections → Sources** or **Pages → Memory**. On a configured server, select **Connect Miyo** or **Connect Dropbox**. Approve access and choose one folder or Obsidian vault. SET syncs Markdown notes even when your browser is closed. Keep Miyo online if you use it.
 
-For files stored only on your computer, **Choose local folder** syncs while SET is open in a compatible browser. **Connect a source** offers Notion and optional desktop add-ons. Connections start private to your account. You decide whether to enable agent recall and whether workspace owners can manage access. See [setup, permissions and conflict recovery](docs/MEMORY_LINKS.md).
+For files stored only on your computer, **Choose local folder** syncs while SET is open in a compatible browser. **Connect a source** offers Notion and optional desktop add-ons. New sources are private. Enable **Agent recall** on each source you want agents to use. Owner access is separate. See [setup, permissions and conflict recovery](docs/MEMORY_LINKS.md).
 
 ### Use SET as agent memory
 

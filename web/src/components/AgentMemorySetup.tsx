@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Check, Copy } from 'lucide-react';
 
 const instructions = [
@@ -9,7 +10,7 @@ const instructions = [
   'Follow /SET-AGENT.md on my trusted SET server for procedure changes and when I ask “Enable SET Cloud Relay and set up Slack approvals”. Use the owner-approved Relay address from Settings → Remote access.',
 ].join(' ');
 
-export default function AgentMemorySetup() {
+export default function AgentMemorySetup({ showSources = false }: { showSources?: boolean }) {
   const [status, setStatus] = useState<'idle' | 'copied' | 'manual'>('idle');
   async function copy() {
     try {
@@ -35,6 +36,9 @@ export default function AgentMemorySetup() {
         <a href="/SET-AGENT.md" download="SET-AGENT.md" className="inline-flex min-h-11 items-center px-3 text-sm text-set-accent hover:underline">
           Download full agent guide (.md)
         </a>
+        {showSources && <Link className="inline-flex min-h-11 items-center text-set-accent underline underline-offset-4" to="?tab=mcp&connect=sources">
+          Manage sources and agent recall
+        </Link>}
         {status === 'manual' && <p role="status" className="mt-2 text-set-dim">Select the instructions above and copy them manually.</p>}
       </details>
     </section>

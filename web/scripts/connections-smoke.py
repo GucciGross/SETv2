@@ -28,6 +28,10 @@ def test(browser):
     agents, assignments, sent = [], [], []
     state.update(assignments_offline=False)
 
+    source = dict(id='source-a', name='Workshop notes', provider='obsidian', mode='obsidian', mine=True,
+                  manage=False, managed=False, agents=False, count=5, issues=[], syncedAt=expires)
+    source_changes = []
+
     def route(r):
         req = r.request
         if not req.url.startswith(base + '/'):
@@ -47,6 +51,18 @@ def test(browser):
         if path == '/api/mcp':
             assert 'authorization' not in req.headers and req.post_data_json['method'] == 'initialize'
             return r.fulfill(status=401, headers={'WWW-Authenticate': f'Bearer resource_metadata="{base}/.well-known/oauth-protected-resource"'})
+        if path == f'/api/spaces/{space}/memory-links':
+            assert req.method == 'GET'
+            if state.get('sources_offline'):
+                return r.fulfill(status=503)
+            return r.fulfill(json=dict(links=[source] if state.get('sources') else []))
+        if path == f'/api/spaces/{space}/memory-links/source-a':
+            assert req.method == 'PATCH'
+            source_changes.append(req.post_data_json)
+            if len(source_changes) == 1:
+                return r.fulfill(status=503, json={'error': 'Could not change agent recall.'})
+            source.update(req.post_data_json)
+            return r.fulfill(json={'ok': True})
         if path == mine:
             if state['offline']:
                 return r.fulfill(status=503)
@@ -268,6 +284,11 @@ def test(browser):
     assert checked == [('Bearer ' + token, {'arguments': {}})] * 4
     assert not errors, errors
     expect(button('Assign work')).to_have_count(0)
+    open_tab('Sources')
+    sources = page.get_by_role('region', name='Synced notes')
+    expect(sources).to_contain_text('No notes shared with you yet.')
+    expect(button('Connect a source')).to_have_count(0)
+    capture('sources-empty', sources)
     agents.append(dict(agent(3), name='Shelf assistant', mcpScope='mcp:read mcp:write', canAssign=True))
     page.set_viewport_size({'width': 1340, 'height': 960})
     page.goto(base + '/scripts/fixtures/copilot-controls.html?settings', wait_until='domcontentloaded')
@@ -305,6 +326,43 @@ def test(browser):
     expect(work.locator('b')).to_have_count(0)
     expect(button('Cancel assignment')).to_have_count(0)
     capture('assign-complete-phone', work)
+
+    state.update(sources_offline=True, sources=True)
+    page.get_by_text('Use SET as agent memory', exact=True).click()
+    page.get_by_role('link', name='Manage sources and agent recall').click()
+    expect(sources.get_by_role('alert')).to_contain_text('Couldn’t refresh sources')
+    state.update(sources_offline=False)
+    sources.get_by_role('button', name='Retry').click()
+    recall = sources.get_by_role('checkbox', name='Agent recall for Workshop notes')
+    expect(recall).not_to_be_checked()
+    recall.click()
+    expect(sources.get_by_role('alert')).to_be_visible()
+    expect(recall).not_to_be_checked()
+    capture('sources-failed-phone', sources)
+    recall.click()
+    expect(sources).to_contain_text('Agent recall on.')
+    expect(recall).to_be_checked()
+    page.set_viewport_size({'width': 1280, 'height': 960})
+    capture('sources-enabled', sources)
+    open_tab('Agents')
+    open_tab('Sources')
+    expect(recall).to_be_checked()
+    recall.click()
+    expect(sources).to_contain_text('Agent recall off.')
+    expect(recall).not_to_be_checked()
+    assert source_changes == [{'agents': True}, {'agents': True}, {'agents': False}]
+    assert not source['managed'] and not source['agents']
+    button('Connect a source').click()
+    expect(page.get_by_role('heading', name='Connect a source')).to_be_focused()
+    page.get_by_role('combobox', name='Source', exact=True).select_option('notion')
+    page.get_by_label('Connection name', exact=True).fill('Workbench')
+    page.get_by_label('Notion page links or IDs').fill('missing-id')
+    page.get_by_label('Notion integration secret').fill('fixture-only')
+    button('Connect Notion').click()
+    expect(page.get_by_role('alert')).to_contain_text('Enter a Notion page link')
+    button('All connections').click()
+    expect(sources.get_by_role('heading', name='Synced notes')).to_be_focused()
+    expect(page.get_by_label('Notion integration secret')).to_have_count(0)
     assert not errors, errors
     page.close()
 

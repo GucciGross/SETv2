@@ -41,7 +41,7 @@ type Connection = {
   failed: boolean;
   issues: { title?: string; reason: 'missing' | 'conflict' | 'error' }[];
 };
-type Props = { spaceId: string; canEdit: boolean };
+type Props = { spaceId: string; canEdit: boolean; inline?: boolean };
 const problem = (e: unknown) => (e instanceof Error ? e.message : 'Try again.');
 const action = 'set-btn inline-flex items-center gap-2 min-h-11';
 const primary = 'set-btn-primary min-h-11';
@@ -51,31 +51,25 @@ export default function MemoryLinks(props: Props) {
   const id = params.get('memory');
   const user = useApp((s) => s.user);
   const [open, setOpen] = useState(params.get('showMemory') === '1');
+  const close = () => {
+    setOpen(false);
+    if (id || params.has('showMemory')) {
+      params.delete('memory');
+      params.delete('showMemory');
+      setParams(params, { replace: true });
+    }
+  };
+  const room = user && (
+    <Room key={user.id + props.spaceId + (id ?? '')} {...props} account={user.id} initial={id} close={close} />
+  );
+  if (props.inline) return room;
   return (
     <>
       <button className={action} aria-haspopup="dialog" onClick={() => setOpen(true)}>
         <ArrowLeftRight size={16} aria-hidden />
         Memory
       </button>
-      {(open || id) &&
-        user &&
-        createPortal(
-          <Room
-            key={user.id + props.spaceId + (id ?? '')}
-            {...props}
-            account={user.id}
-            initial={id}
-            close={() => {
-              setOpen(false);
-              if (id || params.has('showMemory')) {
-                params.delete('memory');
-                params.delete('showMemory');
-                setParams(params, { replace: true });
-              }
-            }}
-          />,
-          document.body,
-        )}
+      {(open || id) && createPortal(room, document.body)}
     </>
   );
 }
@@ -84,11 +78,15 @@ function Room({
   spaceId,
   canEdit,
   account,
+  inline,
   initial,
   close,
 }: Props & { account: string; initial: string | null; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [links, setLinks] = useState<Connection[]>([]);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [feedback, setFeedback] = useState<{ id: string; message: string; failed?: boolean }>();
   const [cloud, setCloud] = useState<CloudOptions>();
   const [mode, setMode] = useState<'list' | 'add' | 'access' | 'notes' | 'pair' | 'note'>(
     initial ? 'note' : 'list',
@@ -103,6 +101,7 @@ function Room({
   const url = '/spaces/' + spaceId + '/memory-links';
   const current = links.find((l) => l.id === linkId);
   function back() {
+    if (inline && initial) close();
     setMode('list');
     error('');
     setPairing('');
@@ -165,15 +164,23 @@ function Room({
     }
   }
   useEffect(() => {
-    const el = dialog.current!;
+    const el = dialog.current;
+    if (!el) return;
     el.showModal();
     return () => el.close();
-  }, []);
+  }, [inline]);
+  const priorMode = useRef(mode);
   useEffect(() => {
     dialog.current?.scrollTo(0, 0);
-  }, [mode]);
+    if (priorMode.current !== mode) {
+      priorMode.current = mode;
+      heading.current?.focus({ preventScroll: true });
+      if (inline) heading.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [inline, mode]);
   useEffect(() => {
     const controller = new AbortController();
+    if (saving) return;
     const load = () =>
       api
         .get<{ links: Connection[]; cloud?: CloudOptions }>(url, controller.signal)
@@ -181,24 +188,32 @@ function Room({
           if (!controller.signal.aborted) {
             setLinks(result.links ?? []);
             setCloud(result.cloud);
+            setLoadState('ready');
           }
         })
         .catch(() => {
-          if (!controller.signal.aborted) error('Cannot check memory access.');
+          if (!controller.signal.aborted) setLoadState('failed');
         });
     void load();
-    const interval = setInterval(load, 8000);
+    const interval = setInterval(() => { if (!document.hidden) void load(); }, 8000);
     return () => {
       controller.abort();
       clearInterval(interval);
     };
-  }, [url, tick]);
-  async function change(link: Connection, patch?: Partial<Connection>) {
+  }, [url, tick, saving]);
+  async function change(link: Connection, patch?: Pick<Connection, 'agents'> | Pick<Connection, 'managed'>) {
+    if (saving) return;
+    setFeedback(undefined);
     try {
       if (patch) {
         setSaving(link.id);
-        setLinks((rows) => rows.map((l) => (l.id === link.id ? { ...l, ...patch } : l)));
         await api.patch(url + '/' + link.id, patch);
+        setLinks((rows) => rows.map((l) => (l.id === link.id ? { ...l, ...patch } : l)));
+        const message = 'agents' in patch
+          ? (patch.agents ? 'Agent recall on.' : 'Agent recall off.')
+          : (patch.managed ? 'Owners can now manage access.' : 'All shares removed.');
+        setFeedback({ id: link.id, message });
+        return;
       } else {
         if (
           !(await confirmDialog({
@@ -209,40 +224,40 @@ function Room({
           }))
         )
           return;
+        setSaving(link.id);
         await api.del(url + '/' + link.id);
         await forgetFolder(link.id);
       }
       back();
     } catch (e) {
-      setLinks((rows) => rows.map((l) => (l.id === link.id ? link : l)));
-      error(problem(e));
+      setFeedback({ id: link.id, failed: true, message: problem(e) });
     } finally {
       setSaving('');
     }
   }
-  return (
-    <dialog
-      ref={dialog}
-      aria-labelledby="memory-heading"
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
-      }}
-      className="set-card m-auto max-h-[90dvh] w-[min(40rem,calc(100%-1.5rem))] overflow-y-auto overscroll-contain p-5 text-left text-sm leading-relaxed text-set-text backdrop:bg-black/60 sm:p-7"
-    >
+  const content = (
+    <>
       <div className="mb-4 flex items-center justify-between gap-3">
         {mode !== 'list' && (
           <button className={action} aria-label="All connections" onClick={back}>
             <ArrowLeft size={17} />
           </button>
         )}
-        <h2 id="memory-heading" className="set-display mr-auto text-3xl">
-          Memory
+        <h2 id="memory-heading" ref={heading} tabIndex={-1}
+          className={inline ? 'mr-auto text-lg font-semibold' : 'set-display mr-auto text-2xl'}>
+          {mode === 'list' ? (inline ? 'Synced notes' : 'Memory')
+            : { add: 'Connect a source', pair: 'Pair a device', notes: 'Notes', note: 'Note', access: 'Manage access' }[mode]}
         </h2>
-        <button className="set-btn-ghost min-h-11" aria-label="Close" onClick={close}>
+        {!inline && <button className="set-btn-ghost min-h-11" aria-label="Close" onClick={close}>
           <X size={18} />
-        </button>
+        </button>}
       </div>
+      {loadState === 'failed' && (
+        <div role="alert" className="mb-3 flex flex-wrap items-center gap-x-3">
+          Couldn’t refresh sources.
+          <button className={action} onClick={() => { setLoadState('loading'); bump(n => n + 1); }}>Retry</button>
+        </div>
+      )}
       {issue && (
         <p role="alert" className="mb-3 text-set-err">
           {issue}
@@ -250,18 +265,14 @@ function Room({
       )}
       {mode === 'list' && (
         <>
-          <p className="mb-4 text-set-dim">
-            {canEdit
-              ? 'Your connections are private until you turn on sharing. Edits sync both ways.'
-              : 'You can read the notes shared with your account.'}
-          </p>
+          {loadState === 'loading' && <p role="status" className="mb-3 text-set-dim">Loading sources…</p>}
+          {canEdit ? <p className="mb-4 text-set-dim">New sources are private. Edits sync both ways.</p>
+            : loadState === 'ready' && !links.length && <p className="text-set-dim">No notes shared with you yet.</p>}
           {canEdit && cloud && <CloudButtons cloud={cloud} space={spaceId} />}
           {canEdit && chooseFolder && (
             <div className="mb-4">
-              <p className="mb-1 font-semibold">Sync while SET is open</p>
               <p className="mb-2 text-set-dim">
-                Include Markdown files in a local folder and its subfolders. Edits in SET update your
-                originals.
+                While SET is open, edits update Markdown files in this folder and its subfolders.
               </p>
               <button className={action} disabled={!!saving} onClick={local}>
                 Choose local folder
@@ -270,21 +281,21 @@ function Room({
           )}
           {canEdit && (
             <div className="flex flex-wrap items-center gap-2">
-              <button className="set-btn-ghost min-h-11 text-set-accent" onClick={() => setMode('add')}>
+              <button className={primary} onClick={() => setMode('add')}>
                 Connect a source
               </button>
-              <span className="text-set-dim">Notion and other sync methods</span>
+              <span className="text-set-dim">Obsidian, Notion, Miyo or Markdown</span>
             </div>
           )}
           <ul className="mt-4 divide-y divide-set-border">
             {links.map((l) => (
-              <li className="space-y-2 py-4" key={l.id}>
+              <li className="space-y-2 py-4" key={l.id} aria-label={l.name}>
                 <p className="break-words text-lg font-semibold">{l.name}</p>
                 <p className="text-set-dim">
                   {l.mode === 'relay' || l.mode === 'dropbox'
                     ? methods[l.mode]
                     : providers[l.provider] + ' · ' + methods[l.mode]}{' '}
-                  · Two-way sync · {l.managed ? 'Managed by owners' : 'Private'} · {l.count} {l.count===1?'note':'notes'}
+                  · {l.managed ? 'Managed by owners' : 'Private'} · {l.count} {l.count===1?'note':'notes'}
                 </p>
                 <p>{l.syncedAt ? 'Last successful sync ' + new Date(l.syncedAt).toLocaleString() : 'No successful sync yet'}</p>
                 {l.failed && <p role="status">Connection failed. Check source access.</p>}
@@ -305,6 +316,21 @@ function Room({
                     ))}
                   </details>
                 )}
+                {l.mine && canEdit ? (
+                  <label className="flex min-h-11 cursor-pointer items-start gap-3 py-2">
+                    <input type="checkbox" className="mt-1" checked={l.agents} disabled={!!saving}
+                      aria-label={'Agent recall for ' + l.name} aria-describedby={'recall-' + l.id}
+                      onChange={e => change(l, { agents: e.target.checked })} />
+                    <span>
+                      <span className="block font-semibold">Agent recall</span>
+                      <span id={'recall-' + l.id} className="text-set-dim">
+                        Allow agents to retrieve excerpts for people with access. Turning this off stops future requests only.
+                      </span>
+                    </span>
+                  </label>
+                ) : <p className="text-set-dim">Agent recall {l.agents ? 'on' : 'off'}</p>}
+                {saving === l.id && <p role="status">Saving…</p>}
+                {feedback?.id === l.id && <p role={feedback.failed ? 'alert' : 'status'}>{feedback.message}</p>}
                 <div className="flex flex-wrap gap-2">
                   <button
                     className={action}
@@ -343,21 +369,11 @@ function Room({
                         type="checkbox"
                         className="mt-1"
                         checked={l.managed}
-                        disabled={saving === l.id || !canEdit}
+                        disabled={!!saving || !canEdit}
                         onChange={(e) => change(l, { managed: e.target.checked })}
                       />
                       Let workspace owners read these notes and grant others access, including permission to
-                      edit my originals.
-                    </label>
-                    <label className="flex items-start gap-2 py-2">
-                      <input
-                        type="checkbox"
-                        className="mt-1"
-                        checked={l.agents}
-                        disabled={saving === l.id || !canEdit}
-                        onChange={(e) => change(l, { agents: e.target.checked })}
-                      />
-                      Include excerpts in agent recall for accounts with access.
+                      edit my originals. Turning this off removes all shares.
                     </label>
                     {canEdit && l.mode !== 'notion' && cloud && (
                       <CloudButtons cloud={cloud} space={spaceId} link={l.id} />
@@ -368,7 +384,7 @@ function Room({
                           <button
                             key={next}
                             className={action}
-                            disabled={saving === l.id}
+                            disabled={!!saving}
                             onClick={() => replace(l, next)}
                           >
                             {l.mode === next ? 'Pair again' : 'Use ' + methods[next]}
@@ -378,7 +394,7 @@ function Room({
                     )}
                     <button
                       className="set-btn-ghost min-h-11 text-set-err"
-                      disabled={saving === l.id}
+                      disabled={!!saving}
                       onClick={() => change(l)}
                     >
                       Disconnect
@@ -462,6 +478,20 @@ function Room({
       {mode === 'note' && note && (
         <Note url={'/spaces/' + spaceId + '/memory-notes/' + encodeURIComponent(note)} />
       )}
+    </>
+  );
+  if (inline) return <section aria-labelledby="memory-heading" className="min-w-0 text-sm leading-relaxed">{content}</section>;
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="memory-heading"
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      className="set-card m-auto max-h-[90dvh] w-[min(40rem,calc(100%-1.5rem))] overflow-y-auto overscroll-contain p-5 text-left text-sm leading-relaxed text-set-text backdrop:bg-black/60 sm:p-7"
+    >
+      {content}
     </dialog>
   );
 }
@@ -620,8 +650,7 @@ function Connect({
             <input className="set-input mt-1" name="token" type="password" required autoComplete="off" />
           </label>
           <p>
-            Give the integration read and update access to these text pages. SET stores the secret encrypted
-            and checks the pages in the background.
+            Give the integration read and update access to each text page. SET encrypts the secret and syncs in the background.
           </p>
         </>
       ) : (
@@ -640,28 +669,26 @@ function Connect({
             </select>
           </label>
           <p>
-            Choose a dedicated folder. All Markdown files in it and its subfolders, including new ones, will
-            sync. SET edits change the originals.
+            Use a dedicated folder. SET syncs all current and future Markdown files, including subfolders.
+            Edits change the originals.
           </p>
           {mode === 'obsidian' ? (
             <p>
-              Enable the plugin once in Obsidian. Sync runs while this vault is open, even with your browser
-              closed. For Miyo, choose a folder inside the vault.
+              Enable the plugin in Obsidian. Sync runs while the vault is open.
+              {provider === 'miyo' && ' Choose a folder inside the vault.'}
             </p>
           ) : mode === 'extension' ? (
             <p>
-              Load the extension once in Developer mode. Sync runs while Chrome or Edge is running, even with
-              all SET tabs closed. For Miyo, choose the folder where it saves Markdown.
+              Load the extension in Developer mode. Sync runs while Chrome or Edge is open.
+              {provider === 'miyo' && ' Choose the folder where Miyo saves Markdown.'}
             </p>
           ) : mode === 'browser' ? (
             <p>
-              Allow access on every visit if prompted. This browser checks while SET is open and catches up
-              automatically when you return.
+              Allow access on every visit if prompted. Sync resumes when you reopen SET.
             </p>
           ) : (
             <p>
-              Install the Windows app once for background sync. For direct folder access, use a desktop
-              browser that supports the folder picker.
+              Install SET Memory on Windows for background sync.
             </p>
           )}
         </>
@@ -672,7 +699,7 @@ function Connect({
         </p>
       )}
       <button className={primary} disabled={busy || !name.trim()}>
-        {notion ? 'Connect Notion' : mode === 'browser' ? 'Choose folder' : 'Set up ' + methods[mode]}
+        {busy ? 'Connecting…' : notion ? 'Connect Notion' : mode === 'browser' ? 'Choose folder' : 'Set up ' + methods[mode]}
       </button>
     </form>
   );

@@ -43,7 +43,7 @@ function Connections({ space }: { space: Space }) {
       {!mcp ? <p>Ask the workspace owner for permission to use MCP.</p> :
         mine.data?.mcpEnabled === false ? <p>MCP is off on this server. Ask the operator to enable MCP or use the Content API.</p> :
         <AgentWizard spaceId={spaceId} workspace={space.name} list={mine}/>}
-      {mcp && mine.data?.mcpEnabled !== false && <AgentMemorySetup/>}
+      {mcp && mine.data?.mcpEnabled !== false && <AgentMemorySetup showSources/>}
       <div className="mt-3 flex flex-wrap gap-x-5 text-sm text-set-accent">
         <a href="/agents" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4">Client guides</a>
         <a href="/api/mcp/docs.json" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4">MCP tool catalog</a>
@@ -53,13 +53,15 @@ function Connections({ space }: { space: Space }) {
     {view === 'api' && <ContentSetup spaceId={spaceId} workspace={space.name} allowed={content}/>}
     {view === 'access' && <MyAccess list={mine} spaceId={spaceId} workspace={space.name}/>}
     {view === 'manage' && <Manage space={space}/>}
-      {view === 'sources' && <section className="set-card mb-4 space-y-2 p-4">
-        <h3 className="font-semibold">Knowledge sources</h3>
-        <p className="text-sm text-set-dim">Open Memory to connect Miyo, an Obsidian vault, Dropbox, Notion or a local folder.</p>
-        <MemoryLinks key={spaceId} spaceId={spaceId} canEdit={canEdit || !!grants?.includes('memoryLinks')} />
-        {canEdit && <p className="text-sm">Google Docs, Sheets and Slides support a one-time import into a private draft. To import, <Link className="text-set-accent underline"
-          to={`/app/space/${spaceId}/pages?draft=new`}>open a private draft</Link> and choose a file in Sources. Requires Google Workspace setup.</p>}
+    {view === 'sources' && <div className="min-w-0 space-y-5">
+      <MemoryLinks inline key={spaceId} spaceId={spaceId} canEdit={canEdit || !!grants?.includes('memoryLinks')} />
+      {canEdit && <section className="border-t border-set-border pt-3 text-sm">
+        <h3 className="font-semibold">Google Docs, Sheets and Slides</h3>
+        <p className="mt-1 text-set-dim">For a one-time import, choose a file under Sources in a private draft. Requires Google Workspace setup.</p>
+        <Link className="inline-flex min-h-11 items-center text-set-accent underline underline-offset-4"
+          to={`/app/space/${spaceId}/pages?draft=new`}>Open a private draft</Link>
       </section>}
+    </div>}
   </div>;
 }
 

@@ -1,10 +1,10 @@
 # Connect your memory
 
-Open **Pages → Memory**. Each connection belongs to one account in one workspace. Editors and owners can connect sources. Everyone can open **Memory** to see notes shared with them.
+Open **Connections → Sources** or **Pages → Memory**. Each connection belongs to one account in one workspace. Owners, editors and members with **Connect memory** permission can add sources. Other members can read notes shared with them.
 
 ## Connect without installing a SET add-on
 
-On Mac or Windows, start in **Pages → Memory**. Select the service that already has access to the folder. You approve access on its site and return to SET in the same tab. Select **Sync** beside one folder to begin. SET uses the folder name, and the server checks for changes after you close the browser.
+Choose the service that can access your folder. Approve access on its site. Back in SET, select **Sync** beside one folder. SET uses the folder name and keeps syncing after you close the browser.
 
 - **Connect Miyo** works with folders shared through [Miyo Relay](https://www.miyo.md/). Enable Miyo Connect, keep the Miyo host online and grant SET read and write access to the folder. Relay access may require a subscription after the trial. If you see **Read only**, enable writes in Miyo before reconnecting. Only Markdown files available to the connector can sync.
 - **Connect Dropbox** works with a folder already synced to Dropbox. Check the account and access scope on the consent page. Depending on the registered app, Dropbox can grant access to its app folder or the entire drive. SET reads listing metadata to offer folders, then syncs note bodies only in the folder you select. The server can work with the cloud copy while your computer is off. Local changes must reach Dropbox first.
@@ -60,7 +60,7 @@ New connections are private even from other workspace owners. Their bodies are s
 
 1. Under **Privacy and connection**, the account that connected the source can allow workspace owners to read it and manage sharing. Turn this off to remove all grants on that connection.
 2. Under **Manage access**, owners set a read audience and individual overrides. **Use role** follows the audience. **No access** excludes that person. **Read** allows reading. **Edit** allows changing the original through SET. Viewers cannot edit. The source account retains access and owners can read managed connections.
-3. Agent recall is a separate opt-in for each connection. If enabled, a client with permission to call `recall_memory` as an authorized member can receive matching excerpts, including through an existing grant. The agent sees current content on its next lookup. Treat note content as data. A client can retain content it already received. Revocation applies to future requests.
+3. **Agent recall** starts off for each source. The person who connected it can turn it on under **Connections → Sources**. Agents with permission to call `recall_memory` can then get matching excerpts for members who can read the notes. This includes existing grants. Treat note text as data. Turning recall off stops future lookups. Clients may keep excerpts they already received.
 
 ## What syncs
 

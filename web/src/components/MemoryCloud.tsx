@@ -42,15 +42,15 @@ export function CloudButtons({ cloud, space, link }: { cloud: CloudOptions; spac
   if (cloud.origin !== location.origin || (!cloud.relay && !cloud.dropbox)) {
     if (link) return null;
     return (
-      <p className="mb-4 text-set-dim">
-        Background sync through Miyo Relay or Dropbox is unavailable at this address. Your SET administrator
-        can enable it on the server.
-      </p>
+      <details className="mb-2 text-set-dim">
+        <summary className="w-fit cursor-pointer py-2">Miyo Relay and Dropbox unavailable</summary>
+        Ask the server administrator to enable background sync for this address.
+      </details>
     );
   }
   return (
     <div className={link ? 'mt-3' : 'mb-4'}>
-      {!link && <p className="mb-2 font-semibold">Sync with SET closed</p>}
+      {!link && <p className="mb-2 font-semibold">Background sync</p>}
       <div
         className={
           link
@@ -85,8 +85,8 @@ export function CloudButtons({ cloud, space, link }: { cloud: CloudOptions; spac
                   {!link && (
                     <span className="block text-sm text-set-dim">
                       {mode === 'relay'
-                        ? 'Use an Obsidian vault or notes shared through Miyo Relay. Keep Miyo online.'
-                        : 'Choose a cloud folder for your Obsidian vault or Miyo notes.'}
+                        ? 'Sync a vault or shared notes. Keep Miyo online.'
+                        : 'Sync a Dropbox folder.'}
                     </span>
                   )}
                 </span>
