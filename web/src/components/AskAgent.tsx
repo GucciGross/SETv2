@@ -24,7 +24,7 @@ interface Options {
 
 type Props = { spaceId: string; source?: QuestionSource };
 
-export default function AskAgent({ spaceId, source }: Props) {
+export default function AskAgent({ spaceId, source, label = 'Ask an agent' }: Props & { label?: string }) {
   const space = useApp(s => s.currentSpaceId === spaceId ? s.spaces.find(item => item.id === spaceId) : undefined);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -35,7 +35,7 @@ export default function AskAgent({ spaceId, source }: Props) {
     <button type="button" ref={trigger} onClick={() => setOpen(true)} aria-haspopup="dialog"
       className={source ? 'set-btn-ghost inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap' :
         'inline-flex min-h-11 items-center gap-2 text-sm font-medium hover:underline underline-offset-4'}>
-      <Bot size={source ? 15 : 18} aria-hidden/>Ask an agent
+      <Bot size={source ? 15 : 18} aria-hidden/>{label}
     </button>
     {open && <Question key={spaceId + '/' + (source?.id ?? '')} spaceId={spaceId} source={source} workspace={space.name}
       trigger={trigger.current} onClose={() => setOpen(false)} />}

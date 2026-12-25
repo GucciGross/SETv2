@@ -1,23 +1,24 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Plus, RefreshCw } from 'lucide-react';
+import { CheckCircle2, Plus, RefreshCw } from 'lucide-react';
 import { accessLabel, permissionPrompt, taskRequest } from '../../lib/connectionSetup';
 import { useApp } from '../../stores/app';
 import AgentSetup from './AgentSetup';
 import type { Connection, useConnections } from './MyAccess';
 import Snippet from './Snippet';
 import AskAgent from '../AskAgent';
-import AssignedWork from './AssignedWork';
+import AssignedWork, { SourceTaskLink } from './AssignedWork';
+import { AgentDesk } from '../scenery/AgentDesk';
 
-type Props = { canEdit: boolean; spaceId: string; workspace: string; list: ReturnType<typeof useConnections> };
+type Props = { startAssignment?: boolean; canEdit: boolean; spaceId: string; workspace: string; list: ReturnType<typeof useConnections> };
 const secondary = 'inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline';
 const format = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export default function AgentWizard({ canEdit, spaceId, workspace, list }: Props) {
+export default function AgentWizard({ canEdit, spaceId, workspace, list, startAssignment = false }: Props) {
   const { data, error, loading, reload } = list;
   const paths = useApp(s => s.surfaces.paths);
   const [params] = useSearchParams();
-  const assigned = params.get('assigned');
+  const assigned = startAssignment ? null : params.get('assigned');
   const [selected, select] = useState(assigned ?? '');
   const [adding, setAdding] = useState<{ ids: string[]; replies?: boolean }>();
   const [watchUntil, watch] = useState(0);
@@ -58,23 +59,26 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list }: Props
     setExpired(false);
   }
 
+  const single = agent && choices.length === 1;
+  const refresh = <button type="button" disabled={loading} className={secondary} onClick={reload}>
+    <RefreshCw size={15} aria-hidden/>Refresh connections
+  </button>;
+
   return <>
     {setup && <AgentSetup workspace={workspace} spaceId={spaceId} paths={paths} onCopy={follow}
-      canEdit={canEdit} replies={adding?.replies}/>}
+      canEdit={canEdit} replies={adding?.replies} waiting={waiting} startAssignment={startAssignment}/>}
     <section aria-label="Agent check" className={(setup ? 'mt-2' : 'set-card p-4 sm:p-6') +
       ' min-w-0 text-sm leading-relaxed [overflow-wrap:anywhere]'}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3">
+      {(!single || unavailable) && <div className="flex flex-wrap items-center justify-between gap-x-3">
         {unavailable ? <p role="alert" className="text-set-err">Couldn’t confirm your connections.</p>
           : !data ? <p role="status">Checking connections…</p>
           : setup ? <p role="status" className="text-set-dim">{waiting ? 'Waiting for sign-in…'
             : expired ? 'Still waiting? Check your account and workspace, then refresh.'
             : adding ? 'Waiting for another agent.' : 'No agent signed in here yet.'}</p>
           : <h3 className="min-w-0 text-xl font-semibold">{choices.length > 1 ? 'Connected agents' : agent?.name ?? 'Choose an agent'}</h3>}
-        <button type="button" disabled={loading} className={secondary} onClick={reload}>
-          <RefreshCw size={15} aria-hidden/>Refresh connections
-        </button>
-      </div>
-      {!setup && data && <div hidden={unavailable}>
+        {refresh}
+      </div>}
+      {!setup && data && <div hidden={unavailable} className={single ? 'set-agent-check' : undefined}>
         {(choices.length > 1 || (id && !agent)) && <select aria-label="Check installation"
           className="set-input my-2 min-h-11 w-full text-base" value={agent?.id ?? ''}
           onChange={e => reset(e.target.value)}>
@@ -83,7 +87,8 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list }: Props
         </select>}
         {!agent && <p role="status" className="text-set-dim">{id ? 'This agent is no longer connected. Choose another installation.'
           : 'Choose an installation to see its permission check.'}</p>}
-        {agent && <Connected key={agent.id} agent={agent} spaceId={spaceId} paths={paths} follow={follow} showWork={agent.id === assigned}/>}
+        {agent && <Connected key={agent.id} agent={agent} spaceId={spaceId} paths={paths} follow={follow}
+          refresh={single ? refresh : undefined} showWork={agent.id === assigned} startAssignment={startAssignment}/>}
       </div>}
       {data && !unavailable && (adding || agents.length > 0) && <div className="mt-2 flex flex-wrap items-center gap-x-6 border-t border-set-border pt-2">
         {canEdit && !adding && agent && agent.policy !== 'paused' && accessLabel(agent.mcpScope) === 'Read only' &&
@@ -93,14 +98,14 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list }: Props
           : <button type="button" className={secondary} onClick={() => reset('', { ids: agents.map(a => a.id) })}>
             <Plus size={16} aria-hidden/>Connect another agent
           </button>}
-        <Link className={secondary} to="?tab=mcp&connect=access">My access</Link>
+        <Link className={secondary} to={'/app/space/' + spaceId + '/settings?tab=mcp&connect=access'}>My access</Link>
       </div>}
     </section>
   </>;
 }
 
-function Connected({ agent, spaceId, paths, follow, showWork }: {
-  showWork: boolean;
+function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssignment }: {
+  showWork: boolean; refresh?: ReactNode; startAssignment: boolean;
   agent: Connection; spaceId: string; paths: boolean; follow: () => void;
 }) {
   const [chosen, choose] = useState('');
@@ -119,14 +124,18 @@ function Connected({ agent, spaceId, paths, follow, showWork }: {
   const verified = !paused && canCheck && !waiting && check?.ok;
   const showTask = !paused && (verified || !canCheck);
   const hasWork = !!(agent.canAssign || agent.hasAssignments);
-  const workOpen = hasWork && assigning;
+  const workOpen = startAssignment ? !!agent.canAssign && showTask : hasWork && assigning;
   const hasQuickTasks = !!(showTask && tasks.length);
   const checking = useRef<HTMLDivElement>(null);
 
   return <>
-    <p className="text-set-dim">{accessLabel(agent.mcpScope)}
-      {agent.mcpScope?.includes('mcp:drafts') && ' · Includes private drafts and study notes'}</p>
-    <div ref={checking} tabIndex={-1} className="mt-2 focus:outline-none">
+    <AgentDesk signal={paused ? 'paused' : verified ? 'verified' : waiting ? 'waiting' : 'issue'}>
+      <h3 className="set-display text-xl sm:text-2xl">{agent.name}</h3>
+      <p className="mt-1 text-set-dim">{accessLabel(agent.mcpScope)}
+        {agent.mcpScope?.includes('mcp:drafts') && ' · Includes private drafts and study notes'}</p>
+      {refresh}
+    </AgentDesk>
+    <div ref={checking} tabIndex={-1} className="mt-3 focus:outline-none">
       <div role="status">
         {paused ? 'Paused. Ask a workspace owner to resume this agent.'
           : !canCheck ? 'Permission checks are off for this agent. Ask an owner about access.'
@@ -140,7 +149,7 @@ function Connected({ agent, spaceId, paths, follow, showWork }: {
         <p className="text-set-dim">Match the installation ID in your agent to <code className="select-text text-xs">{agent.id}</code>.</p>
       </>}
     </div>
-    {hasWork && (showTask || agent.hasAssignments) && <div role="group" aria-label="Agent actions"
+    {!startAssignment && hasWork && (showTask || agent.hasAssignments) && <div role="group" aria-label="Agent actions"
       className="mt-4 inline-flex max-w-full flex-wrap gap-1 rounded-xl bg-set-bg p-1">
       {(hasQuickTasks ? [false, true] : [true]).map(work => <button key={String(work)} type="button" aria-pressed={workOpen === work}
         className="min-h-11 rounded-lg px-3 font-semibold text-set-dim aria-pressed:bg-set-panel aria-pressed:text-set-text"
@@ -148,14 +157,13 @@ function Connected({ agent, spaceId, paths, follow, showWork }: {
         {work ? agent.hasAssignments ? 'Assigned work' : 'Assign work' : 'Quick task'}
       </button>)}
     </div>}
-    {agent.canAssign && !!agent.questionKinds?.length && !workOpen && showTask &&
-      <Link to={'/app/space/' + spaceId + '/workflows?view=agent'}
-        state={{ questionAgent: agent.id, questionKinds: agent.questionKinds }}
-        className={secondary + ' mt-2 sm:ml-4'}>
-        Ask about sources <ArrowRight size={16} aria-hidden/>
-      </Link>}
-    {hasWork && <AssignedWork spaceId={spaceId} agent={agent} open={workOpen}/>}
-    {!workOpen && showTask && tasks.length > 0 && <div className="mt-4">
+    {showTask && !workOpen && <SourceTaskLink spaceId={spaceId} agent={agent} className="mt-2 sm:ml-4"/>}
+    {startAssignment && !agent.canAssign && !paused && <p className="mt-3 font-medium">
+      {accessLabel(agent.mcpScope) === 'Read only' ? 'Assignments need reply access. Choose an agent with Read and reply or set up replies.'
+        : 'This installation can’t receive assignments. Check its access or choose another agent.'}
+    </p>}
+    {hasWork && <AssignedWork spaceId={spaceId} agent={agent} open={workOpen} startAssignment={startAssignment}/>}
+    {!startAssignment && !workOpen && showTask && tasks.length > 0 && <div className="mt-4">
       <label className="block font-semibold">Agent task
         <select className="set-input mt-1 block min-h-11 w-full text-base font-normal" value={task?.name ?? ''}
           onChange={e => { choose(e.target.value); setAwaiting(undefined); }}>
@@ -176,7 +184,7 @@ function Connected({ agent, spaceId, paths, follow, showWork }: {
             {last.ok ? 'Succeeded' : 'Failed'}</strong>. {last.ok ? 'See the result in your agent.' : 'Review the error in your agent before retrying.'}</p>}
       </div>
     </div>}
-    {!workOpen && showTask && !tasks.length && agent.tasks && <p className="mt-3 text-set-dim">No quick tasks match this agent’s access.</p>}
+    {!startAssignment && !workOpen && showTask && !tasks.length && agent.tasks && <p className="mt-3 text-set-dim">No quick tasks match this agent’s access.</p>}
     <div className="flex flex-wrap items-center gap-x-5">
       <details className="min-w-0">
         <summary className="cursor-pointer py-3 text-set-dim">Installation ID</summary>
@@ -185,7 +193,7 @@ function Connected({ agent, spaceId, paths, follow, showWork }: {
       {verified && <button type="button" className={secondary} onClick={() => {
         recheck(check.at); setAwaiting(undefined); assign(false); checking.current?.focus();
       }}>Check again</button>}
-      {!workOpen && verified && paths && agent.canSuggest && (!tasks.length || task?.tool === 'get_next_learning_step') && <AskAgent spaceId={spaceId}/>}
+      {!startAssignment && !workOpen && verified && paths && agent.canSuggest && (!tasks.length || task?.tool === 'get_next_learning_step') && <AskAgent spaceId={spaceId}/>}
     </div>
   </>;
 }

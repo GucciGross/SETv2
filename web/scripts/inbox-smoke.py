@@ -36,7 +36,11 @@ def exercise(browser, width, owner):
         dict(id='comment', type='comment', read=True, payload=dict(pageId='parts', spaceId=space,
              pageTitle='Workshop schedule', fromName='Sam'), createdAt=(now - timedelta(days=1)).isoformat()),
     ]
-    held = []
+    held, sent, delivery_checks = [], [], []
+    agent = dict(id='desk', name='Safety desk', policy='granted', mcpScope='mcp:read mcp:reply',
+                 canAssign=True, hasAssignments=True, canCheck=True, questionKinds=['page'],
+                 permissionCheck=dict(ok=True, at=now.isoformat()),
+                 tasks=[dict(name='set/my-tasks', tool='list_my_tasks', title='Prioritize my tasks')])
     state = dict(fail=False, tasks=True, empty=False, agent_error=0)
     work = [
         dict(id='one', requestId='a', summary='Where do returned tools go?', agentName='Lab assistant',
@@ -60,6 +64,24 @@ def exercise(browser, width, owner):
             return route.continue_()
         p = url.path
         requests.append(p)
+        if p == api + '/mcp/mine':
+            assert owner and req.method == 'GET'
+            return route.fulfill(json=dict(connections=[agent], mcpEnabled=True))
+        if p == '/api/v1/spaces/' + space + '/tools/create_handoff':
+            assert owner and req.method == 'POST'
+            payload = req.post_data_json['arguments']
+            assert payload['agentId'] == 'desk' and payload['recipientId'] == 'reader' and payload['requireMcpReply']
+            sent.append(payload)
+            if len(sent) == 1:
+                return route.abort()
+            assert sent[0] == payload
+            work.insert(0, dict(payload, id='new', agentName=agent['name'], state='pending'))
+            return route.fulfill(json={'result': {'id': 'new', 'state': 'pending'}})
+        if p == api + '/mcp/mine/desk/handoffs':
+            assert sent and req.method == 'GET'
+            assert parse_qs(url.query) == {'requestId': [sent[0]['requestId']]}
+            delivery_checks.append(sent[0]['requestId'])
+            return route.fulfill(json=dict(items=[], more=False))
         if req.method == 'PUT':
             writes.append((p, req.post_data_json))
             if len(writes) == 1:
@@ -228,6 +250,48 @@ def exercise(browser, width, owner):
         expect(main).to_contain_text('No agent assignments yet')
         expect(main.get_by_role('link', name='Agent connections')).to_be_visible()
         shot('no-agent-work')
+        state['empty'] = False
+        page.goto(base + root, wait_until='domcontentloaded')
+        expect(button('Ask about learning')).to_be_visible(timeout=30000)
+        main.get_by_role('link', name='Assign to agent').click()
+        field = main.get_by_role('textbox', name='Instructions for Safety desk')
+        expect(field).to_be_visible()
+        expect(button('Find pages')).to_have_count(0)
+        sources_link = main.get_by_role('link', name='Ask about sources')
+        expect(sources_link).to_have_attribute('href', root + '/workflows?view=agent')
+        shot('compose')
+        button('Prioritize my tasks').click()
+        expect(field).to_be_focused()
+        expect(sources_link).to_have_count(0)
+        assert 'earliest deadline' in field.input_value()
+        assert not sent and not delivery_checks
+        field.fill('What should I do before my next shift?')
+        button('Assign to agent').click()
+        expect(main).to_contain_text('Couldn’t confirm delivery')
+        expect(field).to_have_value('What should I do before my next shift?')
+        button('Retry assignment').click()
+        assert len(sent) == 2 and sent[0] == sent[1] and delivery_checks == [sent[0]['requestId']]
+        expect(main).to_contain_text('Waiting for agent')
+        expect(main.get_by_role('heading', name=sent[0]['summary'])).to_be_visible()
+        assert parse_qs(urlparse(page.url).query) == {'view': ['agents'], 'requestId': [sent[0]['requestId']]}
+        for status, label in [('accepted', 'Accepted'), ('running', 'In progress'), ('completed', 'Completed')]:
+            work[0].update(state=status, reply='Check the inspection sheet.' if status == 'completed' else None)
+            button('Refresh').click()
+            expect(main.get_by_role('status')).to_contain_text(label)
+            expect(main.locator('.set-desk-view')).to_have_attribute('data-signal', status)
+            if status == 'accepted':
+                expect(button('Copy agent prompt')).not_to_be_visible()
+                main.get_by_text('Resume in your agent', exact=True).click()
+                expect(button('Copy agent prompt')).to_be_visible()
+        expect(main).to_contain_text('Check the inspection sheet.')
+        expect(button('Copy agent prompt')).to_have_count(0)
+        shot('complete')
+    else:
+        page.goto(base + root + '/inbox?view=agents&new=1', wait_until='domcontentloaded')
+        expect(main.get_by_role('heading', name='Inbox')).to_be_visible(timeout=30000)
+        expect(main.get_by_role('link', name='Assign to agent')).to_have_count(0)
+        expect(main.get_by_role('region', name='New agent assignment')).to_have_count(0)
+        assert not any('/mcp/mine' in p for p in requests) and not sent
     page.get_by_role('button', name='Notifications', exact=True).click()
     expect(page.get_by_role('link', name='Open workspace inbox')).to_have_attribute('href', root + '/inbox')
     page.goto(base + '/app/space/' + other + '/inbox', wait_until='domcontentloaded')

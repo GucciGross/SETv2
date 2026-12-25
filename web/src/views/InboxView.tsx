@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight, AtSign, Bell, Bot, BookOpen, CalendarClock, CheckCheck, FileText, Mail, MailOpen,
-  MessageSquare, RefreshCw, ShieldQuestion, Workflow, type LucideIcon,
+  MessageSquare, RefreshCw, Send, ShieldQuestion, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useApp, type Space } from '../stores/app';
@@ -11,11 +11,15 @@ import { useProcedureSchedule, useScheduleRefresh } from '../lib/procedureSchedu
 import { type TaskList } from '../lib/learningCalendar';
 import { type AgendaItem } from '../lib/homeAgenda';
 import { inboxChanged, notificationLabel, notificationTarget, type Notification } from '../lib/notifications';
-import { groupInbox, inboxLearning, needsAttention, receiptText, type ActionReceipt } from '../lib/inbox';
+import { agentTaskPath, groupInbox, hasAgentWork, inboxLearning, needsAttention, receiptText, type ActionReceipt } from '../lib/inbox';
 import { openSetCopilot } from '../lib/copilotLauncher';
 import { labels, useLiveApproval } from '../components/copilot/ApprovalWatcher';
+import AgentWizard from '../components/connections/AgentWizard';
+import { useConnections } from '../components/connections/MyAccess';
 import AssignmentDetails from '../components/connections/AssignmentDetails';
-import { active, states, type Work, type InboxWork } from '../components/connections/useAssignments';
+import WorkState from '../components/connections/WorkState';
+import { AgentDesk } from '../components/scenery/AgentDesk';
+import { active, type Work, type InboxWork } from '../components/connections/useAssignments';
 
 type WorkList = { items: (InboxWork | InboxWork & Work)[]; more: boolean };
 type Feed = { notifications: Notification[]; next: string | null };
@@ -121,7 +125,7 @@ function Inbox({ space }: { space: Space }) {
   const tabs: Filter[] = ['All', 'Unread'];
   if (paths) tabs.push('Learning');
   if (approvals) tabs.push('Approvals');
-  const agents = space.role === 'owner' || space.role === 'editor' && (!space.permissions || space.permissions.includes('mcpUse'));
+  const agents = hasAgentWork(space);
   if (agents) tabs.push('Agent work');
   const [params, navigate] = useSearchParams();
   const view = params.get('view');
@@ -130,6 +134,8 @@ function Inbox({ space }: { space: Space }) {
   const before = showFeed ? params.get('before') : null;
   const agentTab = filter === 'Agent work';
   const requestId = agentTab ? params.get('requestId') : null;
+  const composing = agentTab && !requestId && params.get('new') === '1';
+  const mine = useConnections(composing ? id : null);
   const offset = agentTab && !requestId && /^\d{1,6}$/.test(params.get('offset') ?? '') ? Number(params.get('offset')) : 0;
   const page = new URLSearchParams();
   if (filter === 'Unread') page.set('unread', '1');
@@ -142,7 +148,7 @@ function Inbox({ space }: { space: Space }) {
   const checks = useProcedureSchedule(showLearning ? id : null);
   const actions = useApiResource<{ receipts: ActionReceipt[] }>(showActions ? root + '/agent/receipts' : null);
   const workUrl = root + '/mcp/mine/handoffs?';
-  const work = useApiResource<WorkList>(agentTab ? workUrl + (requestId ? 'requestId=' + encodeURIComponent(requestId) : 'offset=' + offset)
+  const work = useApiResource<WorkList>(agentTab && !composing ? workUrl + (requestId ? 'requestId=' + encodeURIComponent(requestId) : 'offset=' + offset)
     : agents && filter === 'All' && !before ? workUrl + 'preview=1' : null);
   const assignments = work.error ? [] : work.data?.items ?? [];
   const selected = requestId && assignments.find(a => a.requestId === requestId);
@@ -160,14 +166,14 @@ function Inbox({ space }: { space: Space }) {
     return () => { window.clearInterval(timer); window.removeEventListener(inboxChanged, feed.reload); };
   }, [feed.reload, tasks.reload]);
   useInboxRefresh(showActions, pending ? 4000 : 30000, actions.reload);
-  useInboxRefresh(agentTab || !!assignments.length, awaiting ? 8000 : 30000, work.reload);
+  useInboxRefresh(!composing && (agentTab || !!assignments.length), awaiting ? 8000 : 30000, work.reload);
 
   const parts = [feed, tasks, checks, actions, work];
   const loading = parts.some(r => r.loading);
   const learning = inboxLearning(id, tasks.error ? undefined : tasks.data, checks.error ? undefined : checks.data?.tasks);
   const { linked, updates } = groupInbox(learning.current, feed.error ? [] : feed.data?.notifications ?? [], tasks.data);
   const schedule = filter === 'Learning' ? [...learning.upcoming, ...learning.missed] : [];
-  const empty = !loading && !parts.some(r => r.error) && !decisions.length && !assignments.length && !learning.current.length && !updates.length && !schedule.length;
+  const empty = !composing && !loading && !parts.some(r => r.error) && !decisions.length && !assignments.length && !learning.current.length && !updates.length && !schedule.length;
   function switchView(value: Filter, cursor?: string) {
     const query = new URLSearchParams();
     if (value !== 'All') query.set('view', value === 'Agent work' ? 'agents' : value.toLowerCase());
@@ -180,12 +186,15 @@ function Inbox({ space }: { space: Space }) {
     <header className="mb-2 flex flex-wrap items-center justify-between gap-x-2 sm:mb-4">
       <h1 className="set-display text-4xl sm:text-[2.625rem]">Inbox</h1>
       <nav aria-label="Inbox shortcuts" className="order-last flex w-full flex-wrap gap-1 sm:order-none sm:ml-auto sm:w-auto">
+        {agents && (composing
+          ? <button type="button" className={button} onClick={() => switchView('Agent work')}>All agent work</button>
+          : <Link className={button} to={base + agentTaskPath}><Send size={16} aria-hidden/>Assign to agent</Link>)}
         <Link className={button} to={base + '/workflows'}><Workflow size={16} aria-hidden/>Workflows</Link>
         {capture && <Link className={button} to={base + '/page/' + capture.id}><FileText size={16} aria-hidden/>Quick captures</Link>}
       </nav>
-      <button className={button} type="button" disabled={loading} onClick={() => parts.forEach(r => r.reload())}>
+      {!composing && <button className={button} type="button" disabled={loading} onClick={() => parts.forEach(r => r.reload())}>
         <RefreshCw className={loading ? 'motion-safe:animate-spin' : ''} size={15} aria-hidden/>Refresh
-      </button>
+      </button>}
     </header>
     <div role="group" aria-label="Filter inbox" className="flex flex-wrap gap-x-5 border-b border-set-border text-sm">
       {tabs.map(t => <button key={t} type="button" className={'-mb-px min-h-11 border-b-2 font-medium ' +
@@ -211,14 +220,23 @@ function Inbox({ space }: { space: Space }) {
     {schedule.length > 0 && <Group title="Scheduled and missed checks">
       {schedule.map(item => <Lesson key={[item.id, item.when, item.detail].join('/')} item={item}/>)}
     </Group>}
+    {composing && <section className="mt-5 max-w-3xl" aria-label="New agent assignment">
+      {mine.data?.mcpEnabled === false
+        ? <p role="status">MCP is off. Ask the server operator to enable it before assigning work.</p>
+        : <AgentWizard spaceId={id} workspace={space.name} canEdit list={mine} startAssignment/>}
+    </section>}
     {work.error && (work.error instanceof ApiError && [403, 404].includes(work.error.status)
       ? <p role="alert" className="mt-4 text-sm">Agent work is unavailable. Check your workspace access.</p>
       : <Retry label="agent work" reload={work.reload}/>)}
     {selected && 'instructions' in selected && <article className="mt-6 max-w-prose [overflow-wrap:anywhere]">
-      <h2 className="text-xl font-semibold">{selected.summary}</h2>
-      <p role="status" className="mt-1 text-sm text-set-dim">
-        {selected.agentName} · {states[selected.state]} · {time(selected.updatedAt)}
-      </p>
+      <AgentDesk signal={selected.state}>
+        <p className="text-base font-semibold">{selected.agentName}</p>
+        <p role="status" className="mt-1 text-sm">
+          <WorkState state={selected.state}/>
+          <time dateTime={selected.updatedAt} className="mt-1 block text-set-dim">{time(selected.updatedAt)}</time>
+        </p>
+      </AgentDesk>
+      <h2 className="mt-5 text-xl font-semibold leading-snug tracking-tight">{selected.summary}</h2>
       <AssignmentDetails item={selected} canPrompt={!!selected.canAssign}/>
       {active(selected) && <p className="mt-2 text-sm text-set-dim">Due {time(selected.dueAt)}</p>}
       <div className="mt-1 flex flex-wrap gap-x-5">
@@ -233,10 +251,10 @@ function Inbox({ space }: { space: Space }) {
         All agent work <ArrowRight size={15} aria-hidden/>
       </button>}>
       {assignments.map(item => <Row key={item.id} title={item.summary}
-        detail={<>{item.agentName} · {states[item.state]} · {time(item.updatedAt)}</>} icon={Bot}
+        detail={<>{item.agentName} · <WorkState state={item.state}/> · {time(item.updatedAt)}</>} icon={Bot}
         url={base + '/inbox?view=agents&requestId=' + item.requestId}/>)}
     </Group>}
-    {agentTab && !work.error && !requestId && <div className="flex flex-wrap gap-x-4">
+    {agentTab && !composing && !work.error && !requestId && <div className="flex flex-wrap gap-x-4">
       {offset > 0 && <button type="button" className={link} onClick={() => switchView('Agent work', String(Math.max(0, offset - 10)))}>Newer assignments</button>}
       {work.data?.more && <button type="button" className={link} onClick={() => switchView('Agent work', String(offset + 10))}>Older assignments</button>}
     </div>}

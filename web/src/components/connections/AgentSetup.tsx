@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { type Address, type Client, agentSetup, clients, discoverMcp, firstTasks, permissionPrompt, setupRequest, type FirstTask } from '../../lib/connectionSetup';
 import Snippet from './Snippet';
+import { AgentDesk } from '../scenery/AgentDesk';
 
 async function checkEndpoint(address: Address, signal: AbortSignal) {
   // Check the public challenge from the current origin without sending a
@@ -45,12 +46,13 @@ export function useEndpoint(testOnMount = false) {
     retry: () => { setAddress(undefined); setError(''); setAttempt(n => n + 1); } };
 }
 
-export default function AgentSetup({ workspace, spaceId, onCopy, paths = true, canEdit = true, replies }: {
-  workspace?: string; spaceId?: string; onCopy?: () => void; paths?: boolean; canEdit?: boolean; replies?: boolean;
+export default function AgentSetup({ workspace, spaceId, onCopy, paths = true, canEdit = true, replies, waiting, startAssignment }: {
+  workspace?: string; spaceId?: string; onCopy?: () => void; paths?: boolean; canEdit?: boolean;
+  replies?: boolean; waiting?: boolean; startAssignment?: boolean;
 }) {
   const Heading = workspace ? 'h3' : 'h1';
   const [client, setClient] = useState<Client | 'ask'>('ask');
-  const [choice, setTask] = useState<FirstTask>(replies ? 'replies' : 'check');
+  const [choice, setTask] = useState<FirstTask>(replies || startAssignment ? 'replies' : 'check');
   const { address, error, retry } = useEndpoint(true);
   const checking = !address && !error;
   const ask = client === 'ask';
@@ -62,14 +64,14 @@ export default function AgentSetup({ workspace, spaceId, onCopy, paths = true, c
   const manual = address && !ask && agentSetup(client, address, replyAccess);
 
   return <section className="set-card min-w-0 p-4 text-sm leading-relaxed sm:p-6 [overflow-wrap:anywhere]" aria-labelledby="agent-setup">
-    <div className="flex flex-wrap items-center justify-between gap-x-4">
-      <Heading id="agent-setup" className="text-xl font-semibold">Connect an agent</Heading>
+    <AgentDesk signal={error || insecure ? 'issue' : checking || waiting ? 'waiting' : 'idle'}>
+      <Heading id="agent-setup" className="set-display text-xl sm:text-2xl">Connect an agent</Heading>
       <button type="button" onClick={retry} disabled={checking}
         className="inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
         {checking ? <Loader2 className="motion-safe:animate-spin" size={15} aria-hidden/> : <RefreshCw size={15} aria-hidden/>}
         {checking ? 'Checking address…' : error ? 'Try again' : 'Check address'}
       </button>
-    </div>
+    </AgentDesk>
     {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
     {checking && <p role="status" className="mt-2 text-set-dim">Checking SET sign-in…</p>}
     {address && <>
@@ -106,7 +108,7 @@ export default function AgentSetup({ workspace, spaceId, onCopy, paths = true, c
         </div>
         {ask && <p className="mt-3 text-set-dim">{task === 'replies'
           ? 'Your agent can answer assignments without editing pages. You may need to sign in again.'
-          : replies && !offerReplies ? 'This address doesn’t offer reply access. You can still check read access.'
+          : (replies || startAssignment) && !offerReplies ? 'This address doesn’t offer reply access. You can still check read access.'
           : 'If your agent can’t add MCP servers, select your app above.'}</p>}
         {manual && <ClientInstructions key={client + task} address={address} client={client as Client}
           setup={manual} existing={!!replies} replyAccess={replyAccess} onCopy={onCopy}/>}

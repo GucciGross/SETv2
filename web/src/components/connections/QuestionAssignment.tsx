@@ -5,8 +5,9 @@ import { useApp } from '../../stores/app';
 import { ApiError } from '../../lib/api';
 import { uuid } from '../../lib/utils';
 import type { Assignee, QuestionSource } from '../../lib/sourceQuestion';
-import { action, active, sendAssignment, states, tomorrow, useAssignments } from './useAssignments';
-import Snippet from './Snippet';
+import { action, active, sendAssignment, tomorrow, useAssignments } from './useAssignments';
+import { AgentPrompt, AgentReply } from './AssignmentDetails';
+import WorkState from './WorkState';
 import SelectedSources from './SelectedSources';
 
 type Props = {
@@ -85,18 +86,15 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
     className="my-3 rounded-xl border border-set-border p-3 focus:outline-none">
     <div className="flex flex-wrap items-baseline justify-between gap-x-3">
       <h3 className="font-semibold">{attempt.agent.name}</h3>
-      {item && <p role="status" className={item.state === 'completed' ? 'font-medium text-set-ok' : 'text-set-dim'}>{states[item.state]}</p>}
+      {item && !history.offline && <p role="status"><WorkState state={item.state}/></p>}
     </div>
     <p className="mt-1 text-set-dim">{attempt.payload.summary}</p>
     {busy ? <p role="status">Assigning…</p> : <>
       {history.offline ? <p role="alert">Couldn’t load the reply. Refresh to check again.</p>
         : item ? <>
-          {item.reply && <p aria-live="polite" className="mt-2 whitespace-pre-wrap rounded-lg bg-set-bg p-3">{item.reply}</p>}
+          <AgentReply item={item}/>
           {item.reply && <SelectedSources sources={item.links}/>}
-          {active(item) && item.canAssign !== false && <>
-            <p className="mt-2 text-set-dim">If your agent doesn’t check its inbox automatically, send it this prompt.</p>
-            <Snippet preview label="Copy agent prompt" value={item.request}/>
-          </>}
+          <AgentPrompt item={item}/>
         </> : history.loading ? <p role="status">Checking assignment…</p>
         : uncertain ? <p role="alert">Couldn’t confirm delivery. Retry here to avoid a duplicate.</p>
         : <p role="status">Saved. Check your inbox for updates.</p>}

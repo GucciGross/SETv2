@@ -12,6 +12,7 @@ import HomeAgenda from '../components/HomeAgenda';
 import PracticeLink from '../components/PracticeLink';
 import AssignmentLink from '../components/AssignmentLink';
 import { useApp } from '../stores/app';
+import { agentTaskPath, hasAgentWork } from '../lib/inbox';
 import { rememberWorkspace } from '../lib/workspaceNavigation';
 import HomeGreeting from '../components/HomeGreeting';
 import RecentWork from '../components/RecentWork';
@@ -27,7 +28,7 @@ import ErrorBoundary from '../components/ErrorBoundary';
 import Checklist from '../components/onboarding/Checklist';
 import { openGuide } from '../components/onboarding/QuickGuide';
 import {
-  Plug, Activity, FileText, BookOpen, Database, ArrowRight, TrendingUp, Zap, NotebookPen, Square, Flame, Wrench,
+  Plug, Send, Activity, FileText, BookOpen, Database, ArrowRight, TrendingUp, Zap, NotebookPen, Square, Flame, Wrench,
 } from 'lucide-react';
 
 interface Suggestion {
@@ -225,7 +226,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
       <div className="set-view">
         <HomeGreeting today={today} spaceName={space?.name} thinking={!!focus?.late} message={greeting}
           picker={<ScenePicker {...scenery} />}>
-          {pathsEnabled && <AskAgent spaceId={spaceId}/>}
+          {pathsEnabled && <AskAgent spaceId={spaceId} label={hasAgentWork(space) ? 'Ask about learning' : undefined}/>}
           {pathsEnabled && (canWrite || space?.procedureManager) && <Link className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
             to={base + '/paths?alignment'}>Team follow-up</Link>}
           <Link className="set-btn inline-flex min-h-11 items-center gap-3 text-sm" to={base + '/tasks'}>
@@ -273,7 +274,9 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
         <nav aria-label="Workspace shortcuts" className="set-home-actions">
           <Link to={base+'/pages'}><FileText size={19}/>Pages</Link>
           <Link to={base+'/activity'}><Activity size={19}/>Activity</Link>
-          <Link to={base+'/settings?tab=mcp'}><Plug size={19}/>Connections</Link>
+          {hasAgentWork(space)
+            ? <Link to={base + agentTaskPath}><Send size={19} aria-hidden/>Assign to agent</Link>
+            : <Link to={base+'/settings?tab=mcp'}><Plug size={19}/>Connections</Link>}
           <Link to={base+(pathsEnabled?'/paths':'/notebooks')}><BookOpen size={19}/>{pathsEnabled?'Training':'Notebooks'}</Link>
         </nav>
         <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1.9fr)_minmax(16rem,1fr)] xl:gap-12">

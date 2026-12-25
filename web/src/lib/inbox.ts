@@ -1,8 +1,17 @@
+import type { Space } from '../stores/app';
 import type { Approval } from './approvals';
 import { executionText } from './approvals';
 import { homeAgenda, type AgendaItem } from './homeAgenda';
 import { practiceUrl, type ProcedureTask, type TaskList } from './learningCalendar';
 import type { Notification } from './notifications';
+
+export const agentTaskPath = '/inbox?view=agents&new=1';
+
+// This only controls discovery. The server checks each agent and grant
+// again when the member sends work.
+export function hasAgentWork(space?: Space) {
+  return space?.role === 'owner' || space?.role === 'editor' && (!space.permissions || space.permissions.includes('mcpUse'));
+}
 
 export type ActionReceipt = Pick<Approval, 'tool' | 'callId' | 'runId' | 'status' | 'execution' | 'expiresAt'> & { requestedAt: number };
 
