@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useApiResource } from '../../lib/useApiResource';
-import type { QuestionSource } from '../../lib/sourceQuestion';
+import type { QuestionSource, Selection } from '../../lib/sourceQuestion';
 
 export const states = {
   pending: 'Waiting for agent', accepted: 'Accepted', running: 'In progress',
@@ -9,7 +9,7 @@ export const states = {
 };
 export type Work = {
   id: string; requestId: string; summary: string; instructions: string; dueAt: string;
-  version: number; state: keyof typeof states; reply: string | null; request: string; canAssign?: boolean;
+  version: number; state: keyof typeof states; reply: string | null; request: string; canAssign?: boolean; links?: Selection[];
 };
 export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId'> & {
   agentId: string; agentName: string; updatedAt: string;

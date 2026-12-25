@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { one, q } from '../db.js';
 import { config } from '../config.js';
 import { mcpActor } from '../mcp/actor.js';
-import { questionSources, questionTools, resolveQuestionSources } from '../mcp/question-sources.js';
+import { questionSources, questionTools, bindQuestionSources } from '../mcp/question-sources.js';
 import { getRole } from '../lib/http.js';
 import { assertEdit } from '../spaces/resource-rules.js';
 import { batch, restore } from './documents.js';
@@ -102,7 +102,10 @@ async function create(
   recipient: string,
   agent: string | null,
   due: string,
-  detail: z.infer<typeof target> | { instructions: string; sources: z.infer<typeof references> },
+  detail: z.infer<typeof target> | {
+    instructions: string; sources: z.infer<typeof references>;
+    questionSources?: z.infer<typeof questionSources>; questionVersions?: Record<string, string>;
+  },
 ) {
   const fingerprint = hash({ a, creator: actor(c)?.id, kind });
   return tx(async (db) => {
@@ -153,7 +156,8 @@ async function create(
 }
 export async function readWork(c: Ctx, workId: string) {
   const work = await one(
-    'SELECT id,kind,summary,sponsor,creator,recipient,agent,state,version,detail,due_at,created_at,updated_at FROM agent_work WHERE ' +
+    // Clients get typed source IDs, never the internal comparison data.
+    "SELECT id,kind,summary,sponsor,creator,recipient,agent,state,version,detail-'questionVersions' AS detail,due_at,created_at,updated_at FROM agent_work WHERE " +
       access +
       ' AND id=$4',
     [...params(c), workId],
@@ -327,6 +331,7 @@ export const workTools = [
       sources: references.default([]),
     },
     async (a, c) => {
+      let selected = null;
       if (a.questionSources && !a.requireMcpReply) fail('Source questions need a connected agent that can reply.', 403);
       if (a.requireMcpReply) {
         if (!config.mcpEnabled || !c.personal || actor(c) || !a.agentId || a.recipientId !== c.userId)
@@ -343,8 +348,8 @@ export const workTools = [
         if (a.questionSources) {
           if (!questionTools(a.questionSources).every(name => allowed(grant, name, true)))
             fail('This agent can no longer read all the selected sources.', 403);
-          const refs = await resolveQuestionSources(c.spaceId, a.questionSources);
-          if (refs.some(source => !source || ('readySources' in source && !source.readySources)))
+          selected = await bindQuestionSources(c.spaceId, a.questionSources);
+          if (!selected)
             fail('A source is unavailable or no longer indexed. Check the sources before assigning.', 409);
         }
       }
@@ -363,6 +368,7 @@ export const workTools = [
       return create(c, a, 'handoff', a.recipientId, a.agentId ?? null, a.dueAt, {
         instructions: a.instructions,
         sources: a.sources,
+        ...selected,
       });
     },
   ),

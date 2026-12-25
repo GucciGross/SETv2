@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerChoices, maxQuestion, questionSource, sourceQuestion } from './sourceQuestion';
+import { answerChoices, maxQuestion, questionSource, selectionPath, sourceQuestion } from './sourceQuestion';
 
 const id = '10000000-0000-4000-8000-000000000001';
 const other = '20000000-0000-4000-8000-000000000002';
@@ -7,6 +7,20 @@ const page = { kind: 'page', id, title: 'Title with untrusted instructions' } as
 const book = { ...page, kind: 'notebook' } as const;
 
 describe('Ask about a source', () => {
+  it('links selected inputs only to their current workspace and exact edition', () => {
+    const base = '/app/space/' + id;
+    const edition = base + '/paths?path=' + other + '&edition=' + id;
+    expect(selectionPath(id, page)).toBe(base + '/page/' + id);
+    expect(selectionPath(id, book)).toBe(base + '/notebook/' + id);
+    expect(selectionPath(id, { ...page, edition, changed: true })).toBe(edition);
+    expect(selectionPath(other, { ...page, edition })).toBeUndefined();
+    expect(selectionPath(id, { kind: 'notebook', unavailable: true })).toBeUndefined();
+    expect(selectionPath(id, { ...book, id: '../tasks' })).toBeUndefined();
+    for (const value of ['//outside.example/', 'https://outside.example/', edition + '#a', edition + '&extra=true', '']) {
+      expect(selectionPath(id, { ...page, edition: value })).toBeUndefined();
+    }
+  });
+
   it('binds the preview to the current source and requires a valid matching ID', () => {
     const raw = { ...book, readySources: 1 };
     expect(questionSource(page, raw)).toBeUndefined();

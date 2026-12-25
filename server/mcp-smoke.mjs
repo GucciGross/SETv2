@@ -365,11 +365,17 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('agent work preview is personal, uncached and omits prompts, grants and answers',
     recent.headers.get('cache-control')?.includes('no-store') && recent.json.items.length === 2 &&
     recent.json.items[0].id === pending.id && recent.json.items[1].id === job.id &&
-    recent.json.items.every(row => !['grants','allowed_tools','request','instructions','reply'].some(k => k in row)));
+    recent.json.items.every(row => !['grants','allowed_tools','request','instructions','reply','refs','links','versions'].some(k => k in row)));
   const mine = (await inbox('?requestId=' + question.requestId)).json.items;
   check('one inbox tracks replies across personal installations and links back to the question',
     mine.length === 1 && mine[0].agentId === target && mine[0].agentName === 'Smoke MCP Client' &&
     mine[0].reply === home.title && mine[0].canAssign && (await inbox('?offset=1')).json.items[0].agentId === writer.id);
+  const detail = (await narrow('get_handoff_history', { id: pending.id })).structuredContent.work.detail;
+  check('source links come from the selected workspace page and the installation sees only its typed reference',
+    mine[0].links?.[0].title === home.title && mine[0].links[0].id === home.id && !mine[0].links[0].changed &&
+    !('versions' in mine[0]) && !('links' in (await inbox()).json.items[0]) &&
+    detail.questionSources[0].id === home.id && !('questionVersions' in detail) &&
+    !Object.hasOwn(detail.questionSources[0], 'title'));
   check('MCP credentials cannot read the human inbox', [401, 403].includes((await inbox('', t5.access_token)).status));
   const nextRequest = crypto.randomUUID();
   const second = (await send({ ...question, requestId: nextRequest })).json.result;
@@ -384,6 +390,17 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     (await send({ ...question, requestId: crypto.randomUUID() })).status === 403);
   check('a responder may decline after the owner restores access',
     (await restrict(null)).status === 200 && (await narrow('decline_handoff', no)).structuredContent.state === 'declined');
+  const temp = (await http('POST', '/pages', { spaceId: team.id, title: 'Equipment return', markdown: 'Check in each item.' })).json.page;
+  const ref = { ...question, requestId: crypto.randomUUID(), questionSources: [{ kind: 'page', id: temp.id }] };
+  const assignedPage = (await send(ref)).json.result;
+  const sourceLink = async () => (await byRequest(target, ref.requestId))[0].links[0];
+  await http('PATCH', '/pages/' + temp.id, { markdown: 'Record any damage.' });
+  check('resubmitting a question preserves the version at assignment',
+    (await send(ref)).json.result.id === assignedPage.id && (await sourceLink()).changed);
+  await http('DELETE', '/pages/' + temp.id);
+  const missing = await sourceLink();
+  check('an unavailable selection has no title or destination',
+    missing.unavailable && missing.kind === 'page' && !('title' in missing) && !('id' in missing));
   await http('POST', '/oauth/revoke', { token: t5.access_token });
   check('revoking a responder removes its source destination', !(await pageChoices()).some(c => c.id === target));
 }

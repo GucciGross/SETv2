@@ -7,6 +7,7 @@ import { uuid } from '../../lib/utils';
 import type { Assignee, QuestionSource } from '../../lib/sourceQuestion';
 import { action, active, sendAssignment, states, tomorrow, useAssignments } from './useAssignments';
 import Snippet from './Snippet';
+import SelectedSources from './SelectedSources';
 
 type Props = {
   spaceId: string;
@@ -90,6 +91,7 @@ export default function QuestionAssignment({ spaceId, agents, sources, instructi
       {history.offline ? <p role="alert">Couldn’t load the reply. Refresh to check again.</p>
         : item ? <>
           {item.reply && <p aria-live="polite" className="mt-2 whitespace-pre-wrap rounded-lg bg-set-bg p-3">{item.reply}</p>}
+          {item.reply && <SelectedSources sources={item.links}/>}
           {active(item) && item.canAssign !== false && <>
             <p className="mt-2 text-set-dim">If your agent doesn’t check its inbox automatically, send it this prompt.</p>
             <Snippet preview label="Copy agent prompt" value={item.request}/>

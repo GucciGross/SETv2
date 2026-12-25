@@ -13,26 +13,64 @@ export function questionTools(refs: Ref[]) {
   return tools;
 }
 
-// Preview and submission check the same current, published sources. No source
-// text or display name is sent to an installation during this check.
-export async function resolveQuestionSources(spaceId: string, refs: Ref[]) {
+// The same eligibility rules govern preview, assignment and the source links
+// beside a reply. Never derive a destination from a prompt or generated text.
+async function lookup(spaceId: string, refs: Ref[]) {
   const ids = (kind: Ref['kind']) => refs.filter(ref => ref.kind === kind).map(ref => ref.id.toLowerCase());
   const pages = ids('page'), books = ids('notebook');
   const [pageRows, bookRows] = await Promise.all([
-    pages.length ? q<{ id: string; approved: boolean }>(
-      `SELECT id, release_id IS NOT NULL AS approved FROM guidance_pages
+    pages.length ? q<{ id: string; title: string; version: string; release: string | null; edition: string | null }>(
+      `SELECT id, title, revision AS version, release_id AS release, edition_url AS edition FROM guidance_pages
         WHERE space_id=$1 AND id=ANY($2::uuid[]) AND NOT superseded AND NOT working_copy AND NOT is_template`,
       [spaceId, pages]) : [],
-    books.length ? q<{ id: string; readySources: number }>(
-      `SELECT n.id, (SELECT count(*)::int FROM sources s
+    books.length ? q<{ id: string; title: string; readySources: number }>(
+      `SELECT n.id, n.title, (SELECT count(*)::int FROM sources s
           WHERE s.notebook_id=n.id AND s.status='ready' AND EXISTS (
             SELECT 1 FROM chunks c WHERE c.notebook_id=n.id AND c.source_id=s.id)) AS "readySources"
         FROM notebooks n WHERE n.space_id=$1 AND n.id=ANY($2::uuid[]) AND n.description IS DISTINCT FROM 'Deep research run'`,
       [spaceId, books]) : [],
   ]);
-  const sources = refs.map(({ kind, id }) => {
-    const found = (kind === 'page' ? pageRows : bookRows).find(row => row.id === id.toLowerCase());
-    return found && { kind, ...found };
+  return refs.map(({ kind, id }) => {
+    if (kind === 'page') {
+      const page = pageRows.find(row => row.id === id.toLowerCase());
+      return page && { kind, ...page };
+    }
+    const book = bookRows.find(row => row.id === id.toLowerCase());
+    return book && { kind, ...book };
   });
-  return sources;
+}
+
+// The permission preview deliberately omits titles, versions and links.
+export async function resolveQuestionSources(spaceId: string, refs: Ref[]) {
+  return (await lookup(spaceId, refs)).map(s => !s ? undefined : s.kind === 'page'
+    ? { kind: s.kind, id: s.id, approved: !!s.release }
+    : { kind: s.kind, id: s.id, readySources: s.readySources });
+}
+
+type Page = { version: string; release: string | null };
+const pageVersion = (page: Page) => (page.release ?? '') + '/' + page.version;
+
+export async function bindQuestionSources(spaceId: string, refs: Ref[]) {
+  const sources = await lookup(spaceId, refs);
+  const versions: Record<string, string> = {};
+  for (const source of sources) {
+    if (!source || (source.kind === 'notebook' && !source.readySources)) return null;
+    if (source.kind === 'page') versions[source.id] = pageVersion(source);
+  }
+  return { questionSources: refs, questionVersions: versions };
+}
+
+export async function questionLinks(spaceId: string, refs: unknown, versions: Record<string, string> | null) {
+  const selected = questionSources.safeParse(refs);
+  if (!selected.success) return [];
+  const sources = await lookup(spaceId, selected.data);
+  return sources.map((s, index) => {
+    const unavailable = { kind: selected.data[index].kind, unavailable: true };
+    if (!s) return unavailable;
+    if (s.kind === 'notebook') return s.readySources ? { kind: s.kind, id: s.id, title: s.title } : unavailable;
+    // Approved guidance opens its current edition, never an editable draft.
+    if (s.release && !s.edition) return unavailable;
+    return { kind: s.kind, id: s.id, title: s.title, edition: s.edition,
+      changed: versions?.[s.id] !== pageVersion(s) };
+  });
 }

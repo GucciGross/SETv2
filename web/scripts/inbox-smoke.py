@@ -41,11 +41,14 @@ def exercise(browser, width, owner):
     work = [
         dict(id='one', requestId='a', summary='Where do returned tools go?', agentName='Lab assistant',
              agentId='lab', state='completed', reply='Use the return shelf by the door. See “Workshop checklist”.',
-             instructions='Check the latest workshop checklist. Include a citation.'),
+             instructions='Check the latest workshop checklist. Include a citation.',
+             links=[dict(kind='page', id=notice_id, title='Workshop checklist', changed=True),
+                    dict(kind='notebook', id=other, title='Weekend shifts')]),
         dict(id='two', requestId='b', summary='Find the latest inspection sheet', agentName='Safety desk',
              agentId='desk', state='pending', instructions='Find the latest inspection sheet'),
         dict(id='three', requestId='c', summary='Review the packing list', agentName='Lab assistant',
-             agentId='lab', state='declined', reply='<b>Access changed</b>', instructions='Check the packing list.'),
+             agentId='lab', state='declined', reply='<b>Access changed</b>', instructions='Check the packing list.',
+             links=[dict(kind='page', unavailable=True)]),
     ]
 
     def transport(route):
@@ -82,7 +85,7 @@ def exercise(browser, width, owner):
                 held.append((route, rows))
                 return
             if 'requestId' not in args:
-                rows = [{k: v for k, v in r.items() if k not in {'instructions', 'request', 'reply'}} for r in rows]
+                rows = [{k: v for k, v in r.items() if k not in {'instructions', 'request', 'reply', 'links'}} for r in rows]
             if preview:
                 rows = rows[:2]
             elif 'requestId' in args:
@@ -154,6 +157,10 @@ def exercise(browser, width, owner):
         expect(button('Agent work')).to_have_attribute('aria-pressed', 'true')
         expect(main.get_by_role('link', name='Manage assignments')).to_have_attribute(
             'href', root + '/settings?tab=mcp&connect=agents&assigned=lab')
+        sources = main.get_by_role('region', name='Selected sources')
+        expect(sources.get_by_role('link', name='Page Workshop checklist')).to_have_attribute('href', root + '/page/' + notice_id)
+        expect(sources.get_by_role('link', name='Notebook Weekend shifts')).to_have_attribute('href', root + '/notebook/' + other)
+        expect(sources).to_contain_text('Changed since assignment')
         shot('reply')
         main.get_by_text('Original instructions').click()
         expect(main.get_by_text(work[0]['instructions'])).to_be_visible()
@@ -165,6 +172,8 @@ def exercise(browser, width, owner):
         button('Older assignments').click()
         main.get_by_role('link').filter(has_text=work[2]['summary']).click()
         expect(main.get_by_text('<b>Access changed</b>')).to_be_visible()
+        expect(sources).to_contain_text('Page unavailable')
+        expect(sources.get_by_role('link')).to_have_count(0)
         page.go_back()
         button('Newer assignments').click()
         expect(main).to_contain_text(work[0]['summary'])

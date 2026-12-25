@@ -9,7 +9,7 @@ import { mcpActor } from './actor.js';
 import { readGuidance } from '../intelligence/guidance.js';
 import { procedureInstructions } from '../agents/procedures.js';
 import { acceptsMcpWork, assignmentTools, replyTools } from '../operations/work.js';
-import { refSchema, questionSources, questionTools, resolveQuestionSources, type Ref } from './question-sources.js';
+import { refSchema, questionSources, questionTools, resolveQuestionSources, questionLinks, type Ref } from './question-sources.js';
 import { promptInfo, starterPrompts, starters, workPrompt, workRequest } from './starters.js';
 import { nextLearningStep, stepPrompt, stepToolName } from '../team/next-learning.js';
 import { codexSessions } from '../codex/service.js';
@@ -643,8 +643,9 @@ export async function mcpRoutes(app: FastifyInstance) {
     const rows = await q(
       `SELECT w.id, w.summary, w.state, w.version, w.due_at AS "dueAt", w.request_id AS "requestId",
               w.updated_at AS "updatedAt", a.id AS "agentId", coalesce(a.label,c.client_name,'MCP client') AS "agentName",
-              ${summaryOnly ? 'NULL AS instructions, NULL AS reply, NULL AS grants' : `
+              ${summaryOnly ? 'NULL AS instructions, NULL AS reply, NULL AS grants, NULL AS refs, NULL AS versions' : `
               w.detail->>'instructions' AS instructions,
+              w.detail->'questionSources' AS refs, w.detail->'questionVersions' AS versions,
               (SELECT e.note FROM agent_events e WHERE e.space_id=w.space_id AND e.work_id=w.id
                 AND e.agent=a.id AND e.note IS NOT NULL ORDER BY e.id DESC LIMIT 1) AS reply,
               (SELECT array_agg(t.scope) FROM mcp_tokens t WHERE t.agent_id=a.id AND t.user_id=a.user_id
@@ -657,10 +658,14 @@ export async function mcpRoutes(app: FastifyInstance) {
          AND ($5::uuid IS NULL OR w.request_id=$5)
        ORDER BY ${id ? 'w.created_at' : 'w.updated_at'} DESC, w.id DESC LIMIT $6 OFFSET $4`,
       [spaceId, userId, id ?? null, offset, requestId ?? null, limit + 1]);
+    // A request ID is unique for this workspace and sender. Resolve only the
+    // opened question. Older assignments without structured sources keep working.
+    const links = requestId && !summaryOnly && rows[0]?.refs
+      ? await questionLinks(spaceId, rows[0].refs, rows[0].versions) : undefined;
     return {
-      items: rows.slice(0, limit).map(({ grants, policy, allowed_tools, review_tools, instructions, reply, ...work }) =>
+      items: rows.slice(0, limit).map(({ grants, policy, allowed_tools, review_tools, instructions, reply, refs, versions, ...work }) =>
         summaryOnly ? work : {
-          ...work, instructions, reply, request: workRequest(work.id, work.agentId),
+          ...work, instructions, reply, links, request: workRequest(work.id, work.agentId),
           canAssign: !!(config.mcpEnabled && role && grants?.some((scope: string) =>
             canTakeWork({ role, scope, policy, allowed_tools, review_tools }))),
         }),

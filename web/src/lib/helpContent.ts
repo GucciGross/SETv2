@@ -289,7 +289,9 @@ If you can add sources, upload PDFs, Markdown or text, or paste a transcript. On
 
 On a saved page or in a notebook with searchable sources, select **Ask an agent**. Choose **Explain**, **Checklist** or **Quiz me**. Give the notebook a topic, or leave a page question blank to cover its main points.
 
-For an explanation or checklist, editors and owners can assign the question to a connected agent with source and reply access. Check the recipient, due time and **Preview assignment** first. Read the reply here or open **Assigned work**. If the agent needs a message to begin, choose **Copy agent prompt**.
+For an explanation or checklist, editors and owners can assign the question to a connected agent with source and reply access. Check the recipient, due time and **Preview assignment** first. If the agent needs a message to begin, choose **Copy agent prompt**.
+
+Read the reply here or in **Inbox → Agent work**. Use **Selected sources** to check the answer. Page links open the current version or approved edition. A changed page carries a notice.
 
 For **Quiz me** or a read-only connection, use **Copy question** with an app connected to the same workspace. **Preview prompt** shows the question, instructions and source ID. Copilot uses the current chat and screen context. Open a notebook citation to check the source.
 

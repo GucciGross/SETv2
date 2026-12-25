@@ -51,6 +51,8 @@ If your client needs a message to start work, send it the text from **Copy agent
 
 Use **Refresh reply** or **View in Inbox**. You can return to **Inbox → Agent work** later. Select the assignment to read the answer and original instructions. Only your own assignments appear here. To cancel, open **Manage assignments**.
 
+**Selected sources** links to the inputs you chose. Check the answer against them. A page marked **Changed since assignment** has a different title, text or release. Approved guidance opens its current edition. Notebook links show the current notebook. Older assignments may have no source links.
+
 **Copy question** includes the instructions, your input and the source ID. Paste it only into an app authorized for this workspace. Pages use `read_page` with an explicit `ref`. Notebooks use `search_knowledge` with a specific `notebookId`. The suggested clients have the matching tool and scope. The question leaves their existing permissions unchanged. Working copies, superseded pages and templates are unavailable through this shortcut.
 
 **Send to Copilot** uses the current chat, its configured provider and normal screen context. Page context can include text. Notebook context includes source names. The tool can return saved page content or excerpts to that provider. Use **Full prompt** to inspect the instructions in chat. Follow a notebook citation to compare the original with an indexed excerpt. Editing a chunk can make them differ.

@@ -14,6 +14,23 @@ export function questionSource(current: QuestionSource, value: unknown) {
   return source?.kind === current.kind && source.id === current.id ? source : undefined;
 }
 
+export type Selection = { kind: 'page' | 'notebook'; unavailable: true } |
+  QuestionSource & { unavailable?: never; edition?: string | null; changed?: boolean };
+
+// Only the server's structured selection can produce a link. The agent's
+// free-form reply and any URLs it contains remain plain text.
+export function selectionPath(spaceId: string, source: Selection) {
+  if (source.unavailable || !z.uuid().safeParse(spaceId).success || !z.uuid().safeParse(source.id).success) return;
+  const root = '/app/space/' + spaceId;
+  if (source.kind === 'notebook') return root + '/notebook/' + source.id;
+  if (source.kind !== 'page') return;
+  if (source.edition == null) return root + '/page/' + source.id;
+  const prefix = root + '/paths?path=';
+  if (!source.edition.startsWith(prefix)) return;
+  const ids = source.edition.slice(prefix.length).split('&edition=');
+  if (ids.length === 2 && ids.every(id => z.uuid().safeParse(id).success)) return source.edition;
+}
+
 const answers = {
   Explain: 'Explain briefly in plain language.',
   Checklist: 'Make a checklist. Preserve the order, requirements and exceptions in the source.',
