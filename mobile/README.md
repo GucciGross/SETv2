@@ -17,11 +17,22 @@ Home and page copies show when they were saved. They can be up to 24 hours old. 
 
 With local signup open on a fresh disposable loopback stack, run `SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 node mobile/learning-smoke.cjs` from the repository root. Substitute the port for your test stack. It writes two synthetic accounts, pairs and revokes a test phone, creates two releases and tests a personal acknowledgement. Run `scripts/qa/procedure-change/lessons.py` under the same conditions to exercise an unchanged offline source across release replacement. Never point either check at a shared or live instance. The Node tests exercise SQLite statements with a simulated key store. A real device is needed to validate SQLCipher, native controls and sharing.
 
+## Pair an iPhone
+
+1. On the SET dashboard, open **Connect iPhone**. Check the workspace. Leave **Full Intelligence** off unless you need restricted search or reviews on the phone. For owners this option also allows provider changes.
+2. Select **Show QR and code**. Keep the invitation private. It expires in two minutes.
+3. In the iPhone app, choose **Self-hosted → Scan dashboard QR**. Confirm the server before pairing.
+4. Check **Trusted devices** on the dashboard. Sign out any phone you don’t recognize.
+
+Without a camera, choose **Use dashboard code**. Enter your trusted direct HTTPS address and the eight digits. You can paste both groups together. If the code expires, generate a new one. Relay pairing requires the QR code.
+
 ## Server selection
 
 Set EXPO_PUBLIC_SET_CLOUD_URL to the official HTTPS origin for a cloud build. Cloud sign-in asks only for email and password. If the origin is missing or invalid, the app starts on Self-hosted and explains how to pair when someone selects Cloud. SET checks /api/meta for the selected edition before submitting a password. Browser SSO still requires the web client.
 
-Self-hosted clients can use a manually entered HTTPS origin or EXPO_PUBLIC_SET_SERVER_URL. Find a server nearby checks that origin and https://set.local for a SET metadata response. Configure local DNS and a certificate trusted by the phone for automatic lookup. No subnet sweep or Bonjour service enumeration occurs. Use private HTTPS over a VPN for remote access. Never forward the database, Expo or test ports to the Internet.
+For password sign-in, enter the self-host’s HTTPS origin or set `EXPO_PUBLIC_SET_SERVER_URL`. **Find a server nearby** checks the configured address and `https://set.local`. Native iOS builds also look for SET Connect services with Bonjour. Discovered HTTPS addresses must use a `.local` name and a trusted certificate. An HTTP listing prompts you to scan the dashboard QR code.
+
+Use private HTTPS over a VPN for remote access. Never forward database, Expo or test ports to the Internet.
 
 ## Disposable paired test
 

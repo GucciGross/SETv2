@@ -182,12 +182,30 @@ export async function pair(invite: Ticket) {
   }
   return session;
 }
-export async function manual(host: string, code: string) {
+// Accept the dashboard's two groups of four digits, including leading zeros.
+// Never truncate a longer value into a different, valid invitation.
+export function dashboardCode(value: string) {
+  return /^\d{4}\s*\d{4}$/.test(value.trim()) ? value.replace(/\s/g, '') : '';
+}
+
+export async function manual(host: string, value: string) {
   const remote = serverOrigin(host, false);
-  if (!remote.startsWith('https://') || !/^\d{8}$/.test(code))
-    throw Error('Enter an HTTPS address and eight digits.');
-  const req = await fetch(remote + '/api/connect/info', { credentials: 'omit', redirect: 'error' });
-  if (!req.ok) throw Error('SET Connect is unavailable.');
-  const data = await req.json();
-  return pair({ remote, local: '', relay: '', key: data.key, v: 1, ticket: code });
+  const code = dashboardCode(value);
+  if (!remote.startsWith('https://') || !code) throw Error('Enter an HTTPS address and eight digits.');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  let key: string;
+  try {
+    const req = await fetch(remote + '/api/connect/info', {
+      credentials: 'omit', redirect: 'error', signal: controller.signal,
+    });
+    if (!req.ok) throw Error();
+    key = (await req.json()).key;
+    decode(key, 32);
+  } catch {
+    throw Error('Couldn’t reach SET Connect. Check the HTTPS address or scan the dashboard QR.');
+  } finally {
+    clearTimeout(timer);
+  }
+  return pair({ remote, local: '', relay: '', key, v: 1, ticket: code });
 }

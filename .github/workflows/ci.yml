@@ -117,6 +117,7 @@ jobs:
           python3 scripts/connections-smoke.py
           python3 scripts/agent-operations-smoke.py
           python3 scripts/device-settings-smoke.py
+          python3 scripts/phone-access-smoke.py
           python3 scripts/help-smoke.py
           python3 scripts/research-setup-smoke.py
           python3 scripts/teach-ai-smoke.py
