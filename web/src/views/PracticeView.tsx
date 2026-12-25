@@ -135,7 +135,7 @@ function Practice({ spaceId, scope, challenge }: { spaceId: string; scope: strin
           {reviewed ? (data.path ? 'You’re caught up on this path' : 'You’re caught up') : 'No questions due'}
         </h2>
         {reviewed > 0 && <div className="my-5 text-sm">
-          {!message && <LearningMilestone spaceId={spaceId}
+          {!message && <LearningMilestone kind="review" spaceId={spaceId}
             message={reviewed === 1 ? 'You finished your review!' : `You reviewed ${reviewed} questions!`}/>}
           <p className="set-kicker">Latest ratings this session</p>
           <dl className="mt-2 grid grid-cols-3 divide-x divide-set-border border-y border-set-border py-4">

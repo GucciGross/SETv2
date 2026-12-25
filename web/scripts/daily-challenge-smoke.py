@@ -41,6 +41,9 @@ def exercise(browser, mobile):
         req, url = route.request, urlparse(route.request.url)
         if private in req.url or private.encode() in (req.post_data_buffer or b''):
             errors.append('Private draft sent over the network')
+        # WebKit routes even the local SVG and PNG object URLs through here.
+        if req.url.startswith('blob:' + base + '/'):
+            return route.continue_()
         if url.netloc != urlparse(base).netloc:
             return route.abort()
         if not url.path.startswith('/api/'):
@@ -82,7 +85,7 @@ def exercise(browser, mobile):
             'user': {'id': 'learner', 'name': 'Learner', 'email': 'learner@example.invalid',
                      'onboarding': {'welcomed': True}, 'mascot': {
                         'species': 'owl', 'name': 'Maple', 'bodyColor': '#ffc659', 'accentColor': '#df612c',
-                        'eyes': 'normal', 'accessory': 'none', 'milestones': mobile}},
+                        'eyes': 'stars', 'accessory': 'headphones', 'scene': 'orbit', 'milestones': mobile}},
             'spaces': [{'id': space, 'name': 'Workshop', 'kind': 'team', 'role': 'viewer'}],
             'settings': {'surfaces': {'paths': True}}, 'paths': [], 'tasks': [], 'completedToday': 0,
             'practice': {'due': len(cards), 'upcoming': 0, 'nextDueAt': None}, 'pages': [], 'activities': [],
@@ -136,19 +139,52 @@ def exercise(browser, mobile):
     summary = page.get_by_role('heading', name='Round complete')
     milestone = page.get_by_role('complementary', name='Learning milestone')
 
-    def expect_saved_round():
+    def expect_saved_round(scoped=True):
         expect(summary).to_be_focused()
         # A saved round loads the next task after focusing the summary.
         # Let both reads finish before leaving the results or starting a retry.
         if mobile:
             expect(milestone).to_contain_text('Maple')
-            expect(milestone.get_by_role('link')).to_have_attribute('href', root + '/practice')
+            expect(milestone).to_contain_text('1 review due')
+            if scoped:
+                expect(milestone.get_by_role('link')).to_have_attribute('href', root + '/practice')
+                expect(page.get_by_role('link', name='Continue path practice')).to_have_attribute('href', root + f'/practice?path={course}')
+            else:
+                expect(milestone.get_by_role('link')).to_have_count(0)
+                expect(page.get_by_role('link', name='Continue practice')).to_have_attribute('href', root + '/practice')
+            expect(page.locator('main a[href="' + root + '/practice"]')).to_have_count(1)
         else:
             expect(milestone).to_have_count(0)
             assert not suggestions
 
-    expect_saved_round()
+    expect_saved_round(scoped=False)
     fits()
+    if mobile:
+        stamp = milestone.get_by_role('button', name='Download stamp')
+        expect(stamp).to_be_visible()
+        assert not stamp.evaluate('e => e.getAnimations({subtree:true}).length')
+        # A failed export can only retry the file, never another review.
+        page.evaluate("""() => {
+          const original = HTMLCanvasElement.prototype.toBlob;
+          HTMLCanvasElement.prototype.toBlob = function (callback) {
+            HTMLCanvasElement.prototype.toBlob = original;
+            callback(null);
+          };
+        }""")
+        stamp.tap()
+        expect(milestone.get_by_role('alert')).to_contain_text('Couldn’t create the PNG')
+        with page.expect_download() as stamp_file:
+            button('Retry download').tap()
+        expect(milestone.get_by_role('alert')).to_have_count(0)
+        assert stamp_file.value.suggested_filename == 'SET-daily-stamp.png'
+        assert stamp_file.value.path().read_bytes()[:8] == b'\x89PNG\r\n\x1a\n'
+        assert len(posts) == 6
+    if folder := os.environ.get('SET_DESIGN_SCREENSHOTS'):
+        from pathlib import Path
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        if mobile:
+            stamp_file.value.save_as(Path(folder) / 'daily-stamp.png')
+            page.screenshot(path=str(Path(folder) / 'daily-milestone.png'), animations='disabled')
     button('Retry 1 question').press('Enter')
     expect(page.get_by_role('heading', name=cards[5]['question'])).to_be_focused()
     expect(page.get_by_text(steps[0], exact=False)).to_have_count(0)

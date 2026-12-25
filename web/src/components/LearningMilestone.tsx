@@ -8,6 +8,7 @@ import { useProcedureSchedule, useScheduleRefresh } from '../lib/procedureSchedu
 import { useApiResource } from '../lib/useApiResource';
 import { useApp } from '../stores/app';
 import Mascot from './Mascot';
+import MilestoneStamp, { type StampKind } from './bot/MilestoneStamp';
 
 function useLearningBot(spaceId: string) {
   return useApp(s => {
@@ -34,7 +35,9 @@ export function LessonCheer({ spaceId }: { spaceId: string }) {
   return bot && <Cheer bot={bot} size={40}/>;
 }
 
-function SuggestNext({ spaceId, finishedId }: { spaceId: string; finishedId?: string }) {
+type Suggestions = { spaceId: string; finishedId?: string; actionUrl?: string };
+
+function SuggestNext({ spaceId, finishedId, actionUrl }: Suggestions) {
   const tasks = useApiResource<TaskList>(`/spaces/${spaceId}/mytasks`);
   useScheduleRefresh(tasks.reload);
   const schedule = useProcedureSchedule(spaceId);
@@ -48,6 +51,9 @@ function SuggestNext({ spaceId, finishedId }: { spaceId: string; finishedId?: st
   }
   const next = nextLearningTask(spaceId, tasks.data, schedule.data.tasks, finishedId);
   if (!next) return <span className="text-set-dim">No more tasks due right now.</span>;
+  // A daily round already has its own Continue practice action. A path-
+  // scoped practice link can be a different destination, even on this screen.
+  if (next.url === actionUrl) return <span className="text-set-dim">Up next · {next.title}</span>;
   return <Link className="group inline-flex min-h-11 max-w-full flex-wrap items-center gap-x-3 py-1" to={next.url}>
     <span className="text-set-dim">Up next · {next.title}</span>
     <span className="inline-flex min-w-0 items-center gap-1 font-semibold text-set-accent underline-offset-4 group-hover:underline">
@@ -59,27 +65,28 @@ function SuggestNext({ spaceId, finishedId }: { spaceId: string; finishedId?: st
 export function PathMilestone({ spaceId, pathId, count }: { spaceId: string; pathId: string; count: number }) {
   const message = count === 1 ? 'You finished the path!' :
     count === 2 ? 'You finished both lessons!' : `You finished all ${count} lessons!`;
-  return <LearningMilestone spaceId={spaceId} finishedId={pathId} message={message}/>;
+  return <LearningMilestone kind="path" spaceId={spaceId} finishedId={pathId} message={message}/>;
 }
 
 // Mount only after a confirmed save. No global listener or persisted event can
 // replay a celebration when the learner opens an old receipt or changes spaces.
-export default function LearningMilestone({ spaceId, message, finishedId }: {
-  spaceId: string; message: string; finishedId?: string;
+export default function LearningMilestone({ spaceId, message, finishedId, kind, actionUrl }: Suggestions & {
+  kind: StampKind; message: string;
 }) {
   const bot = useLearningBot(spaceId);
   const [dismissed, setDismissed] = useState(false);
   if (!bot || dismissed) return null;
-  return <aside aria-label="Learning milestone"
-    className="my-3 flex min-w-0 items-center gap-2 rounded-xl border border-set-accent/25 bg-set-accent/[.055] py-2 pl-2 pr-1 text-sm sm:gap-4 sm:pl-4">
-    <Cheer bot={bot} size={64}/>
-    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]" aria-live="polite">
-      <p className="pt-1 font-semibold"><span className="text-set-dim">{bot.name} · </span>{message}</p>
-      <div className="flex min-h-11 items-center">
-        <SuggestNext spaceId={spaceId} finishedId={finishedId}/>
+  return <aside aria-label="Learning milestone" className="set-milestone">
+    <div className="set-milestone-body" data-kind={kind} data-cheer={bot.animate !== false}>
+      <MilestoneStamp bot={bot} kind={kind}/>
+      <div className="contents" aria-live="polite">
+        <p className="set-milestone-text"><span className="text-set-dim">{bot.name} · </span>{message}</p>
+        <div className="set-milestone-next">
+          <SuggestNext spaceId={spaceId} finishedId={finishedId} actionUrl={actionUrl}/>
+        </div>
       </div>
+      <button type="button" className="set-milestone-close set-btn-ghost grid size-11 place-items-center"
+        aria-label="Dismiss milestone" onClick={() => setDismissed(true)}><X size={16}/></button>
     </div>
-    <button type="button" className="set-btn-ghost grid size-11 shrink-0 place-items-center self-start"
-      aria-label="Dismiss milestone" onClick={() => setDismissed(true)}><X size={16}/></button>
   </aside>;
 }

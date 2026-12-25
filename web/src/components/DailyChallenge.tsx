@@ -52,9 +52,9 @@ export default function DailyChallenge({ spaceId, pathId, cards, hints, onStale,
     question={replay.question} onEnd={() => { setFinished(false); setMode('scheduled'); }} />;
 
   return <div className="set-view !max-w-[47rem] text-set-text">
-    <Link className="inline-flex min-h-11 items-center gap-1.5 text-sm text-set-dim hover:text-set-text" to={back}>
+    {current && <Link className="inline-flex min-h-11 items-center gap-1.5 text-sm text-set-dim hover:text-set-text" to={back}>
       <ArrowLeft size={15} aria-hidden />Back to practice
-    </Link>
+    </Link>}
     <header className="mt-3 sm:mt-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h1 className="set-display text-4xl sm:text-[2.625rem]">Daily challenge</h1>
@@ -78,11 +78,8 @@ export default function DailyChallenge({ spaceId, pathId, cards, hints, onStale,
     {current ? <ScheduledQuestion key={current.version} card={current} spaceId={spaceId} advance={advance} /> :
       <section className="mt-7" data-lesson-motion={motion}>
         <h2 ref={summary} tabIndex={-1} className="text-2xl font-semibold focus:outline-none">Round complete</h2>
-        {finished && <LearningMilestone spaceId={spaceId} message="You finished your daily challenge!"/>}
-        <p className="mt-2 text-set-dim">
-          {misses.length ? 'Give the questions you rated Again another try. Your review times will stay the same.'
-            : 'All reviews saved. Check your next review times below.'}
-        </p>
+        {finished && <LearningMilestone kind="daily" spaceId={spaceId} actionUrl={back} message="You earned the Daily stamp!"/>}
+        {!!misses.length && <p className="mt-2 text-set-dim">Retries won’t change your review times.</p>}
         <div className="mt-5 flex flex-wrap items-center gap-3 text-sm">
           {!!misses.length && <button type="button" className="set-btn-primary inline-flex min-h-11 items-center gap-2"
             onClick={() => setMode('repeat')}><Repeat2 size={16} aria-hidden />
@@ -91,7 +88,7 @@ export default function DailyChallenge({ spaceId, pathId, cards, hints, onStale,
           {replay && <button type="button" className="set-btn inline-flex min-h-11 items-center gap-2"
             onClick={() => setMode('sequence')}><ListOrdered size={16} aria-hidden />Rebuild the steps</button>}
           <Link to={back} className={`inline-flex min-h-11 items-center gap-2 ${misses.length ? 'font-medium hover:underline' : 'set-btn-primary'}`}>
-            Continue practice<ArrowRight size={16} aria-hidden />
+            {pathId ? 'Continue path practice' : 'Continue practice'}<ArrowRight size={16} aria-hidden />
           </Link>
         </div>
         <h3 className="set-kicker mt-7">Next reviews</h3>

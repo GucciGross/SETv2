@@ -124,7 +124,7 @@ function AssignmentReader({ url, editionId, spaceId }: { url: string; editionId:
     {problem && <p role="alert" className="mt-3 text-set-err">{problem}</p>}
     {message && <p role="status" className="mt-3 text-set-ok">{message}</p>}
     <LessonText standalone snapshot={edition.snapshot} edition={edition} saving={saving} acknowledge={acknowledge} />
-    {finished && <LearningMilestone spaceId={spaceId} finishedId={editionId} message="You acknowledged every lesson in this edition!"/>}
+    {finished && <LearningMilestone kind="edition" spaceId={spaceId} finishedId={editionId} message="You acknowledged every lesson in this edition!"/>}
   </div>;
 }
 
@@ -239,7 +239,7 @@ function Editions({ spaceId, pathId, canManage, onWorkChanged,currentId }: Props
       Acknowledgements count only for this edition. Your live path progress and practice schedule stay separate.
     </p>)}
     {snapshot && <LessonText key={selected} snapshot={snapshot} edition={edition} saving={saving} acknowledge={acknowledge} />}
-    {finished && <LearningMilestone spaceId={spaceId} finishedId={selected} message="You acknowledged every lesson in this edition!"/>}
+    {finished && <LearningMilestone kind="edition" spaceId={spaceId} finishedId={selected} message="You acknowledged every lesson in this edition!"/>}
     {review.data && !review.data.current && <button className="set-btn-primary mt-4 min-h-11" disabled={saving || loading || !!problem || !!error}
       onClick={() => void publish()}>{saving ? 'Publishing…' : 'Publish text to workspace'}</button>}
   </div>;

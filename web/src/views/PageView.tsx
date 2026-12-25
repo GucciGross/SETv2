@@ -420,7 +420,7 @@ function CheckpointsPanel({ pageId, onPassed }: { pageId: string; onPassed: () =
           </div>
         );
       })}
-      {finished && spaceId && <LearningMilestone spaceId={spaceId} message="You passed every checkpoint on this page!"/>}
+      {finished && spaceId && <LearningMilestone kind="quiz" spaceId={spaceId} message="You passed every checkpoint on this page!"/>}
     </div>
   );
 }
