@@ -17,7 +17,7 @@ Both levels let the agent read other permitted shared content. Neither allows pa
 3. Check the access level. Broader **Read and write** access can allow deletion, share links, requests to providers and publication. Review [workspace actions](WORKSPACE_ACTIONS.md) before you grant it.
 4. Match the installation ID from `get_agent_permissions` to **Connections → My access**. Look for **Permission check passed**. Use **Check again** for a fresh check.
 
-**Check address** repeats discovery and verifies the sign-in challenge from the browser. It cannot test the network from a remote agent. For manual setup outside a workspace, open `/agents` or point a Streamable HTTP client at `POST /api/mcp`.
+**Check address** verifies sign-in from this browser. If it fails, choose **Try again**. Open **Server details** for the route or configuration to check. A remote agent needs its own network access. For manual setup outside a workspace, open `/agents` or point a Streamable HTTP client at `POST /api/mcp`.
 
 ## Receive answers in SET
 
@@ -35,7 +35,9 @@ If the option is missing, check the workspace role and the scopes at the direct 
 
 - Under **Quick task**, select **Copy task request** and paste it into your agent. Read the answer there. SET shows the latest matching tool call for that installation. Another call to the same tool can update the status.
 - Choose **Ask about sources** to select up to five pages or notebooks. SET checks the selected agent first. If access changes, choose another agent or revise your selection.
-- **Home → Assign to agent** opens a draft. Check the agent, instructions and local due time before sending. You can also start from **Inbox → Agent work** or **Quick guide**. The agent must check that inbox. If it waits, select **Copy agent prompt** and paste the request into the agent. Existing Slack subscriptions can also deliver a card.
+- **Home → Assign to agent** opens a draft. Select **Can you edit pages?** for a first request if the agent can check its permissions. Review the agent, instructions and due time before sending. You can also start from **Inbox → Agent work** or **Quick guide**. The agent must check that inbox. If it waits, select **Copy agent prompt** and paste the request into the agent. Existing Slack subscriptions can also deliver a card.
+
+Open one of your two latest requests in **Home → Agent work**. Select **Copy reply** to copy the answer as plain text.
 
 To preview one direct assignment, choose **Quick task → Find my next assignment**. The agent sees its own work in progress first, then the nearest deadline. The lookup never accepts work. The [agent guide](../web/public/SET-AGENT.md#run-the-requested-task) covers the MCP calls.
 
@@ -77,6 +79,8 @@ For **Explain** or **Checklist**, an editor or owner can assign the question to 
 4. Choose **Refresh reply** or **View in Inbox**. Under **Inbox → Agent work**, open your assignment for the answer and original instructions. You see only your own assignments. To cancel, open **Manage assignments**.
 
 **Selected sources** links to the inputs you chose. Check the answer against them. A page marked **Changed since assignment** has a different title, text or release. Approved guidance opens its current edition. Notebook links show the current notebook. Older assignments may have no source links.
+
+To ask about those sources again, open a completed reply in **Inbox**. Select **New question**. Check the sources, agent and due time before you send. The draft starts empty. If a page changed or a source became unavailable, start from **Ask about sources** and review your selection.
 
 **Copy question** includes the instructions, your input and the source ID. Paste it only into an app authorized for this workspace. Pages use `read_page` with an explicit `ref`. Notebooks use `search_knowledge` with a specific `notebookId`. The suggested clients have the matching tool and scope. The question leaves their existing permissions unchanged. Working copies, superseded pages and templates are unavailable through this shortcut.
 

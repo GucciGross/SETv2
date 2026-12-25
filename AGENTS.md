@@ -31,6 +31,7 @@ Keep changes narrow. Add regression checks for changed behavior, including roles
 - Make the next action clear through placement, defaults and feedback. If a control needs a paragraph, improve the interaction first. Keep SET's design system, architecture and established names.
 - Give each view one clear title. Name actions by their effect. Remove duplicate labels, marketing copy and instructions that repeat the controls. Show a preview when possible. Keep advanced detail available on demand.
 - Preserve accessible names, permission boundaries, warnings, security disclosures and recovery steps. State what actually happened. Distinguish copying a request from running it.
+- Give illustrations a job. Tie progress, agent status and celebrations to confirmed results. Keep the action and status clear with art hidden and motion reduced. Use [SET’s visual conventions](CONTRIBUTING.md#workspace-ui-conventions) for new work.
 - Check desktop and phone layouts with a keyboard, real roles and realistic content. Cover loading, empty, success, failure and retry. Add a regression check for changed behavior.
 
 ## SET Cloud Relay

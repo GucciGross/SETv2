@@ -52,6 +52,8 @@ Open **Quick guide** from Home or the sidebar. Pick a workspace and a goal, then
 
 Select your bot to customize its look, celebrations and reply style. Changes apply across your account by default. To keep a separate bot for one workspace, check **Only in** followed by the workspace name, then **Save bot**. You get a private copy of your saved looks and settings that follows you across devices. Choose **Use my default → Use account bot** to remove that copy and return to your account settings.
 
+**Home → Scene** changes the landscape on Home and the lesson map. Choose Lookout, Bay, Orbit or Off. SET remembers that choice for this workspace in this browser. The bot editor has its own **Scene** tab for portraits.
+
 **Inbox** shows updates, lesson deadlines, agent replies and pending Copilot decisions. Open the original chat to make a decision.
 
 For a private checklist, open **Inbox → Workflows → My plan**. Choose the inputs, select **Run plan** and remove any unwanted items. A copy or download includes the selected text and workspace links. **Save choices** keeps your preferences on this device. You decide when to run the plan.
@@ -59,6 +61,8 @@ For a private checklist, open **Inbox → Workflows → My plan**. Choose the in
 ### Find the next lesson
 
 Open **Home** in your team workspace. Your bot greets you beside the next assignment, practice review or lesson in progress. The main button returns you to the lesson. **My Tasks** has the full schedule, including procedure checks. If you land in a personal workspace, select the team on Home or use **Quick guide**. SET remembers your choice in this browser. You can also follow a shared lesson link through sign-in.
+
+Select the step number on a multi-step lesson page to open the map. Choose another step to revisit it. Your progress stays the same until you complete or undo a step. When a milestone appears, select the stamp to download a PNG.
 
 With Learning Paths on, **My Tasks → My learning** shows your next step, topic progress and seven days of recorded lessons, quiz submissions and procedure checks in your local time zone. Select a day for details. The optional goal stays on this device. Undoing a live completion can change the chart. A submission counts as activity even if it needs grading. Open a topic to see the source or assignment behind its current status.
 
@@ -189,9 +193,9 @@ Both levels let the agent read other permitted shared content. Neither allows pa
 
 For another task in the agent, select **Quick task → Copy task request**. Paste the request into the agent and read the answer there.
 
-For a first assignment, try “Check your SET permissions and tell me whether you can edit pages.” For a question about a page or notebook, choose **Ask about sources**. Check the recipient, sources and due time before sending. [Set up replies](docs/MCP_AUTHORIZATION.md#receive-answers-in-set) if the connection is read-only.
+If the agent can check its permissions, select **Can you edit pages?** to fill in an editable first assignment. For a question about a page or notebook, choose **Ask about sources**. Check the recipient, sources and due time before sending. [Set up replies](docs/MCP_AUTHORIZATION.md#receive-answers-in-set) if the connection is read-only.
 
-The agent must check its SET inbox. If it waits, choose **Copy agent prompt** on the assignment and paste it into that agent. Read the reply in **Inbox → Agent work**. To preview the next request without accepting it, choose **Quick task → Find my next assignment** in Connections.
+The agent must check its SET inbox. If it waits, choose **Copy agent prompt** on the assignment and paste it into that agent. Open one of your two latest requests on Home or read all replies in **Inbox → Agent work**. For another question with the same sources, select **New question** when available. To preview the next request without accepting it, choose **Quick task → Find my next assignment** in Connections.
 
 [Agent guide](web/public/SET-AGENT.md) · [Tool index](web/public/SET-AGENT.md#tool-index) · [Connection checks](docs/MCP_AUTHORIZATION.md) · [Hermes on Slack](docs/HERMES_SLACK.md)
 
