@@ -13,6 +13,9 @@ it('offers replies only when SET advertises them, without broader access', () =>
   expect(setupRequest(address, 'check')).not.toContain('mcp:reply');
   expect(setupRequest(checkDiscovery(site, resource, { ...issuer, scopes_supported }), 'replies')).toBe('');
   expect(setupRequest(checkDiscovery(site, { ...resource, scopes_supported }, issuer), 'replies')).toBe('');
+  expect(agentSetup('codex', address, true).login).toBe('codex mcp login set --scopes "mcp:read,mcp:reply"');
+  expect(agentSetup('codex', address).login).toBe('codex mcp login set --scopes mcp:read');
+  expect(agentSetup('codex', { ...address, supportsReply: false }, true).login).toBe('codex mcp login set --scopes mcp:read');
   expect(accessLabel(null)).toBe('No MCP access');
   expect(accessLabel('mcp:read')).toBe('Read only');
   expect(accessLabel('mcp:read mcp:reply')).toBe('Read and reply');

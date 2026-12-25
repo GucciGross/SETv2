@@ -58,7 +58,8 @@ export default function AgentSetup({ workspace, spaceId, onCopy, paths = true, c
   const offerReplies = canEdit && address?.supportsReply;
   const task = choice === 'replies' && !offerReplies ? 'check' : choice;
   const request = address && setupRequest(address, task, spaceId);
-  const manual = address && !ask && agentSetup(client, address);
+  const replyAccess = task === 'replies';
+  const manual = address && !ask && agentSetup(client, address, replyAccess);
 
   return <section className="set-card min-w-0 p-4 text-sm leading-relaxed sm:p-6 [overflow-wrap:anywhere]" aria-labelledby="agent-setup">
     <div className="flex flex-wrap items-center justify-between gap-x-4">
@@ -95,14 +96,22 @@ export default function AgentSetup({ workspace, spaceId, onCopy, paths = true, c
                 <option key={id} value={id}>{title}</option>)}
             </select>
           </label>}
+          {manual && manual.code && offerReplies && <label className="min-w-0 font-medium">Access
+            <select value={replyAccess ? 'replies' : 'check'} onChange={e => setTask(e.target.value === 'replies' ? 'replies' : 'check')}
+              className="set-input mt-1 block min-h-11 w-full text-base">
+              <option value="check">Read only</option>
+              <option value="replies">Read and reply</option>
+            </select>
+          </label>}
         </div>
         {ask && <p className="mt-3 text-set-dim">{task === 'replies'
           ? 'Your agent can answer assignments without editing pages. You may need to sign in again.'
           : replies && !offerReplies ? 'This address doesn’t offer reply access. You can still check read access.'
           : 'If your agent can’t add MCP servers, select your app above.'}</p>}
-        {manual && <ClientInstructions address={address} client={client as Client} onCopy={onCopy}/>}
+        {manual && <ClientInstructions key={client + task} address={address} client={client as Client}
+          setup={manual} existing={!!replies} replyAccess={replyAccess} onCopy={onCopy}/>}
         {(ask || (manual && manual.code)) && <p className="mt-3">
-          Confirm the app and return address. Choose {workspace ? <strong>{workspace}</strong> : 'your workspace'} and <strong>{ask && task === 'replies' ? 'Read and reply' : 'Read only'}</strong>. Leave private drafts off.
+          Confirm the app and return address. Choose {workspace ? <strong>{workspace}</strong> : 'your workspace'} and <strong>{replyAccess ? 'Read and reply' : 'Read only'}</strong>. Leave private drafts off.
         </p>}
         {ask && (request ? <Snippet value={request} label="Copy setup request" preview onCopy={onCopy}/>
           : <p role="alert" className="mt-3">Reopen the workspace or select your app for manual setup.</p>)}
@@ -115,20 +124,33 @@ export default function AgentSetup({ workspace, spaceId, onCopy, paths = true, c
   </section>;
 }
 
-function ClientInstructions({ address, client, onCopy }: { address: Address; client: Client; onCopy?: () => void }) {
-  const setup = agentSetup(client, address);
+function ClientInstructions({ address, client, setup, existing, replyAccess, onCopy }: {
+  address: Address; client: Client; setup: ReturnType<typeof agentSetup>;
+  existing: boolean; replyAccess: boolean; onCopy?: () => void;
+}) {
+  const loginFirst = existing && !!setup.login;
+  const add = <Snippet onCopy={onCopy} value={setup.code} label={setup.code === address.endpoint ? 'Copy MCP address' : 'Copy setup'}/>;
+  const login = setup.login && <Snippet onCopy={onCopy} value={setup.login} label="Copy sign-in command"/>;
   return <>
-    <p className="mt-2 text-set-dim">{setup.hint}{' '}
+    <p className="mt-2 text-set-dim">{loginFirst
+      ? <>Run <code>codex mcp list</code>. Check the address for <code>set</code> before signing in again.</>
+      : setup.hint}{' '}
       {(client !== 'any' || window.location.pathname !== '/agents') && <a className="inline-flex items-center gap-1 underline underline-offset-4 hover:text-set-text"
         href={setup.docs} target="_blank" rel="noreferrer">{client === 'any' ? 'MCP guide' : 'App guide'} <ExternalLink size={12} aria-hidden/></a>}
     </p>
     {setup.code && <>
-      <Snippet onCopy={onCopy} value={setup.code} label={setup.code === address.endpoint ? 'Copy MCP address' : 'Copy setup'}/>
-      {setup.login && <details>
-        <summary className="cursor-pointer py-2 font-medium text-set-accent">Sign in to an existing connection</summary>
-        <p className="text-set-dim">Check the address before signing in again.</p>
-        <Snippet onCopy={onCopy} value={setup.login} label="Copy sign-in command"/>
+      {loginFirst ? login : add}
+      {login && <details>
+        <summary className="min-h-11 cursor-pointer py-3 font-medium text-set-accent">
+          {loginFirst ? 'Add SET to Codex' : 'Sign in to an existing connection'}
+        </summary>
+        {!loginFirst && <p className="text-set-dim">Check the address before signing in again.</p>}
+        {loginFirst ? add : login}
       </details>}
+      {replyAccess && <p className="mt-2 text-set-dim">
+        {!login && <>If the app asks for scopes, use <code>mcp:read mcp:reply</code>.{' '}</>}
+        Each sign-in creates a separate connection.
+      </p>}
       {setup.code !== address.endpoint && <details>
         <summary className="cursor-pointer py-2 text-set-dim">MCP address</summary>
         <Snippet onCopy={onCopy} value={address.endpoint} label="Copy MCP address"/>

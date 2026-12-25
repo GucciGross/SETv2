@@ -15,6 +15,8 @@ Read access is selected first. A client can receive write access only when you c
 
 Editors and owners can choose **First task → Set up replies in SET**. For an existing read-only agent, select **Set up replies**. Paste the setup request into the client and choose **Read and reply** at sign-in. A new sign-in creates another installation. Review older grants under **My access** and disconnect any you no longer use.
 
+For manual setup, choose the app under **Setup method** and select **Read and reply** under **Access**. In Codex, check `codex mcp list` for the same SET address. If the connection is named `set`, use `codex mcp login set --scopes "mcp:read,mcp:reply"` to sign in again.
+
 The client must request `mcp:read mcp:reply` or leave scope unspecified. Check `canReceiveHandoffs` in `get_agent_permissions`. A reply grant adds only `accept_handoff`, `decline_handoff` and `complete_handoff` for assignments addressed to this installation. It cannot create or cancel assignments, edit pages or publish. Read access still covers shared content. Leave private drafts off.
 
 If the option is missing, check the workspace role and the scopes advertised at the direct SET address. Relay supports read or write access. Use the direct address for reply access without general writes.

@@ -86,7 +86,12 @@ Check `codex mcp list` first. For a new client, this command adds SET and starts
 codex mcp add set --url https://set.example.org/api/mcp
 ```
 
-If SET is already configured, check the address and skip the add command. Only run `codex mcp login set --scopes mcp:read` if sign-in is still needed. Open `/mcp` in the client to inspect the connection. See [Codex MCP setup](https://developers.openai.com/codex/mcp/).
+If SET is already configured, check the address and skip the add command. For a new sign-in, use one of these commands.
+
+- Read only — `codex mcp login set --scopes mcp:read`
+- Read and reply — `codex mcp login set --scopes "mcp:read,mcp:reply"` on a direct SET server with reply access.
+
+Leave the browser decision to the person. Each sign-in creates a separate connection. Open `/mcp` to inspect it. See [Codex MCP setup](https://developers.openai.com/codex/mcp/).
 
 ### Other MCP clients
 

@@ -53,12 +53,14 @@ export async function discoverMcp(signal: AbortSignal) {
   return checkDiscovery(window.location.origin, resource, auth);
 }
 
-export function agentSetup(client: Client, address: Address) {
+export function agentSetup(client: Client, address: Address, replies = false) {
   const { endpoint } = address;
   switch (client) {
     case 'codex': return {
       code: `codex mcp add set --url "${endpoint}"`,
-      login: 'codex mcp login set --scopes mcp:read',
+      login: replies && address.supportsReply
+        ? 'codex mcp login set --scopes "mcp:read,mcp:reply"'
+        : 'codex mcp login set --scopes mcp:read',
       hint: 'Run once in your terminal. Skip this if codex mcp list already shows SET.',
       docs: 'https://developers.openai.com/codex/mcp/',
     };
