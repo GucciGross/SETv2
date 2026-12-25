@@ -139,6 +139,7 @@ with sync_playwright() as p:
             'href', f'/app/space/{space}{target}', timeout=30000)
         page.goto(root + '/settings?tab=mcp', wait_until='domcontentloaded')
         memory = main.get_by_role('region', name='Workspace memory')
+        memory.locator('summary').click(timeout=30000)
         copy = memory.get_by_role('button', name='Copy agent instructions')
         expect(copy).to_be_visible(timeout=30000)
         guide = memory.get_by_role('link', name='Download full agent guide (.md)')

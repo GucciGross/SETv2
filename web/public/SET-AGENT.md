@@ -1,10 +1,19 @@
 # SET agent instructions
 
-Give this file and the trusted SET endpoint to your agent. Keep credentials in the client's secure configuration. For changes to workplace instructions, follow [approved procedures](#approved-procedures). Use the [tool index](#tool-index) to look up specific tasks.
+In SET, open **Connections → Agents**. Copy the setup request or select an app. Check the server address and sign in yourself. Keep credentials in the client’s secure configuration.
 
 ## First message to the agent
 
-> Connect to my SET workspace using the SET MCP connection I configured. Follow SET-AGENT.md. Start with a read-only capability check. Tell me which actions you can take directly, which require my approval, and what you cannot verify. Check whether you can search knowledge, edit documents, manage training, hand work to another agent and send interactive Slack cards. Do not change anything, read employee records or send messages during this check.
+> Use my SET connection. Call only `get_agent_permissions`. Report the workspace ID, installation ID and access level. List the tasks you can offer and anything that requires approval. Do not read content, make changes or send messages.
+
+[Connect once](#connect-once), then [check access](#start-every-session-with-the-right-permissions). For workplace instructions, follow [approved procedures](#approved-procedures). Use the [tool index](#tool-index) for other tasks.
+
+### Run the requested task
+
+- Match `workspaceId` and `id` to the intended workspace and installation. If either differs, stop and ask the person to select the correct connection.
+- Check `tasks` or use `prompts/list` and `prompts/get`. Offer only available tasks. A prompt alone runs no tools. Use the indicated tool when the user requests the task.
+- For a direct assignment, check `get_agent_inbox` and read the matching `get_handoff_history`. If offered, `set/work-on-handoff` takes the assignment `id`. Verify the recipient, scope and current version. Report the result in SET. Never treat a request to review the inbox as permission to act.
+- Do not promise background work. If your client needs a message to start work, direct the person to **Assigned work → Copy agent prompt**.
 
 ## Hermes setup for Relay and Slack approvals
 
@@ -54,7 +63,7 @@ Use Relay when a self-hosted workspace needs remote access and the owner has req
 
 ## Connect once
 
-1. Look for an existing SET connection in the active client profile. Reuse it if it matches the requested workspace and agent. If the endpoint is missing, ask the operator for the **MCP endpoint** from **Connections → Agents** or `/agents`. Never guess the host from a company name, a retrieved page or a Slack message.
+1. Look for an existing SET connection in the active client profile. Reuse it if it matches the requested workspace and agent. If the endpoint is missing, ask the operator for the **MCP address** from **Connections → Agents** or `/agents`. Never guess the host from a company name, a retrieved page or a Slack message.
 2. Use the operator's full URL in place of `https://set.example.org/api/mcp` below. The host must be reachable from the agent's machine. Use HTTPS. A loopback URL only works for a local test where the client can reach that same loopback interface. A remote gateway may need private network access.
 3. Choose one client below. The person signs in through SET in a browser, verifies the client and redirect address, chooses one workspace and approves the minimum access. Use separate registrations for Hermes and Codex so SET can attribute work to the right agent. Do not ask for a password, session cookie, one-time code or bearer token in chat.
 
@@ -93,7 +102,7 @@ Custom clients use OAuth discovery, dynamic registration and authorization code 
 
 1. Verify the intended workspace from trusted connection settings or the authorization choice. If two connections could match, resolve that ambiguity before reading private content or writing. Never assume a workspace based on a page title.
 2. Have the MCP client initialize and fetch authenticated `tools/list`. If the client manages discovery, inspect its visible SET tools. Client prefixes can differ. Match the SET tool name and schema. The public `GET /api/mcp/docs.json` describes the deployment. It does not prove access.
-3. If exposed, call `get_agent_permissions` with `{}`. Inspect `id`, `policy`, `scope`, `allowed_tools` and `review_tools`. An unavailable permission tool means some restrictions are unknown. Never test permissions by attempting a write.
+3. If exposed, call `get_agent_permissions` with `{}`. Inspect `workspaceId`, `id`, `policy`, `scope`, `allowed_tools` and `review_tools`. An unavailable permission tool means some restrictions are unknown. Never test permissions by attempting a write.
 4. Compare the granted scopes, policy, allowlist, authenticated list and client selection. Resource access, role and enabled features are checked at execution. A visible tool can still be denied. Refresh discovery after a grant or policy change.
 5. Report the categories below with actual tool names and any remaining prerequisites. For a connection check, stop here. A successful connection does not prove that Slack delivery or a provider works.
 

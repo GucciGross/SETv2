@@ -44,7 +44,7 @@ export function guideGoals(space: Space, paths: boolean): GuideGoal[] {
     ] } : { id: 'notebooks', label: 'Explore notebooks', steps: [books, read, home] });
   }
   if (!space.permissions || can('mcpUse')) list.push({ id: 'agent', label: 'Connect an agent or script', steps: [
-    { title: 'Connections & MCP', to: '/settings?tab=mcp', hint: 'Choose guided setup and your app. Complete sign-in in that app, then verify your connection here.' },
+    { title: 'Connections & MCP', to: '/settings?tab=mcp', hint: 'Copy the setup request into your agent, or select your app for manual setup. Sign in yourself.' },
     access, verify,
   ] });
   else if (can('contentApi')) list.push({ id: 'api', label: 'Connect a script', steps: [

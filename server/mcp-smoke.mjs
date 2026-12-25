@@ -166,8 +166,11 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('resources/read page markdown', readRes.json?.result?.contents?.[0]?.text?.includes('Robotics Lab'));
   const prompts = await mcp(rpc(12, 'prompts/list'));
   check('prompts/list includes learning, daily, research and outline prompts',
-    ['set/next-learning-step', 'set/daily-brief', 'set/research-brief', 'set/page-outline'].every(name =>
+    ['set/my-tasks', 'set/find-pages', 'set/agent-inbox', 'set/next-learning-step', 'set/daily-brief', 'set/research-brief', 'set/page-outline'].every(name =>
       prompts.json?.result?.prompts?.some(p => p.name === name)));
+  check('ordinary write access never offers a private draft task',
+    !prompts.json.result.prompts.some(p => p.name === 'set/draft-meeting-notes') &&
+    (await mcp(rpc(120, 'prompts/get', { name: 'set/draft-meeting-notes' }))).json.error?.code === -32002);
   const nextPrompt = await mcp(rpc(121, 'prompts/get', { name: 'set/next-learning-step' }));
   check('learning prompt requests only one read', nextPrompt.json?.result?.messages?.[0]?.content.text.includes('only get_next_learning_step'));
   const oneStep = await mcp(rpc(122, 'tools/call', { name: 'get_next_learning_step', arguments: {} }));
@@ -252,6 +255,52 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     body: JSON.stringify(rpc(30, 'tools/call', { name: 'create_page', arguments: { title: 'Should fail' } })),
   }).then((r) => r.json());
   check('read-only scope blocked from write tool', res?.result?.isError === true && String(res?.result?.content?.[0]?.text ?? '').includes('mcp:write'));
+  const own = '/spaces/' + team.id + '/mcp/mine';
+  const installations = (await http('GET', own)).json.connections;
+  const who = (await mcp(rpc(131, 'tools/call', { name: 'get_agent_permissions', arguments: {} }))).json.result.structuredContent;
+  const writer = installations.find(c => c.id === who.id);
+  const reader = installations.find(c => c.id === t4.json.installation_id);
+  check('only an eligible write connection accepts tracked work',
+    writer?.canAssign && who.canReceiveHandoffs && reader && !reader.canAssign);
+  const handoff = {
+    recipientId: login.json.user.id, agentId: writer.id, requireMcpReply: true, requestId: crypto.randomUUID(),
+    summary: 'Identify the home page', instructions: 'Report the title of the robotics home page.',
+    dueAt: new Date(Date.now() + 86400000).toISOString(),
+  };
+  const send = args => http('POST', '/v1/spaces/' + team.id + '/tools/create_handoff', { arguments: args });
+  check('the server rejects a read-only destination before queueing',
+    (await send({ ...handoff, agentId: reader.id })).status === 403);
+  const call = async (name, args) =>
+    (await mcp(rpc(132, 'tools/call', { name, arguments: args }))).json.result;
+  check('an MCP client cannot present itself as the person assigning work',
+    (await call('create_handoff', handoff)).isError);
+  const job = (await send(handoff)).json.result;
+  check('retry returns the original assignment', job?.state === 'pending' &&
+    (await send(handoff)).json.result.id === job.id);
+  const history = async (id, offset = 0) => {
+    const response = await http('GET', own + '/' + id + '/handoffs?offset=' + offset);
+    if (response.status !== 200) throw new Error('Handoff list returned ' + response.status);
+    return response.json.items;
+  };
+  check('paging uses only the sender’s own work for this installation', !(await history(writer.id, 1)).length);
+  const assigned = (await history(writer.id)).find(row => row.id === job.id);
+  const prompt = await mcp(rpc(133, 'prompts/get', { name: 'set/work-on-handoff', arguments: { id: job.id } }));
+  check('the assigned installation and agent prompt refer to the same job',
+    assigned?.request?.includes(writer.id) && assigned.request.includes(job.id) &&
+    assigned.request === prompt.json.result.messages[0].content.text &&
+    !(await history(reader.id)).length && (await call('get_agent_inbox', {})).structuredContent.items.some(t => t.id === job.id));
+  const accepted = (await call('accept_handoff', { id: job.id, version: job.version, note: 'Checking titles' })).structuredContent;
+  const stale = await http('POST', '/v1/spaces/' + team.id + '/tools/cancel_handoff', {
+    arguments: { id: job.id, version: job.version, note: 'Stale cancel' },
+  });
+  check('a stale cancellation cannot supersede a reply', stale.status === 409 && accepted?.state === 'accepted');
+  const titles = (await call('list_pages', {})).structuredContent.pages;
+  const match = titles.find(p => p.id === home.id);
+  await call('complete_handoff', { id: job.id, version: accepted.version, note: match.title });
+  const reply = (await history(writer.id)).find(row => row.id === job.id);
+  check('a real tool result reaches the sponsor, never the setup list',
+    reply.state === 'completed' && reply.reply === home.title &&
+    !JSON.stringify((await http('GET', own)).json).includes(handoff.summary));
 }
 
 // ---------- 10. management endpoints + call logging ----------
@@ -375,6 +424,34 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('permission check uses a successful call and reveals no tool data', !!checked?.permissionCheck.at &&
     Object.keys(checked.permissionCheck).sort().join() === 'at,ok' && !('allowed_tools' in checked) &&
     !(await http('GET', mine)).json.connections.some(c => c.id === fresh.installation_id));
+  const asMember = (method, params) => http('POST', '/mcp', rpc(45, method, params),
+    { authorization: 'Bearer ' + fresh.access_token }).then(r => r.json);
+  const permissions = (await who()).json.result.structuredContent;
+  check('the app and MCP agree on the installation, workspace and available starter tasks',
+    permissions.workspaceId === spaceId && permissions.id === checked.id &&
+    permissions.tasks.map(t => t.tool).join() === checked.tasks.map(t => t.tool).join() &&
+    checked.tasks.every(t => !('id' in t) && !t.request.includes(spaceId)) &&
+    !('grants' in checked) && !('review_tools' in checked) && !checked.lastTask);
+  const pagesTask = checked.tasks.find(t => t.tool === 'list_pages');
+  const pagesPrompt = await asMember('prompts/get', { name: pagesTask.name });
+  check('prompt and copy button use the same task request',
+    pagesTask.request === pagesPrompt.result.messages[0].content.text);
+  const pagesCall = await asMember('tools/call', { name: 'list_pages', arguments: {} });
+  const receipt = async ok => {
+    for (let i = 0; i < 30; i++) {
+      const entry = (await list()).find(c => c.id === fresh.installation_id);
+      if (entry?.lastTask?.ok === ok) return entry.lastTask;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  };
+  const last = await receipt(true);
+  check('only the installation, tool status and timestamp are needed for a task receipt',
+    !pagesCall.result.isError && last?.tool === 'list_pages' && last.at &&
+    Object.keys(last).sort().join() === 'at,ok,tool' && !(await list()).some(c => c.id !== checked.id && c.lastTask));
+  await asMember('tools/call', { name: 'get_agent_inbox', arguments: { unexpected: 'do not echo' } });
+  const failed = await receipt(false);
+  check('failed task receipt omits errors and arguments',
+    failed?.tool === 'get_agent_inbox' && Object.keys(failed).sort().join() === 'at,ok,tool');
   const restrict = allowedTools => http('PATCH', url + '/mcp/agents/' + fresh.installation_id,
     { label: '', policy: 'observe', allowedTools });
   await restrict(['read_page']);
@@ -387,6 +464,12 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('a search-only client is not offered for a page', !(await pageOptions()).json.clients.length &&
     (await bookOptions()).json.clients.length === 1);
   await restrict(['list_my_tasks']);
+  const available = await asMember('prompts/list', {});
+  const currentAgent = (await list()).find(c => c.id === fresh.installation_id);
+  check('a narrowed grant hides historical task activity and denies previously available prompts',
+    currentAgent.tasks.map(t => t.tool).join() === 'list_my_tasks' && !currentAgent.lastTask &&
+    !available.result.prompts.some(t => t.name === 'set/find-pages') &&
+    (await asMember('prompts/get', { name: 'set/find-pages' })).error?.code === -32002);
   const deniedProbe = await who();
   const failedProbe = await probe(false);
   check('restrictions supersede previous permission checks', deniedProbe.json.result?.isError &&

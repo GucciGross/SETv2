@@ -194,7 +194,7 @@ def exercise(browser, width):
     button('Refresh connections').click()
     expect(check).to_contain_text('No agent signed in here yet.')
     page.get_by_role('navigation', name='Connection options').get_by_role('link', name='API').click()
-    page.get_by_label('1. Choose access').select_option('learning')
+    page.get_by_label('Key access').select_option('learning')
     button('Create read-only key').click()
     button('Test key').click()
     expect(page.get_by_role('link', name='Shift handover')).to_have_attribute('href', lesson)

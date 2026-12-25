@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { agentSetup, checkDiscovery, discoverMcp, permissionPrompt } from './connectionSetup';
+import { agentSetup, checkDiscovery, discoverMcp, permissionPrompt, setupRequest, taskRequest } from './connectionSetup';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -73,4 +73,25 @@ it('does not offer local addresses for a remote ChatGPT connector', () => {
     expect(agentSetup('chatgpt', checkDiscovery(origin, ...discovery(origin))).code).toBe('');
   }
   expect(agentSetup('chatgpt', checkDiscovery(site, ...discovery(site))).code).toBe(site + '/api/mcp');
+});
+
+it('prepares a read-only setup request bound to a workspace and an explicit first task', () => {
+  const id = '10000000-0000-4000-8000-000000000001';
+  const address = checkDiscovery(site, ...discovery(site));
+  const basic = setupRequest(address, 'check', id);
+  expect(basic).toContain(site + '/api/mcp');
+  expect(basic).toContain(id);
+  expect(basic).toContain('mcp:read only');
+  expect(basic).toContain('Do not read workspace content');
+  expect(basic).not.toMatch(/list_my_tasks|list_pages|write|mcp:drafts/);
+  expect(setupRequest(address, 'pages', id)).toContain('only list_pages');
+  expect(setupRequest(address, 'lesson', id)).toContain('only get_next_learning_step');
+  expect(setupRequest(address, 'tasks', id)).toContain('only list_my_tasks');
+  expect(setupRequest(address, 'tasks', 'untrusted name')).toBe('');
+  const http = 'http://test.example.org';
+  expect(setupRequest(checkDiscovery(http, ...discovery(http)), 'check')).toBe('');
+  expect(setupRequest(checkDiscovery(local, ...discovery(local)), 'check')).toContain(local);
+  const task = { name: 'set/test', title: 'Task', description: 'Test', tool: 'list_pages', request: 'List pages.' };
+  expect(taskRequest(id, task, true)).toContain('Stop unless the installation ID is ' + id);
+  expect(taskRequest(id, task, false)).not.toContain('get_agent_permissions');
 });

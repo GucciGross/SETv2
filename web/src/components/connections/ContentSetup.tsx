@@ -146,9 +146,8 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
   }
 
   return <section aria-labelledby="content-setup" className="set-card min-w-0 p-4 text-sm leading-relaxed sm:p-6 [overflow-wrap:anywhere]">
-    <h3 id="content-setup" className="text-xl font-semibold">Use the Content API</h3>
-    <p className="mt-1 text-set-dim">Connect a script to <strong className="text-set-text">{workspace}</strong> with a short-lived, read-only key.
-      For an agent that stays connected, use <Link className="text-set-accent underline" to="?tab=mcp">MCP</Link>.</p>
+    <h3 id="content-setup" className="text-xl font-semibold">Connect a script</h3>
+    <p className="mt-1 text-set-dim">Read-only access to <strong className="text-set-text">{workspace}</strong>. For ongoing agent access, use <Link className="text-set-accent underline" to="?tab=mcp">MCP</Link>.</p>
     <details className="mt-1">
       <summary className="cursor-pointer py-2.5 font-medium text-set-accent">Workspace URL and ID</summary>
       <Snippet value={window.location.origin + '/api/v1/spaces/' + spaceId} label="Copy workspace URL"/>
@@ -157,7 +156,7 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
     {!allowed ? <p className="my-4">Ask the workspace owner for the “Use content API tokens” permission.</p> :
       !secure ? <p className="my-4">Open SET on HTTPS or localhost to create and copy a private key.</p> : <>
         <fieldset className="my-3 grid min-w-0 gap-3 sm:grid-cols-2" disabled={busy || issued}>
-          <label className="min-w-0 font-semibold">1. Choose access
+          <label className="min-w-0 font-semibold">Key access
             <select className="set-input mt-1 block min-h-11 w-full font-normal" value={kind}
               onChange={e => choose(e.target.value as Resource)}>
               {Object.entries(resources).filter(([key]) => pathsEnabled || (key !== 'course' && key !== 'learning'))
@@ -173,23 +172,22 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
           </label>}
         </fieldset>
         {courses.error && <p role="alert">Couldn’t load courses. <button className="set-btn" onClick={courses.reload}>Retry</button></p>}
-        <p className="text-set-dim">{kind === 'permissions' ? 'Only calls get_agent_permissions. No pages or course data.'
-          : kind === 'learning' ? 'Returns your next lesson and progress or a due practice count. The key can check again as your work changes. Procedure checks stay in My Tasks.'
+        <p className="text-set-dim">{kind === 'permissions' ? 'Checks permissions without reading pages or courses.'
+          : kind === 'learning' ? 'Reads your next lesson, progress or practice count until expiry. Procedure checks stay in My Tasks.'
           : kind === 'page' ? 'Reads the selected page’s live text, which can differ from approved guidance.'
-          : 'Reads editions and approved procedures for this course. The example lists editions.'}</p>
+          : 'Reads this course’s editions and approved procedures.'}</p>
         <div className="mt-5 border-t border-set-border pt-4">
-          <h4 className="font-semibold">2. Create and test a key</h4>
           {!issued ? <>
-            <p className="mt-1 text-set-dim">Expires within 15 minutes. Disconnect it sooner in {access}.</p>
+            <p className="mt-1 text-set-dim">Keys expire within 15 minutes. Revoke early in {access}.</p>
             {phase === 'expired' && <p role="status" className="mt-2">This key expired or was revoked.</p>}
-            {phase === 'revoked' && <p role="status" className="mt-2">Key revoked. You can choose new access.</p>}
+            {phase === 'revoked' && <p role="status" className="mt-2">Key revoked.</p>}
             <button type="button" className="set-btn-primary mt-3 inline-flex min-h-11 items-center gap-2"
               onClick={issue} disabled={!ready || busy}>
               <KeyRound size={16} aria-hidden/>{busy ? 'Creating…' : 'Create read-only key'}
             </button>
           </> : <>
             <p className="mt-1 text-set-dim">Expires at {new Date(expires).toLocaleTimeString()}. Copy it before leaving this tab.
-              You can revoke it in {access}.</p>
+              Keep the key out of chat, code and logs. Revoke it in {access}.</p>
             <div className="my-3 flex flex-wrap gap-2">
               <button className="set-btn-primary inline-flex min-h-11 items-center gap-2" type="button" disabled={busy} onClick={test}>
                 <Play size={15} aria-hidden/>{phase === 'checking' ? 'Testing…' : 'Test key'}
@@ -211,15 +209,17 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
           {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
         </div>
         {ready && <div className="mt-5 border-t border-set-border pt-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="font-semibold">3. Try the request</h4>
-            <select aria-label="Example language" className="set-input min-h-11 !w-auto"
-              value={syntax} onChange={e => setSyntax(e.target.value as Syntax)}>
-              {['PowerShell','curl','JavaScript','Python'].map(s => <option key={s}>{s}</option>)}
-            </select>
-          </div>
-          <p className="mt-2 text-set-dim">Set <code>SET_API_KEY</code> in a private environment. Keep it out of chat, source code and logs.</p>
-          <Snippet key={syntax + request.path} label="Copy example" value={example(window.location.origin, request, syntax)}/>
+          <details>
+            <summary className="w-fit cursor-pointer py-3 font-semibold">Example request</summary>
+            <label className="flex flex-wrap items-center justify-between gap-2">Example language
+              <select className="set-input min-h-11 !w-auto"
+                value={syntax} onChange={e => setSyntax(e.target.value as Syntax)}>
+                {['PowerShell','curl','JavaScript','Python'].map(s => <option key={s}>{s}</option>)}
+              </select>
+            </label>
+            <p className="mt-2 text-set-dim">Set <code>SET_API_KEY</code> privately. Keep it out of chat, source code and logs.</p>
+            <Snippet label="Copy example" value={example(window.location.origin, request, syntax)}/>
+          </details>
         </div>}
       </>}
     <div className="mt-4 flex flex-wrap gap-x-5 border-t border-set-border pt-1">

@@ -422,9 +422,13 @@ In **Settings → Members**, choose **Actions** to suspend, restore or remove a 
     md: `
 ## Connect AI clients over MCP
 
-Open **Connections → Agents** and choose your app. Use **Check endpoint** to test discovery and sign-in availability. Copy the setup command or the address ending in \`/api/mcp\`. The public **/agents** page also has client instructions. A local address only works for a client that can reach this computer.
+1. Open **Connections → Agents** or \`/agents\`. Choose **Copy setup request** and paste it into your agent. For manual setup, choose your app under **Setup method**.
+2. Sign in yourself. Check the app and return address. Choose the workspace, start with **Read only** and leave private drafts off.
+3. Match the installation ID from \`get_agent_permissions\` to **My access**. Choose a task and paste its request in your agent. Disconnect an app under **My access**. Owners can review activity under **Manage**.
 
-SET supports the **Model Context Protocol** over Streamable HTTP with OAuth and PKCE. Sign in to SET, check the client name and return address, and choose the workspace. Start with **Read only** and keep private drafts off. Ask the agent to call only \`get_agent_permissions\`. Return to **Connections → Agents → Refresh connections** to check the result, time and installation ID. Disconnect the app under **My access**. Workspace owners can review activity in **Connections → Manage**.
+Editors and owners can use **Assign work** with an agent that can read and answer handoffs. The agent must check its inbox. Open the assignment to copy a prompt, see a reply or cancel.
+
+SET uses Streamable HTTP with OAuth and PKCE. **Check address** tests the sign-in endpoint on this server. A local address works only from the same computer.
 
 ### Try the Content API
 

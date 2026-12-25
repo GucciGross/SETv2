@@ -170,27 +170,22 @@ Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/
 
 ### Connect agents with MCP
 
-Choose **Connections → Agents → Guided setup**. Select your app, follow the sign-in instructions and choose the installation you just authorized. Send the test prompt from that app. Match its installation ID with the one in SET. You can review or disconnect the installation under **My access**. For a script, open **Connections → API** and follow the [Content API guide](docs/CONTENT_API.md).
+1. In **Connections → Agents**, keep **Check access only** for the first test. Select **Copy setup request** and paste it into your agent. For manual setup, select your app and copy the command or MCP address.
+2. Sign in yourself. Check the app and return address. Choose your workspace and **Read only**. Leave private drafts off.
+3. Match the installation ID in **My access** to the one from `get_agent_permissions`. Select a task, then paste the request into your agent. Check the result there. Treat anything the agent reads as shared with that app.
 
-On a saved page or a notebook with indexed sources, choose **Ask an agent**. Try **Explain**, **Checklist** or **Quiz me**. Enter a topic for a notebook. **Preview prompt** shows the instructions and source ID before you copy them to a connected app or send them to Copilot. Setup opens in a separate tab so you can return to your question.
+**Assign work** lets editors and owners send an assignment to a connected agent that can read and answer handoffs. The agent must check its SET inbox. If it needs a prompt, copy it from the assignment. Return to **Assigned work** for replies or to cancel. See [connection checks and troubleshooting](docs/MCP_AUTHORIZATION.md).
 
-For multiple sources, open **Inbox → Workflows → Ask across sources**. Choose up to five pages or notebooks, enter your question and choose **Compare**, **Summarize** or **Checklist**. **Check sources and access** checks source availability and connected apps inside SET. A mixed list requires both `read_page` and `search_knowledge` on one installation. Preview the prompt before you copy or send it. The prompt includes your question and source IDs. The receiving agent can retrieve content under its own permissions. Verify the citations before relying on the answer.
+- On a page or notebook, choose **Ask an agent** for an explanation, checklist or quiz. Review the question and source IDs before you share them.
+- In **Inbox → Workflows → Ask across sources**, select up to five pages or notebooks. A mixed list requires `read_page` and `search_knowledge` on the same connection. Verify the citations.
+- For training games, grant write access only to an editor or owner. Review the draft before you publish it. People make [procedure decisions](docs/WORKSPACE_ACTIONS.md#approved-procedures) in SET.
+- Download the [agent guide](web/public/SET-AGENT.md) from `/SET-AGENT.md`. It covers [Hermes on Slack](docs/HERMES_SLACK.md), permissions and the [tool index](web/public/SET-AGENT.md#tool-index). Your server also lists its tools at `/api/mcp/docs.json`.
 
-Give your agent the [SET agent instructions](web/public/SET-AGENT.md) and your MCP endpoint. The file includes Hermes and Codex setup, a read-only permission check, example workflows and a searchable tool index. Download it from `/SET-AGENT.md` on your SET web server.
+Set `APP_URL` to the exact SET origin your client uses. Include the port. Keep `/.well-known/`, `/api/`, `/login` and `/oauth/consent` on that origin. See [MCP discovery and consent](docs/MCP_AUTHORIZATION.md) for a disposable browser test.
 
-For procedure questions, have the agent verify the approved text and cite its edition. The [agent workflow](docs/WORKSPACE_ACTIONS.md#approved-procedures) explains how to hand decisions back to people in SET. A course-scoped integration can [resolve the current approved procedure](docs/CONTENT_API.md#look-up-an-approved-procedure) even after a rollback.
+[Claude's remote connector](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) requires a reachable HTTPS endpoint on port 443. It cannot reach a loopback installation.
 
-See [Hermes on Slack and agent workflows](docs/HERMES_SLACK.md) for the optional gateway plugin, individual tool permissions, work handoffs, signed decisions, training automation and proactive alerts.
-
-With the Model Context Protocol (MCP), a client such as Claude can request permission to search or edit a SET workspace. The person authorizes that client in SET. Their subscription stays with the client.
-
-- Open **Connections → Agents** and choose your app. Use **Check endpoint** to verify discovery and the sign-in challenge. Copy the setup command or the address ending in `/api/mcp`. See `/agents` for client instructions and `/api/mcp/docs.json` for the tool catalog.
-- Start with read-only access. Creating a training game requires write access and an editor or owner role. Ask the agent to return the draft for review. Publishing is a separate action.
-- Ask the agent to call only `get_agent_permissions`. Return to **Connections → Agents**, select **Refresh connections** and match the installation ID and check time. To disconnect, open **My access**. Treat content returned to an external client as shared with that client.
-
-**Connector setup.** Set `APP_URL` to the exact SET origin your client uses, including any port. Keep `/.well-known/`, `/api/`, `/login` and `/oauth/consent` on that origin. Sign in and check the workspace and return address before approving access. See [MCP discovery and consent](docs/MCP_AUTHORIZATION.md) for the supported flow and disposable browser test. [Claude's remote connector](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) requires a reachable HTTPS endpoint on port 443. It cannot reach a loopback installation.
-
-For a script, open **Connections → API**. Try **Check permissions only** with **Create read-only key** and **Test key**. Copy a PowerShell, curl, JavaScript or Python example, or revoke the key without copying it. See the [Content API quickstart](docs/CONTENT_API.md#try-a-read-only-request).
+For a script, open **Connections → API**. Try **Check permissions only** with **Create read-only key** and **Test key**. Open **Example request** for PowerShell, curl, JavaScript or Python. You can revoke the key without copying it. See the [Content API quickstart](docs/CONTENT_API.md#try-a-read-only-request).
 
 ### Keep existing notes in sync
 
@@ -200,7 +195,7 @@ For files stored only on your computer, **Choose local folder** syncs while SET 
 
 ### Use SET as agent memory
 
-Connect an MCP client with read-only access and copy the instructions from **Connections → Agents**. Try asking “When is the project due? Check the latest meeting notes and link to the page.”
+Connect an MCP client with read-only access and open **Connections → Agents → Use SET as agent memory**. Try asking “When is the project due? Check the latest meeting notes and link to the page.”
 
 Choose **Enable SET Local** during onboarding for bundled CPU embeddings and reranking. The image build downloads two pinned model files. Choose separate providers in **Settings → Intelligence**. See the [answer and status API](docs/SET_INTELLIGENCE.md#versioned-api).
 

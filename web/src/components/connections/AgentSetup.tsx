@@ -1,6 +1,6 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
-import { type Address, type Client, agentSetup, clients, discoverMcp, permissionPrompt } from '../../lib/connectionSetup';
+import { type Address, type Client, agentSetup, clients, discoverMcp, firstTasks, permissionPrompt, setupRequest, type FirstTask } from '../../lib/connectionSetup';
 import Snippet from './Snippet';
 
 async function checkEndpoint(address: Address, signal: AbortSignal) {
@@ -45,69 +45,88 @@ export function useEndpoint(testOnMount = false) {
     retry: () => { setAddress(undefined); setError(''); setAttempt(n => n + 1); } };
 }
 
-export default function AgentSetup({ workspace, children, guide }: { workspace?: string; children?: ReactNode; guide?: () => void }) {
-  const [client, setClient] = useState<Client>('any');
-  const { address, error, verified, retry } = useEndpoint();
-  const setup = address && agentSetup(client, address);
+export default function AgentSetup({ workspace, spaceId, onCopy, paths = true }: {
+  workspace?: string; spaceId?: string; onCopy?: () => void; paths?: boolean;
+}) {
+  const Heading = workspace ? 'h3' : 'h1';
+  const [client, setClient] = useState<Client | 'ask'>('ask');
+  const [task, setTask] = useState<FirstTask>('check');
+  const { address, error, retry } = useEndpoint(true);
   const checking = !address && !error;
+  const ask = client === 'ask';
+  const insecure = address && !address.local && !address.endpoint.startsWith('https:');
+  const request = address && setupRequest(address, task, spaceId);
+  const manual = address && !ask && agentSetup(client, address);
+
   return <section className="set-card min-w-0 p-4 text-sm leading-relaxed sm:p-6 [overflow-wrap:anywhere]" aria-labelledby="agent-setup">
-    <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-      <h3 id="agent-setup" className="text-xl font-semibold">Connect an agent</h3>
-      {guide && <button type="button" onClick={guide} className="set-btn-primary min-h-11 sm:ml-auto">Guided setup</button>}
+    <div className="flex flex-wrap items-center justify-between gap-x-4">
+      <Heading id="agent-setup" className="text-xl font-semibold">Connect an agent</Heading>
       <button type="button" onClick={retry} disabled={checking}
         className="inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
         {checking ? <Loader2 className="motion-safe:animate-spin" size={15} aria-hidden/> : <RefreshCw size={15} aria-hidden/>}
-        {checking ? 'Checking address…' : error ? 'Try again' : 'Check endpoint'}
+        {checking ? 'Checking address…' : error ? 'Try again' : 'Check address'}
       </button>
-    </header>
+    </div>
     {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
-    {address && setup && <>
+    {checking && <p role="status" className="mt-2 text-set-dim">Checking SET sign-in…</p>}
+    {address && <>
       <div role="status" className="flex items-center gap-2 text-set-dim">
         <CheckCircle2 size={16} className="shrink-0 text-set-ok" aria-hidden/>
-        {verified ? 'Discovery and sign-in challenge verified' : 'OAuth discovery ready'}
-        {address.local && ' · This computer only'}
+        <span>{address.origin}{address.local && ' · This computer only'}<span className="sr-only"> · Sign-in address verified</span></span>
       </div>
-      {address.alias && <p className="mt-1 text-set-dim">SET uses {address.origin} for sign-in. Use that exact address in your client.</p>}
-      {!address.local && !address.endpoint.startsWith('https:') && <p role="alert" className="mt-2 text-set-warn">
-        Use a trusted HTTPS address before signing in over a network.
-      </p>}
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <label htmlFor="set-agent-client" className="font-semibold">1. Choose your app</label>
-        <select id="set-agent-client" value={client} onChange={e => setClient(e.target.value as Client)}
-          className="set-input min-h-11 w-full sm:!w-56">
-          {Object.entries(clients).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
-        </select>
-      </div>
-      <ClientInstructions address={address} client={client}/>
-      {setup.code && <>
-        <h4 className="mt-5 font-semibold">2. Sign in to SET</h4>
-        <p className="mt-1 text-set-dim">Check the app name and return address. Choose {workspace ? <strong className="text-set-text">{workspace}</strong> : 'your workspace'} and start with read-only access. Leave private drafts off.</p>
-        <h4 className="mt-5 font-semibold">3. Check access in your agent</h4>
-        <p className="mt-1 text-set-dim">Send this prompt to your agent to check its permissions without opening a page.</p>
-        <Snippet value={permissionPrompt} label="Copy test prompt"/>
+      {address.alias && <p className="mt-1 text-set-dim">Use this exact address to sign in.</p>}
+      {insecure ? <p role="alert" className="mt-3 text-set-warn">
+        Open SET over trusted HTTPS before connecting on a network.
+      </p> : <>
+        <div className="mt-5 grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))]">
+          <label className="min-w-0 font-medium">Setup method
+            <select value={client} onChange={e => setClient(e.target.value as typeof client)}
+              className="set-input mt-1 block min-h-11 w-full text-base">
+              <option value="ask">Ask my agent</option>
+              {Object.entries(clients).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+            </select>
+          </label>
+          {ask && <label className="min-w-0 font-medium">First task
+            <select value={task} onChange={e => setTask(e.target.value as FirstTask)}
+              className="set-input mt-1 block min-h-11 w-full text-base">
+              {Object.entries(firstTasks).map(([id, title]) => (paths || id !== 'lesson') &&
+                <option key={id} value={id}>{title}</option>)}
+            </select>
+          </label>}
+        </div>
+        {ask && <p className="mt-3 text-set-dim">If your agent can’t add MCP servers, select your app above.</p>}
+        {manual && <ClientInstructions address={address} client={client as Client} onCopy={onCopy}/>}
+        {(ask || (manual && manual.code)) && <p className="mt-3">
+          Confirm the app and return address. Choose {workspace ? <strong>{workspace}</strong> : 'your workspace'} and <strong>Read only</strong>. Leave private drafts off.
+        </p>}
+        {ask && (request ? <Snippet value={request} label="Copy setup request" preview onCopy={onCopy}/>
+          : <p role="alert" className="mt-3">Reopen the workspace or select your app for manual setup.</p>)}
+        {manual && manual.code && !workspace && <details className="mt-2">
+          <summary className="cursor-pointer py-3 font-medium text-set-accent">Verify access in your app</summary>
+          <Snippet value={permissionPrompt} label="Copy test prompt"/>
+        </details>}
       </>}
     </>}
-    {children}
   </section>;
 }
 
-export function ClientInstructions({ address, client }: { address: Address; client: Client }) {
+function ClientInstructions({ address, client, onCopy }: { address: Address; client: Client; onCopy?: () => void }) {
   const setup = agentSetup(client, address);
   return <>
     <p className="mt-2 text-set-dim">{setup.hint}{' '}
-      <a className="inline-flex items-center gap-1 underline underline-offset-4 hover:text-set-text"
-        href={setup.docs} target="_blank" rel="noreferrer">{client === 'any' ? 'MCP guide' : 'App guide'} <ExternalLink size={12} aria-hidden/></a>
+      {(client !== 'any' || window.location.pathname !== '/agents') && <a className="inline-flex items-center gap-1 underline underline-offset-4 hover:text-set-text"
+        href={setup.docs} target="_blank" rel="noreferrer">{client === 'any' ? 'MCP guide' : 'App guide'} <ExternalLink size={12} aria-hidden/></a>}
     </p>
     {setup.code && <>
-      <Snippet key={setup.code} value={setup.code} label={setup.code === address.endpoint ? 'Copy MCP address' : 'Copy setup'}/>
+      <Snippet onCopy={onCopy} value={setup.code} label={setup.code === address.endpoint ? 'Copy MCP address' : 'Copy setup'}/>
       {setup.login && <details>
-        <summary className="cursor-pointer py-2 font-medium text-set-accent">Already added SET or sign-in didn’t start?</summary>
-        <p className="text-set-dim">If the address matches, run this only when you need to sign in again. Skip it if you’re connected.</p>
-        <Snippet value={setup.login} label="Copy sign-in command"/>
+        <summary className="cursor-pointer py-2 font-medium text-set-accent">Sign in to an existing connection</summary>
+        <p className="text-set-dim">Check the address before signing in again.</p>
+        <Snippet onCopy={onCopy} value={setup.login} label="Copy sign-in command"/>
       </details>}
       {setup.code !== address.endpoint && <details>
         <summary className="cursor-pointer py-2 text-set-dim">MCP address</summary>
-        <Snippet value={address.endpoint} label="Copy MCP address"/>
+        <Snippet onCopy={onCopy} value={address.endpoint} label="Copy MCP address"/>
       </details>}
     </>}
   </>;

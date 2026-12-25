@@ -22,21 +22,21 @@ export default function AgentMemorySetup() {
 
   return (
     <section aria-label="Workspace memory" className="mt-4 border-t border-set-border pt-4 text-sm">
-      <h3 className="font-semibold">Use SET as agent memory</h3>
-      <p className="mt-1 leading-relaxed text-set-dim">
-        Connect with read-only access and paste these instructions into your agent.
-        Agents see approved procedure text while a replacement is under review.
-        Private drafts and study notes stay out of memory.
-      </p>
-      <blockquote className="my-3 select-text border-l-2 border-set-accent pl-3 leading-relaxed">{instructions}</blockquote>
-      <button type="button" onClick={copy} className="set-btn inline-flex items-center gap-2 text-xs">
-        {status === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-        <span aria-live="polite">{status === 'copied' ? 'Instructions copied' : 'Copy agent instructions'}</span>
-      </button>
-      <a href="/SET-AGENT.md" download="SET-AGENT.md" className="ml-3 inline-block text-xs text-set-accent hover:underline">
-        Download full agent guide (.md)
-      </a>
-      {status === 'manual' && <p role="status" className="mt-2 text-set-dim">Select the instructions above and copy them manually.</p>}
+      <details>
+      <summary className="w-fit cursor-pointer py-3 font-semibold">Use SET as agent memory</summary>
+        <p className="mt-1 leading-relaxed text-set-dim">
+          Start with read-only access. Agents see approved procedures during review. Private drafts and study notes stay out of memory.
+        </p>
+        <blockquote className="my-3 select-text rounded-lg border border-set-border bg-set-bg p-3 leading-relaxed [overflow-wrap:anywhere]">{instructions}</blockquote>
+        <button type="button" onClick={copy} className="set-btn inline-flex min-h-11 items-center gap-2 text-sm">
+          {status === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+          <span aria-live="polite">{status === 'copied' ? 'Instructions copied' : 'Copy agent instructions'}</span>
+        </button>
+        <a href="/SET-AGENT.md" download="SET-AGENT.md" className="inline-flex min-h-11 items-center px-3 text-sm text-set-accent hover:underline">
+          Download full agent guide (.md)
+        </a>
+        {status === 'manual' && <p role="status" className="mt-2 text-set-dim">Select the instructions above and copy them manually.</p>}
+      </details>
     </section>
   );
 }

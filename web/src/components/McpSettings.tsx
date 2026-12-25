@@ -10,10 +10,9 @@ import { connectionNavigation } from '../lib/workspaceNavigation';
 import { useApiResource } from '../lib/useApiResource';
 import MemoryLinks from './MemoryLinks';
 import AgentMemorySetup from './AgentMemorySetup';
-import AgentSetup from './connections/AgentSetup';
 import AgentWizard from './connections/AgentWizard';
 import ContentSetup from './connections/ContentSetup';
-import MyAccess, { AgentCheck, useConnections } from './connections/MyAccess';
+import MyAccess, { useConnections } from './connections/MyAccess';
 
 export default function McpSettings() {
   const { spaceId } = useParams();
@@ -29,7 +28,6 @@ function Connections({ space }: { space: Space }) {
   const canEdit = owner || role === 'editor';
   const { links, current: [view] } = connectionNavigation(space, search.get('connect'));
   const mine = useConnections(view === 'access' || view === 'agents' ? spaceId : null);
-  const [guided, setGuided] = useState(false);
   const mcp = owner || !grants || grants.includes('mcpUse');
   const content = owner || !grants || grants.includes('contentApi');
 
@@ -44,11 +42,8 @@ function Connections({ space }: { space: Space }) {
     {view === 'agents' && <>
       {!mcp ? <p>Ask the workspace owner for permission to use MCP.</p> :
         mine.data?.mcpEnabled === false ? <p>MCP is off on this server. Ask the operator to enable MCP or use the Content API.</p> :
-        guided ? <AgentWizard spaceId={spaceId} workspace={space.name} list={mine} close={() => setGuided(false)}/> :
-        <AgentSetup workspace={space.name} guide={() => setGuided(true)}>
-          <AgentCheck spaceId={spaceId} list={mine}/>
-        </AgentSetup>}
-      {mcp && !guided && mine.data?.mcpEnabled !== false && <AgentMemorySetup/>}
+        <AgentWizard spaceId={spaceId} workspace={space.name} list={mine}/>}
+      {mcp && mine.data?.mcpEnabled !== false && <AgentMemorySetup/>}
       <div className="mt-3 flex flex-wrap gap-x-5 text-sm text-set-accent">
         <a href="/agents" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4">Client guides</a>
         <a href="/api/mcp/docs.json" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4">MCP tool catalog</a>

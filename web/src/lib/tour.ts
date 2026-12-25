@@ -52,7 +52,7 @@ function visibleSteps(sidebar: HTMLElement): DriveStep[] {
   } else {
     stop('notebooks', 'Find study materials', 'Notebooks group sources and study materials by subject. Open one to read its sources together.');
   }
-  stop('connections', 'Connect an app', 'Choose Guided setup for an MCP client. The API tab has keys for scripts. My access lists your connections.');
+  stop('connections', 'Connect an app', 'Connect an agent, create an API key or review access.');
   stop('guide', 'Come back anytime', 'Open Quick guide to replay the tour, pick a goal or customize your bot. You can also find it beside your greeting on Home.');
   return steps;
 }

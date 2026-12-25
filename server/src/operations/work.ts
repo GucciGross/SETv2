@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { one, q } from '../db.js';
+import { config } from '../config.js';
 import { mcpActor } from '../mcp/actor.js';
 import { getRole } from '../lib/http.js';
 import { assertEdit } from '../spaces/resource-rules.js';
@@ -7,6 +8,7 @@ import { batch, restore } from './documents.js';
 import {
   operation,
   actor,
+  allowed,
   hash,
   id,
   offset,
@@ -63,6 +65,15 @@ const target = z.discriminatedUnion('tool', [
     .object({ tool: z.literal('send_training_reminders'), arguments: z.object({ ruleId: id }).strict() })
     .strict(),
 ]);
+// Check a single live OAuth grant before offering a two-way assignment.
+// Existing handoffs to people and API installations have different capabilities.
+export function acceptsMcpWork(agent: Parameters<typeof allowed>[0], scope: string) {
+  const scopes = scope.split(' ');
+  return agent.policy === 'granted' && scopes.includes('mcp:read') && scopes.includes('mcp:write') &&
+    ['get_agent_inbox', 'get_handoff_history'].every(name => allowed(agent, name, true)) &&
+    ['accept_handoff', 'decline_handoff', 'complete_handoff'].every(name => allowed(agent, name, false));
+}
+
 const common = { requestId: id, summary: z.string().trim().min(1).max(200) };
 const access = `space_id=$1 AND ((sponsor=$2 AND ($3::uuid IS NULL OR creator=$3)) OR (recipient=$2 AND ($3::uuid IS NULL OR agent=$3)))`;
 function params(c: Ctx) {
@@ -302,11 +313,24 @@ export const workTools = [
       ...common,
       recipientId: id,
       agentId: id.optional(),
+      requireMcpReply: z.literal(true).optional().describe('For a personal handoff to your own connected MCP agent. Verify it can read and answer the assignment.'),
       dueAt: z.string().datetime(),
       instructions: note,
       sources: references.default([]),
     },
     async (a, c) => {
+      if (a.requireMcpReply) {
+        if (!config.mcpEnabled || !c.personal || actor(c) || !a.agentId || a.recipientId !== c.userId)
+          fail('Choose one of your own MCP connections.', 403);
+        const grant = await one(
+          `SELECT a.policy, a.allowed_tools, a.review_tools, t.scope
+           FROM workspace_agents a JOIN mcp_tokens t ON t.agent_id=a.id AND t.user_id=a.user_id AND t.space_id=a.space_id
+           WHERE a.id=$1 AND a.user_id=$2 AND a.space_id=$3 AND a.revoked_at IS NULL AND t.status='active'
+             AND 'mcp:write'=ANY(string_to_array(t.scope,' ')) AND 'mcp:read'=ANY(string_to_array(t.scope,' '))`,
+          [a.agentId, c.userId, c.spaceId]);
+        if (!grant || !acceptsMcpWork(grant, grant.scope) || !await getRole(c.userId, c.spaceId, 'mcpUse'))
+          fail('This agent can no longer receive and answer handoffs.', 403);
+      }
       const recipientRole = await getRole(a.recipientId, c.spaceId);
       if (
         !recipientRole ||

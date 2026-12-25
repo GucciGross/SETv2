@@ -6,10 +6,18 @@ Read access is selected first. A client can receive write access only when you c
 
 ## Check the connection
 
-1. Open **Connections → Agents** in the workspace or visit `/agents`. **Check endpoint** verifies public discovery and the unauthenticated sign-in challenge. This check does not register a client, grant access or verify reachability from a different machine.
-2. Choose the client, copy its setup instructions and sign in. Use the exact advertised URL, including its port. For an existing connection, check the saved address before signing in again. Each new authorization creates its own installation.
-3. Ask the agent to call only `get_agent_permissions`. Match the returned ID to **Connections → My access**. Authenticated `tools/list` filters the catalog by scope, draft access and installation policy. Individual calls still check the workspace role and resource access. Refresh the client’s tool list after a permission change. A paused installation needs an administrator to restore it.
+1. Open **Connections → Agents** or `/agents`. SET checks the sign-in address automatically. **Check address** repeats discovery and checks the public challenge. It cannot test the network from your agent’s computer.
+2. Choose **Copy setup request** and paste it into your agent. The default checks access only. If the agent cannot configure MCP, choose your app under **Setup method**. Copy the command or the exact URL, including the port. Check for a matching installation before you add one.
+3. Sign in yourself. Match the installation ID returned by `get_agent_permissions` to **My access**. Each authorization creates a separate installation. Select **Check again** for a fresh check. If an owner changes permissions, refresh `tools/list` in your client. A paused agent needs an owner to resume it.
 4. To disconnect your app, select its installation and confirm **Disconnect**. This also revokes an API credential and collection grants attached to that installation. Other installations keep their own access.
+
+## Run a task
+
+**Copy task request** prepares a request for your agent. Paste it into that app to run it. SET shows the latest matching tool call for the selected installation. Another call to the same tool can update that status. Read the answer in the agent.
+
+**Assign work** sends an assignment to the agent’s SET inbox. It requires an editor or owner and a connection that can read and answer handoffs. The agent must check its inbox. If it does not check automatically, use **Copy agent prompt** on the assignment. Existing Slack handoff subscriptions can also deliver a card.
+
+Refresh the assignments to see the reply. If saving fails, retry with the same details. If cancellation fails, check the latest state before retrying. A cancellation cannot undo changes the agent already made.
 
 Members use their personal SET session for `GET /api/spaces/{spaceId}/mcp/mine` and `POST /api/spaces/{spaceId}/mcp/mine/{id}/revoke`. The list returns metadata for that member in this workspace. It never returns a token. Repeating a disconnect after a lost reply is safe.
 

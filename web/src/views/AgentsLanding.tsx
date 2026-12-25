@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, BookOpen, Github, Terminal, Plug, ShieldCheck, Wrench, Zap } from 'lucide-react';
+import { BookOpen, Github, Wrench } from 'lucide-react';
 import AgentSetup from '../components/connections/AgentSetup';
 import AgentMemorySetup from '../components/AgentMemorySetup';
 
@@ -8,111 +8,57 @@ const TOOLS = [
   { group: 'Write', items: ['create_page', 'append_to_page', 'update_page_properties', 'create_comment', 'create_database_row', 'update_database_row', 'create_notebook', 'add_notebook_source', 'generate_study_material', 'import_from_dataset', 'create_page_template'] },
 ];
 
-/** Landing page for agentic visitors: connect any MCP client to a SET workspace in under a minute. */
+/** Public setup uses the same discovery and copy flow as workspace settings. */
 export default function AgentsLanding() {
   return (
     <div className="min-h-screen bg-set-bg text-set-text overflow-x-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
       <header className="border-b border-set-border/60 bg-set-panel/40 backdrop-blur sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center gap-3">
-          <a href="/" className="font-bold text-white text-lg tracking-tight">SET</a>
-          <span className="text-[10px] uppercase tracking-widest text-set-dim border border-set-border rounded-full px-2 py-0.5">MCP</span>
+          <a href="/" className="font-bold text-set-text text-lg tracking-tight">SET</a>
+          <span className="hidden sm:inline text-[10px] uppercase tracking-widest text-set-dim border border-set-border rounded-full px-2 py-0.5">MCP</span>
           <nav className="ml-auto flex items-center gap-1 sm:gap-2 text-sm">
             <a href="/docs" className="set-btn-ghost">Docs</a>
-            <a href="https://github.com/GucciGross/SETv2" target="_blank" rel="noreferrer" className="set-btn-ghost flex items-center gap-1.5">
-              <Github size={14} /> <span className="hidden sm:inline">GitHub</span>
+            <a href="https://github.com/GucciGross/SETv2" target="_blank" rel="noreferrer" aria-label="GitHub" className="set-btn-ghost flex items-center gap-1.5">
+              <Github size={14} aria-hidden/> <span className="hidden sm:inline">GitHub</span>
             </a>
-            <Link to="/self-host" className="set-btn-primary">Self-host SET</Link>
+            <Link to="/self-host" className="set-btn">Self-host SET</Link>
           </nav>
         </div>
       </header>
 
-      <section className="relative">
-        <div className="absolute inset-0 bg-[radial-gradient(60%_50%_at_50%_0%,rgba(108,140,255,0.14),transparent)]" />
-        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-14 pb-12 text-center">
-          <div className="set-chip border-set-accent/40 bg-set-accent/10 text-blue-200 mb-5">
-            <Plug size={11} /> Model Context Protocol · OAuth 2.1
+      <main className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
+        <AgentSetup/>
+        <section className="text-sm leading-relaxed">
+          <h2 className="text-lg font-semibold">Access and activity</h2>
+          <p className="mt-1 text-set-dim">The app can retain what it reads. Disconnect it in <strong>Connections → My access</strong>. Owners can review activity under <strong>Manage</strong>.</p>
+          <div className="mt-2 flex flex-wrap gap-x-5 text-set-accent">
+            <Link to="/docs?section=mcp" className="inline-flex min-h-11 items-center gap-2 underline">
+              <BookOpen size={16} aria-hidden/>MCP setup and examples
+            </Link>
+            <a href="/api/mcp/docs.json" className="inline-flex min-h-11 items-center underline">MCP tool catalog</a>
+            <a href="/api/v1/openapi.json" className="inline-flex min-h-11 items-center underline">Content API schema</a>
           </div>
-          <h1 className="text-4xl sm:text-5xl font-bold text-white leading-[1.1] tracking-tight">
-            Give your agents workspace memory
-          </h1>
-          <p className="mt-4 text-set-dim text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
-            Connect Claude, ChatGPT, Cursor, Claude Code or any MCP client to a SET workspace.
-            Your agent can check the current approved procedure, cite its edition
-            and link you to the next review in SET.
-          </p>
-
-          <div className="mx-auto mt-8 max-w-2xl text-left">
-            <AgentSetup/>
-          </div>
-        </div>
-      </section>
-
-      <section className="border-t border-set-border/60 bg-set-panel/20">
-        <div className="mx-auto max-w-3xl px-4 py-9 sm:px-6">
-          <h2 className="text-xl font-semibold">Reference</h2>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <a href="/docs?section=mcp" className="set-btn text-xs flex items-center gap-1.5">
-              <BookOpen size={13} /> Tool documentation and examples
-            </a>
-            <a href="/api/mcp/docs.json" target="_blank" rel="noreferrer" className="set-btn-ghost text-xs flex items-center gap-1.5">
-              Machine-readable manifest
-            </a>
-            <a href="/api/v1/openapi.json" className="set-btn-ghost text-xs">Content API schema</a>
-          </div>
-          <AgentMemorySetup />
-        </div>
-      </section>
-
-      <section className="border-t border-set-border/60">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12">
-          <h2 className="text-2xl font-bold text-white mb-2">Full workspace, native tools</h2>
-          <p className="text-set-dim mb-6 text-sm">
-            Explore common tools for reading and updating a workspace.
-            Every write respects your role and workspace surface toggles.
-          </p>
+          <AgentMemorySetup/>
+        </section>
+        <details className="border-t border-set-border text-sm">
+          <summary className="w-fit cursor-pointer py-4 font-semibold">Common MCP tools</summary>
+          <p className="mb-4 text-set-dim">Run <code>tools/list</code> in your client to see which tools your connection can use.</p>
           <div className="grid md:grid-cols-2 gap-4">
             {TOOLS.map((g) => (
-              <div key={g.group} className="set-card p-4">
-                <div className="text-xs uppercase tracking-widest text-set-dim mb-3 flex items-center gap-1.5">
+              <div key={g.group} className="min-w-0 py-3">
+                <div className="text-sm font-semibold mb-3 flex items-center gap-1.5">
                   {g.group === 'Read' ? <BookOpen size={12} /> : <Wrench size={12} />} {g.group} tools ({g.items.length})
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {g.items.map((t) => (
-                    <span key={t} className="text-[11px] font-mono border border-set-border bg-set-panel2 rounded px-1.5 py-0.5 text-set-text/80">{t}</span>
+                    <span key={t} className="text-xs font-mono [overflow-wrap:anywhere] border border-set-border bg-set-panel2 rounded px-1.5 py-0.5 text-set-text/80">{t}</span>
                   ))}
                 </div>
               </div>
             ))}
           </div>
-        </div>
-      </section>
-
-      <section className="border-t border-set-border/60 bg-set-panel/20">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 grid sm:grid-cols-3 gap-4">
-          {[
-            { icon: <ShieldCheck size={16} />, title: 'User-consented access', desc: 'OAuth 2.1 + PKCE, per-workspace grants, read or read-write scopes, revoke anytime from Settings.' },
-            { icon: <Zap size={16} />, title: 'Citations built in', desc: 'search_knowledge returns grounded excerpts with source names and page labels — agents cite your documents correctly.' },
-            { icon: <Terminal size={16} />, title: 'Operable', desc: 'Review your clients in Connections → My access. Workspace owners can inspect activity under Manage.' },
-          ].map((f) => (
-            <div key={f.title} className="set-card p-4">
-              <div className="text-blue-300 mb-2">{f.icon}</div>
-              <div className="font-semibold text-white text-sm mb-1">{f.title}</div>
-              <div className="text-xs text-set-dim leading-relaxed">{f.desc}</div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="border-t border-set-border/60">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 text-center">
-          <h2 className="text-2xl font-bold text-white mb-3">Self-hosted SET, with MCP</h2>
-          <p className="text-set-dim mb-6">Run SET yourself and point agents at your own URL.</p>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-            <Link to="/self-host" className="set-btn-primary px-6 py-2.5 flex items-center gap-2">Self-host SET <ArrowRight size={14} /></Link>
-            <a href="/docs?section=mcp" className="set-btn px-6 py-2.5">Full tool documentation</a>
-          </div>
-        </div>
-      </section>
+        </details>
+      </main>
 
       <footer className="border-t border-set-border/60">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 text-xs text-set-dim flex flex-col sm:flex-row items-center justify-between gap-2">

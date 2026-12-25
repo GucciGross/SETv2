@@ -1,128 +1,178 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, CheckCircle2, RefreshCw } from 'lucide-react';
-import { agentSetup, clients, permissionPrompt, type Client } from '../../lib/connectionSetup';
+import { CheckCircle2, Plus, RefreshCw } from 'lucide-react';
+import { permissionPrompt, taskRequest } from '../../lib/connectionSetup';
 import { useApp } from '../../stores/app';
-import { ClientInstructions, useEndpoint } from './AgentSetup';
+import AgentSetup from './AgentSetup';
 import type { Connection, useConnections } from './MyAccess';
 import Snippet from './Snippet';
 import AskAgent from '../AskAgent';
+import AssignedWork from './AssignedWork';
 
-type Target = { id: string; previous?: string };
-type Props = { spaceId: string; workspace: string; list: ReturnType<typeof useConnections>; close: () => void };
-const steps = ['Choose app', 'Sign in', 'Verify'];
-const secondary = 'set-btn-ghost inline-flex min-h-11 items-center gap-1.5 text-sm';
-const primary = 'set-btn-primary inline-flex min-h-11 items-center justify-center gap-2';
-function scope(agent: Connection) {
-  return (agent.mcpScope?.includes('mcp:write') ? 'Read and write' : 'Read only') +
-    (agent.mcpScope?.includes('mcp:drafts') ? ' · Includes private drafts and study notes' : '');
-}
+type Props = { spaceId: string; workspace: string; list: ReturnType<typeof useConnections> };
+const secondary = 'inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline';
+const format = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export default function AgentWizard({ spaceId, workspace, list, close }: Props) {
-  const { address, error, retry } = useEndpoint(true);
-  const [client, select] = useState<Client>('any');
-  const [connecting, setConnecting] = useState(false);
-  const [target, setTarget] = useState<Target>();
-  const heading = useRef<HTMLHeadingElement>(null);
-  const { data, loading, error: listError, reload } = list;
+export default function AgentWizard({ spaceId, workspace, list }: Props) {
+  const { data, error, loading, reload } = list;
   const paths = useApp(s => s.surfaces.paths);
-  const agents = data?.connections?.filter(c => c.mcpScope) ?? [];
-  const agent = agents.find(c => c.id === target?.id);
-  const unavailable = !!listError || (!loading && !data?.connections);
-  const step = target ? 2 : connecting ? 1 : 0;
-  const blocked = agent && (agent.policy === 'paused' || !agent.canCheck);
-  const check = agent?.permissionCheck;
-  const fresh = check && check.at !== target?.previous;
-  const verified = !!(fresh && check.ok && !blocked && !unavailable);
-  const setup = address && agentSetup(client, address);
-  const insecure = address && !address.local && !address.endpoint.startsWith('https:');
+  const [selected, select] = useState('');
+  const [adding, setAdding] = useState<string[]>();
   const [watchUntil, watch] = useState(0);
+  const [expired, setExpired] = useState(false);
+  const unavailable = !!error || (!loading && !data?.connections);
+  const agents = data?.connections?.filter(c => c.mcpScope) ?? [];
+  // Never infer identity from an app name. After “Connect another”, only a
+  // single new installation can become the selection without user input.
+  const choices = adding ? agents.filter(a => !adding.includes(a.id)) : agents;
+  const id = !adding && selected ? selected : choices.length === 1 ? choices[0].id : '';
+  const agent = choices.find(a => a.id === id);
+  const setup = !!data?.connections && !choices.length;
+  const waiting = watchUntil > 0 && !expired;
 
-  useEffect(() => { heading.current?.focus(); }, [step]);
-  // Only observe the member's own setups while this screen is in use.
-  // Sign-in, consent and the permission call must all come from their client.
-  useEffect(() => {
-    if (!connecting || unavailable || verified || blocked || loading || document.hidden || Date.now() >= watchUntil) return;
-    const timer = window.setTimeout(reload, 4000);
-    return () => window.clearTimeout(timer);
-  }, [connecting, unavailable, verified, blocked, loading, reload, watchUntil, data]);
-
-  function refresh() {
-    watch(Date.now() + 120000);
+  function follow() {
+    setExpired(false);
+    watch(Date.now() + 120_000);
     reload();
   }
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => setExpired(true), Math.max(0, watchUntil - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [waiting, watchUntil]);
 
-  return <section aria-label="Guided agent setup" className="set-card min-w-0 p-4 text-sm leading-relaxed [overflow-wrap:anywhere] sm:p-6">
-    <div className="flex flex-wrap items-center justify-between gap-x-4">
-      <h3 className="text-xl font-semibold">Connect an agent</h3>
-      <button type="button" className={secondary} onClick={close}>Exit guide</button>
-    </div>
-    <ol aria-label="Setup progress" className="mt-4 flex gap-2">
-      {steps.map((label, i) => <li key={label} aria-current={i === step ? 'step' : undefined}
-        className={`flex-1 border-t-2 pt-2 text-xs font-semibold sm:text-sm ${i <= step ? 'border-set-accent text-set-text' : 'border-set-border text-set-dim'}`}>
-        {i + 1}. {label}
-      </li>)}
-    </ol>
-    <h4 ref={heading} tabIndex={-1} className="mt-6 text-lg font-semibold focus:outline-none">
-      {step === 0 ? 'Which app will you use?' : step === 1 ? 'Add SET to ' + (client === 'any' ? 'your app' : clients[client])
-        : verified ? 'Connection verified' : 'Check the connection'}
-    </h4>
-    {step === 0 && <>
-      <p className="mt-1 text-set-dim">Use an external app with <strong className="text-set-text">{workspace}</strong>. To chat inside SET instead, <Link className="underline" to="?tab=providers">set up Copilot</Link>.</p>
-      <label className="mt-4 block font-medium" htmlFor="wizard-client">MCP client</label>
-      <select id="wizard-client" value={client} onChange={e => select(e.target.value as Client)}
-        className="set-input mt-1 min-h-11 w-full text-base">
-        {Object.entries(clients).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-      </select>
-      {error ? <p role="alert" className="mt-3 text-set-err">{error} <button type="button" className="min-h-11 underline" onClick={retry}>Check again</button></p>
-        : insecure ? <p role="alert" className="mt-3">Open SET with a trusted HTTPS address before connecting over the network.</p>
-        : !address ? <p role="status" className="mt-3">Checking SET’s sign-in address…</p>
-        : !setup?.code ? <p role="status" className="mt-3">{setup?.hint}</p>
-        : <div role="status" className="mt-4 flex items-start gap-2">
-          <CheckCircle2 className="mt-1 shrink-0 text-set-ok" size={16} aria-hidden/>
-          <div>Sign-in endpoint verified<p className="text-set-dim">{address.origin}{address.local && ' · This computer only'}</p></div>
-        </div>}
-      <button className={primary + ' mt-5'} type="button" disabled={!setup?.code || !!insecure}
-        onClick={() => { setConnecting(true); refresh(); }}>Continue to sign-in <ArrowRight size={16} aria-hidden/></button>
-    </>}
-    {step === 1 && address && <>
-      <ClientInstructions address={address} client={client}/>
-      <p className="my-3">Sign in from your app. Confirm its name and return address, choose <strong>{workspace}</strong>, then allow read-only access. Leave private drafts off.</p>
-      <h5 className="mt-5 border-t border-set-border pt-4 font-semibold">Which installation did you authorize?</h5>
-      {!unavailable && !agents.length && <p className="mt-1 text-set-dim">Waiting for sign-in. If you already signed in, check the account and workspace in your app.</p>}
-      {!unavailable && agents.map(a => <button type="button" key={a.id} disabled={loading}
-        className="flex min-h-11 w-full items-center justify-between gap-2 border-b border-set-border py-3 text-left hover:text-set-accent"
-        onClick={() => { setTarget({ id: a.id, previous: a.permissionCheck?.at }); refresh(); }}>
-        <span className="min-w-0"><strong>{a.name}</strong> · {scope(a)}{a.policy === 'paused' && ' · Paused'}
-          <span className="mt-1 block font-mono text-xs text-set-dim">{a.id}</span>
-        </span><ArrowRight size={16} aria-hidden className="shrink-0"/>
-      </button>)}
-    </>}
-    {target && !unavailable && <>
-      {!agent ? <p role="status">{loading ? 'Checking access…' : 'This installation is no longer connected. Go back and sign in again.'}</p>
-        : <>
-          <p className="mt-1"><strong>{agent.name}</strong> · {scope(agent)} · {workspace}</p>
-          <p className="mt-1 select-text font-mono text-xs text-set-dim">{agent.id}</p>
-          {blocked ? <p className="mt-4" role="alert">{agent.policy === 'paused' ? 'This agent is paused.' : 'Permission checks are disabled for this agent.'} Ask your workspace owner about access.</p>
-          : verified ? <div className="mt-4">
-            <p role="status" className="flex items-center gap-2 font-semibold text-set-ok"><CheckCircle2 size={17} aria-hidden/>Permission check passed</p>
-            <p className="mt-2">Match the ID above with the ID in your app. You can disconnect it at any time in <Link className="underline" to="?tab=mcp&connect=access">My access</Link>.</p>
-            {paths && agent.canSuggest && <div className="mt-3"><AskAgent spaceId={spaceId}/></div>}
-          </div> : <>
-            <p className="mt-4">Send this prompt in your app now. It asks only for permissions and the installation ID.</p>
-            <Snippet label="Copy test prompt" value={permissionPrompt}/>
-            <p role="status" className="mt-3 text-set-dim">{fresh ? 'Permission check failed. Review access in your app and send the prompt again.'
-              : 'Waiting for a new check from this installation. If your app reports a different ID, go back and select it.'}</p>
-          </>}
-        </>}
-    </>}
-    {connecting && <>
-      {unavailable && <p className="mt-3 text-set-err" role="alert">Couldn’t confirm your connections. Refresh to try again.</p>}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-        <button className={secondary} type="button" onClick={() => { if (target) { setTarget(undefined); refresh(); } else setConnecting(false); }}><ArrowLeft size={15} aria-hidden/>Back</button>
-        {verified ? <button type="button" className={primary} onClick={close}>Done</button>
-          : <button className={secondary} type="button" disabled={loading} onClick={refresh}><RefreshCw size={15} aria-hidden/>Refresh connections</button>}
+  // Passive observation only. The connecting app must run the actual check
+  // and task. useConnections also refreshes when this tab regains focus.
+  useEffect(() => {
+    if (!waiting || unavailable || loading || document.hidden || agent?.policy === 'paused') return;
+    const timer = window.setTimeout(reload, 4000);
+    return () => window.clearTimeout(timer);
+  }, [waiting, unavailable, loading, reload, data, agent?.policy]);
+
+  function reset(id: string, start?: string[]) {
+    select(id);
+    setAdding(start);
+    watch(0);
+    setExpired(false);
+  }
+
+  return <>
+    {setup && <AgentSetup workspace={workspace} spaceId={spaceId} paths={paths} onCopy={follow}/>}
+    <section aria-label="Agent check" className={(setup ? 'mt-2' : 'set-card p-4 sm:p-6') +
+      ' min-w-0 text-sm leading-relaxed [overflow-wrap:anywhere]'}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        {unavailable ? <p role="alert" className="text-set-err">Couldn’t confirm your connections.</p>
+          : !data ? <p role="status">Checking connections…</p>
+          : setup ? <p role="status" className="text-set-dim">{waiting ? 'Waiting for sign-in…'
+            : expired ? 'Still waiting? Check your account and workspace, then refresh.'
+            : adding ? 'Waiting for another agent.' : 'No agent signed in here yet.'}</p>
+          : <h3 className="min-w-0 text-xl font-semibold">{choices.length > 1 ? 'Connected agents' : agent?.name ?? 'Choose an agent'}</h3>}
+        <button type="button" disabled={loading} className={secondary} onClick={reload}>
+          <RefreshCw size={15} aria-hidden/>Refresh connections
+        </button>
       </div>
-    </>}
-  </section>;
+      {!setup && data && <div hidden={unavailable}>
+        {(choices.length > 1 || (id && !agent)) && <select aria-label="Check installation"
+          className="set-input my-2 min-h-11 w-full text-base" value={agent?.id ?? ''}
+          onChange={e => reset(e.target.value)}>
+          <option disabled value="">Choose an installation</option>
+          {choices.map(a => <option key={a.id} value={a.id}>{a.name} · {a.id.slice(0, 8)}{a.policy === 'paused' && ' · Paused'}</option>)}
+        </select>}
+        {!agent && <p role="status" className="text-set-dim">{id ? 'This agent is no longer connected. Choose another installation.'
+          : 'Choose an installation to see its permission check.'}</p>}
+        {agent && <Connected key={agent.id} agent={agent} spaceId={spaceId} paths={paths} follow={follow}/>}
+      </div>}
+      {data && !unavailable && (adding || agents.length > 0) && <div className="mt-2 flex flex-wrap items-center gap-x-6 border-t border-set-border pt-2">
+        {adding ? <button className={secondary} type="button" onClick={() => reset(agent?.id ?? '')}>Back to my agents</button>
+          : <button type="button" className={secondary} onClick={() => reset('', agents.map(a => a.id))}>
+            <Plus size={16} aria-hidden/>Connect another agent
+          </button>}
+        <Link className={secondary} to="?tab=mcp&connect=access">My access</Link>
+      </div>}
+    </section>
+  </>;
+}
+
+function Connected({ agent, spaceId, paths, follow }: {
+  agent: Connection; spaceId: string; paths: boolean; follow: () => void;
+}) {
+  const [chosen, choose] = useState('');
+  const [assigning, assign] = useState(false);
+  const [previous, recheck] = useState<string>();
+  const [awaiting, setAwaiting] = useState<{ tool: string; at?: string }>();
+  const tasks = (agent.tasks ?? []).filter(task => paths || task.tool !== 'get_next_learning_step');
+  const task = chosen ? tasks.find(item => item.name === chosen) : tasks[0];
+  const last = agent.lastTask;
+  const lastTitle = task?.tool === last?.tool ? task?.title : undefined;
+  const seen = !!last && awaiting?.tool === last.tool && awaiting.at !== last.at;
+  const check = agent.permissionCheck;
+  const paused = agent.policy === 'paused';
+  const canCheck = agent.canCheck !== false;
+  const waiting = canCheck && (!check || check.at === previous);
+  const verified = !paused && canCheck && !waiting && check?.ok;
+  const showTask = !paused && (verified || !canCheck);
+  const hasWork = !!(agent.canAssign || agent.hasAssignments);
+  const workOpen = hasWork && assigning;
+  const hasQuickTasks = !!(showTask && tasks.length);
+  const checking = useRef<HTMLDivElement>(null);
+
+  return <>
+    <p className="text-set-dim">{agent.mcpScope?.includes('mcp:write') ? 'Read and write' : 'Read only'}
+      {agent.mcpScope?.includes('mcp:drafts') && ' · Includes private drafts and study notes'}</p>
+    <div ref={checking} tabIndex={-1} className="mt-2 focus:outline-none">
+      <div role="status">
+        {paused ? 'Paused. Ask a workspace owner to resume this agent.'
+          : !canCheck ? 'Permission checks are off for this agent. Ask an owner about access.'
+          : verified ? <span className="inline-flex flex-wrap items-center gap-1.5 text-set-ok">
+            <CheckCircle2 size={16} aria-hidden/>Permission check passed · {format(check.at)}
+          </span> : !waiting && check ? 'Permission check failed. Check the workspace in your app and try again.'
+          : previous ? 'Waiting for a new check from this agent…' : 'Signed in. Check access in your agent.'}
+      </div>
+      {!paused && canCheck && !verified && <>
+        <Snippet label="Copy test prompt" value={permissionPrompt} onCopy={follow}/>
+        <p className="text-set-dim">Match the installation ID in your agent to <code className="select-text text-xs">{agent.id}</code>.</p>
+      </>}
+    </div>
+    {hasWork && (showTask || agent.hasAssignments) && <div role="group" aria-label="Agent actions"
+      className="mt-4 inline-flex max-w-full flex-wrap gap-1 rounded-xl bg-set-bg p-1">
+      {(hasQuickTasks ? [false, true] : [true]).map(work => <button key={String(work)} type="button" aria-pressed={workOpen === work}
+        className="min-h-11 rounded-lg px-3 font-semibold text-set-dim aria-pressed:bg-set-panel aria-pressed:text-set-text"
+        onClick={() => assign(work && (hasQuickTasks || !workOpen))}>
+        {work ? agent.hasAssignments ? 'Assigned work' : 'Assign work' : 'Quick task'}
+      </button>)}
+    </div>}
+    {hasWork && <AssignedWork spaceId={spaceId} agent={agent} open={workOpen}/>}
+    {!workOpen && showTask && tasks.length > 0 && <div className="mt-4">
+      <label className="block font-semibold">Agent task
+        <select className="set-input mt-1 block min-h-11 w-full text-base font-normal" value={task?.name ?? ''}
+          onChange={e => { choose(e.target.value); setAwaiting(undefined); }}>
+          {!task && <option value="" disabled>Choose an available task</option>}
+          {tasks.map(t => <option value={t.name} key={t.name}>{t.title}</option>)}
+        </select>
+      </label>
+      {task && <>
+        <p className="mt-2 text-set-dim">{task.description}</p>
+        <Snippet key={seen ? last?.at : task.name} preview value={taskRequest(agent.id, task, canCheck)} label="Copy task request" onCopy={() => {
+          setAwaiting({ tool: task.tool, at: last?.at });
+          follow();
+        }}/>
+      </>}
+      <div role="status" className="mt-1 text-set-dim">
+        {awaiting && !seen ? 'Waiting for a matching tool call…'
+          : last && lastTitle && <p>Last call · {lastTitle} · {format(last.at)} · <strong className={last.ok ? 'text-set-ok' : 'text-set-err'}>
+            {last.ok ? 'Succeeded' : 'Failed'}</strong>. {last.ok ? 'See the result in your agent.' : 'Review the error in your agent before retrying.'}</p>}
+      </div>
+    </div>}
+    {!workOpen && showTask && !tasks.length && agent.tasks && <p className="mt-3 text-set-dim">No quick tasks match this agent’s access.</p>}
+    <div className="flex flex-wrap items-center gap-x-5">
+      <details className="min-w-0">
+        <summary className="cursor-pointer py-3 text-set-dim">Installation ID</summary>
+        <code className="block select-text pb-3 text-xs">{agent.id}</code>
+      </details>
+      {verified && <button type="button" className={secondary} onClick={() => {
+        recheck(check.at); setAwaiting(undefined); assign(false); checking.current?.focus();
+      }}>Check again</button>}
+      {!workOpen && verified && paths && agent.canSuggest && (!tasks.length || task?.tool === 'get_next_learning_step') && <AskAgent spaceId={spaceId}/>}
+    </div>
+  </>;
 }

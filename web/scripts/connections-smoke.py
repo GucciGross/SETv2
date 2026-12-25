@@ -25,7 +25,8 @@ def test(browser):
     page.on('pageerror', lambda error: errors.append(str(error)))
     checks = [503, 403, 200, 401]
     state = {'active': False, 'offline': False}
-    agents = []
+    agents, assignments, sent = [], [], []
+    state.update(assignments_offline=False)
 
     def route(r):
         req = r.request
@@ -52,6 +53,25 @@ def test(browser):
             entry = {'id': installation, 'name': 'Personal script', 'installedAt': expires, 'apiExpiresAt': expires,
                      'apiScopes': ['tools:call'], 'apiTools': ['get_agent_permissions'], 'policy': 'granted'}
             return r.fulfill(json={'mcpEnabled': True, 'connections': agents + ([entry] if state['active'] else [])})
+        if path.endswith('/handoffs') and path.startswith(mine + '/'):
+            assert path == mine + '/' + agents[0]['id'] + '/handoffs'
+            if state['assignments_offline']:
+                return r.fulfill(status=503)
+            return r.fulfill(json={'items': assignments, 'more': False})
+        if path == root + '/tools/create_handoff':
+            data = req.post_data_json['arguments']
+            assert agents[0]['canAssign'] and data['requireMcpReply'] and data['recipientId'] == 'tester'
+            assert data['agentId'] == agents[0]['id'] and data['instructions'] == 'Find the page for new volunteers.'
+            sent.append(data)
+            if len(sent) == 1:
+                return r.abort()
+            assert data == sent[0]
+            assignments.append(dict(data, state='pending', id='handoff-test', version=1, request='Review handoff-test in SET.'))
+            return r.fulfill(json={'result': {'id': 'handoff-test', 'state': 'pending'}})
+        if path == root + '/tools/cancel_handoff':
+            assert req.post_data_json['arguments']['version'] == 1
+            assignments[0].update(state='completed', version=3, reply='See the volunteer handbook. <b>Text only</b>')
+            return r.fulfill(status=409, json={'error': 'Review the latest version.'})
         if path == root + '/grants':
             grants.append(req.post_data_json)
             state['active'] = True
@@ -82,85 +102,135 @@ def test(browser):
     def open_tab(label):
         nav.get_by_role('link', name=label, exact=True).click()
 
+    panel = page.get_by_role('region', name='Agent check')
+    setup = page.get_by_role('region', name='Connect an agent')
+
+    def capture(label, region=panel):
+        region.evaluate("el => el.scrollIntoView({block:'center'})")
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        assert region.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        if folder := os.getenv('SET_DESIGN_SCREENSHOTS'):
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(Path(folder) / (label + '.png')))
+
+    expect(setup.get_by_role('alert')).to_contain_text('discovery')
+    capture('setup-failed', setup)
     button('Try again').click()
-    button('Check endpoint').click()
-    expect(page.get_by_text('Discovery and sign-in challenge verified', exact=False)).to_be_visible()
+    expect(setup).to_contain_text('Sign-in address verified')
     assert not any(discoveries)
-    page.get_by_label('1. Choose your app').select_option('codex')
+    capture('setup', setup)
+    button('Copy setup request').click()
+    request = page.evaluate('window.copied')
+    assert base + '/api/mcp' in request and 'mcp:read only' in request and 'list_my_tasks' not in request
+    assert space in request and 'Robotics lab' not in request and 'Bearer' not in request
+    expect(panel).to_contain_text('Waiting for sign-in')
+    setup.get_by_label('First task').select_option('tasks')
+    expect(button('Copy setup request')).to_contain_text('Copy setup request')
+    page.evaluate('window.blockCopy = true')
+    button('Copy setup request').click()
+    expect(setup).to_contain_text('Copy the selected request')
+    assert 'list_my_tasks' in page.evaluate("String(window.getSelection())")
+    page.evaluate('window.blockCopy = false')
+    button('Copy setup request').click()
+    assert 'list_my_tasks' in page.evaluate('window.copied')
+    method = setup.get_by_label('Setup method')
+    method.select_option('chatgpt')
+    expect(setup).to_contain_text('cannot connect directly')
+    expect(button('Copy MCP address')).to_have_count(0)
+    method.select_option('any')
+    button('Copy MCP address').click()
+    assert page.evaluate('window.copied') == base + '/api/mcp'
+    method.select_option('codex')
     button('Copy setup').click()
     expect(button('Copy setup')).to_contain_text('Copied')
     assert page.evaluate('window.copied') == f'codex mcp add set --url "{base}/api/mcp"'
-    wizard = page.get_by_role('region', name='Guided agent setup')
+    capture('setup-codex', setup)
+    page.set_viewport_size({'width': 390, 'height': 844})
+    method.select_option('ask')
+    capture('setup-phone', setup)
 
-    def capture(label):
-        wizard.evaluate("el => el.scrollIntoView({block:'start'})")
-        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        if folder := os.getenv('SET_DESIGN_SCREENSHOTS'):
-            Path(folder).mkdir(parents=True, exist_ok=True)
-            page.screenshot(path=str(Path(folder) / ('wizard-' + label + '.png')))
-
-    button('Guided setup').click()
-    client = wizard.get_by_label('MCP client')
-    client.select_option('chatgpt')
-    expect(wizard).to_contain_text('cannot connect directly')
-    expect(button('Continue to sign-in')).to_be_disabled()
-    client.select_option('codex')
-    expect(button('Continue to sign-in')).to_be_enabled()
-    capture('choose')
-    button('Continue to sign-in').click()
-    expect(wizard).to_contain_text('Waiting for sign-in')
-    expect(wizard).to_contain_text('codex mcp add set')
-    capture('setup')
-    # Two installations, both with a successful check from a previous session.
+    # Two installations with identical display names and old successful checks.
     def agent(number):
-        return dict(id=f'0f3e29df-2156-4d7d-a059-41ba468c008{number}', name='Study partner',
+        return dict(id=f'0f3e29d{number}-2156-4d7d-a059-41ba468c0010', name='Study partner',
                     mcpScope='mcp:read', policy='granted', canCheck=True,
+                    tasks=[dict(name='set/my-tasks', tool='list_my_tasks', title='Prioritize my tasks',
+                                description='Show up to three open tasks or assignments, with due dates.',
+                                request='Call only list_my_tasks.'),
+                           dict(name='set/find-pages', tool='list_pages', title='Browse pages',
+                                description='List up to five page titles and links without reading page contents.',
+                                request='Call only list_pages.')],
                     permissionCheck=dict(at='2026-06-01T09:15:00Z', ok=True))
     first, second = agent(1), agent(2)
     agents.extend([first, second])
     button('Refresh connections').click()
-    page.set_viewport_size({'width': 390, 'height': 844})
-    wizard.get_by_role('button').filter(has_text=second['id']).click()
-    expect(wizard).to_contain_text('Waiting for a new check')
+    expect(button('Copy task request')).to_have_count(0)
+    panel.get_by_label('Check installation').select_option(second['id'])
+    button('Check again').click()
+    expect(panel).to_contain_text('Waiting for a new check')
     button('Copy test prompt').click()
     assert 'get_agent_permissions' in page.evaluate('window.copied')
-    capture('check')
+    capture('access-phone')
     first['permissionCheck']['at'] = '2026-06-01T09:16:00Z'
     button('Refresh connections').click()
     expect(button('Refresh connections')).to_be_enabled()
-    expect(wizard).not_to_contain_text('Connection verified')
+    expect(panel).not_to_contain_text('Permission check passed')
     second['policy'] = 'paused'
     button('Refresh connections').click()
-    expect(wizard).to_contain_text('This agent is paused')
+    expect(panel).to_contain_text('Paused.')
     expect(button('Copy test prompt')).to_have_count(0)
+    expect(button('Copy task request')).to_have_count(0)
     second.update(policy='granted', permissionCheck=dict(at='2026-06-01T09:17:00Z', ok=False))
     button('Refresh connections').click()
-    expect(wizard).to_contain_text('Permission check failed')
+    expect(panel).to_contain_text('Permission check failed')
     state['offline'] = True
     button('Refresh connections').click()
-    expect(wizard).to_contain_text('Couldn’t confirm your connections')
+    expect(panel).to_contain_text('Couldn’t confirm your connections')
+    expect(button('Copy task request')).to_have_count(0)
     state['offline'] = False
     second['permissionCheck'] = dict(at='2026-06-01T09:18:00Z', ok=True)
     button('Refresh connections').click()
-    expect(wizard).to_contain_text('Connection verified')
-    expect(wizard).to_contain_text(second['id'])
-    capture('verified')
+    expect(panel).to_contain_text('Permission check passed')
+    capture('tasks-phone')
+    panel.get_by_label('Agent task').select_option('set/find-pages')
+    button('Copy task request').click()
+    copied = page.evaluate('window.copied')
+    assert second['id'] in copied and first['id'] not in copied and 'only list_pages' in copied
+    first['lastTask'] = dict(tool='list_pages', at='2026-06-01T09:19:00Z', ok=True)
+    second['lastTask'] = dict(tool='list_my_tasks', at='2026-06-01T09:19:01Z', ok=True)
+    button('Refresh connections').click()
+    expect(button('Refresh connections')).to_be_enabled()
+    expect(panel).to_contain_text('Waiting for a matching tool call')
+    expect(panel).not_to_contain_text('Succeeded')
+    second['lastTask'] = dict(tool='list_pages', at='2026-06-01T09:19:02Z', ok=False)
+    button('Refresh connections').click()
+    expect(panel).to_contain_text('Review the error in your agent')
+    capture('task-failed-phone')
+    button('Copy task request').click()
+    expect(panel).not_to_contain_text('Failed')
+    second['lastTask'] = dict(tool='list_pages', at='2026-06-01T09:19:03Z', ok=True)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(panel).to_contain_text('Succeeded')
+    page.set_viewport_size({'width': 1340, 'height': 960})
+    capture('tasks')
+    panel.get_by_label('Agent task').select_option('set/my-tasks')
+    expect(panel).not_to_contain_text('Succeeded')
     agents.pop()
     page.evaluate("window.dispatchEvent(new Event('focus'))")
-    expect(wizard).to_contain_text('no longer connected')
-    expect(wizard).not_to_contain_text('Connection verified')
+    expect(panel).to_contain_text('no longer connected')
+    expect(panel).not_to_contain_text('Permission check passed')
     agents.clear()
-    button('Exit guide').click()
-    page.set_viewport_size({'width': 1340, 'height': 960})
+    button('Refresh connections').click()
+    expect(setup).to_be_visible()
     open_tab('API')
     assert not grants
+    capture('api', page.get_by_role('region', name='Connect a script'))
     button('Create read-only key').click()
     expect(page.get_by_text('Couldn’t confirm key creation', exact=False)).to_be_visible()
     assert len(grants) == 1
     state['offline'] = True
     open_tab('My access')
     expect(page.get_by_text('Couldn’t confirm your connections', exact=False)).to_be_visible()
-    expect(page.get_by_text('No current connections')).to_have_count(0)
+    expect(page.get_by_text('No connected apps or keys')).to_have_count(0)
     state['offline'] = False
     button('Refresh').click()
     expect(page.get_by_text(installation)).to_be_visible()
@@ -169,13 +239,22 @@ def test(browser):
     assert not revoked
     button('Disconnect').click()
     page.get_by_role('dialog').get_by_role('button', name='Disconnect').click()
-    expect(page.get_by_text('No current connections')).to_be_visible()
+    expect(page.get_by_text('No connected apps or keys')).to_be_visible()
+    capture('access-empty', page.get_by_role('region', name='My access'))
     assert revoked == ['POST']
     open_tab('API')
     button('Create read-only key').click()
+    page.locator('summary').filter(has_text='Example request').click()
+    for language in ['Python', 'JavaScript', 'curl', 'PowerShell']:
+        page.get_by_label('Example language').select_option(language)
+        button('Copy example').click()
+        sample = page.evaluate('window.copied')
+        assert 'SET_API_KEY' in sample and token not in sample
+    page.locator('summary').filter(has_text='Example request').click()
     for message in ['Couldn’t verify the key', 'Access denied', 'Key verified for Robotics lab']:
         button('Test key').click()
         expect(page.get_by_text(message, exact=False)).to_be_visible()
+    capture('api-verified', page.get_by_role('region', name='Connect a script'))
     assert grants == [{'scopes': ['tools:call'], 'toolNames': ['get_agent_permissions']}] * 2
     page.set_viewport_size({'width': 320, 'height': 680})
     page.evaluate('window.blockCopy = true')
@@ -187,6 +266,45 @@ def test(browser):
     expect(page.get_by_text('This key expired or was revoked.')).to_be_visible()
     expect(button('Create read-only key')).to_be_enabled()
     assert checked == [('Bearer ' + token, {'arguments': {}})] * 4
+    assert not errors, errors
+    expect(button('Assign work')).to_have_count(0)
+    agents.append(dict(agent(3), name='Shelf assistant', mcpScope='mcp:read mcp:write', canAssign=True))
+    page.set_viewport_size({'width': 1340, 'height': 960})
+    page.goto(base + '/scripts/fixtures/copilot-controls.html?settings', wait_until='domcontentloaded')
+    button('Connections & MCP').click(timeout=50000)
+    expect(button('Quick task')).to_have_attribute('aria-pressed', 'true')
+    button('Assign work').click()
+    expect(button('Copy task request')).to_have_count(0)
+    work = page.get_by_role('region', name='Assigned work')
+    expect(work).to_contain_text('No assignments yet.')
+    field = work.get_by_label('Instructions for Shelf assistant')
+    field.fill('Find the page for new volunteers.')
+    capture('assign', work)
+    button('Assign to agent').click()
+    expect(work).to_contain_text('Couldn’t confirm the assignment')
+    expect(field).to_have_value('Find the page for new volunteers.')
+    button('Retry assignment').click()
+    expect(work).to_contain_text('Waiting for agent')
+    expect(field).to_have_count(0)
+    expect(button('New assignment')).to_be_visible()
+    assert len(sent) == 2 and sent[0] == sent[1]
+    button('Copy agent prompt').click()
+    assert page.evaluate('window.copied') == assignments[0]['request']
+    state['assignments_offline'] = True
+    button('Refresh assignments').click()
+    expect(work).to_contain_text('Couldn’t load assignments')
+    state['assignments_offline'] = False
+    button('Refresh assignments').click()
+    page.set_viewport_size({'width': 320, 'height': 760})
+    capture('assign-pending-phone', work)
+    work.get_by_role('button', name='Cancel assignment').click()
+    page.get_by_role('dialog').get_by_role('button', name='Cancel assignment').click()
+    expect(work).to_contain_text('Couldn’t confirm cancellation')
+    expect(work).to_contain_text('Completed')
+    expect(work).to_contain_text('<b>Text only</b>')
+    expect(work.locator('b')).to_have_count(0)
+    expect(button('Cancel assignment')).to_have_count(0)
+    capture('assign-complete-phone', work)
     assert not errors, errors
     page.close()
 
