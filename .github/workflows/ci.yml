@@ -135,6 +135,7 @@ jobs:
           python3 scripts/alignment-smoke.py
           python3 scripts/procedure-work-smoke.py
           python3 scripts/training-game-smoke.py
+          python3 scripts/h5p-library-smoke.py
           python3 scripts/h5p-player-smoke.py
           python3 scripts/local-games-smoke.py
           python3 scripts/daily-challenge-smoke.py

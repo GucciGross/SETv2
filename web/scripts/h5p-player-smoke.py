@@ -32,7 +32,8 @@ def exercise(browser, mobile, role, library):
                             has_touch=mobile, is_mobile=mobile, reduced_motion='reduce', service_workers='block')
     page.add_init_script("localStorage.setItem('set_token', 'fixture-only')")
     page.route_web_socket('**/*', lambda socket: None)
-    launches, errors = [], []
+    launches, errors, pending = [], [], []
+    revisions, scores = [], []
     page.on('pageerror', lambda error: errors.append(str(error)))
 
     def transport(route):
@@ -50,6 +51,20 @@ def exercise(browser, mobile, role, library):
             return route.fulfill(status=403, json={'error': 'Unexpected write'})
         if url.path == '/api/fixture-frame':
             return route.fulfill(content_type='text/html', body=fixture.replace('LIBRARY', library))
+        if url.path == endpoint + '/revisions':
+            assert editor
+            revisions.append(True)
+            if len(revisions) == 1:
+                return route.fulfill(status=503)
+            return route.fulfill(json={'revisions': [dict(title='Desk handover', revision=1, author='Pat',
+                                                          created_at='2026-01-02T13:30:00Z')]})
+        if url.path == endpoint + '/results':
+            scores.append(True)
+            if len(scores) == 1:
+                pending.append(route)
+                return page.evaluate('window.scoresRequested = true')
+            return route.fulfill(json={'results': [] if len(scores) == 2 else [
+                dict(learner='Pat', revision=1, score=3, max_score=4, updated_at='2026-01-02T13:30:00Z')]})
         if url.path == endpoint:
             return route.fulfill(json={'activity': {
                 'id': game, 'spaceId': space, 'title': 'Desk handover', 'library': library, 'canEdit': editor,
@@ -123,6 +138,25 @@ def exercise(browser, mobile, role, library):
         else:
             expect(player.locator('[data-set-game]')).to_have_count(0)
         expect(check).to_have_attribute('data-checked', 'yes')
+    if editor:
+        studio.get_by_role('button', name='Revisions').click()
+        expect(studio.get_by_text('Save a draft to create', exact=False)).to_have_count(0)
+        studio.get_by_role('button', name='Retry', exact=True).click()
+        expect(studio.get_by_role('heading', name='Revision 1 · Desk handover')).to_be_visible()
+        expect(studio.get_by_role('button', name='Restore as draft')).to_be_disabled()
+    else:
+        expect(studio.get_by_role('button', name='Revisions')).to_have_count(0)
+    studio.get_by_role('button', name='Practice results').click()
+    results = studio.get_by_role('region', name='Practice results')
+    expect(results.get_by_text('Loading scores…')).to_be_visible()
+    expect(results.get_by_text('No scores yet.', exact=False)).to_have_count(0)
+    page.wait_for_function('() => window.scoresRequested')
+    pending.pop().fulfill(status=503)
+    results.get_by_role('button', name='Retry', exact=True).click()
+    expect(results.get_by_text('No scores yet.', exact=False)).to_be_visible()
+    results.get_by_role('button', name='Refresh results').click()
+    expect(results.get_by_text('3 / 4')).to_be_visible()
+    expect(results.get_by_text('Pat', exact=False)).to_have_count(int(editor))
     assert len(launches) == count and not errors, (launches, errors)
     page.close()
 

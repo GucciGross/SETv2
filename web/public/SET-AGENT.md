@@ -266,6 +266,12 @@ Use this workflow for ordinary courses. For a managed procedure, follow [approve
 {"name":"get_training_report","arguments":{"department":"Example team","format":"slack_blocks"}}
 ```
 
+### Create a practice activity
+
+For a learning path, use `h5p_create_from_training`. For custom content, check `h5p_content_types` and use `h5p_create_draft` with a title and a new `requestId` UUID. Reuse the same UUID and inputs if the reply is lost. Check the returned activity ID and current revision before saving.
+
+Use `h5p_save_draft` with `expectedRevision`. If another editor has saved changes, reopen the draft and review them first. Send the Studio link for a human preview. Publish only the reviewed revision on explicit instruction. Practice scores cannot certify completion.
+
 ### Keep knowledge current
 
 Use MCP `resources/subscribe` for `set://knowledge` and `set://operations` where supported. Listen on the authorized event stream. An update means re-read the source or call `get_agent_updates`. If the client cannot subscribe, check on the next relevant task. Avoid claiming continuous monitoring without a running listener or scheduled job.

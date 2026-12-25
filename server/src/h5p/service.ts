@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { currentDeck } from '../learning/procedureScope.js';
 import { hasGrant } from '../spaces/permissions.js';
 import type { PoolClient } from 'pg';
@@ -72,23 +73,84 @@ export async function listActivities(spaceId: string, userId: string, options: {
   [spaceId, userId, role !== 'viewer' && !!options.archived, `%${options.search ?? ''}%`, options.offset ?? 0, options.status ?? 'all', ...(options.placement ? [options.placement.id] : [])]);
   return { activities: rows.map(summary), total: rows[0]?.total ?? 0, canEdit: role !== 'viewer', canInstall: role === 'owner' };
 }
-export async function createActivity(spaceId: string, user: JwtUser, title: string, placement?: Placement, sourceDeckId?: string, sourceActivityId?: string) {
-  await spaceRole(spaceId, user.id, 'editor');
+type Creation = {
+  sourceDeckId?: string;
+  sourceActivityId?: string;
+  requestId?: string;
+};
+type StudioRequest = { key: string[]; digest: string };
+
+function studioRequest(spaceId: string, userId: string, requestId: string | undefined, placement: Placement | undefined, input: string | Buffer) {
+  if (!requestId) return;
+  const kind = typeof input === 'string' ? 'new' : 'import';
+  const digest = createHash('sha256').update(JSON.stringify([kind, placement?.kind, placement?.id])).update(input).digest('hex');
+  return { key: [spaceId, userId, requestId], digest };
+}
+
+async function previousDraft(db: Pick<PoolClient, 'query'>, request: StudioRequest) {
+  const { rows: [receipt] } = await db.query<{ activity_id: string | null; body_hash: string }>(
+    'SELECT activity_id,body_hash FROM h5p_studio_requests WHERE space_id=$1 AND created_by=$2 AND request_id=$3', request.key);
+  if (!receipt) return;
+  if (receipt.body_hash !== request.digest) throw new StudioError(409, 'This request belongs to a different activity. Start a new request.');
+  if (!receipt.activity_id) throw new StudioError(409, 'The original activity was deleted. Start a new request to create another.');
+  return receipt.activity_id;
+}
+
+export async function createActivity(spaceId: string, user: JwtUser, title: string, placement?: Placement, options: Creation = {}) {
+  const request = studioRequest(spaceId, user.id, options.requestId, placement, title);
+  return insertActivity(spaceId, user, title, placement, options, request);
+}
+
+// A package must never appear as a blank draft between creation and its first
+// save. A conflicting INSERT waits for the first caller to commit or roll back.
+async function insertActivity(spaceId: string, user: JwtUser, title: string, placement: Placement | undefined,
+  { sourceDeckId, sourceActivityId }: Creation, request?: StudioRequest, content?: z.infer<typeof saveSchema>) {
+  const role = await spaceRole(spaceId, user.id, 'editor');
   if (placement) await assertPlacement(spaceId, placement);
   const client = await pool.connect();
+  let id: string | undefined, target: string | undefined, committing = false;
   try {
     await client.query('BEGIN');
-    if (sourceDeckId && !(await client.query(`SELECT 1 FROM decks WHERE space_id=$1 AND id=$2
-      AND ${currentDeck()} FOR SHARE`, [spaceId, sourceDeckId])).rowCount)
-      throw new StudioError(409, 'This material has been retired. Choose a current source.');
-    const row = (await client.query<ActivityRow>(
-      `INSERT INTO h5p_activities (space_id,title,created_by,source_deck_id,source_activity_id)
-       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-      [spaceId, title, user.id, sourceDeckId ?? null, sourceActivityId ?? null])).rows[0];
-    if (placement) await client.query(`INSERT INTO h5p_placements (activity_id,space_id,${placementTargets[placement.kind].column}) VALUES ($1,$2,$3)`, [row.id, spaceId, placement.id]);
+    if (request) {
+      const claim = await client.query(
+        'INSERT INTO h5p_studio_requests (space_id,created_by,request_id,body_hash) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
+        [...request.key, request.digest]);
+      if (!claim.rowCount) {
+        id = await previousDraft(client, request);
+        if (!id) throw new StudioError(409, 'The original request is unavailable. Check H5P Studio.');
+      }
+    }
+    if (!id) {
+      if (sourceDeckId && !(await client.query(`SELECT 1 FROM decks WHERE space_id=$1 AND id=$2
+        AND ${currentDeck()} FOR SHARE`, [spaceId, sourceDeckId])).rowCount)
+        throw new StudioError(409, 'This material has been retired. Choose a current source.');
+      const row = (await client.query<{ id: string }>(
+        `INSERT INTO h5p_activities (space_id,title,created_by,source_deck_id,source_activity_id,draft_revision)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+        [spaceId, title, user.id, sourceDeckId ?? null, sourceActivityId ?? null, content ? 1 : 0])).rows[0];
+      id = row.id;
+      if (content) {
+        target = await forkContent(spaceId);
+        const rt = await runtime({ spaceId, user, role, mode: 'edit', readable: [target], writable: [target], allocate: target });
+        const { params, library } = content;
+        const saved = await rt.editor.saveOrUpdateContent(undefined!, params.params, params.metadata as unknown as IContentMetadata, library, rt.user);
+        if (saved !== target) throw new StudioError(500, 'The imported activity could not be verified.');
+        await client.query('INSERT INTO h5p_revisions (activity_id,revision,content_id,title,library,created_by) VALUES ($1,1,$2,$3,$4,$5)',
+          [id, target, title, library, user.id]);
+      }
+      if (placement) await client.query(`INSERT INTO h5p_placements (activity_id,space_id,${placementTargets[placement.kind].column}) VALUES ($1,$2,$3)`, [id, spaceId, placement.id]);
+      if (request) await client.query('UPDATE h5p_studio_requests SET activity_id=$4 WHERE space_id=$1 AND created_by=$2 AND request_id=$3', [...request.key, id]);
+    }
+    committing = true;
     await client.query('COMMIT');
-    return summary(await activityFor(row.id, user.id));
-  } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+  } catch (error) {
+    await client.query('ROLLBACK');
+    // A missing commit response doesn't mean the file is unreferenced.
+    if (target && !committing) await removeContent(spaceId, target).catch(() => {});
+    throw error;
+  } finally { client.release(); }
+  if (target) void recordActivity(spaceId, user.id, 'h5p_saved', { activityId: id, revision: 1 });
+  return summary(await activityFor(id, user.id));
 }
 async function editLocked<T>(id: string, user: JwtUser, operation: (row: ActivityRow, client: PoolClient) => Promise<T>, allowArchived = false): Promise<T> {
   const client = await pool.connect();
@@ -178,9 +240,14 @@ export async function exportActivity(id: string, user: JwtUser) {
   const revision = await revisionFor(id, row.role === 'viewer' ? row.published_revision! : row.draft_revision);
   return { data: await exportContent({ spaceId: row.space_id, user, role: row.role, mode: row.role === 'viewer' ? 'play' : 'preview', readable: [revision.content_id] }, revision.content_id), title: revision.title };
 }
-export async function importActivity(spaceId: string, user: JwtUser, buffer: Buffer, placement?: Placement) {
+export async function importActivity(spaceId: string, user: JwtUser, buffer: Buffer, placement?: Placement, requestId?: string) {
   const role = await spaceRole(spaceId, user.id, 'editor');
   if (placement) await assertPlacement(spaceId, placement);
+  const request = studioRequest(spaceId, user.id, requestId, placement, buffer);
+  if (request) {
+    const saved = await previousDraft(pool, request);
+    if (saved) return summary(await activityFor(saved, user.id));
+  }
   const prepared = prepareImport(buffer);
   const rt = await runtime({ spaceId, user, role, mode: 'edit', readable: [] });
   const missing = await rt.editor.libraryManager.getNotInstalledLibraries(prepared.dependencies);
@@ -189,10 +256,8 @@ export async function importActivity(spaceId: string, user: JwtUser, buffer: Buf
   if (!imported.metadata || !imported.parameters) throw new StudioError(422, 'The package contains no editable activity.');
   const main = imported.metadata.preloadedDependencies?.find((l) => l.machineName === imported.metadata!.mainLibrary);
   if (!main) throw new StudioError(422, 'The main content library is missing.');
-  const activity = await createActivity(spaceId, user, prepared.title, placement);
-  try {
-    return await saveActivity(activity.id, user, 0, saveSchema.parse({ library: `${main.machineName} ${main.majorVersion}.${main.minorVersion}`, params: { metadata: imported.metadata, params: imported.parameters } }));
-  } catch (error) { await q('DELETE FROM h5p_activities WHERE id=$1 AND draft_revision=0', [activity.id]); throw error; }
+  const content = saveSchema.parse({ library: `${main.machineName} ${main.majorVersion}.${main.minorVersion}`, params: { metadata: imported.metadata, params: imported.parameters } });
+  return insertActivity(spaceId, user, content.params.metadata.title, placement, {}, request, content);
 }
 export async function copyRevision(id: string, user: JwtUser, revisionNumber: number, expected: number, duplicate: boolean) {
   const source = await activityFor(id, user.id);
@@ -202,7 +267,7 @@ export async function copyRevision(id: string, user: JwtUser, revisionNumber: nu
   const rt = await runtime({ spaceId: source.space_id, user, role: source.role, mode: 'edit', readable: [revision.content_id] });
   const payload = await rt.editor.getContent(revision.content_id, rt.user);
   const target = duplicate ? await createActivity(source.space_id, user, `${revision.title.slice(0, 248)} (copy)`,
-    undefined, undefined, source.source_activity_id ?? id) : { id };
+    undefined, { sourceActivityId: source.source_activity_id ?? id }) : { id };
   try {
     return await saveActivity(target.id, user, duplicate ? 0 : expected, saveSchema.parse({ library: revision.library, params: { metadata: { ...payload.h5p, title: duplicate ? `${revision.title.slice(0, 248)} (copy)` : revision.title }, params: payload.params.params } }), { ...revision, activity: id });
   } catch (error) { if (duplicate) await q('DELETE FROM h5p_activities WHERE id=$1 AND draft_revision=0', [target.id]); throw error; }

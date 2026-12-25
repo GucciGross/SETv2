@@ -64,7 +64,7 @@ const findTraining: H5PTool = {
 
 const fromTraining: H5PTool = {
   name: 'h5p_create_from_training', title: 'Create an H5P activity from training', write: true, idempotent: true,
-  description: 'Create and attach one private H5P draft from a learning path or imported document. If enabled, the local model drafts and reviews wording. Report AI wording only if builder.assisted is true. A flagged or incomplete review uses the built-in builder. Use h5p_list_training_paths to resolve the path. Retry identical arguments including requestId. Return studioUrl for editor review. Publish separately.',
+  description: 'Create and attach one unpublished H5P draft visible to workspace editors from a learning path or imported document. If enabled, the local model drafts and reviews wording. Report AI wording only if builder.assisted is true. A flagged or incomplete review uses the built-in builder. Use h5p_list_training_paths to resolve the path. Retry identical arguments including requestId. Return studioUrl for editor review. Publish separately.',
   parameters: {
     type: 'object', additionalProperties: false, required: ['pathId', 'requestId', 'type'],
     properties: {
@@ -134,11 +134,18 @@ export const H5P_TOOLS: H5PTool[] = [
   },
   {
     name: 'h5p_create_draft', description: 'Create an empty H5P Studio draft for custom authoring. Only editors can see it. Follow with h5p_save_draft to add playable content. For imported training, prefer h5p_create_from_training.', write: true,
-    parameters: { type: 'object', properties: { title: { type: 'string', maxLength: 255 } }, required: ['title'] },
-    async run(args, ctx) { const { title } = z.object({ title: z.string().trim().min(1).max(255) }).parse(args); const activity = await createActivity(ctx.spaceId, await actor(ctx), title); return { activity, studioUrl: `/app/space/${ctx.spaceId}/h5p/${activity.id}` }; },
+    parameters: { type: 'object', properties: {
+      title: { type: 'string', maxLength: 255 },
+      requestId: { type: 'string', format: 'uuid', description: 'Choose a new UUID per draft. Reuse it with the same title if the reply is lost.' },
+    }, required: ['title'] },
+    async run(args, ctx) {
+      const { title, requestId } = z.object({ title: z.string().trim().min(1).max(255), requestId: z.string().uuid().optional() }).parse(args);
+      const activity = await createActivity(ctx.spaceId, await actor(ctx, undefined, 'editor'), title, undefined, { requestId });
+      return { activity, studioUrl: `/app/space/${ctx.spaceId}/h5p/${activity.id}` };
+    },
   },
   {
-    name: 'h5p_save_draft', description: 'Save native H5P parameters as a NEW private revision. Inspect h5p_content_types semantics first; include metadata.title. expectedRevision prevents overwriting another author. Publishing requires a separate explicit action.', write: true,
+    name: 'h5p_save_draft', description: 'Save native H5P parameters as a new draft revision visible to workspace editors. Inspect h5p_content_types semantics first; include metadata.title. expectedRevision prevents overwriting another author. Publishing requires a separate explicit action.', write: true,
     parameters: { type: 'object', properties: { activityId: id, expectedRevision: { type: 'integer', minimum: 0 }, library: { type: 'string', description: 'Exact installed ubername, e.g. H5P.AdvancedText 1.1' }, params: { type: 'object', properties: { metadata: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] }, params: { type: 'object', description: 'Native content-type parameters matching installed semantics' } }, required: ['metadata', 'params'] } }, required: ['activityId', 'expectedRevision', 'library', 'params'] },
     async run(args, ctx) {
       const input = saveSchema.extend({ activityId: z.string().uuid(), expectedRevision: z.number().int().min(0) }).parse(args);

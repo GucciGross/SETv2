@@ -46,6 +46,19 @@ try {
   check('unauthenticated management is denied', (await call('GET', `/spaces/${testSpace}/h5p/activities`, undefined, '')).status === 401);
   check('viewer cannot create', (await call('POST', `/spaces/${testSpace}/h5p/activities`, {}, viewer)).status === 403);
   check('editor cannot install library code', (await call('POST', `/spaces/${testSpace}/h5p/libraries`, { machineName: 'H5P.AdvancedText' }, editor)).status === 403);
+  const draftTool = H5P_TOOLS.find(t => t.name === 'h5p_create_draft');
+  const draftRequest = { title: 'Retry draft', requestId: randomUUID() };
+  const makeDraft = (args = draftRequest, userId = owner.id, spaceId = testSpace) => draftTool.run(args, { spaceId, userId });
+  const [first, second] = await Promise.all([makeDraft(), makeDraft()]);
+  check('concurrent MCP retries open one unpublished draft', !!first.activity.id &&
+    first.activity.id === second.activity.id && !first.activity.publishedRevision && first.studioUrl === second.studioUrl);
+  await assert.rejects(makeDraft({ ...draftRequest, title: 'Different draft' }), { statusCode: 409 });
+  await assert.rejects(makeDraft(draftRequest, viewerId), { statusCode: 403 });
+  check('retry checks editor and workspace', (await makeDraft(draftRequest, editorId)).activity.id !== first.activity.id &&
+    (await makeDraft(draftRequest, owner.id, otherSpace)).activity.id !== first.activity.id);
+  await q('DELETE FROM h5p_activities WHERE id=$1', [first.activity.id]);
+  await assert.rejects(makeDraft(), { statusCode: 409 });
+  check('a deleted activity stays deleted on replay', true);
   let result = await call('POST', `/spaces/${testSpace}/h5p/activities`, { title: 'Integration draft' });
   check('create a private activity', result.status === 200 && result.json.activity?.draftRevision === 0, result);
   const activity = result.json.activity; ids.push(activity.id);
@@ -100,12 +113,26 @@ try {
   const response = await fetch(base + `/h5p/activities/${activity.id}/export`, { headers: { authorization: `Bearer ${token}` } });
   const zip = new AdmZip(Buffer.from(await response.arrayBuffer()));
   check('export contains real library code and parameters', !!zip.getEntry('H5P.StudioSmoke-1.0/fixture.js') && zip.readAsText('content/content.json').includes('Version two'));
-  const form = new FormData(); form.append('files', new Blob([zip.toBuffer()]), 'roundtrip.h5p');
-  const imported = await fetch(base + `/spaces/${testSpace}/h5p/import`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form });
+  const requestId = randomUUID(), packageBytes = zip.toBuffer();
+  function uploadPackage(bytes = packageBytes, session = token, placement) {
+    const form = new FormData();
+    form.append('requestId', requestId);
+    if (placement) { form.append('kind', 'page'); form.append('parentId', placement); }
+    form.append('files', new Blob([bytes]), 'roundtrip.h5p');
+    return fetch(base + `/spaces/${testSpace}/h5p/import`, { method: 'POST', headers: { authorization: `Bearer ${session}` }, body: form });
+  }
+  const imported = await uploadPackage();
   const importedJson = await imported.json();
   check('exported package can be re-imported', imported.status === 200 && importedJson.activity?.draftRevision === 1, importedJson);
   ids.push(importedJson.activity.id);
   const page = (await q("INSERT INTO pages (space_id,title) VALUES ($1,'Placement test') RETURNING id", [testSpace]))[0];
+  const replay = await uploadPackage();
+  check('replaying an import returns the same first revision', replay.ok && (await replay.json()).activity.id === importedJson.activity.id &&
+    (await one('SELECT count(*)::int AS total FROM h5p_revisions WHERE activity_id=$1', [importedJson.activity.id])).total === 1);
+  check('replaying an upload rejects a changed file', (await uploadPackage(Buffer.from('different'))).status === 409);
+  check('replaying an upload rejects a changed placement', (await uploadPackage(packageBytes, token, page.id)).status === 409);
+  check('viewer cannot replay an import', (await uploadPackage(packageBytes, viewer)).status === 403);
+  check('draft and upload cannot reuse a request ID', (await call('POST', `/spaces/${testSpace}/h5p/activities`, { requestId })).status === 409);
   check('attach to a page', (await call('PUT', `/h5p/activities/${activity.id}/placements`, { kind: 'page', id: page.id })).status === 200);
   check('contextual library returns attached activity', (await call('GET', `/spaces/${testSpace}/h5p/activities?kind=page&parentId=${page.id}`)).json.activities.length === 1);
   const foreign = (await q("INSERT INTO pages (space_id,title) VALUES ($1,'Other workspace page') RETURNING id", [otherSpace]))[0];

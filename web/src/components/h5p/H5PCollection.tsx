@@ -1,33 +1,38 @@
-import { useCallback, useEffect, useId, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Play, Puzzle, ExternalLink, X } from 'lucide-react';
+import { useId, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Play, Puzzle, ExternalLink, X } from 'lucide-react';
 import { api } from '../../lib/api';
-import { activityApi, placementQuery, studioPath, type ActivityList, type H5PActivity, type Placement } from './api';
+import { activityApi, placementQuery, studioPath, type ActivityList, type Placement } from './api';
 import { GameBuilder } from './TrainingGame';
 import { SourceCards, type NotebookSource } from './SourceCards';
+import { useApiResource } from '../../lib/useApiResource';
+import { NewActivity } from './NewActivity';
+import { useActivitySearch } from './useActivitySearch';
 import H5PFrame from './H5PFrame';
 
 /** Reuse the same activity in a page, notebook or path without copying its content. */
-export default function H5PCollection({ spaceId, placement, sources }: { spaceId: string; placement: Placement; sources?: NotebookSource[] }) {
-  const heading = useId(), navigate = useNavigate();
-  const [data, setData] = useState<ActivityList | null>(null);
+type CollectionProps = { spaceId: string; placement: Placement; sources?: NotebookSource[] };
+export default function H5PCollection(props: CollectionProps) {
+  return <Collection key={props.spaceId + ':' + placementQuery(props.placement)} {...props} />;
+}
+
+function Collection({ spaceId, placement, sources }: CollectionProps) {
+  const heading = useId();
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const [building, setBuilding] = useState(false);
-  const [picker, setPicker] = useState(false), [options, setOptions] = useState<H5PActivity[]>([]);
+  const [picker, setPicker] = useState(false);
   const [search, setSearch] = useState(''), [selected, setSelected] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
-  const load = useCallback(async () => {
-    try { setData(await api.get<ActivityList>(`/spaces/${spaceId}/h5p/activities?${placementQuery(placement)}&offset=${offset}`)); setError(''); }
-    catch (reason: any) { setError(reason.message); }
-  }, [spaceId, placement.kind, placement.id, offset]);
-  useEffect(() => { setOpen(null); void load(); }, [load]);
-  useEffect(() => {
-    if (!picker) return;
-    let active = true;
-    const timer = setTimeout(() => { api.get<ActivityList>(`/spaces/${spaceId}/h5p/activities?search=${encodeURIComponent(search)}`).then((r) => { if (active) setOptions(r.activities); }).catch((e) => { if (active) setError(e.message); }); }, 200);
-    return () => { active = false; clearTimeout(timer); };
-  }, [picker, search, spaceId]);
+  const list = useApiResource<ActivityList>(`/spaces/${spaceId}/h5p/activities?${placementQuery(placement)}&offset=${offset}`);
+  const data = list.error ? undefined : list.data;
+  const options = useActivitySearch(spaceId, picker && !!data?.canEdit, search);
+  const choices = options.data?.activities ?? [];
+  function load() {
+    setOpen(null);
+    if (offset) setOffset(0);
+    else list.reload();
+  }
   const act = async (operation: () => Promise<void>) => { setBusy(true); setError(''); try { await operation(); } catch (reason: any) { setError(reason.message); } finally { setBusy(false); } };
   return <section aria-labelledby={heading} className="mt-6 border-t border-set-border pt-4 min-w-0">
     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -35,37 +40,58 @@ export default function H5PCollection({ spaceId, placement, sources }: { spaceId
       {data?.canEdit && <div className="flex flex-wrap gap-2">
         <button type="button" aria-expanded={building} className="set-btn min-h-11 text-sm" disabled={busy}
           onClick={() => { setPicker(false); setBuilding(!building); }}>{placement.kind === 'path' ? 'Make a game' : 'Make recall cards'}</button>
-        <button className="set-btn text-xs" disabled={busy} onClick={() => { setBuilding(false); setPicker(v => !v); }}>Attach existing</button>
-        <button className="set-btn text-xs inline-flex gap-1 items-center" disabled={busy} onClick={() => void act(async () => {
-          const result = await api.post<{ activity: H5PActivity }>(`/spaces/${spaceId}/h5p/activities`, { placement });
-          navigate(studioPath(spaceId, result.activity.id));
-        })}><Plus size={13} /> Create activity</button>
+        <button type="button" className="set-btn min-h-11 text-sm" disabled={busy} aria-expanded={picker}
+          onClick={() => { setBuilding(false); setPicker(v => !v); setSelected(''); setSearch(''); setError(''); }}>Attach existing</button>
+        <NewActivity spaceId={spaceId} placement={placement} disabled={busy} />
       </div>}
     </div>
-    {error && <p role="alert" className="text-sm text-red-400 mb-2">{error} <button className="underline" onClick={() => void load()}>Retry</button></p>}
+    {list.error && <p role="alert" className="mb-2 text-sm">Couldn’t load activities.
+      <button type="button" className="ml-2 min-h-11 underline" onClick={list.reload}>Retry</button></p>}
+    {error && <p role="alert" className="mb-2 break-words text-sm text-set-warn">{error}</p>}
     {building && data?.canEdit && placement.kind === 'path' && <GameBuilder key={placement.id} spaceId={spaceId} pathId={placement.id} onCancel={() => setBuilding(false)} />}
     {building && data?.canEdit && placement.kind !== 'path' && <SourceCards key={placement.id} spaceId={spaceId} placement={placement}
       sources={sources} onCancel={() => setBuilding(false)} />}
-    {picker && <form className="set-card p-3 space-y-2 mb-3" onSubmit={(e) => { e.preventDefault(); void act(async () => {
-      if (!selected) return;
-      await api.put(activityApi(selected, '/placements'), placement); setPicker(false); setSelected(''); await load();
-    }); }}>
-      <label className="block text-xs">Search workspace activities<input className="set-input w-full mt-1" value={search} onChange={(e) => { setSearch(e.target.value); setSelected(''); }} /></label>
-      <label className="block text-xs">Choose activity<select className="set-input w-full mt-1" value={selected} onChange={(e) => setSelected(e.target.value)}><option value="">Select an activity</option>{options.map((a) => <option key={a.id} value={a.id}>{a.title}{a.publishedRevision ? '' : ' (draft)'}</option>)}</select></label>
-      <button className="set-btn-primary text-xs" disabled={!selected || busy}>Attach activity</button>
+    {picker && data?.canEdit && <form className="set-card mb-3 space-y-2 p-3" onSubmit={e => {
+      e.preventDefault();
+      if (busy || !selected || !choices.some(item => item.id === selected)) return;
+      void act(async () => {
+        await api.put(activityApi(selected, '/placements'), placement);
+        setPicker(false);
+        setSelected('');
+        load();
+      });
+    }}>
+      <label className="block text-sm">Search workspace activities
+        <input type="search" maxLength={100} className="set-input mt-1 min-h-11 w-full" value={search}
+          onChange={e => { setSearch(e.target.value); setSelected(''); }} />
+      </label>
+      {options.error ? <p role="alert" className="text-sm">Couldn’t search activities.
+        <button type="button" className="ml-2 min-h-11 underline" onClick={options.reload}>Retry</button></p>
+        : options.loading ? <p role="status" className="text-sm text-set-dim">Loading activities…</p>
+        : choices.length ? <>
+          <label className="block text-sm">Choose activity
+            <select className="set-input mt-1 min-h-11 w-full" value={selected} onChange={e => setSelected(e.target.value)}>
+              <option value="">Select an activity</option>
+              {choices.map(a => <option key={a.id} value={a.id}>{a.title}{a.publishedRevision ? '' : ' (draft)'}</option>)}
+            </select>
+          </label>
+          <button className="set-btn-primary min-h-11 text-sm" disabled={!selected || busy}>Attach activity</button>
+        </> : <p role="status" className="text-sm">{search ? 'No matching activities.' : 'No activities in this workspace yet.'}</p>}
     </form>}
-    {!data && !error && <p role="status" className="text-xs text-set-dim">Loading activities…</p>}
-    {data && !building && data.total === 0 && <p className="text-sm text-set-dim">{data.canEdit ? 'Add an interactive video, exercise, simulation or any installed H5P content type.' : 'No published activities here yet.'}</p>}
+    {list.loading && <p role="status" className="text-sm text-set-dim">Loading activities…</p>}
+    {data && !building && !picker && data.total === 0 && !list.loading && <p className="text-sm text-set-dim">
+      {data.canEdit ? 'No activities attached.' : 'No published activities here yet.'}
+    </p>}
     <div className="space-y-3">{data?.activities.map((activity) => <article key={activity.id} className="set-card p-3 min-w-0">
       <div className="flex flex-wrap gap-2 items-center">
         <span className="font-medium text-sm flex-1 min-w-0 break-words">{activity.title}</span>
         <span className="text-xs text-set-dim">{activity.publishedRevision ? 'Published' : 'Draft'}</span>
         {(activity.publishedRevision || (activity.canEdit && activity.draftRevision > 0)) && <button className="set-btn text-xs inline-flex items-center gap-1" onClick={() => setOpen(open === activity.id ? null : activity.id)}><Play size={12} />{open === activity.id ? 'Close' : activity.publishedRevision ? 'Play' : 'Preview'}</button>}
         <Link className="set-btn text-xs inline-flex items-center gap-1" to={studioPath(spaceId, activity.id)}><ExternalLink size={12} /> Studio</Link>
-        {activity.canEdit && <button className="set-btn-ghost" aria-label={`Remove ${activity.title} from this ${placement.kind}`} disabled={busy} onClick={() => void act(async () => { await api.post(activityApi(activity.id, '/placements/remove'), placement); await load(); })}><X size={14} /></button>}
+        {activity.canEdit && <button className="set-btn-ghost" aria-label={`Remove ${activity.title} from this ${placement.kind}`} disabled={busy} onClick={() => void act(async () => { await api.post(activityApi(activity.id, '/placements/remove'), placement); load(); })}><X size={14} /></button>}
       </div>
       {open === activity.id && <div className="mt-3"><H5PFrame activity={activity} mode={activity.publishedRevision ? 'play' : 'preview'} /></div>}
     </article>)}</div>
-    {data && data.total > 40 && <div className="flex gap-3 items-center mt-3 text-xs"><button className="set-btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 40))}>Previous</button><span>{offset + 1}–{Math.min(offset + 40, data.total)} of {data.total}</span><button className="set-btn" disabled={offset + 40 >= data.total} onClick={() => setOffset(offset + 40)}>Next</button></div>}
+    {data && (data.total > 40 || offset > 0) && <div className="flex gap-3 items-center mt-3 text-xs"><button className="set-btn" disabled={offset === 0} onClick={() => { setOpen(null); setOffset(Math.max(0, offset - 40)); }}>Previous</button><span>{data.total > 0 && `${offset + 1}–${Math.min(offset + 40, data.total)} of ${data.total}`}</span><button className="set-btn" disabled={offset + 40 >= data.total} onClick={() => { setOpen(null); setOffset(offset + 40); }}>Next</button></div>}
   </section>;
 }

@@ -88,8 +88,8 @@ export async function h5pRoutes(app: FastifyInstance) {
       return listActivities(space(req), req.user!.id, { ...options, archived: options.archived === 'true', placement: options.kind ? { kind: options.kind, id: options.parentId! } : undefined });
     });
     studio.post('/spaces/:spaceId/h5p/activities', async (req) => {
-      const body = z.object({ title: z.string().trim().min(1).max(255).default('Untitled activity'), placement: placementSchema.optional() }).parse(req.body ?? {});
-      return { activity: await createActivity(space(req), req.user!, body.title, body.placement) };
+      const body = z.object({ title: z.string().trim().min(1).max(255).default('Untitled activity'), placement: placementSchema.optional(), requestId: z.string().uuid().optional() }).parse(req.body ?? {});
+      return { activity: await createActivity(space(req), req.user!, body.title, body.placement, { requestId: body.requestId }) };
     });
     studio.post('/spaces/:spaceId/h5p/import', async (req) => {
       const spaceId = space(req);
@@ -97,7 +97,8 @@ export async function h5pRoutes(app: FastifyInstance) {
       const { fields, file } = await upload(req);
       if (!file || !/\.h5p$/i.test(file.name)) throw new StudioError(422, 'Choose a .h5p package.');
       const placement = fields.kind || fields.parentId ? placementSchema.parse({ kind: fields.kind, id: fields.parentId }) : undefined;
-      return { activity: await importActivity(spaceId, req.user!, file.data, placement) };
+      const requestId = z.string().uuid().optional().parse(fields.requestId);
+      return { activity: await importActivity(spaceId, req.user!, file.data, placement, requestId) };
     });
     studio.post('/decks/:id/h5p/activity', async (req) => ({ activity: await createFromDeck(id(req), req.user!) }));
     studio.get('/h5p/activities/:id', async (req) => {

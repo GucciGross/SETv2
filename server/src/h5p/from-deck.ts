@@ -58,7 +58,7 @@ export async function createFromDeck(id: string, user: JwtUser) {
   const role = await spaceRole(deck.space_id, user.id, 'editor');
   const rt = await runtime({ spaceId: deck.space_id, user, role, mode: 'edit', readable: [] });
   const input = deckParameters(deck, await rt.libraryStorage.getInstalledLibraryNames());
-  const activity = await createActivity(deck.space_id, user, deck.title, deck.notebook_id ? { kind: 'notebook', id: deck.notebook_id } : undefined, id);
+  const activity = await createActivity(deck.space_id, user, deck.title, deck.notebook_id ? { kind: 'notebook', id: deck.notebook_id } : undefined, { sourceDeckId: id });
   try { return await saveActivity(activity.id, user, 0, input); }
   catch (error) { await q('DELETE FROM h5p_activities WHERE id=$1 AND draft_revision=0', [activity.id]); throw error; }
 }
