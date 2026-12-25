@@ -64,11 +64,11 @@ Choose the connected app and a task under **Quick task**. Select **Copy task req
 
 Editors and owners can use **Set up replies** on a read-only connection. For a new agent, choose **Set up replies in SET** under **First task**. Choose **Read and reply** at sign-in to allow answers without page edits.
 
-Choose **Assign to agent** on Home or in Inbox. Check the recipient, instructions and due time before sending. For a question about a page or notebook, choose **Ask about sources**.
+Choose **Assign to agent** on Home or in Inbox. If available, **Can you edit pages?** fills in a draft. Choose **Ask about sources** for a page or notebook. Check the recipient, instructions and due time before sending.
 
 If you signed in again, check the installation ID in **My access**. Older connections stay active until you disconnect them.
 
-The agent must check its SET inbox. If it waits, choose **Copy agent prompt** and paste it into the agent. Read the reply in **Inbox → Agent work**. If sending fails, retry the same assignment. Cancelling cannot reverse completed changes.
+The agent must check its SET inbox. If it waits, choose **Copy agent prompt** and paste it into the agent. Open one of your two latest requests on Home or see all replies in **Inbox → Agent work**. If sending fails, retry the same assignment. Cancelling cannot reverse completed changes.
 
 To preview one request, choose **Quick task → Find my next assignment**. The agent sees its own work in progress first, then the nearest deadline. The lookup leaves the request unchanged.
 
@@ -147,6 +147,8 @@ Open **Assign → Team progress** to see completed lessons for the saved roster.
 ### Complete a lesson
 
 In **My Tasks**, choose **Start** or **Resume** on an assignment to open the first unfinished lesson you can access. You can also browse **Learning Paths → Assigned to me** or filter by path, lesson or note. Choose **Mark complete**, then **Next lesson** when you're ready.
+
+On a path with several steps, select the step number to open the lesson map. Choose a lesson to jump to it. Opening a lesson leaves progress unchanged. On a long path, choose **Current step** to find your place.
 
 If you find a lesson through workspace search or a page link, choose **Open lesson** to see the completion controls. When a page is used more than once, use **Choose a lesson** to select the right course and step.
 
@@ -353,11 +355,13 @@ Owners can turn on **Settings → Workspace → Copilot approvals**. Check the p
 
 ### Your bot
 
-Select the bot on Home or in Copilot, or open **Quick guide → Customize bot**. Try a starter look, then choose a character, face, gear and colors. Use the arrows below your bot to change the scene. **Lock for randomize** keeps your character while you try new combinations. Undo and redo work until you leave the editor.
+Select the bot on Home or in Copilot, or open **Quick guide → Customize bot**. Try a starter look, then choose a character, face, gear and colors. Open **Scene** to preview portrait backgrounds. **Lock for randomize** keeps your character while you try new combinations. Undo and redo work until you leave the editor.
 
 Choose **Keep look** to add a design to **My looks**. You can keep up to 12 designs. To remove one, select it and choose **Remove look**. **Save bot** saves the current design, your collection and your preferences to your account. Close the editor to discard changes.
 
-Use **Download bot** to save a portrait, a transparent sticker or all four moods in a ZIP. Downloads use your preview, even before you save it.
+Use **Download bot** to save a portrait, a transparent sticker or all four moods in a ZIP. Downloads use your preview, even before you save it. When a milestone appears, select its stamp to download a PNG.
+
+**Home → Scene** sets the landscape on Home and the lesson map for this workspace in this browser. Choose **Off** to hide the landscape. Your bot portrait stays the same.
 
 Under **Looks**, turn off **Celebrate progress and suggest my next task** to keep your bot on Home and in Copilot without learning tips. Turn off **Animate** to keep your bot still.
 
@@ -524,7 +528,7 @@ Use \`tools/list\` to see what your installation can use. The [tool catalog](/ap
 ### Check permissions and pick up work
 
 1. Call \`get_agent_permissions\`. Verify the workspace, installation ID, scopes and restrictions. Use the tasks it returns.
-2. For the next direct assignment, use \`nextAssignment\` when offered. For a specific request, use its ID. Read \`get_handoff_history\` and verify the recipient and instructions. A preview never authorizes action.
+2. For the next direct assignment, follow \`nextAssignment\` when offered. It calls \`get_agent_inbox\` with \`{"view":"next_assignment"}\`. For a specific request, use its ID. Read \`get_handoff_history\` and verify the recipient and instructions. A preview never authorizes action.
 3. **Read and reply** lets an editor’s or owner’s agent use \`accept_handoff\`, \`complete_handoff\` and \`decline_handoff\`. Include the current ID, version and note. If the version changed, read the history again.
 
 For a protected change, use \`request_approval\` and wait for a human decision. Never approve your own request.

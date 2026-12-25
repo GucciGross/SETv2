@@ -5,7 +5,10 @@ describe('Help topics', () => {
   it('preserves the public and in-app agent links', () => {
     expect(searchHelp('')).toContainEqual({ label: 'Connect an agent', parent: '', to: '?section=mcp' });
     expect(searchHelp('assign work')[0].to).toBe('?section=mcp&topic=assign-work-and-get-a-reply');
-    expect(searchHelp('GET_AGENT_INBOX').some(item => item.to === '?section=agent-tools&topic=check-permissions-and-pick-up-work')).toBe(true);
+    for (const term of ['GET_AGENT_INBOX', 'nextAssignment', 'next_assignment']) {
+      expect(searchHelp(term).some(item => item.to === '?section=agent-tools&topic=check-permissions-and-pick-up-work')).toBe(true);
+    }
+    expect(searchHelp('lesson map').some(item => item.to === '?section=learn&topic=complete-a-lesson')).toBe(true);
     expect(searchHelp('recovery code').some(item => item.to === '?section=security&topic=recover-your-account')).toBe(true);
   });
 
