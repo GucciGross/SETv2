@@ -275,6 +275,19 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     (await send({ ...handoff, agentId: reader.id })).status === 403);
   const call = async (name, args) =>
     (await mcp(rpc(132, 'tools/call', { name, arguments: args }))).json.result;
+  const pickup = { view: 'next_assignment' };
+  const lookup = async () => (await call('get_agent_inbox', pickup)).structuredContent;
+  const quick = writer.tasks.find(t => t.name === 'set/next-assignment');
+  const previewPrompt = await mcp(rpc(135, 'prompts/get', { name: 'set/next-assignment' }));
+  const readLookup = await http('POST', '/mcp', rpc(136, 'tools/call', {
+    name: 'get_agent_inbox', arguments: pickup,
+  }), { authorization: 'Bearer ' + READ_TOKEN });
+  check('only agents that can reply get the next assignment shortcut',
+    quick?.request.includes('"next_assignment"') && who.nextAssignment?.tool === 'get_agent_inbox' &&
+    who.nextAssignment.arguments.view === pickup.view && who.tasks.some(t => t.name === quick.name) &&
+    !reader.tasks.some(t => t.name === quick.name) && readLookup.json.result.isError &&
+    previewPrompt.json?.result?.messages[0].content.text === quick.request &&
+    (await call('get_agent_inbox', { ...pickup, offset: 1 })).isError);
   check('an MCP client cannot present itself as the person assigning work',
     (await call('create_handoff', handoff)).isError);
   const pageChoices = async () => (await http('GET', '/spaces/' + team.id + '/mcp/ask/page/' + home.id)).json.assignees;
@@ -317,6 +330,13 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     assigned?.request?.includes(writer.id) && assigned.request.includes(job.id) &&
     assigned.request === prompt.json.result.messages[0].content.text &&
     !(await history(reader.id)).length && (await call('get_agent_inbox', {})).structuredContent.items.some(t => t.id === job.id));
+  const preview = await lookup();
+  check('lookup returns a single summary, no private instructions, and the exact next read',
+    preview.workspaceId === team.id && preview.installationId === writer.id && preview.items.length === 1 &&
+    preview.items[0].id === job.id && preview.items[0].state === 'pending' &&
+    Object.keys(preview.items[0]).sort().join() === 'due_at,id,overdue,state,summary,version' &&
+    preview.next.tool === 'get_handoff_history' && preview.next.arguments.id === job.id &&
+    (await call(preview.next.tool, preview.next.arguments)).structuredContent.work.version === job.version);
   const accepted = (await call('accept_handoff', { id: job.id, version: job.version, note: 'Checking titles' })).structuredContent;
   const stale = await http('POST', '/v1/spaces/' + team.id + '/tools/cancel_handoff', {
     arguments: { id: job.id, version: job.version, note: 'Stale cancel' },
@@ -356,6 +376,10 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     (await narrow('get_handoff_history', { id: job.id })).isError);
   const question = { ...handoff, agentId: target, requestId: crypto.randomUUID() };
   const pending = (await send(question)).json.result;
+  const mineOnly = (await narrow('get_agent_inbox', pickup)).structuredContent;
+  const elsewhere = await lookup();
+  check('assignment lookup skips completed work and work for another installation of the same client',
+    mineOnly.next.arguments.id === pending.id && elsewhere.next === null && !elsewhere.items.length);
   const answer = { id: pending.id, version: pending.version, note: 'Checking the home page.' };
   check('only the addressed installation can respond, even for the same user',
     (await call('accept_handoff', answer)).isError && (await narrow('cancel_handoff', answer)).isError);
@@ -389,13 +413,29 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const restrict = allowedTools => http('PATCH', '/spaces/' + team.id + '/mcp/agents/' + target,
     { policy: 'granted', label: '', allowedTools });
   check('a narrower owner policy blocks a new assignment and an existing reply',
-    (await restrict(['get_agent_inbox', 'get_handoff_history', 'read_page'])).status === 200 &&
+    (await restrict(['get_agent_permissions', 'get_agent_inbox', 'get_handoff_history', 'read_page'])).status === 200 &&
     (await narrow('decline_handoff', no)).isError &&
+    (await narrow('get_agent_inbox', pickup)).isError &&
+    !(await narrow('get_agent_permissions')).structuredContent.nextAssignment &&
+    !(await narrowRpc('prompts/list')).prompts.some(task => task.name === 'set/next-assignment') &&
     !(await inbox('?requestId=' + nextRequest)).json.items[0].canAssign &&
     (await inbox('?preview=1')).json.more &&
     (await send({ ...question, requestId: crypto.randomUUID() })).status === 403);
   check('a responder may decline after the owner restores access',
     (await restrict(null)).status === 200 && (await narrow('decline_handoff', no)).structuredContent.state === 'declined');
+  const later = (await send({ ...question, requestId: crypto.randomUUID() })).json.result;
+  const early = (await send({ ...question, dueAt: new Date(Date.now() + 3600000).toISOString(), requestId: crypto.randomUUID() })).json.result;
+  const peek = async () => (await narrow('get_agent_inbox', pickup)).structuredContent;
+  const first = await peek();
+  const ongoing = (await narrow('accept_handoff', { id: later.id, version: later.version, note: 'Reviewing' })).structuredContent;
+  const resume = await peek();
+  check('resume accepted work before starting another deadline and never act on lookup',
+    first.items.length === 1 && first.items[0].id === early.id && first.items[0].state === 'pending' &&
+    resume.items.length === 1 && resume.items[0].id === later.id && resume.items[0].state === 'accepted' &&
+    resume.items[0].version === ongoing.version && (await peek()).items[0].version === ongoing.version);
+  await narrow('complete_handoff', { id: later.id, version: ongoing.version, note: home.title });
+  await narrow('decline_handoff', { id: early.id, version: early.version, note: 'Not available.' });
+  check('an empty direct queue has no next action', (await peek()).next === null);
   const sourceTools = (await http('GET', '/spaces/' + team.id + '/mcp/agents')).json.sourceTools;
   await restrict(sourceTools);
   const focused = (await narrowRpc('tools/list')).tools.map(t => t.name);

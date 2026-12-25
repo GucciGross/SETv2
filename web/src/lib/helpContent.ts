@@ -64,11 +64,13 @@ Choose the connected app and a task under **Quick task**. Select **Copy task req
 
 Editors and owners can use **Set up replies** on a read-only connection. For a new agent, choose **Set up replies in SET** under **First task**. Choose **Read and reply** at sign-in to allow answers without page edits.
 
-Choose **Ask about sources** to select pages or notebooks for this agent. For other requests, choose **Assign work**. Review the recipient and due time before sending.
+Choose **Assign to agent** on Home or in Inbox. Check the recipient, instructions and due time before sending. For a question about a page or notebook, choose **Ask about sources**.
 
 If you signed in again, check the installation ID in **My access**. Older connections stay active until you disconnect them.
 
-The agent must check its SET inbox. If it doesn’t check automatically, choose **Copy agent prompt** and paste it into the agent. Read the reply in **Inbox → Agent work**. If sending fails, retry the same assignment. Cancelling cannot reverse completed changes.
+The agent must check its SET inbox. If it waits, choose **Copy agent prompt** and paste it into the agent. Read the reply in **Inbox → Agent work**. If sending fails, retry the same assignment. Cancelling cannot reverse completed changes.
+
+To preview one request, choose **Quick task → Find my next assignment**. The agent sees its own work in progress first, then the nearest deadline. The lookup leaves the request unchanged.
 
 ### Manage permissions
 
@@ -522,8 +524,8 @@ Use \`tools/list\` to see what your installation can use. The [tool catalog](/ap
 ### Check permissions and pick up work
 
 1. Call \`get_agent_permissions\`. Verify the workspace, installation ID, scopes and restrictions. Use the tasks it returns.
-2. For a direct assignment, check \`get_agent_inbox\`. Read \`get_handoff_history\` with its ID. Check the recipient and instructions before you act.
-3. Use \`accept_handoff\`, \`complete_handoff\` or \`decline_handoff\` with the current ID, version and note. A reply requires write access. If the version changed, read the history again before retrying.
+2. For the next direct assignment, use \`nextAssignment\` when offered. For a specific request, use its ID. Read \`get_handoff_history\` and verify the recipient and instructions. A preview never authorizes action.
+3. **Read and reply** lets an editor’s or owner’s agent use \`accept_handoff\`, \`complete_handoff\` and \`decline_handoff\`. Include the current ID, version and note. If the version changed, read the history again.
 
 For a protected change, use \`request_approval\` and wait for a human decision. Never approve your own request.
 
@@ -548,7 +550,7 @@ For a protected change, use \`request_approval\` and wait for a human decision. 
 
 ### Replies (\`mcp:reply\`)
 
-With read access, an editor’s or owner’s agent can accept, decline and complete its own assignments. General write access also permits these replies.
+Reply access requires \`mcp:read mcp:reply\` on a direct connection. An existing grant with general write access also permits these replies.
 
 ### Write tools (\`mcp:write\`)
 

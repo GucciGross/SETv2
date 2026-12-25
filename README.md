@@ -173,7 +173,7 @@ Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/
 
 ### Connect agents with MCP
 
-Open **Connections → Agents**. An agent on the same computer can connect without Relay or an API key.
+To get a reply in SET, open **Home → Assign to agent**. Choose a connected agent or follow the sign-in steps. To connect without assigning work, open **Connections → Agents**. A local agent can use MCP without Relay or an API key.
 
 | Goal | First task | Access at sign-in |
 | --- | --- | --- |
@@ -189,9 +189,9 @@ Both levels let the agent read other permitted shared content. Neither allows pa
 
 For another task in the agent, select **Quick task → Copy task request**. Paste the request into the agent and read the answer there.
 
-For an answer in SET, choose **Ask about sources**, pick a page and request a checklist. Check the recipient, sources and due time before you assign it. Use **Assign work** for other requests. If your agent only has read access, [connect it for replies](docs/MCP_AUTHORIZATION.md#receive-answers-in-set) first.
+For a first assignment, try “Check your SET permissions and tell me whether you can edit pages.” For a question about a page or notebook, choose **Ask about sources**. Check the recipient, sources and due time before sending. [Set up replies](docs/MCP_AUTHORIZATION.md#receive-answers-in-set) if the connection is read-only.
 
-The agent must check its SET inbox. If it waits, select **Copy agent prompt** and paste the request into that agent. Check the answer in **Inbox → Agent work** against **Selected sources**. Cancel pending work under **Assigned work**.
+The agent must check its SET inbox. If it waits, choose **Copy agent prompt** on the assignment and paste it into that agent. Read the reply in **Inbox → Agent work**. To preview the next request without accepting it, choose **Quick task → Find my next assignment** in Connections.
 
 [Agent guide](web/public/SET-AGENT.md) · [Tool index](web/public/SET-AGENT.md#tool-index) · [Connection checks](docs/MCP_AUTHORIZATION.md) · [Hermes on Slack](docs/HERMES_SLACK.md)
 

@@ -10,7 +10,7 @@ import { readGuidance } from '../intelligence/guidance.js';
 import { procedureInstructions } from '../agents/procedures.js';
 import { acceptsMcpWork, assignmentTools, replyTools } from '../operations/work.js';
 import { refSchema, questionSources, questionTools, resolveQuestionSources, questionLinks, type Ref } from './question-sources.js';
-import { promptInfo, starterPrompts, starters, workPrompt, workRequest } from './starters.js';
+import { assignmentLookup, promptInfo, starterPrompts, starters, workPrompt, workRequest } from './starters.js';
 import { nextLearningStep, stepPrompt, stepToolName } from '../team/next-learning.js';
 import { codexSessions } from '../codex/service.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -87,7 +87,7 @@ function canTakeWork(auth: ToolAccess) {
 }
 
 function availableStarters(auth: ToolAccess) {
-  return starterPrompts(name => canRun(auth, name));
+  return starterPrompts(name => canRun(auth, name), canTakeWork(auth));
 }
 
 // These tools are read-only. The same installation can have a narrower
@@ -158,11 +158,14 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         if (!tool) throw new Error(`Unknown tool: ${name}`);
         const denied = toolDenied(auth, tool);
         if (denied) throw new Error(denied);
+        if (name === assignmentLookup.tool && args.view === assignmentLookup.arguments.view && !canTakeWork(auth))
+          throw new Error('Finding the next assignment requires Read and reply access and the assignment tools.');
         const output = await mcpActor.run({
           tokenId:auth.tokenId,id: auth.agentId, name: auth.agentName, tool: name, userId: auth.userId, spaceId: auth.spaceId,
         }, () => tool.run(args, { userId: auth.userId, spaceId: auth.spaceId, role: auth.role, server: req.server, request: req }));
         const result = name === 'get_agent_permissions' && output && typeof output === 'object' ? {
           ...output, workspaceId: auth.spaceId, canReceiveHandoffs: canTakeWork(auth),
+          ...(canTakeWork(auth) && { nextAssignment: assignmentLookup }),
           tasks: availableStarters(auth).map(({ name, tool, title }) => ({ name, tool, title })),
         } : output;
         const duration = Date.now() - started;
@@ -634,9 +637,9 @@ export async function mcpRoutes(app: FastifyInstance) {
       // One token must have all required scopes. Never combine separate grants.
       const permitted = (tool: string) => !!role && !!grants?.some((scope: string) =>
         canRun({ scope, role, policy: row.policy, allowed_tools, review_tools }, tool));
-      const tasks = starterPrompts(permitted);
       const assignments: string[] = role && grants ? grants.filter((scope: string) =>
         canTakeWork({ role, scope, policy: row.policy, allowed_tools, review_tools })) : [];
+      const tasks = starterPrompts(permitted, !!assignments.length);
       const questionKinds = (['page', 'notebook'] as const).filter(kind =>
         assignments.some(scope => permitsRead(row, scope, kind === 'page' ? 'read_page' : 'search_knowledge')));
       return {

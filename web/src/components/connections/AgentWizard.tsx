@@ -115,7 +115,10 @@ function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssi
   const tasks = (agent.tasks ?? []).filter(task => paths || task.tool !== 'get_next_learning_step');
   const task = chosen ? tasks.find(item => item.name === chosen) : tasks[0];
   const last = agent.lastTask;
-  const lastTitle = task?.tool === last?.tool ? task?.title : undefined;
+  // Call history records the tool, never its arguments. Both inbox views
+  // produce the same receipt, so don't claim which one the agent requested.
+  const lastTitle = task && task.tool === last?.tool
+    ? (task.tool === 'get_agent_inbox' ? 'Agent inbox' : task.title) : undefined;
   const seen = !!last && awaiting?.tool === last.tool && awaiting.at !== last.at;
   const check = agent.permissionCheck;
   const paused = agent.policy === 'paused';

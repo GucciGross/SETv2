@@ -35,7 +35,9 @@ If the option is missing, check the workspace role and the scopes at the direct 
 
 - Under **Quick task**, select **Copy task request** and paste it into your agent. Read the answer there. SET shows the latest matching tool call for that installation. Another call to the same tool can update the status.
 - Choose **Ask about sources** to select up to five pages or notebooks. SET checks the selected agent first. If access changes, choose another agent or revise your selection.
-- **Assign work** sends a request to the agent's SET inbox. The agent must check that inbox. If it waits, select **Copy agent prompt** and paste the request into the agent. Existing Slack subscriptions can also deliver a card.
+- **Home → Assign to agent** opens a draft. Check the agent, instructions and local due time before sending. You can also start from **Inbox → Agent work** or **Quick guide**. The agent must check that inbox. If it waits, select **Copy agent prompt** and paste the request into the agent. Existing Slack subscriptions can also deliver a card.
+
+To preview one direct assignment, choose **Quick task → Find my next assignment**. The agent sees its own work in progress first, then the nearest deadline. The lookup never accepts work. The [agent guide](../web/public/SET-AGENT.md#run-the-requested-task) covers the MCP calls.
 
 Open **Inbox → Agent work** to read the reply. If a save fails, retry with the same details. If cancellation fails, check the latest state before you retry. Cancellation cannot undo earlier changes.
 

@@ -173,6 +173,26 @@ export async function inbox(c: Ctx, skip = 0) {
     [...params(c), skip],
   );
 }
+// A sponsor's own assignments only. Filter before LIMIT so unrelated approvals,
+// sent work and handoffs from other agents cannot displace the next assignment.
+async function nextAssignment(c: Ctx, skip: number) {
+  const installation = actor(c);
+  if (!installation?.tokenId) fail('Use your SET MCP connection to find a direct assignment.', 403);
+  if (skip) fail('Omit offset when requesting the next assignment.', 400);
+  const items = await q(
+    `SELECT id,summary,state,version,due_at,due_at<now() AS overdue
+       FROM agent_work
+      WHERE space_id=$1 AND sponsor=$2 AND recipient=$2 AND agent=$3
+        AND creator IS NULL AND kind='handoff' AND state IN ('pending','accepted','running')
+      ORDER BY (state='pending'),due_at NULLS LAST,created_at,id LIMIT 1`,
+    [c.spaceId, c.userId, installation.id],
+  );
+  return {
+    workspaceId: c.spaceId, installationId: installation.id, items,
+    next: items.length ? { tool: 'get_handoff_history', arguments: { id: items[0].id } } : null,
+  };
+}
+
 const states = ['accept', 'update', 'complete', 'decline', 'cancel'] as const;
 const note = z.string().trim().min(1).max(2000);
 export async function transition(
@@ -385,8 +405,8 @@ export const workTools = [
     'get_agent_inbox',
     'Pending approvals, sent work and received handoffs',
     'read',
-    { offset },
-    async (a, c) => ({ items: await inbox(c, a.offset) }),
+    { offset, view: z.literal('next_assignment').optional().describe('For MCP agents with reply access. Return one direct assignment without accepting it. Omit offset.') },
+    async (a, c) => a.view ? nextAssignment(c, a.offset) : { items: await inbox(c, a.offset) },
   ),
   operation(
     'get_handoff_history',
