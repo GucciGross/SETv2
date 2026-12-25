@@ -8,7 +8,7 @@ See the [shared knowledge roadmap and setup notes](docs/SHARED_KNOWLEDGE.md) for
 
 **You can import documents, build interactive games and schedule practice without an AI provider.** Connect a model when you want help writing scenarios, researching sources or working with Copilot.
 
-[Quick start](#quick-start) · [First learning path](#create-your-first-learning-path) · [AI and subscriptions](#ai-and-subscriptions) · [Self-hosting](#operating-set) · [Contributing](#development)
+[Quick start](#quick-start) · [First learning path](#create-your-first-learning-path) · [Connect an agent](#connect-agents-with-mcp) · [Try the API](#try-the-content-api) · [AI and subscriptions](#ai-and-subscriptions) · [Self-hosting](#operating-set) · [Contributing](#development)
 
 ![A learner chooses what to tell a teammate who is taking over the library returns desk.](docs/assets/learning-handover.png)
 
@@ -52,7 +52,9 @@ Open **Quick guide** from Home or the sidebar. Pick a workspace and a goal, then
 
 Select your bot to customize its look, celebrations and reply style. Changes apply across your account by default. To keep a separate bot for one workspace, check **Only in** followed by the workspace name, then **Save bot**. You get a private copy of your saved looks and settings that follows you across devices. Choose **Use my default → Use account bot** to remove that copy and return to your account settings.
 
-**Inbox** shows workspace updates, learning deadlines, agent replies and pending Copilot decisions. Open the original chat to make a decision. For a checklist you can take with you, try **Inbox → Workflows → My plan**. Select the inputs, choose **Run plan**, then remove anything you want to leave out. Copying or downloading includes the selected text and workspace links. **Save choices** remembers which inputs to read on this device. The checklist runs only when you ask.
+**Inbox** shows updates, lesson deadlines, agent replies and pending Copilot decisions. Open the original chat to make a decision.
+
+For a private checklist, open **Inbox → Workflows → My plan**. Choose the inputs, select **Run plan** and remove any unwanted items. A copy or download includes the selected text and workspace links. **Save choices** keeps your preferences on this device. You decide when to run the plan.
 
 ### Find the next lesson
 
@@ -171,24 +173,49 @@ Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/
 
 ### Connect agents with MCP
 
-1. In **Connections → Agents**, keep **Check access only** for the first test. Select **Copy setup request** and paste it into your agent. For manual setup, select your app and copy the command or MCP address.
-2. Sign in yourself. Check the app and return address. Choose your workspace and **Read only**. Leave private drafts off.
-3. Match the installation ID in **My access** to the one from `get_agent_permissions`. Select a task, then paste the request into your agent. Check the result there. Treat anything the agent reads as shared with that app.
+Open **Connections → Agents**. An agent on the same computer can connect without Relay or an API key.
 
-**Need replies in SET?** Editors and owners can choose **Set up replies** on a read-only connection or **Set up replies in SET** under **First task**. Sign in and choose **Read and reply**. This lets the agent answer its assignments without editing pages. A separate sign-in leaves earlier installations active. Review them in **My access**.
+| Goal | First task | Access at sign-in |
+| --- | --- | --- |
+| Test without opening content | **Check access only** | **Read only** |
+| See up to three open tasks | **Prioritize my tasks** | **Read only** |
+| Get answers in SET | **Set up replies in SET** | **Read and reply** |
 
-Select **Assign work**. The agent must check its SET inbox. If it needs a prompt, copy it from the assignment. Read replies under **Inbox → Agent work**. To cancel, open **Assigned work** in the connection. See [connection checks and troubleshooting](docs/MCP_AUTHORIZATION.md).
+Both levels let the agent read other permitted shared content. Neither allows page edits. Replies require a direct connection and an editor or owner account.
 
-- On a page or notebook, choose **Ask an agent**. For an explanation or checklist, an eligible editor can assign the question directly. Review the recipient, due time and source IDs, then read the reply in SET. Use **Copy question** or Copilot for **Quiz me**.
-- In **Inbox → Workflows → Ask across sources**, choose up to five pages or notebooks. To assign a comparison, the same connection needs both source tools (`read_page` and `search_knowledge`) for a mixed list and permission to reply. Verify the citations.
+1. Choose a task, select **Copy setup request** and paste it into your agent. For manual setup, pick your app under **Setup method**.
+2. Sign in yourself. Check the app, return address and workspace. Choose the access above. Leave private drafts off.
+3. Match the installation ID from `get_agent_permissions` to **My access**. Older installations stay active until you disconnect them.
+
+For another task in the agent, select **Quick task → Copy task request**. Paste the request into the agent and read the answer there.
+
+For an answer in SET, choose **Ask about sources**, pick a page and request a checklist. Check the recipient, sources and due time before you assign it. Use **Assign work** for other requests. If your agent only has read access, [connect it for replies](docs/MCP_AUTHORIZATION.md#receive-answers-in-set) first.
+
+The agent must check its SET inbox. If it waits, select **Copy agent prompt** and paste the request into that agent. Check the answer in **Inbox → Agent work** against **Selected sources**. Cancel pending work under **Assigned work**.
+
+[Agent guide](web/public/SET-AGENT.md) · [Tool index](web/public/SET-AGENT.md#tool-index) · [Connection checks](docs/MCP_AUTHORIZATION.md) · [Hermes on Slack](docs/HERMES_SLACK.md)
+
+<details>
+<summary>More tasks and server setup</summary>
+
+- On a page or notebook, choose **Ask an agent**. For **Quiz me**, use **Copy question** or Copilot.
+- **Inbox → Workflows → Ask across sources** accepts up to five sources. To compare pages with notebooks, one agent needs `read_page`, `search_knowledge` and reply access.
 - For training games, grant write access only to an editor or owner. Review the draft before you publish it. People make [procedure decisions](docs/WORKSPACE_ACTIONS.md#approved-procedures) in SET.
-- Download the [agent guide](web/public/SET-AGENT.md) from `/SET-AGENT.md`. It covers [Hermes on Slack](docs/HERMES_SLACK.md), permissions and the [tool index](web/public/SET-AGENT.md#tool-index). Your server also lists its tools at `/api/mcp/docs.json`.
 
-Set `APP_URL` to the exact SET origin your client uses. Include the port. Keep `/.well-known/`, `/api/`, `/login` and `/oauth/consent` on that origin. See [MCP discovery and consent](docs/MCP_AUTHORIZATION.md) for a disposable browser test.
+Your server provides `/SET-AGENT.md` and `/api/mcp/docs.json`. Set `APP_URL` to the exact SET origin and port. Keep `/.well-known/`, `/api/`, `/login` and `/oauth/consent` on that origin. Run the [disposable browser test](docs/MCP_AUTHORIZATION.md#disposable-verification) to check sign-in.
 
 [Claude's remote connector](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) requires a reachable HTTPS endpoint on port 443. It cannot reach a loopback installation.
 
-For a script, open **Connections → API**. Try **Check permissions only** with **Create read-only key** and **Test key**. Open **Example request** for PowerShell, curl, JavaScript or Python. You can revoke the key without copying it. See the [Content API quickstart](docs/CONTENT_API.md#try-a-read-only-request).
+</details>
+
+### Try the Content API
+
+1. Open **Connections → API**. Keep **Check permissions only** selected.
+2. Choose **Create read-only key**, then **Test key**. Check the workspace name.
+3. Open **Example request** for PowerShell, curl, JavaScript or Python. Keep the key private.
+4. Choose **Revoke key** when done. You can run the test without copying the key.
+
+See the [Content API quickstart](docs/CONTENT_API.md#try-a-read-only-request) for other scopes.
 
 ### Save a web clip
 

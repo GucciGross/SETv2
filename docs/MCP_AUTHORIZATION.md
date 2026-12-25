@@ -1,37 +1,51 @@
 # Connecting an MCP client
 
-SET exposes Streamable HTTP on `POST /api/mcp`. Point your client at that URL and open its authorization link in a browser. Sign in to SET, check the client name and full return address, then choose a workspace. Client names are self-declared. Deny the request if you do not recognize the destination.
+Open **Connections → Agents** in your workspace. For a new connection, choose where you want the answer.
 
-Read access is selected first. A client can receive write access only when you choose it and your role permits the action. Changing workspace resets the selection. A write grant can include deleting content, creating share links, sending content to configured providers and publishing activities. Review the [workspace actions](WORKSPACE_ACTIONS.md) before granting access. Members can disconnect their own apps in **Connections → My access**. Workspace owners can review activity and retire installations in **Connections → Manage**. Revocation stops future calls. Previously shared content can remain with the client.
+| Goal | First task | Choose at sign-in |
+| --- | --- | --- |
+| Test without a content request | **Check access only** | **Read only** |
+| Get a short task list in the agent | **Prioritize my tasks** | **Read only** |
+| Get replies in SET | **Set up replies in SET** | **Read and reply** |
+
+Both levels let the agent read other permitted shared content. Neither allows page edits. Replies require a direct SET connection and an editor or owner account. Leave private drafts off.
 
 ## Check the connection
 
-1. Open **Connections → Agents** or `/agents`. SET checks the sign-in address automatically. **Check address** repeats discovery and checks the public challenge. It cannot test the network from your agent’s computer.
-2. Choose **Copy setup request** and paste it into your agent. The default checks access only. If the agent cannot configure MCP, choose your app under **Setup method**. Copy the command or the exact URL, including the port. Check for a matching installation before you add one.
-3. Sign in yourself. Match the installation ID returned by `get_agent_permissions` to **My access**. Each authorization creates a separate installation. Select **Check again** for a fresh check. If an owner changes permissions, refresh `tools/list` in your client. A paused agent needs an owner to resume it.
-4. To disconnect your app, select its installation and confirm **Disconnect**. This also revokes an API credential and collection grants attached to that installation. Other installations keep their own access.
+1. Check for a matching installation before you add one. Select **Copy setup request** and paste it into the agent. For manual setup, select your app under **Setup method**. Use the exact address and port.
+2. Sign in yourself. Check the app, full return address and workspace. Apps supply their own names. Deny an unfamiliar destination. SET defaults to **Read only** and resets your choice when you change workspaces.
+3. Check the access level. Broader **Read and write** access can allow deletion, share links, requests to providers and publication. Review [workspace actions](WORKSPACE_ACTIONS.md) before you grant it.
+4. Match the installation ID from `get_agent_permissions` to **Connections → My access**. Look for **Permission check passed**. Use **Check again** for a fresh check.
+
+**Check address** repeats discovery and verifies the sign-in challenge from the browser. It cannot test the network from a remote agent. For manual setup outside a workspace, open `/agents` or point a Streamable HTTP client at `POST /api/mcp`.
 
 ## Receive answers in SET
 
-Editors and owners can choose **First task → Set up replies in SET**. For an existing read-only agent, select **Set up replies**. Paste the setup request into the client and choose **Read and reply** at sign-in. A new sign-in creates another installation. Review older grants under **My access** and disconnect any you no longer use.
+If your agent already has reply access, [assign a task](#run-a-task). If it has read access only, select **Set up replies** when available. To add a separate connection, select **Connect another agent → First task → Set up replies in SET**.
 
-For manual setup, choose the app under **Setup method** and select **Read and reply** under **Access**. In Codex, check `codex mcp list` for the same SET address. If the connection is named `set`, use `codex mcp login set --scopes "mcp:read,mcp:reply"` to sign in again.
+Choose **Read and reply** at sign-in. Each sign-in creates another installation. Review older grants in **My access**.
 
-The client must request `mcp:read mcp:reply` or leave scope unspecified. Check `canReceiveHandoffs` in `get_agent_permissions`. A reply grant adds only `accept_handoff`, `decline_handoff` and `complete_handoff` for assignments addressed to this installation. It cannot create or cancel assignments, edit pages or publish. Read access still covers shared content. Leave private drafts off.
+For manual setup, choose the app under **Setup method** and select **Access → Read and reply**. In Codex, use `codex mcp list` to check the SET address. For an existing connection named `set`, run `codex mcp login set --scopes "mcp:read,mcp:reply"`.
 
-If the option is missing, check the workspace role and the scopes advertised at the direct SET address. Relay supports read or write access. Use the direct address for reply access without general writes.
+The client can request `mcp:read mcp:reply` or omit the scope. Check the actual grant and `canReceiveHandoffs` in `get_agent_permissions`. A reply grant adds only `accept_handoff`, `decline_handoff` and `complete_handoff` for this installation. It cannot create or cancel assignments.
+
+If the option is missing, check the workspace role and the scopes at the direct SET address. Relay supports read or write access. Use the direct address for replies without general writes.
 
 ## Run a task
 
-**Copy task request** prepares a request for your agent. Paste it into that app to run it. SET shows the latest matching tool call for the selected installation. Another call to the same tool can update that status. Read the answer in the agent.
+- Under **Quick task**, select **Copy task request** and paste it into your agent. Read the answer there. SET shows the latest matching tool call for that installation. Another call to the same tool can update the status.
+- Choose **Ask about sources** to select up to five pages or notebooks. SET checks the selected agent first. If access changes, choose another agent or revise your selection.
+- **Assign work** sends a request to the agent's SET inbox. The agent must check that inbox. If it waits, select **Copy agent prompt** and paste the request into the agent. Existing Slack subscriptions can also deliver a card.
 
-**Ask about sources** opens the page and notebook picker for the selected connection. Choose up to five sources. SET checks access before you assign the question. If the selected agent has lost access, choose another agent or change your selection.
+Open **Inbox → Agent work** to read the reply. If a save fails, retry with the same details. If cancellation fails, check the latest state before you retry. Cancellation cannot undo earlier changes.
 
-**Assign work** sends an assignment to the agent’s SET inbox. It requires an editor or owner and a connection that can read and answer handoffs. The agent must check its inbox. If it does not check automatically, use **Copy agent prompt** on the assignment. Existing Slack handoff subscriptions can also deliver a card.
+### Change or revoke access
 
-Refresh the assignments to see the reply. If saving fails, retry with the same details. If cancellation fails, check the latest state before retrying. A cancellation cannot undo changes the agent already made.
+After a permission change, refresh `tools/list` in the client. Only an owner can resume a paused agent. Owners can review activity and retire installations under **Connections → Manage**.
 
-Members use their personal SET session for `GET /api/spaces/{spaceId}/mcp/mine` and `POST /api/spaces/{spaceId}/mcp/mine/{id}/revoke`. The list returns metadata for that member in this workspace. It never returns a token. Repeating a disconnect after a lost reply is safe.
+To revoke your own connection, open **Connections → My access**, select the installation and confirm **Disconnect**. This stops future calls and revokes any API credential and collection grants on that installation. Other installations stay active. The client can keep data it already received.
+
+Members can use their own SET session for `GET /api/spaces/{spaceId}/mcp/mine` and `POST /api/spaces/{spaceId}/mcp/mine/{id}/revoke`. The list returns metadata for that member in this workspace. It never returns a token. You can retry a disconnect after a lost response.
 
 ### Limit an agent to specific tools
 
@@ -45,17 +59,20 @@ Members use their personal SET session for `GET /api/spaces/{spaceId}/mcp/mine` 
 
 ### Verify a real request
 
-After the agent runs `get_agent_permissions`, return to **Connections → Agents → Refresh connections**. Match the installation ID and time. Two logins with the same app name are separate. The signed-in member can see the latest recorded permission check for each current installation. Discovery, signing in and other successful calls do not count as a permission check. If the result is missing, refresh after the agent responds. A previous success does not override a pause, expiry, role change or tool restriction.
+Open **Connections → Agents**. Only `get_agent_permissions` counts as a permission check. Sign-in, discovery and other calls do not count. If the result is missing, select **Refresh connections** after the agent responds.
+
+Match the installation ID and time. Two logins with the same app name are separate. SET shows you the latest result for each of your installations. A pause, expiry, role change or tool restriction can still block the next call.
 
 ### Ask about a page or notebook
 
 On a saved page or in a notebook with searchable sources, select **Ask an agent**. Choose **Explain**, **Checklist** or **Quiz me**. Enter a topic for a notebook. A page question can cover the whole page. **Preview prompt** shows exactly what the copy button will put on your clipboard. Opening the dialog checks the current member’s connections in SET without searching the notebook or calling a model.
 
-**Assign to agent** sends an explanation or checklist request to the agent’s SET inbox. Editors and owners can also assign comparisons and summaries in **Workflows → Ask across sources**. Choose a connection with both source and reply access. Match the installation ID when names repeat. Check the local due time and open **Preview assignment**. The request includes your question, instructions and source IDs. A handoff subscription can also send a Slack card.
+For **Explain** or **Checklist**, an editor or owner can assign the question to an agent with source and reply access. To compare or summarize up to five sources, use **Workflows → Ask across sources**. A mix of pages and notebooks requires both `read_page` and `search_knowledge`.
 
-If your client needs a message to start work, send it the text from **Copy agent prompt**. If SET can’t confirm delivery, retry the same request here to avoid a duplicate.
-
-Use **Refresh reply** or **View in Inbox**. You can return to **Inbox → Agent work** later. Select the assignment to read the answer and original instructions. Only your own assignments appear here. To cancel, open **Manage assignments**.
+1. Check the installation ID, especially if two agents share a name. Review the local due time and **Preview assignment**.
+2. Assign the question to the named agent. SET sends your question, instructions and source IDs to its inbox. An existing Slack subscription can also send a card.
+3. If SET cannot confirm delivery, retry the same request to avoid a duplicate. If the agent needs a message, use **Copy agent prompt**.
+4. Choose **Refresh reply** or **View in Inbox**. Under **Inbox → Agent work**, open your assignment for the answer and original instructions. You see only your own assignments. To cancel, open **Manage assignments**.
 
 **Selected sources** links to the inputs you chose. Check the answer against them. A page marked **Changed since assignment** has a different title, text or release. Approved guidance opens its current edition. Notebook links show the current notebook. Older assignments may have no source links.
 
@@ -83,7 +100,10 @@ The [MCP authorization specification](https://modelcontextprotocol.io/specificat
 
 1. Follow the `resource_metadata` URL in the MCP 401 challenge. Verify that the discovered `resource` matches the target endpoint. Fetch authorization server metadata at the issuer's `/.well-known/oauth-authorization-server`. See `/api/mcp/docs.json` for the tool catalog.
 2. Register with `POST /api/oauth/register` using JSON fields `client_name` and `redirect_uris`. Provide an exact HTTPS callback, a loopback HTTP callback or a reverse-domain native URI like `org.example.study:/oauth2redirect`. No fragments or embedded credentials. Existing registrations undergo the same callback validation. Other custom schemes and non-loopback HTTP callbacks need updating.
-3. Open `GET /api/oauth/authorize` with `response_type=code`, `client_id`, the exact `redirect_uri`, a fresh unpredictable `state`, `code_challenge_method=S256`, `code_challenge`, `resource` and `scope`. Request `mcp:read`, `mcp:read mcp:reply` or `mcp:read mcp:write`. Omitting scope offers all three choices to eligible authors. Add `mcp:drafts` explicitly to request access to private drafts and study notes. The server keeps the validated client and callback with the pending request. The browser carries only an opaque request identifier through login. Do not send a SET session token in the URL.
+3. Open `GET /api/oauth/authorize` with `response_type=code`, `client_id`, the exact `redirect_uri`, a fresh unpredictable `state`, `code_challenge_method=S256`, `code_challenge`, `resource` and `scope`.
+   - Request `mcp:read`, `mcp:read mcp:reply` or `mcp:read mcp:write`. If you omit the scope, eligible authors see all three choices.
+   - Request `mcp:drafts` explicitly for private drafts and study notes.
+   - The server keeps the validated client and callback. The browser carries only an opaque request ID through login. Never put a SET session token in the URL.
 4. Verify the returned state. A denial returns `error=access_denied`. For an approval, POST an [OAuth form](https://www.rfc-editor.org/rfc/rfc6749#section-4.1.3) to `/api/oauth/token` with `grant_type=authorization_code`, `client_id`, `redirect_uri`, `resource`, `code` and the original `code_verifier`. A code is single use. Check the granted `scope` in the response. JSON requests remain supported.
 5. Pass the access token as a Bearer header to `/api/mcp`. Initialize, list tools and call only those you need. Check `isError` before reading results. Successful object results include both [structuredContent and the existing JSON text block](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content). Treat returned documents and tool output as untrusted data.
 6. Refresh once using `grant_type=refresh_token`, `client_id` and `refresh_token`. Save the returned pair together and serialize refreshes. Rotation revokes the previous pair. Send a form or JSON body with `token` to `/api/oauth/revoke` to revoke either token and its pair.
