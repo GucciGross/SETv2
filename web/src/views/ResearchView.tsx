@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
-import { api } from '../lib/api';
+import { api, ApiError, getToken } from '../lib/api';
+import { useApiResource } from '../lib/useApiResource';
+import { durationLabel, reportOptions, type ResearchPreferences } from '../lib/reportOptions';
+import { useApp } from '../stores/app';
 import { isRunNotebook } from '../lib/utils';
-import { DitherAvatar } from '../components/dither-kit';
 import { ResearchEvidence, SaveResearch, sourceUrl, useResearchRun } from '../components/ResearchEvidence';
 import {
   BookOpen, FileText, Loader2, Search, Telescope, XCircle, CheckCircle2, AlertTriangle, Sparkles, Package, Link2,
@@ -17,154 +19,156 @@ const STATUS_STYLE: Record<string, string> = {
 };
 const ACTIVE = new Set(['pending', 'planning', 'researching', 'synthesizing', 'synthesized', 'ingesting']);
 
-export function ResearchList() {
-  const { spaceId } = useParams();
+function ResearchForm({ spaceId, preferences }: { spaceId: string; preferences: ResearchPreferences }) {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const [runs, setRuns] = useState<any[]>([]);
-  const [crawlUrl, setCrawlUrl] = useState('');
-  const [hosts, setHosts] = useState<string[]>([]);
-  const [launchError, setLaunchError] = useState('');
-  useEffect(() => {
-    let current = true;
-    setHosts([]); setCrawlUrl('');
-    if (spaceId) api.get(`/spaces/${spaceId}/research/crawl-hosts`)
-      .then(r => { if (current) setHosts(r.hosts); }).catch(() => {});
-    return () => { current = false; };
-  }, [spaceId]);
-  const [question, setQuestion] = useState(() => searchParams.get('q') ?? '');
+  const [params] = useSearchParams();
+  const options = reportOptions(preferences, params);
+  const [question, setQuestion] = useState(() => params.get('q') ?? '');
   const [notebookId, setNotebookId] = useState('');
-  const [notebooks, setNotebooks] = useState<any[]>([]);
+  const [style, setStyle] = useState(options.style);
+  const [minutes, setMinutes] = useState(options.minutes);
+  const [crawlUrl, setCrawlUrl] = useState('');
   const [busy, setBusy] = useState(false);
-  const [minutes, setMinutes] = useState(() => +(searchParams.get('minutes') ?? 25));
-  const [style, setStyle] = useState<string>(() => searchParams.get('style') ?? 'ste');
-  const [templates, setTemplates] = useState<any[]>([]);
+  const [launchError, setLaunchError] = useState('');
+  const [copy, setCopy] = useState<{ url: string; manual: boolean }>();
+  const notebooks = useApiResource<{ notebooks: { id: string; title: string; description?: string }[] }>(`/spaces/${spaceId}/notebooks`);
+  const { reload } = notebooks;
+  const { data } = useApiResource<{ hosts: string[] }>(`/spaces/${spaceId}/research/crawl-hosts`);
+  const hosts = data?.hosts ?? [];
+  const destinations = (notebooks.data?.notebooks ?? []).filter(n => !isRunNotebook(n));
+  const unavailable = !!notebookId && notebookId !== 'new' && !destinations.some(n => n.id === notebookId);
   useEffect(() => {
-    api.get(`/spaces/${spaceId}/settings`).then(({ settings }) => {
-      setTemplates(settings?.research?.templates ?? []);
-    }).catch(() => {});
-  }, [spaceId]);
+    window.addEventListener('set:space-meta-changed', reload);
+    return () => window.removeEventListener('set:space-meta-changed', reload);
+  }, [reload]);
+  const size = question.trim().length;
+  const valid = size >= 8 && size <= 2000;
 
-  const DURATIONS: [number, string][] = [
-    [5, '5 minutes'], [15, '15 minutes'], [25, '25 minutes (default)'], [60, '1 hour'],
-    [180, '3 hours'], [720, '12 hours'], [1440, '1 day'], [2880, '2 days'], [4320, '3 days'],
-  ];
-
-  const load = () => api.get(`/spaces/${spaceId}/research`).then((r) => setRuns(r.runs)).catch(() => {});
-  const loadNotebooks = () => api.get(`/spaces/${spaceId}/notebooks`).then((r) => setNotebooks(r.notebooks.filter((n: any) => !isRunNotebook(n)))).catch(() => {});
-  useEffect(() => {
-    load();
-    loadNotebooks();
-    // copilot/MCP-created notebooks appear without a remount
-    window.addEventListener('set:space-meta-changed', loadNotebooks);
-    const t = setInterval(load, 4000);
-    return () => {
-      window.removeEventListener('set:space-meta-changed', loadNotebooks);
-      clearInterval(t);
-    };
-  }, [spaceId]);
-
-  const launch = async (q = question) => {
-    if (q.trim().length < 8) return;
+  const launch = async () => {
+    if (!valid || busy || unavailable) return;
     setLaunchError('');
     setBusy(true);
     try {
       const { run } = await api.post(`/spaces/${spaceId}/research`, {
-        question: q.trim(),
-        ...(crawlUrl.trim() && q === question ? { crawlUrl: crawlUrl.trim() } : {}),
-        maxMinutes: minutes,
-        style,
-        saveToNotebook: !!notebookId,
+        question: question.trim(),
+        ...(crawlUrl.trim() ? { crawlUrl: crawlUrl.trim() } : {}),
+        maxMinutes: minutes, style, saveToNotebook: !!notebookId,
         ...(notebookId && notebookId !== 'new' ? { notebookId } : {}),
       });
       navigate(`/app/space/${spaceId}/research/${run.id}`);
-    } catch (e: any) {
-      setLaunchError(e.message || 'Check recent runs before retrying.');
+    } catch (error) {
+      setLaunchError(error instanceof ApiError && error.status < 500 ? error.message
+        : 'Couldn’t confirm the start. Check recent research before trying again.');
     } finally {
       setBusy(false);
     }
   };
 
-  // Shared links prefill the form. Only the explicit Start action spends a run budget.
-  const shareLink = () => {
-    const u = new URL(window.location.href);
-    u.search = `?q=${encodeURIComponent(question)}&style=${style}&minutes=${minutes}`;
-    navigator.clipboard?.writeText(u.toString());
+  // Setup links carry only the question, style and duration. A notebook choice
+  // never travels in the URL. The recipient starts privately by default.
+  const url = new URL(window.location.pathname, window.location.origin);
+  url.search = new URLSearchParams({ q: question, style, minutes: String(minutes) }).toString();
+  const shareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(url.href);
+      setCopy({ url: url.href, manual: false });
+    } catch {
+      setCopy({ url: url.href, manual: true });
+    }
   };
+
+  return <form className="set-card mb-6 p-4" onSubmit={e => { e.preventDefault(); void launch(); }}>
+    <fieldset className="min-w-0 space-y-3 text-sm" disabled={busy}>
+      <label className="block font-medium">Research question
+        <textarea className="set-input mt-1 min-h-20 resize-y font-normal" placeholder="What would you like to find out?"
+          value={question} onChange={e => setQuestion(e.target.value)} aria-describedby="question-length" />
+      </label>
+      <p id="question-length" role="status" className="text-set-dim empty:hidden">
+        {size > 0 && size < 8 ? 'Use at least 8 characters.' : size > 2000 ? 'Shorten the question to 2,000 characters.' : ''}
+      </p>
+      {hosts.length > 0 && <label className="block">Starting page (optional)
+        <input className="set-input mt-1" type="url" value={crawlUrl} onChange={e => setCrawlUrl(e.target.value)}
+          placeholder={'https://' + hosts[0] + '/'} />
+        <span className="mt-1 block text-set-dim [overflow-wrap:anywhere]">Use {hosts.join(', ')}. SET can follow up to four direct links and search other sites.</span>
+      </label>}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="min-w-0">Report style
+          <select className="set-input mt-1 min-h-11" value={style} onChange={e => setStyle(e.target.value)}>
+            {options.styles.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
+        <label className="min-w-0">Time limit
+          <select className="set-input mt-1 min-h-11" value={minutes} onChange={e => setMinutes(Number(e.target.value))}>
+            {options.durations.map(value => <option key={value} value={value}>{durationLabel(value)}</option>)}
+          </select>
+        </label>
+      </div>
+      <label className="block">Research destination
+        <select className="set-input mt-1 min-h-11" value={notebookId}
+          onChange={e => setNotebookId(e.target.value)}>
+          <option value="">Review privately</option>
+          <option value="new">New workspace notebook</option>
+          {unavailable && <option value={notebookId} disabled>Notebook unavailable</option>}
+          {destinations.map(n => <option key={n.id} value={n.id}>{n.title}</option>)}
+        </select>
+      </label>
+      {unavailable ? <p role="alert">Choose a different destination.</p> :
+        notebookId && <p role="status">Workspace members with notebook access can read the report and sources.</p>}
+      {notebooks.error && <p role="alert">Couldn’t load notebooks.{' '}
+        <button type="button" className="min-h-11 underline" onClick={reload}>Try again</button></p>}
+      {launchError && <p role="alert" className="text-set-err">{launchError}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="set-btn-primary flex min-h-11 items-center gap-1.5" disabled={!valid || unavailable}>
+          {busy ? <Loader2 size={15} aria-hidden className="animate-spin" /> : <Search size={15} aria-hidden />}
+          {busy ? 'Starting…' : 'Start research'}
+        </button>
+        <button type="button" className="set-btn flex min-h-11 items-center gap-1.5" disabled={!valid} aria-describedby={valid ? 'research-link-contents' : undefined} onClick={shareLink}>
+          <Link2 size={14} aria-hidden /> Copy setup link
+        </button>
+      </div>
+      {valid && <p id="research-link-contents" className="text-set-dim">The link includes your question, style and time limit.</p>}
+      {copy?.url === url.href && (copy.manual ? <label className="block">
+        <span role="status">Select and copy the link.</span>
+        <input aria-label="Setup link" className="set-input mt-1 min-h-11" readOnly value={copy.url} onFocus={e => e.target.select()} />
+      </label> : <p role="status" className="text-set-ok">Setup link copied.</p>)}
+    </fieldset>
+  </form>;
+}
+
+export function ResearchList() {
+  const { spaceId } = useParams();
+  const space = useApp(s => s.spaces.find(candidate => candidate.id === spaceId));
+  const author = space?.role === 'owner' || space?.role === 'editor' || space?.permissions?.includes('research');
+  const prefs = useApiResource<{ settings: { research?: ResearchPreferences } }>(author ? `/spaces/${spaceId}/settings` : null);
+  const { data, error, reload, loading } = useApiResource<{ runs: {
+    id: string; question: string; created_at: string; status: string; source_count: number;
+  }[] }>(spaceId ? `/spaces/${spaceId}/research` : null);
+  const runs = data?.runs ?? [];
+  useEffect(() => {
+    if (loading || error) return;
+    const timer = setTimeout(reload, 4000);
+    return () => clearTimeout(timer);
+  }, [loading, error, reload]);
 
   return (
     <div className="set-view !max-w-[60rem] pb-24">
-      <div className="flex items-center gap-2 mb-1">
-        <Telescope size={20} className="text-set-accent" />
+      <div className="mb-5 flex flex-wrap items-center gap-2">
+        <Telescope size={20} className="text-set-accent" aria-hidden />
         <h1 className="set-display text-4xl sm:text-[2.625rem]">Deep research</h1>
+        {space?.role === 'owner' && !space.cloud && <Link className="ml-auto inline-flex min-h-11 items-center text-sm text-set-accent underline"
+          to={`/app/space/${spaceId}/settings?tab=research`}>Research settings</Link>}
       </div>
-      <p className="text-sm text-set-dim mb-4">
-        Review a cited report privately or choose a workspace notebook to share the report and sources.
-      </p>
+      {author && spaceId && (prefs.error ? <p role="alert" className="mb-6 text-sm">
+        Couldn’t load report settings. <button className="set-btn min-h-11" onClick={prefs.reload}>Try again</button>
+      </p> : prefs.data ? <ResearchForm key={spaceId} spaceId={spaceId} preferences={prefs.data.settings?.research ?? {}} />
+        : <p className="mb-6 text-sm" role="status">Loading report settings…</p>)}
 
-      <div className="set-card p-4 mb-6">
-        <textarea
-          className="set-input w-full min-h-[72px] resize-y"
-          placeholder="What should we research? e.g. 'Compare solid-state battery chemistry approaches and their commercialization timelines'"
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-        />
-        {hosts.length > 0 && <label className="mt-3 block text-sm">Crawl a documentation page and up to four direct links
-          <input className="set-input mt-1 w-full" type="url" value={crawlUrl} onChange={e => setCrawlUrl(e.target.value)}
-            placeholder={'https://' + hosts[0] + '/'} />
-          <span className="text-xs text-set-dim">Optional · approved hosts {hosts.join(', ')}. Research can also search other sites.</span>
-        </label>}
-        {!!launchError && <p role="alert" className="text-set-err">{launchError}</p>}
-        <div className="flex flex-wrap items-center gap-2 mt-2">
-          <select
-            className="set-input text-xs w-[190px]"
-            value={style}
-            onChange={(e) => setStyle(e.target.value as any)}
-          >
-            <option value="ste">Simplified Technical English (default)</option>
-            <option value="professional">Professional analysis</option>
-            <option value="executive">Executive brief</option>
-            <option value="study">Study notes</option>
-            {templates.map((t) => (
-              <option key={t.id} value={`tpl:${t.id}`}>{t.name}</option>
-            ))}
-          </select>
-          <select
-            className="set-input text-xs w-[150px]"
-            value={minutes}
-            onChange={(e) => setMinutes(+e.target.value)}
-          >
-            {DURATIONS.map(([m, label]) => (
-              <option key={m} value={m}>⏱ {label}</option>
-            ))}
-          </select>
-          <select
-            className="set-input text-xs flex-1 min-w-[180px]"
-            aria-label="Research destination" value={notebookId}
-            onChange={(e) => setNotebookId(e.target.value)}
-          >
-            <option value="">Review privately</option>
-            <option value="new">Share in a new workspace notebook</option>
-            {notebooks.map((n) => (
-              <option key={n.id} value={n.id}>add to “{n.title}”</option>
-            ))}
-          </select>
-          <button className="set-btn-primary text-sm flex items-center gap-1.5" disabled={busy || question.trim().length < 8} onClick={() => launch()}>
-            {busy ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
-            {busy ? 'Starting…' : 'Start research'}
-          </button>
-          <button className="set-btn text-xs flex items-center gap-1" disabled={question.trim().length < 8} onClick={shareLink} title="Copy a link that reproduces this research setup">
-            <Link2 size={12} /> Share setup
-          </button>
-        </div>
-      </div>
-
-      {runs.length === 0 && (
-        <div className="flex items-center gap-3 py-2">
-          <DitherAvatar name="deep-research" hue={265} size={30} className="rounded shrink-0 opacity-80" />
-          <p className="text-sm text-set-dim">No research runs yet — the crew is standing by.</p>
-        </div>
-      )}
+      <h2 className="mb-3 text-lg font-semibold">Recent research</h2>
+      {error ? <p className="mb-3 text-sm" role="alert">
+        {data ? 'Couldn’t refresh research. Showing the last results.' : 'Couldn’t load recent research.'}{' '}
+        <button className="set-btn min-h-11" onClick={reload}>Try again</button>
+      </p> : !data ? <p role="status" className="text-sm text-set-dim">Loading recent research…</p>
+        : !runs.length && <p className="text-sm text-set-dim">{author ? 'No research yet.' : 'No shared research yet.'}</p>}
       <div className="space-y-2">
         {runs.map((r) => (
           <Link
@@ -177,9 +181,9 @@ export function ResearchList() {
               r.status === 'error' ? <AlertTriangle size={16} className="text-red-400 shrink-0" /> :
               <XCircle size={16} className="text-set-dim shrink-0" />}
             <span className="flex-1 min-w-0">
-              <span className="block text-sm text-white truncate">{r.question}</span>
+              <span className="block text-sm text-set-text truncate">{r.question}</span>
               <span className="block text-[11px] text-set-dim">
-                {new Date(r.created_at).toLocaleString()} · {r.source_count ?? 0} sources
+                {new Date(r.created_at).toLocaleString()} · {r.source_count ?? 0} {r.source_count === 1 ? 'source' : 'sources'}
               </span>
             </span>
             <span className={`text-[11px] uppercase tracking-wide shrink-0 ${STATUS_STYLE[r.status] ?? ''}`}>{r.status}</span>
@@ -194,7 +198,8 @@ export function ResearchRun() {
   const { spaceId, runId } = useParams();
   const navigate = useNavigate();
   const {run,setRun,error}=useResearchRun(runId);
-  const [simplifying, setSimplifying] = useState(false);
+  const [working, setWorking] = useState<'flashcards' | 'quiz' | 'simplify' | 'export'>();
+  const [reportError, setReportError] = useState('');
   const [changing, setChanging] = useState(false);
   const [actionError, setActionError] = useState('');
   async function changeRun(action: 'resume' | 'cancel') {
@@ -209,39 +214,38 @@ export function ResearchRun() {
     } finally { setChanging(false); }
   }
   const active = ACTIVE.has(run?.status ?? 'pending');
-  const exportH5P = async () => {
-    const deckId = run?.progress?.auto_deck_id;
-    if (!deckId) return;
-    const res = await fetch(`/api/decks/${deckId}/h5p`, { headers: { authorization: `Bearer ${localStorage.getItem('set_token')}` } });
-    if (!res.ok) return alert('H5P export failed');
-    const blob = await res.blob();
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'set-deck.h5p';
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-  const makeDeck = async (kind: 'flashcards' | 'quiz') => {
-    setSimplifying(true); // reuse spinner state
+  const reportAction = async (action: 'flashcards' | 'quiz' | 'simplify' | 'export') => {
+    if (working) return;
+    setWorking(action);
+    setReportError('');
     try {
-      const { deckId, notebookId } = await api.post(`/research/${runId}/deck`, { kind });
-      navigate(`/app/space/${spaceId}/notebook/${notebookId}/deck/${deckId}`);
-    } catch (e: any) {
-      alert(e.message || 'deck generation failed');
+      if (action === 'export') {
+        const deckId = run?.progress?.auto_deck_id;
+        if (!deckId) return;
+        const res = await fetch(`/api/decks/${deckId}/h5p`, { headers: { authorization: `Bearer ${getToken()}` } });
+        if (!res.ok) throw new Error();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(await res.blob());
+        a.download = 'set-deck.h5p';
+        a.click();
+        URL.revokeObjectURL(a.href);
+      } else if (action === 'simplify') {
+        await api.post(`/research/${runId}/simplify`);
+        setRun((await api.get(`/research/${runId}`)).run);
+      } else {
+        const { deckId, notebookId } = await api.post(`/research/${runId}/deck`, { kind: action });
+        navigate(`/app/space/${spaceId}/notebook/${notebookId}/deck/${deckId}`);
+      }
+    } catch (error) {
+      const messages = {
+        export: 'Couldn’t download the H5P file. Check your connection and retry.',
+        simplify: 'Couldn’t confirm the rewrite. Check the report before trying again.',
+        quiz: 'Couldn’t confirm quiz creation. Check the notebook before trying again.',
+        flashcards: 'Couldn’t confirm deck creation. Check the notebook before trying again.',
+      };
+      setReportError(error instanceof ApiError && error.status < 500 ? error.message : messages[action]);
     } finally {
-      setSimplifying(false);
-    }
-  };
-  const simplify = async () => {
-    setSimplifying(true);
-    try {
-      await api.post(`/research/${runId}/simplify`);
-      const { run } = await api.get(`/research/${runId}`);
-      setRun(run);
-    } catch (e: any) {
-      alert(e.message || 'rewrite failed');
-    } finally {
-      setSimplifying(false);
+      setWorking(undefined);
     }
   };
 
@@ -251,7 +255,7 @@ export function ResearchRun() {
   const progress = run?.progress ?? {};
 
   if (error) return <div role="alert" className="p-8 text-set-dim">{error}</div>;
-  if (!run) return <div className="p-8 text-set-dim">Loading run…</div>;
+  if (!run) return <div role="status" className="p-8 text-set-dim">Loading research…</div>;
   if (run.changed) return <div role="alert" className="p-8 text-set-dim">A source changed or was removed. Run the research again before using the report.</div>;
 
   return (
@@ -287,7 +291,7 @@ export function ResearchRun() {
       {run.status === 'error' && <p className="mb-3 text-sm text-set-err">{run.error}</p>}
       {run.status === 'cancelled' && <p role="status" className="mb-4 text-sm text-set-dim">Cancelled. This run will not publish a report or create a deck.</p>}
       {run.resumable && run.canManage && <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-l-2 border-set-accent pl-3 text-sm">
-        <span className="flex-1 min-w-48">An interrupted run can continue with the saved sources and original limits.</span>
+        <span className="flex-1 min-w-48">Resuming keeps your sources and original limits.</span>
         <button className="set-btn min-h-11" disabled={changing} onClick={() => changeRun('resume')}>Resume research</button>
       </div>}
       {actionError && <p role="alert" className="mb-3 text-sm text-set-err">{actionError}</p>}
@@ -332,7 +336,7 @@ export function ResearchRun() {
       <div className="set-card p-4 mt-4">
         <h3 className="set-mono set-mono-dim mb-2">Activity</h3>
         <div className="space-y-1 max-h-72 overflow-y-auto pr-1">
-          {log.length === 0 && <p className="text-xs text-set-dim">Waiting for the worker…</p>}
+          {log.length === 0 && <p className="text-xs text-set-dim">{active ? 'Waiting for updates…' : 'No activity recorded.'}</p>}
           {log.map((e: any, i: number) => (
             <div key={i} className="text-xs flex gap-2">
               <span className="text-set-dim/70 shrink-0">{new Date(e.t).toLocaleTimeString()}</span>
@@ -347,7 +351,7 @@ export function ResearchRun() {
           <div className="flex items-center gap-2.5 mb-3">
             <CheckCircle2 className="text-green-400 shrink-0" size={18} />
             <span className="text-sm text-set-text flex-1">
-              {run.audience==='collection' ? 'Saved to a restricted collection.' : 'Research complete.'} {sources.length} sources reviewed.
+              {run.audience==='collection' ? 'Saved to a restricted collection.' : 'Research complete.'} {sources.length} {sources.length === 1 ? 'source' : 'sources'}.
             </span>
           </div>
           {/* actions wrap on narrow screens; one primary (read), the rest secondary */}
@@ -367,25 +371,26 @@ export function ResearchRun() {
                 <Sparkles size={13} /> Open study deck
               </Link>
             ) : run.canManage && run.notebook_id && (
-              <button className="set-btn text-xs flex items-center gap-1.5" disabled={simplifying} onClick={() => makeDeck('flashcards')}>
-                <Sparkles size={13} /> Study deck
+              <button className="set-btn text-xs flex items-center gap-1.5" disabled={!!working} onClick={() => reportAction('flashcards')}>
+                <Sparkles size={13} /> {working === 'flashcards' ? 'Creating deck…' : 'Create study deck'}
               </button>
             )}
-            {run.canManage && run.notebook_id && <button className="set-btn text-xs flex items-center gap-1.5" disabled={simplifying} onClick={() => makeDeck('quiz')}>
-              <BookOpen size={13} /> Quiz me
+            {run.canManage && run.notebook_id && <button className="set-btn text-xs flex items-center gap-1.5" disabled={!!working} onClick={() => reportAction('quiz')}>
+              <BookOpen size={13} /> {working === 'quiz' ? 'Creating quiz…' : 'Create quiz'}
             </button>}
             {run.progress?.auto_deck_id && (
-              <button className="set-btn text-xs flex items-center gap-1.5" onClick={exportH5P}>
-                <Package size={13} /> Export H5P
+              <button className="set-btn text-xs flex items-center gap-1.5" disabled={!!working} onClick={() => reportAction('export')}>
+                <Package size={13} /> {working === 'export' ? 'Exporting…' : 'Export H5P'}
               </button>
             )}
             {run.report_page_id && run.canManage && (
-              <button className="set-btn-ghost text-xs flex items-center gap-1.5" disabled={simplifying} onClick={simplify} title="Re-write the report page in Simplified Technical English">
-                {simplifying ? <Loader2 size={12} className="animate-spin" /> : <FileText size={12} />}
-                {simplifying ? 'Rewriting…' : 'Plain-English rewrite'}
+              <button className="set-btn-ghost text-xs flex items-center gap-1.5" disabled={!!working} onClick={() => reportAction('simplify')} title="Rewrite the report page in Simplified Technical English">
+                {working === 'simplify' ? <Loader2 size={12} className="animate-spin" /> : <FileText size={12} />}
+                {working === 'simplify' ? 'Rewriting…' : 'Plain-English rewrite'}
               </button>
             )}
           </div>
+          {reportError && <p role="alert" className="mt-3 text-sm text-set-err">{reportError}</p>}
           {run.audience==='private' && run.canManage && run.revision && <SaveResearch key={run.id} space={spaceId!} id={run.id} revision={run.revision} onSave={setRun}/>}
         </div>
       )}

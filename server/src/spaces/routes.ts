@@ -237,7 +237,13 @@ export async function spaceRoutes(app: FastifyInstance) {
     const row = await one<{ data: any }>(`SELECT data FROM settings WHERE space_id = $1`, [
       (req.params as any).spaceId,
     ]);
-    return { settings: row?.data ?? {} };
+    const settings = row?.data ?? {};
+    // Members need report styles. The server alone needs the configured key.
+    if (settings.research && typeof settings.research === 'object') {
+      const { firecrawlKey, ...research } = settings.research;
+      return { settings: { ...settings, research: { ...research, firecrawlConfigured: !!firecrawlKey } } };
+    }
+    return { settings };
   });
 
   app.patch('/spaces/:spaceId/settings', async (req, reply) => {
@@ -262,10 +268,27 @@ export async function spaceRoutes(app: FastifyInstance) {
     }
     const body = z.object({ settings: z.object({
       googleDrive: z.boolean().optional(), googleGmail: z.boolean().optional(), googleCalendar: z.boolean().optional(),
+      research: z.object({
+        firecrawlKey: z.string().nullable().optional(),
+        firecrawlUrl: z.string().nullable().optional(),
+        firecrawlConfigured: z.boolean().optional(),
+      }).passthrough().optional(),
     }).passthrough() }).parse(req.body);
+    if (body.settings.research) delete body.settings.research.firecrawlConfigured;
+    // Research preferences and templates save independently. Merge inside the
+    // upsert, clearing the old key before applying a different service URL.
     await q(
       `INSERT INTO settings (space_id, data) VALUES ($1, $2)
-       ON CONFLICT (space_id) DO UPDATE SET data = settings.data || EXCLUDED.data`,
+       ON CONFLICT (space_id) DO UPDATE SET data = settings.data || EXCLUDED.data ||
+         CASE WHEN jsonb_typeof(EXCLUDED.data->'research') = 'object'
+                AND jsonb_typeof(settings.data->'research') = 'object'
+         THEN jsonb_build_object('research',
+           (settings.data->'research') ||
+           CASE WHEN (EXCLUDED.data->'research') ? 'firecrawlUrl'
+                 AND COALESCE(EXCLUDED.data#>>'{research,firecrawlUrl}', '') <> COALESCE(settings.data#>>'{research,firecrawlUrl}', '')
+                THEN '{"firecrawlKey":null}'::jsonb ELSE '{}'::jsonb END ||
+           (EXCLUDED.data->'research'))
+         ELSE '{}'::jsonb END`,
       [(req.params as any).spaceId, JSON.stringify(body.settings)]
     );
     return { ok: true };

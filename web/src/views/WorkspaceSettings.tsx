@@ -1,4 +1,5 @@
 import RemoteAccess from '../components/RemoteAccess';
+import ResearchSettings from '../components/ResearchSettings';
 import SystemHealth from '../components/SystemHealth';
 import AccountSecurity from '../components/AccountSecurity';
 import RoleStudio from '../components/RoleStudio';
@@ -10,7 +11,7 @@ import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
 import { pageDrafts } from '../lib/pageDrafts';
-import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Bot, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, LayoutTemplate, MonitorSmartphone, Copy, Terminal, HeartPulse, Camera, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, CloudSun, RefreshCw, Sun, ChevronDown, type LucideIcon } from 'lucide-react';
+import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Bot, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, MonitorSmartphone, Copy, Terminal, HeartPulse, Camera, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, CloudSun, RefreshCw, Sun, ChevronDown, type LucideIcon } from 'lucide-react';
 import { useApp } from '../stores/app';
 import { CloudBilling } from '../components/CloudSubscription';
 import Mascot from '../components/Mascot';
@@ -146,7 +147,7 @@ export default function SettingsView() {
           {tab === 'roles' && <RoleStudio key={spaceId} spaceId={spaceId!} initialMember={search.get('member') ?? undefined} />}
           {tab === 'workspace' && <WorkspaceTab key={spaceId} spaceId={spaceId!} />}
           {tab === 'health' && owner && spaceId && <SystemHealth key={spaceId} spaceId={spaceId} />}
-          {tab === 'research' && <ResearchTab spaceId={spaceId!} />}
+          {tab === 'research' && <ResearchSettings key={spaceId} spaceId={spaceId!} owner={owner} />}
           {tab === 'companion' && <CompanionTab spaceId={spaceId!} />}
           {tab === 'clipper' && <ClipperTab />}
           {tab === 'notifications' && <NotificationsTab />}
@@ -1205,149 +1206,6 @@ function WorkspaceTab({ spaceId }: { spaceId: string }) {
         </div>
         <button className="set-btn text-sm text-set-err border-set-err/40 hover:border-set-err" onClick={deleteAccount}>Delete account…</button>
       </div>
-    </div>
-  );
-}
-
-
-function ResearchTab({ spaceId }: { spaceId: string }) {
-  const [cfg, setCfg] = useState<{ chatModel?: string; visionModel?: string; firecrawlKey?: string; firecrawlUrl?: string; maxPages?: number; maxMinutes?: number; style?: string }>({});
-  const [templates, setTemplates] = useState<any[]>([]);
-  const [tplDraft, setTplDraft] = useState({ name: '', instructions: '' });
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    api.get(`/spaces/${spaceId}/settings`).then(({ settings }) => {
-      const r = settings?.research ?? {};
-      setTemplates(r.templates ?? []);
-      setCfg({ chatModel: r.chatModel ?? '', visionModel: r.visionModel ?? '', style: r.style ?? 'ste', firecrawlKey: r.firecrawlKey ?? '', firecrawlUrl: r.firecrawlUrl ?? '', maxPages: r.maxPages ?? 40, maxMinutes: r.maxMinutes ?? 25 });
-    }).catch(() => {});
-  }, [spaceId]);
-
-  const save = async () => {
-    await api.patch(`/spaces/${spaceId}/settings`, { settings: { research: { ...cfg, templates } } });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 1500);
-  };
-
-  return (
-    <div>
-      <p className="text-sm text-set-dim mb-4">
-        Deep research runs a CrewAI crew that plans, reads the live web and writes a cited
-        report into a notebook. Search and page rendering are self-hosted in your stack
-        (SearXNG + Playwright) — it works out of the box, no keys needed. The fields below
-        optionally route scraping through a Firecrawl-compatible endpoint instead
-        (self-hosted or cloud).
-      </p>
-      <div className="set-card p-4 space-y-3">
-        <label className="block">
-          <span className="text-sm font-medium text-set-text">Research model (tool-calling capable)</span>
-          <input
-            className="set-input w-full mt-1" placeholder="space default"
-            value={cfg.chatModel ?? ''}
-            onChange={(e) => setCfg({ ...cfg, chatModel: e.target.value })}
-          />
-        </label>
-        <label className="block">
-          <span className="text-sm font-medium text-set-text">Vision model (reads unextractable pages by eye)</span>
-          <input
-            className="set-input w-full mt-1" placeholder="e.g. glm-5v-turbo"
-            value={cfg.visionModel ?? ''}
-            onChange={(e) => setCfg({ ...cfg, visionModel: e.target.value })}
-          />
-        </label>
-        <label className="block">
-          <span className="text-sm font-medium text-set-text">Firecrawl API key (optional override)</span>
-          <input
-            className="set-input w-full mt-1" type="password" placeholder="fc-…"
-            value={cfg.firecrawlKey ?? ''}
-            onChange={(e) => setCfg({ ...cfg, firecrawlKey: e.target.value })}
-          />
-        </label>
-        <label className="block">
-          <span className="text-sm font-medium text-set-text">Firecrawl URL (optional — e.g. http://firecrawl:3002)</span>
-          <input
-            className="set-input w-full mt-1" placeholder="https://api.firecrawl.dev"
-            value={cfg.firecrawlUrl ?? ''}
-            onChange={(e) => setCfg({ ...cfg, firecrawlUrl: e.target.value })}
-          />
-        </label>
-        <div className="flex gap-3">
-          <label className="flex-1">
-            <span className="text-sm font-medium text-set-text">Max pages / run</span>
-            <input
-              className="set-input w-full mt-1" type="number" min={1} max={120}
-              value={cfg.maxPages ?? 40}
-              onChange={(e) => setCfg({ ...cfg, maxPages: +e.target.value })}
-            />
-          </label>
-          <label className="flex-1">
-            <span className="text-sm font-medium text-set-text">Time limit / run (5 min – 72 h)</span>
-            <input
-              className="set-input w-full mt-1" type="number" min={5} max={4320}
-              value={cfg.maxMinutes ?? 25}
-              onChange={(e) => setCfg({ ...cfg, maxMinutes: +e.target.value })}
-            />
-          </label>
-        </div>
-        <label className="block">
-          <span className="text-sm font-medium text-set-text">Default report style</span>
-          <select
-            className="set-input w-full mt-1" value={cfg.style ?? 'ste'}
-            onChange={(e) => setCfg({ ...cfg, style: e.target.value })}
-          >
-            <option value="ste">Simplified Technical English</option>
-            <option value="professional">Professional analysis</option>
-            <option value="executive">Executive brief</option>
-            <option value="study">Study notes</option>
-          </select>
-        </label>
-        <button className="set-btn-primary text-sm" onClick={save}>{saved ? 'Saved' : 'Save research settings'}</button>
-      </div>
-
-      <div className="set-card p-4 mt-4">
-        <h3 className="set-mono set-mono-dim mb-2">Report templates</h3>
-        <p className="text-xs text-set-dim mb-3">
-          Custom writing styles for this workspace — the instructions replace the built-in style
-          when selected at launch. Keep them concrete: sentence length, voice, tone, structure.
-        </p>
-        <div className="space-y-2 mb-3">
-          {templates.map((t) => (
-            <div key={t.id} className="flex items-center gap-2 text-sm border border-set-border rounded-lg px-3 py-2">
-              <span className="font-medium text-set-text flex items-center gap-1.5"><LayoutTemplate size={13} className="text-set-accent shrink-0" /> {t.name}</span>
-              <span className="text-xs text-set-dim truncate flex-1">{(t.instructions || '').slice(0, 80)}</span>
-              <button className="set-btn-ghost text-xs" onClick={() => setTemplates(templates.filter((x) => x.id !== t.id))}>Remove</button>
-            </div>
-          ))}
-          {templates.length === 0 && <p className="text-xs text-set-dim">No templates yet.</p>}
-        </div>
-        <input
-          className="set-input w-full mb-2" aria-label="Template name" placeholder="Template name (e.g. Field-service handbook)"
-          value={tplDraft.name}
-          onChange={(e) => setTplDraft({ ...tplDraft, name: e.target.value })}
-        />
-        <textarea
-          className="set-input w-full mb-2 min-h-[70px]" aria-label="Writing instructions" placeholder="Writing instructions — e.g. 'Numbered procedures. Present tense. Max 12 words per sentence. Every step starts with a verb. Include a safety note per section.'"
-          value={tplDraft.instructions}
-          onChange={(e) => setTplDraft({ ...tplDraft, instructions: e.target.value })}
-        />
-        <button
-          className="set-btn text-xs"
-          disabled={!tplDraft.name.trim() || !tplDraft.instructions.trim()}
-          onClick={async () => {
-            const next = [...templates, { id: crypto.randomUUID?.() ?? String(Math.random()).slice(2), ...tplDraft }];
-            setTemplates(next);
-            setTplDraft({ name: '', instructions: '' });
-            await api.patch(`/spaces/${spaceId}/settings`, { settings: { research: { templates: next } } });
-          }}
-        >
-          Add template
-        </button>
-      </div>
-      <p className="text-xs text-set-dim mt-3">
-        Polite-by-default: per-domain rate limits, robots.txt respected on direct fetches,
-        hard page/time budgets. No detection evasion, ever (PLAN.md).
-      </p>
     </div>
   );
 }

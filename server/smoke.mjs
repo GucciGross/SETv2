@@ -504,6 +504,35 @@ check('personal bot changes do not affect a workspace owner',
   JSON.stringify(relogin.json.user.mascot) === JSON.stringify(user.mascot));
 const settings = await call('PATCH', '/spaces/' + team.id + '/settings', { settings: { agentApprovals: true } });
 check('workspace settings update', settings.status === 200);
+const workspaceSettings = '/spaces/' + team.id + '/settings';
+const saveResearch = (research) => call('PATCH', workspaceSettings, { settings: { research } });
+const researchSettings = async () => (await call('GET', workspaceSettings)).json.settings.research;
+const reportTemplate = { id: 'shifts', name: 'Brief', instructions: 'Use numbered steps.' };
+const setupSaved = await saveResearch({
+  maxMinutes: 17, style: 'executive', firecrawlKey: 'fixture-only', firecrawlUrl: 'https://reader.example.invalid',
+});
+const templateSaved = await saveResearch({ templates: [reportTemplate] });
+const reportSetup = await researchSettings();
+check('template saves retain report settings and keep the configured key on the server',
+  setupSaved.status === 200 && templateSaved.status === 200 && reportSetup.maxMinutes === 17 &&
+  reportSetup.style === 'executive' && reportSetup.firecrawlConfigured && !('firecrawlKey' in reportSetup));
+token = reg.json.token;
+const memberSetup = await researchSettings();
+check('members can read report styles but only owners can change them',
+  memberSetup.templates[0].name === 'Brief' && !('firecrawlKey' in memberSetup) &&
+  (await saveResearch({ templates: [] })).status === 403);
+token = relogin.json.token;
+await saveResearch({ firecrawlUrl: 'https://other.example.invalid' });
+const switched = await researchSettings();
+check('changing the reader clears the previous key and keeps templates',
+  switched.firecrawlConfigured === false && switched.templates[0].id === reportTemplate.id);
+await saveResearch({ firecrawlKey: 'replacement-fixture' });
+await saveResearch({ templates: [] });
+const removed = await researchSettings();
+check('removing the last template preserves the replacement key and time limit',
+  removed.templates.length === 0 && removed.firecrawlConfigured && removed.maxMinutes === 17);
+await saveResearch({ firecrawlUrl: '', firecrawlKey: null, style: 'ste', maxMinutes: 25 });
+check('owners can explicitly clear a saved key', (await researchSettings()).firecrawlConfigured === false);
 
 
 // 19. work surfaces: demo space has all enabled
