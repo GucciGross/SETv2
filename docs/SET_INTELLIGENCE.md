@@ -9,6 +9,8 @@ Open **Home → SET Intelligence**. Search for a phrase such as "safety training
 
 On iPhone, use **Home → SET Intelligence** or **Search all workspace knowledge** in the Library. You can still filter by page title. **Review** lists maintenance items. **Index** shows progress and model settings for owners. Pull down to refresh.
 
+On iPhone, select **Open approved source** for a procedure or **Open cited page** for a regular page. If the release or text changed, search again. SET checks the citation before it shows the full page.
+
 See [pairing permissions](SET_CONNECT.md#pair-an-iphone) for trusted phones. The demo and legacy phone fixture do not use the search engine.
 
 ## What is searchable

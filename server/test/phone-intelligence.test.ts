@@ -6,6 +6,10 @@ const check = (path: string, method = 'GET', grant = false, owner = false) =>
 test('paired intelligence permissions are allowlisted, workspace scoped and role checked', () => {
   assert.ok(check('/intelligence'));
   assert.ok(check('/intelligence/ask', 'POST'));
+  assert.equal(check('/intelligence/source', 'POST'), '/spaces/:spaceId/intelligence/source');
+  assert.equal(check('/intelligence/source', 'GET', true, true), undefined);
+  assert.equal(check('/intelligence/source?all=1', 'POST', true, true), undefined);
+  assert.equal(phoneIntelligenceRoute('one', 'POST', '/spaces/two/intelligence/source', true, true), undefined);
   assert.ok(check('/intelligence/maintenance?offset=50'));
   for (const path of [
     '/intelligence/maintenance?offset=-1',

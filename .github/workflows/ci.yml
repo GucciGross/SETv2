@@ -20,7 +20,12 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: server/package-lock.json }
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            mobile/package-lock.json
       - run: npm ci
         working-directory: server
       - run: npm run h5p:verify
@@ -33,6 +38,9 @@ jobs:
         working-directory: server
       - run: npm test
         working-directory: server
+      - name: Test the phone client
+        working-directory: mobile
+        run: npm ci && npm run typecheck && node --test test/*.test.cjs
       - run: node --test examples/content/google-*.test.mjs
       - run: node --test scripts/ops/relay.test.mjs
       - run: DATABASE_URL=postgres://set:set@localhost:5432/set npm run migrate
@@ -63,6 +71,7 @@ jobs:
           SET_DISPOSABLE_TEST=1 SET_TEST_PORT=4000 node slack-workspace-smoke.mjs
           python3 -B -m unittest discover -s ../integrations/hermes-set -p test_plugin.py
           H5P_TEST_DATABASE=1 H5P_BROWSER_TEST=1 node h5p-smoke.mjs
+          SET_DISPOSABLE_TEST=1 SET_TEST_PORT=4000 node ../mobile/learning-smoke.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

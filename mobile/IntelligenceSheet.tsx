@@ -29,6 +29,8 @@ import {
   issue,
   lookup,
   reviewBody,
+  revisionLabel,
+  citedPage,
 } from './intelligence';
 
 type Tab = 'Ask' | 'Search' | 'Review' | 'Index';
@@ -289,8 +291,12 @@ function WorkspaceSheet({
     const save = () =>
       run(async () => {
         await call('/intelligence/review', reviewBody(source, decision));
-        if (tab === 'Search') await search('Search', text);
-        notify('Review saved for this revision.');
+        try {
+          if (tab === 'Search') await search('Search', text);
+          notify('Review saved for this revision.');
+        } catch {
+          notify('Review saved. Search again to refresh the results.');
+        }
         scroll.current?.scrollTo({ y: 0, animated: false });
       });
     if (decision === 'verified' || decision === 'superseded')
@@ -493,7 +499,7 @@ function WorkspaceSheet({
               </Card>
             ))}
             {result.sources.map((h) => (
-              <Card key={h.marker}>
+              <Card key={[h.id, h.revision, h.releaseId, h.marker].join(':')}>
                 <Label>
                   {h.kind} {h.locator ? ' · ' + h.locator : ''}
                 </Label>
@@ -502,18 +508,23 @@ function WorkspaceSheet({
                 </Text>
                 <Text style={s.note}>
                   {new Date(h.updatedAt).toLocaleDateString()} · {h.revision.slice(0, 8)}
-                  {h.verified ? ' · Verified' : ''}
                 </Text>
+                {!!revisionLabel(h) && (
+                  <Text style={[s.note, { fontWeight: '700', color: h.superseded ? p.accent : p.green }]}>
+                    {revisionLabel(h)}
+                  </Text>
+                )}
                 <Text selectable style={s.body}>
                   {h.excerpt}
                 </Text>
                 <Text style={s.note}>{h.reasons.join(' · ')}</Text>
-                {(h.kind === 'page' || h.kind === 'linked') && (
-                  <Original id={h.id} linked={h.kind === 'linked'} />
-                )}
+                {h.kind === 'page' && !h.superseded && <Original read={() => citedPage(call, h)}
+                  label={h.releaseId ? 'Open approved source' : 'Open cited page'} />}
+                {h.kind === 'linked' && <Original label="Open current note"
+                  read={async () => (await call<{ markdown: string }>('/memory-notes/' + h.id)).markdown} />}
                 {tab === 'Search' && info?.fullAccess && !['collection', 'linked'].includes(h.kind) && (
                   <Wrap>
-                    {['useful', 'irrelevant', ...(info.owner ? ['verified', 'superseded'] : [])].map((d) => (
+                    {['useful', 'irrelevant', ...(info.owner || info.verifySources ? ['verified', 'superseded'] : [])].map((d) => (
                       <Action
                         key={d}
                         label={d[0].toUpperCase() + d.slice(1)}
@@ -554,18 +565,18 @@ function WorkspaceSheet({
             {!busy && <Action label="Refresh review queue" onPress={() => run(() => fetchQueue(0))} />}
             {queue?.findings.length === 0 && <Text style={s.body}>No page issues detected.</Text>}
             {queue?.findings.map((f) => (
-              <Card key={f.id}>
+              <Card key={f.id + f.revision}>
                 <Label>{f.reason}</Label>
                 <Text style={s.body}>{f.title || 'Untitled'}</Text>
                 <Text style={s.note}>
                   {new Date(f.updated_at).toLocaleDateString()} · {f.revision.slice(0, 8)}
                 </Text>
-                <Original id={f.id} />
+                <ReviewPage id={f.id} />
                 {f.compare && (
                   <>
                     <Label>Compare with</Label>
                     <Text style={s.body}>{f.compare_title || 'Untitled'}</Text>
-                    <Original id={f.compare} />
+                    <ReviewPage key={f.compare} id={f.compare} />
                   </>
                 )}
               </Card>
@@ -584,25 +595,33 @@ function WorkspaceSheet({
     </SafeAreaView>
   );
 }
-function Original({ id, linked = false }: { id: string; linked?: boolean }) {
-  const s = useTheme(),
-    { session, space } = useWorkspace();
-  const [content, set] = useState<string>(),
-    [busy, lock] = useState(false);
+
+function ReviewPage({ id }: { id: string }) {
+  const { session } = useWorkspace();
+  return <Original label="Open page for review" read={async () => {
+    const { page } = await request(session, '/pages/' + id);
+    if (!page) throw Error('Page unavailable. Refresh the review queue.');
+    const note = page.superseded ? 'Superseded revision' : page.workingCopy ? 'Working copy' : '';
+    return (note ? note + ' · Check Home for approved procedures.\n\n' : '') + (page.markdown || 'No text content.');
+  }} />;
+}
+
+function Original({ label, read }: { label: string; read: () => Promise<string> }) {
+  const s = useTheme();
+  const [content, set] = useState<string>();
+  const [busy, lock] = useState(false);
+  const [error, report] = useState('');
   async function open() {
     if (content !== undefined) {
       set(undefined);
       return;
     }
     lock(true);
+    report('');
     try {
-      const data = await request(
-        session,
-        linked ? '/spaces/' + space.id + '/memory-notes/' + id : '/pages/' + id,
-      );
-      set((linked ? data.markdown : data.page.markdown) || 'No text content.');
+      set(await read() || 'No text content.');
     } catch (e) {
-      set(issue(e));
+      report(issue(e));
     } finally {
       lock(false);
     }
@@ -610,16 +629,13 @@ function Original({ id, linked = false }: { id: string; linked?: boolean }) {
   return (
     <>
       <Action
-        label={busy ? 'Loading…' : content === undefined ? 'Open current source' : 'Close source'}
+        label={busy ? 'Loading…' : content === undefined ? label : 'Close source'}
         onPress={open}
         disabled={busy}
         icon="doc.text"
       />
-      {content !== undefined && (
-        <Text selectable style={s.body}>
-          {content}
-        </Text>
-      )}
+      {!!error && <Text accessibilityRole="alert" style={s.note}>{error}</Text>}
+      {content !== undefined && <Text selectable style={s.body}>{content}</Text>}
     </>
   );
 }

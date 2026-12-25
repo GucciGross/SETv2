@@ -37,6 +37,40 @@ test('Search keeps the evidence and reviews only the exact source revision', asy
   assert.match(api.issue({ status: 403 }), /Full Intelligence/);
 });
 
+test('page citations keep their release and revision, with no fallback to editable text', async () => {
+  const hit = { id: 'guide', kind: 'page', revision: 'version-a', releaseId: 'approved', verified: true };
+  const approved = { id: hit.id, revision: hit.revision, releaseId: hit.releaseId };
+  assert.equal(api.revisionLabel(hit), 'Approved procedure');
+  assert.equal(await api.citedPage(async (path, body) => {
+    assert.equal(path, '/intelligence/source');
+    assert.deepEqual(body, approved);
+    return { source: { ...approved, markdown: 'Use the blue cart.' } };
+  }, hit), 'Use the blue cart.');
+  const old = { ...hit, superseded: true };
+  assert.equal(api.revisionLabel(old), 'Superseded revision');
+  await assert.rejects(api.citedPage(assert.fail, old), /Search again/);
+  await assert.rejects(api.citedPage(assert.fail, { ...hit, kind: 'linked' }), /Search again/);
+  for (const change of [{ id: 'other' }, { releaseId: null }, { revision: 'changed' }])
+    await assert.rejects(api.citedPage(async () => ({ source: { ...approved, ...change, markdown: 'Other text.' } }), hit), /Search again/);
+  const calls = [];
+  await assert.rejects(api.citedPage(async path => {
+    calls.push(path);
+    throw { status: 409 };
+  }, hit), { status: 409 });
+  assert.deepEqual(calls, ['/intelligence/source']);
+});
+
+test('unmanaged pages use the search revision and require no release', async () => {
+  const hit = { id: 'guide', kind: 'page', revision: 'version-b' };
+  assert.equal(api.revisionLabel(hit), '');
+  assert.equal(api.revisionLabel({ ...hit, verified: true }), 'Verified revision');
+  const text = await api.citedPage(async (_, body) => {
+    assert.equal(body.releaseId, null);
+    return { source: { ...body, markdown: 'Original' } };
+  }, hit);
+  assert.equal(text, 'Original');
+});
+
 test('invalid queries stay on device', async () => {
   for (const q of [' ', 'a', 'x'.repeat(501)]) {
     await assert.rejects(api.lookup(assert.fail, 'Ask', q), /2 to 500/);

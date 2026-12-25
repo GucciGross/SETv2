@@ -10,6 +10,7 @@ export type Source = {
   updatedAt: string;
   verified: boolean;
   superseded?: boolean;
+  releaseId?: string | null;
   reasons: string[];
 };
 type Flag = { left: number; right: number; type: string; reason: string };
@@ -38,6 +39,7 @@ export type IndexInfo = {
   owner: boolean;
   enabled: boolean;
   fullAccess: boolean;
+  verifySources?: boolean;
   state: {
     status: string;
     total: number;
@@ -144,6 +146,23 @@ export async function lookup(call: Call, mode: 'Ask' | 'Search', value: string) 
   };
 }
 export type Result = Awaited<ReturnType<typeof lookup>>;
+export function revisionLabel(source: Source) {
+  if (source.superseded) return 'Superseded revision';
+  if (source.releaseId) return 'Approved procedure';
+  return source.verified ? 'Verified revision' : '';
+}
+
+export async function citedPage(call: Call, hit: Source): Promise<string> {
+  if (hit.kind !== 'page' || hit.superseded) throw Error('Search again for the current source.');
+  const { id, revision, releaseId = null } = hit;
+  const { source } = await call<{
+    source: { id: string; revision: string; releaseId: string | null; markdown: string };
+  }>('/intelligence/source', { id, revision, releaseId });
+  if (!source || source.id !== id || source.revision !== revision || source.releaseId !== releaseId ||
+      typeof source.markdown !== 'string') throw Error('Couldn’t confirm this revision. Search again.');
+  return source.markdown;
+}
+
 export function reviewBody(source: Source, decision: string) {
   const { kind, id, revision } = source;
   return { kind, id, revision, decision };

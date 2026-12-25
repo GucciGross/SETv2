@@ -46,6 +46,27 @@ export function intelligenceRoutes(app: FastifyInstance) {
       }
     });
   }
+  // A search citation refers to published guidance, which may differ from
+  // the editable page. A later release can reuse exactly the same text.
+  app.post(path + '/source', async (req, reply) => {
+    const { spaceId } = req.params as { spaceId: string };
+    if (!(await requireSpace(req, reply, spaceId, 'viewer', 'aiUse'))) return;
+    const { id, revision, releaseId } = z.object({
+      id: z.string().uuid(),
+      revision: z.string().regex(/^[a-f0-9]{32}$/),
+      releaseId: z.string().uuid().nullable(),
+    }).strict().parse(req.body);
+    reply.header('Cache-Control', 'no-store');
+    const source = await one(
+      `SELECT id, revision, release_id AS "releaseId", markdown
+       FROM guidance_pages
+       WHERE space_id=$1 AND id=$2 AND NOT is_template AND NOT superseded
+         AND revision=$3 AND release_id IS NOT DISTINCT FROM $4::uuid`,
+      [spaceId, id, revision, releaseId],
+    );
+    if (!source) return reply.code(409).send({ error: 'This source changed or is unavailable. Search again.' });
+    return { source };
+  });
   app.post(path + '/ask', async (req, reply) => {
     const { spaceId } = req.params as { spaceId: string };
     if (!(await requireSpace(req, reply, spaceId, 'viewer', 'aiUse'))) return;

@@ -15,7 +15,13 @@ Home orders required work, scheduled checks and missed windows using the same ru
 
 Home and page copies show when they were saved. They can be up to 24 hours old. Open Connect to review pending notes, edits and conflicts for this workspace. When the phone reconnects, it checks membership before sending anything. The server also checks page access, the original revision, the current release and the retry key. If an edit is blocked, copy it, open the latest page, compare the two versions and apply the changes you want. Discard the local draft only after checking the result. Older queued edits without release information require the same manual review.
 
-With local signup open on a fresh disposable loopback stack, run `SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 node mobile/learning-smoke.cjs` from the repository root. Substitute the port for your test stack. It writes two synthetic accounts, pairs and revokes a test phone, creates two releases and tests a personal acknowledgement. Run `scripts/qa/procedure-change/lessons.py` under the same conditions to exercise an unchanged offline source across release replacement. Never point either check at a shared or live instance. The Node tests exercise SQLite statements with a simulated key store. A real device is needed to validate SQLCipher, native controls and sharing.
+With local signup open on a fresh disposable loopback stack, run `SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 node mobile/learning-smoke.cjs` from the repository root. Substitute the port for your test stack. It writes two synthetic accounts, pairs and revokes a test phone, creates two releases and tests a personal acknowledgement. It also checks a citation after an unpublished edit and after a new release. Run `scripts/qa/procedure-change/lessons.py` under the same conditions to exercise an unchanged offline source across release replacement. Never point either check at a shared or live instance. The Node tests exercise SQLite statements with a simulated key store. A real device is needed to validate SQLCipher, native controls and sharing.
+
+## Check a cited page
+
+In **SET Intelligence**, select **Open approved source** for a procedure or **Open cited page** for a regular page. SET checks the workspace, release and revision before it shows the text. If a page changed, search again. Keep the app and the server up to date.
+
+A **Superseded revision** is for historical reference. In **Review**, the page can be a working copy. Check Home for your current assignment.
 
 ## Pair an iPhone
 

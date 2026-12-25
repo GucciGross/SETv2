@@ -26,6 +26,7 @@ async function request(user, path, body, method = body ? 'POST' : 'GET') {
   if (!response.ok) throw Error(method + ' ' + path + ' returned ' + response.status);
   return response.json();
 }
+const intelligence = load('../intelligence.ts', {});
 const mobile = load('../learning.ts', {
   '../web/src/lib/homeAgenda': agenda, '../web/src/lib/learningCalendar': calendar, './session': { request },
   './offline': { cached: async (s, path, project = x => x) => project(await request(s, path)) },
@@ -59,6 +60,23 @@ async function run() {
   assert.equal(selected.procedure.releaseId, first.id);
   const text = await mobile.loadLesson(paired, space.id, selected.procedure);
   assert.match(text.lesson.markdown, /cart A/);
+  const call = (path, body) => request(paired, prefix + path, body);
+  const search = async () => (await intelligence.lookup(call, 'Search', 'cart choice')).sources
+    .find(hit => hit.kind === 'page' && hit.id === doc.id);
+  const cited = await search();
+  assert.equal(cited.releaseId, first.id);
+  const copy = '/v1' + prefix + '/documents/' + doc.id;
+  const live = await request(owner, copy);
+  await request(owner, copy, { revision: live.revision, markdown: 'Unpublished cart Z.' }, 'PATCH');
+  assert.equal((await request(owner, copy)).workingCopy, true);
+  const approved = await intelligence.citedPage(call, cited);
+  assert.match(approved, /cart A/);
+  assert.doesNotMatch(approved, /cart Z/);
+  await assert.rejects(intelligence.citedPage(call, { ...cited, releaseId: null }), { status: 409 });
+  await assert.rejects(intelligence.citedPage(call, { ...cited, releaseId: randomUUID() }), { status: 409 });
+  await assert.rejects(request(paired, '/spaces/' + randomUUID() + '/intelligence/source',
+    { id: cited.id, revision: cited.revision, releaseId: first.id }), { status: 403 });
+  console.log('PASS Paired search opened the approved revision after a working edit. Wrong releases and workspaces denied.');
   const detail = tasks + '/' + first.id;
   await assert.rejects(mobile.acknowledge(paired, space.id, selected.procedure, text));
   await assert.rejects(request(paired, detail, { stage: 'ack' }), { status: 403 });
@@ -77,6 +95,10 @@ async function run() {
   assert.equal(JSON.stringify(data).includes('Which cart'), false);
   console.log('PASS Explicit online acknowledgement. Paired read excludes questions and feedback.');
   const replacement = await assign('Select cart B for this return.');
+  await assert.rejects(intelligence.citedPage(call, cited), { status: 409 });
+  const updated = await search();
+  assert.equal(updated.releaseId, replacement.id);
+  assert.match(await intelligence.citedPage(call, updated), /cart B/);
   await assert.rejects(mobile.acknowledge(learner, space.id, selected.procedure, reading));
   assert.equal((await request(paired, tasks + '/' + replacement.id)).task.lessonsDone, 0);
   const { rows } = await mobile.loadHome(paired, space.id);
@@ -84,6 +106,7 @@ async function run() {
   assert.ok(rows.some(row => row.kind === 'record' && row.detail.includes('Acknowledged')));
   await request(reader, connect + '/devices/' + paired.connection.device, undefined, 'DELETE');
   await assert.rejects(request(paired, tasks), { status: 401 });
+  await assert.rejects(intelligence.citedPage(call, updated), { status: 401 });
   console.log('PASS Active assignment updated. Earlier acknowledgement isolated. Revoked phone denied.');
 }
 run().catch(error => { console.error(error.message, error.stack.split('\n').slice(1, 3).join('\n')); process.exitCode = 1; });

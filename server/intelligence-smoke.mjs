@@ -66,18 +66,28 @@ try {
     ).id;
   const a = await create('Training deadline', 'Safety training is required within 30 days.');
   await create('Previous policy', 'Safety training is required within 14 days.');
-  await create('Private safety training', 'Safety training is required within 60 days.', other);
+  const outside = await create('Private safety training', 'Safety training is required within 60 days.', other);
   const query = { query: 'safety training' };
   const result = await call(query);
   assert.equal(result.hits.length, 2);
   assert.equal(result.evidence.confidence, 'conflicting');
   const { kind, id, revision } = result.hits.find((h) => h.id === a);
+  const citation = { id, revision, releaseId: null };
+  assert.deepEqual((await call(citation, '/source', viewer)).source, {
+    ...citation, markdown: 'Safety training is required within 30 days.',
+  });
+  const foreign = await one('SELECT id,revision FROM guidance_pages WHERE space_id=$1 AND id=$2', [other, outside]);
+  for (const wrong of [{ ...foreign, releaseId: null }, { ...citation, releaseId: randomUUID() }]) {
+    const unavailable = await call(wrong, '/source', viewer, 409);
+    assert.equal(unavailable.source, undefined);
+  }
   const decision = { kind, id, revision, decision: 'verified' };
   await call(decision, '/review', viewer, 403);
   await call(decision, '/review');
   assert.ok((await call(query)).hits.find((h) => h.id === a).verified);
   await q("UPDATE pages SET markdown='Safety training is required within 45 days.' WHERE id=$1", [a]);
   await call(decision, '/review', userId, 409);
+  await call(citation, '/source', viewer, 409);
   assert.equal((await call(query)).hits.find((h) => h.id === a).verified, false);
   const collection = (
     await one("INSERT INTO knowledge_collections(space_id,name) VALUES($1,'restricted') RETURNING id", [
@@ -117,7 +127,7 @@ try {
   assert.equal((await invoke(codex, query)).hits.length, 2);
   assert.equal((await getTool(tool.name).run(query, ctx)).result.hits.length, 2);
   for (const client of ['Hermes', 'Codex']) {
-    const { access_token } = await issueTokenPair(userId, spaceId, client, 'mcp:read');
+    const { access_token, installation_id } = await issueTokenPair(userId, spaceId, client, 'mcp:read');
     const rpc = async (method, params = {}) => {
       const res = await app.inject({
         url: '/api/mcp',
@@ -136,7 +146,13 @@ try {
     assert.ok((await rpc('tools/list')).tools.some((t) => t.name === 'search_intelligence'));
     const find = async (name, args) =>
       JSON.parse((await rpc('tools/call', { name, arguments: args })).content[0].text);
-    assert.equal((await find('search_intelligence', secret)).hits.length, client === 'Hermes' ? 1 : 0);
+    // A new sign-in cannot inherit collection access from a namesake.
+    assert.notEqual(installation_id, client === 'Hermes' ? hermes : codex);
+    assert.equal((await find('search_intelligence', secret)).hits.length, 0);
+    if (client === 'Hermes') {
+      await q("INSERT INTO collection_grants VALUES($1,$2,$3,'agent')", [collection, role, installation_id]);
+      assert.equal((await find('search_intelligence', secret)).hits.length, 1);
+    }
     assert.equal((await find('search_intelligence', query)).hits.length, 2);
     assert.equal((await find('intelligence_status', {})).status, 'disabled');
     assert.equal((await find('ask_intelligence', query)).mode, 'conflicting');
@@ -319,6 +335,11 @@ try {
     0,
   );
   console.log('Embedding batches, reranking, stale vector exclusion and offline fallback passed');
+  const archived = await create('Previous desk checklist', 'Legacy procedure');
+  const version = await one('SELECT id, revision FROM guidance_pages WHERE space_id=$1 AND id=$2', [spaceId, archived]);
+  await call({ ...version, kind: 'page', decision: 'superseded' }, '/review');
+  await call({ ...version, releaseId: null }, '/source', viewer, 409);
+  console.log('Cited text requires the current workspace, revision and release. Superseded pages denied.');
 } finally {
   await app.close();
   await pool.end();

@@ -18,7 +18,7 @@ export function phoneIntelligenceRoute(
     if (full && owner && ['/intelligence/models', '/ai/detect-local'].includes(suffix)) return route + suffix;
   }
   if (method === 'POST') {
-    if (['/intelligence', '/intelligence/ask'].includes(suffix)) return route + suffix;
+    if (['/intelligence', '/intelligence/ask', '/intelligence/source'].includes(suffix)) return route + suffix;
     if (full && suffix === '/intelligence/review') return route + suffix;
     if (
       full &&
