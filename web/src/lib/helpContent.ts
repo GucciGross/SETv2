@@ -414,6 +414,12 @@ A disabled tool is also unavailable through the API.
     id: 'llm',
     title: 'AI providers',
     md: `
+### Search workspace knowledge
+
+Open **Home → SET Intelligence**. **Search** finds passages. **Ask** returns an answer with numbered sources when your role allows it. Open a source to check the wording. The evidence score measures source support. Check for conflicting or superseded instructions before acting.
+
+To set up local search on a self-host, open **Settings → Intelligence → Enable SET Local**. Then choose **Try search**. Local answers quote your sources. A workspace owner or a member with permission can change the models under **Search models**.
+
 ### Personal Codex connection
 
 On a trusted self-host, open **Settings → AI Providers → Sign in with ChatGPT**. Enter the device code only on the sign-in page. Choose **Use Codex for my Copilot** when connected. Prompts and relevant workspace content go to OpenAI. The server stores your credentials in your private Codex directory.

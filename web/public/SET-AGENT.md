@@ -160,7 +160,11 @@ For an assigned source question, follow the specified page and notebook IDs. Use
 
 1. For a known document, start with `recall_memory`. Recheck known IDs with `pageId`. For a broader question, use `search_intelligence` for ranked sources or `ask_intelligence` for an answer. Check `intelligence_status` for indexing coverage.
 2. Read the source before relying on a snippet. Use `read_page` with the page ID as `ref` for current guidance, `read_document` for the editable copy, `search_knowledge` for notebook passages and `search_indexed_files` for files or transcript timestamps. Check authorized collections separately.
-3. Cite the source title, returned link, revision or update time and locator when available. Distinguish indexing progress from answer confidence. Report percentages only when grounded in the result. If sources conflict, show the disagreement and what remains uncertain. A live page can differ from an assigned course edition.
+3. Cite the title, link, revision or update time and locator when available. A live page can differ from an assigned course edition.
+
+Read the `mode` field in each `ask_intelligence` result. Quote `extractive` passages. Check `generated` claims against the numbered sources. For `conflicting` results, show both passages. For `insufficient` evidence, say what is missing.
+
+`confidencePercentage` measures source support. `indexingPercentage` tracks coverage. Neither measures the probability of a correct answer.
 
 ```json
 {"name":"search_intelligence","arguments":{"query":"opening checklist","limit":5}}
