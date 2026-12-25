@@ -192,6 +192,55 @@ with sync_playwright() as p:
         else:
             expect(main.get_by_text('A workspace owner can pair', exact=False)).to_be_visible()
             expect(setup).to_have_count(0)
+        # Workspace settings must reflect grants and preserve the typed confirmation.
+        account_deletes, exports = [], []
+        page.on('request', lambda r: account_deletes.append(r) if r.method == 'DELETE' and r.url.endswith('/users/me') else None)
+        page.on('download', lambda d: exports.append(d.suggested_filename))
+        page.route('**/api/spaces', lambda r: r.fulfill(json={
+            'spaces': [{'id': space, 'name': 'Field Guide', 'kind': 'team', 'role': role, 'permissions': []}]}))
+        page.route('**/api/spaces/*/templates', lambda r: r.fulfill(json={'templates': [{'id': 'daily', 'title': 'Handover'}]}))
+        page.route('**/api/spaces/*/templates/export', lambda r: r.fulfill(status=503, json={'error': 'Offline'}))
+        def markdown(route):
+            assert route.request.headers.get('authorization') == 'Bearer fixture-only'
+            route.fulfill(content_type='text/markdown', body='# Example page')
+        page.route('**/api/spaces/*/export.md', markdown)
+        page.set_viewport_size({'width': 1280 if owner else 360, 'height': 880})
+        page.goto(root + '/settings?tab=workspace', wait_until='domcontentloaded')
+        controls = main.get_by_role('region', name='Workspace', exact=True)
+        approvals = controls.get_by_role('checkbox', name='Require approval before Copilot')
+        expect(approvals).to_be_visible()
+        download = controls.get_by_role('button', name='All pages as Markdown')
+        if owner:
+            expect(approvals).to_be_enabled()
+            expect(controls.get_by_label('Template for daily notes')).to_be_visible()
+            controls.get_by_role('button', name='Export template kit').click()
+            expect(controls.get_by_role('alert')).to_contain_text('Couldn’t download')
+            with page.expect_download() as exported:
+                download.click()
+            assert exported.value.suggested_filename.endswith('.md')
+            assert exported.value.path().read_bytes() == b'# Example page' and len(exports) == 1
+            expect(controls.get_by_role('alert')).to_have_count(0)
+        else:
+            expect(approvals).to_be_disabled()
+            expect(download).to_have_count(0)
+            expect(controls.get_by_role('button', name='Save template')).to_have_count(0)
+        capture(page, 'workspace-' + role)
+        controls.get_by_role('button', name='Delete account…').click()
+        confirm = page.get_by_role('dialog', name='Delete your account?')
+        remove = confirm.get_by_role('button', name='Delete account', exact=True)
+        phrase = confirm.get_by_label('Type DELETE to confirm')
+        phrase.fill('delete')
+        expect(remove).to_be_disabled()
+        capture(page, 'delete-dialog-' + role)
+        phrase.fill('DELETE')
+        expect(remove).to_be_enabled()
+        phrase.press('Escape')
+        expect(confirm).to_have_count(0)
+        controls.get_by_role('button', name='Delete account…').click()
+        expect(phrase).to_have_value('')
+        expect(remove).to_be_disabled()
+        confirm.get_by_role('button', name='Cancel').click()
+        assert not account_deletes
         assert not errors, errors
         page.close()
     # Use browser touch input. A canvas pan must never pull the surrounding

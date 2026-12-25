@@ -103,7 +103,9 @@ export default function HomeAgenda({ agenda, spaceId, focus, due = 0 }: {
         <CheckCircle2 className="mt-1 shrink-0 text-set-ok" aria-hidden size={20} />
         <div>
           <h2 className="text-lg font-semibold">Required work complete</h2>
-          <p className="mt-1 text-sm text-set-dim">Your completed assignments are in My Tasks.</p>
+          <Link to={`/app/space/${spaceId}/tasks`} className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-set-accent hover:underline">
+            View completed assignments <ArrowRight size={15} aria-hidden />
+          </Link>
         </div>
       </section>}
     {hasMore && <div className="min-w-0 space-y-3">

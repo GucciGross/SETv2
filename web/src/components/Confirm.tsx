@@ -17,6 +17,8 @@ export interface ConfirmOptions {
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  /** If present, require an exact, case-sensitive match before enabling confirmation. */
+  confirmText?: string;
 }
 
 let current: ((v: boolean) => void) | null = null;
@@ -34,6 +36,7 @@ export function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
 export function ConfirmHost() {
   const [opts, setOpts] = useState<ConfirmOptions | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const [entry, setEntry] = useState('');
   const id = useId();
 
   useLayoutEffect(() => {
@@ -52,6 +55,7 @@ export function ConfirmHost() {
   const settle = (v: boolean) => {
     // Close before React detaches the dialog so the browser can restore focus.
     dialog.current?.close();
+    setEntry('');
     setOpts(null);
     current?.(v);
     current = null;
@@ -73,12 +77,18 @@ export function ConfirmHost() {
             {opts.body && <p id={`${id}-body`} className="text-xs text-set-dim mt-1 leading-relaxed">{opts.body}</p>}
           </div>
         </div>
+        {opts.confirmText && <label className="mt-4 block text-sm">
+          Type <strong>{opts.confirmText}</strong> to confirm
+          <input className="set-input mt-1 min-h-11 max-md:text-base" autoComplete="off" autoCapitalize="off" spellCheck={false}
+            value={entry} onChange={e => setEntry(e.target.value)} />
+        </label>}
         <div className="flex gap-2 mt-4">
           {/* The first focusable action is safe to activate with Enter. */}
           <button type="button" className="flex-1 set-btn text-sm py-2 max-md:min-h-11" onClick={() => settle(false)}>
             {opts.cancelLabel ?? 'Cancel'}
           </button>
-          <button type="button" className={`flex-1 text-sm py-2 rounded-xl transition-colors max-md:min-h-11 ${opts.danger ? 'border border-set-err/40 text-set-err hover:bg-set-err/10' : 'set-btn-primary'}`} onClick={() => settle(true)}>
+          <button type="button" className={`flex-1 text-sm py-2 rounded-xl transition-colors max-md:min-h-11 ${opts.danger ? 'border border-set-err/40 text-set-err hover:bg-set-err/10' : 'set-btn-primary'}`} disabled={!!opts.confirmText && entry !== opts.confirmText}
+            onClick={() => settle(true)}>
             {opts.confirmLabel ?? 'Confirm'}
           </button>
         </div>

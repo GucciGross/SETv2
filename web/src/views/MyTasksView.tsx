@@ -168,10 +168,14 @@ function Tasks({ spaceId }: { spaceId: string }) {
               <button className="set-btn-ghost shrink-0 flex items-center gap-1.5 min-h-11" disabled={!!pending || loading}
                 ref={undoButton} onClick={() => void setChecked(undo, false)}><RotateCcw size={14} />Undo</button>
             </div>}
-            {!tasks.length ? <p className="flex items-start gap-2 py-5 text-sm text-set-dim">
-              {!term && <CheckSquare size={17} className="mt-0.5 shrink-0" aria-hidden />}
-              {term ? 'No tasks match this filter.' : 'No open page tasks in this workspace.'}
-            </p> : <ul className="mt-2 divide-y divide-set-border">
+            {!tasks.length ? <div className="flex flex-wrap items-center gap-x-3 py-4 text-sm">
+              <p role="status" className="flex items-center gap-2 text-set-dim">
+                {!term && <CheckSquare size={17} className="shrink-0" aria-hidden />}
+                {term ? 'No tasks match this filter.' : 'No open page tasks in this workspace.'}
+              </p>
+              {term && <button type="button" className="min-h-11 font-medium text-set-accent underline"
+                onClick={() => { setQuery(''); filter.current?.focus(); }}>Clear filter</button>}
+            </div> : <ul className="mt-2 divide-y divide-set-border">
               {tasks.map(task => (
                 <li key={`${task.pageId}-${task.index}`} className="flex items-start gap-1 py-2">
                   {canEdit && <button className="grid place-items-center -ml-2 shrink-0 size-11 rounded-lg text-set-dim hover:bg-set-panel2 hover:text-set-accent motion-safe:active:scale-95"

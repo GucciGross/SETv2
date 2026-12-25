@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Bell, Users, CalendarClock, MessageSquare, CheckCheck } from 'lucide-react';
+import { Bell, Users, CalendarClock, MessageSquare, CheckCheck, Settings2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { dueInfo } from '../lib/learningPaths';
 import { inboxChanged, notificationLabel, notificationTarget, type Notification } from '../lib/notifications';
@@ -88,16 +88,22 @@ export default function Notifications() {
               </button>
             )}
           </div>
-          {spaceId && <Link to={'/app/space/' + spaceId + '/inbox'} onClick={() => setOpen(false)}
-            className="flex min-h-11 items-center border-b border-set-border px-2 text-sm font-medium text-set-accent hover:underline">
-            Open workspace inbox
-          </Link>}
+          {spaceId && <div className="flex items-center justify-between border-b border-set-border">
+            <Link to={'/app/space/' + spaceId + '/inbox'} onClick={() => setOpen(false)}
+              className="flex min-h-11 items-center px-2 text-sm font-medium text-set-accent hover:underline">
+              Open workspace inbox
+            </Link>
+            <Link to={'/app/space/' + spaceId + '/settings?tab=notifications'} onClick={() => setOpen(false)}
+              aria-label="Notification settings" title="Notification settings" className="set-btn-ghost grid size-11 shrink-0 place-items-center">
+              <Settings2 size={17} aria-hidden />
+            </Link>
+          </div>}
           {markFailed && <p role="alert" className="p-2 text-sm">Could not mark notifications as read. Try again.</p>}
           {loading && !data && <p role="status" className="p-2 text-sm text-set-dim">Loading notifications…</p>}
           {error && <p role="alert" className="p-2 text-sm">Could not load notifications.
             <button className="set-btn-ghost min-h-11 underline" disabled={loading} onClick={reload}>Retry</button>
           </p>}
-          {data && !items.length && <p className="text-sm text-set-dim p-2">No notifications yet.</p>}
+          {!error && data && !items.length && <p className="text-sm text-set-dim p-2">No notifications yet.</p>}
           {items.map(n => {
             const Icon = icons[n.type] ?? Bell;
             const p = n.payload;

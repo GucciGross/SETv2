@@ -85,9 +85,9 @@ function Learning({ userId, spaceId }: { userId: string; spaceId: string }) {
               </div>
             </div>
             <h3 className="set-display mt-4 text-2xl sm:text-3xl">{focus?.title ?? (agenda.finished ? 'All caught up' : 'Choose a learning path')}</h3>
-            <p className="mt-2 text-sm leading-relaxed text-set-dim">{focus?.detail ?? 'Explore lessons from your workspace or revisit a topic below.'}
-              {focus?.timeLabel && <span className={focus.late ? 'text-set-err' : ''}> · {focus.timeLabel}</span>}
-            </p>
+            {focus && <p className="mt-2 text-sm leading-relaxed text-set-dim">{focus.detail}
+              {focus.timeLabel && <span className={focus.late ? 'text-set-err' : ''}> · {focus.timeLabel}</span>}
+            </p>}
             {focus?.progress && focus.progress[1] > 0 && <div role="progressbar" className="mt-3 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-set-text/10"
               aria-label="Lesson progress" aria-valuenow={focus.progress[0]} aria-valuemin={0} aria-valuemax={focus.progress[1]}>
               <div className="h-full rounded-full bg-set-accent" style={{ width: 100 * focus.progress[0] / focus.progress[1] + '%' }}/>
@@ -110,7 +110,7 @@ function Learning({ userId, spaceId }: { userId: string; spaceId: string }) {
     {ready && practice && focus?.source !== 'practice' && <PracticeLink spaceId={spaceId} practice={practice}/>}
     <section aria-labelledby="topic-heading" className="mt-7">
       <h2 id="topic-heading" className="text-xl font-semibold">Topic progress</h2>
-      <p className="mt-1 text-sm leading-relaxed text-set-dim">Based on current evidence for each page. Completing a lesson alone doesn’t show mastery.</p>
+      <p className="mt-1 text-sm leading-relaxed text-set-dim">Lesson completion alone doesn’t show mastery.</p>
       {evidence.error ? <Retry label="topic progress" retry={evidence.reload}/>
         : evidence.data ? <Topics spaceId={spaceId} mastery={evidence.data.mastery}/>
         : <p role="status" className="mt-4">Loading topics…</p>}
@@ -128,7 +128,7 @@ function Topics({ spaceId, mastery }: { spaceId: string; mastery: Record<string,
   const [limit, show] = useState(8);
   const all = [...grouped.decaying, ...grouped.learning, ...grouped.mastered];
   const visible = filter === 'all' ? all : grouped[filter];
-  if (!all.length) return <p className="mt-4 text-sm">Open a lesson, try a quiz or review flashcards linked to a page to see it here.</p>;
+  if (!all.length) return <p className="mt-4 text-sm">Topics appear after a lesson, quiz or flashcard review.</p>;
   const labels = { all: 'All', ...topics };
   return <>
     <div className="mt-3 flex flex-wrap gap-x-4 border-b border-set-border text-sm sm:gap-x-6" role="group" aria-label="Filter topics">

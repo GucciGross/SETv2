@@ -1,4 +1,5 @@
 import RemoteAccess from '../components/RemoteAccess';
+import NotificationSettings from '../components/NotificationSettings';
 import ResearchSettings from '../components/ResearchSettings';
 import SystemHealth from '../components/SystemHealth';
 import AccountSecurity from '../components/AccountSecurity';
@@ -7,11 +8,11 @@ import { KeyRound, UserCog } from 'lucide-react';
 import ModelSettings from '../components/ModelSettings';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
-import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
 import { pageDrafts } from '../lib/pageDrafts';
-import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Bot, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, MonitorSmartphone, Copy, Terminal, HeartPulse, Camera, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, CloudSun, RefreshCw, Sun, ChevronDown, type LucideIcon } from 'lucide-react';
+import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Bot, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, MonitorSmartphone, Copy, Terminal, HeartPulse, Camera, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, RefreshCw, Sun, ChevronDown, type LucideIcon } from 'lucide-react';
 import { useApp } from '../stores/app';
 import { CloudBilling } from '../components/CloudSubscription';
 import Mascot from '../components/Mascot';
@@ -150,7 +151,7 @@ export default function SettingsView() {
           {tab === 'research' && <ResearchSettings key={spaceId} spaceId={spaceId!} owner={owner} />}
           {tab === 'companion' && <CompanionTab spaceId={spaceId!} />}
           {tab === 'clipper' && <ClipperTab />}
-          {tab === 'notifications' && <NotificationsTab />}
+          {tab === 'notifications' && <NotificationSettings key={spaceId} />}
           {tab === 'billing' && <>
             <CloudBilling spaceId={spaceId!} />
             <BillingTab key={spaceId} spaceId={spaceId!} />
@@ -1056,160 +1057,174 @@ function WorkspaceTab({ spaceId }: { spaceId: string }) {
     void pageDrafts(spaceId).config().then(c => setConfigured(c.googleConfigured))
       .catch(() => setConfigured(null));
   }, [spaceId, space?.role, space?.permissions]);
-  const [settings, setSettings] = useState<any>({});
-  const [templates, setTemplates] = useState<any[]>([]);
+  const owner = space?.role === 'owner';
+  const canExport = owner || !space?.permissions || space.permissions.includes('export');
+  const editTemplates = owner || space?.role === 'editor' || space?.permissions?.includes('templates');
+  const prefs = useApiResource<{ settings: Partial<Record<GoogleSetting, boolean>> & {
+    dailyTemplateId?: string | null; agentApprovals?: boolean;
+  } }>(`/spaces/${spaceId}/settings`);
+  const catalog = useApiResource<{ templates: { id: string; title: string }[] }>(`/spaces/${spaceId}/templates`);
+  const templates = catalog.data?.templates ?? [];
+  const settings = prefs.data?.settings ?? {};
   const [tplTitle, setTplTitle] = useState('');
   const [tplMd, setTplMd] = useState('');
-
-  const load = async () => {
-    setSettings((await api.get(`/spaces/${spaceId}/settings`)).settings);
-    setTemplates((await api.get(`/spaces/${spaceId}/templates`)).templates);
-  };
-  useEffect(() => {
-    load();
-  }, [spaceId]);
+  const [templateProblem, setTemplateProblem] = useState('');
+  const [changing, setChanging] = useState(false);
+  const [downloading, setDownloading] = useState('');
+  const [downloadError, setDownloadError] = useState('');
 
   const patch = async (changes: Record<string, unknown>) => {
     setSaving(true);
     try {
       await api.patch(`/spaces/${spaceId}/settings`, { settings: changes });
-      setSettings((previous: object) => ({ ...previous, ...changes }));
+      prefs.update(previous => ({ settings: { ...previous.settings, ...changes } }));
     } catch { toast('Could not save workspace settings.', 'error'); }
     finally { setSaving(false); }
   };
 
-  const exportZip = async () => {
-    const res = await api.raw(`/spaces/${spaceId}/export.zip`);
-    if (!res.ok) return toast('Export failed', 'error');
-    const blob = await res.blob();
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `set-export-${space?.name?.replace(/[^\w.-]+/g, '_') ?? 'workspace'}.zip`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
+  async function download(format: 'zip' | 'md' | 'templates') {
+    if (downloading) return;
+    setDownloading(format);
+    setDownloadError('');
+    try {
+      const route = format === 'templates' ? 'templates/export' : 'export.' + format;
+      const res = await api.raw(`/spaces/${spaceId}/${route}`);
+      if (!res.ok) throw new ApiError(res.status, 'Export failed');
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(await res.blob());
+      link.download = format === 'templates' ? 'set-template-kit.json'
+        : `set-export-${space?.name?.replace(/[^\w.-]+/g, '_') ?? 'workspace'}.${format}`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (err) {
+      setDownloadError(err instanceof ApiError && [403, 404].includes(err.status)
+        ? 'Export unavailable. Check your workspace access.' : 'Couldn’t download the export. Check your connection and try again.');
+    } finally {
+      setDownloading('');
+    }
+  }
 
   const deleteAccount = async () => {
-    if (prompt('This permanently deletes your account, and any workspace you are the sole owner of (all pages, notebooks, databases). Shared workspaces keep their content.\n\nType DELETE to confirm:') !== 'DELETE') return;
-    await api.del('/users/me');
-    logout();
-    window.location.href = '/';
+    if (!await confirmDialog({
+      title: 'Delete your account?',
+      body: 'This permanently deletes your account and all pages, notebooks and databases in workspaces you own alone. Shared workspaces keep their content.',
+      danger: true, confirmText: 'DELETE', confirmLabel: 'Delete account',
+    })) return;
+    try {
+      await api.del('/users/me');
+      logout();
+      window.location.href = '/';
+    } catch {
+      toast('Couldn’t confirm account deletion. Check your connection and sign-in before retrying.', 'error');
+    }
   };
 
-  return (
-    <div className="space-y-4">
-      <div className="set-card p-4 flex flex-wrap items-center gap-3">
-        <div className="flex-1 min-w-[220px]">
-          <div className="font-semibold">Export workspace</div>
-          <div className="text-xs text-set-dim">One zip: every page as Markdown (wiki links intact, re-importable), every database as CSV, every notebook's sources + a .bib.</div>
-        </div>
-        <button className="set-btn text-sm flex items-center gap-1.5" onClick={exportZip}><Download size={13} /> Export workspace (.zip)</button>
+  async function changeTemplates(file?: File) {
+    if (changing || (!file && !tplTitle.trim())) return;
+    setChanging(true);
+    setTemplateProblem('');
+    try {
+      if (file) {
+        const kit = JSON.parse(await file.text());
+        const result = await api.post(`/spaces/${spaceId}/templates/import`, kit);
+        toast(`Imported ${result.created} ${result.created === 1 ? 'template' : 'templates'}.`, 'ok');
+      } else {
+        await api.post(`/spaces/${spaceId}/templates`, { title: tplTitle.trim(), markdown: tplMd });
+        setTplTitle('');
+        setTplMd('');
+        toast('Template saved.', 'ok');
+      }
+      catalog.reload();
+    } catch (error) {
+      setTemplateProblem(error instanceof SyntaxError || file && error instanceof ApiError && error.status === 400
+        ? 'Choose a SET template kit in JSON format.'
+        : 'Couldn’t confirm the change. Check the template list before trying again.');
+      catalog.reload();
+    } finally {
+      setChanging(false);
+    }
+  }
+
+  return <div className="space-y-4">
+    {canExport && <section className="set-card p-4" aria-labelledby="workspace-export">
+      <h3 className="font-semibold" id="workspace-export">Export workspace</h3>
+      <p className="mt-1 text-sm text-set-dim">The ZIP includes pages, database CSVs, notebook source text and bibliographies.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button className="set-btn inline-flex min-h-11 items-center gap-1.5" disabled={!!downloading} onClick={() => download('zip')}>
+          <Download size={15} aria-hidden />{downloading === 'zip' ? 'Preparing ZIP…' : 'Download ZIP'}
+        </button>
+        <button className="set-btn inline-flex min-h-11 items-center gap-1.5" disabled={!!downloading} onClick={() => download('md')}>
+          <Download size={15} aria-hidden />{downloading === 'md' ? 'Preparing Markdown…' : 'All pages as Markdown'}
+        </button>
+        <button className="set-btn inline-flex min-h-11 items-center gap-1.5" disabled={!!downloading} onClick={() => download('templates')}>
+          <PackageMinus size={15} aria-hidden />{downloading === 'templates' ? 'Preparing kit…' : 'Export template kit'}
+        </button>
       </div>
-      <div className="set-card p-4">
-        {(space?.role === 'owner' || space?.permissions?.includes('google')) && <GoogleWorkspaceSettings configured={configured} settings={settings} saving={saving} patch={patch} />}
-        <div className="font-semibold mb-2">Agent behavior</div>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="accent-set-accent"
-            checked={!!settings.agentApprovals}
-            disabled={saving || space?.role !== 'owner'}
-            onChange={(e) => patch({ agentApprovals: e.target.checked })}
-          />
-          Human-in-the-loop: require approval before the copilot writes to the workspace
+      {downloadError && <p role="alert" className="mt-2 text-sm text-set-err">{downloadError}</p>}
+    </section>}
+    {prefs.error ? <p role="alert" className="text-sm">Couldn’t load workspace settings.{' '}
+        <button className="set-btn min-h-11" onClick={prefs.reload}>Try again</button></p>
+      : !prefs.data ? <p role="status" className="text-sm">Loading workspace settings…</p>
+      : <div className="set-card p-4">
+          {(owner || space?.permissions?.includes('google')) && <GoogleWorkspaceSettings configured={configured} settings={settings} saving={saving} patch={patch} />}
+          <h3 className="font-semibold">Copilot approvals</h3>
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input type="checkbox" className="size-4 shrink-0 accent-set-accent" checked={!!settings.agentApprovals}
+              disabled={saving || !owner} onChange={e => patch({ agentApprovals: e.target.checked })} />
+            Require approval before Copilot changes workspace content
+          </label>
+          {owner && <Link className="inline-flex min-h-11 items-center text-sm text-set-accent underline" to="?tab=mcp&connect=manage">Manage MCP permissions</Link>}
+        </div>}
+
+    <section className="set-card p-4 text-sm" aria-labelledby="page-templates">
+      <h3 id="page-templates" className="mb-3 text-base font-semibold">Page templates</h3>
+      {catalog.error ? <p role="alert">Couldn’t load templates.{' '}
+        <button className="set-btn min-h-11" onClick={catalog.reload}>Try again</button></p>
+        : !catalog.data ? <p role="status">Loading templates…</p>
+        : !templates.length ? <p className="text-set-dim">No page templates yet.</p>
+        : owner && prefs.data ? <label className="block">Template for daily notes
+          <select className="set-input mt-1 min-h-11" value={settings.dailyTemplateId ?? ''} disabled={saving || !!prefs.error}
+            onChange={e => patch({ dailyTemplateId: e.target.value || null })}>
+            <option value="">No template</option>
+            {templates.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
+          </select>
+        </label> : <ul className="space-y-1">
+          {templates.map(t => <li key={t.id}>{t.title}{settings.dailyTemplateId === t.id && ' · Daily notes'}</li>)}
+        </ul>}
+      {editTemplates && <fieldset className="mt-3 min-w-0 space-y-3" disabled={changing || !catalog.data || !!catalog.error}>
+        <label className="block">Template title
+          <input className="set-input mt-1 min-h-11" placeholder="Meeting notes" value={tplTitle} onChange={e => setTplTitle(e.target.value)} />
         </label>
-        <p className="text-xs text-set-dim mt-1">When enabled, write tools (create/update pages, generate decks) pause for your approval in the copilot panel.</p>
-      </div>
-
-      <div className="set-card p-4">
-        <div className="font-semibold mb-2">Page templates</div>
-        <div className="space-y-1 mb-3">
-          {templates.map((t) => (
-            <div key={t.id} className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="flex-1">{t.title}</span>
-              <select
-                className="set-input w-40 text-xs" aria-label={`Daily notes template ${t.title}`}
-                value={settings.dailyTemplateId === t.id ? 'daily' : ''}
-                disabled={saving || space?.role !== 'owner'}
-                onChange={(e) => patch({ dailyTemplateId: e.target.value ? t.id : null })}
-              >
-                <option value="">—</option>
-                <option value="daily">Use for daily notes</option>
-              </select>
-            </div>
-          ))}
-          {templates.length === 0 && <p className="text-xs text-set-dim">No templates yet.</p>}
+        <label className="block">Template content
+          <textarea className="set-input mt-1 min-h-24" placeholder={'# Meeting notes\n\n## Agenda'} value={tplMd} onChange={e => setTplMd(e.target.value)} />
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <button className="set-btn min-h-11" disabled={!tplTitle.trim()} onClick={() => changeTemplates()}>Save template</button>
+          <label className="set-btn flex min-h-11 cursor-pointer items-center gap-1.5 has-[:focus-visible]:outline has-[:focus-visible]:outline-set-accent">
+            <PackagePlus size={15} aria-hidden /> Import template kit
+            <input type="file" accept=".json" className="sr-only" onChange={e => {
+              const file = e.target.files?.[0]; e.target.value = '';
+              if (file) void changeTemplates(file);
+            }} />
+          </label>
         </div>
-        <div className="space-y-2">
-          <input className="set-input" aria-label="Template title" placeholder="Template title (e.g. Template: Meeting notes)" value={tplTitle} onChange={(e) => setTplTitle(e.target.value)} />
-          <textarea className="set-input h-24" aria-label="Template content" placeholder="# Meeting notes\n\nAttendees:\n\n## Agenda" value={tplMd} onChange={(e) => setTplMd(e.target.value)} />
-          <div className="flex flex-wrap gap-2">
-            <button className="set-btn" onClick={async () => {
-              if (!tplTitle.trim()) return;
-              await api.post(`/spaces/${spaceId}/templates`, { title: tplTitle, markdown: tplMd });
-              setTplTitle('');
-              setTplMd('');
-              load();
-            }}>Save template</button>
-            <button
-              className="set-btn text-xs flex items-center gap-1.5"
-              title="Download this space's templates as a shareable kit"
-              onClick={async () => {
-                const res = await api.raw(`/spaces/${spaceId}/templates/export`);
-                const blob = await res.blob();
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'set-template-kit.json';
-                a.click();
-                URL.revokeObjectURL(url);
-              }}
-            >
-              <PackageMinus size={13} /> Export kit
-            </button>
-            <label className="set-btn text-xs flex items-center gap-1.5 cursor-pointer has-[:focus-visible]:outline has-[:focus-visible]:outline-set-accent" title="Import templates from a kit file">
-              <PackagePlus size={13} /> Import kit
-              <input
-                type="file"
-                accept=".json"
-                className="sr-only"
-                onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  if (!f) return;
-                  try {
-                    const kit = JSON.parse(await f.text());
-                    const r = await api.post(`/spaces/${spaceId}/templates/import`, kit);
-                    toast(`Imported ${r.created} template(s)`, 'ok');
-                    load();
-                  } catch (err) {
-                    toast('Invalid kit file: ' + (err as any).message, 'error');
-                  }
-                }}
-              />
-            </label>
-          </div>
-        </div>
-      </div>
-
-      <div className="set-card p-4">
-        <div className="font-semibold mb-1">Data ownership</div>
-        <p className="text-xs text-set-dim mb-2">
-          {space?.icon} {space?.name} ({space?.kind}) — everything lives in your Postgres + local files.
-        </p>
-        <a className="set-btn inline-flex items-center gap-1 text-xs" href={`/api/spaces/${spaceId}/export.md`} download> Export all pages (Markdown)</a>
-        <button className="set-btn-ghost ml-2 text-xs" onClick={logout}>Sign out ({user?.name})</button>
-      </div>
-      <div className="set-card p-4 flex flex-wrap items-center gap-3 border-set-err/20">
-        <div className="flex-1 min-w-[220px]">
-          <div className="text-sm font-medium text-set-text">Delete your account</div>
-          <div className="text-xs text-set-dim">Deletes your account and every workspace you solely own. Shared workspaces keep their content.</div>
-        </div>
-        <button className="set-btn text-sm text-set-err border-set-err/40 hover:border-set-err" onClick={deleteAccount}>Delete account…</button>
-      </div>
+        {changing && <p role="status">Updating templates…</p>}
+        {templateProblem && <p role="alert" className="text-set-err">{templateProblem}</p>}
+      </fieldset>}
+    </section>
+    <div className="set-card flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
+      <span>{user?.name}</span>
+      <button className="set-btn min-h-11" onClick={logout}>Sign out</button>
     </div>
-  );
+    <div className="set-card flex flex-wrap items-center gap-3 border-set-err/20 p-4">
+      <div className="min-w-0 flex-1 basis-56">
+        <h3 className="font-semibold">Delete your account</h3>
+        <p className="mt-1 text-sm text-set-dim">Permanently removes your account and workspaces you own alone. Shared workspaces keep their content.</p>
+      </div>
+      <button className="set-btn min-h-11 border-set-err/40 text-set-err hover:border-set-err" onClick={deleteAccount}>Delete account…</button>
+    </div>
+  </div>;
 }
-
 
 function CompanionTab({ spaceId }: { spaceId: string }) {
   const [tokens, setTokens] = useState<any[]>([]);
@@ -1474,180 +1489,6 @@ function ClipperTab() {
           <p className="text-xs text-set-dim mt-2">Need the bookmarklet again? Create a new token — old ones keep working until revoked.</p>
         )}
       </div>
-    </div>
-  );
-}
-
-function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
-  const padding = '='.repeat((4 - (base64.length % 4)) % 4);
-  const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'));
-  const out = new Uint8Array(new ArrayBuffer(raw.length));
-  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-  return out;
-}
-
-function NotificationsTab() {
-  const [permission, setPermission] = useState<string>(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
-  const [subscribed, setSubscribed] = useState<boolean | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-      setSubscribed(false);
-      return;
-    }
-    navigator.serviceWorker.getRegistration('/sw.js').then(async (reg) => {
-      if (!reg) return setSubscribed(false);
-      const sub = await reg.pushManager.getSubscription();
-      setSubscribed(!!sub);
-    });
-  }, []);
-
-  const enable = async () => {
-    setMsg(null);
-    try {
-      const perm = await Notification.requestPermission();
-      setPermission(perm);
-      if (perm !== 'granted') return setMsg('Permission denied — allow notifications for this site in your browser settings.');
-      const reg = await navigator.serviceWorker.register('/sw.js');
-      await navigator.serviceWorker.ready;
-      const { publicKey } = await api.get('/push/vapid-key');
-      let sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(publicKey),
-        });
-      }
-      const json = sub.toJSON();
-      await api.post('/push/subscribe', { endpoint: json.endpoint, keys: json.keys });
-      setSubscribed(true);
-      setMsg('Push enabled — mentions, comments and assignments will reach this device.');
-    } catch (e: any) {
-      setMsg(`Couldn't enable push: ${e.message}`);
-    }
-  };
-
-  const disable = async () => {
-    setMsg(null);
-    try {
-      const reg = await navigator.serviceWorker.getRegistration('/sw.js');
-      const sub = reg ? await reg.pushManager.getSubscription() : null;
-      if (sub) {
-        await api.del(`/push/subscribe?endpoint=${encodeURIComponent(sub.endpoint)}`);
-        await sub.unsubscribe();
-      }
-      setSubscribed(false);
-      setMsg('Push disabled for this device.');
-    } catch (e: any) {
-      setMsg(`Couldn't disable: ${e.message}`);
-    }
-  };
-
-  return (
-    <div className="set-card p-4">
-      <h3 className="font-semibold text-set-text mb-1 flex items-center gap-1.5"><Bell size={14} /> Push notifications</h3>
-      <p className="text-sm text-set-dim mb-3">
-        Get @mentions, comments and learning-path assignments on this device — even when SET isn't open.
-        Works best with SET installed as an app (PWA).
-      </p>
-      <div className="text-xs text-set-dim mb-3">
-        Browser permission: <span className={permission === 'granted' ? 'text-set-ok' : 'text-set-warn'}>{permission}</span>
-        {subscribed !== null && (
-          <>
-            {' · '}this device: <span className={subscribed ? 'text-set-ok' : 'text-set-dim'}>{subscribed ? 'subscribed' : 'not subscribed'}</span>
-          </>
-        )}
-      </div>
-      <div className="flex gap-2">
-        <button className="set-btn-primary text-sm" onClick={enable} disabled={permission === 'denied'}>
-          {subscribed ? 'Re-enable / sync' : 'Enable push'}
-        </button>
-        {subscribed && (
-          <button className="set-btn text-sm" onClick={disable}>Disable</button>
-        )}
-      </div>
-      {permission === 'denied' && <p className="text-xs text-set-err mt-2">Notifications are blocked for this site — unblock them in your browser's site settings, then retry.</p>}
-      {msg && <p className="text-xs text-set-dim mt-2">{msg}</p>}
-
-      <BriefSchedule />
-    </div>
-  );
-}
-
-/** Daily-brief scheduling: server stamps the brief into the daily note at your hour + pushes it. */
-function BriefSchedule() {
-  const { spaceId } = useParams();
-  const navigate = useNavigate();
-  const [prefs, setPrefs] = useState<any>(null);
-  const [hour, setHour] = useState('8');
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'local time';
-
-  useEffect(() => {
-    api.get('/users/preferences').then((r) => {
-      setPrefs(r.preferences);
-      if (typeof r.preferences?.briefHour === 'number') setHour(String(r.preferences.briefHour));
-    }).catch(() => setPrefs({}));
-  }, []);
-
-  const save = async (enabled: boolean) => {
-    setBusy(true);
-    setMsg(null);
-    try {
-      const r = await api.put('/users/preferences', { briefEnabled: enabled, briefHour: Number(hour), briefTz: tz });
-      setPrefs(r.preferences);
-      setMsg(enabled ? `On — the brief lands at ${hour.padStart(2, '0')}:00 (${tz}) in every space you can edit.` : 'Brief scheduling off.');
-      toast(enabled ? 'Brief scheduled' : 'Brief scheduling off', 'ok');
-    } catch (e: any) {
-      setMsg(e.message);
-      toast(e.message, 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const deliverNow = async () => {
-    if (!spaceId || busy) return;
-    setBusy(true);
-    try {
-      const r = await api.post(`/spaces/${spaceId}/brief/deliver`);
-      if (r?.results?.[0]?.pageId || r?.delivered) {
-        const pageId = r.results.find((x: any) => x.pageId)?.pageId;
-        if (pageId) return navigate(`/app/space/${spaceId}/page/${pageId}`);
-      }
-      setMsg(r?.delivered ? 'Delivered.' : 'Nothing to deliver today — no reviews due, nothing decaying, no builds.');
-      toast(r?.delivered ? 'Brief delivered' : 'Nothing to deliver today', r?.delivered ? 'ok' : 'info');
-    } catch (e: any) {
-      setMsg(e.message);
-      toast(e.message, 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const enabled = prefs?.briefEnabled === true;
-  return (
-    <div className="border-t border-set-border mt-4 pt-4">
-      <h3 className="font-semibold text-set-text mb-1 flex items-center gap-1.5"><CloudSun size={14} /> Daily brief</h3>
-      <p className="text-sm text-set-dim mb-3">
-        Each morning SET writes your brief into the daily note — reviews due, pages going amber, ranked next steps, recent builds — and pushes it to this device.
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <select className="set-input w-24 text-sm" value={hour} onChange={(e) => setHour(e.target.value)}>
-          {Array.from({ length: 24 }, (_, h) => (
-            <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>
-          ))}
-        </select>
-        <span className="text-xs text-set-dim">{tz}</span>
-        <button className="set-btn-primary text-sm" disabled={busy || prefs === null} onClick={() => save(!enabled)}>
-          {enabled ? 'Turn off' : 'Turn on'}
-        </button>
-        <button className="set-btn text-sm" disabled={busy || !spaceId} onClick={deliverNow}>Deliver now</button>
-      </div>
-      {enabled && <p className="text-xs text-set-ok mt-2">Scheduled at {String(prefs.briefHour ?? hour).padStart(2, '0')}:00 {prefs.briefTz ?? tz}</p>}
-      {msg && <p className="text-xs text-set-dim mt-2">{msg}</p>}
     </div>
   );
 }

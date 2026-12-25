@@ -70,6 +70,8 @@ with sync_playwright() as p:
         panel.get_by_role('button', name='Retry').click()
         mark = panel.get_by_role('button', name='Mark all read')
         expect(mark).to_be_visible()
+        expect(panel.get_by_role('link', name='Notification settings')).to_have_attribute(
+            'href', f'/app/space/{home}/settings?tab=notifications')
         expect(panel.get_by_role('button', name='Test editor assigned you')).not_to_contain_text('Overdue')
         check_panel(panel)
         if width == 320:
@@ -117,5 +119,98 @@ with sync_playwright() as p:
             expect(page.get_by_role('region', name=title)).to_be_focused()
         assert not errors, errors
         page.close()
+    # No real device permissions, background worker or subscription.
+    for width, mode in [(1280, 'granted'), (360, 'denied'), (320, 'unsupported')]:
+        page = browser.new_page(viewport={'width': width, 'height': 840}, reduced_motion='reduce',
+                                timezone_id='UTC', service_workers='block')
+        errors, changes, posts = [], [], []
+        prefs = {'briefEnabled': True, 'briefHour': 8, 'briefTz': 'UTC'}
+        state = {'offline': True}
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        if mode == 'unsupported':
+            page.add_init_script("delete window.Notification")
+        else:
+            page.add_init_script("""
+              window.pushRequests = 0;
+              Object.defineProperty(window, 'Notification', {value: {
+                permission: '%s', requestPermission: async () => { window.pushRequests++; return 'granted'; }
+              }});
+              const sub = {endpoint:'https://push.example.invalid/fixture',
+                toJSON(){return {endpoint:this.endpoint,keys:{}}}, unsubscribe:async()=>true};
+              const registration = {pushManager:{getSubscription: async()=>null, subscribe:async()=>sub}};
+              Object.defineProperty(navigator, 'serviceWorker', {value: {
+                getRegistration: async()=>registration, register:async()=>registration, ready: Promise.resolve(registration),
+                addEventListener(){}, removeEventListener(){}
+              }});
+            """ % mode)
+
+        def settings_route(route):
+            req = route.request
+            path = urlparse(req.url).path
+            if path == '/api/users/preferences':
+                if state['offline']:
+                    return route.fulfill(status=503, json={})
+                if req.method == 'PUT':
+                    changes.append(req.post_data_json)
+                    if len(changes) == 1:
+                        return route.fulfill(status=503, json={})
+                    prefs.update(changes[-1])
+                return route.fulfill(json={'preferences': prefs})
+            if path == '/api/push/vapid-key':
+                return route.fulfill(json={'publicKey': 'AQID'})
+            if path == '/api/push/subscribe':
+                posts.append(req.method)
+                return route.fulfill(json={'ok': True})
+            if path.endswith('/brief/deliver'):
+                return route.fulfill(json={'delivered': 0, 'results': [{'skipped': 'empty'}]})
+            return route.fulfill(json={'notifications': [], 'unread': 0, 'subjects': [], 'pages': [],
+                                       'databases': [], 'providers': [], 'settings': {}, 'notebooks': [], 'tasks': [], 'paths': []})
+        page.route('**/api/**', settings_route)
+        page.goto(fixture.split('?')[0], wait_until='domcontentloaded')
+        page.locator('button[aria-label="Notifications"][aria-expanded]').click()
+        page.get_by_role('link', name='Notification settings').click()
+        push = page.get_by_role('region', name='Push notifications')
+        brief = page.get_by_role('region', name='Daily brief')
+        expect(brief.get_by_role('alert')).to_contain_text('Couldn’t load your schedule')
+        expect(brief.get_by_role('button', name='Turn on')).to_have_count(0)
+        state['offline'] = False
+        brief.get_by_role('button', name='Try again').click()
+        time = brief.get_by_role('combobox', name='Delivery time')
+        expect(time).to_have_value('8')
+        time.select_option('13')
+        save = brief.get_by_role('button', name='Save time')
+        save.click()
+        expect(brief.get_by_role('alert')).to_contain_text('Couldn’t confirm the schedule')
+        expect(time).to_have_value('13')
+        expect(brief.get_by_text('Scheduled for 08:00 UTC')).to_be_visible()
+        if os.environ.get('SET_DESIGN_SCREENSHOTS'):
+            shots = Path(os.environ['SET_DESIGN_SCREENSHOTS'])
+            shots.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=shots / f'brief-retry-{width}.png')
+        save.click()
+        expect(brief.get_by_text('Scheduled for 13:00 UTC')).to_be_visible()
+        assert changes == [{'briefEnabled': True, 'briefHour': 13, 'briefTz': 'UTC'}] * 2
+        assert not posts
+        if mode == 'granted':
+            assert page.evaluate('window.pushRequests') == 0
+            push.get_by_role('button', name='Enable push').click()
+            expect(push.get_by_role('status')).to_contain_text('Push is on')
+            assert posts == ['POST'] and page.evaluate('window.pushRequests') == 1
+        elif mode == 'denied':
+            expect(push.get_by_role('alert')).to_contain_text('browser’s site settings')
+            assert page.evaluate('window.pushRequests') == 0
+        else:
+            expect(push.get_by_role('status')).to_contain_text('Push is unavailable')
+        if os.environ.get('SET_DESIGN_SCREENSHOTS'):
+            page.screenshot(path=shots / f'brief-saved-{width}.png')
+        brief.get_by_role('button', name='Deliver here now').click()
+        expect(brief.get_by_text('Nothing to include in today’s brief.')).to_be_visible()
+        brief.get_by_role('button', name='Turn off').click()
+        expect(brief.get_by_text('Scheduling is off.')).to_be_visible()
+        assert changes[-1] == {'briefEnabled': False}
+        assert brief.evaluate('node => node.scrollWidth <= node.clientWidth + 1')
+        assert not errors, errors
+        page.close()
     browser.close()
+    print('PASS fake push permissions, schedule recovery and delivery')
     print('PASS notifications on phone and desktop, retry, unread state, Escape and workspace path links')

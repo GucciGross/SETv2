@@ -17,10 +17,10 @@ type Report = {
   offset: number; limit: number; days: number; checkedAt: string;
 };
 const instructions = {
-  links: 'Open the source page and check the spelling of the missing title, or create its destination.',
-  titles: 'Several pages share a title after ignoring case and spaces. Check their contents before renaming one.',
-  sources: 'Open the notebook to inspect its failed uploads and retry indexing.',
-  age: 'Age alone doesn’t mean a page is inaccurate. Check its guidance before using it for training.',
+  links: 'Correct the link title or create the missing page.',
+  titles: 'Compare the pages before renaming. Titles ignore case and spaces.',
+  sources: 'Open a notebook to retry indexing failed uploads.',
+  age: 'Check older guidance before using it for training.',
 };
 
 function reason(category: Category, item: Item) {
@@ -84,7 +84,7 @@ function Review({ spaceId }: { spaceId: string }) {
             </select>
           </label>}
         </div>
-        <p className="mt-1 max-w-2xl text-sm leading-relaxed text-set-dim">{instructions[category]}</p>
+        {items.length > 0 && <p className="mt-1 max-w-2xl text-sm text-set-dim">{instructions[category]}</p>}
         <ul className="mt-4 divide-y divide-set-border border-y border-set-border">
           {items.map(item => <li key={item.id}>
             <Link className="group flex items-center gap-4 py-4" to={base + (category === 'sources' ? '/notebook/' : '/page/') + item.id}>
@@ -105,7 +105,7 @@ function Review({ spaceId }: { spaceId: string }) {
             onClick={() => show(category, page + 1)}>Next<ChevronRight size={15}/></button>
         </div>}
       </section>
-      <p className="mt-5 text-xs leading-relaxed text-set-dim">Counts show affected pages or notebooks. Daily notes, templates and trash are excluded from page reviews. Checked {new Date(data.checkedAt).toLocaleString()}.</p>
+      <p className="mt-5 text-xs leading-relaxed text-set-dim">Counts exclude daily notes, templates and trash. Checked {new Date(data.checkedAt).toLocaleString()}.</p>
     </>}
   </div>;
 }

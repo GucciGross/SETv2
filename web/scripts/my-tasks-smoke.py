@@ -66,6 +66,10 @@ with sync_playwright() as p:
     search = tasks.get_by_role('searchbox', name='Filter by task or page')
     search.fill('nothing matches')
     expect(tasks.get_by_text('No tasks match this filter.')).to_be_visible()
+    tasks.get_by_role('button', name='Clear filter').click()
+    expect(search).to_be_focused()
+    expect(search).to_have_value('')
+    expect(tasks.get_by_role('link')).to_have_count(2)
     expect(editor.get_by_role('region', name='Continue learning')).to_have_count(0)
     search.fill(' SuPplies ')
     expect(tasks.get_by_role('link')).to_have_count(1)
@@ -178,6 +182,14 @@ with sync_playwright() as p:
         'href', f'{workspace}/page/{page_id}?path=course&step=1')
     expect(dashboard.get_by_role('link', name='Workshop 3')).to_have_count(0)
     dashboard.get_by_role('button', name='View all 5 assignments').click()
+    expect(dashboard.locator('[data-fixture-route]')).to_have_text(workspace + '/tasks')
+    dashboard.route('**/mytasks', lambda route: route.fulfill(json={
+        'paths': [{**assignment, 'done': 2, 'nextPageId': None, 'nextIndex': None, 'nextPageTitle': None}],
+        'tasks': [], 'completedToday': 0}))
+    dashboard.goto(fixture.replace('tasks=1', 'dashboard=1&viewer=1'), wait_until='domcontentloaded')
+    completed_work = dashboard.get_by_role('link', name='View completed assignments')
+    expect(completed_work).to_have_attribute('href', workspace + '/tasks')
+    completed_work.click()
     expect(dashboard.locator('[data-fixture-route]')).to_have_text(workspace + '/tasks')
     dashboard.close()
     assert len(writes) == 3 and writes[-1] == toggle, writes
