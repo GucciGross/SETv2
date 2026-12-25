@@ -25,6 +25,14 @@ git diff --check
 
 Keep changes narrow. Add regression checks for changed behavior, including roles and retries. Add migrations rather than editing previously applied SQL. Report tests run, skipped checks and outstanding risks. Review staged files, including untracked additions. Follow branch rules and CI; do not publish, tag, deploy or change a live instance without specific authorization.
 
+## Product copy and interaction
+
+- Follow [Workspace UI conventions](CONTRIBUTING.md#workspace-ui-conventions). Use Taste Copywriting and UX Interface Design for product screens. Use STE80 for technical guides and UX Writing for permissions, errors and accessibility. Review the result with Impeccable `clarify` and `distill`.
+- Make the next action clear through placement, defaults and feedback. If a control needs a paragraph, improve the interaction first. Keep SET's design system, architecture and established names.
+- Give each view one clear title. Name actions by their effect. Remove duplicate labels, marketing copy and instructions that repeat the controls. Show a preview when possible. Keep advanced detail available on demand.
+- Preserve accessible names, permission boundaries, warnings, security disclosures and recovery steps. State what actually happened. Distinguish copying a request from running it.
+- Check desktop and phone layouts with a keyboard, real roles and realistic content. Cover loading, empty, success, failure and retry. Add a regression check for changed behavior.
+
 ## SET Cloud Relay
 
 - For an interactive Slack workspace follow [Work inside a Slack DM](docs/HERMES_SLACK.md#work-inside-a-slack-dm). Use a personal gateway and the current plugin. The member opens their own session, takes quizzes, acknowledges lessons and makes decisions. Keep shared channels limited to authorized summaries.

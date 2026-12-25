@@ -28,5 +28,8 @@ __pycache__/
 # local agent session data
 .zcode/
 
+# Installed from its upstream repository (see CONTRIBUTING.md)
+/.agents/skills/ux-interface-design/
+
 # Downloaded from pinned official H5P commits during setup/image build
 server/h5p-assets/

@@ -1,0 +1,4 @@
+interface:
+  display_name: "STE80 Humanizer"
+  short_description: "Humanize drafts or write in Simplified Technical English"
+  default_prompt: "Use $ste80-humanizer to make this draft clearer without changing its meaning or tone."

@@ -36,6 +36,29 @@ The default URL is `http://127.0.0.1:5173`. For another local Vite port set `SET
 
 ### Workspace UI conventions
 
+Start with the task a person or an agent needs to complete. Use the same terms in the app, the API and setup guides.
+
+- Lead with one title and a specific action. Keep the existing layout when it works. Remove repeated headings, subtitles, promotional text and instructions that restate a label.
+- Put common choices first. Show real previews and progress in place. Keep advanced options within reach. Show permissions, costs and irreversible effects **before** someone commits.
+- In an empty view, offer the first available action for that role. During a wait, identify the pending operation. On failure, say what failed, what was saved and how to recover. Keep input intact on retry.
+- Keep accessible labels and announce important changes. Check focus, zoom, long names and line wrapping on desktop and mobile. Verify both success and failure with the roles that use the feature.
+
+#### Writing tools for Codex
+
+Check installed skills first. Use Taste Copywriting (included in `design-taste-frontend`) and UX Interface Design for product work. Use STE80 for setup guides and UX Writing for complex errors, permissions and accessibility. Finish with Impeccable `clarify` and `distill` on the rendered screens.
+
+The project includes [STE80 Humanizer](https://github.com/Dodaios/ste80-humanizer/tree/cec946b5cd81ebe39f90b7a308c5f8d0e9419791) and [UX Writing](https://github.com/content-designer/ux-writing-skill/tree/98cacde4ba2dd10ed28df43a8d53eef1e321c539) in `.agents/skills`. Each includes its MIT license. The checkout omits upstream build files and demos.
+
+If UX Interface Design is missing, install the [pinned copy](https://github.com/stolinski/s-stack/tree/3cc9e7c22e7e1039297ac6aa98923dc1ac963351/skills/ux-interface-design) locally from the repository root. Keep it out of commits.
+
+```sh
+python3 "$HOME/.codex/skills/.system/skill-installer/scripts/install-skill-from-github.py" \
+  --repo stolinski/s-stack --ref 3cc9e7c22e7e1039297ac6aa98923dc1ac963351 \
+  --path skills/ux-interface-design --dest .agents/skills
+```
+
+#### Implementation and checks
+
 - Reuse `.set-view` for scrolling views, `.set-display` for page titles and `.set-btn`, `.set-btn-primary`, `.set-btn-ghost` and `.set-input` for controls. Pair `bg-set-accent` with `text-set-on-accent`. Both palettes and the font stacks live in `web/src/index.css`.
 - Keep route titles and active navigation in `web/src/lib/workspaceNavigation.ts`. Give icon buttons an accessible name. A parent can use `useControlHints` with `data-hint` on child controls to share hover timing, immediate keyboard hints and Escape dismissal.
 - Keep reading preferences outside the editor document. Only text size and spacing belong in local storage. Check that changing them preserves the reading position and sends no page edits.
