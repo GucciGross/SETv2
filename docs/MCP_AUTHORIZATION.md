@@ -37,6 +37,10 @@ After the agent runs `get_agent_permissions`, return to **Connections → Agents
 
 On a saved page or in a notebook with searchable sources, select **Ask an agent**. Choose **Explain**, **Checklist** or **Quiz me**. Enter a topic for a notebook. A page question can cover the whole page. **Preview prompt** shows exactly what the copy button will put on your clipboard. Opening the dialog checks the current member’s connections in SET without searching the notebook or calling a model.
 
+**Assign to agent** sends an explanation or checklist request to the agent’s SET inbox. Editors and owners can also assign comparisons and summaries in **Workflows → Ask across sources**. Choose a connection with both source and reply access. Match the installation ID when names repeat. Check the local due time and open **Preview assignment**. The request includes your question, instructions and source IDs. A handoff subscription can also send a Slack card.
+
+Wait for the reply or use **Copy agent prompt** to start the work in your client. **Refresh reply** checks this assignment. A lost response can mean SET already saved it. Retry the same request here. To review or cancel, open **Assigned work**.
+
 **Copy question** includes the instructions, your input and the source ID. Paste it only into an app authorized for this workspace. Pages use `read_page` with an explicit `ref`. Notebooks use `search_knowledge` with a specific `notebookId`. The suggested clients have the matching tool and scope. The question leaves their existing permissions unchanged. Working copies, superseded pages and templates are unavailable through this shortcut.
 
 **Send to Copilot** uses the current chat, its configured provider and normal screen context. Page context can include text. Notebook context includes source names. The tool can return saved page content or excerpts to that provider. Use **Full prompt** to inspect the instructions in chat. Follow a notebook citation to compare the original with an indexed excerpt. Editing a chunk can make them differ.

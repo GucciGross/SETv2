@@ -8,6 +8,7 @@ import { ApiError } from '../lib/api';
 import { maxQuestion, type QuestionSource } from '../lib/sourceQuestion';
 import { checkedList, formats, listQuestion, readingQuery, refKey, sourceLimit, type Format } from '../lib/readingList';
 import { useCopilotInteraction } from './copilot/CopilotDock';
+import QuestionAssignment from './connections/QuestionAssignment';
 import { SourcePrompt } from './SourceQuestion';
 
 const labels = { compare: 'Compare', summary: 'Summarize', checklist: 'Checklist' };
@@ -127,12 +128,13 @@ function Review({ spaceId, selected, format, topic }: {
   const { data, loading, error, reload } = useApiResource<unknown>(readingQuery(spaceId, selected));
   const copilot = useCopilotInteraction();
   const [unavailable, setUnavailable] = useState(false);
+  const [tracking, setTracking] = useState(false);
   const base = '/app/space/' + spaceId + '/settings?tab=';
   useEffect(() => {
     window.addEventListener('focus', reload);
     return () => window.removeEventListener('focus', reload);
   }, [reload]);
-  if (loading) return <p role="status" className="mt-4">Checking sources and connections…</p>;
+  if (loading && !data) return <p role="status" className="mt-4">Checking sources and connections…</p>;
   const list = checkedList(selected, data);
   if (!list || error) return <div role="alert" className="mt-4">
     {error instanceof ApiError && [403, 404].includes(error.status)
@@ -147,9 +149,14 @@ function Review({ spaceId, selected, format, topic }: {
   const ready = list.copilot === 'personal' || list.copilot === 'workspace';
   const busy = copilot?.sending || (copilot && copilot.state !== 'idle');
   const connected = list.mcp === 'enabled' && !!list.clients.length;
+  const agents = connected ? list.assignees ?? [] : [];
   return <div className="mt-5 border-t border-set-border pt-4 leading-relaxed">
-    <h3 className="flex items-center gap-2 font-semibold" role="status"><Check size={17} className="text-set-ok" aria-hidden/>Sources verified</h3>
-    <p className="my-2 text-set-dim">The prompt includes your question, instructions and source IDs. The agent can retrieve content with its existing permissions.</p>
+    {!tracking && <h3 className="flex items-center gap-2 font-semibold" role="status"><Check size={17} className="text-set-ok" aria-hidden/>Sources verified</h3>}
+    {agents.length ? <QuestionAssignment spaceId={spaceId} agents={agents} sources={selected} onTracking={setTracking}
+      instructions={listQuestion(list, format, topic, true)} loading={loading} reload={reload}
+      summary={labels[format] + ' · ' + (topic.trim() || selected.length + (selected.length === 1 ? ' source' : ' sources'))}/>
+      : <p className="my-2 text-set-dim">The prompt includes your question, instructions and source IDs. The agent can retrieve content with its existing permissions.</p>}
+    <div hidden={tracking}>
     <SourcePrompt key={question} question={question} canCopy={list.mcp === 'enabled'}/>
     {ready && <div className="mt-3">
       <button type="button" className="set-btn-primary inline-flex min-h-11 items-center gap-2" disabled={!!busy || !question}
@@ -162,7 +169,7 @@ function Review({ spaceId, selected, format, topic }: {
     </div>}
     {!ready && list.copilot !== 'denied' && <Link {...setup} className={link} to={base + 'providers'}>Check Copilot setup <ExternalLink size={13} aria-hidden/></Link>}
     {list.mcp === 'enabled' && <div className="mt-2">
-      {connected && <p>Copy the question into {list.clients.join(' or ')} and choose this workspace.</p>}
+      {connected && !agents.length && <p>Copy the question into {list.clients.join(' or ')} and choose this workspace.</p>}
       <Link {...setup} className={link} to={base + 'mcp' + (connected ? '&connect=access' : '')}>
         {connected ? 'Review access' : 'Connect an agent with MCP'} <ExternalLink size={13} aria-hidden/>
       </Link>
@@ -170,5 +177,6 @@ function Review({ spaceId, selected, format, topic }: {
     <button type="button" className="mt-1 flex min-h-11 items-center gap-2 text-set-dim hover:underline" onClick={reload}>
       <RefreshCw size={14} aria-hidden/>Recheck access
     </button>
+    </div>
   </div>;
 }

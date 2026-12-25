@@ -176,8 +176,8 @@ Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/
 
 **Assign work** lets editors and owners send an assignment to a connected agent that can read and answer handoffs. The agent must check its SET inbox. If it needs a prompt, copy it from the assignment. Return to **Assigned work** for replies or to cancel. See [connection checks and troubleshooting](docs/MCP_AUTHORIZATION.md).
 
-- On a page or notebook, choose **Ask an agent** for an explanation, checklist or quiz. Review the question and source IDs before you share them.
-- In **Inbox → Workflows → Ask across sources**, select up to five pages or notebooks. A mixed list requires `read_page` and `search_knowledge` on the same connection. Verify the citations.
+- On a page or notebook, choose **Ask an agent**. For an explanation or checklist, an eligible editor can assign the question directly. Review the recipient, due time and source IDs, then read the reply in SET. Use **Copy question** or Copilot for **Quiz me**.
+- In **Inbox → Workflows → Ask across sources**, choose up to five pages or notebooks. To assign a comparison, the same connection needs both source tools (`read_page` and `search_knowledge`) for a mixed list and permission to reply. Verify the citations.
 - For training games, grant write access only to an editor or owner. Review the draft before you publish it. People make [procedure decisions](docs/WORKSPACE_ACTIONS.md#approved-procedures) in SET.
 - Download the [agent guide](web/public/SET-AGENT.md) from `/SET-AGENT.md`. It covers [Hermes on Slack](docs/HERMES_SLACK.md), permissions and the [tool index](web/public/SET-AGENT.md#tool-index). Your server also lists its tools at `/api/mcp/docs.json`.
 

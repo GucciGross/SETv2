@@ -27,6 +27,12 @@ describe('Ask about a source', () => {
       expect(question).not.toContain('Unpublished');
     }
     expect(sourceQuestion(meta, 'Quiz me', 'What changed?')).toContain('Wait for my answer');
+    expect(sourceQuestion(meta, 'Quiz me', 'What changed?', true)).toBe('');
+    const assignment = sourceQuestion(meta, 'Checklist', 'What changed?', true);
+    expect(assignment).toContain('Reply in this SET handoff with citations.');
+    expect(assignment).toContain('only read_page on SET with ref "' + id + '"');
+    expect(assignment).not.toContain(page.title);
+    expect(assignment).not.toContain('Do not change anything.');
     expect(sourceQuestion(meta, 'Checklist', '')).toContain('Preserve the order');
     expect(sourceQuestion(meta, 'Explain', 'x'.repeat(maxQuestion + 1))).toBe('');
   });

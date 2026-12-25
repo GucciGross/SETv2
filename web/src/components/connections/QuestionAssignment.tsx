@@ -1,0 +1,145 @@
+import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { RefreshCw, Send } from 'lucide-react';
+import { useApp } from '../../stores/app';
+import { ApiError } from '../../lib/api';
+import { uuid } from '../../lib/utils';
+import type { Assignee, QuestionSource } from '../../lib/sourceQuestion';
+import { action, active, sendAssignment, states, tomorrow, useAssignments } from './useAssignments';
+import Snippet from './Snippet';
+
+type Props = {
+  spaceId: string;
+  agents: Assignee[];
+  sources: QuestionSource[];
+  instructions: string;
+  summary: string;
+  loading: boolean;
+  reload: () => void;
+  children?: ReactNode;
+  onTracking?: (active: boolean) => void;
+};
+type Attempt = {
+  agent: Assignee;
+  payload: Parameters<typeof sendAssignment>[3];
+};
+
+// Keep an outstanding request separate from the editable question. A timeout
+// can occur after the handoff commits. Never retarget or rewrite that retry.
+export default function QuestionAssignment({ spaceId, agents, sources, instructions, summary, loading, reload, children, onTracking }: Props) {
+  const userId = useApp(s => s.user?.id);
+  const [selected, select] = useState(() => agents.length === 1 ? agents[0].id : '');
+  const agent = agents.find(a => a.id === selected);
+  const [due, schedule] = useState(tomorrow);
+  const [busy, setBusy] = useState(false);
+  const [failure, warn] = useState('');
+  const [attempt, track] = useState<Attempt>();
+  const [uncertain, setUncertain] = useState(false);
+  const history = useAssignments(spaceId, attempt?.agent.id ?? '',
+    attempt && !busy ? 'requestId=' + attempt.payload.requestId : null, busy);
+  const item = history.data?.items.find(w => w.requestId === attempt?.payload.requestId);
+  const status = useRef<HTMLElement>(null);
+  const tracking = !!attempt;
+  useLayoutEffect(() => {
+    if (!tracking) return;
+    onTracking?.(true);
+    status.current?.focus();
+    return () => onTracking?.(false);
+  }, [tracking, onTracking]);
+
+  async function send(next: Attempt) {
+    if (busy || !userId || useApp.getState().currentSpaceId !== spaceId) return;
+    track(next);
+    setBusy(true);
+    setUncertain(false);
+    warn('');
+    try {
+      await sendAssignment(spaceId, userId, next.agent.id, next.payload);
+    } catch (error) {
+      if (error instanceof ApiError && [400, 403, 404, 409, 422].includes(error.status)) {
+        track(undefined);
+        warn(error.status === 403 ? 'Agent access changed. Check access before assigning again.'
+          : 'Check the sources and agent access before trying again.');
+      } else {
+        setUncertain(true);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function assign(e: FormEvent) {
+    e.preventDefault();
+    if (!agent || loading || !instructions || instructions.length > 2000) return;
+    const date = new Date(due);
+    if (!Number.isFinite(+date) || +date <= Date.now()) return warn('Choose a future due date.');
+    void send({ agent, payload: {
+      requestId: uuid(), instructions, summary: summary.replace(/\s+/g, ' ').slice(0, 120), dueAt: date.toISOString(),
+      questionSources: sources.map(({ kind, id }) => ({ kind, id })),
+    } });
+  }
+
+  if (attempt) return <section aria-label="Question status" ref={status} tabIndex={-1}
+    className="my-3 rounded-xl border border-set-border p-3 focus:outline-none">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+      <h3 className="font-semibold">{attempt.agent.name}</h3>
+      {item && <p role="status" className={item.state === 'completed' ? 'font-medium text-set-ok' : 'text-set-dim'}>{states[item.state]}</p>}
+    </div>
+    <p className="mt-1 text-set-dim">{attempt.payload.summary}</p>
+    {busy ? <p role="status">Assigning…</p> : <>
+      {history.offline ? <p role="alert">Couldn’t load the reply. Refresh to check again.</p>
+        : item ? <>
+          {item.reply && <p aria-live="polite" className="mt-2 whitespace-pre-wrap rounded-lg bg-set-bg p-3">{item.reply}</p>}
+          {active(item) && <>
+            <p className="mt-2 text-set-dim">If your agent doesn’t check its inbox automatically, send it this prompt.</p>
+            <Snippet preview label="Copy agent prompt" value={item.request}/>
+          </>}
+        </> : history.loading ? <p role="status">Checking assignment…</p>
+        : uncertain ? <p role="alert">Couldn’t confirm delivery. Retry here to avoid a duplicate.</p>
+        : <p role="status">Saved. Check Assigned work for updates.</p>}
+      <div className="mt-2 flex flex-wrap gap-x-4">
+        {uncertain && !item && !history.loading && <button type="button" className={action}
+          disabled={!agents.some(a => a.id === attempt.agent.id) || loading}
+          onClick={() => void send(attempt)}>Retry assignment</button>}
+        {(!item || active(item)) && <button type="button" className={action} onClick={history.refresh} disabled={history.loading}>
+          <RefreshCw size={14} aria-hidden /> Refresh reply
+        </button>}
+        <Link className={action} to={`/app/space/${spaceId}/settings?tab=mcp&connect=agents&assigned=${attempt.agent.id}`}>Assigned work</Link>
+        {item && <button type="button" className="min-h-11 text-set-dim hover:underline" onClick={() => {
+          track(undefined); setUncertain(false); schedule(tomorrow());
+        }}>New assignment</button>}
+      </div>
+    </>}
+  </section>;
+
+  if (!agents.length) return null;
+  return <>
+    {children}
+    <form aria-label="Assign question" onSubmit={assign} className="my-3 min-w-0 rounded-xl border border-set-border p-3">
+    {(agents.length > 1 || !agent) && <label className="mb-2 block font-medium">Agent
+      <select required className="set-input mt-1 min-h-11 w-full text-base" value={agent?.id ?? ''}
+        onChange={e => { select(e.target.value); warn(''); }}>
+        <option disabled value="">Choose an agent</option>
+        {agents.map(a => <option key={a.id} value={a.id}>{a.name} · {a.id.slice(0, 8)}</option>)}
+      </select>
+    </label>}
+    <div className="flex flex-wrap items-end justify-between gap-2">
+      <label className="block min-w-0 max-w-full text-set-dim">Due (your time)
+        <input type="datetime-local" className="set-input mt-1 block min-h-11 min-w-0 max-w-full text-base"
+          required value={due} onChange={e => { schedule(e.target.value); warn(''); }}/>
+      </label>
+      <button type="submit" className="set-btn-primary inline-flex min-h-11 min-w-0 max-w-full items-center gap-2 whitespace-normal"
+        disabled={!agent || !instructions || instructions.length > 2000 || !due || !userId || loading}>
+        <Send size={15} aria-hidden className="shrink-0"/><span className="min-w-0">Assign to {agents.length === 1 && agent ? agent.name : 'agent'}</span>
+      </button>
+    </div>
+    <p className="mt-2 text-set-dim">Sends your question and source IDs to the agent’s SET inbox. Slack gets a card if you subscribed to handoffs.</p>
+    {instructions && <details>
+      <summary className="cursor-pointer py-2 text-set-dim underline underline-offset-4">Preview assignment</summary>
+      <p className="whitespace-pre-wrap rounded-lg bg-set-bg p-3">{instructions}</p>
+    </details>}
+    {instructions.length > 2000 && <p role="alert">Shorten the question to fit the assignment.</p>}
+    {failure && <p role="alert">{failure} <button type="button" className={action} onClick={reload}>Recheck access</button></p>}
+    </form>
+  </>;
+}

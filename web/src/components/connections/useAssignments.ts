@@ -1,0 +1,54 @@
+import { useEffect, useState } from 'react';
+import { api } from '../../lib/api';
+import { useApiResource } from '../../lib/useApiResource';
+import type { QuestionSource } from '../../lib/sourceQuestion';
+
+export const states = {
+  pending: 'Waiting for agent', accepted: 'Accepted', running: 'In progress',
+  completed: 'Completed', declined: 'Declined', cancelled: 'Cancelled',
+};
+export type Work = {
+  id: string; requestId: string; summary: string; instructions: string; dueAt: string;
+  version: number; state: keyof typeof states; reply: string | null; request: string;
+};
+export const active = (item: Work) => ['pending', 'accepted', 'running'].includes(item.state);
+export const action = 'inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline';
+export function tomorrow() {
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  date.setMinutes(0, 0, 0);
+  return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+export function sendAssignment(spaceId: string, userId: string, agentId: string, request: {
+  requestId: string; summary: string; instructions: string; dueAt: string;
+  questionSources?: Pick<QuestionSource, 'kind' | 'id'>[];
+}) {
+  return api.post<{ result: { id: string; state: string } }>('/v1/spaces/' + spaceId + '/tools/create_handoff', {
+    arguments: { ...request, agentId, recipientId: userId, requireMcpReply: true },
+  });
+}
+
+// Poll only the open view. Text and replies stay off the connection list.
+export function useAssignments(spaceId: string, agentId: string, query: string | null, busy: boolean) {
+  const open = query !== null;
+  const url = open ? '/spaces/' + spaceId + '/mcp/mine/' + agentId + '/handoffs?' + query : null;
+  const { data, loading, error: offline, reload } = useApiResource<{ items: Work[]; more: boolean }>(url);
+  const [until, watch] = useState(0);
+  function refresh() {
+    watch(Date.now() + 120_000);
+    reload();
+  }
+  useEffect(() => {
+    if (!open) return;
+    watch(Date.now() + 120_000);
+    window.addEventListener('focus', reload);
+    return () => window.removeEventListener('focus', reload);
+  }, [open, url, reload]);
+  useEffect(() => {
+    if (!open || loading || offline || busy || document.hidden || Date.now() > until || !data?.items.some(active)) return;
+    const timer = window.setTimeout(reload, 8000);
+    return () => window.clearTimeout(timer);
+  }, [open, loading, offline, busy, until, data, reload]);
+  return { data, loading, offline, refresh };
+}

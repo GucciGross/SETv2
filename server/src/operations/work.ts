@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { one, q } from '../db.js';
 import { config } from '../config.js';
 import { mcpActor } from '../mcp/actor.js';
+import { questionSources, questionTools, resolveQuestionSources } from '../mcp/question-sources.js';
 import { getRole } from '../lib/http.js';
 import { assertEdit } from '../spaces/resource-rules.js';
 import { batch, restore } from './documents.js';
@@ -318,12 +319,14 @@ export const workTools = [
       ...common,
       recipientId: id,
       agentId: id.optional(),
+      questionSources: questionSources.optional().describe('Personal source questions only. Require one connected agent with read access to all listed sources and permission to reply.'),
       requireMcpReply: z.literal(true).optional().describe('For a personal handoff to your own connected MCP agent. Verify it can read and answer the assignment.'),
       dueAt: z.string().datetime(),
       instructions: note,
       sources: references.default([]),
     },
     async (a, c) => {
+      if (a.questionSources && !a.requireMcpReply) fail('Source questions need a connected agent that can reply.', 403);
       if (a.requireMcpReply) {
         if (!config.mcpEnabled || !c.personal || actor(c) || !a.agentId || a.recipientId !== c.userId)
           fail('Choose one of your own MCP connections.', 403);
@@ -335,6 +338,13 @@ export const workTools = [
           [a.agentId, c.userId, c.spaceId]);
         if (!grant || !acceptsMcpWork(grant, grant.scope) || !await getRole(c.userId, c.spaceId, 'mcpUse'))
           fail('This agent can no longer receive and answer handoffs.', 403);
+        if (a.questionSources) {
+          if (!questionTools(a.questionSources).every(name => allowed(grant, name, true)))
+            fail('This agent can no longer read all the selected sources.', 403);
+          const refs = await resolveQuestionSources(c.spaceId, a.questionSources);
+          if (refs.some(source => !source || ('readySources' in source && !source.readySources)))
+            fail('A source is unavailable or no longer indexed. Check the sources before assigning.', 409);
+        }
       }
       const recipientRole = await getRole(a.recipientId, c.spaceId);
       if (

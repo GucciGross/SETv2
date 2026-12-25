@@ -287,7 +287,13 @@ If you can add sources, upload PDFs, Markdown or text, or paste a transcript. On
 
 On a saved page or in a notebook with searchable sources, select **Ask an agent**. Choose **Explain**, **Checklist** or **Quiz me**. Give the notebook a topic, or leave a page question blank to cover its main points.
 
-Choose **Preview prompt** to see the instructions, your question and the source ID. Copy them into an app connected to the same workspace or send them to Copilot in the current chat. Copilot receives the usual screen context and can retrieve content from SET. Click the source name in a notebook result to check the original text.
+For an explanation or checklist, editors and owners can assign the question to a connected agent with source and reply access. Check the recipient, due time and **Preview assignment** first. Read the reply here or open **Assigned work**. If the agent needs a message to begin, choose **Copy agent prompt**.
+
+For **Quiz me** or a read-only connection, use **Copy question** with an app connected to the same workspace. **Preview prompt** shows the question, instructions and source ID. Copilot uses the current chat and screen context. Open a notebook citation to check the source.
+
+### Compare sources
+
+Open **Workflows → Ask across sources** and choose up to five pages or notebooks. Add a topic for notebooks. Select **Compare**, **Summarize** or **Checklist**, then **Check sources and access**. You can assign the question if one agent has access to every source and permission to reply.
 
 ### Read an original source
 

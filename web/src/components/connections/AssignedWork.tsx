@@ -2,28 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ChevronDown, RefreshCw } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { uuid } from '../../lib/utils';
-import { useApiResource } from '../../lib/useApiResource';
+import { action, active, sendAssignment, states, tomorrow, useAssignments, type Work } from './useAssignments';
 import { useApp } from '../../stores/app';
 import { confirmDialog } from '../Confirm';
 import type { Connection } from './MyAccess';
 import Snippet from './Snippet';
-
-const states = {
-  pending: 'Waiting for agent', accepted: 'Accepted', running: 'In progress',
-  completed: 'Completed', declined: 'Declined', cancelled: 'Cancelled',
-};
-type Work = {
-  id: string; requestId: string; summary: string; instructions: string; dueAt: string;
-  version: number; state: keyof typeof states; reply: string | null; request: string;
-};
-const active = (item: Work) => ['pending', 'accepted', 'running'].includes(item.state);
-const action = 'inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline';
-function tomorrow() {
-  const date = new Date();
-  date.setDate(date.getDate() + 1);
-  date.setMinutes(0, 0, 0);
-  return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-}
 
 export default function AssignedWork({ spaceId, agent, open }: { spaceId: string; agent: Connection; open: boolean }) {
   const userId = useApp(s => s.user?.id);
@@ -36,27 +19,7 @@ export default function AssignedWork({ spaceId, agent, open }: { spaceId: string
   const [message, report] = useState('');
   const [error, warn] = useState('');
   const retry = useRef<{ key: string; requestId: string } | undefined>(undefined);
-  const root = '/spaces/' + spaceId + '/mcp/mine/' + agent.id + '/handoffs';
-  const { data, loading, error: offline, reload } = useApiResource<{ items: Work[]; more: boolean }>(
-    open ? root + '?offset=' + offset : null);
-  const tool = (name: string, args: object) =>
-    api.post<{ result: { id: string; state: string } }>('/v1/spaces/' + spaceId + '/tools/' + name, { arguments: args });
-  const [until, watch] = useState(0);
-  function refresh() {
-    watch(Date.now() + 120_000);
-    reload();
-  }
-  useEffect(() => {
-    if (!open) return;
-    watch(Date.now() + 120_000);
-    window.addEventListener('focus', reload);
-    return () => window.removeEventListener('focus', reload);
-  }, [open, reload]);
-  useEffect(() => {
-    if (!open || loading || offline || busy || document.hidden || Date.now() > until || !data?.items.some(active)) return;
-    const timer = window.setTimeout(reload, 8000);
-    return () => window.clearTimeout(timer);
-  }, [open, loading, offline, busy, until, data, reload]);
+  const { data, loading, offline, refresh } = useAssignments(spaceId, agent.id, open ? 'offset=' + offset : null, busy);
 
   function received(id: string) {
     retry.current = undefined;
@@ -90,8 +53,8 @@ export default function AssignedWork({ spaceId, agent, open }: { spaceId: string
     warn('');
     report('');
     try {
-      const { result } = await tool('create_handoff', {
-        requestId: retry.current.requestId, agentId: agent.id, recipientId: userId, requireMcpReply: true,
+      const { result } = await sendAssignment(spaceId, userId, agent.id, {
+        requestId: retry.current.requestId,
         summary: text.replace(/\s+/g, ' ').slice(0, 120), instructions: text, dueAt: dueAt.toISOString(),
       });
       received(result.id);
@@ -109,7 +72,9 @@ export default function AssignedWork({ spaceId, agent, open }: { spaceId: string
     warn('');
     report('');
     try {
-      await tool('cancel_handoff', { id: item.id, version: item.version, note: 'Cancelled by the sender.' });
+      await api.post('/v1/spaces/' + spaceId + '/tools/cancel_handoff', {
+        arguments: { id: item.id, version: item.version, note: 'Cancelled by the sender.' },
+      });
       report('Assignment cancelled.');
     } catch {
       warn('Couldn’t confirm cancellation. Review the latest status before trying again.');

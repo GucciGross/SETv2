@@ -9,6 +9,7 @@ import { mcpActor } from './actor.js';
 import { readGuidance } from '../intelligence/guidance.js';
 import { procedureInstructions } from '../agents/procedures.js';
 import { acceptsMcpWork, assignmentTools } from '../operations/work.js';
+import { refSchema, questionSources, questionTools, resolveQuestionSources, type Ref } from './question-sources.js';
 import { promptInfo, starterPrompts, starters, workPrompt, workRequest } from './starters.js';
 import { nextLearningStep, stepPrompt, stepToolName } from '../team/next-learning.js';
 import { codexSessions } from '../codex/service.js';
@@ -491,13 +492,21 @@ export async function mcpRoutes(app: FastifyInstance) {
     const [mcpRole, aiRole] = await Promise.all([getRole(userId, spaceId, 'mcpUse'), getRole(userId, spaceId, 'aiUse')]);
     const mcp = !config.mcpEnabled ? 'disabled' : mcpRole ? 'enabled' : 'denied';
     const clients = mcp === 'enabled' ? await q(
-      `SELECT coalesce(a.label,c.client_name,'MCP client') AS name, a.policy, a.allowed_tools, a.review_tools, t.scope
+      `SELECT a.id, coalesce(a.label,c.client_name,'MCP client') AS name, a.policy, a.allowed_tools, a.review_tools, t.scope
        FROM workspace_agents a JOIN mcp_tokens t ON t.agent_id=a.id AND t.user_id=a.user_id AND t.space_id=a.space_id
        LEFT JOIN mcp_clients c ON c.client_id=a.client_id
        WHERE a.space_id=$1 AND a.user_id=$2 AND a.revoked_at IS NULL AND t.status='active'
        ORDER BY t.last_used_at DESC NULLS LAST, a.installed_at DESC`, [spaceId, userId]) : [];
     // Check all tools on one installation before grouping by display name.
-    const names = clients.filter(c => tools.every(tool => permitsRead(c, c.scope, tool))).map(c => c.name);
+    const readable = clients.filter(c => tools.every(tool => permitsRead(c, c.scope, tool)));
+    const names = readable.map(c => c.name);
+    // Group by installation only after one token has passed every check.
+    const assignees = new Map<string, { id: string; name: string }>();
+    if (mcpRole === 'owner' || mcpRole === 'editor') {
+      for (const c of readable) {
+        if (acceptsMcpWork(c, c.scope)) assignees.set(c.id, { id: c.id, name: c.name });
+      }
+    }
     let copilot = 'denied';
     if (aiRole) {
       const selected = await codexSessions.selected(userId).catch(() => null);
@@ -505,7 +514,8 @@ export async function mcpRoutes(app: FastifyInstance) {
         await one("SELECT 1 FROM providers WHERE space_id=$1 AND nullif(chat_model,'') IS NOT NULL LIMIT 1", [spaceId])
           ? 'workspace' : 'setup';
     }
-    return { mcp, clients: [...new Set(names)], copilot };
+    return { mcp, clients: [...new Set(names)], copilot,
+      ...(!tools.includes(stepToolName) ? { assignees: [...assignees.values()] } : {}) };
   }
 
   // Preview the limited tool result before the person decides whether to ask.
@@ -519,39 +529,17 @@ export async function mcpRoutes(app: FastifyInstance) {
       preview: await nextLearningStep({}, { spaceId, userId }) };
   });
 
-  const refSchema = z.object({ kind: z.enum(['page', 'notebook']), id: z.string().uuid() });
-  type Ref = z.infer<typeof refSchema>;
   // Exact IDs only. Previewing one or several sources never reads their
   // contents, invokes a model or searches an index.
   async function previewSources(req: FastifyRequest, reply: FastifyReply, spaceId: string, refs: Ref[], single = false) {
     if (!(await requireSpace(req, reply, spaceId))) return;
     if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
     reply.header('Cache-Control', 'private, no-store');
-    const ids = (kind: Ref['kind']) => refs.filter(ref => ref.kind === kind).map(ref => ref.id.toLowerCase());
-    const pages = ids('page'), books = ids('notebook');
-    const tools: ReadTool[] = [];
-    if (pages.length) tools.push('read_page');
-    if (books.length) tools.push('search_knowledge');
-    const options = await destinations(spaceId, req.user!.id, ...tools);
+    const options = await destinations(spaceId, req.user!.id, ...questionTools(refs));
     if (options.mcp !== 'enabled' && options.copilot === 'denied') {
       return reply.code(403).send({ error: 'Agent access is unavailable.' });
     }
-    const [pageRows, bookRows] = await Promise.all([
-      pages.length ? q<{ id: string; approved: boolean }>(
-        `SELECT id, release_id IS NOT NULL AS approved FROM guidance_pages
-          WHERE space_id=$1 AND id=ANY($2::uuid[]) AND NOT superseded AND NOT working_copy AND NOT is_template`,
-        [spaceId, pages]) : [],
-      books.length ? q<{ id: string; readySources: number }>(
-        `SELECT n.id, (SELECT count(*)::int FROM sources s
-            WHERE s.notebook_id=n.id AND s.status='ready' AND EXISTS (
-              SELECT 1 FROM chunks c WHERE c.notebook_id=n.id AND c.source_id=s.id)) AS "readySources"
-          FROM notebooks n WHERE n.space_id=$1 AND n.id=ANY($2::uuid[]) AND n.description IS DISTINCT FROM 'Deep research run'`,
-        [spaceId, books]) : [],
-    ]);
-    const sources = refs.map(({ kind, id }) => {
-      const found = (kind === 'page' ? pageRows : bookRows).find(row => row.id === id.toLowerCase());
-      return found && { kind, ...found };
-    });
+    const sources = await resolveQuestionSources(spaceId, refs);
     if (sources.some(source => !source)) {
       return reply.code(404).send({ error: 'A source is unavailable. Reopen it and check its status.' });
     }
@@ -569,8 +557,7 @@ export async function mcpRoutes(app: FastifyInstance) {
       refs: z.string().max(240).transform(list => list.toLowerCase().split(',').map(ref => {
         const separator = ref.indexOf(':');
         return { kind: ref.slice(0, separator), id: ref.slice(separator + 1) };
-      })).pipe(z.array(refSchema).min(1).max(5).refine(refs =>
-        new Set(refs.map(ref => ref.kind + ':' + ref.id)).size === refs.length)),
+      })).pipe(questionSources),
     }).strict().safeParse(req.query);
     if (!params.success || !parsed.success) {
       return reply.code(400).send({ error: 'Choose one to five different pages or notebooks.' });
@@ -635,7 +622,9 @@ export async function mcpRoutes(app: FastifyInstance) {
   // task text and the agent's reply off the background connection checks.
   app.get('/spaces/:spaceId/mcp/mine/:id/handoffs', async (req, reply) => {
     const { spaceId, id } = z.object({ spaceId: z.string().uuid(), id: z.string().uuid() }).parse(req.params);
-    const { offset } = z.object({ offset: z.coerce.number().int().min(0).max(1000000).default(0) }).parse(req.query);
+    const { offset, requestId } = z.object({
+      offset: z.coerce.number().int().min(0).max(1000000).default(0), requestId: z.string().uuid().optional(),
+    }).parse(req.query);
     if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
     if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
     reply.header('Cache-Control', 'private, no-store');
@@ -647,7 +636,8 @@ export async function mcpRoutes(app: FastifyInstance) {
        FROM agent_work w JOIN workspace_agents a ON a.id=w.agent AND a.user_id=w.recipient AND a.space_id=w.space_id
        WHERE w.space_id=$1 AND w.sponsor=$2 AND w.recipient=$2 AND w.creator IS NULL
          AND w.agent=$3 AND w.kind='handoff' AND a.revoked_at IS NULL
-       ORDER BY w.created_at DESC, w.id DESC LIMIT 11 OFFSET $4`, [spaceId, req.user!.id, id, offset]);
+         AND ($5::uuid IS NULL OR w.request_id=$5)
+       ORDER BY w.created_at DESC, w.id DESC LIMIT 11 OFFSET $4`, [spaceId, req.user!.id, id, offset, requestId ?? null]);
     return {
       items: rows.slice(0, 10).map(w => ({ ...w, request: workRequest(w.id, id) })),
       more: rows.length > 10,

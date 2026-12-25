@@ -150,6 +150,8 @@ The examples below use synthetic IDs and content. They show MCP `tools/call` par
 
 ### Find an answer and show the evidence
 
+For an assigned source question, follow the specified page and notebook IDs. Use only the requested sources. Cite each answer. If a source is unavailable or out of date, report that in the handoff. Keep the answer in SET unless the person asks for another destination.
+
 1. For a known document, start with `recall_memory`. Recheck known IDs with `pageId`. For a broader question, use `search_intelligence` for ranked sources or `ask_intelligence` for an answer. Check `intelligence_status` for indexing coverage.
 2. Read the source before relying on a snippet. Use `read_page` with the page ID as `ref` for current guidance, `read_document` for the editable copy, `search_knowledge` for notebook passages and `search_indexed_files` for files or transcript timestamps. Check authorized collections separately.
 3. Cite the source title, returned link, revision or update time and locator when available. Distinguish indexing progress from answer confidence. Report percentages only when grounded in the result. If sources conflict, show the disagreement and what remains uncertain. A live page can differ from an assigned course edition.

@@ -24,6 +24,8 @@ def exercise(browser, width, fixture):
     page.add_init_script("localStorage.setItem('set_token', 'test-only')")
     page.add_init_script("localStorage.setItem('set_theme', '" + ('light' if fixture else 'dark') + "')")
     errors, writes, requests, previews = [], [], [], []
+    agents, sent = [], []
+    second = '60000000-0000-4000-8000-000000000006'
     page.on('pageerror', lambda error: errors.append(str(error)))
     state = dict(offline=True, ready=0, blocked=False)
     pages = [dict(id=gears, title='Drive train assembly', parent_id=None, updated_at=now),
@@ -40,6 +42,30 @@ def exercise(browser, width, fixture):
         if not p.startswith('/api/'):
             return route.continue_()
         requests.append(p)
+        if p == '/api/v1/spaces/' + space + '/tools/create_handoff':
+            assert req.method == 'POST' and fixture
+            args = req.post_data_json['arguments']
+            sent.append(args)
+            assert args['agentId'] == second and args['recipientId'] == 'tester' and args['requireMcpReply']
+            assert {s['id'] for s in args['questionSources']} == {gears, motor, book}
+            assert all(set(s) == {'kind', 'id'} for s in args['questionSources'])
+            assert 'Bench test notes' not in str(args) and 'Drive train assembly' not in str(args)
+            assert 'Reply in this SET handoff' in args['instructions']
+            if len(sent) == 1:
+                return route.fulfill(status=403)
+            if len(sent) == 2:
+                return route.fulfill(status=503)
+            return route.fulfill(json={'result': dict(id='demo', state='pending')})
+        if p == api + '/mcp/mine/' + second + '/handoffs':
+            assert req.method == 'GET' and parse_qs(url.query) == {'requestId': [sent[-1]['requestId']]}
+            if len(sent) < 3:
+                return route.fulfill(json=dict(items=[], more=False))
+            job = dict(sent[-1], id='demo', version=1, request='Check the handoff.')
+            if state.get('answered'):
+                job.update(state='completed', reply='Inspect the bearings first.')
+            else:
+                job.update(state='pending')
+            return route.fulfill(json=dict(items=[job], more=False))
         if req.method != 'GET':
             writes.append((req.method, p))
         if p == api + '/inbox':
@@ -65,7 +91,7 @@ def exercise(browser, width, fixture):
                     checked.append(dict(kind=kind, id=source, approved=source == motor))
                 else:
                     checked.append(dict(kind=kind, id=source, readySources=state['ready']))
-            return route.fulfill(json=dict(copilot='workspace', clients=['Lab assistant'], mcp='enabled', sources=checked))
+            return route.fulfill(json=dict(copilot='workspace', clients=['Lab assistant'], assignees=agents, mcp='enabled', sources=checked))
         return route.fulfill(json=dict(user=dict(id='member', name='Casey', email='member@example.invalid',
             onboarding=dict(welcomed=True)), spaces=[dict(id=space, name='Robotics lab', role='viewer', kind='team',
             permissions=[])], settings=dict(surfaces=dict(paths=True)), pages=pages,
@@ -135,6 +161,33 @@ def exercise(browser, width, fixture):
         assert 'search_knowledge' in prompt and 'approved edition' in prompt and prompt.count('read_page') == 2
         assert 'Check wheel' not in prompt and 'Bench test notes' not in prompt and 'test-only' not in prompt
         assert not page.evaluate('controlsFixture.calls.length')
+        expect(button('Assign to agent')).to_have_count(0)
+        agents.extend([dict(id='50000000-0000-4000-8000-000000000005', name='Lab assistant'),
+                       dict(id=second, name='Lab assistant')])
+        button('Recheck access').click()
+        receiver = main.get_by_role('combobox', name='Agent', exact=True)
+        expect(receiver).to_have_value('')
+        expect(button('Assign to agent')).to_be_disabled()
+        receiver.select_option(second)
+        shot('choose-agent')
+        assert not sent
+        button('Assign to agent').click()
+        expect(main).to_contain_text('Agent access changed')
+        button('Assign to agent').click()
+        expect(main).to_contain_text('Couldn’t confirm delivery')
+        button('Retry assignment').click()
+        expect(main).to_contain_text('Waiting for agent')
+        assert len(sent) == 3 and sent[1] == sent[2]
+        expect(button('Copy agent prompt')).to_be_visible()
+        expect(button('Copy question')).to_have_count(0)
+        state['answered'] = True
+        button('Refresh reply').click()
+        expect(main).to_contain_text('Inspect the bearings first.')
+        expect(main.get_by_role('link', name='Assigned work')).to_have_attribute(
+            'href', root + '/settings?tab=mcp&connect=agents&assigned=' + second)
+        shot('answer')
+        button('New assignment').click()
+        assert not page.evaluate('controlsFixture.calls.length')
         button('Send to workspace Copilot').click()
         page.wait_for_function('controlsFixture.calls.length === 1')
         assert page.evaluate('controlsFixture.calls[0].messages.at(-1).content') == prompt
@@ -154,7 +207,7 @@ def exercise(browser, width, fixture):
 
 
 with sync_playwright() as pw:
-    for engine, width, fixture in [('chromium', 1360, True), ('webkit', 390, False)]:
+    for engine, width, fixture in [('chromium', 1360, True), ('webkit', 320, True), ('webkit', 390, False)]:
         client = getattr(pw, engine).launch()
         exercise(client, width, fixture)
         client.close()

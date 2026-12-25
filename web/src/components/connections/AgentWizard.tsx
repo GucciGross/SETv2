@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Plus, RefreshCw } from 'lucide-react';
 import { permissionPrompt, taskRequest } from '../../lib/connectionSetup';
 import { useApp } from '../../stores/app';
@@ -16,7 +16,9 @@ const format = (iso: string) => new Date(iso).toLocaleString(undefined, { dateSt
 export default function AgentWizard({ spaceId, workspace, list }: Props) {
   const { data, error, loading, reload } = list;
   const paths = useApp(s => s.surfaces.paths);
-  const [selected, select] = useState('');
+  const [params] = useSearchParams();
+  const assigned = params.get('assigned');
+  const [selected, select] = useState(assigned ?? '');
   const [adding, setAdding] = useState<string[]>();
   const [watchUntil, watch] = useState(0);
   const [expired, setExpired] = useState(false);
@@ -80,7 +82,7 @@ export default function AgentWizard({ spaceId, workspace, list }: Props) {
         </select>}
         {!agent && <p role="status" className="text-set-dim">{id ? 'This agent is no longer connected. Choose another installation.'
           : 'Choose an installation to see its permission check.'}</p>}
-        {agent && <Connected key={agent.id} agent={agent} spaceId={spaceId} paths={paths} follow={follow}/>}
+        {agent && <Connected key={agent.id} agent={agent} spaceId={spaceId} paths={paths} follow={follow} showWork={agent.id === assigned}/>}
       </div>}
       {data && !unavailable && (adding || agents.length > 0) && <div className="mt-2 flex flex-wrap items-center gap-x-6 border-t border-set-border pt-2">
         {adding ? <button className={secondary} type="button" onClick={() => reset(agent?.id ?? '')}>Back to my agents</button>
@@ -93,11 +95,12 @@ export default function AgentWizard({ spaceId, workspace, list }: Props) {
   </>;
 }
 
-function Connected({ agent, spaceId, paths, follow }: {
+function Connected({ agent, spaceId, paths, follow, showWork }: {
+  showWork: boolean;
   agent: Connection; spaceId: string; paths: boolean; follow: () => void;
 }) {
   const [chosen, choose] = useState('');
-  const [assigning, assign] = useState(false);
+  const [assigning, assign] = useState(showWork && !!agent.hasAssignments);
   const [previous, recheck] = useState<string>();
   const [awaiting, setAwaiting] = useState<{ tool: string; at?: string }>();
   const tasks = (agent.tasks ?? []).filter(task => paths || task.tool !== 'get_next_learning_step');

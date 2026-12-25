@@ -265,6 +265,7 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const handoff = {
     recipientId: login.json.user.id, agentId: writer.id, requireMcpReply: true, requestId: crypto.randomUUID(),
     summary: 'Identify the home page', instructions: 'Report the title of the robotics home page.',
+    questionSources: [{ kind: 'page', id: home.id }],
     dueAt: new Date(Date.now() + 86400000).toISOString(),
   };
   const send = args => http('POST', '/v1/spaces/' + team.id + '/tools/create_handoff', { arguments: args });
@@ -274,6 +275,23 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     (await mcp(rpc(132, 'tools/call', { name, arguments: args }))).json.result;
   check('an MCP client cannot present itself as the person assigning work',
     (await call('create_handoff', handoff)).isError);
+  const pageChoices = async () => (await http('GET', '/spaces/' + team.id + '/mcp/ask/page/' + home.id)).json.assignees;
+  const choices = await pageChoices();
+  check('source assignments offer one installation with read and reply access',
+    choices.some(c => c.id === writer.id) && !choices.some(c => c.id === reader.id) &&
+    choices.every(c => Object.keys(c).sort().join() === 'id,name'));
+  const withoutPage = ['get_agent_inbox','get_handoff_history','accept_handoff','decline_handoff','complete_handoff'];
+  const allow = allowedTools => http('PATCH', '/spaces/' + team.id + '/mcp/agents/' + writer.id,
+    { policy: 'granted', label: '', allowedTools });
+  check('source access is rechecked at assignment even if inbox access remains',
+    (await allow(withoutPage)).status === 200 && !(await pageChoices()).some(c => c.id === writer.id) &&
+    (await send(handoff)).status === 403);
+  check('source question cannot bypass reply checks', (await send({ ...handoff, requireMcpReply: undefined })).status === 403);
+  check('the source must exist here at submission', (await allow(null)).status === 200 &&
+    (await send({ ...handoff, questionSources: [{ kind: 'page', id: crypto.randomUUID() }] })).status === 409);
+  const empty = (await http('POST', '/spaces/' + team.id + '/notebooks', { title: 'Awaiting index' })).json.notebook;
+  check('a mixed assignment requires a searchable notebook',
+    (await send({ ...handoff, questionSources: [...handoff.questionSources, { kind: 'notebook', id: empty.id }] })).status === 409);
   const job = (await send(handoff)).json.result;
   check('retry returns the original assignment', job?.state === 'pending' &&
     (await send(handoff)).json.result.id === job.id);
@@ -284,6 +302,10 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   };
   check('paging uses only the sender’s own work for this installation', !(await history(writer.id, 1)).length);
   const assigned = (await history(writer.id)).find(row => row.id === job.id);
+  const byRequest = (agent, id) => http('GET', own + '/' + agent + '/handoffs?requestId=' + id).then(r => r.json.items);
+  check('follow a single reply by request ID, scoped to this agent and sender',
+    (await byRequest(writer.id, handoff.requestId))[0]?.id === job.id &&
+    !(await byRequest(reader.id, handoff.requestId)).length && !(await byRequest(writer.id, crypto.randomUUID())).length);
   const prompt = await mcp(rpc(133, 'prompts/get', { name: 'set/work-on-handoff', arguments: { id: job.id } }));
   check('the assigned installation and agent prompt refer to the same job',
     assigned?.request?.includes(writer.id) && assigned.request.includes(job.id) &&
@@ -369,7 +391,7 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const options = await pageOptions();
   check('asking about a page returns only connection and source metadata',
     options.status === 200 && options.headers.get('cache-control')?.includes('no-store') &&
-    options.json.clients.join() === 'Smoke MCP Client' && options.json.source.id === askPage.id &&
+    options.json.clients.join() === 'Smoke MCP Client' && options.json.assignees?.length === 0 && options.json.source.id === askPage.id &&
     Object.keys(options.json.source).sort().join() === 'approved,id,kind' &&
     !JSON.stringify(options.json).includes('Sample text') && !JSON.stringify(options.json).includes(grant.access_token));
   check('a notebook must belong to this workspace and have searchable material',

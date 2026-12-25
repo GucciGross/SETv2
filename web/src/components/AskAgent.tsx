@@ -8,13 +8,15 @@ import LearningStepLink from './LearningStepLink';
 import Snippet from './connections/Snippet';
 
 import { ApiError } from '../lib/api';
-import { questionSource, sourceQuestion, type Answer, type QuestionSource } from '../lib/sourceQuestion';
+import QuestionAssignment from './connections/QuestionAssignment';
+import { assignees, questionSource, sourceQuestion, type Answer, type QuestionSource } from '../lib/sourceQuestion';
 import { SourcePrompt, SourceQuestion } from './SourceQuestion';
 
 interface Options {
   copilot: 'personal' | 'workspace' | 'setup' | 'unknown' | 'denied';
   mcp: 'enabled' | 'disabled' | 'denied';
   clients: string[];
+  assignees?: unknown;
   question?: string;
   preview?: unknown;
   source?: unknown;
@@ -46,10 +48,13 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
   const dialog = useRef<HTMLDialogElement>(null);
   const endpoint = source ? 'ask/' + source.kind + '/' + encodeURIComponent(source.id) : 'learning';
   const { data, error, loading, reload } = useApiResource<Options>('/spaces/' + spaceId + '/mcp/' + endpoint);
+  const [tracking, setTracking] = useState(false);
   const [topic, setTopic] = useState('');
   const [answer, setAnswer] = useState<Answer>('Explain');
   const meta = source && questionSource(source, data?.source);
   const question = source ? sourceQuestion(meta, answer, topic) : data?.question;
+  const agents = data?.mcp === 'enabled' ? assignees.safeParse(data.assignees).data ?? [] : [];
+  const canAssign = !!source && agents.length > 0 && answer !== 'Quiz me';
   const empty = meta?.kind === 'notebook' && !meta.readySources;
   const cantRead = source && error instanceof ApiError && [403, 404].includes(error.status);
   const scope = meta?.kind === 'notebook'
@@ -77,6 +82,8 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
     window.addEventListener('focus', reload);
     return () => window.removeEventListener('focus', reload);
   }, [reload]);
+
+  const details = source && <SourceQuestion source={source} scope={scope} answer={answer} onAnswer={setAnswer} topic={topic} onTopic={setTopic}/>;
 
   function send() {
     if (!question || !ready || loading || error || busy || spaceId !== useApp.getState().currentSpaceId) return;
@@ -106,15 +113,20 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
         {cantRead ? 'This source or its agent access is no longer available.' : 'Couldn’t check your connections.'}{' '}
         <button type="button" onClick={reload} className="set-btn min-h-11">Retry</button>
       </div> : data && (empty ? <p className="mt-4" role="status">No searchable sources yet. Check the sources in this notebook and try again once one is ready.</p> : <>
-        {source ? <SourceQuestion source={source} scope={scope} answer={answer} onAnswer={setAnswer} topic={topic} onTopic={setTopic}/>
+        {source ? canAssign ? <QuestionAssignment spaceId={spaceId} agents={agents} sources={[source]}
+          instructions={sourceQuestion(meta, answer, topic, true)} loading={loading} reload={reload} onTracking={setTracking}
+          summary={answer + ' · ' + (topic.trim() || 'Main points of this ' + source.kind)}>
+          {details}
+        </QuestionAssignment> : details
           : <section aria-label="Learning preview" className="my-4 border-y border-set-border py-3">
           <p className="font-semibold">What the learning tool can return</p>
           <LearningStepLink result={data.preview} spaceId={spaceId} />
           <p className="mt-1 text-set-dim">Previewing this step keeps it in SET. For procedure checks and recurring training, open{' '}
             <Link to={base + '/tasks'} className="font-medium underline">My Tasks</Link>.</p>
         </section>}
+        <div hidden={tracking && canAssign}>
         {source ? <>
-          {data.mcp === 'enabled' && <p className="mb-2 text-set-dim">
+          {data.mcp === 'enabled' && !canAssign && <p className="mb-2 text-set-dim">
             {connected ? <>Paste into <strong className="text-set-text">{data.clients.join(' or ')}</strong> using its {workspace} connection. </> : null}
             The copy includes your question, instructions and the {source.kind} ID. Your agent keeps its existing access.
           </p>}
@@ -148,6 +160,7 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
         {source && ((!connected && data.mcp === 'enabled') || (!ready && data.copilot !== 'denied')) &&
           <p className="mt-1 text-xs text-set-dim">Setup opens in a new tab. Return here to keep your question.</p>}
         {!source && !ready && !connected && <p className="mt-2 text-set-dim">You can keep learning in SET without connecting an agent.</p>}
+        </div>
       </>)}
     </div>
   </dialog>;

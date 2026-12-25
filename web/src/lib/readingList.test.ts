@@ -20,6 +20,17 @@ describe('Multi-source handoff', () => {
     expect(prompt + readingQuery('space', refs)).not.toMatch(/Private title|Draft name|My installation/);
     expect(readingQuery('space', refs)).not.toContain('Which test');
   });
+  it('keeps assignment instructions separate from read-only questions', () => {
+    const agents = [{ id: page.id, name: 'Studio helper', token: 'never-used' }];
+    const list = checkedList(refs, { ...options, assignees: agents });
+    expect(list?.assignees).toEqual([{ id: page.id, name: 'Studio helper' }]);
+    const task = listQuestion(list, 'summary', 'Which test?', true);
+    expect(task).toContain('Reply in this SET handoff with citations.');
+    expect(task).not.toMatch(/read-only task|mark work complete|Studio helper|Private title|Draft name/);
+    expect(listQuestion(list, 'summary', 'Which test?')).toContain('read-only task');
+    expect(checkedList(refs, { ...options, assignees: [{ id: '../x', name: 'x' }] })).toBeUndefined();
+  });
+
   it('blocks partial, stale and duplicate confirmations or unindexed notebooks', () => {
     expect(checkedList([page], options)).toBeUndefined();
     expect(checkedList([book, page], options)).toBeUndefined();
