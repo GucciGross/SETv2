@@ -26,6 +26,37 @@ def capture(page, name):
         page.screenshot(path=str(Path(output) / f'SET-redesign-{name}.png'), animations='disabled')
 
 
+def check_scenery(page, main, theme):
+    # The visual marker follows confirmed lessons. A theme, scene or motion
+    # preference must never change the destination of the lesson link.
+    hero = main.locator('.set-scenery')
+    vehicle = hero.locator('.set-voyager')
+    resume = hero.get_by_role('link', name='Resume Shift handover')
+    expect(resume).to_be_visible()
+    progress_position = vehicle.evaluate('e => parseFloat(e.style.left)')
+    assert 40 < progress_position < 43  # two of five lessons
+    assert vehicle.evaluate('e => getComputedStyle(e).animationName === "none"') == (theme == 'light')
+    trigger = main.get_by_role('button', name='Scene · Lookout')
+    trigger.click()
+    scene = main.get_by_role('radio', name='Lookout')
+    expect(scene).to_be_checked()
+    scene.press('ArrowRight')
+    expect(main.get_by_role('radio', name='Bay')).to_be_checked()
+    expect(hero).to_have_attribute('data-scene', 'bay')
+    assert main.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
+    capture(page, 'choose-scene-' + theme)
+    main.get_by_text('Off', exact=True).click()
+    expect(main.get_by_role('radio', name='Off')).to_be_checked()
+    expect(vehicle).to_have_count(0)
+    expect(resume).to_have_attribute('href', f'/app/space/{space}/page/page-0?path=welcome&step=2')
+    main.get_by_text('Orbit', exact=True).click()
+    page.keyboard.press('Escape')
+    expect(main.get_by_role('button', name='Scene · Orbit')).to_be_focused()
+    expect(main.get_by_role('radio')).to_have_count(0)
+    expect(hero).to_have_attribute('data-scene', 'orbit')
+    capture(page, 'orbit-' + theme)
+
+
 def transport(route):
     url = urlparse(route.request.url)
     if url.netloc != urlparse(base).netloc:
@@ -131,12 +162,14 @@ with sync_playwright() as p:
             expect(sidebar).to_be_visible()
             search.press('Escape')
             expect(menu).to_be_focused()
+        check_scenery(page, main, theme)
         page.route('**/api/spaces/*/mytasks', lambda r: r.fulfill(json={'tasks': [], 'paths': []}))
         page.reload(wait_until='domcontentloaded')
         action = 'Browse paths' if role == 'viewer' else 'Import training'
         target = '/paths' if role == 'viewer' else '/paths?import'
         expect(main.get_by_role('link', name=action).first).to_have_attribute(
             'href', f'/app/space/{space}{target}', timeout=30000)
+        expect(main.locator('.set-scenery')).to_have_attribute('data-scene', 'orbit')
         page.goto(root + '/settings?tab=mcp', wait_until='domcontentloaded')
         memory = main.get_by_role('region', name='Workspace memory')
         memory.locator('summary').click(timeout=30000)

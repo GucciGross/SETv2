@@ -6,8 +6,8 @@ import { customizeBot } from './BotCustomizer';
 import { Portrait } from './bot/Portrait';
 import { openGuide } from './onboarding/QuickGuide';
 
-export default function HomeGreeting({ today, spaceName, message, thinking, children }: {
-  today: Date; spaceName?: string; message?: string; thinking: boolean; children: ReactNode;
+export default function HomeGreeting({ today, spaceName, message, thinking, picker, children }: {
+  today: Date; spaceName?: string; message?: string; thinking: boolean; picker: ReactNode; children: ReactNode;
 }) {
   const user = useApp(s => s.user);
   const bot = useApp(activeBot);
@@ -16,14 +16,17 @@ export default function HomeGreeting({ today, spaceName, message, thinking, chil
   const greeting = today.getHours() < 12 ? 'Good morning' : today.getHours() < 18 ? 'Good afternoon' : 'Good evening';
 
   return <header className="mb-5 min-w-0 sm:mb-7">
-    <div className="-mt-2 mb-2 flex min-w-0 items-center gap-3 text-sm text-set-dim">
-      <span className="hidden md:inline">{today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
-      <span className="truncate md:hidden">{spaceName}</span>
-      <span aria-hidden className="size-1 shrink-0 rounded-full bg-set-field" />
-      <button type="button" aria-label="Open quick guide" aria-haspopup="dialog" onClick={openGuide}
-        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 font-medium text-set-accent hover:underline">
-        <Compass size={15} aria-hidden /> Quick guide
-      </button>
+    <div className="-mt-2 mb-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 text-sm text-set-dim">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="hidden md:inline">{today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+        <span className="truncate md:hidden">{spaceName}</span>
+        <span aria-hidden className="size-1 shrink-0 rounded-full bg-set-field" />
+        <button type="button" aria-label="Open quick guide" aria-haspopup="dialog" onClick={openGuide}
+          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 font-medium text-set-accent hover:underline">
+          <Compass size={15} aria-hidden /> Quick guide
+        </button>
+      </div>
+      {picker}
     </div>
     <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3">
       <div className="flex min-w-0 flex-1 basis-[23rem] items-center gap-3 sm:gap-5">

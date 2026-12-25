@@ -1,0 +1,149 @@
+/* One textured print, a live tram and real HTML for the lesson. The print
+   sits below the action in narrow columns, including desktop split views. */
+.set-scenery {
+  container-type: inline-size;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: #211c3c;
+}
+html.light .set-scenery { background: #fff2db; }
+.set-scenery[data-scene="bay"] { background: #132642; }
+html.light .set-scenery[data-scene="bay"] { background: #e6f7f4; }
+.set-scenery[data-scene="orbit"] { background: #1c133a; }
+html.light .set-scenery[data-scene="orbit"] { background: #f2ebff; }
+.set-scenery[data-scene="off"] {
+  background: rgb(var(--set-accent) / .055);
+  box-shadow: inset 0 0 0 1px rgb(var(--set-accent) / .25);
+}
+.set-scenery-copy {
+  min-width: 0;
+  padding: clamp(1.25rem, 3.25cqi, 2.125rem);
+  overflow-wrap: anywhere;
+}
+.set-landscape {
+  pointer-events: none;
+  position: relative;
+  image-rendering: pixelated;
+  aspect-ratio: 8 / 3;
+  background-position: center;
+  background-size: 100% auto;
+  overflow: hidden;
+  background-repeat: no-repeat;
+}
+[data-scene="lookout"] { --set-print: url('./lookout-night.png'); }
+html.light [data-scene="lookout"] { --set-print: url('./lookout-day.png'); }
+[data-scene="bay"] { --set-print: url('./bay-night.png'); }
+html.light [data-scene="bay"] { --set-print: url('./bay-day.png'); }
+[data-scene="orbit"] { --set-print: url('./dome-night.png'); }
+html.light [data-scene="orbit"] { --set-print: url('./dome-day.png'); }
+.set-landscape { background-image: var(--set-print); }
+.set-horizon {
+  position: absolute;
+  inset: 0;
+  margin-block: auto;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 8 / 3;
+}
+.set-voyager {
+  position: absolute;
+  width: 9.375%;
+  background-size: 100% 100%;
+}
+[data-scene="lookout"] .set-voyager {
+  width: calc(100% / 12);
+  aspect-ratio: 32 / 34;
+  background-image: url('./tram.png');
+  transform-origin: 50% 6%;
+  --arrival: set-tram-arrive;
+}
+[data-scene="bay"] .set-voyager {
+  aspect-ratio: 36 / 40;
+  background-image: url('./sailboat.png');
+  transform-origin: 50% 92%;
+  --arrival: set-boat-arrive;
+}
+[data-scene="orbit"] .set-voyager {
+  aspect-ratio: 1;
+  background-image: url('./rocket.png');
+  --arrival: set-launch;
+}
+@container (min-width: 37rem) {
+  .set-scenery:not([data-scene="off"]) .set-scenery-copy {
+    width: 49%;
+    min-height: 22.5cqi;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  .set-scenery > .set-landscape {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: -1;
+    width: 58%;
+    aspect-ratio: auto;
+    mask: url('./edge.png') center / 100% 100% no-repeat;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .set-landscape[data-motion="true"] .set-voyager {
+    animation: var(--arrival) 1450ms cubic-bezier(.18,.65,.25,1) both;
+  }
+}
+@keyframes set-tram-arrive {
+  0% { transform: translate(-53%, 8%) rotate(3deg); }
+  53% { transform: translate(0) rotate(-4deg); }
+  76% { transform: rotate(2deg); }
+  100% { transform: none; }
+}
+
+@keyframes set-boat-arrive {
+  0% { transform: translateX(-55%) rotate(-6deg); }
+  36% { transform: translate(-16%, 3%) rotate(4deg); }
+  70% { transform: translateY(-2%) rotate(-2deg); }
+}
+@keyframes set-launch {
+  0% { transform: translate(-90%, 53%); }
+  68% { transform: translate(2%, -4%) rotate(5deg); }
+}
+
+.set-scene-picker { display: contents; }
+.set-scene-picker > button { justify-self: end; }
+.set-scene-picker fieldset { grid-column: 1 / -1; }
+.set-scene-option {
+  display: grid;
+  gap: .375rem;
+  cursor: pointer;
+  width: min(8rem, 25%);
+  min-width: 0;
+  color: rgb(var(--set-dim));
+  font-size: .8125rem;
+  font-weight: 500;
+  text-align: center;
+}
+.set-scene-option .set-landscape {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 2.75rem;
+  border-radius: .5rem;
+  background-size: cover;
+  background-color: rgb(var(--set-panel2));
+}
+.set-scene-option:has(:checked) { color: rgb(var(--set-text)); font-weight: 700; }
+.set-scene-option .lucide-check {
+  position: absolute;
+  top: .125rem;
+  right: .125rem;
+  background: rgb(var(--set-accent));
+  color: rgb(var(--set-on-accent));
+  border-radius: 50%;
+  padding: 2px;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.set-scene-option :checked + .set-landscape { outline: 2px solid rgb(var(--set-accent)); }
+.set-scene-option :focus-visible + .set-landscape { outline: 2px solid rgb(var(--set-text)); outline-offset: 3px; }

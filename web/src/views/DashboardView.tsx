@@ -22,7 +22,7 @@ import { botGreeting, chooseFocus } from '../lib/nextLearningTask';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, DitherHeatmap } from '../components/DitherChart';
 import { weeklyActivity, type ActivityDay } from '../lib/workspaceActivity';
 import { useApiResource } from '../lib/useApiResource';
-import LessonIllustration from '../components/LessonIllustration';
+import { Landscape, ScenePicker, useHomeScene } from '../components/scenery/Landscape';
 import ErrorBoundary from '../components/ErrorBoundary';
 import Checklist from '../components/onboarding/Checklist';
 import { openGuide } from '../components/onboarding/QuickGuide';
@@ -164,6 +164,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   const waiting = (loading && !tasks) || (schedule.loading && !schedule.data);
   const incomplete = !!(error || schedule.error);
   const focus = !waiting && list ? chooseFocus(spaceId, list, agenda) : null;
+  const scenery = useHomeScene(userId, spaceId);
   const history = useRecentWork(userId, spaceId);
   const returning = history.items.length > 0;
   const next = !incomplete && !waiting && focus ? { label: focus.action, url: focus.url }
@@ -222,7 +223,8 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   return (
     <PullToRefresh onRefresh={refresh}>
       <div className="set-view">
-        <HomeGreeting today={today} spaceName={space?.name} thinking={!!focus?.late} message={greeting}>
+        <HomeGreeting today={today} spaceName={space?.name} thinking={!!focus?.late} message={greeting}
+          picker={<ScenePicker {...scenery} />}>
           {pathsEnabled && <AskAgent spaceId={spaceId}/>}
           {pathsEnabled && (canWrite || space?.procedureManager) && <Link className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
             to={base + '/paths?alignment'}>Team follow-up</Link>}
@@ -252,7 +254,22 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
             : 'Couldn’t load procedure updates. Some required work may be missing.'}</span>
           <button type="button" className="set-btn min-h-11" onClick={() => { reload(); schedule.reload(); }}>Retry</button>
         </div>}
-        {!waiting && <HomeAgenda agenda={agenda} spaceId={spaceId} focus={focus} due={list?.practice?.due} />}
+        {!waiting && <HomeAgenda agenda={agenda} spaceId={spaceId} focus={focus} scene={scenery.scene} due={list?.practice?.due} />}
+        {tasks && !waiting && !incomplete && !hasLearning && !returning && (
+          <section className="mb-7">
+            <Landscape scene={scenery.scene}>
+              <h2 className="text-2xl font-semibold tracking-tight">{importReady ? 'Create a learning path' : pathsEnabled ? 'Explore learning paths' : 'Explore your notebooks'}</h2>
+              <p className="mb-5 mt-2 max-w-sm text-sm leading-relaxed text-set-dim">
+                {importReady ? 'Import notes, slides or a document. Review the lessons before assigning them.'
+                  : pathsEnabled ? 'Choose a path to study at your own pace.' : 'Find notes and study material by subject.'}
+              </p>
+              <Link className="set-btn-primary inline-flex min-h-11 items-center gap-3"
+                to={base + (importReady ? '/paths?import' : pathsEnabled ? '/paths' : '/notebooks')}>
+                {importReady ? 'Import training' : pathsEnabled ? 'Browse paths' : 'Open notebooks'} <ArrowRight size={16} aria-hidden />
+              </Link>
+            </Landscape>
+          </section>
+        )}
         <nav aria-label="Workspace shortcuts" className="set-home-actions">
           <Link to={base+'/pages'}><FileText size={19}/>Pages</Link>
           <Link to={base+'/activity'}><Activity size={19}/>Activity</Link>
@@ -262,23 +279,6 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
         <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1.9fr)_minmax(16rem,1fr)] xl:gap-12">
           <div className="min-w-0 empty:hidden">
             {practice && <PracticeLink spaceId={spaceId} practice={practice} />}
-            {tasks && !waiting && !error && !schedule.error && !hasLearning && !returning && (
-              <section className="flex items-center justify-between gap-4 rounded-2xl border border-set-border bg-set-panel p-5 sm:p-7">
-                <div className="min-w-0">
-                  <h2 className="text-xl font-semibold">{importReady ? 'Create a learning path' : pathsEnabled ? 'Explore learning paths' : 'Explore your notebooks'}</h2>
-                  <p className="mb-4 mt-2 max-w-sm text-sm leading-relaxed text-set-dim">
-                    {importReady ? 'Start with notes, slides or a document. Review the lessons before assigning them to your team.'
-                      : pathsEnabled ? 'Choose a path to study at your own pace. Your next lesson will appear here.'
-                      : 'Keep reading material, notes and study tools together by subject.'}
-                  </p>
-                  <Link className="set-btn-primary inline-flex min-h-11 items-center gap-3"
-                    to={base + (importReady ? '/paths?import' : pathsEnabled ? '/paths' : '/notebooks')}>
-                    {importReady ? 'Import training' : pathsEnabled ? 'Browse paths' : 'Open notebooks'} <ArrowRight size={16} aria-hidden />
-                  </Link>
-                </div>
-                <LessonIllustration />
-              </section>
-            )}
             {!!started.length && <section className="mt-7 first:mt-0">
               <h2 className="border-b border-set-border pb-2 text-lg font-semibold">Continue learning</h2>
               <div className="divide-y divide-set-border">
@@ -306,7 +306,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
                 ))}
               </section>
             )}
-            <RecentWork history={history} base={base}/>
+            <RecentWork history={history} base={base} scene={!hasLearning && !waiting ? scenery.scene : undefined}/>
           </div>
           <div className={compact
             ? 'col-span-full grid min-w-0 items-start gap-7 lg:grid-cols-2 xl:gap-x-12'

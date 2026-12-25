@@ -4,7 +4,7 @@ import { type AgendaItem, type homeAgenda } from '../lib/homeAgenda';
 import type { Focus } from '../lib/nextLearningTask';
 import { challengeUrl, roundLimit } from '../lib/DailyRound';
 import { reviewPlanUrl } from '../lib/learningCalendar';
-import LessonIllustration from './LessonIllustration';
+import { Landscape, type HomeScene } from './scenery/Landscape';
 
 type Agenda = ReturnType<typeof homeAgenda>;
 
@@ -26,21 +26,20 @@ const categories = {
 const icons = { required: Clock3, upcoming: CalendarClock, blocked: CalendarClock, practice: Repeat2,
   started: BookOpen, page: ListChecks, missed: CalendarClock };
 
-function Recommendation({ item, spaceId, due }: { item: Focus; spaceId: string; due: number }) {
+function Recommendation({ item, spaceId, due, scene }: { scene: HomeScene; item: Focus; spaceId: string; due: number }) {
   const Icon = icons[item.source];
   const [label, tag] = categories[item.source];
   const count = Math.min(due, roundLimit);
-  return <section aria-label={label}
-    className="flex min-w-0 items-center justify-between gap-4 rounded-2xl border border-set-accent/25 bg-set-accent/[.055] p-5 sm:p-7">
-    <div className="min-w-0 flex-1">
+  return <section aria-label={label} className="min-w-0">
+    <Landscape scene={scene} progress={item.progress}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <span className="inline-flex items-center gap-2 font-semibold text-set-accent">
           <Icon size={17} aria-hidden className="shrink-0" />{tag && tag + ' · '}{item.kind}
         </span>
         <Time item={item} />
       </div>
-      <h2 className="mt-4 text-2xl font-semibold leading-tight tracking-tight sm:text-[1.7rem]">{item.title}</h2>
-      <div className="mb-5 mt-2 flex max-w-md flex-wrap items-center gap-x-3 gap-y-1 text-sm leading-relaxed text-set-dim">
+      <h2 className="mt-3 text-2xl font-semibold leading-[1.16] tracking-tight sm:text-[clamp(1.5rem,3cqi,2rem)]">{item.title}</h2>
+      <div className="mb-5 mt-2 flex w-full max-w-md flex-wrap items-center gap-x-3 gap-y-1 text-sm leading-relaxed text-set-dim">
         {item.progress && item.progress[1] > 1 && <div aria-hidden className="h-1.5 min-w-16 max-w-32 flex-1 overflow-hidden rounded-full bg-set-text/10">
           <div className="h-full rounded-full bg-set-accent" style={{ width: 100 * item.progress[0] / item.progress[1] + '%' }} />
         </div>}
@@ -58,8 +57,7 @@ function Recommendation({ item, spaceId, due }: { item: Focus; spaceId: string; 
           <Link className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4" to={reviewPlanUrl(spaceId)}>Review plan</Link>
         </>}
       </div>
-    </div>
-    {item.source !== 'page' && <LessonIllustration />}
+    </Landscape>
   </section>;
 }
 
@@ -83,8 +81,8 @@ function Rows({ title, items, limit, missed = false }: { title: string; items: A
   </section>;
 }
 
-export default function HomeAgenda({ agenda, spaceId, focus, due = 0 }: {
-  agenda: Agenda; spaceId: string; focus: Focus | null; due?: number;
+export default function HomeAgenda({ agenda, spaceId, focus, scene, due = 0 }: {
+  agenda: Agenda; spaceId: string; scene: HomeScene; focus: Focus | null; due?: number;
 }) {
   const navigate = useNavigate();
   const { required, upcoming, missed, finished, total } = agenda;
@@ -98,15 +96,15 @@ export default function HomeAgenda({ agenda, spaceId, focus, due = 0 }: {
   const missedLimit = 3 - Math.min(othersLimit,others.length) - Math.min(laterLimit,later.length);
   return <div className={'mb-7 grid min-w-0 items-start gap-x-9 gap-y-5 [overflow-wrap:anywhere] ' +
     (hasMore ? 'lg:grid-cols-[minmax(0,1.9fr)_minmax(16rem,1fr)]' : '')}>
-    {focus ? <Recommendation item={focus} spaceId={spaceId} due={due} /> :
-      <section className="flex items-start gap-3 border-t border-set-border py-5">
-        <CheckCircle2 className="mt-1 shrink-0 text-set-ok" aria-hidden size={20} />
-        <div>
-          <h2 className="text-lg font-semibold">Required work complete</h2>
-          <Link to={`/app/space/${spaceId}/tasks`} className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-set-accent hover:underline">
+    {focus ? <Recommendation item={focus} spaceId={spaceId} due={due} scene={scene} /> :
+      <section className="min-w-0">
+        <Landscape scene={scene} progress={[1, 1]}>
+          <CheckCircle2 className="mb-3 text-set-ok" aria-hidden size={24} />
+          <h2 className="text-2xl font-semibold tracking-tight">Required work complete</h2>
+          <Link to={`/app/space/${spaceId}/tasks`} className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-set-accent hover:underline">
             View completed assignments <ArrowRight size={15} aria-hidden />
           </Link>
-        </div>
+        </Landscape>
       </section>}
     {hasMore && <div className="min-w-0 space-y-3">
       <Rows title={focus?.source === 'required' ? 'Also required' : 'Required'} items={others} limit={othersLimit} />
