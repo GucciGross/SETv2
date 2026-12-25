@@ -46,7 +46,7 @@ function Connections({ space }: { space: Space }) {
         <AgentWizard spaceId={spaceId} workspace={space.name} list={mine}/>}
       {mcp && mine.data?.mcpEnabled !== false && <AgentMemorySetup showSources/>}
       <div className="mt-3 flex flex-wrap gap-x-5 text-sm text-set-accent">
-        <a href="/agents" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4">Client guides</a>
+        <Link to={`/app/space/${spaceId}/docs?section=mcp`} className="inline-flex min-h-11 items-center underline underline-offset-4">Agent setup and tasks</Link>
         <a href="/api/mcp/docs.json" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4">MCP tool catalog</a>
         <Link className="inline-flex min-h-11 items-center underline underline-offset-4" to="?tab=providers">Connect an AI provider</Link>
       </div>

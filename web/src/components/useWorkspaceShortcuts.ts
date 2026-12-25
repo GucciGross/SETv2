@@ -49,6 +49,7 @@ export function useWorkspaceShortcuts(spaceId: string, query: string) {
   add(BookOpen, 'Notebooks', '/notebooks', 'research');
   add(Network, 'Graph', '/graph');
   add(Compass, 'Quick guide and tour', openGuide, 'help onboarding replay welcome getting started walkthrough');
+  add(BookOpen, 'Search help', '/docs', 'documentation docs manual user guide instructions troubleshooting');
   add(Bot, 'Customize bot and mascot', customizeBot, 'my bots avatar pet look costume wardrobe change name');
   if (space && (space.role === 'owner' || !space.permissions || space.permissions.includes('mcpUse'))) {
     add(Plug, 'Connect an agent with MCP', '/settings?tab=mcp', 'connections agents setup codex claude cursor hermes');

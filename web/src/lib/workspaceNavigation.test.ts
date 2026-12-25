@@ -19,7 +19,7 @@ describe('workspace navigation', () => {
     const root = '/app/space/space-id/';
     for (const [path, name] of [
       ['', 'Home'], ['learning', 'My learning'], ['tasks', 'My Tasks'], ['inbox', 'Inbox'],
-      ['workflows', 'Workflows'], ['knowledge-health', 'Knowledge health'], ['docs', 'Documentation'],
+      ['workflows', 'Workflows'], ['knowledge-health', 'Knowledge health'], ['docs', 'Help'],
       ['notebook/n/deck/d', 'Study deck'], ['notebook/n', 'Research notebook'], ['page/p', 'Page editor'],
       ['db/d', 'Database'], ['model/m', '3D viewer'], ['h5p/a', 'H5P activity editor'],
       ['research/r', 'Research run'], ['research/r/paper', 'Paper'], ['mystery', 'Workspace'],

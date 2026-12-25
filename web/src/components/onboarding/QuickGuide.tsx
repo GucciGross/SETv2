@@ -105,6 +105,9 @@ export default function QuickGuide({ user, space, onSetup, onFinish }: Props) {
       <button type="button" onClick={customizeBot} aria-haspopup="dialog" className="inline-flex min-h-11 items-center gap-1.5 hover:text-set-text">
         <Bot size={16} aria-hidden /> Customize bot
       </button>
+      <button type="button" onClick={() => onFinish('/docs')} className="inline-flex min-h-11 items-center gap-1.5 hover:text-set-text">
+        <BookOpen size={16} aria-hidden /> Search help
+      </button>
       <button type="button" onClick={onSetup} className="inline-flex min-h-11 items-center gap-1.5 hover:text-set-text">
         <Settings2 size={16} aria-hidden />{editor && !user.onboarding?.seededSpaces?.includes(space.id) ? 'Starter pages & AI' : 'AI setup'}
         <ArrowRight size={14} aria-hidden />
