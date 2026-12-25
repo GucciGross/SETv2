@@ -187,6 +187,12 @@ Set `APP_URL` to the exact SET origin your client uses. Include the port. Keep `
 
 For a script, open **Connections → API**. Try **Check permissions only** with **Create read-only key** and **Test key**. Open **Example request** for PowerShell, curl, JavaScript or Python. You can revoke the key without copying it. See the [Content API quickstart](docs/CONTENT_API.md#try-a-read-only-request).
 
+### Save a web clip
+
+Open **Settings → Clipper** in the destination workspace. Check the workspace name and choose **Create clip token**. Drag **Clip to SET** to your bookmarks bar. The bookmark contains a private token. Use it only on trusted sites.
+
+The bookmark sends the title, URL and selected text to that workspace’s **Clips** notebook. Without a selection it sends up to 200,000 characters of page text. Older bookmarks can use your first eligible workspace. Create a replacement in the intended workspace, then revoke the old token.
+
 ### Keep existing notes in sync
 
 Open **Connections → Sources** or **Pages → Memory**. On a configured server, select **Connect Miyo** or **Connect Dropbox**. Approve access and choose one folder or Obsidian vault. SET syncs Markdown notes even when your browser is closed. Keep Miyo online if you use it.

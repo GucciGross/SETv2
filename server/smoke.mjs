@@ -411,6 +411,12 @@ check('register new user', reg.status === 200 && reg.json.token);
 const outsiderFile = await fetch(`${BASE}/files/${fileId}`, { headers: { authorization: `Bearer ${reg.json.token}` } });
 check('file rejects another tenant before invitation', outsiderFile.status === 404);
 await outsiderFile.arrayBuffer();
+const otherClip = await fetch(BASE + '/users/clip-tokens', {
+  method: 'POST', headers: { ...h(), authorization: 'Bearer ' + reg.json.token },
+  body: JSON.stringify({ spaceId: team.id }),
+});
+check('a nonmember cannot issue a bookmark for the team', otherClip.status === 404);
+await otherClip.arrayBuffer();
 const invite = await call('POST', '/spaces/' + team.id + '/invite', { email: 'smoke@test.local', role: 'viewer' });
 check('invite member', invite.status === 200);
 token = reg.json.token;
@@ -588,6 +594,33 @@ if (personal) {
 }
 
 
+// The browser sends a destination, and the token enforces it even when
+// the receiving page omits or changes that field.
+token = viewerSession;
+const otherDestination = (await call('POST', '/spaces', { name: 'Second clip workspace' })).json.space.id;
+const clipTokens = '/users/clip-tokens';
+const bookmark = (await call('POST', clipTokens, { spaceId: team.id, name: 'Workshop bookmark' })).json.token;
+const clip = async (credential, fields) => {
+  const res = await fetch(BASE + '/clip', { method: 'POST', headers: {
+    'content-type': 'application/json', authorization: 'Bearer ' + credential.plaintext,
+  }, body: JSON.stringify({ title: 'Workshop', text: 'A fictional note about force.', ...fields }) });
+  return { status: res.status, json: await res.json() };
+};
+const clips = (await call('GET', clipTokens)).json.tokens;
+check('bookmark has one destination and plaintext is absent from listings',
+  bookmark?.spaceId === team.id && clips.some(t => t.id === bookmark.id && t.spaceId === team.id && !t.plaintext && !t.token_hash));
+check('a bookmark cannot target another eligible workspace',
+  (await clip(bookmark, { spaceId: otherDestination })).status === 403);
+const scopedClip = await clip(bookmark, {});
+const teamBooks = (await call('GET', '/spaces/' + team.id + '/notebooks')).json.notebooks;
+check('omitting a destination uses the bound team notebook',
+  scopedClip.status === 200 && teamBooks.some(n => n.id === scopedClip.json.notebookId && n.title === 'Clips'));
+const legacyClip = (await call('POST', clipTokens, { name: 'Existing client' })).json.token;
+check('existing clip clients retain explicit destination support', !legacyClip.spaceId &&
+  (await clip(legacyClip, { spaceId: otherDestination })).status === 200);
+await call('DELETE', clipTokens + '/' + legacyClip.id);
+check('a revoked clip token cannot save', (await clip(legacyClip, { spaceId: team.id })).status === 401);
+
 // 23. team layer: assignments, notifications, comments
 // (token currently belongs to the invited viewer 'smoke@test.local')
 const demo2 = await call('POST', '/auth/login', { email: 'demo@set.local', password: 'demo-demo' });
@@ -629,7 +662,7 @@ const studio = (await call('GET', accessPath)).json;
 const coach = { id: crypto.randomUUID(), name: 'Coach', color: '#4488cc', rules: { progress: true, comment: true, notebooks: true, rows: true, files: true, mcpAudit: true, aiUse: false, google: true } };
 const access = { version: studio.version, policy: { defaults: {}, roles: [coach] },
   assignments: studio.members.filter(m => m.role !== 'owner').map(m => ({
-    id: m.id, roles: m.id === smokeId ? [coach.id] : [], overrides: m.id === smokeId ? { comment: false } : {},
+    id: m.id, roles: m.id === smokeId ? [coach.id] : [], overrides: m.id === smokeId ? { comment: false, clip: false } : {},
   })) };
 const saveAccess = body => call('PUT', accessPath, body);
 check('reject unknown permissions', (await saveAccess({ ...access, policy: { ...access.policy, defaults: { owner: true } } })).status === 400);
@@ -639,6 +672,11 @@ check('save and retry scoped role', (await saveAccess(access)).status === 200 &&
 check('reject stale role overwrite', (await saveAccess({ ...access, policy: { ...access.policy, defaults: { pages: true } } })).status === 409);
 check('owner cannot receive a member reset', (await call('POST', `/spaces/${team.id}/members/${user.id}/reset`, {})).status === 404);
 token = reg.json.token;
+const blockedClip = await clip(bookmark, { spaceId: team.id });
+const blockedIssue = await call('POST', clipTokens, { spaceId: team.id });
+check('denying clip access blocks an existing bookmark', blockedClip.status === 403, String(blockedClip.status));
+check('denying clip access blocks new workspace tokens', blockedIssue.status === 404, String(blockedIssue.status));
+await call('DELETE', clipTokens + '/' + bookmark.id);
 check('viewer cannot save roles', (await saveAccess(access)).status === 403);
 check('role grants progress without assignment or comment access',
   (await call('GET', `/paths/${pathId0}/progress/all`)).status === 200 &&

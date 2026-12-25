@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { one, q } from '../db.js';
-import { requireUser } from '../lib/http.js';
+import { requireSpace, requireUser } from '../lib/http.js';
 import { spaceActive } from '../lib/cloud-access.js';
 import { getProvider } from '../llm/router.js';
 import { ingestSource } from '../rag/search.js';
@@ -30,18 +30,20 @@ function rateLimited(key: string, max = 30, windowMs = 60_000): boolean {
   return h.n > max;
 }
 
-async function userForClipToken(header: string | undefined): Promise<string | null> {
+async function clipGrant(header: string | undefined) {
   if (!header?.startsWith(`Bearer ${CLIP_PREFIX}`)) return null;
   const token = header.slice('Bearer '.length); // keep the setclip_ prefix — creation hashes the full token
   const hash = crypto.createHash('sha256').update(token).digest('hex');
-  const row = await one<{ user_id: string }>(`SELECT user_id FROM clip_tokens WHERE token_hash = $1`, [hash]);
-  return row?.user_id ?? null;
+  return one<{ user_id: string; space_id: string | null }>(
+    'SELECT user_id, space_id FROM clip_tokens WHERE token_hash = $1', [hash],
+  );
 }
 
 export async function clipRoutes(app: FastifyInstance) {
   app.post('/clip', async (req, reply) => {
-    const userId = await userForClipToken(req.headers.authorization);
-    if (!userId) return reply.code(401).send({ error: 'Invalid or missing clip token' });
+    const grant = await clipGrant(req.headers.authorization);
+    if (!grant) return reply.code(401).send({ error: 'Invalid or missing clip token' });
+    const userId = grant.user_id;
     if (rateLimited(userId)) return reply.code(429).send({ error: 'Too many clips — try again in a minute' });
 
     const body = z
@@ -56,14 +58,18 @@ export async function clipRoutes(app: FastifyInstance) {
     if (!body.success) return reply.code(400).send({ error: 'A non-empty `text` is required' });
     const { url, title, text, spaceId, notebookId } = body.data;
 
-    // resolve target: explicit space/notebook (validated by membership), else first space's "Clips"
-    let targetSpace = spaceId ?? null;
+    // A workspace token cannot change destination or fall back to another
+    // workspace. Recheck clip access on every use, including old bookmarks.
+    if (grant.space_id && spaceId && grant.space_id !== spaceId) {
+      return reply.code(403).send({ error: 'This clip token belongs to another workspace.' });
+    }
+    let targetSpace = grant.space_id ?? spaceId ?? null;
     if (targetSpace) {
       const member = await one<{ id: string }>(
         `SELECT space_id AS id FROM memberships WHERE user_id = $1 AND space_id = $2 AND (role='owner' OR COALESCE((access_rules->>'clip')::boolean,true))`,
         [userId, targetSpace]
       );
-      if (!member) return reply.code(403).send({ error: 'You are not a member of that space' });
+      if (!member) return reply.code(403).send({ error: 'You can’t save clips in this workspace.' });
     } else {
       const first = await one<{ id: string }>(
         `SELECT space_id AS id FROM memberships WHERE user_id = $1 AND (role='owner' OR COALESCE((access_rules->>'clip')::boolean,true)) ORDER BY created_at LIMIT 1`,
@@ -121,13 +127,15 @@ export async function clipRoutes(app: FastifyInstance) {
   app.post('/users/clip-tokens', async (req, reply) => {
     const user = await requireUser(req, reply);
     if (!user) return;
-    const body = z.object({ name: z.string().max(120).optional() }).parse(req.body ?? {});
+    const body = z.object({ name: z.string().max(120).optional(), spaceId: z.string().uuid().optional() }).parse(req.body ?? {});
+    if (body.spaceId && !await requireSpace(req, reply, body.spaceId, 'viewer', 'clip')) return;
+    reply.header('Cache-Control', 'private, no-store');
     const token = CLIP_PREFIX + crypto.randomBytes(24).toString('hex');
     const hash = crypto.createHash('sha256').update(token).digest('hex');
     const row = await one<any>(
-      `INSERT INTO clip_tokens (user_id, name, token_hash) VALUES ($1, $2, $3)
-       RETURNING id, name, created_at`,
-      [user.id, body.name ?? 'bookmarklet', hash]
+      `INSERT INTO clip_tokens (user_id, name, token_hash, space_id) VALUES ($1, $2, $3, $4)
+       RETURNING id, name, created_at, space_id AS "spaceId"`,
+      [user.id, body.name ?? 'bookmarklet', hash, body.spaceId ?? null]
     );
     // plaintext is returned exactly once — only the hash is stored
     return { token: { ...row, plaintext: token } };
@@ -137,7 +145,7 @@ export async function clipRoutes(app: FastifyInstance) {
     const user = await requireUser(req, reply);
     if (!user) return;
     const rows = await q(
-      `SELECT id, name, created_at, last_used_at FROM clip_tokens WHERE user_id = $1 ORDER BY created_at DESC`,
+      `SELECT id, name, created_at, last_used_at, space_id AS "spaceId" FROM clip_tokens WHERE user_id = $1 ORDER BY created_at DESC`,
       [user.id]
     );
     return { tokens: rows };

@@ -1,3 +1,5 @@
+import DeviceTokens from '../components/DeviceTokens';
+import CompanionSettings from '../components/CompanionSettings';
 import RemoteAccess from '../components/RemoteAccess';
 import NotificationSettings from '../components/NotificationSettings';
 import ResearchSettings from '../components/ResearchSettings';
@@ -12,7 +14,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
 import { pageDrafts } from '../lib/pageDrafts';
-import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Bot, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, MonitorSmartphone, Copy, Terminal, HeartPulse, Camera, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, RefreshCw, Sun, ChevronDown, type LucideIcon } from 'lucide-react';
+import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Bot, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, MonitorSmartphone, HeartPulse, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, RefreshCw, Sun, ChevronDown, type LucideIcon } from 'lucide-react';
 import { useApp } from '../stores/app';
 import { CloudBilling } from '../components/CloudSubscription';
 import Mascot from '../components/Mascot';
@@ -67,6 +69,7 @@ const communityGroups = settingsGroups.map(group => ({
 
 export default function SettingsView() {
   const { spaceId } = useParams();
+  const settingsKey = (useApp(s => s.user?.id) ?? '') + ':' + spaceId;
   const cloud = useApp(s => !!s.spaces.find(space => space.id === spaceId)?.cloud);
   const owner = useApp(s => s.currentSpaceId === spaceId && s.spaces.some(space => space.id === spaceId && space.role === 'owner'));
   const grants = useApp(s => s.currentSpaceId === spaceId ? s.spaces.find(space => space.id === spaceId)?.permissions : undefined);
@@ -143,14 +146,16 @@ export default function SettingsView() {
           {tab === 'intelligence' && <ModelSettings key={spaceId} spaceId={spaceId!}/>}
           {tab === 'providers' && <><CodexSettings /><ProvidersTab key={spaceId} spaceId={spaceId!} /><VoiceSettings /></>}
           {tab === 'members' && <MembersTab key={spaceId} spaceId={spaceId!} />}
-          {tab === 'relay' && <RemoteAccess key={spaceId} spaceId={cloud?undefined:spaceId} />}
+          {tab === 'relay' && <RemoteAccess key={settingsKey} spaceId={cloud?undefined:spaceId} />}
           {tab === 'security' && <AccountSecurity />}
           {tab === 'roles' && <RoleStudio key={spaceId} spaceId={spaceId!} initialMember={search.get('member') ?? undefined} />}
           {tab === 'workspace' && <WorkspaceTab key={spaceId} spaceId={spaceId!} />}
           {tab === 'health' && owner && spaceId && <SystemHealth key={spaceId} spaceId={spaceId} />}
           {tab === 'research' && <ResearchSettings key={spaceId} spaceId={spaceId!} owner={owner} />}
-          {tab === 'companion' && <CompanionTab spaceId={spaceId!} />}
-          {tab === 'clipper' && <ClipperTab />}
+          {tab === 'companion' && spaceId && <CompanionSettings key={settingsKey} spaceId={spaceId}
+            owner={owner} manage={owner || !!grants?.includes('companion')} />}
+          {tab === 'clipper' && spaceId && <DeviceTokens key={settingsKey} spaceId={spaceId}
+            kind="clipper" canCreate={owner || !grants || grants.includes('clip')} />}
           {tab === 'notifications' && <NotificationSettings key={spaceId} />}
           {tab === 'billing' && <>
             <CloudBilling spaceId={spaceId!} />
@@ -1224,273 +1229,6 @@ function WorkspaceTab({ spaceId }: { spaceId: string }) {
       <button className="set-btn min-h-11 border-set-err/40 text-set-err hover:border-set-err" onClick={deleteAccount}>Delete account…</button>
     </div>
   </div>;
-}
-
-function CompanionTab({ spaceId }: { spaceId: string }) {
-  const [tokens, setTokens] = useState<any[]>([]);
-  const [companions, setCompanions] = useState<any[] | null>(null);
-  const [fresh, setFresh] = useState<string | null>(null);
-  const [retentionDays, setRetentionDays] = useState<number>(30);
-  const [stopMessage, setStopMessage] = useState('');
-
-  const load = () => {
-    api.get(`/spaces/${spaceId}/companion/tokens`).then((r) => setTokens(r.tokens)).catch(() => {});
-    api.get(`/spaces/${spaceId}/companion/health`).then((r) => setCompanions(r.companions)).catch(() => {});
-    api.get(`/spaces/${spaceId}/settings`).then(({ settings }) => setRetentionDays(Number(settings?.captures?.retentionDays ?? 30))).catch(() => {});
-  };
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 30_000); // live companion health refresh
-    return () => clearInterval(t);
-  }, [spaceId]);
-
-  const setRetention = async (days: number) => {
-    setRetentionDays(days);
-    await api.patch(`/spaces/${spaceId}/settings`, { settings: { captures: { retentionDays: days } } });
-  };
-
-  const create = async () => {
-    const { token } = await api.post(`/spaces/${spaceId}/companion/tokens`, { name: `companion-${new Date().toISOString().slice(0, 10)}` });
-    setFresh(token.token);
-    load();
-  };
-
-  return (
-    <div>
-      <div className="flex flex-wrap items-center gap-2 mb-4">
-        <p className="text-sm text-set-dim flex-1 min-w-[260px]">
-          The companion shows browser demos on your machine. For desktop capture, confirm the window in your terminal
-          and keep it focused. Input is off unless you start with <code>SET_ALLOW_INPUT=1</code>. Press Ctrl+C to
-          quit locally. Stopping pending work cancels the workspace queue. Revoke a token to disconnect a device.
-        </p>
-        <button className="set-btn-ghost text-xs text-set-err" type="button" onClick={async () => {
-          setStopMessage('Stopping…');
-          try {
-            await api.post(`/spaces/${spaceId}/companion/stop`, {});
-            setStopMessage('Pending tasks stopped.');
-          } catch {
-            setStopMessage('Could not confirm stop. Press Ctrl+C on the companion machine.');
-          }
-        }}>Stop pending work</button>
-        <span role="status" className="text-xs text-set-dim">{stopMessage}</span>
-        <a className="set-btn text-xs flex items-center gap-1" href={`/app/space/${spaceId}/captures`}>
-          <Camera size={13} /> Capture history
-        </a>
-        <label className="text-xs text-set-dim flex items-center gap-1.5">
-          Keep captures
-          <select
-            className="set-input w-28 py-1 text-xs"
-            value={retentionDays}
-            onChange={(e) => setRetention(Number(e.target.value))}
-            title="Captures older than this are deleted automatically"
-          >
-            <option value={7}>7 days</option>
-            <option value={30}>30 days</option>
-            <option value={90}>90 days</option>
-            <option value={365}>1 year</option>
-            <option value={0}>forever</option>
-          </select>
-        </label>
-      </div>
-
-      {/* live health — heartbeats from the companion every ~45s */}
-      <div className="set-card p-4 mb-4">
-        <h3 className="text-sm font-semibold text-set-text mb-2 flex items-center gap-1.5"><HeartPulse size={14} /> Companion health</h3>
-        {companions === null && <p className="text-xs text-set-dim">Loading…</p>}
-        {companions?.filter((c) => !c.revoked_at).length === 0 && (
-          <p className="text-xs text-set-dim">
-            No companions connected. Create a pairing token below and start the companion — its diagnostics
-            (daemon, accessibility, permissions) appear here live.
-          </p>
-        )}
-        <div className="space-y-2">
-          {companions?.filter((c) => !c.revoked_at).map((c) => {
-            const h = c.health ?? {};
-            const daemon = h.daemon ?? {};
-            const atspi = h.atspi ?? {};
-            return (
-              <div key={c.id} className="border border-set-border rounded-lg px-3 py-2.5">
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${c.online ? 'bg-set-ok' : 'bg-set-dim'}`} />
-                  <span className="text-set-text font-medium">{c.name}</span>
-                  <span className="text-xs text-set-dim font-mono">{c.token_prefix}…</span>
-                  <span className={`text-xs ml-auto shrink-0 ${c.online ? 'text-set-ok' : 'text-set-dim'}`}>
-                    {c.online ? 'online' : 'offline'}
-                    {c.health_at ? ` · heartbeat ${new Date(c.health_at).toLocaleTimeString()}` : ' · never seen'}
-                  </span>
-                </div>
-                {c.online && (
-                  <div className="flex flex-wrap gap-1.5 mt-2">
-                    <span className={`set-chip text-xs border ${daemon.running ? 'border-set-ok/40 bg-set-ok/10 text-set-ok' : 'border-set-err/40 bg-set-err/10 text-set-err'}`}>
-                      cua-driver {daemon.running ? 'running' : 'down'}
-                    </span>
-                    <span className={`set-chip text-xs border ${atspi.ok ? 'border-set-ok/40 bg-set-ok/10 text-set-ok' : 'border-set-err/40 bg-set-err/10 text-set-err'}`}>
-                      AT-SPI {atspi.ok ? `${atspi.windows} window(s)` : 'unavailable'}
-                    </span>
-                    <span className={`set-chip text-xs border ${h.allow_input ? 'border-set-warn/40 bg-set-warn/10 text-set-warn' : 'border-set-border bg-set-panel2 text-set-dim'}`}>
-                      {h.allow_input ? 'input enabled' : 'observe-only'}
-                    </span>
-                    {h.host && <span className="set-chip text-xs border-set-border bg-set-panel2 text-set-dim">{h.host}</span>}
-                  </div>
-                )}
-                {!c.online && c.health_at && (
-                  <p className="text-xs text-set-dim mt-1.5">Last seen {new Date(c.health_at).toLocaleString()} — companion stopped or asleep.</p>
-                )}
-              </div>
-            );
-          })}
-        </div>
-        <p className="text-xs text-set-dim mt-2">
-          Full local check: <code className="text-set-accent">uv run companion.py --doctor</code> — pairing token, cua-driver daemon,
-          AT-SPI accessibility, input permission and browser debugging in one command.
-        </p>
-      </div>
-
-      <div className="set-card p-4 mb-4">
-        <h3 className="set-mono set-mono-dim mb-2 flex items-center gap-1.5"><Terminal size={13} /> Setup</h3>
-        <ol className="text-xs text-set-dim space-y-2 list-decimal pl-4">
-          <li>Relaunch your browser with remote debugging:
-            <code className="block mt-1 bg-set-panel2 rounded px-2 py-1">chrome --remote-debugging-port=9222</code>
-            (or <code>brave --remote-debugging-port=9222</code>)
-          </li>
-          <li>Create a pairing token below.</li>
-          <li>On your machine, inside the SET checkout:
-            <code className="block mt-1 bg-set-panel2 rounded px-2 py-1">cd companion &amp;&amp; SET_URL={location.origin} COMPANION_TOKEN=… uv run companion.py</code>
-          </li>
-          <li>Verify the whole stack in one command:
-            <code className="block mt-1 bg-set-panel2 rounded px-2 py-1">uv run companion.py --doctor</code>
-            (token, daemon, accessibility, permissions, browser)
-          </li>
-          <li>Ask the copilot to <em>show</em> you something — e.g. "show me the knowledge graph".
-            For <strong className="text-set-text">native desktop app demos</strong>, also install cua-driver
-            (<code>curl -LsSf https://cua.driver/cli | sh</code>) and run <code>cua-driver serve</code> — the companion
-            then points at real app elements (Linux AT-SPI today; macOS/Windows next).</li>
-        </ol>
-      </div>
-
-      {fresh && (
-        <div className="set-card p-3 mb-4 border-set-accent/40 flex items-center gap-2">
-          <code className="text-xs flex-1 truncate">{fresh}</code>
-          <button className="set-btn text-xs flex items-center gap-1" onClick={() => { navigator.clipboard?.writeText(fresh); }}>
-            <Copy size={12} /> Copy
-          </button>
-        </div>
-      )}
-
-      <div className="set-card p-4">
-        <div className="flex items-center justify-between mb-2">
-          <h3 className="text-sm font-semibold text-set-text">Pairing tokens</h3>
-          <button className="set-btn-primary text-xs" onClick={create}>Create token</button>
-        </div>
-        <div className="space-y-1.5">
-          {tokens.map((t) => (
-            <div key={t.id} className="flex items-center gap-2 text-xs border border-set-border rounded-lg px-3 py-2">
-              <span className="text-set-text font-medium">{t.name}</span>
-              <span className="text-set-dim font-mono">{t.token_prefix}…</span>
-              <span className="text-set-dim flex-1">
-                {t.revoked_at ? 'revoked' : t.last_used_at ? `last used ${new Date(t.last_used_at).toLocaleDateString()}` : 'never used'}
-              </span>
-              {!t.revoked_at && (
-                <button className="set-btn-ghost text-xs" onClick={async () => { await api.del(`/companion/tokens/${t.id}`); load(); }}>Revoke</button>
-              )}
-            </div>
-          ))}
-          {tokens.length === 0 && <p className="text-xs text-set-dim">No tokens yet.</p>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Bookmarklet source — keeps the token inline so it works from any page. */
-function clipperBookmarklet(origin: string, token: string) {
-  const code = `(function(){var s=String(window.getSelection()).trim();var t=s||document.body.innerText;if(!t||!t.trim()){alert('Nothing to clip on this page.');return;}fetch('${origin}/api/clip',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer ${token}'},body:JSON.stringify({url:location.href,title:document.title,text:t.slice(0,200000)})}).then(function(r){return r.json().then(function(j){return r.ok&&j.ok})}).then(function(ok){alert(ok?'Clipped to SET - check your Clips notebook':'Clip failed')}).catch(function(e){alert('Clip failed: '+e)});})()`;
-  return 'javascript:' + encodeURIComponent(code);
-}
-
-function ClipperTab() {
-  const [tokens, setTokens] = useState<any[]>([]);
-  const [fresh, setFresh] = useState<string | null>(null); // plaintext, shown once
-  const [copied, setCopied] = useState(false);
-
-  const load = () => api.get('/users/clip-tokens').then((r) => setTokens(r.tokens)).catch(() => {});
-  useEffect(() => {
-    load();
-  }, []);
-
-  const create = async () => {
-    const { token } = await api.post('/users/clip-tokens', { name: 'bookmarklet' });
-    setFresh(token.plaintext);
-    setCopied(false);
-    load();
-  };
-
-  const revoke = async (id: string) => {
-    if (!(await confirmDialog({ title: 'Revoke this clip token?', body: 'The bookmarklet stops working immediately.', confirmLabel: 'Revoke', danger: true }))) return;
-    await api.del(`/users/clip-tokens/${id}`);
-    load();
-  };
-
-  return (
-    <div className="space-y-4">
-      <div className="set-card p-4">
-        <h3 className="font-semibold text-set-text mb-1 flex items-center gap-1.5"><Scissors size={14} /> Web clipper</h3>
-        <p className="text-sm text-set-dim mb-3">
-          Clip any web page (or just your selection) straight into this SET's <b>Clips</b> notebook, where it becomes a
-          searchable, citable source. Create a token, then drag the link below onto your bookmarks bar.
-        </p>
-        <button className="set-btn-primary text-sm flex items-center gap-1.5" onClick={create}>
-          <Plus size={14} /> Create clip token
-        </button>
-        {fresh && (
-          <div className="mt-3 space-y-2">
-            <div className="text-xs text-set-warn">Copy this token now — it is shown only once. Treat it like a password.</div>
-            <div className="flex gap-2">
-              <code className="set-input flex-1 text-xs overflow-x-auto whitespace-nowrap">{fresh}</code>
-              <button
-                className="set-btn text-xs flex items-center gap-1.5"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(fresh);
-                  setCopied(true);
-                }}
-              >
-                {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? 'Copied' : 'Copy'}
-              </button>
-            </div>
-            <a
-              href={clipperBookmarklet(window.location.origin, fresh)}
-              onClick={(e) => e.preventDefault()}
-              className="inline-flex items-center gap-1.5 set-btn-primary text-sm no-underline"
-              title="Drag me to your bookmarks bar"
-            >
-              <Scissors size={14} /> ✂ Clip to SET — drag me to your bookmarks bar
-            </a>
-          </div>
-        )}
-      </div>
-      <div className="set-card p-4">
-        <h3 className="font-semibold text-set-text mb-2">Tokens</h3>
-        {tokens.length === 0 && <p className="text-sm text-set-dim">No clip tokens yet.</p>}
-        <div className="space-y-1">
-          {tokens.map((t) => (
-            <div key={t.id} className="flex items-center gap-2 text-sm py-1">
-              <span className="flex-1 truncate">{t.name}</span>
-              <span className="text-xs text-set-dim">
-                created {new Date(t.created_at).toLocaleDateString()}
-                {t.last_used_at ? ` · last used ${new Date(t.last_used_at).toLocaleDateString()}` : ' · never used'}
-              </span>
-              <button className="text-set-dim hover:text-set-err" onClick={() => revoke(t.id)} title="Revoke">
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))}
-        </div>
-        {tokens.length > 0 && !fresh && (
-          <p className="text-xs text-set-dim mt-2">Need the bookmarklet again? Create a new token — old ones keep working until revoked.</p>
-        )}
-      </div>
-    </div>
-  );
 }
 
 function BillingTab({ spaceId }: { spaceId: string }) {
