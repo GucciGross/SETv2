@@ -1,11 +1,12 @@
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, Loader2, Undo2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Loader2, Map as MapIcon, Undo2 } from 'lucide-react';
 import { ApiError } from '../lib/api';
 import { lessonUrl, nextLesson, pathUrl, practiceUrl, saveStep, type LearningPath, type PageLesson } from '../lib/learningPaths';
 import { useApiResource } from '../lib/useApiResource';
 import { useApp } from '../stores/app';
 import LessonMeter from './LessonMeter';
+import LessonMap from './LessonMap';
 import { LessonCheer, PathMilestone } from './LearningMilestone';
 import { StudyNote, type NoteGuard } from './StudyNotes';
 
@@ -109,6 +110,9 @@ function LessonProgress({ spaceId, pageId, pathId, index, onProgress, noteGuard 
   const [save, setSave] = useState<'idle' | 'saving' | 'completed' | 'failed' | 'changed'>('idle');
   const inFlight = useRef(false);
   const [motion, setMotion] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const mapId = useId();
+  const mapButton = useRef<HTMLButtonElement>(null);
 
   if (loading) return <p role="status" className="mb-5 py-3 text-sm text-set-dim">Loading lesson progress…</p>;
   if (error || save === 'changed') return (
@@ -160,7 +164,6 @@ function LessonProgress({ spaceId, pageId, pathId, index, onProgress, noteGuard 
               <ArrowLeft size={15} className="shrink-0" aria-hidden />
               <span className="break-words min-w-0">Back to {path.title}</span>
             </Link>
-            <span className="set-kicker shrink-0 tabular-nums">Step {index + 1} of {path.items.length}</span>
           </div>
           {path.items[index].note && <p className="mt-1 max-w-prose whitespace-pre-line break-words border-l-2 border-set-accent pl-3 leading-relaxed text-set-dim">{path.items[index].note}</p>}
         </div>
@@ -174,9 +177,28 @@ function LessonProgress({ spaceId, pageId, pathId, index, onProgress, noteGuard 
             pathTitle={path.title} pageTitle={titles.get(pageId)} guard={noteGuard} disabled={busy} />}
         </div>
       </div>
-      <div className="mt-3 flex items-center gap-3">
-        <LessonMeter title={path.title} count={count} total={path.items.length} />
-        <span className="text-xs tabular-nums text-set-dim">{count}/{path.items.length} complete</span>
+      <div className="mt-3" onKeyDown={event => {
+        if (mapOpen && event.key === 'Escape') {
+          event.stopPropagation();
+          setMapOpen(false);
+          mapButton.current?.focus();
+        }
+      }}>
+        <div className="flex flex-wrap items-center gap-x-3">
+          {path.items.length > 1 && <button ref={mapButton} type="button"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-md font-semibold tabular-nums hover:underline aria-expanded:text-set-accent"
+            aria-expanded={mapOpen} aria-controls={mapId} title="Lesson map" onClick={() => setMapOpen(open => !open)}>
+            <MapIcon size={16} aria-hidden/>
+            <span>Step {index + 1} of {path.items.length}</span>
+            <span className="sr-only">Lesson map</span>
+            <ChevronDown size={14} aria-hidden className={mapOpen ? 'rotate-180' : undefined}/>
+          </button>}
+          <LessonMeter title={path.title} count={count} total={path.items.length} />
+          <span className="text-xs tabular-nums text-set-dim">{count}/{path.items.length} complete</span>
+        </div>
+        <div id={mapId} hidden={!mapOpen}>
+          {mapOpen && <LessonMap path={path} index={index} done={done} titles={titles}/>}
+        </div>
       </div>
       {save === 'failed' && <p role="alert" className="mt-2">Could not confirm progress. Retry to {action.toLowerCase()}.</p>}
       <div className="flex flex-wrap items-center gap-x-5">

@@ -154,6 +154,41 @@ def exercise(browser, role, width):
     expect(meter).to_have_attribute('aria-valuemax', '4')
     expect(meter).to_have_attribute('aria-valuenow', '0')
 
+    # A repeated page is a separate lesson. The map may navigate only to
+    # available pages, without writing progress or treating the first as done.
+    toggle_map = bar.get_by_role('button', name=re.compile('Lesson map'))
+    trail = bar.get_by_role('navigation', name='Lesson map')
+    toggle_map.press('Enter')
+    expect(trail).to_be_visible()
+    stops = trail.get_by_role('listitem')
+    expect(stops).to_have_count(4)
+    expect(stops.nth(0).locator('[aria-current="step"]')).to_be_visible()
+    expect(stops.nth(1)).to_contain_text('Page unavailable')
+    expect(stops.nth(1).get_by_role('link')).to_have_count(0)
+    expect(stops.nth(3).get_by_role('link')).to_have_attribute('href', f'/app/space/{space}/page/{intro}?path={course}&step=3')
+    assert trail.get_by_role('img').count() == 0
+    assert bar.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    if role == 'viewer':
+        trail.get_by_role('button', name='Later steps').click()
+        expect(stops.nth(3)).to_be_in_viewport(ratio=0.95)
+        trail.get_by_role('button', name='Current step').click()
+        expect(stops.first).to_be_in_viewport(ratio=0.95)
+    else:
+        expect(trail.locator('svg[role="img"]')).to_have_count(0)
+    stops.nth(2).get_by_role('link').press('Escape')
+    expect(trail).to_have_count(0)
+    expect(toggle_map).to_be_focused()
+
+    toggle_map.press('Enter')
+    stops.nth(3).get_by_role('link').click()
+    expect(bar.get_by_text('Review the introduction.')).to_be_visible()
+    expect(toggle_map).to_have_attribute('aria-expanded', 'false')
+    toggle_map.click()
+    expect(stops.nth(3).locator('[aria-current="step"]')).to_be_in_viewport(ratio=0.95)
+    stops.first.get_by_role('link').click()
+    expect(page).to_have_url(start)
+    expect(bar.get_by_text('Read before your first shift.')).to_be_visible()
+    expect(meter).to_have_attribute('aria-valuenow', '0')
     # Keep the POST open. No optimistic progress or automatic navigation.
     assert not writes and not errors, errors
     opening = False
