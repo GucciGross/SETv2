@@ -446,7 +446,10 @@ def run(browser, role, width, theme='light'):
 
     page.route('**/*', transport)
     page.goto(f'{base}/app/space/{space}/settings?tab=workspace', wait_until='domcontentloaded', timeout=60000)
-    expect(page.get_by_text('Agent behavior', exact=True)).to_be_visible(timeout=60000)
+    approvals = page.get_by_role('checkbox', name='Require approval before Copilot changes workspace content')
+    expect(approvals).to_be_visible(timeout=60000)
+    expect(approvals).to_be_enabled(enabled=role == 'owner')
+    expect(page.get_by_role('link', name='Manage MCP permissions')).to_have_count(int(role == 'owner'))
     toggle = page.get_by_role('checkbox', name='Allow Google Drive in Draft & review')
     if role == 'owner':
         expect(toggle).to_be_enabled()
