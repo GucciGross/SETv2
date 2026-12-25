@@ -7,7 +7,8 @@ import ModelSettings from '../components/ModelSettings';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
+import { useApiResource } from '../lib/useApiResource';
 import { pageDrafts } from '../lib/pageDrafts';
 import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Bot, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, LayoutTemplate, MonitorSmartphone, Copy, Terminal, HeartPulse, Camera, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, CloudSun, RefreshCw, Sun, ChevronDown, type LucideIcon } from 'lucide-react';
 import { useApp } from '../stores/app';
@@ -66,8 +67,9 @@ export default function SettingsView() {
   const { spaceId } = useParams();
   const cloud = useApp(s => !!s.spaces.find(space => space.id === spaceId)?.cloud);
   const owner = useApp(s => s.currentSpaceId === spaceId && s.spaces.some(space => space.id === spaceId && space.role === 'owner'));
+  const grants = useApp(s => s.currentSpaceId === spaceId ? s.spaces.find(space => space.id === spaceId)?.permissions : undefined);
   const groups = (cloud ? cloudGroups : communityGroups).map(group => ({
-    ...group, items: group.items.filter(([id]) => id !== 'health' || owner),
+    ...group, items: group.items.filter(([id]) => owner || (id !== 'health' && (id !== 'channels' || grants?.includes('channels')))),
   }));
   const settingsItems = groups.flatMap(group => group.items);
   const [search, setSearch] = useSearchParams();
@@ -134,7 +136,7 @@ export default function SettingsView() {
           {tab === 'appearance' && <AppearanceTab />}
           {tab === 'skills' && <SkillsSettings />}
           {tab === 'mcp' && <McpSettings />}
-          {tab === 'channels' && <ChannelsTab spaceId={spaceId!} />}
+          {tab === 'channels' && <ChannelsTab key={spaceId} spaceId={spaceId!} canLinkDm={owner || !!grants?.includes('slackWorkspace')} />}
           {tab === 'mascot' && <MascotTab />}
           {tab === 'intelligence' && <ModelSettings key={spaceId} spaceId={spaceId!}/>}
           {tab === 'providers' && <><CodexSettings /><ProvidersTab key={spaceId} spaceId={spaceId!} /><VoiceSettings /></>}
@@ -169,93 +171,106 @@ const SURFACES: { key: string; name: string; description: string; core?: boolean
   { key: 'wandgx', name: 'WandGx Builder', description: 'Create apps from prompts through a connected WandGx instance — repo, Docker setup and live URL land back on your pages' },
 ];
 
-function ChannelsTab({ spaceId }: { spaceId: string }) {
-  const [data, setData] = useState<{ links: any[]; service: { online: boolean; lastSeen: number | null; channelCode: string | null } } | null>(null);
+interface ChannelSettings {
+  links: { id: string; platform: string; platform_id: string; platform_name?: string; created_at: string; linked_by_name?: string }[];
+  service: { online: boolean; lastSeen: number | null; channelCode: string | null };
+}
+
+function ChannelsTab({ spaceId, canLinkDm }: { spaceId: string; canLinkDm: boolean }) {
+  const url = `/spaces/${spaceId}/channels`;
+  const { data, error, loading, reload } = useApiResource<ChannelSettings>(url);
   const [platformId, setPlatformId] = useState('');
   const [platformName, setPlatformName] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-
-  const load = async () => setData(await api.get(`/spaces/${spaceId}/channels`));
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
-    load();
-    const t = setInterval(load, 30_000); // service heartbeat refresh
-    return () => clearInterval(t);
-  }, [spaceId]);
+    const timer = setInterval(reload, 30_000);
+    return () => clearInterval(timer);
+  }, [reload]);
 
-  const link = async () => {
+  async function save(remove?: ChannelSettings['links'][number]) {
+    if (busy) return;
+    if (remove && !(await confirmDialog({
+      title: `Unlink ${remove.platform_name || remove.platform_id}?`,
+      body: 'This workspace will stop receiving requests from that channel.',
+      confirmLabel: 'Unlink', danger: true,
+    }))) return;
+    setBusy(true);
     setMsg(null);
     try {
-      await api.post(`/spaces/${spaceId}/channels`, { platform: 'slack', platformId, platformName: platformName || undefined });
-      setPlatformId('');
-      setPlatformName('');
-      setMsg({ ok: true, text: 'Workspace linked. Connect your Slack DM under Connections & MCP.' });
-      load();
-    } catch (e: any) {
-      setMsg({ ok: false, text: e.message });
+      if (remove) {
+        await api.del(url + '/' + remove.id);
+        setMsg({ ok: true, text: 'Workspace unlinked.' });
+      } else {
+        await api.post(url, { platform: 'slack', platformId: platformId.trim(), platformName: platformName.trim() || undefined });
+        setPlatformId('');
+        setPlatformName('');
+        setMsg({ ok: true, text: 'Workspace linked.' });
+      }
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof ApiError && e.status < 500 ? e.message
+        : 'Couldn’t confirm the change. Check the workspace list before trying again.' });
+    } finally {
+      setBusy(false);
+      reload();
     }
-  };
+  }
 
   const service = data?.service;
-
-  return (
-    <div className="space-y-4">
-      <p className="text-sm text-set-dim">
-        Use the optional read-only Slack assistant in a linked direct message. For Hermes cards and approvals, open Connections &amp; MCP.
-        Runs through the CopilotKit Channels listener (<code className="text-set-accent">channels</code> service in docker compose, profile <code className="text-set-accent">channels</code>).
-      </p>
-
-      <div className="set-card p-4 flex flex-wrap items-center gap-3">
-        <span className={`w-2.5 h-2.5 rounded-full ${service?.online ? 'bg-set-ok' : 'bg-set-dim'}`} />
-        <div className="flex-1">
-          <div className="text-sm text-set-text">Channel service {service?.online ? 'online' : 'offline'}</div>
-          <div className="text-xs text-set-dim">
-            {service?.online
-              ? `Connected${service.channelCode ? ` as “${service.channelCode}”` : ''} — last heartbeat ${service.lastSeen ? new Date(service.lastSeen).toLocaleTimeString() : '—'}`
-              : 'Start it with: docker compose --profile channels up -d (needs INTELLIGENCE_API_KEY + CHANNEL_CODE from your CopilotKit Intelligence project).'}
+  const disabled = busy || loading || !!error;
+  return <div className="space-y-4">
+    <p className="text-sm text-set-dim">The Slack assistant answers questions in a linked DM with read-only access.
+      {canLinkDm && <> <Link className="text-set-accent underline" to="?tab=mcp&connect=manage#slack">Set up a Hermes DM</Link> for workspace cards.</>}</p>
+    {error ? <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+      {data ? 'Couldn’t refresh channels. Showing the last results.' : 'Couldn’t load channels.'}
+      <button className="set-btn min-h-11" onClick={reload}>Try again</button>
+    </div> : !data ? <p role="status">Checking channel service…</p> :
+      service && <div className="set-card p-4 text-sm">
+        <div className="flex items-center gap-2">
+          <span aria-hidden className={`size-2.5 rounded-full ${service.online ? 'bg-set-ok' : 'bg-set-dim'}`} />
+          Channel service {service.online ? 'online' : 'offline'}
+        </div>
+        {service.online ? <p className="mt-1 text-set-dim">
+          {service.channelCode && <bdi>{service.channelCode} · </bdi>}
+          {service.lastSeen && <>Last check-in {new Date(service.lastSeen).toLocaleTimeString()}</>}
+        </p> : <details className="mt-1">
+          <summary className="cursor-pointer py-3">Start the channel service</summary>
+          <p className="text-set-dim">On the server, set <code>INTELLIGENCE_API_KEY</code> and <code>CHANNEL_CODE</code> from CopilotKit Intelligence. Then run</p>
+          <code className="mt-2 block select-all">docker compose --profile channels up -d</code>
+        </details>}
+      </div>}
+    {data && <>
+      <form className="set-card p-4" onSubmit={event => { event.preventDefault(); if (!disabled && platformId.trim().length >= 2) void save(); }}>
+        <fieldset disabled={busy} className="min-w-0">
+          <legend className="mb-3 font-semibold">Link a Slack workspace</legend>
+          <div className="mb-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+            <label>Slack workspace ID
+              <input className="set-input mt-1 min-h-11" placeholder="T0123ABCDEF" autoCapitalize="characters" spellCheck={false}
+                value={platformId} onChange={e => setPlatformId(e.target.value)} />
+            </label>
+            <label>Display name <span className="text-set-dim">(optional)</span>
+              <input className="set-input mt-1 min-h-11" value={platformName} onChange={e => setPlatformName(e.target.value)} />
+            </label>
           </div>
+          <button className="set-btn-primary min-h-11" disabled={disabled || platformId.trim().length < 2}>Link workspace</button>
+          <p className="mt-2 text-sm text-set-dim">SET checks the sender and conversation against your linked DM.</p>
+        </fieldset>
+      </form>
+      {msg && <p role={msg.ok ? 'status' : 'alert'} className={`text-sm ${msg.ok ? 'text-set-ok' : 'text-set-err'}`}>{msg.text}</p>}
+      {data.links.map(link => <div key={link.id} className="set-card flex flex-wrap items-center gap-3 p-3">
+        <Radio size={15} aria-hidden className="text-set-accent" />
+        <div className="min-w-0 flex-1">
+          <div className="text-sm">{link.platform_name || link.platform_id} <span className="text-xs uppercase text-set-dim">{link.platform}</span></div>
+          <div className="text-xs text-set-dim">Linked {new Date(link.created_at).toLocaleDateString()}{link.linked_by_name && ' by ' + link.linked_by_name}</div>
         </div>
-      </div>
-
-      <div className="set-card p-4">
-        <div className="text-sm font-medium text-set-text mb-2">Link a Slack workspace</div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
-          <input className="set-input" aria-label="Slack workspace ID" placeholder="Slack team/workspace ID (e.g. T0123ABCDEF)" value={platformId} onChange={(e) => setPlatformId(e.target.value)} />
-          <input className="set-input" aria-label="Display name" placeholder="Display name (e.g. Acme HQ)" value={platformName} onChange={(e) => setPlatformName(e.target.value)} />
-        </div>
-        <button className="set-btn-primary min-h-11" onClick={link} disabled={platformId.trim().length < 2}>
-          Link workspace
+        <button className="set-btn-ghost flex min-h-11 items-center gap-1 text-sm hover:text-set-err"
+          disabled={disabled} onClick={() => void save(link)} aria-label={'Unlink ' + (link.platform_name || link.platform_id)}>
+          <Unlink size={14} aria-hidden /> Unlink
         </button>
-        <p className="text-xs text-set-dim mt-2">
-          Enter the team ID from your Slack workspace. The assistant checks the sender and private conversation against your linked DM.
-        </p>
-        {msg && <p className={`text-xs mt-2 ${msg.ok ? 'text-set-ok' : 'text-set-err'}`}>{msg.text}</p>}
-      </div>
-
-      <div className="space-y-2">
-        {(data?.links ?? []).map((l: any) => (
-          <div key={l.id} className="set-card p-3 flex flex-wrap items-center gap-3">
-            <Radio size={15} className="text-set-accent" />
-            <div className="flex-1 min-w-0">
-              <div className="text-sm text-set-text">{l.platform_name || l.platform_id} <span className="text-xs text-set-dim uppercase">{l.platform}</span></div>
-              <div className="text-xs text-set-dim">linked {new Date(l.created_at).toLocaleDateString()} by {l.linked_by_name ?? '—'}</div>
-            </div>
-            <button
-              className="set-btn-ghost hover:text-set-err text-xs flex items-center gap-1"
-              onClick={async () => {
-                if (await confirmDialog({ title: 'Unlink this Slack workspace?', confirmLabel: 'Unlink', danger: true })) {
-                  await api.del(`/spaces/${spaceId}/channels/${l.id}`);
-                  load();
-                }
-              }}
-            >
-              <Unlink size={12} /> Unlink
-            </button>
-          </div>
-        ))}
-        {data && data.links.length === 0 && <p className="text-sm text-set-dim">No Slack workspaces linked yet.</p>}
-      </div>
-    </div>
-  );
+      </div>)}
+      {data.links.length === 0 && <p className="text-sm text-set-dim">No linked workspaces.</p>}
+    </>}
+  </div>;
 }
 
 function MascotTab() {
@@ -451,56 +466,45 @@ function WandgxCard({ spaceId }: { spaceId: string }) {
   );
 }
 
+interface Provider {
+  id: string;
+  name: string;
+  base_url: string;
+  chat_model?: string;
+  embed_model?: string;
+  is_default: boolean;
+}
+
 function ProvidersTab({ spaceId }: { spaceId: string }) {
-  const owner = useApp(s => s.spaces.some(space => space.id === spaceId && space.role === 'owner'));
-  const cloud = useApp(s => !!s.spaces.find(space => space.id === spaceId)?.cloud);
-  const [providers, setProviders] = useState<any[]>([]);
-  const [presets, setPresets] = useState<any[]>([]);
-  const [gatewayEnabled, setGatewayEnabled] = useState(false);
-  const [usage, setUsage] = useState<{ month: string; totals: any[]; daily: any[]; billing: any } | null>(null);
-  const [caps, setCaps] = useState({ capTokens: '', capUsd: '' });
-  const [capsSaved, setCapsSaved] = useState(false);
+  const space = useApp(s => s.spaces.find(item => item.id === spaceId));
+  const owner = space?.role === 'owner';
+  const cloud = space?.cloud;
+  const manage = owner || space?.role === 'editor' || space?.permissions?.includes('providers');
+  const list = useApiResource<{ providers: Provider[]; gatewayEnabled: boolean }>(`/spaces/${spaceId}/providers`);
+  const options = useApiResource<{ presets: { name: string; baseUrl: string; chatModel?: string; embedModel?: string }[] }>(
+    manage ? '/providers/presets' : null);
+  const providers = list.data?.providers ?? [];
+  const presets = options.data?.presets ?? [];
+  const [enabling, setEnabling] = useState(false);
   const [platformMsg, setPlatformMsg] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, any>>({});
   const [providerError, setProviderError] = useState('');
   const [savingProvider, setSavingProvider] = useState(false);
   const [form, setForm] = useState({ name: '', baseUrl: '', apiKey: '', chatModel: '', embedModel: '', isDefault: false });
 
-  const load = async () => {
-    const r = await api.get(`/spaces/${spaceId}/providers`);
-    setProviders(r.providers ?? []);
-    setGatewayEnabled(!!r.gatewayEnabled);
-    setPresets((await api.get('/providers/presets')).presets ?? []);
-    const u = await api.get(`/spaces/${spaceId}/usage`).catch(() => null);
-    if (u) {
-      setUsage(u);
-      setCaps({
-        capTokens: u.billing?.capTokens ? String(u.billing.capTokens) : '',
-        capUsd: u.billing?.capUsd ? String(u.billing.capUsd) : '',
-      });
-    }
-  };
-  useEffect(() => {
-    void load().catch(e => setProviderError(e.message || 'Could not load AI providers.'));
-  }, [spaceId]);
-
-  const saveCaps = async () => {
-    await api.patch(`/spaces/${spaceId}/settings`, {
-      settings: { billing: { capTokens: caps.capTokens ? Number(caps.capTokens) : null, capUsd: caps.capUsd ? Number(caps.capUsd) : null } },
-    });
-    setCapsSaved(true);
-    setTimeout(() => setCapsSaved(false), 1500);
-  };
-
   const enablePlatform = async () => {
+    if (enabling) return;
+    setEnabling(true);
     setPlatformMsg(null);
     try {
       await api.post(`/spaces/${spaceId}/providers/platform`, {});
-      setPlatformMsg('SET Cloud enabled and set as default provider.');
-      await load();
+      toast('SET Cloud is now the default provider.', 'ok');
+      list.reload();
       window.dispatchEvent(new Event(AI_CONNECTION_CHANGED));
     } catch (e: any) {
-      setPlatformMsg(e.message);
+      setPlatformMsg(e.message || 'Couldn’t enable SET Cloud.');
+    } finally {
+      setEnabling(false);
     }
   };
 
@@ -517,7 +521,7 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
   };
 
   const create = async () => {
-    if (savingProvider) return;
+    if (savingProvider || !editable || list.loading) return;
     setProviderError('');
     if (!form.name.trim() || !form.baseUrl.trim()) {
       setProviderError('Enter a provider name and base URL.'); return;
@@ -534,10 +538,12 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
       const { provider, test } = await api.post(`/spaces/${spaceId}/providers`, {
         ...form, name: form.name.trim(), baseUrl: form.baseUrl.trim().replace(/\/$/, ''),
         apiKey: form.apiKey.trim() || null, chatModel: form.chatModel.trim() || null, embedModel: form.embedModel.trim() || null,
-        isDefault: !!form.chatModel.trim() && (!providers.some(p=>p.chat_model) || form.isDefault),
+        isDefault: !!form.chatModel.trim() && (!hasChat || form.isDefault),
       });
       setForm({ name: '', baseUrl: '', apiKey: '', chatModel: '', embedModel: '', isDefault: false });
-      setProviders(current => [...current.map(p => provider.is_default ? { ...p, is_default: false } : p), provider]);
+      list.update(current => ({ ...current, providers: [
+        ...providers.map(p => provider.is_default ? { ...p, is_default: false } : p), provider,
+      ] }));
       setTestResults(current => ({ ...current, [provider.id]: test }));
       toast(`${provider.name} saved. ${test?.detail ?? ''}`, 'ok');
       window.dispatchEvent(new Event(AI_CONNECTION_CHANGED));
@@ -555,33 +561,54 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
 
 
   const hasCloud = providers.some((p) => p.name === 'SET Cloud (managed)');
-  const monthTokens = usage?.totals?.reduce((s: number, t: any) => s + t.total_tokens, 0) ?? 0;
-  const monthCost = usage?.totals?.reduce((s: number, t: any) => s + Number(t.cost_usd ?? 0), 0) ?? 0;
+  const hasChat = providers.some(p => p.chat_model);
+  const editable = manage && !!list.data && !list.error;
+
+  async function changeProvider(provider: Provider, action: 'remove' | 'default') {
+    if (action === 'remove' && !await confirmDialog({
+      title: `Remove ${provider.name}?`, body: 'This disconnects the provider for everyone in the workspace.',
+      danger: true, confirmLabel: 'Remove',
+    })) return;
+    try {
+      if (action === 'remove') await api.del(`/providers/${provider.id}`);
+      else await api.patch(`/providers/${provider.id}`, { isDefault: true });
+      list.reload();
+      window.dispatchEvent(new Event(AI_CONNECTION_CHANGED));
+    } catch {
+      setTestResults(t => ({ ...t, [provider.id]: {
+        ok: false, detail: 'Couldn’t confirm the change. Refresh the list before trying again.',
+      } }));
+    }
+  }
 
   return (
     <div>
       {owner && <LocalGameBuilder spaceId={spaceId} />}
       <h3 className="mb-2 mt-8 text-lg font-semibold tracking-tight">Workspace providers</h3>
-      <p className="mb-4 text-sm leading-relaxed text-set-dim">
-        Connect any OpenAI-compatible provider. Choose a preset or enter your own base URL and model IDs.
-        {cloud ? ' Cloud requires a public HTTPS address.' : ' Use an address the SET server can reach. In Docker, localhost points to the container.'}
-      </p>
-      {/* managed platform provider — only offered when the server has a gateway configured */}
-      {gatewayEnabled && !hasCloud && (
+      {list.error ? <p role="alert" className="mb-4 text-sm">
+        {list.data ? 'Couldn’t refresh providers. Showing the last results.' : 'Couldn’t load providers.'}{' '}
+        <button className="set-btn min-h-11" onClick={list.reload}>Try again</button>
+      </p> : !list.data && <p role="status" className="mb-4 text-sm">Loading providers…</p>}
+      {owner && editable && list.data?.gatewayEnabled && !hasCloud && (
         <div className="set-card p-4 mb-4 flex flex-wrap items-center gap-3">
           <Cloud size={18} className="text-set-accent shrink-0" />
           <div className="flex-1 min-w-[220px]">
             <div className="text-sm text-set-text">SET Cloud <span className="set-chip border-set-accent/40 bg-set-accent/10 text-set-accent">managed</span></div>
-            <div className="text-xs text-set-dim">Models served by this deployment&apos;s gateway — metered per workspace, capped below, no keys to manage. Your own providers keep working and can take over as default any time.</div>
-            {platformMsg && <p className="text-xs mt-1 text-set-warn">{platformMsg}</p>}
+            <div className="text-xs text-set-dim">Sets SET Cloud as the default. Usage is metered per workspace. You can set monthly caps below or switch providers.</div>
+            {platformMsg && <p role="alert" className="text-sm mt-1 text-set-warn">{platformMsg}</p>}
           </div>
-          <button className="set-btn-primary text-xs" onClick={enablePlatform}>Enable SET Cloud</button>
+          <button className="set-btn-primary min-h-11" disabled={enabling || list.loading} onClick={enablePlatform}>{enabling ? 'Enabling…' : 'Enable SET Cloud'}</button>
         </div>
       )}
 
-      <form className="set-card mb-5 p-4 sm:p-5" onSubmit={event => { event.preventDefault(); void create(); }}>
-        <fieldset disabled={savingProvider} className="min-w-0">
-        <legend className="mb-3 font-semibold">Connect a provider</legend>
+      {manage && !!list.data && <form className="set-card mb-5 p-4 sm:p-5" onSubmit={event => { event.preventDefault(); void create(); }}>
+        <fieldset disabled={savingProvider || !editable || list.loading} className="min-w-0">
+        <legend className="mb-2 font-semibold">Connect a provider</legend>
+        <p className="mb-4 text-sm text-set-dim">Use an OpenAI-compatible API.
+          {cloud ? ' Cloud requires a public HTTPS address.' : ' In Docker, localhost points to the SET container.'}</p>
+        {options.error && <p className="mb-3 text-sm" role="alert">
+          Presets unavailable. Enter the details below or <button type="button" className="underline" onClick={options.reload}>retry presets</button>.
+        </p>}
         {presets.length > 0 && <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Provider presets">
           {presets.map(p => (
             <button key={p.name} type="button" className="set-btn min-h-10 px-3 text-[.8125rem]"
@@ -600,17 +627,17 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
         </div>}
         <div className="grid grid-cols-1 gap-4 text-sm font-medium sm:grid-cols-2">
           <label>Provider name
-            <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Provider name" placeholder="Name" value={form.name}
+            <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Provider name" value={form.name}
               onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
           </label>
           <label>Provider base URL
             <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Provider base URL" inputMode="url" autoCapitalize="none"
-              autoCorrect="off" spellCheck={false} placeholder="Base URL (https://…/v1)" value={form.baseUrl}
+              autoCorrect="off" spellCheck={false} placeholder="https://…/v1" value={form.baseUrl}
               onChange={e => changeEndpoint(e.target.value)} />
           </label>
           <label>Provider API key
             <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Provider API key" type="password" autoComplete="new-password"
-              placeholder="API key (optional for local)" value={form.apiKey} onChange={e => setForm(f => ({ ...f, apiKey: e.target.value }))} />
+              placeholder="Optional for local models" value={form.apiKey} onChange={e => setForm(f => ({ ...f, apiKey: e.target.value }))} />
           </label>
           <label>Chat model (optional)
             <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Chat model" autoCapitalize="none" spellCheck={false}
@@ -621,23 +648,27 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
               value={form.embedModel} onChange={e => setForm(f => ({ ...f, embedModel: e.target.value }))} />
           </label>
           <label className="flex min-h-11 items-center gap-2 self-end font-normal">
-            <input type="checkbox" className="size-4 accent-set-accent" checked={form.isDefault} onChange={e => setForm(f => ({ ...f, isDefault: e.target.checked }))} />
-            Set as default
+            <input type="checkbox" className="size-4 accent-set-accent"
+              checked={!!form.chatModel.trim() && (!hasChat || form.isDefault)}
+              disabled={!form.chatModel.trim() || !hasChat}
+              onChange={e => setForm(f => ({ ...f, isDefault: e.target.checked }))} />
+            {hasChat ? 'Set as default for chat' : 'The first chat model becomes the default'}
           </label>
         </div>
         <p className="mt-4 text-sm leading-relaxed text-set-dim">
-          SET tests each model before saving. Leave embeddings blank for chat only. Test requests may incur a small charge.
+          Your provider may charge for each model test.
         </p>
         {providerError && <p role="alert" className="mt-4 text-sm text-set-err">{providerError}</p>}
         <button type="submit" className="set-btn-primary mt-4 flex min-h-11 items-center gap-1.5">
           <Zap size={16} aria-hidden /> {savingProvider ? 'Testing connection…' : 'Test and save'}
         </button>
         </fieldset>
-      </form>
+      </form>}
 
       <div className="mb-5 space-y-2">
         {providers.map((p) => {
           const t = testResults[p.id];
+          const change = owner || (p.name !== 'SET Cloud (managed)' && p.name !== 'Default (env)');
           return (
             <div key={p.id} className="set-card flex flex-wrap items-center gap-2 p-4">
               <div className="min-w-0 flex-auto basis-64">
@@ -645,33 +676,77 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
                   {p.name}
                   {p.is_default && <span className="set-chip border-set-ok/40 bg-set-ok/10 text-set-ok">default</span>}
                 </div>
-                <div className="mt-1 break-all text-[.8125rem] text-set-dim">{p.base_url} · {p.chat_model ?? '—'} · embed: {p.embed_model ?? 'builtin hash'}</div>
+                <div className="mt-1 break-all text-[.8125rem] text-set-dim">{p.base_url}{p.chat_model && ' · Chat ' + p.chat_model}{p.embed_model && ' · Embeddings ' + p.embed_model}</div>
                 {t && (
                   <div role="status" className={`text-sm mt-1 ${t.ok ? 'text-set-ok' : typeof t === 'string' ? 'text-set-warn' : 'text-set-err'}`}>
                     {typeof t === 'string' ? t : t.detail}
                   </div>
                 )}
               </div>
-              <button className="set-btn flex min-h-11 items-center gap-1" disabled={typeof t === 'string'} onClick={() => test(p.id)}><Zap size={12} /> Test</button>
-              {p.chat_model && !p.is_default && (
-                <button className="set-btn flex min-h-11 items-center gap-1" onClick={async () => { try { await api.patch(`/providers/${p.id}`, { isDefault: true }); await load(); window.dispatchEvent(new Event(AI_CONNECTION_CHANGED)); } catch (e: any) { setProviderError(e.message); } }}><Check size={12} /> Default</button>
-              )}
-              <button aria-label={`Remove ${p.name}`} className="set-btn-ghost grid size-11 place-items-center hover:text-set-err" onClick={async () => { if (await confirmDialog({ title: 'Remove provider?', danger: true, confirmLabel: 'Remove' })) { try { await api.del(`/providers/${p.id}`); await load(); window.dispatchEvent(new Event(AI_CONNECTION_CHANGED)); } catch (e: any) { setProviderError(e.message); } } }}><Trash2 size={14} /></button>
+              {editable && <>
+                <button className="set-btn flex min-h-11 items-center gap-1" disabled={typeof t === 'string'} onClick={() => test(p.id)}><Zap size={12} aria-hidden /> Test</button>
+                {change && p.chat_model && !p.is_default && (
+                  <button className="set-btn flex min-h-11 items-center gap-1" disabled={list.loading} onClick={() => changeProvider(p, 'default')}>
+                    <Check size={12} aria-hidden /> Make default
+                  </button>
+                )}
+                {change && <button aria-label={`Remove ${p.name}`} className="set-btn-ghost grid size-11 place-items-center hover:text-set-err"
+                  disabled={list.loading} onClick={() => changeProvider(p, 'remove')}><Trash2 size={14} aria-hidden /></button>}
+              </>}
             </div>
           );
         })}
-        {providers.length === 0 && <p className="text-sm text-set-dim">No additional providers connected. Manage local search in Settings → Intelligence.</p>}
+        {list.data && !list.error && !providers.length && !manage && <p className="text-sm text-set-dim">
+          No workspace providers. Ask an editor or owner to connect one.
+        </p>}
       </div>
-      {/* usage & spend — metered by the LLM gateway (SET Cloud); caps are enforced per calendar month */}
+      <ProviderUsage spaceId={spaceId} owner={owner} />
+    </div>
+  );
+}
+
+interface Usage {
+  month: string;
+  totals: { kind: string; model: string; requests: number; total_tokens: number; prompt_tokens: number; completion_tokens: number; cost_usd: string }[];
+  billing: { capTokens?: number; capUsd?: number };
+}
+
+function ProviderUsage({ spaceId, owner }: { spaceId: string; owner: boolean }) {
+  const { data: usage, error, reload } = useApiResource<Usage>(`/spaces/${spaceId}/usage`);
+  const [saving, setSaving] = useState(false);
+  const [result, setResult] = useState<'saved' | 'failed'>();
+  const saveCaps = async (form: FormData) => {
+    if (saving) return;
+    setSaving(true);
+    setResult(undefined);
+    try {
+      await api.patch(`/spaces/${spaceId}/settings`, {
+        settings: { billing: { capTokens: Number(form.get('tokens')) || null, capUsd: Number(form.get('cost')) || null } },
+      });
+      setResult('saved');
+    } catch {
+      setResult('failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+  if (error) return <p role="alert" className="mb-4 text-sm">
+    Couldn’t load usage and limits.{' '}
+    <button className="set-btn min-h-11" onClick={reload}>Try again</button>
+  </p>;
+  if (!usage) return <p className="mb-4 text-sm" role="status">Loading usage…</p>;
+  const monthTokens = usage.totals?.reduce((s, t) => s + t.total_tokens, 0) ?? 0;
+  const monthCost = usage.totals?.reduce((s, t) => s + Number(t.cost_usd ?? 0), 0) ?? 0;
+  return (
       <div className="set-card p-4 mb-4">
         <div className="flex flex-wrap items-center gap-2 mb-2">
           <h3 className="flex items-center gap-2 font-semibold"><Gauge size={16} /> Usage &amp; spend</h3>
-          <span className="text-xs text-set-dim">{usage?.month ?? ''}</span>
+          <span className="text-xs text-set-dim">{usage.month}</span>
           <span className="ml-auto text-xs text-set-dim">{monthTokens.toLocaleString()} tokens{monthCost > 0 ? ` · $${monthCost.toFixed(2)}` : ''} this month</span>
         </div>
-        {usage?.totals?.length ? (
+        {usage.totals?.length ? (
           <div className="space-y-1 mb-3">
-            {usage.totals.map((t: any, i: number) => (
+            {usage.totals.map((t, i) => (
               <div key={i} className="flex flex-wrap items-center gap-2 text-xs border border-set-border rounded-lg px-2.5 py-1.5">
                 <span className={`set-chip text-xs border ${t.kind === 'chat' ? 'border-set-accent/40 bg-set-accent/10 text-set-accent' : 'border-set-border bg-set-panel2 text-set-dim'}`}>{t.kind}</span>
                 <span className="min-w-24 flex-1 font-mono text-set-text">{t.model || '—'}</span>
@@ -681,24 +756,26 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
             ))}
           </div>
         ) : (
-          <p className="text-xs text-set-dim mb-3">No metered usage this month{gatewayEnabled ? '' : ' — usage is metered when the space uses the SET Cloud provider.'}</p>
+          <p className="text-xs text-set-dim mb-3">No metered SET Cloud usage this month.</p>
         )}
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="text-xs text-set-dim">
-            <span className="block mb-1">Token cap / month</span>
-            <input className="set-input w-36" type="number" min={0} placeholder="unlimited" value={caps.capTokens} onChange={(e) => setCaps({ ...caps, capTokens: e.target.value })} />
+        {owner && <form className="flex flex-wrap items-end gap-3" onChange={() => setResult(undefined)}
+          onSubmit={event => { event.preventDefault(); void saveCaps(new FormData(event.currentTarget)); }}>
+          <label className="text-sm">
+            <span className="mb-1 block">Monthly token cap</span>
+            <input className="set-input min-h-11 w-36" type="number" name="tokens" min={0} disabled={saving}
+              placeholder="Unlimited" defaultValue={usage.billing?.capTokens ?? ''} />
           </label>
-          <label className="text-xs text-set-dim">
-            <span className="block mb-1">Spend cap ($ / month)</span>
-            <input className="set-input w-36" type="number" min={0} step="0.01" placeholder="unlimited" value={caps.capUsd} onChange={(e) => setCaps({ ...caps, capUsd: e.target.value })} />
+          <label className="text-sm">
+            <span className="mb-1 block">Monthly spend cap ($)</span>
+            <input className="set-input min-h-11 w-36" type="number" name="cost" min={0} step="any" disabled={saving}
+              placeholder="Unlimited" defaultValue={usage.billing?.capUsd ?? ''} />
           </label>
-          <button className="set-btn text-xs" onClick={saveCaps}>{capsSaved ? 'Saved' : 'Save caps'}</button>
-          <span className="text-xs text-set-dim">Caps apply to SET Cloud calls and cut off hard at the limit.</span>
-        </div>
+          <button className="set-btn min-h-11" disabled={saving}>{saving ? 'Saving…' : 'Save caps'}</button>
+          <p className="basis-full text-sm text-set-dim">SET Cloud calls stop at the limit. Blank or zero means unlimited.</p>
+          {result === 'saved' && <p role="status" className="text-sm text-set-ok">Caps saved.</p>}
+          {result === 'failed' && <p role="alert" className="text-sm text-set-err">Couldn’t confirm the caps. Check your connection and try again.</p>}
+        </form>}
       </div>
-
-
-    </div>
   );
 }
 

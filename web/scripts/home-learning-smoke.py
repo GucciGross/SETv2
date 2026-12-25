@@ -169,6 +169,14 @@ def exercise(browser, width):
     picker = sections.locator('button[aria-controls="settings-sections"]')
     if picker.is_visible():
         picker.click()
+    expect(sections.get_by_role('button', name='Channels', exact=True)).to_have_count(0)
+    sections.get_by_role('button', name='AI Providers', exact=True).click()
+    expect(page.get_by_text('No workspace providers.', exact=False)).to_be_visible()
+    expect(button('Test and save')).to_have_count(0)
+    expect(button('Save caps')).to_have_count(0)
+    expect(page.get_by_role('region', name='Voice setup')).to_be_visible()
+    if picker.is_visible():
+        picker.click()
     sections.get_by_role('button', name='Connections & MCP', exact=True).click()
     check = page.get_by_role('region', name='Agent check')
     expect(check).to_contain_text('Choose an installation to see its permission check.')

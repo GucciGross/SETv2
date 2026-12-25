@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { useApiResource } from '../lib/useApiResource';
 import { api } from '../lib/api';
 import { confirmDialog } from './Confirm';
 import { ChevronDown, Inbox, RefreshCw, Slack } from 'lucide-react';
@@ -181,16 +183,19 @@ export function AgentOperations({ spaceId }: { spaceId: string }) {
 }
 export function SlackSetup({ spaceId, owner }: { spaceId: string; owner: boolean }) {
   const path = '/spaces/' + spaceId + '/hermes';
-  const [linked, set] = useState<Binding | null>(),
-    [message, status] = useState(''),
+  const { data, error, reload, update } = useApiResource<{ binding: Binding | null }>(path);
+  const linked = data ? data.binding ?? null : undefined;
+  const { hash } = useLocation();
+  const panel = useRef<HTMLDetailsElement>(null);
+  const [message, status] = useState(''),
     [busy, lock] = useState(false),
     [secret, show] = useState('');
   useEffect(() => {
-    api
-      .get(path)
-      .then((x) => set(x.binding ?? null))
-      .catch(() => status('Could not load the Slack connection.'));
-  }, [path]);
+    if (hash !== '#slack' || !panel.current) return;
+    panel.current.open = true;
+    panel.current.querySelector('summary')?.focus({ preventScroll: true });
+    panel.current.scrollIntoView({ block: 'start' });
+  }, [hash]);
   async function sendWorkspace() {
     if (busy || !linked?.channel.startsWith('D')) return;
     if (!(await confirmDialog({
@@ -201,7 +206,7 @@ export function SlackSetup({ spaceId, owner }: { spaceId: string; owner: boolean
     lock(true);
     try {
       await api.post(path + '/workspace', {});
-      status('Queued for your Hermes DM. An existing workspace card will refresh in place.');
+      status('Card queued. If you already have one, it will update in place.');
     } catch {
       status('Check your Slack connection, permissions and the current delivery before retrying.');
     } finally {
@@ -226,11 +231,12 @@ export function SlackSetup({ spaceId, owner }: { spaceId: string; owner: boolean
     try {
       if (!data) {
         await api.del(path);
-        set(null);
+        update(() => ({ binding: null }));
+        status('Hermes disconnected.');
         return;
       }
       const result = await api.post(path, data);
-      set(data);
+      update(() => ({ binding: data }));
       show(
         [
           'SET_ORIGIN=' + window.location.origin,
@@ -242,14 +248,16 @@ export function SlackSetup({ spaceId, owner }: { spaceId: string; owner: boolean
         ].join('\n'),
       );
     } catch {
-      status('Check the Slack IDs and try again.');
+      status(data ? 'Couldn’t save the connection. Check the Slack IDs and try again.'
+        : 'Couldn’t confirm the disconnect. Reload to check your connection.');
     } finally {
       lock(false);
     }
   }
   return (
     <details
-      className="set-card mb-4 p-4"
+      ref={panel}
+      className="set-card mb-4 scroll-mt-4 p-4"
       onToggle={(e) => {
         if (!e.currentTarget.open) show('');
       }}
@@ -259,10 +267,13 @@ export function SlackSetup({ spaceId, owner }: { spaceId: string; owner: boolean
         Hermes on Slack {linked ? '· ' + linked.channel : ''}
       </summary>
       <p className="mt-2 text-sm text-set-dim">
-        Connect your own Slack member ID and Hermes bot DM. Use the updated Hermes plugin to study,
-        take quizzes and review documents in Slack.
-        {owner && ' Shared channels support summaries only. Anyone in the channel can read them.'}
+        Use your own Slack member ID and a private bot DM with the latest Hermes plugin.
+        {owner && ' Shared channels only receive summaries. Everyone in the channel can read them.'}
       </p>
+      {error ? <p className="mt-3 text-sm" role="alert">
+        Couldn’t load the Slack connection.{' '}
+        <button className="set-btn min-h-11" onClick={reload}>Try again</button>
+      </p> : !data && <p role="status" className="mt-3 text-sm">Checking Slack connection…</p>}
       {linked !== undefined && (
         <form
           key={linked?.channel || 'new'}
@@ -274,7 +285,7 @@ export function SlackSetup({ spaceId, owner }: { spaceId: string; owner: boolean
         >
           {(['team', 'member', 'channel'] as const).map((key, i) => (
             <label key={key} className="text-sm">
-              {['Workspace ID', 'Your member ID', 'DM or channel ID'][i]}
+              {['Workspace ID', 'Your member ID', owner ? 'DM or channel ID' : 'Bot DM ID'][i]}
               <input
                 name={key}
                 required
@@ -306,8 +317,7 @@ export function SlackSetup({ spaceId, owner }: { spaceId: string; owner: boolean
       {secret && (
         <div className="mt-3 space-y-2">
           <p className="text-sm">
-            Save these settings privately in the Hermes gateway environment. The key appears once. Never paste
-            it into chat.
+            Save these settings in your private Hermes gateway environment. The key appears once. Never paste it into chat.
           </p>
           <textarea
             className="set-input w-full font-mono text-xs"

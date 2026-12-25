@@ -41,7 +41,8 @@ with sync_playwright() as p:
         errors, providers, created, cap_calls = [], [], [], []
         page.on('pageerror', lambda e: errors.append(str(e)))
         state = {'connected': True, 'selected': False, 'busy': False, 'account': {'email': 'test@example.invalid', 'planType': 'plus'}, 'login': None, 'error': None}
-        mode = {'codex': 'disabled', 'fail_voice': False}
+        mode = {'codex': 'disabled', 'fail_voice': False, 'fail_usage': width == 390}
+        cap_saves = []
         def transport(route):
             request = route.request; path = urlparse(request.url).path
             if path.endswith('/voice/capabilities'):
@@ -52,6 +53,12 @@ with sync_playwright() as p:
                 route.fulfill(json={'available': mode['codex'] == 'enabled', 'deploymentMode': 'self-hosted'})
             elif path.endswith('/codex/account'): route.fulfill(json=state)
             elif path.endswith('/codex/selection'): route.fulfill(status=503, json={'error': 'Selection failed'})
+            elif path.endswith('/usage'):
+                if mode['fail_usage']: route.fulfill(status=503, json={'error': 'Unavailable'})
+                else: route.fulfill(json={'month': '2026-12', 'billing': {'capTokens': 5100}, 'totals': []})
+            elif path.endswith('/settings') and request.method == 'PATCH':
+                cap_saves.append(request.post_data_json['settings']['billing'])
+                route.fulfill(status=503 if len(cap_saves) == 1 else 200, json={})
             elif path.endswith('/providers/presets'):
                 route.fulfill(json={'presets': [{'name': 'OpenAI', 'baseUrl': 'https://api.openai.com/v1',
                     'chatModel': 'preset-chat', 'embedModel': 'preset-embedding'}]})
@@ -158,6 +165,23 @@ with sync_playwright() as p:
             expect(card.get_by_role('alert')).to_contain_text('Selection failed')
             expect(checkbox).not_to_be_checked()
 
+            if width == 390:
+                usage_error = page.get_by_role('alert').filter(has_text='Couldn’t load usage')
+                expect(usage_error).to_be_visible()
+                expect(page.get_by_text('0 tokens this month')).to_have_count(0)
+                expect(page.get_by_role('button', name='Save caps')).to_have_count(0)
+                mode['fail_usage'] = False
+                usage_error.get_by_role('button', name='Try again').click()
+                expect(page.get_by_label('Monthly token cap')).to_have_value('5100')
+                spend = page.get_by_label('Monthly spend cap')
+                spend.fill('12.5')
+                caps = page.get_by_role('button', name='Save caps')
+                caps.click()
+                expect(page.get_by_role('alert').filter(has_text='Couldn’t confirm the caps')).to_be_visible()
+                expect(spend).to_have_value('12.5')
+                caps.click()
+                expect(page.get_by_text('Caps saved.')).to_be_visible()
+                assert cap_saves == [{'capTokens': 5100, 'capUsd': 12.5}] * 2
             # Reachable LLM form, first provider default, masked/cleared key, visible errors.
             page.get_by_role('button', name='Test and save', exact=True).click()
             expect(page.get_by_role('alert').filter(has_text='Enter a provider name')).to_be_visible()
@@ -174,6 +198,9 @@ with sync_playwright() as p:
             assert not providers
             expect(key).to_have_value('synthetic-not-a-secret')
             model.fill('local-model')
+            default = page.get_by_role('checkbox', name='The first chat model becomes the default')
+            expect(default).to_be_checked()
+            expect(default).to_be_disabled()
             save.click()
             saved_provider = page.locator('.set-card').filter(has=page.get_by_role('button', name='Remove My Ollama', exact=True))
             expect(saved_provider).to_contain_text('My Ollama')
@@ -185,9 +212,19 @@ with sync_playwright() as p:
             expect(page.get_by_text('Endpoint unreachable', exact=True)).to_be_visible()
             voice = page.get_by_role('region', name='Voice setup'); expect(voice).to_be_visible()
             assert page.evaluate('window.controlsFixture.permissionRequests') == 0, 'Setup must not request microphone permission'
+            speech_setup = voice.get_by_text('Configure server transcription', exact=True)
+            speech_setup.click()
+            expect(voice.get_by_text('TRANSCRIBE_API_KEY', exact=True)).to_be_visible()
+            assert voice.evaluate('el => el.scrollWidth <= el.clientWidth')
+            speech_setup.click()
+            assert page.evaluate('window.controlsFixture.permissionRequests') == 0
             mode['fail_voice'] = True
             voice.get_by_role('button', name='Recheck voice setup').click()
-            expect(voice).to_contain_text('could not be checked')
+            expect(voice.get_by_role('status')).to_contain_text('could not be checked')
+            mode['fail_voice'] = False
+            voice.get_by_role('button', name='Recheck voice setup').click()
+            expect(speech_setup).to_be_visible()
+            assert page.evaluate('window.controlsFixture.permissionRequests') == 0
 
             # Landscape restore without leaving a gap in the shell.
             page.set_viewport_size({'width': 844, 'height': 390})

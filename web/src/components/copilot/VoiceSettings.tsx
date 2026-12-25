@@ -14,17 +14,30 @@ export default function VoiceSettings() {
   const native = nativeVoiceSelected(data);
   return <section className="set-card p-4 mt-4" aria-labelledby="voice-setup-heading">
     <h2 id="voice-setup-heading" className="font-semibold">Voice setup</h2>
-    <p className="mt-2 text-sm text-set-dim">Voice uses the same Copilot conversation and selected LLM. Connecting a chat model alone does not add speech-to-text.</p>
-    <dl className="mt-3 space-y-2 text-sm">
-      <div><dt className="font-medium">Microphone access</dt><dd className="text-set-dim">{secure ? 'Secure connection. Tap Voice to request microphone permission.' : 'Blocked on HTTP. Open this SET server using trusted HTTPS on your phone.'}</dd></div>
-      <div><dt className="font-medium">Voice transport</dt><dd className="text-set-dim">{!data ? error || 'Checking…' : native ? 'Experimental Codex realtime is selected. Connection failures will not switch to another voice provider.' : data.serverTranscription ? 'Server transcription, then Copilot, with browser spoken replies.' : browser ? 'Browser speech recognition, then Copilot, with browser spoken replies. Recognition may use the browser vendor’s online service.' : 'No speech recognizer is available. Configure a transcription server to use voice in this browser.'}</dd></div>
+    <dl className="mt-3 space-y-3 text-sm">
+      <div>
+        <dt className="font-medium">Microphone</dt>
+        <dd className="text-set-dim">{secure
+          ? 'Choose Talk to Copilot to request access.'
+          : <span role="alert">Blocked on HTTP. Use HTTPS with a certificate this device trusts, even on a local network.</span>}</dd>
+      </div>
+      <div>
+        <dt className="font-medium">Speech recognition</dt>
+        <dd role="status" className="text-set-dim">{!data ? error || 'Checking…'
+          : native ? 'Codex realtime (experimental). Requires a supported account and server. If it fails, SET won’t switch providers.'
+          : data.serverTranscription ? 'The configured service transcribes your audio. Your browser reads Copilot’s replies.'
+          : browser ? 'Your browser may send audio to its speech service. It also reads Copilot’s replies.'
+          : 'Unavailable in this browser. Set up server transcription to use voice.'}</dd>
+      </div>
     </dl>
-    {!secure && <p role="alert" className="mt-3 text-sm text-amber-300">A LAN IP over HTTP cannot use the microphone on iPhone. Enable HTTPS on the SET server and trust its certificate on the phone; changing the CSS cannot bypass this browser security requirement.</p>}
-    {!native && <details className="mt-3 text-sm">
-      <summary className="cursor-pointer min-h-11 flex items-center">Configure server transcription</summary>
-      <p className="text-set-dim">On your SET server, set TRANSCRIBE_BASE_URL to a service with /audio/transcriptions, TRANSCRIBE_MODEL to its speech model, and TRANSCRIBE_API_KEY only if required. Restart SET, then recheck here. A plain Ollama chat endpoint is not a transcription service. Do not put credentials in a URL.</p>
+    {data && !native && <details className="mt-3 text-sm">
+      <summary className="cursor-pointer min-h-11 py-3">Configure server transcription</summary>
+      <div className="space-y-2 text-set-dim [overflow-wrap:anywhere]">
+        <p>Voice uses your Copilot chat. A chat model alone can’t transcribe speech.</p>
+        <p>On the SET server, set <code>TRANSCRIBE_BASE_URL</code> to a service that supports <code>/audio/transcriptions</code> and <code>TRANSCRIBE_MODEL</code> to its speech model.</p>
+        <p>If required, use <code>TRANSCRIBE_API_KEY</code>. Keep credentials out of the URL. Restart SET, then recheck.</p>
+      </div>
     </details>}
-    {native && <p className="mt-3 text-xs text-set-dim">This uses the existing opt-in Codex voice integration. Successful ChatGPT sign-in does not prove that this account/runtime supports native realtime audio.</p>}
     <VoicePicker visible={native} />
     <button type="button" className="set-btn mt-3 min-h-11" onClick={() => window.dispatchEvent(new Event(AI_CONNECTION_CHANGED))}>Recheck voice setup</button>
   </section>;
@@ -52,16 +65,22 @@ function VoicePicker({ visible }: { visible: boolean }) {
         if (!data || !Array.isArray(data.v1) || !Array.isArray(data.v2)) throw new Error('The server returned an unreadable voice catalog.');
         if (current) setCatalog(data);
       } catch (e: any) {
-        if (current) { setCatalog(null); setCatalogError(e?.message ?? 'Voice catalog could not be loaded.'); }
+        if (current) {
+          setCatalog(null);
+          setCatalogError(e?.name === 'TimeoutError' ? 'Loading voices timed out.'
+            : e instanceof TypeError || e instanceof SyntaxError ? 'Could not load voices. Check your connection.'
+            : e?.message || 'Could not load voices.');
+        }
       }
     })();
     return () => { current = false; };
   }, [visible, userId, spaceId, attempt]);
   if (!visible) return null;
   if (!catalog && !catalogError) return <p role="status" className="text-xs text-set-dim mt-3">Loading voices…</p>;
-  if (!catalog) return <p role="status" className="text-xs text-set-dim mt-3">
-    <button type="button" className="set-btn text-xs min-h-9" onClick={() => { setCatalogError(''); setAttempt(n => n + 1); }}>Could not load voices: {catalogError}. Retry</button>
-  </p>;
+  if (!catalog) return <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+    <p role="alert" className="text-set-err [overflow-wrap:anywhere]">{catalogError}</p>
+    <button type="button" className="set-btn min-h-11" onClick={() => { setCatalogError(''); setAttempt(n => n + 1); }}>Retry voices</button>
+  </div>;
   // Neutral protocol-group names: v1/v2 are wire protocol generations of
   // thread/realtime/listVoices, not model tiers. No compatibility is claimed.
   const groups = [
@@ -74,6 +93,6 @@ function VoicePicker({ visible }: { visible: boolean }) {
       <option value="">Account default</option>
       {groups.map(g => <optgroup key={g.label} label={g.label}>{g.voices.map(v => <option key={v} value={v}>{v}</option>)}</optgroup>)}
     </select>
-    <span className="text-xs text-set-dim">Applies to the next voice conversation. No compatibility is claimed for any specific voice; the account default is preferred.</span>
+    <span className="text-xs text-set-dim">Applies to your next conversation. If a voice fails, try Account default.</span>
   </label>;
 }

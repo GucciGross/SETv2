@@ -33,7 +33,7 @@ with sync_playwright() as p:
                 route.fulfill(json={'serverTranscription': True, **({'codexRealtime': {'enabled': True, 'selected': True, 'experimental': True}} if native_voice else {})})
             elif path.endswith('/voice/codex/voices'):
                 voice_catalog_requests.append(path)
-                if name == 'voice-catalog-unavailable': route.fulfill(status=503, json={'error': 'Voice catalog unavailable'})
+                if name == 'voice-catalog-unavailable' and len(voice_catalog_requests) == 1: route.fulfill(status=503, json={'error': 'Voice catalog unavailable'})
                 elif defer_voices: pending_voices.append(route) # response held back: fulfilled manually, late
                 else: route.fulfill(json={'v1': ['alloy'], 'v2': ['cedar', 'maple'], 'defaultV1': 'alloy', 'defaultV2': 'cedar'})
             elif request.method == 'POST' and path.endswith('/voice/codex/sessions'):
@@ -101,11 +101,21 @@ with sync_playwright() as p:
                     voice_card = page.get_by_role('region', name='Voice setup')
                     expect(voice_card).to_be_visible()
                     if name == 'voice-catalog-unavailable':
-                        expect(voice_card.get_by_role('button', name='Could not load voices: Voice catalog unavailable. Retry')).to_be_visible()
+                        expect(voice_card.get_by_role('alert')).to_have_text('Voice catalog unavailable')
                         # Fails closed: no picker, and picking is impossible while the catalog is down.
                         expect(voice_card.get_by_role('combobox', name='Voice')).to_have_count(0)
                         assert voice_sessions == [], 'No audio session may start while the voice catalog is unavailable'
-                        print('PASS', name, 'voice catalog fails closed with retry')
+                        if os.environ.get('SET_DESIGN_SCREENSHOTS'):
+                            shots = Path(os.environ['SET_DESIGN_SCREENSHOTS'])
+                            shots.mkdir(parents=True, exist_ok=True)
+                            voice_card.screenshot(path=shots / 'voice-retry.png')
+                        voice_card.get_by_role('button', name='Retry voices').click()
+                        expect(voice_card.get_by_role('combobox', name='Voice')).to_be_visible()
+                        expect(voice_card.get_by_role('alert')).to_have_count(0)
+                        assert len(voice_catalog_requests) == 2 and not voice_sessions
+                        if os.environ.get('SET_DESIGN_SCREENSHOTS'):
+                            voice_card.screenshot(path=shots / 'voice-options.png')
+                        print('PASS', name, 'voice catalog fails closed and recovers without audio')
                         assert not errors, errors
                         continue
                     picker = voice_card.get_by_role('combobox', name='Voice')
