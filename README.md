@@ -133,7 +133,7 @@ Save a private draft and resume it from **My drafts**. **Review & share** create
 
 ## AI and subscriptions
 
-On your first visit, pick a starter kit or select **Skip setup** to leave your pages alone. SET then offers the AI options available for your role and server.
+Open **Quick guide → Starter pages & AI** to choose a starter kit or **Skip starter pages**. If you see **AI setup**, open it directly. Available options depend on your role and server.
 
 - **Sign in with ChatGPT** connects your own Copilot on an eligible self-hosted installation. Sign in on OpenAI’s page, then select **Use Codex for my Copilot**.
 - **Use a local model** lets owners set up the game builder in approved workspaces. Owners and editors can select **Find local models** to discover Ollama or LM Studio, then choose whether to enable chat for everyone. Installing a game model leaves chat settings alone.

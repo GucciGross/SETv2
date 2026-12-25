@@ -16,7 +16,7 @@ import LocalSetup from './LocalSetup';
 
 const starters = [
   { id: 'personal', icon: Brain, title: 'Personal knowledge', detail: 'Notes, reading and projects' },
-  { id: 'team', icon: Users, title: 'Team enablement', detail: 'Team guides and onboarding plans' },
+  { id: 'team', icon: Users, title: 'Team onboarding', detail: 'Guides and onboarding plans' },
   { id: 'study', icon: GraduationCap, title: 'Study & research', detail: 'Notebook and sample reading' },
   { id: 'builder', icon: Wrench, title: 'Engineering', detail: 'Runbooks and technical docs' },
 ] as const;
@@ -105,11 +105,11 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
   const heading = 'set-display text-[1.75rem] sm:text-[2rem] focus:outline-none';
   const choice = 'group flex w-full items-center gap-3 rounded-xl border border-set-border p-3.5 text-left motion-safe:transition-colors hover:border-set-accent/70 hover:bg-set-panel2/60';
   const options = [
-    ...(personal ? [{ icon: MessageCircle, name: 'Sign in with ChatGPT', detail: 'Use your plan for personal Copilot chats through Codex.', action: () => setStep('chatgpt') }] : []),
+    ...(personal ? [{ icon: MessageCircle, name: 'Sign in with ChatGPT', detail: 'Personal Copilot chats through Codex.', action: () => setStep('chatgpt') }] : []),
     ...(canEdit ? [{ icon: HardDrive, name: 'Use a local model', detail: role === 'owner'
-      ? 'Set up game drafts or workspace chat on your own server.'
+      ? 'Game drafts or team chat on your server.'
       : 'Connect Ollama or LM Studio for workspace chat.', action: () => setStep('local') }] : []),
-    { icon: BookOpen, name: 'Continue without AI', detail: 'Lessons, games and quizzes work without a model.', action: () => void finish() },
+    { icon: BookOpen, name: 'Continue without AI', detail: 'You can still use lessons, games and quizzes.', action: () => void finish() },
   ];
 
   return <dialog ref={dialog} aria-labelledby={step === 'chatgpt' ? 'personal-codex-heading' : 'welcome-heading'}
@@ -135,7 +135,7 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
           <div className="mb-5 flex items-center gap-3">
             <div>
               <h2 id="welcome-heading" tabIndex={-1} className={heading}>Starter pages</h2>
-              <p className="mt-1 text-sm text-set-dim">Choose sample pages to add to <strong>{space.name}</strong> when you finish setup. Everyone in this workspace can see them.</p>
+              <p className="mt-1 text-sm text-set-dim">Everyone in <strong>{space.name}</strong> can see these pages once you finish setup.</p>
             </div>
           </div>
           <div className="grid gap-2 sm:grid-cols-2 sm:gap-3">
@@ -154,15 +154,15 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
             ))}
           </div>
           <div className="mt-5 flex flex-col-reverse items-stretch justify-between gap-2 sm:flex-row">
-            <button type="button" className="set-btn-ghost min-h-11" onClick={skipStarter}>Skip setup</button>
+            <button type="button" className="set-btn-ghost min-h-11" onClick={skipStarter}>Skip starter pages</button>
             <button type="button" className="set-btn-primary inline-flex min-h-11 items-center justify-center gap-2" disabled={!picked} onClick={() => setStep('choose')}>
-              Set up my workspace <ArrowRight size={16} />
+              Continue <ArrowRight size={16} />
             </button>
           </div>
         </>}
         {step === 'choose' && <>
-          <h2 id="welcome-heading" tabIndex={-1} className={heading}>Choose how to use AI</h2>
-          <p className="mb-5 mt-2 text-sm text-set-dim">AI is optional. Manage connections later in Settings.</p>
+          <h2 id="welcome-heading" tabIndex={-1} className={heading}>AI setup</h2>
+          <p className="mb-5 mt-2 text-sm text-set-dim">Optional. You can set this up later in Settings.</p>
           <div className="space-y-2.5">
             {role==='owner' && <ModelSettings key={spaceId} spaceId={spaceId} onboarding/>}
             {codex.loading && <p role="status" className="text-sm text-set-dim">Checking ChatGPT availability…</p>}

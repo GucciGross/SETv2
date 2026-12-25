@@ -20,7 +20,11 @@ describe('Quick guide destinations', () => {
     const connect = goals.find(g => g.id === 'agent')!.steps;
     expect(activeGuideStep(connect, '/settings', '?tab=mcp')).toBe(0);
     expect(activeGuideStep(connect, '/settings', '?connect=access&tab=mcp')).toBe(1);
+    expect(activeGuideStep(connect, '/settings', '?connect=agents&tab=mcp')).toBe(2);
+    expect(connect[2].title).toBe('Try a task');
     expect(activeGuideStep(connect, '/settings', '?connect=api&tab=mcp')).toBe(-1);
+    const agentOnly = guideGoals({ ...member, permissions: ['mcpUse'] }, true);
+    expect(agentOnly.find(g => g.id === 'agent')?.label).toBe('Connect an agent');
     expect(activeGuideStep(connect, '/settings', '?tab=surfaces')).toBe(-1);
     const training = goals.find(g => g.id === 'train')!.steps;
     expect(activeGuideStep(training, '/paths', '?import')).toBe(0);

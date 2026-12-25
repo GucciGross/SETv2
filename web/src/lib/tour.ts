@@ -30,30 +30,30 @@ function visibleSteps(sidebar: HTMLElement): DriveStep[] {
   }
 
   stop('space-switcher', 'Check your workspace', spaces.length > 1
-    ? 'Choose your team here to see its pages and assignments. SET remembers your choice on this device.'
-    : 'This is where you’re working. If you join another workspace, use this menu to switch between them.');
-  stop('mode', 'Choose your tools', 'Simple keeps everyday tools in view. Switch to Studio for more tools like Graph and Databases. Your work stays in place.');
+    ? 'Switch teams to see their pages and assignments. SET remembers your choice on this device.'
+    : 'If you join another workspace, switch here.');
+  stop('mode', 'Choose your tools', 'Switch from Simple to Studio for Graph, Databases and more.');
   stop('home', 'Start at Home', surfaces.paths
-    ? 'Come back here to see what’s due and pick up your next lesson. Select the bot by your greeting to change its look.'
-    : 'Come back here for open tasks and recent pages. You can personalize the bot beside your greeting.');
-  stop('inbox', 'Catch up in Inbox', 'Open unread mentions and assignments here. Use the envelope to mark an update read or unread.');
+    ? 'Resume a lesson or check deadlines. Select your bot to customize it.'
+    : 'Find open tasks and recent pages. Select your bot to customize it.');
+  stop('inbox', 'Catch up in Inbox', 'Check mentions and assignments. Mark an update unread to save it for later.');
   stop('tasks', 'Find your work', surfaces.paths
-    ? 'My Tasks brings your assignments and to-do list together. Open an assignment to start or resume it.'
-    : 'My Tasks collects your open to-dos. Select a task to jump back to its page.');
+    ? 'My Tasks lists assignments and to-dos. Open a lesson to resume it.'
+    : 'Select a task to open its page.');
   stop('pages', canWrite ? 'Write a page' : 'Read shared pages', canWrite
-    ? 'Open Pages, then choose New page. Give your note a title and type your first line. SET saves as you write.'
-    : 'Open Pages to read your team’s notes and guides. Use Search workspace to find a specific topic.');
+    ? 'Choose New page. SET saves as you write.'
+    : 'Browse team guides or search for a topic.');
   if (surfaces.paths) {
     stop('paths', editor ? 'Build a learning path' : 'Explore learning paths', editor
-      ? 'Use New path to put pages in order, or Import training to turn a document into lessons. Review the path before assigning it.'
+      ? 'Order pages with New path or turn a document into lessons with Import training. Review before you assign.'
       : space?.procedureManager
-        ? 'Open Team follow-up to find approved procedures for the groups you manage.'
-        : 'A path puts lessons in order. Pick one to see its steps and what you’ve already finished.');
+        ? 'Check Team follow-up for your groups’ approved procedures.'
+        : 'Open a path to see completed lessons and your next step.');
   } else {
-    stop('notebooks', 'Find study materials', 'Notebooks group sources and study materials by subject. Open one to read its sources together.');
+    stop('notebooks', 'Find study materials', 'Each notebook groups sources for one subject.');
   }
   stop('connections', 'Connect an app', 'Connect an agent, create an API key or review access.');
-  stop('guide', 'Come back anytime', 'Open Quick guide to replay the tour, pick a goal or customize your bot. You can also find it beside your greeting on Home.');
+  stop('guide', 'Come back anytime', 'Quick guide lets you replay the tour, try a goal or customize your bot.');
   return steps;
 }
 

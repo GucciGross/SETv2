@@ -10,45 +10,45 @@ export type GuideGoal = {
 export function guideGoals(space: Space, paths: boolean): GuideGoal[] {
   const editor = space.role === 'owner' || space.role === 'editor';
   const can = (permission: string) => space.role === 'owner' || !!space.permissions?.includes(permission);
-  const inbox = { title: 'Inbox', to: '/inbox', hint: 'Check mentions and assignments. Use the envelope to save an update as unread for later.' };
-  const home = { title: 'Home', to: '', hint: 'Come back here to pick up your work. Choose Quick guide to try another goal or replay the tour.' };
-  const read = { title: 'Pages', to: '/pages', hint: 'Open a shared page. Use Search workspace if you already know its title.' };
-  const books = { title: 'Notebooks', to: '/notebooks', hint: 'Choose a notebook and open a source. You can read it without connecting an AI provider.' };
+  const inbox = { title: 'Inbox', to: '/inbox', hint: 'Mark updates unread to revisit them later.' };
+  const home = { title: 'Home', to: '', hint: 'Reopen Quick guide to try another goal or replay the tour.' };
+  const read = { title: 'Pages', to: '/pages', hint: 'Use Search workspace to find a page by title.' };
+  const books = { title: 'Notebooks', to: '/notebooks', hint: 'Open a notebook to read its sources. No AI connection required.' };
   const tasks = { title: 'My Tasks', to: '/tasks', hint: paths
-    ? 'Open an assignment to resume the next lesson. If none appear, check that you’re in your team workspace.'
-    : 'Open a checklist item to see the original page. If your list is empty, try Inbox for updates.' };
-  const alignment = { title: 'Team follow-up', to: '/paths?alignment', hint: 'Choose an approved procedure. Review the current release and which learners need follow-up.' };
-  const access = { title: 'My access', to: '/settings?tab=mcp&connect=access', hint: 'Match the app and installation ID. Review its permissions and disconnect any setup you no longer use.' };
-  const verify = { title: 'Inbox', to: '/inbox', hint: 'Review your updates here. Make decisions about a pending Copilot action in its original chat.' };
+    ? 'Open an assignment to resume it. Missing one? Check your team workspace.'
+    : 'Open a task to see its page. Check Inbox for updates.' };
+  const alignment = { title: 'Team follow-up', to: '/paths?alignment', hint: 'Choose an approved procedure to see who needs follow-up.' };
+  const access = { title: 'My access', to: '/settings?tab=mcp&connect=access', hint: 'Match the installation ID in your app. Disconnect apps you no longer use.' };
+  const tryTask = { title: 'Try a task', to: '/settings?tab=mcp&connect=agents', hint: 'Choose a task and paste its request into your agent. Check the result in that app.' };
   const list: GuideGoal[] = [{ id: 'tasks', label: 'Find my work', steps: [tasks, inbox, home] }];
   if (paths && space.procedureManager) list.push({ id: 'manage', label: 'Team follow-up', steps: [alignment, inbox, home] });
   if (editor || can('pages')) list.push({ id: 'write', label: 'Write a page', steps: [
-    { title: 'Pages', to: '/pages', hint: 'Choose New page, name it, and add a first line. Type [[ to link to another page.' },
-    { title: 'Knowledge health', to: '/knowledge-health', hint: 'Check missing links and duplicate titles. Open a page to review it before making changes.' },
-    { title: 'Graph', to: '/graph', hint: 'Find your page and follow its connections to related topics.' },
+    { title: 'Pages', to: '/pages', hint: 'Choose New page. Type [[ to link to another page.' },
+    { title: 'Knowledge health', to: '/knowledge-health', hint: 'Review broken links and duplicate titles before you edit.' },
+    { title: 'Graph', to: '/graph', hint: 'Follow a link to a related page.' },
   ] });
   else list.push({ id: 'read', label: 'Read a page', steps: [read, books, home] });
   if (paths && !space.procedureManager) {
     list.push(editor ? { id: 'train', label: 'Create training', steps: [
-      { title: 'Import training', to: '/paths?import', hint: 'Select your source, check the proposed lessons, then save a draft when ready.' },
-      { title: 'Learning Paths', to: '/paths', hint: 'Open the draft and check each lesson in order. Confirm the audience before assigning it.' },
+      { title: 'Import training', to: '/paths?import', hint: 'Review the imported lessons before you save a draft.' },
+      { title: 'Learning Paths', to: '/paths', hint: 'Check lesson order and audience before you assign the path.' },
       alignment,
     ] } : { id: 'study', label: 'Explore learning paths', steps: [
-      { title: 'Learning Paths', to: '/paths', hint: 'Choose a path and open the first lesson. You can leave and return to it later.' },
-      { title: 'My learning', to: '/learning', hint: 'See your progress this week. Choose a study goal or open a topic that needs review.' }, tasks,
+      { title: 'Learning Paths', to: '/paths', hint: 'Start a lesson or resume one in progress.' },
+      { title: 'My learning', to: '/learning', hint: 'Choose a study goal or review a topic.' }, tasks,
     ] });
   } else if (!paths) {
     list.push(can('surfaces') ? { id: 'enable', label: 'Set up training', steps: [
-      { title: 'Work surfaces', to: '/settings?tab=surfaces', hint: 'Enable Learning Paths if your team wants to create and assign lessons. Return to Quick guide for the training steps.' },
+      { title: 'Work surfaces', to: '/settings?tab=surfaces', hint: 'Turn on Learning Paths for your team, then reopen Quick guide.' },
       inbox, home,
     ] } : { id: 'notebooks', label: 'Explore notebooks', steps: [books, read, home] });
   }
-  if (!space.permissions || can('mcpUse')) list.push({ id: 'agent', label: 'Connect an agent or script', steps: [
+  if (!space.permissions || can('mcpUse')) list.push({ id: 'agent', label: !space.permissions || can('contentApi') ? 'Connect an agent or script' : 'Connect an agent', steps: [
     { title: 'Connections & MCP', to: '/settings?tab=mcp', hint: 'Copy the setup request into your agent, or select your app for manual setup. Sign in yourself.' },
-    access, verify,
+    access, tryTask,
   ] });
   else if (can('contentApi')) list.push({ id: 'api', label: 'Connect a script', steps: [
-    { title: 'Content API', to: '/settings?tab=mcp&connect=api', hint: 'Choose only the access your script needs. Store the key privately and test a read first.' },
+    { title: 'Content API', to: '/settings?tab=mcp&connect=api', hint: 'Limit the key to one task. Store it privately and test a read first.' },
     access, home,
   ] });
   else list.push({ id: 'access', label: 'Review connected apps', steps: [access, inbox, home] });

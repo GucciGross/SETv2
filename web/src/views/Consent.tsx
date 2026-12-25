@@ -50,6 +50,7 @@ function Review({ request }: { request: string }) {
   const [busy, setBusy] = useState<'approve' | 'deny'>();
   const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState('');
+  const [stale, setStale] = useState(false);
 
   // This route opens in a new browser tab, outside the workspace shell.
   useEffect(() => {
@@ -84,7 +85,7 @@ function Review({ request }: { request: string }) {
   const { allowWrite, allowDrafts, scope } = consentAccess(details, current?.role, write, drafts);
   const changeAccess = (value: boolean) => { setWrite(value); setDrafts(false); };
   const decide = async (action: 'approve' | 'deny') => {
-    if (busy || (action === 'approve' && !current)) return;
+    if (busy || (action === 'approve' && (stale || !current))) return;
     setBusy(action);
     setError('');
     try {
@@ -95,7 +96,10 @@ function Review({ request }: { request: string }) {
       window.location.replace(result.redirect_to);
     } catch (err) {
       if (err instanceof ApiError && err.status === 400) setUnavailable(true);
-      else if (err instanceof ApiError && err.status === 403) setError('Your account or permissions changed. Reload to review access.');
+      else if (err instanceof ApiError && err.status === 403) {
+        setStale(true);
+        setError('Your account or permissions changed.');
+      }
       else setError('SET could not confirm your choice. Check your connection and try again.');
       setBusy(undefined);
     }
@@ -106,7 +110,7 @@ function Review({ request }: { request: string }) {
     <div className="space-y-5" aria-busy={!!busy}>
       <div className="space-y-2 [overflow-wrap:anywhere]">
         <p><bdi className="font-semibold">{details.clientName}</bdi> wants to connect to SET as <bdi>{details.email}</bdi>.</p>
-        <p className="text-sm text-set-dim">Check the return address before you approve.</p>
+        <p className="text-sm text-set-dim">Check the return address. The app chooses its own name.</p>
         <p dir="ltr" className="text-sm">{details.redirectUri}</p>
       </div>
       {spaces.length ? <>
@@ -126,30 +130,32 @@ function Review({ request }: { request: string }) {
           </label>
           {allowWrite && <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
             <input type="radio" name="access" className="mt-1 size-4 shrink-0 accent-set-accent" checked={write} onChange={() => changeAccess(true)} />
-            <span>Read and write<span className="block text-sm text-set-dim">Also edit content and publish activities with your permissions.</span></span>
+            <span>Read and write<span className="block text-sm text-set-dim">Also edit or delete content, publish activities, create share links and use configured providers within your permissions.</span></span>
           </label>}
           {allowDrafts && <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-3 border-t border-set-border pt-3">
             <input type="checkbox" className="mt-1 size-4 shrink-0 accent-set-accent" checked={drafts}
               onChange={e => setDrafts(e.target.checked)} />
             <span>Include my private drafts and study notes
               <span className="block text-sm text-set-dim">
-                This client can read your page and course drafts, saved uploads, Google files, messages and events copied into drafts, and personal study notes in this workspace.
+                Includes page and course drafts, personal study notes, saved uploads and any Google files, messages or events copied into drafts here.
                 {write && ' It can also edit or discard drafts, send text to the workspace AI provider and publish new pages.'}
               </span>
             </span>
           </label>}
         </fieldset>
       </> : <p role="status">You need access to a workspace with MCP enabled. Ask the owner for access, then reconnect.</p>}
-      {error && <p role="alert" className="text-sm text-set-err">{error}</p>}
+      {error && <p role="alert" className="text-sm text-set-err">{error}{stale &&
+        <button type="button" className="ml-2 min-h-11 underline" onClick={() => window.location.reload()}>Reload access</button>}
+      </p>}
       <div className="flex gap-3">
         <button className="set-btn min-h-12 px-5" disabled={!!busy} onClick={() => decide('deny')}>
           {busy === 'deny' ? 'Denying…' : 'Deny'}
         </button>
-        <button className="set-btn-primary min-h-12 flex-1" disabled={!!busy || !current} onClick={() => decide('approve')}>
+        <button className="set-btn-primary min-h-12 flex-1" disabled={!!busy || stale || !current} onClick={() => decide('approve')}>
           {busy === 'approve' ? 'Connecting…' : 'Approve access'}
         </button>
       </div>
-      <p className="text-sm text-set-dim">You can disconnect this app in Connections → My access.</p>
+      <p className="text-sm text-set-dim">Disconnect in Connections → My access. The app may keep data it already received.</p>
     </div>
   </AuthFrame>;
 }

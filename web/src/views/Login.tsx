@@ -75,7 +75,7 @@ export default function Login() {
         saveWorkspaceLink(null);
         window.location.replace(id ? '/oauth/consent?request=' + id : link ?? '/app');
       }).catch(()=>{
-        setError('The sign-in request expired. Please sign in again.');
+        setError('Sign-in expired. Try again.');
         setBusy(false);
         params.delete('oidc');
         setParams(params,{replace:true});
@@ -89,9 +89,9 @@ export default function Login() {
       if (id) params.set('mcp', id);
       else if (savedWorkspaceLink()) params.set('resume', 'workspace');
       setError(ssoError==='link_required'
-        ? 'This email already has a SET account. Sign in with your current method, then link this provider in Settings → Account security.'
+        ? 'This email already has a SET account. Sign in as usual, then link the provider in Settings → Account security.'
         : ssoError==='registration_closed' ? 'Registration is closed. Use an existing sign-in method.'
-        : 'Single sign-on could not be completed. Try again or use your current sign-in method.');
+        : 'Single sign-on failed. Try again or use another sign-in method.');
       params.delete('sso_error');
       setParams(params, { replace: true });
     }
@@ -152,7 +152,11 @@ export default function Login() {
         setInvalid(err.field);
         document.getElementById(err.field)?.focus();
       }
-      setError(err.message);
+      const message = err instanceof ApiError && err.status < 500 && err.message;
+      setError(message || (mode === 'login'
+        ? 'Couldn’t sign in. Check your connection and try again.'
+        : cloud ? 'Couldn’t confirm delivery. Check your inbox before requesting another link.'
+        : 'Couldn’t confirm account creation. Check your connection, then try signing in.'));
       setBusy(false);
     }
   };
@@ -162,8 +166,8 @@ export default function Login() {
   if (checkEmail) return (
     <AuthFrame>
       <h1 className="set-display mb-5 text-center text-[2.5rem]">Check your email</h1>
-      <p role="status" className="break-words leading-relaxed">For a new account, open the link sent to <strong>{email}</strong> to choose a password. Then come back to sign in.</p>
-      <p className="my-5 text-sm leading-relaxed text-set-dim">Already registered? Sign in or use <Link className="text-set-text underline" to="/reset">Forgot password</Link> to get a new link.</p>
+      <p role="status" className="break-words leading-relaxed">For a new account, use the link sent to <strong>{email}</strong> to set your password.</p>
+      <p className="my-5 text-sm leading-relaxed text-set-dim">Already registered? Use <Link className="text-set-text underline" to="/reset">Forgot password</Link> to get a new link.</p>
       <button className="set-btn min-h-12 w-full" onClick={() => { setMode('login'); setCheckEmail(false); }}>Back to sign in</button>
     </AuthFrame>
   );
@@ -174,9 +178,9 @@ export default function Login() {
     : (busy ? 'Creating account…' : 'Create account');
   return (
     <AuthFrame stableTop>
-      <h1 className="set-display mb-7 text-balance text-center text-[clamp(2.25rem,11vw,2.65rem)]">{preview ? 'Private tester sign in' : cloud ? 'Welcome to SET Cloud' : 'Welcome to SET Community'}</h1>
+      <h1 className="set-display mb-7 text-balance text-center text-[clamp(2.25rem,11vw,2.65rem)]">{preview ? 'Private tester sign in' : cloud ? 'SET Cloud' : 'SET Community'}</h1>
       {params.get('changed') === '1' && <p role="status" className="mb-5 text-center text-sm text-set-ok">Password saved. Sign in with your new password.</p>}
-      {request && <p className="mb-5 text-center text-sm text-set-dim">Sign in to review an MCP access request. You can approve or deny it next.</p>}
+      {request && <p className="mb-5 text-center text-sm text-set-dim">Sign in to review the app’s access request. You can approve or deny it.</p>}
       {destination && <p className="mb-5 text-center text-sm text-set-dim">Sign in to open your workspace link.</p>}
       <form onSubmit={submit} className="space-y-5" aria-busy={busy}
         onChange={() => { setInvalid(undefined); setError(''); }}>
@@ -184,7 +188,7 @@ export default function Login() {
           <TwoWayChoice label="Account access" options={['Sign in', 'Create account']} second={!login} disabled={busy}
             onSelect={register => { setMode(register ? 'register' : 'login'); setInvalid(undefined); setError(''); }} />
         </div>}
-        {!preview && registration === false && <p className="text-sm text-set-dim">Registration is closed. Sign in with an existing account.</p>}
+        {!preview && registration === false && <p className="text-sm text-set-dim">Registration is closed. Use an existing account.</p>}
         {registration === null && <p role="status" className="text-sm text-set-dim">Couldn’t check registration options. <button type="button" className="underline" onClick={() => window.location.reload()}>Try again</button></p>}
         {!login && cloud && <p className="text-sm text-set-dim">SET Cloud requires a paid plan. If you’ve been invited, the workspace owner handles billing.</p>}
         {!login && <div>
@@ -203,7 +207,7 @@ export default function Login() {
             value={email} onChange={event => setEmail(event.target.value)} />
         </div>
         {login || !cloud ? <PasswordField key={mode} current={login} value={password} onChange={setPassword} />
-          : <p id="signup-info" className="text-sm text-set-dim">Custom domains are welcome. You’ll choose your password through a link sent to this address.</p>}
+          : <p id="signup-info" className="text-sm text-set-dim">We’ll email a link to set your password. Custom domains are supported.</p>}
         {error && <div id="account-error" role="alert" className="flex items-start gap-2 text-sm text-set-err">
           <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden />
           <span className="min-w-0 break-words">{error}</span>
@@ -229,7 +233,7 @@ export default function Login() {
       </form>
       <div className="mt-6 flex justify-center">
         <Link to="/docs" className="inline-flex min-h-11 items-center gap-2 text-sm text-set-dim hover:text-set-text">
-          <BookOpen size={16} aria-hidden /> New to SET? Read the docs
+          <BookOpen size={16} aria-hidden /> SET documentation
         </Link>
       </div>
     </AuthFrame>

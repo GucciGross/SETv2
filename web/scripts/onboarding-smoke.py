@@ -145,6 +145,8 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             expect(dialog.get_by_text('Read a page', exact=True)).to_be_visible()
             expect(dialog.get_by_text('Write a page', exact=True)).to_have_count(0)
             expect(dialog.get_by_text('Create training', exact=True)).to_have_count(0)
+            expect(dialog.get_by_text('Connect an agent or script', exact=True)).to_be_in_viewport()
+            expect(dialog.get_by_text('My Tasks → Inbox → Home', exact=True)).to_have_count(0)
             if folder := os.environ.get('SET_DESIGN_SCREENSHOTS'):
                 Path(folder).mkdir(parents=True, exist_ok=True)
                 page.screenshot(path=str(Path(folder) / ('goals-' + str(page.viewport_size['width']) + '.png')), animations='disabled')
@@ -205,10 +207,10 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         return
     choose('AI setup' if role == 'viewer' else 'Starter pages & AI')
     if flow == 'team':
-        team = dialog.get_by_role('button', name='Team enablement')
+        team = dialog.get_by_role('button', name='Team onboarding')
         before = snapshot()
         try:
-            expect(button('Set up my workspace')).to_be_disabled()
+            expect(button('Continue')).to_be_disabled()
             team.press('Enter')
         except Exception:
             # Record what the dialogs showed before and at the failure.
@@ -217,10 +219,10 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             (out / 'onboarding-team-failure.txt').write_text(f'--- before ---\n{before}\n\n--- at failure ---\n' + snapshot())
             raise
         expect(team).to_have_attribute('aria-pressed', 'true')
-        choose('Set up my workspace')
+        choose('Continue')
     elif role != 'viewer':
-        choose('Skip setup')
-    expect(dialog.get_by_role('heading', name='Choose how to use AI')).to_be_focused()
+        choose('Skip starter pages')
+    expect(dialog.get_by_role('heading', name='AI setup')).to_be_focused()
     expect(dialog.get_by_text('Checking ChatGPT availability…')).to_be_hidden()
     expect(button('Continue without AI')).to_be_visible()
     expect(button('Sign in with ChatGPT')).to_have_count(int(available))

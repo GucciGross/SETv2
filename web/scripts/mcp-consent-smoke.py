@@ -145,9 +145,29 @@ def run(p):
     api("/oauth/revoke", form={"token": tokens["access_token"]})
     api("/mcp", data={"jsonrpc": "2.0", "id": 2, "method": "ping"}, headers=bearer, status=401)
     api("/oauth/token", form={"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"]}, status=400)
+    # A different account signed in while the original approval tab was open.
+    state = authorize("mcp:read mcp:write mcp:drafts")
+    workspace.select_option(space)
+    page.get_by_role("radio", name="Read and write").check()
+    drafts = page.get_by_role("checkbox", name="Include my private drafts")
+    drafts.check()
+    other_email = "sky." + secrets.token_hex(4) + "@example.test"
+    other = api("/auth/register", data={"email": other_email, "name": "Sky", "password": secrets.token_urlsafe(24)})
+    page.evaluate("token => localStorage.setItem('set_token', token)", other["token"])
+    approve.click()
+    expect(page.get_by_role("alert")).to_contain_text("account or permissions changed")
+    expect(approve).to_be_disabled()
+    if screenshots:
+        page.screenshot(path=Path(screenshots) / "access-changed.png", full_page=True)
+    page.get_by_role("button", name="Reload access").click()
+    expect(page.get_by_text(other_email, exact=True)).to_be_visible()
+    expect(read).to_be_checked()
+    expect(drafts).not_to_be_checked()
+    expect(workspace).not_to_have_value(space)
+    assert decision("Deny", state)["error"] == ["access_denied"]
     browser.close()
     client.dispose()
-    print("PASS MCP discovery, sign-in, reload, keyboard, three widths, denial, consent, PKCE, scope, isolation and revocation")
+    print("PASS MCP discovery, sign-in, reload, account switch, keyboard, three widths, denial, consent, PKCE, scope, isolation and revocation")
 
 
 with sync_playwright() as playwright:
