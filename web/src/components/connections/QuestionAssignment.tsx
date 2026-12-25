@@ -12,6 +12,7 @@ import SelectedSources from './SelectedSources';
 type Props = {
   spaceId: string;
   agents: Assignee[];
+  preferred?: string;
   sources: QuestionSource[];
   instructions: string;
   summary: string;
@@ -27,9 +28,9 @@ type Attempt = {
 
 // Keep an outstanding request separate from the editable question. A timeout
 // can occur after the handoff commits. Never retarget or rewrite that retry.
-export default function QuestionAssignment({ spaceId, agents, sources, instructions, summary, loading, reload, children, onTracking }: Props) {
+export default function QuestionAssignment({ spaceId, agents, preferred, sources, instructions, summary, loading, reload, children, onTracking }: Props) {
   const userId = useApp(s => s.user?.id);
-  const [selected, select] = useState(() => agents.length === 1 ? agents[0].id : '');
+  const [selected, select] = useState(() => preferred ?? (agents.length === 1 ? agents[0].id : ''));
   const agent = agents.find(a => a.id === selected);
   const [due, schedule] = useState(tomorrow);
   const [busy, setBusy] = useState(false);
@@ -118,6 +119,7 @@ export default function QuestionAssignment({ spaceId, agents, sources, instructi
   return <>
     {children}
     <form aria-label="Assign question" onSubmit={assign} className="my-3 min-w-0 rounded-xl border border-set-border p-3">
+    {selected && !agent && <p role="status" className="mb-2 text-set-dim">This agent can’t answer from all selected sources. Choose another agent.</p>}
     {(agents.length > 1 || !agent) && <label className="mb-2 block font-medium">Agent
       <select required className="set-input mt-1 min-h-11 w-full text-base" value={agent?.id ?? ''}
         onChange={e => { select(e.target.value); warn(''); }}>

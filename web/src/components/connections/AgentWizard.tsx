@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Plus, RefreshCw } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Plus, RefreshCw } from 'lucide-react';
 import { accessLabel, permissionPrompt, taskRequest } from '../../lib/connectionSetup';
 import { useApp } from '../../stores/app';
 import AgentSetup from './AgentSetup';
@@ -148,6 +148,12 @@ function Connected({ agent, spaceId, paths, follow, showWork }: {
         {work ? agent.hasAssignments ? 'Assigned work' : 'Assign work' : 'Quick task'}
       </button>)}
     </div>}
+    {agent.canAssign && !!agent.questionKinds?.length && !workOpen && showTask &&
+      <Link to={'/app/space/' + spaceId + '/workflows?view=agent'}
+        state={{ questionAgent: agent.id, questionKinds: agent.questionKinds }}
+        className={secondary + ' mt-2 sm:ml-4'}>
+        Ask about sources <ArrowRight size={16} aria-hidden/>
+      </Link>}
     {hasWork && <AssignedWork spaceId={spaceId} agent={agent} open={workOpen}/>}
     {!workOpen && showTask && tasks.length > 0 && <div className="mt-4">
       <label className="block font-semibold">Agent task

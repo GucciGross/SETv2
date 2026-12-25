@@ -64,7 +64,9 @@ Choose the connected app and a task under **Quick task**. Select **Copy task req
 
 Editors and owners can use **Set up replies** on a read-only connection. For a new agent, choose **Set up replies in SET** under **First task**. Choose **Read and reply** at sign-in to allow answers without page edits.
 
-Select **Assign work** and describe the result you need. If you signed in again, check the installation ID in **My access**. Older connections stay active until you disconnect them.
+Choose **Ask about sources** to select pages or notebooks for this agent. For other requests, choose **Assign work**. Review the recipient and due time before sending.
+
+If you signed in again, check the installation ID in **My access**. Older connections stay active until you disconnect them.
 
 The agent must check its SET inbox. If it doesn’t check automatically, choose **Copy agent prompt** and paste it into the agent. Read the reply in **Inbox → Agent work**. If sending fails, retry the same assignment. Cancelling cannot reverse completed changes.
 

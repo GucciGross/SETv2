@@ -610,10 +610,12 @@ export async function mcpRoutes(app: FastifyInstance) {
       const permitted = (tool: string) => !!role && !!grants?.some((scope: string) =>
         canRun({ scope, role, policy: row.policy, allowed_tools, review_tools }, tool));
       const tasks = starterPrompts(permitted);
+      const assignments: string[] = role && grants ? grants.filter((scope: string) =>
+        canTakeWork({ role, scope, policy: row.policy, allowed_tools, review_tools })) : [];
+      const questionKinds = (['page', 'notebook'] as const).filter(kind =>
+        assignments.some(scope => permitsRead(row, scope, kind === 'page' ? 'read_page' : 'search_knowledge')));
       return {
-        ...connection, tasks,
-        canAssign: !!role && !!grants?.some((scope: string) =>
-          canTakeWork({ role, scope, policy: row.policy, allowed_tools, review_tools })),
+        ...connection, tasks, canAssign: !!assignments.length, questionKinds,
         lastTask: tasks.some(t => t.tool === lastTask?.tool) ? lastTask : null,
         canCheck: permitted('get_agent_permissions'),
         canSuggest: permitted(stepToolName),

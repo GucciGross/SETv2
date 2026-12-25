@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { BookOpen, Check, ExternalLink, FileText, Plus, RefreshCw, Search, Send, X } from 'lucide-react';
 import { useApp } from '../stores/app';
 import { useNotebookCatalog } from '../lib/notebookCatalog';
 import { useApiResource } from '../lib/useApiResource';
 import { ApiError } from '../lib/api';
 import { maxQuestion, type QuestionSource } from '../lib/sourceQuestion';
-import { checkedList, formats, listQuestion, readingQuery, refKey, sourceLimit, type Format } from '../lib/readingList';
+import { checkedList, formats, listQuestion, readingQuery, refKey, sourceLimit, sourceShortcut, type Format } from '../lib/readingList';
 import { useCopilotInteraction } from './copilot/CopilotDock';
 import QuestionAssignment from './connections/QuestionAssignment';
 import { SourcePrompt } from './SourceQuestion';
@@ -19,11 +19,15 @@ const setup = { target: '_blank', rel: 'noopener noreferrer' };
 export default function AgentReadingList({ spaceId, initialPages, active }: { spaceId: string; initialPages: string[]; active: boolean }) {
   const pages = useApp(s => s.pages);
   const { notebooks, allNotebooks } = useNotebookCatalog();
-  const [kind, setKind] = useState<QuestionSource['kind']>('page');
+  const location = useLocation();
+  const [shortcut] = useState(() => initialPages.length ? undefined : sourceShortcut.safeParse(location.state).data);
+  const kinds = shortcut?.questionKinds ?? (['page', 'notebook'] as const);
+  const [kind, setKind] = useState<QuestionSource['kind']>(kinds[0]);
   const [query, search] = useState('');
   const [keys, choose] = useState(() => initialPages.map(id => 'page:' + id));
   const [topic, write] = useState('');
-  const [format, setFormat] = useState<Format>('compare');
+  const [choice, setFormat] = useState<Format>();
+  const format = choice ?? (keys.length > 1 ? 'compare' : 'summary');
   const [checking, check] = useState(false);
   const [limit, show] = useState(10);
   const catalog = useMemo(() => {
@@ -45,14 +49,15 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
   const Icon = kind === 'page' ? FileText : BookOpen;
   return <div className="grid min-w-0 gap-8 text-sm lg:grid-cols-[1fr_1.25fr] lg:gap-12">
     <section aria-labelledby="pick-sources" className="min-w-0">
-      <h2 className="text-xl font-semibold" id="pick-sources">Choose up to {sourceLimit} sources</h2>
-      <p className="mt-1 leading-relaxed text-set-dim">Combine saved pages with indexed notebook sources from this workspace.</p>
-      <div className="mt-4 flex gap-x-5" role="group" aria-label="Source type">
-        {(['page', 'notebook'] as const).map(type => <button key={type} type="button"
+      <h2 className="text-xl font-semibold" id="pick-sources">
+        Choose up to {sourceLimit} {kinds.length > 1 ? 'sources' : titles[kind].toLowerCase()}
+      </h2>
+      {kinds.length > 1 && <div className="mt-4 flex gap-x-5" role="group" aria-label="Source type">
+        {kinds.map(type => <button key={type} type="button"
           aria-pressed={type === kind} className={'min-h-11 border-b-2 font-medium ' +
             (type === kind ? 'border-set-accent' : 'border-transparent text-set-dim')}
           onClick={() => { setKind(type); search(''); show(10); }}>{titles[type]}</button>)}
-      </div>
+      </div>}
       <div className="relative mt-3">
         <Search aria-hidden size={15} className="absolute left-3 top-3.5 text-set-dim"/>
         <input type="search" placeholder={'Find ' + titles[kind].toLowerCase()} aria-label="Search source titles"
@@ -102,7 +107,7 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
         <span className="font-semibold">What should the agent look for?</span>
         <span className="text-set-dim">{books ? ' Required for notebooks' : ' Optional for pages'}</span>
         <textarea className="set-input mt-2 min-h-24 !text-base" maxLength={maxQuestion} value={topic}
-          onChange={e => write(e.target.value)} placeholder="Which steps changed, and where do the sources disagree?"/>
+          onChange={e => write(e.target.value)} placeholder={keys.length > 1 ? 'Where do the sources disagree?' : 'Which steps should I follow?'}/>
       </label>
       <div role="group" aria-label="Answer format" className="mt-2 flex flex-wrap gap-1 rounded-lg border border-set-border bg-set-bg p-1">
         {(Object.keys(formats) as Format[]).map(key => <button key={key} type="button"
@@ -111,9 +116,9 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
           {labels[key]}
         </button>)}
       </div>
-      <p className="mt-2 text-set-dim">{formats[format]}</p>
-      {active && checking && ready ? <Review spaceId={spaceId} selected={selected} format={format} topic={topic}/>
-        : <>
+      {active && (checking || shortcut) && ready ? <Review spaceId={spaceId} selected={selected} format={format}
+        topic={topic} preferred={shortcut?.questionAgent}/>
+        : !shortcut && <>
           <button className="set-btn-primary mt-5 min-h-11" type="button" disabled={!ready} onClick={() => check(true)}>Check sources and access</button>
           <p className="mt-2 text-set-dim">{missing ? 'Remove unavailable sources to continue.' :
             'This check stays in SET. Review the prompt before you send it.'}</p>
@@ -122,8 +127,8 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
   </div>;
 }
 
-function Review({ spaceId, selected, format, topic }: {
-  spaceId: string; selected: QuestionSource[]; format: Format; topic: string;
+function Review({ spaceId, selected, format, topic, preferred }: {
+  spaceId: string; selected: QuestionSource[]; format: Format; topic: string; preferred?: string;
 }) {
   const { data, loading, error, reload } = useApiResource<unknown>(readingQuery(spaceId, selected));
   const copilot = useCopilotInteraction();
@@ -150,33 +155,38 @@ function Review({ spaceId, selected, format, topic }: {
   const busy = copilot?.sending || (copilot && copilot.state !== 'idle');
   const connected = list.mcp === 'enabled' && !!list.clients.length;
   const agents = connected ? list.assignees ?? [] : [];
+  const Alternatives = preferred && agents.some(agent => agent.id === preferred) ? 'details' : 'div';
   return <div className="mt-5 border-t border-set-border pt-4 leading-relaxed">
-    {!tracking && <h3 className="flex items-center gap-2 font-semibold" role="status"><Check size={17} className="text-set-ok" aria-hidden/>Sources verified</h3>}
-    {agents.length ? <QuestionAssignment spaceId={spaceId} agents={agents} sources={selected} onTracking={setTracking}
+    {!preferred && !tracking && <h3 className="flex items-center gap-2 font-semibold" role="status"><Check size={17} className="text-set-ok" aria-hidden/>Sources verified</h3>}
+    {agents.length ? <QuestionAssignment spaceId={spaceId} agents={agents} sources={selected} preferred={preferred} onTracking={setTracking}
       instructions={listQuestion(list, format, topic, true)} loading={loading} reload={reload}
       summary={labels[format] + ' · ' + (topic.trim() || selected.length + (selected.length === 1 ? ' source' : ' sources'))}/>
+      : preferred ? <p role="status" className="my-2">No connected agent can answer from all selected sources.</p>
       : <p className="my-2 text-set-dim">The prompt includes your question, instructions and source IDs. The agent can retrieve content with its existing permissions.</p>}
     <div hidden={tracking}>
-    <SourcePrompt key={question} question={question} canCopy={list.mcp === 'enabled'}/>
-    {ready && <div className="mt-3">
-      <button type="button" className="set-btn-primary inline-flex min-h-11 items-center gap-2" disabled={!!busy || !question}
-        onClick={e => {
-          if (spaceId !== useApp.getState().currentSpaceId || busy || !question) return;
-          setUnavailable(!copilot?.sendPrompt(question, labels[format] + ' · ' + selected.length + ' sources', e.currentTarget));
-        }}><Send size={15} aria-hidden/>Send to {list.copilot === 'personal' ? 'personal' : 'workspace'} Copilot</button>
-      {busy && <p role="status" className="mt-1">Finish the current Copilot session first.</p>}
-      {unavailable && <p role="alert">Copilot isn’t ready. Try again when connected.</p>}
-    </div>}
-    {!ready && list.copilot !== 'denied' && <Link {...setup} className={link} to={base + 'providers'}>Check Copilot setup <ExternalLink size={13} aria-hidden/></Link>}
-    {list.mcp === 'enabled' && <div className="mt-2">
-      {connected && !agents.length && <p>Copy the question into {list.clients.join(' or ')} and choose this workspace.</p>}
-      <Link {...setup} className={link} to={base + 'mcp' + (connected ? '&connect=access' : '')}>
-        {connected ? 'Review access' : 'Connect an agent with MCP'} <ExternalLink size={13} aria-hidden/>
-      </Link>
-    </div>}
-    <button type="button" className="mt-1 flex min-h-11 items-center gap-2 text-set-dim hover:underline" onClick={reload}>
-      <RefreshCw size={14} aria-hidden/>Recheck access
-    </button>
+      <Alternatives>
+        {Alternatives === 'details' && <summary className="min-h-11 cursor-pointer py-2.5 font-medium">Other ways to ask</summary>}
+        <SourcePrompt key={question} question={question} canCopy={list.mcp === 'enabled'}/>
+        {ready && <div className="mt-3">
+          <button type="button" className="set-btn-primary inline-flex min-h-11 items-center gap-2" disabled={!!busy || !question}
+            onClick={e => {
+              if (spaceId !== useApp.getState().currentSpaceId || busy || !question) return;
+              setUnavailable(!copilot?.sendPrompt(question, labels[format] + ' · ' + selected.length + ' sources', e.currentTarget));
+            }}><Send size={15} aria-hidden/>Send to {list.copilot === 'personal' ? 'personal' : 'workspace'} Copilot</button>
+          {busy && <p role="status" className="mt-1">Finish the current Copilot session first.</p>}
+          {unavailable && <p role="alert">Copilot isn’t ready. Try again when connected.</p>}
+        </div>}
+        {!ready && list.copilot !== 'denied' && <Link {...setup} className={link} to={base + 'providers'}>Check Copilot setup <ExternalLink size={13} aria-hidden/></Link>}
+        {list.mcp === 'enabled' && <div className="mt-2">
+          {connected && !agents.length && <p>Copy the question into {list.clients.join(' or ')} and choose this workspace.</p>}
+          <Link {...setup} className={link} to={base + 'mcp' + (connected ? '&connect=access' : '')}>
+            {connected ? 'Review access' : 'Connect an agent with MCP'} <ExternalLink size={13} aria-hidden/>
+          </Link>
+        </div>}
+      </Alternatives>
+      <button type="button" className="mt-1 flex min-h-11 items-center gap-2 text-set-dim hover:underline" onClick={reload}>
+        <RefreshCw size={14} aria-hidden/>Recheck access
+      </button>
     </div>
   </div>;
 }

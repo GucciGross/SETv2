@@ -31,6 +31,9 @@ def test(browser):
     source = dict(id='source-a', name='Workshop notes', provider='obsidian', mode='obsidian', mine=True,
                   manage=False, managed=False, agents=False, count=5, issues=[], syncedAt=expires)
     source_changes = []
+    guide = 'ceaa0284-cb98-41cf-a03a-dda895841127'
+    alternatives = []
+    inputs = [dict(id=guide, title='Returning a book', parent_id=None)]
 
     def route(r):
         req = r.request
@@ -63,6 +66,10 @@ def test(browser):
                 return r.fulfill(status=503, json={'error': 'Could not change agent recall.'})
             source.update(req.post_data_json)
             return r.fulfill(json={'ok': True})
+        if path == f'/api/spaces/{space}/mcp/reading-list':
+            assert guide in req.url and req.method == 'GET'
+            return r.fulfill(json=dict(mcp='enabled', copilot='denied', clients=['Shelf assistant'],
+                sources=[dict(kind='page', id=guide, approved=False)], assignees=alternatives))
         if path == mine:
             if state['offline']:
                 return r.fulfill(status=503)
@@ -103,7 +110,7 @@ def test(browser):
             state['active'] = False
             return r.fulfill(json={'ok': True})
         assert 'Bearer ' + token != req.headers.get('authorization')
-        return r.fulfill(json=dict(settings={}, pages=[], notebooks=[], databases=[], members=[], subjects=[],
+        return r.fulfill(json=dict(settings={}, pages=inputs, notebooks=[], databases=[], members=[], subjects=[],
                                    notifications=[], presets=[], providers=[], links=[], collections=[]))
 
     page.route('**/*', route)
@@ -287,6 +294,7 @@ def test(browser):
     assert checked == [('Bearer ' + token, {'arguments': {}})] * 4
     assert not errors, errors
     expect(button('Assign work')).to_have_count(0)
+    expect(panel.get_by_role('link', name='Ask about sources')).to_have_count(0)
     open_tab('Sources')
     sources = page.get_by_role('region', name='Synced notes')
     expect(sources).to_contain_text('No notes shared with you yet.')
@@ -324,7 +332,7 @@ def test(browser):
     button('Back to my agents').click()
     button('Set up replies').click()
     expect(setup.get_by_label('First task')).to_have_value('replies')
-    agents[0] = dict(agent(4), name='Shelf assistant', mcpScope='mcp:read mcp:reply', canAssign=True)
+    agents[0] = dict(agent(4), name='Shelf assistant', mcpScope='mcp:read mcp:reply', canAssign=True, questionKinds=['page'])
     button('Refresh connections').click()
     page.set_viewport_size({'width': 1340, 'height': 960})
     expect(button('Quick task')).to_have_attribute('aria-pressed', 'true')
@@ -399,6 +407,39 @@ def test(browser):
     button('All connections').click()
     expect(sources.get_by_role('heading', name='Synced notes')).to_be_focused()
     expect(page.get_by_label('Notion integration secret')).to_have_count(0)
+
+    # The originating installation wins over an equally named eligible one.
+    requested = dict(id=agents[0]['id'], name=agents[0]['name'])
+    alternatives.extend([dict(requested, id=agent(6)['id']), requested])
+    page.goto(base + '/scripts/fixtures/copilot-controls.html?settings&dashboard', wait_until='domcontentloaded')
+    button('Connections & MCP').click(timeout=50000)
+    shortcut = panel.get_by_role('link', name='Ask about sources')
+    expect(shortcut).to_have_attribute('href', f'/app/space/{space}/workflows?view=agent')
+    capture('source-shortcut')
+    shortcut.click()
+    expect(button('Notebooks')).to_have_count(0)
+    button('Returning a book').click()
+    receiver = page.get_by_role('combobox', name='Agent', exact=True)
+    expect(receiver).to_have_value(requested['id'])
+    expect(button('Summarize')).to_have_attribute('aria-pressed', 'true')
+    expect(button('Check sources and access')).to_have_count(0)
+    form = page.get_by_role('form', name='Assign question')
+    expect(button('Copy question')).to_have_count(0)
+    capture('source-selected', form)
+    page.get_by_text('Other ways to ask', exact=True).click()
+    expect(button('Copy question')).to_be_visible()
+    page.get_by_text('Other ways to ask', exact=True).click()
+    # An eligible replacement must never silently become the destination.
+    alternatives.pop()
+    button('Recheck access').click()
+    expect(receiver).to_have_value('')
+    expect(form).to_contain_text('Choose another agent')
+    expect(button('Assign to agent')).to_be_disabled()
+    page.set_viewport_size({'width': 360, 'height': 765})
+    capture('source-access-changed', form)
+    receiver.select_option(alternatives[0]['id'])
+    expect(button('Assign to Shelf assistant')).to_be_enabled()
+    assert len(sent) == 2 and not page.evaluate('controlsFixture.calls.length')
     assert not errors, errors
     page.close()
 

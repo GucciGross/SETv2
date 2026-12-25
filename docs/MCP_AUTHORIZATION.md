@@ -25,6 +25,8 @@ If the option is missing, check the workspace role and the scopes advertised at 
 
 **Copy task request** prepares a request for your agent. Paste it into that app to run it. SET shows the latest matching tool call for the selected installation. Another call to the same tool can update that status. Read the answer in the agent.
 
+**Ask about sources** opens the page and notebook picker for the selected connection. Choose up to five sources. SET checks access before you assign the question. If the selected agent has lost access, choose another agent or change your selection.
+
 **Assign work** sends an assignment to the agent’s SET inbox. It requires an editor or owner and a connection that can read and answer handoffs. The agent must check its inbox. If it does not check automatically, use **Copy agent prompt** on the assignment. Existing Slack handoff subscriptions can also deliver a card.
 
 Refresh the assignments to see the reply. If saving fails, retry with the same details. If cancellation fails, check the latest state before retrying. A cancellation cannot undo changes the agent already made.

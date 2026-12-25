@@ -10,7 +10,7 @@ export type Connection = {
   id: string; name: string; installedAt: string; policy: string;
   lastUsed: string | null; mcpScope: string | null;
   permissionCheck: { at: string; ok: boolean } | null;
-  canAssign?: boolean; hasAssignments?: boolean;
+  canAssign?: boolean; hasAssignments?: boolean; questionKinds?: ('page' | 'notebook')[];
   tasks?: AgentTask[]; lastTask?: { tool: string; at: string; ok: boolean } | null;
   canCheck: boolean; canSuggest: boolean;
   apiScopes: string[] | null; apiTools: string[] | null; apiExpiresAt: string | null;

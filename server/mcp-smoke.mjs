@@ -262,6 +262,8 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const reader = installations.find(c => c.id === t4.json.installation_id);
   check('a write connection accepts tracked work, read-only does not',
     writer?.canAssign && who.canReceiveHandoffs && reader && !reader.canAssign);
+  check('only connections with source access and reply permission offer a question shortcut',
+    writer.questionKinds.join() === 'page,notebook' && reader.questionKinds.length === 0);
   const handoff = {
     recipientId: login.json.user.id, agentId: writer.id, requireMcpReply: true, requestId: crypto.randomUUID(),
     summary: 'Identify the home page', instructions: 'Report the title of the robotics home page.',
@@ -286,6 +288,10 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('source access is rechecked at assignment even if inbox access remains',
     (await allow(withoutPage)).status === 200 && !(await pageChoices()).some(c => c.id === writer.id) &&
     (await send(handoff)).status === 403);
+  const kinds = async () => (await http('GET', own)).json.connections.find(c => c.id === writer.id).questionKinds;
+  check('narrower tool policies restrict or remove the shortcut',
+    !(await kinds()).length && (await allow([...withoutPage, 'search_knowledge'])).status === 200 &&
+    (await kinds()).join() === 'notebook');
   check('source question cannot bypass reply checks', (await send({ ...handoff, requireMcpReply: undefined })).status === 403);
   check('the source must exist here at submission', (await allow(null)).status === 200 &&
     (await send({ ...handoff, questionSources: [{ kind: 'page', id: crypto.randomUUID() }] })).status === 409);

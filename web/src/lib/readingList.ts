@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { assignees, maxQuestion, questionSource, type QuestionSource } from './sourceQuestion';
 
+// Navigation can suggest a destination. Only the server's response to the
+// actual selection determines which installations can receive the question.
+export const sourceShortcut = z.object({
+  questionAgent: z.uuid(),
+  questionKinds: z.array(z.enum(['page', 'notebook'])).min(1).max(2),
+});
+
 export const sourceLimit = 5;
 export const formats = {
   compare: 'Compare the sources. Separate common ground, differences and missing evidence.',
