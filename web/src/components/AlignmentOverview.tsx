@@ -54,7 +54,7 @@ export default function AlignmentOverview({ spaceId, owner }: { spaceId: string;
             </Link>)}
           </nav>
           {data.truncated && <p role="status" className="mt-4 border-l-2 border-set-warn pl-3">
-            The comparison covered only part of the workspace. Other conflicts may exist.
+            Partial comparison. Other conflicts may exist.
           </p>}
           {target && <p role="alert" className="mt-4">This review is unavailable. Check the current list below.</p>}
           <Directory key={section} section={section} data={data} spaceId={spaceId} canApprove={canApprove} />
@@ -62,13 +62,6 @@ export default function AlignmentOverview({ spaceId, owner }: { spaceId: string;
     </>}
   </div>;
 }
-
-const explain = {
-  procedures: 'Each row covers the current approval. Accuracy counts decisions on first submissions. Participation counts learners whose check has opened.',
-  pending: 'Owners review the proposed wording, affected materials and audience before deciding.',
-  materials: 'Check each item against the procedure that paused it. The same item can need review for more than one procedure.',
-  conflicts: 'These procedures may disagree. Compare the approved wording and exceptions before proposing a change.',
-};
 
 function Directory({ section, data, spaceId, canApprove }: {
   section: Section; data: Alignment; spaceId: string; canApprove: boolean;
@@ -83,33 +76,40 @@ function Directory({ section, data, spaceId, canApprove }: {
   const materials = data.materials.filter(m => matches(m.title, m.reason, kinds[m.kind], byRelease.get(m.releaseId)?.title ?? ''));
   const conflicts = data.conflicts.filter(c => matches(c.title, c.otherTitle, c.reason));
   const empty = !{ procedures, pending, materials, conflicts }[section].length;
+  const filter = useRef<HTMLInputElement>(null);
   const labels = {
-    procedures: 'No approved procedures yet. Open a path with 1–40 lessons and choose Prepare update.',
-    pending: canApprove ? 'No decisions are waiting for you.' : 'You have no pending proposals.',
+    procedures: <>No approved procedures yet. <Link className={action} to={pathUrl(spaceId)}>Open Learning Paths</Link>
+      <span className="block text-set-dim">Choose a path with 1–40 lessons, then select Prepare update.</span></>,
+    pending: canApprove ? 'No decisions waiting for review.' : 'No pending proposals.',
     materials: 'No paused materials to review.',
-    conflicts: 'No potential conflicts found in the procedures compared.',
+    conflicts: 'No conflicts found in the procedures compared.',
   };
-  return <section aria-label={sections[section]} className="mt-6">
-    <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
-      <div className="min-w-0 flex-1 basis-80">
-        <h2 className="text-xl font-semibold">{section === 'procedures' ? 'Current procedures' :
-          section === 'conflicts' ? 'Compare procedures' : sections[section]}</h2>
-        <p className="mt-1 max-w-prose text-set-dim">{explain[section]}</p>
-        {!canApprove && section === 'materials' && <p className="mt-1 text-set-dim">Only an owner can review and restore paused material.</p>}
-      </div>
-      {data[section].length > 5 && <input type="search" className="set-input min-h-11 sm:max-w-64 max-md:text-base"
+  return <section aria-label={sections[section]} className="mt-3">
+    <h2 className="sr-only">{sections[section]}</h2>
+    {!!data[section].length && <div className="mb-2 flex flex-wrap items-start justify-between gap-x-5 gap-y-2">
+      {section === 'procedures' && <details className="min-w-0 max-w-prose">
+        <summary className="cursor-pointer py-3 font-medium">How scores work</summary>
+        <p className="pb-2 text-set-dim">Scores use the first submission for the current approval.
+          Participation counts learners whose check has opened.</p>
+      </details>}
+      {section === 'pending' && <p className="text-set-dim">
+        {canApprove ? 'Check the wording, affected materials and audience before approval.' : 'An owner decides each proposal.'}</p>}
+      {section === 'materials' && <p className="max-w-prose text-set-dim">
+        {canApprove ? 'Review each item for every procedure that paused it.' : 'Only an owner can restore paused materials.'}</p>}
+      {section === 'conflicts' && <p className="max-w-prose text-set-dim">Compare approved wording and exceptions before proposing a change.</p>}
+      {data[section].length > 5 && <input ref={filter} type="search" className="set-input min-h-11 sm:max-w-64 max-md:text-base"
         placeholder={'Filter ' + sections[section].toLowerCase()} aria-label={'Filter ' + sections[section].toLowerCase()}
         value={query} onChange={e => setQuery(e.target.value)} />}
-    </div>
+    </div>}
     {empty ? <p role="status" className="border-y border-set-border py-6">
-      {term ? <>No matches.{' '}<button type="button" className={action} onClick={() => setQuery('')}>Clear filter</button></>
+      {term ? <>No matches.{' '}<button type="button" className={action} onClick={() => { setQuery(''); filter.current?.focus(); }}>Clear filter</button></>
         : labels[section]}
     </p> : section === 'procedures' ? <>
       <div aria-hidden className={columns + ' hidden border-b border-set-border py-3 font-medium text-set-dim xl:grid'}>
         <span>Approved text</span><span>Acknowledged</span><span>First decisions</span><span>Day seven</span><span>Agent guidance</span>
       </div>
       {procedures.map(row => <Procedure key={row.releaseId} row={row} spaceId={spaceId} />)}
-      <p className="mt-4 max-w-prose text-set-dim">Available means SET includes the approved text in current guidance for authorized agents. Retrieval, answer accuracy and external caches are untested here.</p>
+      <p className="mt-4 max-w-prose text-set-dim">“Available” includes approved text in guidance for authorized agents. This status doesn’t verify retrieval, answers or external caches.</p>
     </> : <ul className="divide-y divide-set-border border-y border-set-border">
       {section === 'pending' && pending.map(row => <li key={row.id} className={rowStyle}>
         <div className="min-w-0 flex-1 basis-64">
@@ -190,12 +190,12 @@ function Procedure({ row, spaceId }: { row: CurrentProcedure; spaceId: string })
     </div>
     <div className="mt-2 flex flex-wrap items-center gap-x-5">
       <Link className="set-btn min-h-11" to={sectionUrl(spaceId, 'procedures') + '&learners=' + row.releaseId}>
-        Follow up <ArrowRight size={15} aria-hidden />
+        Follow up<span className="sr-only"> on {row.title}</span> <ArrowRight size={15} aria-hidden />
       </Link>
       <Link className={action} to={procedureUrl(spaceId, row.pathId)}>Review procedure</Link>
       <button type="button" className="inline-flex min-h-11 items-center gap-1.5 font-medium" aria-expanded={show}
         onClick={() => setShow(v => !v)}>
-        {show ? 'Hide report' : 'View report'}{show ? <ChevronUp size={15} aria-hidden /> : <ChevronDown size={15} aria-hidden />}
+        {show ? 'Hide report' : 'View report'}<span className="sr-only"> for {row.title}</span>{show ? <ChevronUp size={15} aria-hidden /> : <ChevronDown size={15} aria-hidden />}
       </button>
     </div>
     {show && <>

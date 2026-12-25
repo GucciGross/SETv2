@@ -41,7 +41,8 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
   const [files, setFiles] = useState<File[]>([]);
   const [text, setText] = useState('');
   const [dragging, setDragging] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ message: string; picker?: boolean }>();
+  const pickerIssue = useRef<HTMLParagraphElement>(null);
   const [progress, setProgress] = useState<{ ready: SourceResult[]; failed: boolean }>();
   const request = useRef<AbortController>();
   const input = useRef<HTMLInputElement>(null);
@@ -57,6 +58,9 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
 
   useLayoutEffect(() => { onChange(dirty); }, [dirty, onChange]);
   useEffect(() => () => request.current?.abort(), []);
+  useLayoutEffect(() => {
+    if (error?.picker) pickerIssue.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
   useLayoutEffect(() => {
     if (focus.current == null) return;
     const target = focus.current === 'submit' ? submit.current : list.current?.children[focus.current] as HTMLElement | undefined;
@@ -77,17 +81,17 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
 
   function add(incoming: FileList | null) {
     if (!incoming?.length || busy) return;
-    if (text.trim()) { setError('Preview or clear your pasted text before adding files.'); return; }
+    if (text.trim()) { setError({ picker: true, message: 'Preview or clear the pasted text first.' }); return; }
     const next = [...files, ...Array.from(incoming)];
     if (next.length > remaining) {
-      setError('There is room for ' + remaining + (remaining === 1 ? ' more lesson.' : ' more lessons.') + ' Choose fewer documents.');
+      setError({ picker: true, message: 'Choose up to ' + remaining + (remaining === 1 ? ' more file.' : ' more files.') });
       return;
     }
     for (const file of next) {
       const issue = sourceError(file);
-      if (issue) { setError(file.name + ' — ' + issue); return; }
+      if (issue) { setError({ picker: true, message: file.name + ' — ' + issue }); return; }
     }
-    setError('');
+    setError(undefined);
     setProgress(undefined);
     setFiles(next);
   }
@@ -99,7 +103,7 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
     focus.current = Math.min(index + offset, next.length - 1);
     setProgress(undefined);
     setFiles(next);
-    setError('');
+    setError(undefined);
   }
 
   function stop() {
@@ -111,10 +115,10 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
 
   async function preview() {
     if (request.current || (!files.length && !text.trim())) return;
-    if (text.length > textLimit) { setError('Shorten the pasted text to 200,000 characters.'); return; }
+    if (text.length > textLimit) { setError({ message: 'Shorten the pasted text to 200,000 characters.' }); return; }
     const controller = new AbortController();
     request.current = controller;
-    setError('');
+    setError(undefined);
     const batch = files.length ? files : [new File([text], 'Training.md', { type: 'text/markdown' })];
     const ready: SourceResult[] = [];
     setProgress({ ready: [], failed: false });
@@ -139,38 +143,40 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
       } else onReady(result, ready);
     } catch (e) {
       if (controller.signal.aborted) return;
-      setError(e instanceof Error ? e.message : 'Could not read this document.');
+      setError({ message: e instanceof Error ? e.message : 'Could not read this document.' });
       request.current = undefined;
       focus.current = 'submit';
       setProgress({ ready, failed: true });
     }
   }
 
-  return <div className="mt-7 space-y-5">
-    <fieldset disabled={busy} className="min-w-0 space-y-4">
+  return <div className="mt-4 space-y-3 sm:mt-6 sm:space-y-5">
+    <fieldset disabled={busy} className="min-w-0 space-y-2 sm:space-y-4">
       <div>
         <input ref={input} type="file" multiple hidden aria-label="Training document" accept={sourceTypes}
           onChange={event => { add(event.target.files); event.target.value = ''; }} />
-        <div className={'flex flex-wrap items-center gap-4 rounded-xl border border-dashed p-5 sm:px-7 sm:py-8 motion-safe:transition-colors ' +
+        <div className={'flex flex-col gap-2 rounded-xl border border-dashed p-3 sm:flex-row sm:items-center sm:gap-4 sm:p-6 motion-safe:transition-colors ' +
             (dragging ? 'bg-set-accent/10 border-set-accent' : 'bg-set-panel border-set-border')}
           onDragOver={e => { e.preventDefault(); if (!busy) setDragging(true); }}
           onDragLeave={e => {
             if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setDragging(false);
           }}
           onDrop={e => { e.preventDefault(); setDragging(false); add(e.dataTransfer.files); }}>
-          <Upload size={23} strokeWidth={1.7} aria-hidden className="shrink-0 text-set-accent" />
-          <div className="min-w-0 flex-1 basis-44">
-            <p className="text-base font-semibold">Drop documents or SET courses here</p>
-            <div id={formatId + '-types'} className="mt-1 leading-relaxed text-set-dim">
-              <p>{sourceFormats} · 10 MiB each</p>
-              <p>SET course ZIP up to 36 MiB or JSON up to 10 MiB</p>
+          <div className="min-w-0 sm:flex-1">
+            <p className="hidden text-base font-semibold sm:block">Drop documents or SET courses here</p>
+            <div id={formatId + '-types'} className="text-[0.8125rem] leading-5 text-set-dim sm:mt-1 sm:text-sm">
+              <p>{sourceFormats} · 10 MiB<span className="sr-only"> per file</span></p>
+              <p>SET course · ZIP 36 MiB, JSON 10 MiB</p>
             </div>
           </div>
-          <button ref={choose} autoFocus type="button" aria-describedby={formatId + '-types'}
-            className="set-btn min-h-11 max-sm:w-full" onClick={() => input.current?.click()}>
+          <button ref={choose} autoFocus type="button" aria-describedby={formatId + '-types' + (error?.picker ? ' ' + formatId + '-error' : '')}
+            className="set-btn inline-flex min-h-11 items-center justify-center gap-2 max-sm:w-full" onClick={() => input.current?.click()}>
+            <Upload size={16} strokeWidth={1.8} aria-hidden />
             {files.length ? 'Add files' : 'Choose files'}
           </button>
         </div>
+        {error?.picker && <p ref={pickerIssue} id={formatId + '-error'} role="alert"
+          className="mt-2 scroll-my-20 break-words text-set-err">{error.message}</p>}
         <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2">
           <button type="button" aria-expanded={showFormat} aria-controls={formatId}
             className="group inline-flex min-h-11 items-center gap-1 rounded text-set-dim hover:text-set-text"
@@ -192,7 +198,7 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
       </div>
       {files.length ? <>
         <p className="text-set-dim" role="status">
-          {files.length === 1 ? '1 file selected.' : files.length + ' files selected. Lessons will appear in this order.'}
+          {files.length === 1 ? '1 file selected.' : files.length + ' files selected. Lessons follow this order.'}
         </p>
         {files.some(file => /\.(zip|json)$/i.test(file.name)) && <p className="text-set-dim">
           Import the SET course ZIP directly to keep its media. Assignments and progress stay in the original workspace.
@@ -246,26 +252,24 @@ export default function TrainingSources({ endpoint, existing, onChange, onReady,
             {!existing && (!text || text === example) && (
               <button type="button" className="min-h-11 font-medium underline decoration-set-dim/60 underline-offset-4" onClick={() => {
                 setText(text ? '' : example);
-                setError('');
+                setError(undefined);
                 paste.current?.focus();
               }}>{text ? 'Clear example' : 'Try an example'}</button>
             )}
           </div>
-          <textarea id="training-text" ref={paste} value={text} rows={6} className="set-input mt-1 block resize-y px-4 py-3 text-base leading-relaxed"
-            placeholder="Paste text or Markdown here" aria-describedby="import-format"
-            onChange={e => { setText(e.target.value); setError(''); }} />
+          <textarea id="training-text" ref={paste} value={text} rows={3} className="set-input mt-1 block resize-y px-3 py-2 text-base leading-6 sm:min-h-36"
+            placeholder={existing ? 'Lesson text or Markdown' : 'Text or Markdown'} aria-describedby="import-format"
+            onChange={e => { setText(e.target.value); setError(undefined); }} />
         </div>
-        <p id="import-format" className="!mt-2 text-sm leading-relaxed text-set-dim">
-          {text === example ? 'Preview both lessons to review two recall questions and choose a practice game.'
-            : existing ? 'Use ## for each lesson. You can split the text in the preview.'
-            : 'Use # for the path title and ## for each lesson. SET can turn a numbered procedure into a game.'}
+        <p id="import-format" className="!mt-1.5 text-sm text-set-dim">
+          {existing ? 'Start each lesson with ## or split it in preview.' : 'Use # for the title and ## for each lesson.'}
         </p>
       </>}
     </fieldset>
-    {error && <p role="alert" className="break-words text-set-err">{error}
-      {progress?.failed && files.length > 1 && <span className="mt-1 block text-set-dim">No lessons were added. Preview again to read all files.</span>}
+    {error && !error.picker && <p role="alert" className="break-words text-set-err">{error.message}
+      {progress?.failed && files.length > 1 && <span className="mt-1 block text-set-dim">No lessons added. Preview again to retry all files.</span>}
     </p>}
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-set-border pt-4">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-set-border pt-3 sm:pt-4">
       {busy ? <>
         <p role="status" className="text-set-dim tabular-nums">
           {files.length > 1 ? `Reading document ${current + 1} of ${files.length}…` : 'Reading document…'}

@@ -346,15 +346,11 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
   return (
     <form ref={form} aria-label={compare ? 'New refresher' : revision ? 'New revision' : 'Import training'} className={'text-sm text-set-text ' + (!draft || adding ? 'mx-auto max-w-3xl' : '')} onSubmit={event => event.preventDefault()}>
       <h1 className="set-display text-4xl sm:text-[2.625rem]">{adding ? 'Add documents' : saved ? 'Resume draft' : compare ? 'New refresher' : revision ? 'New revision' : 'Import training'}</h1>
-      <p className="mt-2 max-w-prose text-[0.9375rem] leading-relaxed text-set-dim">{adding
-        ? 'New lessons go after the current ones. Your edits and questions stay in the draft.'
-        : compare
-        ? 'Review the selected lessons and questions. This creates a separate path with new pages. The original assignments and progress stay unchanged.'
-        : revision
-        ? 'Create a separate path with new lesson pages. Check each copied question against your edits. The original path and progress stay unchanged.'
-        : draft
-        ? 'Review each lesson against its source. Links stay inactive during preview.'
-        : 'Turn notes, slides or documents into a learning path, or restore a SET course. Review the lessons before sharing.'}</p>
+      {(adding || draft) && <p className="mt-2 max-w-prose text-[0.9375rem] leading-relaxed text-set-dim">{adding
+        ? 'New lessons go at the end. Your edits and questions stay in the draft.'
+        : compare || revision
+        ? 'This creates a separate path with new pages. Check the copied questions. Original assignments and progress stay unchanged.'
+        : 'Check each lesson against its source. Links are inactive in preview.'}</p>}
       {!draft || !lesson || adding ? (
         <TrainingSources endpoint={endpoint} existing={draft && { draft, warnings }} onChange={setSelecting}
           onPractice={(file,summary,preview)=>setTransfer({file,summary,...preview})}

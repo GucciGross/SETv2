@@ -40,6 +40,7 @@ def exercise(browser, role):
     page.on('pageerror', lambda e: errors.append(str(e)))
     failed, corrected, stale = role == 'owner', False, False
     materials = held.copy()
+    waiting, delayed = False, []
 
     def transport(route):
         req, url = route.request, urlparse(route.request.url)
@@ -49,6 +50,9 @@ def exercise(browser, role):
             return route.continue_()
         if url.path == endpoint and req.method == 'GET':
             reads.append(url.path)
+            if waiting:
+                delayed.append(route)
+                return
             if failed:
                 return route.fulfill(status=503, json={'error': 'Unavailable'})
             return route.fulfill(json=dict(
@@ -121,16 +125,37 @@ def exercise(browser, role):
     link('Alignment overview').press('Enter')
     if failed:
         expect(page.get_by_text('Could not load procedures.', exact=False)).to_be_visible()
-        failed = False
-        button('Retry').click()
+        capture('failed')
+        failed, waiting = False, True
+        with page.expect_request(lambda req: urlparse(req.url).path == endpoint):
+            button('Retry').click()
+        expect(page.get_by_text('Checking approved procedures…')).to_be_visible()
+        capture('loading')
+        waiting = False
+        assert len(delayed) == 1
+        delayed.pop().fulfill(json=dict(canApprove=True, procedures=[], materials=[],
+                                        pending=[], conflicts=[], truncated=False))
+        expect(page.get_by_text('No approved procedures yet.', exact=False)).to_be_visible()
+        expect(link('Open Learning Paths')).to_have_attribute('href', root)
+        expect(page.get_by_text('How scores work')).to_have_count(0)
+        capture('empty')
+        button('Refresh').click()
     row = page.get_by_role('article', name='Returns')
     for text in ['4 of 5', '3 of 4 correct', '2 of 5 submitted', '1 missed', 'Not due yet', 'Available']:
         expect(row.get_by_text(text, exact=True)).to_be_visible()
     expect(page.get_by_text('Withheld', exact=True)).to_be_visible()
     expect(page.get_by_text('Other conflicts may exist.', exact=False)).to_be_visible()
     expect(link('Live edit differs')).to_have_attribute('href', f'/app/space/{space}/page/{source}')
+    scoring = page.get_by_text('How scores work', exact=True)
+    rules = page.get_by_text('Scores use the first submission', exact=False)
+    expect(rules).not_to_be_visible()
+    expect(row.get_by_role('link', name='Follow up on Returns')).to_be_visible()
     capture('overview')
-    row.get_by_role('button', name='View report').click()
+    scoring.press('Enter')
+    expect(rules).to_be_visible()
+    scoring.press('Enter')
+    expect(rules).not_to_be_visible()
+    row.get_by_role('button', name='View report for Returns').click()
     expect(row.get_by_text('4 of 5 acknowledged')).to_be_visible()
     lookup = 'Title and ID both returned' if role == 'owner' else 'Only the ID returned'
     expect(row.get_by_text(lookup, exact=False)).to_be_visible()
@@ -144,6 +169,12 @@ def exercise(browser, role):
     link('Paused materials').click()
     expect(link('Open page')).to_have_count(2)
     capture('materials')
+    search = page.get_by_role('searchbox', name='Filter paused materials')
+    search.fill('not in these results')
+    expect(page.get_by_text('No matches.', exact=False)).to_be_visible()
+    button('Clear filter').press('Enter')
+    expect(search).to_be_focused()
+    expect(link('Open page')).to_have_count(2)
     if role == 'editor':
         expect(link('Review Counter guide')).to_have_count(0)
         page.goto(base + root + forged, wait_until='domcontentloaded')

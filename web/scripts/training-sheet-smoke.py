@@ -2,6 +2,8 @@
 import csv
 import io
 import os
+import re
+from pathlib import Path
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -13,7 +15,7 @@ space = '10000000-0000-4000-8000-000000000001'
 
 
 def exercise(browser, mobile):
-    page = browser.new_page(viewport={'width': 320 if mobile else 1200, 'height': 860},
+    page = browser.new_page(viewport={'width': 320 if mobile else 1200, 'height': 640 if mobile else 860},
                             is_mobile=mobile, has_touch=mobile, service_workers='block', reduced_motion='reduce')
     page.add_init_script("localStorage.setItem('set_token', 'fixture-only')")
     page.route_web_socket('**/*', lambda socket: None)
@@ -50,6 +52,21 @@ def exercise(browser, mobile):
     help_button = form.get_by_role('button', name='CSV and TSV format')
     template = form.get_by_role('link', name='Download CSV template')
     expect(choose).to_be_focused()
+
+    def visible(target, state):
+        page.evaluate('document.fonts.ready')
+        assert page.locator('[data-scroll-root]').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+        if directory := os.environ.get('SET_DESIGN_SCREENSHOTS'):
+            Path(directory).mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=Path(directory) / f'training-{state}-{page.viewport_size["width"]}.png')
+        assert target.evaluate("""el => {
+            const b = el.getBoundingClientRect()
+            const y = [b.top+2, b.bottom-2], x = b.left + b.width / 2
+            return y.every(point => el.contains(document.elementFromPoint(x, point)))
+        }"""), state
+
+    preview = form.get_by_role('button', name='Preview lessons')
+    visible(preview, 'empty')
     if mobile:
         help_button.tap()
     else:
@@ -79,17 +96,22 @@ def exercise(browser, mobile):
     picker = form.get_by_label('Training document', exact=True)
     assert {'.csv', '.tsv', '.pptx', '.zip', '.json'} <= set(picker.get_attribute('accept').split(','))
     picker.set_input_files({'name': 'Desk.ppt', 'mimeType': 'application/vnd.ms-powerpoint', 'buffer': b'deck'})
-    expect(form).to_contain_text('Save the presentation as a PPTX')
+    alert = form.get_by_role('alert')
+    expect(alert).to_contain_text('Save the presentation as a PPTX')
+    expect(choose).to_have_accessible_description(re.compile('Save the presentation as a PPTX'))
+    visible(alert, 'unsupported')
     picker.set_input_files({'name': 'Desk.PPTX', 'mimeType': 'application/octet-stream', 'buffer': b'deck'})
+    expect(alert).to_have_count(0)
     expect(form).to_contain_text('embedded images in the preview')
     expect(form).to_contain_text('Hidden slides and speaker notes are skipped')
     form.get_by_role('button', name='Remove Desk.PPTX').press('Enter')
     expect(form.get_by_text('Hidden slides', exact=False)).to_have_count(0)
     assert not uploads
     picker.set_input_files({'name': file.suggested_filename, 'mimeType': 'text/csv', 'buffer': data})
-    form.get_by_role('button', name='Preview lessons').press('Enter')
+    preview.press('Enter')
     expect(form.get_by_role('textbox', name='Path title')).to_be_focused()
     assert len(uploads) == 1
+    visible(form.get_by_role('textbox', name='Path title'), 'ready')
     for field, expected in [('Lesson note', lessons[0]['note']), ('Question', lessons[0]['recall']['question']),
                             ('Answer', lessons[0]['recall']['answer'])]:
         expect(form.get_by_role('textbox', name=field, exact=True)).to_have_value(expected)
