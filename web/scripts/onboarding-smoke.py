@@ -1,4 +1,5 @@
 """Exercise the quick guide, personal bot and optional setup without provider calls."""
+import base64
 import os
 from pathlib import Path
 import re
@@ -416,6 +417,21 @@ def check_bot(page, user, writes):
     editor.get_by_role('button', name='Beanie').click()
     editor.get_by_role('button', name='Scarf', exact=True).click()
     expect(editor.get_by_role('button', name='Scarf', exact=True)).to_be_in_viewport(ratio=0.98)
+    tabs.get_by_role('tab', name='Scene').click()
+    scenes = editor.get_by_role('group', name='Portrait backgrounds')
+    expect(scenes.get_by_role('button')).to_have_count(8)
+    for scene in ('Bay', 'Orbit', 'Arcade', 'Lookout'):
+        choice = scenes.get_by_role('button', name=scene, exact=True)
+        choice.click()
+        expect(choice).to_have_attribute('aria-pressed', 'true')
+        expect(editor.locator('.bot-stage image')).to_have_count(1)
+    if directory := os.environ.get('SET_DESIGN_SCREENSHOTS'):
+        Path(directory).mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(Path(directory) / 'bot-scenes-phone.png'), animations='disabled')
+        original = page.viewport_size
+        page.set_viewport_size({'width': 1330, 'height': 920})
+        page.screenshot(path=str(Path(directory) / 'bot-scenes.png'), animations='disabled')
+        page.set_viewport_size(original)
     editor.get_by_role('button', name='Keep look').click()
     tabs.get_by_role('tab', name='Chat').click()
     editor.get_by_role('button', name='Coach', exact=True).click()
@@ -436,6 +452,19 @@ def check_bot(page, user, writes):
     editor.get_by_role('group', name='My looks').get_by_role('button', name='Clover').click()
     editor.get_by_role('button', name='Download bot').click()
     download = page.get_by_role('dialog', name='Download bot')
+    # A valid PNG alone can still be a floating bot with its scene missing.
+    with page.expect_download() as portrait:
+        download.get_by_role('button', name='Portrait').click()
+    encoded = base64.b64encode(portrait.value.path().read_bytes()).decode()
+    assert page.evaluate("""async png => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + png;
+      await image.decode();
+      const context = document.createElement('canvas').getContext('2d');
+      context.drawImage(image, 0, 0, 16, 16);
+      return image.width === 1024 && image.height === 1024 &&
+        context.getImageData(1, 1, 1, 1).data[3] === 255;
+    }""", encoded)
     with page.expect_download() as pack:
         download.get_by_role('button', name='Sticker pack').click()
     with ZipFile(pack.value.path()) as archive:
@@ -454,6 +483,7 @@ def check_bot(page, user, writes):
     expect(editor).to_have_count(0)
     expect(home).to_be_focused()
     assert writes[-1] == writes[-2] == ('PUT', mascot, user['mascot'])
+    assert user['mascot']['scene'] == user['mascot']['looks'][0]['scene'] == 'lookout'
     assert user['mascot']['bodyColor'] == '#ffc659'
     assert user['mascot']['accessory'] == 'beanie' and user['mascot']['outfit'] == 'scarf'
     assert user['mascot']['glasses'] == 'round' and len(user['mascot']['looks']) == 1

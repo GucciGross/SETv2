@@ -102,6 +102,9 @@
 .bot-options { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .bot-tabs {
   display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scroll-padding-inline: 6px;
   flex: none;
   justify-content: space-between;
   font-size: .9375rem;
@@ -110,6 +113,7 @@
   border-bottom: 1px solid rgb(var(--set-border));
 }
 .bot-tabs button {
+  flex-shrink: 0;
   min-height: 44px;
   padding: 0 5px;
   border-bottom: 2px solid transparent;
@@ -274,7 +278,7 @@
   .bot-scenes .bot-icon { min-width: 32px; padding: 0; }
   .bot-options { flex: auto; min-height: 135px; }
   .bot-tabs { font-size: .875rem; }
-  .bot-tabs button { padding: 0 3px; }
+  .bot-tabs button { padding: 0 2px; }
   .bot-panel { height: min(45dvh, 390px); margin: 0 calc(var(--bot-pad) * -1); padding: 0 var(--bot-pad) 14px; }
   .bot-panel h3 { margin: 12px 0 8px; font-size: .9375rem; }
   .bot-grid { gap: 6px; }
@@ -302,8 +306,9 @@
   .bot-grid { gap: 4px; }
   .bot-grid .bot-option { font-size: .6875rem; }
   .bot-grid[aria-label=Headwear], .bot-grid[aria-label=Palettes] { grid-template-columns: repeat(3, minmax(0,1fr)); }
-  .bot-tabs { font-size: .8125rem; }
-  .bot-tabs button { padding: 0 1px; }
+  .bot-tabs { flex-wrap: wrap; font-size: .8125rem; }
+  .bot-tabs button { flex: 1 0 22%; padding: 0 4px; margin-bottom: 0; }
+  .bot-tabs button[aria-selected=true] { background: rgb(var(--set-accent) / .08); }
   .bot-scenes { font-size: .75rem; }
   .bot-download { padding-inline: 10px; }
 }

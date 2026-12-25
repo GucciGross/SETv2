@@ -6,7 +6,7 @@ export const glasses = ['none', 'round', 'square', 'shades'] as const;
 export const hats = ['none', 'antenna', 'halo', 'headphones', 'crown', 'sprout', 'beanie', 'cap',
   'flower', 'bow', 'hardhat', 'party'] as const;
 export const outfits = ['none', 'scarf', 'bowtie', 'bandana', 'medal', 'satchel', 'collar', 'cape'] as const;
-export const scenes = ['library', 'moonlight', 'meadow', 'studio'] as const;
+export const scenes = ['library', 'moonlight', 'meadow', 'studio', 'lookout', 'bay', 'orbit', 'arcade'] as const;
 export const moods = ['idle', 'thinking', 'talking', 'celebrating'] as const;
 export const maxLooks = 12;
 export type MascotMood = typeof moods[number];
@@ -99,6 +99,10 @@ export const starterLooks = [
   preset('Bandit', 'raccoon', 'Pebble', { accessory: 'cap', outfit: 'bandana', gearColor: '#e64c56', scene: 'studio' }),
   preset('Mochi', 'bunny', 'Pearl', { cheeks: 'blush', accessory: 'flower', outfit: 'bowtie', gearColor: '#ec6383', scene: 'meadow' }),
   preset('Inky', 'octopus', 'Lilac', { eyes: 'wink', accessory: 'halo', cheeks: 'stars', scene: 'moonlight' }),
+  preset('Pico', 'bird', 'Matcha', { eyes: 'bright', accessory: 'beanie', outfit: 'scarf', gearColor: '#e94727', scene: 'lookout' }),
+  preset('Skipper', 'dog', 'Honey', { glasses: 'shades', accessory: 'cap', outfit: 'bandana', gearColor: '#36499a', scene: 'bay' }),
+  preset('Nova', 'cat', 'Pearl', { eyes: 'stars', accessory: 'halo', outfit: 'cape', cheeks: 'stars', gearColor: '#8853ea', scene: 'orbit' }),
+  preset('Chip', 'dragon', 'Lagoon', { eyes: 'visor', accessory: 'headphones', gearColor: '#ff843c', scene: 'arcade' }),
 ];
 
 const pick = <T,>(options: readonly T[]) => options[Math.floor(Math.random() * options.length)];

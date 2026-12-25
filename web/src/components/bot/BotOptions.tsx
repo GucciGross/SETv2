@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowLeftRight, Check, Heart, LockKeyhole, LockKeyholeOpen } from 'lucide-react';
 import {
-  characters, cheeks, eyes, glasses, hats, lookOf, maxLooks, outfits, palettes, starterLooks,
+  characters, cheeks, eyes, glasses, hats, lookOf, maxLooks, outfits, palettes, scenes, starterLooks,
   defaultStyle, type BotDraft, type BotLook, type ReplyStyle,
 } from '../../lib/botLooks';
 import { replyExample } from '../../lib/assistant';
@@ -11,7 +11,7 @@ import { Portrait } from './Portrait';
 type Edit = (edit: Partial<BotDraft>, group?: string) => void;
 const labels: Record<string, string> = { hardhat: 'Hard hat', bowtie: 'Bow tie', party: 'Flag' };
 export const label = (s: string) => labels[s] ?? (s[0].toUpperCase() + s.slice(1));
-const tabs = ['Looks', 'Character', 'Face', 'Gear', 'Colors', 'Chat'] as const;
+const tabs = ['Looks', 'Character', 'Face', 'Gear', 'Colors', 'Scene', 'Chat'] as const;
 type Page = typeof tabs[number];
 type Part = 'species' | 'eyes' | 'cheeks' | 'glasses' | 'accessory' | 'outfit';
 
@@ -194,9 +194,17 @@ export function BotOptions({ bot, change, locked, setLocked }: {
         <LookShelf current={current} looks={starterLooks} change={change} title="Starter looks"/>
         {!bot.looks.length && <div className="bot-keep-hint">
           <Heart size={18} className="shrink-0" aria-hidden/>
-          <span>Choose <b>Keep look</b> to start your collection. You can keep up to {maxLooks} designs.</span>
+          <span><b>Keep look</b> saves up to {maxLooks} designs in My looks.</span>
         </div>}
       </>}
+      {tab === 'Scene' && <div className="bot-grid mt-4" role="group" aria-label="Portrait backgrounds">
+        {scenes.map(scene => <button key={scene} type="button" className="bot-option bot-look"
+          aria-pressed={bot.scene === scene} onClick={() => change({ scene })}>
+          <span aria-hidden><Portrait bot={{ ...current, scene }} mood="idle" still/></span>
+          <span>{label(scene)}</span>
+          {bot.scene === scene && <Check className="bot-selected" size={14} strokeWidth={3} aria-hidden/>}
+        </button>)}
+      </div>}
       {tab === 'Character' && <>
         <div className="bot-subtitle">
           <h3>Character</h3>

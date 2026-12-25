@@ -2,9 +2,9 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { moods, type BotLook, type MascotMood } from '../../lib/botLooks';
 import Mascot from '../Mascot';
-import { Portrait } from './Portrait';
+import { Portrait, portraitPrints } from './Portrait';
 
-async function pngOf(source: SVGSVGElement, sticker: boolean) {
+async function pngOf(source: SVGSVGElement, sticker: boolean, print?: string) {
   // Only serialize SET's own drawing, without account data or workspace content.
   const svg = source.cloneNode(true) as SVGSVGElement;
   svg.setAttribute('width', '1024');
@@ -13,6 +13,9 @@ async function pngOf(source: SVGSVGElement, sticker: boolean) {
     svg.setAttribute('viewBox', '-6 -6 112 112');
     svg.querySelector('[data-shadow]')?.remove();
   }
+  // Serialized SVG images can't load a linked PNG. Paint the same bundled
+  // backdrop under the bot, retaining sharp pixels at export resolution.
+  if (print) svg.querySelector('[data-background]')?.remove();
   const blob = new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   try {
@@ -21,7 +24,16 @@ async function pngOf(source: SVGSVGElement, sticker: boolean) {
     await img.decode();
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1024;
-    canvas.getContext('2d')!.drawImage(img, 0, 0);
+    const context = canvas.getContext('2d')!;
+    if (print) {
+      const backdrop = new Image();
+      backdrop.src = print;
+      await backdrop.decode();
+      context.imageSmoothingEnabled = false;
+      context.drawImage(backdrop, 0, 0, canvas.width, canvas.height);
+      context.imageSmoothingEnabled = true;
+    }
+    context.drawImage(img, 0, 0);
     const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
     if (!png) throw new Error('PNG unavailable');
     return png;
@@ -60,7 +72,9 @@ export default function BotDownload({ bot, mood, close }: { bot: BotLook; mood: 
         }
         file = new Blob([new Uint8Array(zipSync(files, { level: 0 }))], { type: 'application/zip' });
       } else {
-        file = await pngOf(format === 'portrait' ? portrait.current! : portrait.current!.querySelector('svg')!, format === 'sticker');
+        file = format === 'portrait'
+          ? await pngOf(portrait.current!, false, portraitPrints[bot.scene])
+          : await pngOf(portrait.current!.querySelector('svg')!, true);
       }
       const link = document.createElement('a');
       link.download = name + '-' + format + (format === 'pack' ? '.zip' : '.png');

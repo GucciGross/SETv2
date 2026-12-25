@@ -17,7 +17,7 @@ const look = z.object({
   accessory: z.enum(['none', 'antenna', 'halo', 'headphones', 'hardhat', 'party', 'scarf',
     'bow', 'crown', 'sprout', 'beanie', 'cap', 'flower']),
   outfit: z.enum(['none', 'scarf', 'bowtie', 'bandana', 'medal', 'satchel', 'collar', 'cape']).optional(),
-  scene: z.enum(['moonlight', 'library', 'meadow', 'studio']).optional(),
+  scene: z.enum(['moonlight', 'library', 'meadow', 'studio', 'lookout', 'bay', 'orbit', 'arcade']).optional(),
 }).strict();
 
 const replyStyle = z.object({

@@ -1,6 +1,12 @@
 import { forwardRef, useId } from 'react';
 import type { BotLook, MascotConfig, MascotMood } from '../../lib/botLooks';
 import Mascot from '../Mascot';
+import arcade from '../scenery/portrait-arcade.png';
+import bay from '../scenery/portrait-bay.png';
+import lookout from '../scenery/portrait-lookout.png';
+import orbit from '../scenery/portrait-orbit.png';
+
+export const portraitPrints: Partial<Record<BotLook['scene'], string>> = { arcade, bay, lookout, orbit };
 
 const books = ['#dd9454', '#7f4842', '#739b91', '#385f63', '#ce6b4c', '#e2c68c', '#588699'];
 function Bookcase({ side }: { side: number }) {
@@ -92,6 +98,7 @@ function Hills({ night, sky }: { night: boolean; sky: string }) {
 
 function Scene({ scene }: { scene: BotLook['scene'] }) {
   const sky = 'sky-' + useId().replace(/[^a-zA-Z0-9]/g, '');
+  if (portraitPrints[scene]) return <image width={300} height={300} href={portraitPrints[scene]} style={{ imageRendering: 'pixelated' }}/>;
   if (scene === 'studio') return <>
     <rect width="300" height="300" fill="#efdfc6"/>
     <circle cx="150" cy="141" r="112" fill="#ed9a70"/>
@@ -111,13 +118,12 @@ function Scene({ scene }: { scene: BotLook['scene'] }) {
   </>;
 }
 
-// Use the same artwork for the preview and the exported PNG. A single SVG
-// keeps gradients, masks and scenery self-contained, even when offline.
+// Reuse the portrait for the editor, Home and PNG downloads.
 export const Portrait = forwardRef<SVGSVGElement, { bot: MascotConfig; mood: MascotMood; still?: boolean }>(
   function Portrait({ bot, mood, still }, ref) {
     return <svg ref={ref} width="300" height="300" viewBox="0 0 300 300" className="bot-portrait">
       <g data-background=""><Scene scene={bot.scene ?? 'library'}/></g>
-      <g transform="translate(37 42)">
+      <g transform={bot.scene === 'arcade' ? 'translate(66 36) scale(.74)' : 'translate(37 42)'}>
         <Mascot config={bot} mood={mood} size={226} preview still={still}/>
       </g>
     </svg>;
