@@ -1,4 +1,4 @@
-export type CatalogTool = { name: string; title?: string; readOnly?: boolean; draft?: boolean };
+export type CatalogTool = { name: string; title?: string; readOnly?: boolean; draft?: boolean; reply?: boolean };
 export type Policy = 'granted' | 'observe' | 'pages' | 'paused';
 
 // Keep "no restriction" (null) distinct from "no tools" ([]). Search filters

@@ -96,6 +96,21 @@ function permitsRead(row: Pick<Connection, 'policy' | 'allowed_tools' | 'review_
   return !!scope && scopeIncludes(scope, 'mcp:read') && allowed(row, tool, true);
 }
 
+const resources = [
+  {tool:'get_agent_updates',uri:opsUri,name:'Agent inbox and alerts',description:'Subscribe and call get_agent_updates on change.',mimeType:'application/json'},
+  {tool:'search_intelligence',uri:knowledgeUri,name:'Knowledge updates',description:'Subscribe for invalidation and reread authorized pages and collections on update.',mimeType:'application/json'},
+  { tool: 'list_my_tasks', uri: 'set://mytasks', name: 'My tasks', description: 'Course assignments, practice and open checkboxes. Open procedure updates personally in My Tasks.', mimeType: 'application/json' },
+  { tool: 'list_pages', uri: 'set://pages', name: 'Pages index', description: 'Current workspace pages excluding templates and superseded material (id, title)', mimeType: 'application/json' },
+];
+
+function briefTools(auth: ToolAccess) {
+  return {
+    daily: ['list_my_tasks', 'list_notifications'].filter(tool => canRun(auth, tool)),
+    notebook: canRun(auth, 'search_knowledge'),
+    workspace: canRun(auth, 'search_intelligence'),
+  };
+}
+
 const rpcError = (id: any, code: number, message: string) => ({
   jsonrpc: '2.0',
   id: id ?? null,
@@ -194,18 +209,13 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         jsonrpc: '2.0',
         id,
         result: {
-          resources: [
-            {uri:opsUri,name:'Agent inbox and alerts',description:'Subscribe and call get_agent_updates on change.',mimeType:'application/json'},
-            {uri:knowledgeUri,name:'Knowledge updates',description:'Subscribe for invalidation and reread authorized pages and collections on update.',mimeType:'application/json'},
-            { uri: 'set://mytasks', name: 'My tasks', description: 'Course assignments, practice and open checkboxes. Open procedure updates personally in My Tasks.', mimeType: 'application/json' },
-            { uri: 'set://pages', name: 'Pages index', description: 'Current workspace pages excluding templates and superseded material (id, title)', mimeType: 'application/json' },
-          ],
+          resources: resources.filter(r => canRun(auth, r.tool)).map(({ tool, ...info }) => info),
         },
       };
     case 'resources/read': {
       const uri = String(params?.uri ?? '');
-      const needed=uri===opsUri?'get_agent_updates':uri===knowledgeUri?'search_intelligence':uri==='set://mytasks'?'list_my_tasks':uri==='set://pages'?'list_pages':'read_page';
-      if(!scopeIncludes(auth.scope,'mcp:read')||!allowed(auth,needed,true))return rpcError(id,-32002,'Resource unavailable');
+      const needed = resources.find(r => r.uri === uri)?.tool ?? 'read_page';
+      if (!canRun(auth, needed)) return rpcError(id, -32002, 'Resource unavailable');
       if(uri===opsUri){
         const revision=await opsStamp(auth.spaceId,auth.userId,auth.agentId);
         return {jsonrpc:'2.0',id,result:{contents:[{uri,mimeType:'application/json',text:JSON.stringify({revision})}]}};
@@ -231,7 +241,8 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
       }
       return rpcError(id, -32002, 'Unknown resource URI');
     }
-    case 'prompts/list':
+    case 'prompts/list': {
+      const { daily, notebook, workspace } = briefTools(auth);
       return {
         jsonrpc: '2.0',
         id,
@@ -239,18 +250,21 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
           prompts: [
             ...availableStarters(auth).map(promptInfo),
             ...(canTakeWork(auth) ? [workPrompt] : []),
-            {
+            ...(daily.length ? [{
               name: 'set/daily-brief',
               title: 'Daily brief',
-              description: 'Summarize my tasks, due assignments, other courses I can resume and unread notifications.',
+              description: 'Summarize ' + daily.map(tool => tool === 'list_my_tasks' ? 'my tasks' : 'unread notifications').join(' and ') + '.',
               arguments: [],
-            },
-            {
+            }] : []),
+            ...(workspace || notebook ? [{
               name: 'set/research-brief',
               title: 'Research brief',
-              description: 'Answer a question grounded in a notebook\u2019s sources with citations.',
-              arguments: [{ name: 'question', description: 'The question to research', required: true }, { name: 'notebookId', description: 'Notebook id (optional)', required: false }],
-            },
+              description: 'Answer a question with citations from ' + (workspace ? 'workspace sources.' : 'one notebook.'),
+              arguments: [
+                { name: 'question', description: 'The question to research', required: true },
+                ...(notebook ? [{ name: 'notebookId', description: 'Notebook ID', required: !workspace }] : []),
+              ],
+            }] : []),
             {
               name: 'set/page-outline',
               title: 'Page outline',
@@ -260,7 +274,9 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
           ],
         },
       };
+    }
     case 'prompts/get': {
+      const { daily, notebook, workspace } = briefTools(auth);
       const name = String(params?.name ?? '');
       const args = params?.arguments ?? {};
       if (name === workPrompt.name && canTakeWork(auth)) {
@@ -279,6 +295,11 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         } };
       }
       if (name === 'set/daily-brief') {
+        // Existing clients can request a saved prompt after losing access.
+        // Keep the personal reminder without suggesting unavailable calls.
+        const request = daily.length
+          ? 'Use ' + daily.join(' and ') + '. Summarize due work and priorities. These tools omit procedure assignments and reminders.'
+          : 'Daily updates are unavailable to this connection. Do not call any tools.';
         return {
           jsonrpc: '2.0',
           id,
@@ -289,14 +310,17 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
                 role: 'user',
                 content: {
                   type: 'text',
-                  text: 'Use list_my_tasks and list_notifications when available. Summarize due work and priorities. Remind me to check My Tasks personally for procedure updates. These tools omit procedure assignments and reminders.',
+                  text: request + ' Remind me to check My Tasks personally for procedure updates.',
                 },
               },
             ],
           },
         };
       }
-      if (name === 'set/research-brief') {
+      if (name === 'set/research-brief' && (workspace || notebook)) {
+        if (args.notebookId && !notebook) return rpcError(id, -32002, 'Notebook search is unavailable.');
+        if ((!workspace || args.notebookId) && !z.string().uuid().safeParse(args.notebookId).success)
+          return rpcError(id, -32602, 'Choose a notebook by ID.');
         const nbArg = args.notebookId ? `, notebookId: ${args.notebookId}` : '';
         return {
           jsonrpc: '2.0',
@@ -470,10 +494,11 @@ export async function mcpRoutes(app: FastifyInstance) {
     // Describe policy choices only. The agent still needs a matching grant,
     // a member with access, and the resource permissions for each call.
     const catalog = TOOLS.map(t => ({
-      name: t.name, title: t.title, draft: isDraftTool(t.name),
+      name: t.name, title: t.title, draft: isDraftTool(t.name), reply: replyTools.includes(t.name),
       readOnly: t.scope === 'mcp:read' && t.annotations?.readOnlyHint !== false,
     }));
-    return { agents, reviewable, tools: catalog.map(t => t.name), catalog, assignmentTools };
+    const sourceTools = ['get_agent_permissions', 'read_page', 'search_knowledge', ...assignmentTools];
+    return { agents, reviewable, tools: catalog.map(t => t.name), catalog, assignmentTools, sourceTools };
   });
 
   app.patch('/spaces/:spaceId/mcp/agents/:id', async (req, reply) => {

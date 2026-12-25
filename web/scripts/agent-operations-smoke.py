@@ -21,8 +21,9 @@ with sync_playwright() as p:
       tab.screenshot(path=Path(shots) / (name + '.png'), animations='disabled')
   mode = {'channels': 'pause', 'hermes': 'ok', 'agent': 'offline'}
   work = ['get_agent_inbox','get_handoff_history','accept_handoff','decline_handoff','complete_handoff']
-  names = ['read_document','update_document','request_approval',*work]
-  catalog = [dict(name=n, title=n.replace('_',' ').capitalize(), readOnly=n.startswith(('get_', 'read_'))) for n in names]
+  questions = ['get_agent_permissions', 'read_page', 'search_knowledge', *work]
+  names = ['read_document','update_document','request_approval',*questions]
+  catalog = [dict(name=n, title=n.replace('_',' ').capitalize(), readOnly=n.startswith(('get_', 'read_', 'search_')), reply=n in work[2:]) for n in names]
   catalog[0]['title'] = 'Open a document'
   agent = dict(id='agent-123',policy='granted',client_name='Hermes',sponsor='Sam',grants=1,usesMcp=True)
 
@@ -36,7 +37,7 @@ with sync_playwright() as p:
    if path.endswith('get_handoff_history'):data=dict(result=dict(work=dict(id='fixture',state='pending',version=1,kind='approval',detail={'tool':'update_document'})))
    if path.endswith('/agents'):
     if mode['agent']=='offline':return r.fulfill(status=503)
-    data=dict(agents=[agent], tools=names, catalog=catalog, reviewable=['update_document'], assignmentTools=work)
+    data=dict(agents=[agent], tools=names, catalog=catalog, reviewable=['update_document'], assignmentTools=work, sourceTools=questions)
    if req.method=='PATCH':
     assert path.endswith('/mcp/agents/agent-123')
     change=req.post_data_json
@@ -70,6 +71,25 @@ with sync_playwright() as p:
   details.click()
   area.get_by_text('Allow only these tools',exact=False).click()
   expect(area).to_contain_text('This blocks every tool.')
+  questions_tab=area.get_by_role('button',name='Questions',exact=True)
+  questions_tab.click()
+  expect(area).to_contain_text('outside the assignment')
+  expect(area).to_contain_text('Read and reply')
+  choices=area.get_by_role('group',name='Tool choices')
+  expect(choices.get_by_role('checkbox')).to_have_count(8)
+  expect(choices.get_by_text('Reply',exact=True)).to_have_count(3)
+  area.get_by_role('button',name='Add 8 missing tools').click()
+  expect(choices.locator('input:checked')).to_have_count(8)
+  expect(area.get_by_role('button',name='Selected (8)')).to_be_visible()
+  questions_tab.evaluate("e=>e.scrollIntoView({block:'start'})")
+  capture('policy-questions')
+  tab.set_viewport_size({'width':320,'height':760})
+  questions_tab.evaluate("e=>e.scrollIntoView({block:'start'})")
+  assert area.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+  capture('policy-questions-320')
+  tab.set_viewport_size({'width':1440,'height':960})
+  assert not changes
+  area.get_by_role('button',name='All tools',exact=True).click()
   area.get_by_text('Paste tool names',exact=True).click()
   pasted=area.get_by_label('Allowed tool names')
   save=area.get_by_role('button',name='Save',exact=True)
@@ -96,6 +116,10 @@ with sync_playwright() as p:
   assert len(changes)==1
   area.evaluate("e=>e.scrollIntoView({block:'start'})")
   capture('policy-assignments')
+  questions_tab.click()
+  expect(area).to_contain_text('1 other tool stays selected.')
+  expect(area.get_by_role('button', name='Add 3 missing tools')).to_be_visible()
+  area.get_by_role('button', name='Assignments', exact=True).click()
   area.get_by_role('checkbox', name='update document', exact=False).click()
   expect(save).to_be_disabled()
   expect(area.get_by_role('alert')).to_contain_text('request_approval')

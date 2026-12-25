@@ -12,7 +12,7 @@ type Agent = {
   allowed_tools?: string[] | null; review_tools?: string[]; grants: string; policy: Policy;
 };
 type Options = {
-  tools: string[]; reviewable: string[]; catalog?: CatalogTool[]; assignmentTools?: string[];
+  tools: string[]; reviewable: string[]; catalog?: CatalogTool[]; assignmentTools?: string[]; sourceTools?: string[];
 };
 type Rights = { edit: boolean; revoke: boolean };
 const policies = {
@@ -69,6 +69,7 @@ function Installation({ agent, url, edit, revoke, options, retired }: Rights & {
   const id = agent.id.slice(0, 8);
   const { allowed, unknown, missing } = toolRestrictions(restrict, raw, review, options.tools);
   const assignments = agent.usesMcp ? options.assignmentTools ?? [] : [];
+  const questions = agent.usesMcp ? options.sourceTools ?? [] : [];
   const invalid = !!(unknown.length || missing.length);
   const dirty = name.trim() !== (saved.label ?? '') || saved.policy !== policy ||
     JSON.stringify(allowed) !== JSON.stringify(saved.allowed_tools ?? null) ||
@@ -153,7 +154,7 @@ function Installation({ agent, url, edit, revoke, options, retired }: Rights & {
           Allow only these tools
         </label>
         {restrict && showTools && <ToolPicker raw={raw} update={value => { setRaw(value); setFeedback(undefined); }}
-          policy={policy} assignments={assignments} catalog={options.catalog ?? options.tools.map(name => ({ name }))} />}
+          policy={policy} assignments={assignments} questions={questions} catalog={options.catalog ?? options.tools.map(name => ({ name }))} />}
         {!!options.reviewable.length && <fieldset className="mt-2">
           <legend className="font-medium">Require approval from {agent.sponsor}</legend>
           <p className="mt-1 text-set-dim">Approval covers only the selected tools. Block other ways to edit the same content if needed.</p>

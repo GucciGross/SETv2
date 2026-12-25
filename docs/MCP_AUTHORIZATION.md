@@ -37,9 +37,11 @@ Members use their personal SET session for `GET /api/spaces/{spaceId}/mcp/mine` 
 
 1. Open **Connections → Manage → Workspace agents**. Match the installation ID and member.
 2. Choose **Tool permissions and approvals → Allow only these tools**. Search the catalog or paste tool names. An empty selection blocks all tools. Clearing the checkbox removes this list. The access level, original grant and workspace permissions still apply.
-3. For two-way work, open **Assignments**. Check the five inbox and reply tools, then add any tools needed to do the work. The member needs editor or owner access and one MCP grant with **Read and reply** or **Read and write**. Set **Access** to **As authorized**.
+3. For handoffs, open **Assignments**. For source questions, open **Questions** instead. Add the missing tools. Check **Selected** for tools already allowed. The member needs editor or owner access and one MCP grant with **Read and reply** or **Read and write**. Set **Access** to **As authorized**.
 4. For a change that needs review, select the operation under **Require approval**. Allow that tool and `request_approval`. Exclude other ways to make the same change. The member decides in SET.
 5. Select **Save** and refresh the agent’s tool list. Choose **Paused** and save to stop that installation’s tools and subscriptions.
+
+**Questions** groups eight tools. It adds `get_agent_permissions`, `read_page` and `search_knowledge` to the five assignment tools. It permits reads of shared pages and notebooks beyond the chosen sources. Adding editing tools does not give a **Read and reply** connection permission to edit pages.
 
 ### Verify a real request
 
@@ -126,6 +128,6 @@ SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 python3 web/scripts/mcp-consent-smoke.p
 SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 node server/training-game-smoke.mjs
 ```
 
-The browser check creates a fictional account, isolated workspaces and a client registration. It intercepts only the synthetic client's callback. It checks signed-out login, reload, denial, approval, scope, cross-workspace isolation, PKCE replay and revocation. Set `SET_MCP_SCREENSHOTS` to a private directory outside the checkout for desktop, tablet and mobile captures.
+The browser check creates fictional accounts, isolated workspaces, a page, a client registration and an assignment. It intercepts only the synthetic client's callback. It checks signed-out login, reload, denial, approval, scope, cross-workspace isolation, PKCE replay and revocation. It also checks the eight question tools and opens a real MCP reply in Inbox after a refresh. Set `SET_MCP_SCREENSHOTS` to a private directory outside the checkout for desktop, tablet and mobile captures.
 
 The separate training check creates synthetic accounts and activities, reads a lesson, creates a draft and publishes one synthetic game. It also creates two notebooks with local hash embeddings and exercises isolated task queues with temporary pairing tokens. Keep all providers and external clients disconnected. No desktop companion or AI provider is needed.

@@ -75,7 +75,7 @@ The agent must check its SET inbox. If it doesn’t check automatically, choose 
 Open **My access** to disconnect your own client. To limit an installation, open **Manage → Workspace agents → Tool permissions and approvals**. Check the installation ID first.
 
 - **Allow only these tools** blocks everything outside the list. An empty list blocks every tool.
-- Under **Assignments**, review the five inbox and reply tools. Add only the other tools needed for the task.
+- **Assignments** groups five inbox and reply tools. **Questions** adds the permission check, page reads and notebook searches. These reads can include shared sources outside an assignment. Review **Selected** before saving.
 - For a change that needs approval, allow that operation and \`request_approval\`. Restrict alternative tools that could make the same change.
 - Select **Save**. The member’s grant and permissions still apply. Refresh the tool list in your app.
 

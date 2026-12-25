@@ -396,6 +396,18 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     (await send({ ...question, requestId: crypto.randomUUID() })).status === 403);
   check('a responder may decline after the owner restores access',
     (await restrict(null)).status === 200 && (await narrow('decline_handoff', no)).structuredContent.state === 'declined');
+  const sourceTools = (await http('GET', '/spaces/' + team.id + '/mcp/agents')).json.sourceTools;
+  await restrict(sourceTools);
+  const focused = (await narrowRpc('tools/list')).tools.map(t => t.name);
+  check('the question preset works with reply access and limits discovery and execution to eight tools',
+    sourceTools.length === 8 && focused.sort().join() === sourceTools.slice().sort().join() &&
+    (await narrow('get_agent_permissions')).structuredContent.canReceiveHandoffs &&
+    (await narrow('list_my_tasks')).isError && (await pageChoices()).some(c => c.id === target));
+  const suggestions = (await narrowRpc('prompts/list')).prompts;
+  check('the question preset omits unrelated resources and asks for a notebook when global search is unavailable',
+    !(await narrowRpc('resources/list')).resources.length &&
+    !suggestions.some(t => t.name === 'set/daily-brief') &&
+    suggestions.find(t => t.name === 'set/research-brief')?.arguments.some(a => a.name === 'notebookId' && a.required));
   const temp = (await http('POST', '/pages', { spaceId: team.id, title: 'Equipment return', markdown: 'Check in each item.' })).json.page;
   const ref = { ...question, requestId: crypto.randomUUID(), questionSources: [{ kind: 'page', id: temp.id }] };
   const assignedPage = (await send(ref)).json.result;
@@ -531,6 +543,7 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     policyOptions.tools.join() === policyOptions.catalog.map(t => t.name).join() &&
     policyOptions.catalog.some(t => t.name === 'save_page_draft' && t.draft && !t.readOnly) &&
     policyOptions.catalog.some(t => t.name === 'read_page' && !t.draft && t.readOnly) &&
+    policyOptions.catalog.filter(t => t.reply).map(t => t.name).sort().join() === 'accept_handoff,complete_handoff,decline_handoff' &&
     policyOptions.assignmentTools.join() === 'get_agent_inbox,get_handoff_history,accept_handoff,decline_handoff,complete_handoff' &&
     policyOptions.assignmentTools.every(name => policyOptions.tools.includes(name)));
   const installation = (await list()).find(c => c.id === fresh.installation_id);
@@ -582,16 +595,30 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const restrict = allowedTools => http('PATCH', url + '/mcp/agents/' + fresh.installation_id,
     { label: '', policy: 'observe', allowedTools });
   await restrict(['read_page']);
+  check('page-only access hides unrelated prompts, resources and subscriptions',
+    !(await asMember('resources/list', {})).result.resources.length &&
+    (await asMember('resources/read', { uri: 'set://pages' })).error.code === -32002 &&
+    (await asMember('resources/subscribe', { uri: 'set://operations' })).error.code === -32002 &&
+    !(await asMember('prompts/list', {})).result.prompts.some(p => p.name === 'set/daily-brief') &&
+    (await asMember('prompts/get', { name: 'set/research-brief', arguments: { question: 'What changed?' } })).error.code === -32002);
   check('a page-only client is unavailable for a mixed task', !(await preview()).json.clients.length &&
     (await preview('page:' + askPage.id)).json.sources[0].id === askPage.id);
   check('a page-only client is not offered for a notebook', (await pageOptions()).json.clients.length === 1 &&
     !(await bookOptions()).json.clients.length);
   await restrict(['search_knowledge']);
+  const brief = (notebookId) => asMember('prompts/get', { name: 'set/research-brief', arguments: { question: 'What changed?', notebookId } });
+  check('narrow research prompts require a valid notebook ID and use only notebook search',
+    (await brief()).error.code === -32602 && (await brief('../tasks')).error.code === -32602 &&
+    (await brief(askBook.id)).result.messages[0].content.text.includes('search_knowledge'));
   check('a search-only client is unavailable for a mixed task', !(await preview()).json.clients.length);
   check('a search-only client is not offered for a page', !(await pageOptions()).json.clients.length &&
     (await bookOptions()).json.clients.length === 1);
   await restrict(['list_my_tasks']);
   const available = await asMember('prompts/list', {});
+  const daily = (await asMember('prompts/get', { name: 'set/daily-brief' })).result.messages[0].content.text;
+  check('task-only discovery has a single resource and no notification request',
+    (await asMember('resources/list', {})).result.resources.map(r => r.uri).join() === 'set://mytasks' &&
+    daily.includes('list_my_tasks') && !daily.includes('list_notifications'));
   const currentAgent = (await list()).find(c => c.id === fresh.installation_id);
   check('a narrowed grant hides historical task activity and denies previously available prompts',
     currentAgent.tasks.map(t => t.tool).join() === 'list_my_tasks' && !currentAgent.lastTask &&

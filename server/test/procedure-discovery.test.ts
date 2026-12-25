@@ -43,6 +43,7 @@ test('MCP discovery distinguishes approved reads and personal procedure decision
   for (const keyword of ['read_page', 'releaseId', 'superseded', 'Alignment overview', 'review_workspace_action'])
     assert.ok(docs.instructions.includes(keyword), keyword);
   assert.match(brief.result.messages[0].content.text, /My Tasks personally/);
+  assert.doesNotMatch(brief.result.messages[0].content.text, /list_my_tasks|list_notifications/);
   assert.deepEqual(list.result.tools.map((x: { name: string }) => x.name).sort(), allowed);
   const action = list.result.tools.find((x: { name: string }) => x.name === 'review_workspace_action');
   for (const name of ['procedure_update', 'alignment', 'procedure_review', 'procedure_repair', 'procedure_tasks']) {

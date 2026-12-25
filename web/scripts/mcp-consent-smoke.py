@@ -26,8 +26,8 @@ def run(p):
     assert client.get("/api/ready").ok
     session = {}
 
-    def api(path, *, data=None, form=None, status=200, headers=None):
-        response = client.fetch("/api" + path, method="GET" if data is form is None else "POST",
+    def api(path, *, data=None, form=None, status=200, headers=None, method=None):
+        response = client.fetch("/api" + path, method=method or ("GET" if data is form is None else "POST"),
                                 data=data, form=form, headers=headers)
         assert response.status == status, (path.split("?")[0], response.status)
         return response.json()
@@ -167,8 +167,50 @@ def run(p):
     tokens = api("/oauth/token", form={**form, "code": result["code"][0]})
     assert tokens["scope"] == "mcp:read mcp:reply"
     bearer = {"authorization": "Bearer " + tokens["access_token"]}
+    # A synthetic owner selects the question tools. Only the human session
+    # may change the policy. The client uses its separate OAuth grant below.
+    rights = tool("get_agent_permissions", {})
+    assert rights["canReceiveHandoffs"] and rights["workspaceId"] == space
+    controls = f"/spaces/{space}/mcp/agents"
+    selected = api(controls, headers=session)["sourceTools"]
+    api(controls + "/" + rights["id"], method="PATCH", headers=session,
+        data={"label": "", "policy": "granted", "allowedTools": selected})
+    catalog = api("/mcp", data={"jsonrpc": "2.0", "id": 3, "method": "tools/list"}, headers=bearer)["result"]["tools"]
+    assert len(selected) == 8 and sorted(t["name"] for t in catalog) == sorted(selected)
     assert tool("get_agent_permissions", {})["canReceiveHandoffs"]
     tool("create_page", {"title": "Forbidden edit"}, denied=True)
+    tool("list_my_tasks", {}, denied=True)
+
+    api("/users/onboarding", method="PUT", headers=session, data={"welcomed": True, "tourDone": True})
+    guide = api("/pages", headers=session, data={"spaceId": space, "title": "Field kit",
+                "markdown": "Pack a soft pencil and waterproof paper."})["page"]
+    root = f"/app/space/{space}"
+    page.goto(origin + root + "/settings?tab=mcp")
+    main = page.locator("main")
+    main.get_by_role("link", name="Ask about sources").click()
+    main.get_by_role("button", name="Field kit", exact=True).click()
+    main.get_by_role("textbox", name="What should the agent look for?").fill("What should I pack?")
+    assert not tool("get_agent_inbox", {})["items"]
+    main.get_by_role("button", name="Assign to Sketchbook Companion").click()
+    main.get_by_role("link", name="View in Inbox").click()
+    expect(main).to_contain_text("Waiting for agent")
+    [pending] = tool("get_agent_inbox", {})["items"]
+    job = tool("get_handoff_history", {"id": pending["id"]})["work"]
+    assert job["agent"] == rights["id"] and job["state"] == "pending"
+    assert job["detail"]["questionSources"] == [{"kind": "page", "id": guide["id"]}]
+    accepted = tool("accept_handoff", {"id": job["id"], "version": job["version"], "note": "Checking the kit."})
+    source = tool("read_page", {"ref": guide["id"]})
+    tool("complete_handoff", {"id": job["id"], "version": accepted["version"],
+                             "note": source["markdown"] + "\nSource: " + source["title"]})
+    # Return to the exact question on a narrow display after closing the original view.
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.reload()
+    expect(main).to_contain_text("waterproof paper")
+    expect(main.get_by_role("link", name="Page Field kit")).to_have_attribute("href", root + "/page/" + guide["id"])
+    assert main.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    if screenshots:
+        page.screenshot(path=Path(screenshots) / "assignment-reply-360.png")
+    print("PASS OAuth, restricted tools, assignment, page read, reply and Inbox after reload")
     api("/oauth/revoke", form={"token": tokens["access_token"]})
 
     # A different account signed in while the original approval tab was open.
