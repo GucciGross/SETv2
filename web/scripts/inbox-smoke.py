@@ -2,7 +2,7 @@
 import os
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -36,7 +36,17 @@ def exercise(browser, width, owner):
         dict(id='comment', type='comment', read=True, payload=dict(pageId='parts', spaceId=space,
              pageTitle='Workshop schedule', fromName='Sam'), createdAt=(now - timedelta(days=1)).isoformat()),
     ]
-    state = dict(fail=False, tasks=True, empty=False)
+    held = []
+    state = dict(fail=False, tasks=True, empty=False, agent_error=0)
+    work = [
+        dict(id='one', requestId='a', summary='Where do returned tools go?', agentName='Lab assistant',
+             agentId='lab', state='completed', reply='Use the return shelf by the door. See “Workshop checklist”.',
+             instructions='Check the latest workshop checklist. Include a citation.'),
+        dict(id='two', requestId='b', summary='Find the latest inspection sheet', agentName='Safety desk',
+             agentId='desk', state='pending', instructions='Find the latest inspection sheet'),
+        dict(id='three', requestId='c', summary='Review the packing list', agentName='Lab assistant',
+             agentId='lab', state='declined', reply='<b>Access changed</b>', instructions='Check the packing list.'),
+    ]
 
     def transport(route):
         req = route.request
@@ -59,6 +69,29 @@ def exercise(browser, width, owner):
             if not state['tasks']:
                 return route.fulfill(status=503)
             return route.fulfill(json=dict(tasks=[], paths=[] if state['empty'] else [path], completedToday=0))
+        if p == api + '/mcp/mine/handoffs':
+            assert owner and req.method == 'GET'
+            if state['agent_error']:
+                return route.fulfill(status=state['agent_error'], json=dict(error='Unavailable'))
+            args = parse_qs(url.query)
+            preview = 'preview' in args
+            rows = [] if state['empty'] else [
+                dict(row, updatedAt=now.isoformat(), dueAt=(now + timedelta(days=1)).isoformat(),
+                     request='Read your SET inbox.', canAssign=True) for row in work]
+            if state.get('hold'):
+                held.append((route, rows))
+                return
+            if 'requestId' not in args:
+                rows = [{k: v for k, v in r.items() if k not in {'instructions', 'request', 'reply'}} for r in rows]
+            if preview:
+                rows = rows[:2]
+            elif 'requestId' in args:
+                rows = [r for r in rows if r['requestId'] == args['requestId'][0]]
+            elif args.get('offset') == ['10']:
+                rows = rows[2:]
+            else:
+                return route.fulfill(json=dict(items=rows[:2], more=bool(rows)))
+            return route.fulfill(json=dict(items=rows, more=False))
         if p == api + '/agent/receipts':
             assert owner
             action = dict(callId='a', runId='run', tool='create_notebook', status='pending', execution='waiting',
@@ -106,7 +139,48 @@ def exercise(browser, width, owner):
     else:
         expect(button('Approvals')).to_have_count(0)
         assert not any(p.endswith('/agent/receipts') for p in requests)
+        expect(button('Agent work')).to_have_count(0)
+        assert not any(p.endswith('/mcp/mine/handoffs') for p in requests)
     shot('all')
+    if owner:
+        expect(main).not_to_contain_text(work[0]['reply'])
+        state['hold'] = True
+        main.get_by_role('link').filter(has_text=work[0]['summary']).click()
+        expect(main).to_contain_text('Checking your inbox')
+        shot('loading')
+        state['hold'] = False
+        held[0][0].fulfill(json=dict(items=held[0][1][:1], more=False))
+        expect(main.get_by_text(work[0]['reply'])).to_be_visible()
+        expect(button('Agent work')).to_have_attribute('aria-pressed', 'true')
+        expect(main.get_by_role('link', name='Manage assignments')).to_have_attribute(
+            'href', root + '/settings?tab=mcp&connect=agents&assigned=lab')
+        shot('reply')
+        main.get_by_text('Original instructions').click()
+        expect(main.get_by_text(work[0]['instructions'])).to_be_visible()
+        button('All agent work').click()
+        main.get_by_role('link').filter(has_text=work[1]['summary']).click()
+        expect(button('Copy agent prompt')).to_be_visible()
+        shot('pending')
+        button('All agent work').click()
+        button('Older assignments').click()
+        main.get_by_role('link').filter(has_text=work[2]['summary']).click()
+        expect(main.get_by_text('<b>Access changed</b>')).to_be_visible()
+        page.go_back()
+        button('Newer assignments').click()
+        expect(main).to_contain_text(work[0]['summary'])
+        state['agent_error'] = 503
+        button('Refresh').click()
+        expect(main).to_contain_text('Couldn’t check agent work')
+        expect(main).not_to_contain_text(work[0]['summary'])
+        shot('agent-error')
+        state['agent_error'] = 403
+        button('Retry').click()
+        expect(main).to_contain_text('Check your workspace access')
+        state['agent_error'] = 0
+        button('Refresh').click()
+        expect(main).to_contain_text(work[0]['summary'])
+        button('All').click()
+        expect(button('Older updates')).to_be_visible()
     assert not writes, writes
     button('Unread').click()
     expect(main.get_by_text('Workshop schedule', exact=False)).to_have_count(0)
@@ -140,6 +214,11 @@ def exercise(browser, width, owner):
     state['fail'] = False
     button('Retry').click()
     expect(main).to_contain_text('You’re caught up')
+    if owner:
+        button('Agent work').click()
+        expect(main).to_contain_text('No agent assignments yet')
+        expect(main.get_by_role('link', name='Agent connections')).to_be_visible()
+        shot('no-agent-work')
     page.get_by_role('button', name='Notifications', exact=True).click()
     expect(page.get_by_role('link', name='Open workspace inbox')).to_have_attribute('href', root + '/inbox')
     page.goto(base + '/app/space/' + other + '/inbox', wait_until='domcontentloaded')
@@ -152,7 +231,7 @@ def exercise(browser, width, owner):
 
 
 with sync_playwright() as pw:
-    for engine, width, owner in [('chromium', 1340, True), ('webkit', 390, False)]:
+    for engine, width, owner in [('chromium', 1340, True), ('webkit', 320, True), ('webkit', 390, False)]:
         client = getattr(pw, engine).launch()
         exercise(client, width, owner)
         client.close()

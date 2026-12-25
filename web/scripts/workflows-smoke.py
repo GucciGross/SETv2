@@ -183,8 +183,8 @@ def exercise(browser, width, fixture):
         state['answered'] = True
         button('Refresh reply').click()
         expect(main).to_contain_text('Inspect the bearings first.')
-        expect(main.get_by_role('link', name='Assigned work')).to_have_attribute(
-            'href', root + '/settings?tab=mcp&connect=agents&assigned=' + second)
+        expect(main.get_by_role('link', name='View in Inbox')).to_have_attribute(
+            'href', root + '/inbox?view=agents&requestId=' + sent[-1]['requestId'])
         shot('answer')
         button('New assignment').click()
         assert not page.evaluate('controlsFixture.calls.length')

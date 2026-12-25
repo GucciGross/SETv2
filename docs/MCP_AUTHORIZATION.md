@@ -47,7 +47,9 @@ On a saved page or in a notebook with searchable sources, select **Ask an agent*
 
 **Assign to agent** sends an explanation or checklist request to the agent’s SET inbox. Editors and owners can also assign comparisons and summaries in **Workflows → Ask across sources**. Choose a connection with both source and reply access. Match the installation ID when names repeat. Check the local due time and open **Preview assignment**. The request includes your question, instructions and source IDs. A handoff subscription can also send a Slack card.
 
-Wait for the reply or use **Copy agent prompt** to start the work in your client. **Refresh reply** checks this assignment. A lost response can mean SET already saved it. Retry the same request here. To review or cancel, open **Assigned work**.
+If your client needs a message to start work, send it the text from **Copy agent prompt**. If SET can’t confirm delivery, retry the same request here to avoid a duplicate.
+
+Use **Refresh reply** or **View in Inbox**. You can return to **Inbox → Agent work** later. Select the assignment to read the answer and original instructions. Only your own assignments appear here. To cancel, open **Manage assignments**.
 
 **Copy question** includes the instructions, your input and the source ID. Paste it only into an app authorized for this workspace. Pages use `read_page` with an explicit `ref`. Notebooks use `search_knowledge` with a specific `notebookId`. The suggested clients have the matching tool and scope. The question leaves their existing permissions unchanged. Working copies, superseded pages and templates are unavailable through this shortcut.
 

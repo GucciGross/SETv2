@@ -9,9 +9,12 @@ export const states = {
 };
 export type Work = {
   id: string; requestId: string; summary: string; instructions: string; dueAt: string;
-  version: number; state: keyof typeof states; reply: string | null; request: string;
+  version: number; state: keyof typeof states; reply: string | null; request: string; canAssign?: boolean;
 };
-export const active = (item: Work) => ['pending', 'accepted', 'running'].includes(item.state);
+export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId'> & {
+  agentId: string; agentName: string; updatedAt: string;
+};
+export const active = (item: Pick<Work, 'state'>) => ['pending', 'accepted', 'running'].includes(item.state);
 export const action = 'inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline';
 export function tomorrow() {
   const date = new Date();

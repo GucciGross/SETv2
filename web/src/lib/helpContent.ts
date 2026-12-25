@@ -66,7 +66,7 @@ Editors and owners can use **Set up replies** on a read-only connection. For a n
 
 Select **Assign work** and describe the result you need. If you signed in again, check the installation ID in **My access**. Older connections stay active until you disconnect them.
 
-The agent must check its SET inbox. If it doesn’t check automatically, choose **Copy agent prompt** and paste it into the agent. Refresh the assignment to read its reply. If sending fails, retry the same assignment. Cancelling cannot reverse completed changes.
+The agent must check its SET inbox. If it doesn’t check automatically, choose **Copy agent prompt** and paste it into the agent. Read the reply in **Inbox → Agent work**. If sending fails, retry the same assignment. Cancelling cannot reverse completed changes.
 
 ### Manage permissions
 

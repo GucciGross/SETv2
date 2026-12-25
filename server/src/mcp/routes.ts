@@ -622,31 +622,53 @@ export async function mcpRoutes(app: FastifyInstance) {
     return { connections, mcpEnabled: config.mcpEnabled };
   });
 
-  // Read only work a person assigned to their own installation. Keep the
-  // task text and the agent's reply off the background connection checks.
-  app.get('/spaces/:spaceId/mcp/mine/:id/handoffs', async (req, reply) => {
-    const { spaceId, id } = z.object({ spaceId: z.string().uuid(), id: z.string().uuid() }).parse(req.params);
-    const { offset, requestId } = z.object({
+  // The inbox and connection history share the same sender boundary. Never
+  // merge invitations from other members or work created by another agent.
+  async function personalWork(req: FastifyRequest, reply: FastifyReply) {
+    const { spaceId, id } = z.object({ spaceId: z.string().uuid(), id: z.string().uuid().optional() }).parse(req.params);
+    const { offset, requestId, preview } = z.object({
       offset: z.coerce.number().int().min(0).max(1000000).default(0), requestId: z.string().uuid().optional(),
+      preview: z.literal('1').optional(),
     }).parse(req.query);
     if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
     if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
     reply.header('Cache-Control', 'private, no-store');
+    const userId = req.user!.id;
+    const role = await getRole(userId, spaceId, 'mcpUse');
+    if (!id && !role) return reply.code(403).send({ error: 'Agent access is unavailable.' });
+    // Lists show titles and status. Only fetch private text for the selected
+    // assignment or an explicitly opened connection's assignment history.
+    const summaryOnly = !!preview || (!id && !requestId);
+    const limit = preview ? 2 : 10;
     const rows = await q(
       `SELECT w.id, w.summary, w.state, w.version, w.due_at AS "dueAt", w.request_id AS "requestId",
+              w.updated_at AS "updatedAt", a.id AS "agentId", coalesce(a.label,c.client_name,'MCP client') AS "agentName",
+              ${summaryOnly ? 'NULL AS instructions, NULL AS reply, NULL AS grants' : `
               w.detail->>'instructions' AS instructions,
               (SELECT e.note FROM agent_events e WHERE e.space_id=w.space_id AND e.work_id=w.id
-                AND e.agent=a.id AND e.note IS NOT NULL ORDER BY e.id DESC LIMIT 1) AS reply
+                AND e.agent=a.id AND e.note IS NOT NULL ORDER BY e.id DESC LIMIT 1) AS reply,
+              (SELECT array_agg(t.scope) FROM mcp_tokens t WHERE t.agent_id=a.id AND t.user_id=a.user_id
+                AND t.space_id=a.space_id AND t.status='active') AS grants`},
+              a.policy, a.allowed_tools, a.review_tools
        FROM agent_work w JOIN workspace_agents a ON a.id=w.agent AND a.user_id=w.recipient AND a.space_id=w.space_id
+       LEFT JOIN mcp_clients c ON c.client_id=a.client_id
        WHERE w.space_id=$1 AND w.sponsor=$2 AND w.recipient=$2 AND w.creator IS NULL
-         AND w.agent=$3 AND w.kind='handoff' AND a.revoked_at IS NULL
+         AND ($3::uuid IS NULL AND a.client_id IS NOT NULL OR w.agent=$3) AND w.kind='handoff' AND a.revoked_at IS NULL
          AND ($5::uuid IS NULL OR w.request_id=$5)
-       ORDER BY w.created_at DESC, w.id DESC LIMIT 11 OFFSET $4`, [spaceId, req.user!.id, id, offset, requestId ?? null]);
+       ORDER BY ${id ? 'w.created_at' : 'w.updated_at'} DESC, w.id DESC LIMIT $6 OFFSET $4`,
+      [spaceId, userId, id ?? null, offset, requestId ?? null, limit + 1]);
     return {
-      items: rows.slice(0, 10).map(w => ({ ...w, request: workRequest(w.id, id) })),
-      more: rows.length > 10,
+      items: rows.slice(0, limit).map(({ grants, policy, allowed_tools, review_tools, instructions, reply, ...work }) =>
+        summaryOnly ? work : {
+          ...work, instructions, reply, request: workRequest(work.id, work.agentId),
+          canAssign: !!(config.mcpEnabled && role && grants?.some((scope: string) =>
+            canTakeWork({ role, scope, policy, allowed_tools, review_tools }))),
+        }),
+      more: rows.length > limit,
     };
-  });
+  }
+  app.get('/spaces/:spaceId/mcp/mine/handoffs', personalWork);
+  app.get('/spaces/:spaceId/mcp/mine/:id/handoffs', personalWork);
 
   async function revoke(req: FastifyRequest, reply: FastifyReply, personal: boolean) {
     const { spaceId, id } = z.object({spaceId:z.string().uuid(),id:z.string().uuid()}).parse(req.params);

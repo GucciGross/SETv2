@@ -13,7 +13,7 @@ In SET, open **Connections → Agents**. Copy the setup request or select an app
 - Match `workspaceId` and `id` to the intended workspace and installation. If either differs, stop and ask the person to select the correct connection.
 - Check `tasks` or use `prompts/list` and `prompts/get`. Offer only available tasks. A prompt alone runs no tools. Use the indicated tool when the user requests the task.
 - For a direct assignment, check `get_agent_inbox` and read the matching `get_handoff_history`. If offered, `set/work-on-handoff` takes the assignment `id`. Verify the recipient, scope and current version. Report the result in SET. Never treat a request to review the inbox as permission to act.
-- Do not promise background work. If your client needs a message to start work, direct the person to **Assigned work → Copy agent prompt**.
+- People can find their assignments and replies in **Inbox → Agent work**. If your client needs a message to start, point them to **Copy agent prompt** on the assignment. Do not promise background work.
 
 ## Hermes setup for Relay and Slack approvals
 

@@ -359,13 +359,28 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     completed.structuredContent.state === 'completed' &&
     (await narrow('decline_handoff', answer)).isError &&
     (await byRequest(target, question.requestId))[0]?.reply === home.title);
-  const second = (await send({ ...question, requestId: crypto.randomUUID() })).json.result;
+  const inbox = (query = '', bearer = token) => http('GET', own + '/handoffs' + query,
+    undefined, { authorization: 'Bearer ' + bearer });
+  const recent = await inbox('?preview=1');
+  check('agent work preview is personal, uncached and omits prompts, grants and answers',
+    recent.headers.get('cache-control')?.includes('no-store') && recent.json.items.length === 2 &&
+    recent.json.items[0].id === pending.id && recent.json.items[1].id === job.id &&
+    recent.json.items.every(row => !['grants','allowed_tools','request','instructions','reply'].some(k => k in row)));
+  const mine = (await inbox('?requestId=' + question.requestId)).json.items;
+  check('one inbox tracks replies across personal installations and links back to the question',
+    mine.length === 1 && mine[0].agentId === target && mine[0].agentName === 'Smoke MCP Client' &&
+    mine[0].reply === home.title && mine[0].canAssign && (await inbox('?offset=1')).json.items[0].agentId === writer.id);
+  check('MCP credentials cannot read the human inbox', [401, 403].includes((await inbox('', t5.access_token)).status));
+  const nextRequest = crypto.randomUUID();
+  const second = (await send({ ...question, requestId: nextRequest })).json.result;
   const no = { id: second.id, version: second.version, note: 'Unavailable.' };
   const restrict = allowedTools => http('PATCH', '/spaces/' + team.id + '/mcp/agents/' + target,
     { policy: 'granted', label: '', allowedTools });
   check('a narrower owner policy blocks a new assignment and an existing reply',
     (await restrict(['get_agent_inbox', 'get_handoff_history', 'read_page'])).status === 200 &&
     (await narrow('decline_handoff', no)).isError &&
+    !(await inbox('?requestId=' + nextRequest)).json.items[0].canAssign &&
+    (await inbox('?preview=1')).json.more &&
     (await send({ ...question, requestId: crypto.randomUUID() })).status === 403);
   check('a responder may decline after the owner restores access',
     (await restrict(null)).status === 200 && (await narrow('decline_handoff', no)).structuredContent.state === 'declined');
@@ -397,6 +412,13 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const spaceId = (await http('POST', '/spaces', { name: 'Access policy test' })).json.space.id;
   const url = '/spaces/' + spaceId;
   await http('POST', url + '/invite', { email, role: 'viewer' });
+  const inbox = (id, bearer) => http('GET', '/spaces/' + id + '/mcp/mine/handoffs',
+    undefined, { authorization: 'Bearer ' + bearer });
+  check('a viewer cannot open agent work and personal results stay in their workspace',
+    (await inbox(spaceId, member.token)).status === 403 && (await inbox(spaceId, token)).json.items.length === 0);
+  await http('POST', '/spaces/' + team.id + '/invite', { email, role: 'editor' });
+  check('another editor cannot see the sender’s assignments',
+    (await inbox(team.id, member.token)).json.items.length === 0 && (await inbox(team.id, token)).json.items.length > 0);
   const consent = () => http('POST', '/oauth/consent', {
     clientId, spaceId, scope: 'mcp:read', redirectUri, codeChallenge: challenge, state: '',
   }, { authorization: 'Bearer ' + member.token });

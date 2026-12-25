@@ -6,7 +6,7 @@ import { action, active, sendAssignment, states, tomorrow, useAssignments, type 
 import { useApp } from '../../stores/app';
 import { confirmDialog } from '../Confirm';
 import type { Connection } from './MyAccess';
-import Snippet from './Snippet';
+import AssignmentDetails from './AssignmentDetails';
 
 export default function AssignedWork({ spaceId, agent, open }: { spaceId: string; agent: Connection; open: boolean }) {
   const userId = useApp(s => s.user?.id);
@@ -122,15 +122,8 @@ export default function AssignedWork({ spaceId, agent, open }: { spaceId: string
             <ChevronDown size={16} aria-hidden className={'shrink-0 ' + (expanded === item.id ? 'rotate-180' : '')}/>
           </button>
           {expanded === item.id && <>
-            {item.instructions !== item.summary && <p className="mt-2 whitespace-pre-wrap">{item.instructions}</p>}
-            {item.reply && <div className="mt-2 rounded-lg bg-set-bg p-3">
-              <p className="font-medium">Agent reply</p>
-              <p className="mt-1 whitespace-pre-wrap">{item.reply}</p>
-            </div>}
-            {active(item) && <>
-              {agent.canAssign && <Snippet preview label="Copy agent prompt" value={item.request}/>}
-              <button type="button" className={action} disabled={busy} onClick={() => void cancel(item)}>Cancel assignment</button>
-            </>}
+            <AssignmentDetails item={item} canPrompt={!!agent.canAssign}/>
+            {active(item) && <button type="button" className={action} disabled={busy} onClick={() => void cancel(item)}>Cancel assignment</button>}
           </>}
         </li>)}
       </ul>}

@@ -90,13 +90,13 @@ export default function QuestionAssignment({ spaceId, agents, sources, instructi
       {history.offline ? <p role="alert">Couldn’t load the reply. Refresh to check again.</p>
         : item ? <>
           {item.reply && <p aria-live="polite" className="mt-2 whitespace-pre-wrap rounded-lg bg-set-bg p-3">{item.reply}</p>}
-          {active(item) && <>
+          {active(item) && item.canAssign !== false && <>
             <p className="mt-2 text-set-dim">If your agent doesn’t check its inbox automatically, send it this prompt.</p>
             <Snippet preview label="Copy agent prompt" value={item.request}/>
           </>}
         </> : history.loading ? <p role="status">Checking assignment…</p>
         : uncertain ? <p role="alert">Couldn’t confirm delivery. Retry here to avoid a duplicate.</p>
-        : <p role="status">Saved. Check Assigned work for updates.</p>}
+        : <p role="status">Saved. Check your inbox for updates.</p>}
       <div className="mt-2 flex flex-wrap gap-x-4">
         {uncertain && !item && !history.loading && <button type="button" className={action}
           disabled={!agents.some(a => a.id === attempt.agent.id) || loading}
@@ -104,7 +104,7 @@ export default function QuestionAssignment({ spaceId, agents, sources, instructi
         {(!item || active(item)) && <button type="button" className={action} onClick={history.refresh} disabled={history.loading}>
           <RefreshCw size={14} aria-hidden /> Refresh reply
         </button>}
-        <Link className={action} to={`/app/space/${spaceId}/settings?tab=mcp&connect=agents&assigned=${attempt.agent.id}`}>Assigned work</Link>
+        <Link className={action} to={`/app/space/${spaceId}/inbox?view=agents&requestId=${attempt.payload.requestId}`}>View in Inbox</Link>
         {item && <button type="button" className="min-h-11 text-set-dim hover:underline" onClick={() => {
           track(undefined); setUncertain(false); schedule(tomorrow());
         }}>New assignment</button>}

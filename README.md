@@ -52,7 +52,7 @@ Open **Quick guide** from Home or the sidebar. Pick a workspace and a goal, then
 
 Select your bot to customize its look, celebrations and reply style. Changes apply across your account by default. To keep a separate bot for one workspace, check **Only in** followed by the workspace name, then **Save bot**. You get a private copy of your saved looks and settings that follows you across devices. Choose **Use my default → Use account bot** to remove that copy and return to your account settings.
 
-**Inbox** brings together updates, learning deadlines and pending Copilot decisions for the current workspace. Open the original chat to make a decision. For a checklist you can take with you, try **Inbox → Workflows → My plan**. Select the inputs, choose **Run plan**, then remove anything you want to leave out. Copying or downloading includes the selected text and workspace links. **Save choices** remembers which inputs to read on this device. The checklist runs only when you ask.
+**Inbox** shows workspace updates, learning deadlines, agent replies and pending Copilot decisions. Open the original chat to make a decision. For a checklist you can take with you, try **Inbox → Workflows → My plan**. Select the inputs, choose **Run plan**, then remove anything you want to leave out. Copying or downloading includes the selected text and workspace links. **Save choices** remembers which inputs to read on this device. The checklist runs only when you ask.
 
 ### Find the next lesson
 
@@ -176,7 +176,7 @@ Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/
 
 **Need replies in SET?** Editors and owners can choose **Set up replies** on a read-only connection or **Set up replies in SET** under **First task**. Sign in and choose **Read and reply**. This lets the agent answer its assignments without editing pages. A separate sign-in leaves earlier installations active. Review them in **My access**.
 
-Select **Assign work**. The agent must check its SET inbox. If it needs a prompt, copy it from the assignment. Return to **Assigned work** for replies or to cancel. See [connection checks and troubleshooting](docs/MCP_AUTHORIZATION.md).
+Select **Assign work**. The agent must check its SET inbox. If it needs a prompt, copy it from the assignment. Read replies under **Inbox → Agent work**. To cancel, open **Assigned work** in the connection. See [connection checks and troubleshooting](docs/MCP_AUTHORIZATION.md).
 
 - On a page or notebook, choose **Ask an agent**. For an explanation or checklist, an eligible editor can assign the question directly. Review the recipient, due time and source IDs, then read the reply in SET. Use **Copy question** or Copilot for **Quiz me**.
 - In **Inbox → Workflows → Ask across sources**, choose up to five pages or notebooks. To assign a comparison, the same connection needs both source tools (`read_page` and `search_knowledge`) for a mixed list and permission to reply. Verify the citations.
