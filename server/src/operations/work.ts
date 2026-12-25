@@ -65,13 +65,18 @@ const target = z.discriminatedUnion('tool', [
     .object({ tool: z.literal('send_training_reminders'), arguments: z.object({ ruleId: id }).strict() })
     .strict(),
 ]);
+// Keep the owner's tool picker in sync with the permissions enforced below.
+const inboxReads = ['get_agent_inbox', 'get_handoff_history'];
+const inboxWrites = ['accept_handoff', 'decline_handoff', 'complete_handoff'];
+export const assignmentTools = [...inboxReads, ...inboxWrites];
+
 // Check a single live OAuth grant before offering a two-way assignment.
 // Existing handoffs to people and API installations have different capabilities.
 export function acceptsMcpWork(agent: Parameters<typeof allowed>[0], scope: string) {
   const scopes = scope.split(' ');
   return agent.policy === 'granted' && scopes.includes('mcp:read') && scopes.includes('mcp:write') &&
-    ['get_agent_inbox', 'get_handoff_history'].every(name => allowed(agent, name, true)) &&
-    ['accept_handoff', 'decline_handoff', 'complete_handoff'].every(name => allowed(agent, name, false));
+    inboxReads.every(name => allowed(agent, name, true)) &&
+    inboxWrites.every(name => allowed(agent, name, false));
 }
 
 const common = { requestId: id, summary: z.string().trim().min(1).max(200) };

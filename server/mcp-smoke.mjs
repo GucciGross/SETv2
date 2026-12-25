@@ -406,6 +406,18 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const list = () => http('GET', mine, undefined, current).then(r => r.json.connections);
   const who = () => http('POST', '/mcp', rpc(44, 'tools/call', { name: 'get_agent_permissions', arguments: {} }),
     { authorization: 'Bearer ' + fresh.access_token });
+  const policyUrl = url + '/mcp/agents';
+  const policyOptions = (await http('GET', policyUrl)).json;
+  check('member cannot inspect or change workspace tool policies',
+    (await http('GET', policyUrl, undefined, current)).status === 403 &&
+    (await http('PATCH', policyUrl + '/' + fresh.installation_id, { label: '', policy: 'paused' }, current)).status === 403);
+  check('tool picker matches the live catalog and labels write and draft tools',
+    policyOptions.agents.some(a => a.id === fresh.installation_id && a.usesMcp) &&
+    policyOptions.tools.join() === policyOptions.catalog.map(t => t.name).join() &&
+    policyOptions.catalog.some(t => t.name === 'save_page_draft' && t.draft && !t.readOnly) &&
+    policyOptions.catalog.some(t => t.name === 'read_page' && !t.draft && t.readOnly) &&
+    policyOptions.assignmentTools.join() === 'get_agent_inbox,get_handoff_history,accept_handoff,decline_handoff,complete_handoff' &&
+    policyOptions.assignmentTools.every(name => policyOptions.tools.includes(name)));
   const installation = (await list()).find(c => c.id === fresh.installation_id);
   check('personal MCP entry matches the read-only agent', installation?.mcpScope === 'mcp:read' &&
     installation.name === 'Smoke MCP Client' && installation.lastUsed == null &&

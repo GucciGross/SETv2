@@ -1,15 +1,16 @@
 import { AgentOperations, SlackSetup } from './AgentOperations';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { confirmDialog } from './Confirm';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { api } from '../lib/api';
-import { Activity, ScrollText, KeyRound, Ban, Copy } from 'lucide-react';
+import { Activity, ScrollText, KeyRound, Ban } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip } from './DitherChart';
 import { useApp, type Space } from '../stores/app';
 import { connectionNavigation } from '../lib/workspaceNavigation';
 import { useApiResource } from '../lib/useApiResource';
 import MemoryLinks from './MemoryLinks';
 import AgentMemorySetup from './AgentMemorySetup';
+import AgentControls from './connections/AgentControls';
 import AgentWizard from './connections/AgentWizard';
 import ContentSetup from './connections/ContentSetup';
 import MyAccess, { useConnections } from './connections/MyAccess';
@@ -92,7 +93,7 @@ function Manage({ space }: { space: Space }) {
         <SlackSetup key={'slack'+spaceId} spaceId={spaceId} owner={owner} />}
       {inspect && spaceId && (owner || grants?.includes('mcpAgents') || grants?.includes('mcpRevoke')) &&
         <AgentControls key={spaceId} spaceId={spaceId} edit={owner || !!grants?.includes('mcpAgents')}
-          revoke={owner || !!grants?.includes('mcpRevoke')} refresh={async () => { load(); }} />}
+          revoke={owner || !!grants?.includes('mcpRevoke')} refresh={load} />}
       {inspect && (error || failed ? <p role="alert" className="text-sm">
         {failed ? 'Couldn’t confirm revocation.' : 'Couldn’t load access and activity.'}{' '}
         <button type="button" className="set-btn min-h-11" onClick={load}>Refresh</button>
@@ -117,9 +118,9 @@ function Manage({ space }: { space: Space }) {
         </div>
       </div>
 
-      <div className="flex gap-1 mb-3">
+      <div className="mb-3 flex flex-wrap gap-1" role="group" aria-label="Connection activity">
         {([['analytics', 'Analytics', <Activity key="a" size={13} />], ['logs', 'Logs', <ScrollText key="b" size={13} />], ['tokens', 'Access', <KeyRound key="c" size={13} />]] as const).map(([id, label, icon]) => (
-          <button key={id} className={`flex min-h-11 items-center gap-1.5 px-2 py-1.5 rounded-lg text-sm ${tab === id ? 'bg-set-accent/10 text-set-accent' : 'text-set-dim hover:text-set-text'}`} onClick={() => setTab(id as any)}>
+          <button key={id} aria-pressed={tab === id} className={`flex min-h-11 items-center gap-1.5 px-2 py-1.5 rounded-lg text-sm ${tab === id ? 'bg-set-accent/10 text-set-accent' : 'text-set-dim hover:text-set-text'}`} onClick={() => setTab(id as any)}>
             {icon} {label}
           </button>
         ))}
@@ -127,7 +128,7 @@ function Manage({ space }: { space: Space }) {
 
       {tab === 'analytics' && (
         <div className="set-card p-4">
-          {(stats?.perTool ?? []).length === 0 && <p className="text-sm text-set-dim">No tool calls in the last 7 days. Connect a client at <a className="text-set-accent" href="/agents" target="_blank">/agents</a> to begin.</p>}
+          {(stats?.perTool ?? []).length === 0 && <p className="text-sm text-set-dim">No tool calls in the last 7 days. <Link className="inline-flex min-h-11 items-center text-set-accent underline" to="?tab=mcp">Connect an agent</Link></p>}
           {(stats?.perTool ?? []).length > 0 && (() => {
             const data = (stats?.perTool ?? []).slice(0, 12).map((t: any) => ({
               tool: t.tool.replace(/_/g, ' ').replace(/\w/g, (c: string) => c.toUpperCase()).slice(0, 14),
@@ -162,7 +163,7 @@ function Manage({ space }: { space: Space }) {
               {stats.clients.map((c: any) => (
                 <div key={c.client_id} className="flex items-center justify-between text-sm py-1 border-t border-set-border/40">
                   <span className="text-set-text">{c.client_name}</span>
-                  <span className="text-xs text-set-dim">{c.active_tokens} token(s) · last seen {c.last_seen_at ? new Date(c.last_seen_at).toLocaleDateString() : 'never'}</span>
+                  <span className="text-xs text-set-dim">{c.active_tokens} {Number(c.active_tokens) === 1 ? 'token' : 'tokens'} · last seen {c.last_seen_at ? new Date(c.last_seen_at).toLocaleDateString() : 'never'}</span>
                 </div>
               ))}
             </div>
@@ -190,7 +191,7 @@ function Manage({ space }: { space: Space }) {
 
       {tab === 'tokens' && (
         <div className="set-card divide-y divide-set-border/50">
-          {tokens.length === 0 && <div className="p-4 text-sm text-set-dim">No active access tokens. Tokens appear here after a client completes OAuth consent.</div>}
+          {tokens.length === 0 && <div className="p-4 text-sm text-set-dim">No active OAuth tokens.</div>}
           {tokens.map((t) => (
             <div key={t.id} className="px-3 py-2.5 flex items-center gap-2 text-sm">
               <div className="flex-1 min-w-0">
@@ -218,97 +219,4 @@ function Manage({ space }: { space: Space }) {
       )}
       </>)}
   </>;
-}
-
-type Agent = {
-  id: string; label: string | null; client_name: string; sponsor: string;
-  revoked_at: string|null; installed_at:string; synced_at?:string|null; conflicts:number;
-  allowed_tools?:string[]|null;review_tools?:string[];
-  grants: string; policy: 'granted' | 'observe' | 'pages' | 'paused';
-};
-
-function AgentControls({ spaceId, edit, revoke, refresh }: {
-  spaceId: string; edit: boolean; revoke: boolean; refresh: () => Promise<void>;
-}) {
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [reviewable,setReviewable]=useState<string[]>([]),[names,setNames]=useState<string[]>([]);
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
-  const url = `/spaces/${spaceId}/mcp/agents`;
-  useEffect(() => {
-    let active = true;
-    api.get(url).then(r => { if (active) {setAgents(r.agents??[]);setReviewable(r.reviewable??[]);setNames(r.tools??[]);} })
-      .catch(() => { if (active) setMessage('Could not load agents.'); });
-    return () => { active = false; };
-  }, [url]);
-  async function disconnect(a: Agent) {
-    if (!await confirmDialog({ title: 'Revoke ' + (a.label || a.client_name) + '?',
-      body: 'Installation ' + a.id.slice(0,8) + ' will lose OAuth, API and collection access permanently. Its past activity stays in the history.',
-      confirmLabel:'Revoke installation', danger:true })) return;
-    setBusy(true);
-    try {
-      await api.post(url + '/' + a.id + '/revoke',{});
-      setAgents(list=>list.map(item=>item.id===a.id?{...item,revoked_at:new Date().toISOString()}:item));
-      setMessage('Revoked ' + (a.label || a.client_name) + '.');
-      await refresh();
-    } catch { setMessage('Could not confirm revocation. Refresh the list and try again.'); }
-    finally { setBusy(false); }
-  }
-  const past = agents.filter(a=>a.revoked_at);
-  return <section className="set-card mb-4 p-4">
-    <h3 className="font-semibold">Workspace agents</h3>
-    <p className="mb-3 text-sm text-set-dim">Each installation has its own access. Pausing one stops its tools and subscriptions until you restore access.</p>
-    {agents.length === past.length && !message && <p className="text-sm">No current installations.</p>}
-    {agents.filter(a=>!a.revoked_at).map(a => <form key={a.id} className="grid gap-2 border-t border-set-border py-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
-      onSubmit={async e => {
-        e.preventDefault();
-        const data = new FormData(e.currentTarget);
-        setBusy(true); setMessage('');
-        try {
-          const allowedTools=data.has('restrict')?String(data.get('allowed')||'').split(/[\s,]+/).filter(Boolean):null;
-          if(allowedTools?.some(name=>!names.includes(name))){setMessage('Check the tool names in the catalog.');return;}
-          const reviewTools=data.getAll('review');
-          if(reviewTools.length&&allowedTools&&(!allowedTools.includes('request_approval')||reviewTools.some(name=>!allowedTools.includes(String(name))))){setMessage('Allow request_approval and each tool that requires approval.');return;}
-          await api.patch(url + '/' + a.id, { label: data.get('label'), policy: data.get('policy'),allowedTools,reviewTools });
-          setMessage('Saved access for ' + (data.get('label') || a.client_name) + '.');
-        } catch { setMessage('Could not save permissions. Try again.'); }
-        finally { setBusy(false); }
-      }}>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-set-dim sm:col-span-3">
-        <strong className="text-sm text-set-text">{a.client_name}</strong>
-        <span>{a.sponsor} · {a.grants} {Number(a.grants)===1?'grant':'grants'}</span>
-        <button type="button" title="Copy installation ID" className="inline-flex items-center gap-1 font-mono hover:underline"
-          onClick={async()=>{try{await navigator.clipboard.writeText(a.id);setMessage('Copied the installation ID.');}catch{setMessage(a.id);}}}>
-          {a.id.slice(0,8)} <Copy size={12}/>
-        </button>
-        <span>Added {new Date(a.installed_at).toLocaleString()}</span>
-        {revoke && <button className="ml-auto text-red-400 hover:underline" type="button" disabled={busy} onClick={()=>disconnect(a)}>Revoke installation</button>}
-      </div>
-      <p className="text-xs text-set-dim sm:col-span-3">
-        Change replay · {a.synced_at?'Last successful sync '+new Date(a.synced_at).toLocaleString():'No sync confirmed'}
-        {' · '}{a.conflicts??0} {a.conflicts===1?'conflict':'conflicts'}
-      </p>
-      {edit ? <>
-      <label className="text-sm">Display name<input className="set-input mt-1 w-full" name="label" maxLength={80}
-        defaultValue={a.label ?? ''} placeholder={a.client_name} disabled={busy} /></label>
-      <label className="text-sm">Access<select name="policy" defaultValue={a.policy} className="set-input mt-1 w-full" disabled={busy}>
-        <option value="granted">As authorized</option><option value="pages">Read + page edits and merge proposals</option><option value="observe">Read only</option><option value="paused">Paused</option>
-      </select></label>
-      <button className="set-btn" disabled={busy}>Save</button>
-      <details className="sm:col-span-3 text-sm"><summary className="cursor-pointer">Tool permissions and approvals</summary>
-        <label className="mt-3 block"><input type="checkbox" name="restrict" defaultChecked={a.allowed_tools!=null}/> Allow only these tools</label>
-        <textarea className="set-input my-2 w-full font-mono text-xs" aria-label="Allowed tool names" name="allowed" rows={3} defaultValue={a.allowed_tools?.join(', ')} placeholder="read_document, update_document, request_approval"/>
-        <p className="text-xs text-set-dim">Use comma-separated names from the catalog. An empty list with the box checked blocks every tool.</p>
-        <p className="mt-3 font-medium">Require my approval for these operations</p>
-        <p className="text-xs text-set-dim">Approval applies to the selected tool names. Use the allowlist to exclude other ways of editing the same content.</p>
-        <div className="mt-2 grid gap-2 sm:grid-cols-2">{reviewable.map(n=><label key={n}><input type="checkbox" name="review" value={n} defaultChecked={a.review_tools?.includes(n)}/> {n.replaceAll('_',' ')}</label>)}</div>
-      </details>
-      </> : <p>{a.label || a.client_name} · {a.policy}</p>}
-    </form>)}
-    {past.length>0 && <details className="border-t border-set-border py-2 text-sm">
-      <summary className="cursor-pointer">Revoked installations ({past.length})</summary>
-      {past.map(a=><p className="my-2 text-set-dim" key={a.id}>{a.label || a.client_name} · {a.sponsor} · {a.id.slice(0,8)} · {new Date(a.revoked_at!).toLocaleString()}</p>)}
-    </details>}
-    <p role="status" className="text-sm">{message}</p>
-  </section>;
 }

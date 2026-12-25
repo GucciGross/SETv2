@@ -19,7 +19,13 @@ with sync_playwright() as p:
     if shots:
       Path(shots).mkdir(parents=True, exist_ok=True)
       tab.screenshot(path=Path(shots) / (name + '.png'), animations='disabled')
-  mode = {'channels': 'pause', 'hermes': 'ok'}
+  mode = {'channels': 'pause', 'hermes': 'ok', 'agent': 'offline'}
+  work = ['get_agent_inbox','get_handoff_history','accept_handoff','decline_handoff','complete_handoff']
+  names = ['read_document','update_document','request_approval',*work]
+  catalog = [dict(name=n, title=n.replace('_',' ').capitalize(), readOnly=n.startswith(('get_', 'read_'))) for n in names]
+  catalog[0]['title'] = 'Open a document'
+  agent = dict(id='agent-123',policy='granted',client_name='Hermes',sponsor='Sam',grants=1,usesMcp=True)
+
   def intercept(r):
    req=r.request
    path=urlsplit(req.url).path
@@ -28,8 +34,15 @@ with sync_playwright() as p:
    data=dict(settings={},pages=[],notebooks=[],members=[],databases=[],subjects=[],notifications=[],providers=[],presets=[],logs=[],tokens=[],clients=[],perTool=[],links=[],collections=[])
    if path.endswith('get_agent_inbox'):data=dict(result=dict(items=[dict(id='fixture',kind='approval',version=1,state='pending',due_at='2027-09-12',summary='Review policy')]))
    if path.endswith('get_handoff_history'):data=dict(result=dict(work=dict(id='fixture',state='pending',version=1,kind='approval',detail={'tool':'update_document'})))
-   if path.endswith('/agents'):data=dict(agents=[dict(id='agent-123',policy='granted',client_name='Hermes',sponsor='Owner',grants=1)],tools=['read_document'],reviewable=['update_document'])
-   if req.method=='PATCH':changes.append(req.post_data_json)
+   if path.endswith('/agents'):
+    if mode['agent']=='offline':return r.fulfill(status=503)
+    data=dict(agents=[agent], tools=names, catalog=catalog, reviewable=['update_document'], assignmentTools=work)
+   if req.method=='PATCH':
+    assert path.endswith('/mcp/agents/agent-123')
+    change=req.post_data_json
+    changes.append(change)
+    if mode['agent']=='failed':return r.fulfill(status=503)
+    agent.update(allowed_tools=change['allowedTools'],review_tools=change['reviewTools'],label=change['label'],policy=change['policy'])
    if path.endswith('/channels'):
     if mode['channels'] == 'pause':
      pending.append(r)
@@ -48,12 +61,63 @@ with sync_playwright() as p:
   tab.get_by_role('link',name='Manage',exact=True).click()
   tab.get_by_text('Review policy',exact=False).first.click()
   tab.get_by_text('Approve and apply',exact=True).wait_for()
-  tab.get_by_text('Tool permissions and approvals',exact=True).click()
-  tab.get_by_text('Allow only these tools',exact=False).click()
-  tab.get_by_label('Allowed tool names').fill('read_document')
+  area = tab.get_by_role('region', name='Workspace agents')
+  expect(area.get_by_role('alert')).to_contain_text('Couldn’t load agents.')
+  expect(area).not_to_contain_text('No active installations')
+  mode['agent']='ok'
+  area.get_by_role('button', name='Try again').click()
+  details = area.get_by_text('Tool permissions and approvals',exact=True)
+  details.click()
+  area.get_by_text('Allow only these tools',exact=False).click()
+  expect(area).to_contain_text('This blocks every tool.')
+  area.get_by_text('Paste tool names',exact=True).click()
+  pasted=area.get_by_label('Allowed tool names')
+  save=area.get_by_role('button',name='Save',exact=True)
+  pasted.fill('read_document,unknown')
+  expect(save).to_be_disabled()
+  expect(area.get_by_role('alert')).to_contain_text('unknown')
+  pasted.fill('read_document')
+  area.get_by_text('Paste tool names',exact=True).click()
   with tab.expect_response(lambda r: r.request.method=='PATCH' and '/mcp/agents/' in r.url):
-   tab.get_by_role('button',name='Save',exact=True).first.click()
+   save.click()
+  expect(area).to_contain_text('Saved access for Hermes.')
   assert changes and changes[0]['allowedTools']==['read_document']
+  search=area.get_by_role('searchbox', name='Search tools')
+  search.fill('open')
+  choices=area.get_by_role('group',name='Tool choices')
+  expect(choices.get_by_role('checkbox')).to_be_checked()
+  search.press('Enter')
+  assert len(changes)==1
+  area.get_by_role('button', name='Assignments', exact=True).click()
+  expect(choices.get_by_role('checkbox')).to_have_count(5)
+  assert choices.evaluate('el=>el.scrollHeight<=el.clientHeight+1')
+  area.get_by_role('button',name='Add 5 missing tools').click()
+  expect(choices.locator('input:checked')).to_have_count(5)
+  assert len(changes)==1
+  area.evaluate("e=>e.scrollIntoView({block:'start'})")
+  capture('policy-assignments')
+  area.get_by_role('checkbox', name='update document', exact=False).click()
+  expect(save).to_be_disabled()
+  expect(area.get_by_role('alert')).to_contain_text('request_approval')
+  tab.set_viewport_size({'width': 320,'height':760})
+  area.get_by_role('button',name='Add required tools').scroll_into_view_if_needed()
+  expect(area.get_by_role('button',name='Add required tools')).to_be_visible()
+  assert area.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+  capture('policy-approval-320')
+  area.get_by_role('button',name='Add required tools').click()
+  details.click()
+  mode['agent']='failed'
+  save.click()
+  expect(area.get_by_role('alert')).to_contain_text('Couldn’t save permissions')
+  expect(save).to_be_enabled()
+  capture('policy-failed-320')
+  mode['agent']='ok'
+  save.click()
+  expect(area).to_contain_text('Saved access for Hermes.')
+  assert len(changes)==3 and changes[1]==changes[2]
+  assert changes[-1]['reviewTools']==['update_document']
+  assert changes[-1]['allowedTools']==['read_document',*work,'request_approval','update_document']
+  tab.set_viewport_size({'width':1440,'height':960})
   tab.get_by_text('Hermes on Slack',exact=False).first.click()
   for n,value in [('team','T12345678'),('member','U12345678'),('channel','D12345678')]:tab.locator('input[name="'+n+'"]').fill(value)
   tab.get_by_role('button',name='Create connector key').click()

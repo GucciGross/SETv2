@@ -21,6 +21,14 @@ Refresh the assignments to see the reply. If saving fails, retry with the same d
 
 Members use their personal SET session for `GET /api/spaces/{spaceId}/mcp/mine` and `POST /api/spaces/{spaceId}/mcp/mine/{id}/revoke`. The list returns metadata for that member in this workspace. It never returns a token. Repeating a disconnect after a lost reply is safe.
 
+### Limit an agent to specific tools
+
+1. Open **Connections → Manage → Workspace agents**. Match the installation ID and member.
+2. Choose **Tool permissions and approvals → Allow only these tools**. Search the catalog or paste tool names. An empty selection blocks all tools. Clearing the checkbox removes this list. The access level, original grant and workspace permissions still apply.
+3. For two-way work, open **Assignments**. Check the five inbox and reply tools, then add any tools needed to do the work. The member needs editor or owner access and one MCP grant with read and write access. Set **Access** to **As authorized**.
+4. For a change that needs review, select the operation under **Require approval**. Allow that tool and `request_approval`. Exclude other ways to make the same change. The member decides in SET.
+5. Select **Save** and refresh the agent’s tool list. Choose **Paused** and save to stop that installation’s tools and subscriptions.
+
 ### Verify a real request
 
 After the agent runs `get_agent_permissions`, return to **Connections → Agents → Refresh connections**. Match the installation ID and time. Two logins with the same app name are separate. The signed-in member can see the latest recorded permission check for each current installation. Discovery, signing in and other successful calls do not count as a permission check. If the result is missing, refresh after the agent responds. A previous success does not override a pause, expiry, role change or tool restriction.

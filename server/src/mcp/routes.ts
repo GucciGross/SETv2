@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { mcpActor } from './actor.js';
 import { readGuidance } from '../intelligence/guidance.js';
 import { procedureInstructions } from '../agents/procedures.js';
-import { acceptsMcpWork } from '../operations/work.js';
+import { acceptsMcpWork, assignmentTools } from '../operations/work.js';
 import { promptInfo, starterPrompts, starters, workPrompt, workRequest } from './starters.js';
 import { nextLearningStep, stepPrompt, stepToolName } from '../team/next-learning.js';
 import { codexSessions } from '../codex/service.js';
@@ -451,7 +451,8 @@ export async function mcpRoutes(app: FastifyInstance) {
     const { spaceId } = req.params as { spaceId: string };
     if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpAudit'))) return;
     const agents = await q(
-      `SELECT a.id, a.label, a.policy,a.allowed_tools,a.review_tools, coalesce(c.client_name,'Content API') AS client_name, u.name AS sponsor,
+      `SELECT a.id, a.label, a.policy,a.allowed_tools,a.review_tools, a.client_id IS NOT NULL AS "usesMcp",
+              coalesce(c.client_name,'Content API') AS client_name, u.name AS sponsor,
               a.revoked_at,a.installed_at,a.api_expires_at,a.synced_at,cardinality(a.sync_conflicts) AS conflicts,
               count(t.id) FILTER (WHERE t.status = 'active') + CASE WHEN a.api_id IS NOT NULL AND a.api_expires_at>now() THEN 1 ELSE 0 END AS grants,
               max(t.last_used_at) AS last_used
@@ -460,7 +461,14 @@ export async function mcpRoutes(app: FastifyInstance) {
        LEFT JOIN mcp_tokens t ON t.agent_id=a.id
        WHERE a.space_id = $1 GROUP BY a.id, c.client_name, u.name ORDER BY a.revoked_at NULLS FIRST,last_used DESC NULLS LAST,a.installed_at DESC,a.id`,
       [spaceId]);
-    return { agents,reviewable,tools:TOOLS.map(t=>t.name) };
+    reply.header('Cache-Control', 'private, no-store');
+    // Describe policy choices only. The agent still needs a matching grant,
+    // a member with access, and the resource permissions for each call.
+    const catalog = TOOLS.map(t => ({
+      name: t.name, title: t.title, draft: isDraftTool(t.name),
+      readOnly: t.scope === 'mcp:read' && t.annotations?.readOnlyHint !== false,
+    }));
+    return { agents, reviewable, tools: catalog.map(t => t.name), catalog, assignmentTools };
   });
 
   app.patch('/spaces/:spaceId/mcp/agents/:id', async (req, reply) => {
