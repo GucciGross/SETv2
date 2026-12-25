@@ -12,9 +12,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
+import { canUseMcp } from '../lib/workspaceNavigation';
 import { useApiResource } from '../lib/useApiResource';
 import { pageDrafts } from '../lib/pageDrafts';
-import { Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Bot, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, MonitorSmartphone, HeartPulse, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, RefreshCw, Sun, ChevronDown, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Plus, Zap, ShieldCheck, Users, Cpu, Check, LayoutGrid, Bot, PackagePlus, PackageMinus, Plug, Sparkles, Radio, Unlink, Telescope, MonitorSmartphone, HeartPulse, Gauge, Cloud, Scissors, Trash2, Bell, Upload, CreditCard, Coins, Download, RefreshCw, Sun, ChevronDown, type LucideIcon } from 'lucide-react';
 import { useApp } from '../stores/app';
 import { CloudBilling } from '../components/CloudSubscription';
 import Mascot from '../components/Mascot';
@@ -71,8 +72,9 @@ export default function SettingsView() {
   const { spaceId } = useParams();
   const settingsKey = (useApp(s => s.user?.id) ?? '') + ':' + spaceId;
   const cloud = useApp(s => !!s.spaces.find(space => space.id === spaceId)?.cloud);
-  const owner = useApp(s => s.currentSpaceId === spaceId && s.spaces.some(space => space.id === spaceId && space.role === 'owner'));
-  const grants = useApp(s => s.currentSpaceId === spaceId ? s.spaces.find(space => space.id === spaceId)?.permissions : undefined);
+  const currentSpace = useApp(s => s.currentSpaceId === spaceId ? s.spaces.find(space => space.id === spaceId) : undefined);
+  const owner = currentSpace?.role === 'owner';
+  const grants = currentSpace?.permissions;
   const groups = (cloud ? cloudGroups : communityGroups).map(group => ({
     ...group, items: group.items.filter(([id]) => owner || (id !== 'health' && (id !== 'channels' || grants?.includes('channels')))),
   }));
@@ -136,7 +138,13 @@ export default function SettingsView() {
           </div>
         </nav>
         <section aria-label={title} className="min-w-0 [overflow-wrap:anywhere]">
-          <h2 className="mb-5 hidden text-2xl font-semibold tracking-tight min-[1120px]:block">{title}</h2>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 min-[1120px]:mb-5">
+            <h2 className="hidden text-2xl font-semibold tracking-tight min-[1120px]:block">{title}</h2>
+            {tab === 'providers' && currentSpace && canUseMcp(currentSpace) &&
+              <Link className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-set-accent hover:underline max-[1119px]:mb-2" to="?tab=mcp">
+                Connect an agent with MCP <ArrowRight size={16} aria-hidden />
+              </Link>}
+          </div>
           {tab === 'surfaces' && <SurfacesTab spaceId={spaceId!} />}
           {tab === 'appearance' && <AppearanceTab />}
           {tab === 'skills' && <SkillsSettings />}

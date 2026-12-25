@@ -13,11 +13,13 @@ export function openGuide() {
 interface Props {
   user: User;
   space: Space;
+  guided: boolean;
+  setGuided: (enabled: boolean) => void;
   onSetup: () => void;
   onFinish: (destination?: string, goal?: GuideGoal['id']) => void;
 }
 
-export default function QuickGuide({ user, space, onSetup, onFinish }: Props) {
+export default function QuickGuide({ user, space, guided, setGuided, onSetup, onFinish }: Props) {
   const spaces = useApp(s => s.spaces);
   const paths = useApp(s => s.surfaces.paths);
   const navigate = useNavigate();
@@ -30,7 +32,6 @@ export default function QuickGuide({ user, space, onSetup, onFinish }: Props) {
     setStorageError(!ok);
   }
   const editor = space.role === 'owner' || space.role === 'editor';
-  const [guided, setGuided] = useState(true);
   const role = space.roleNames?.[0]?.name || (space.procedureManager ? 'Manager' : space.role);
   const personal = space.kind === 'personal';
   const teamAvailable = personal && spaces.some(s => s.kind === 'team');

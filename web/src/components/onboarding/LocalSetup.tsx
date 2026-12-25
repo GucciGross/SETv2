@@ -4,6 +4,7 @@ import { useApiResource } from '../../lib/useApiResource';
 import { useApp } from '../../stores/app';
 import { AI_CONNECTION_CHANGED } from '../copilot/voiceCapabilities';
 import LocalGameBuilder from '../LocalGameBuilder';
+import ModelSettings from '../ModelSettings';
 
 interface Props { spaceId: string; onDone: () => void }
 interface LocalServer { kind: 'ollama' | 'lmstudio'; baseUrl: string; models: string[] }
@@ -112,6 +113,7 @@ function Setup({ spaceId, owner, onDone }: Props & { owner: boolean }) {
             </>)}
         </>}
     </section>
+    {owner && <ModelSettings spaceId={spaceId} onboarding />}
     <button type="button" className="set-btn-primary min-h-11 w-full" disabled={saving} onClick={onDone}>Continue to SET</button>
   </div>;
 }

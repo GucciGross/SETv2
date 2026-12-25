@@ -8,7 +8,7 @@ export default function AIConnectionButton({ compact = false }: { compact?: bool
   const navigate = useNavigate();
   const spaceId = useApp(s => s.currentSpaceId);
   return <button type="button" className="set-btn-ghost inline-flex items-center justify-center gap-1.5 min-h-11 min-w-11 shrink-0 text-xs"
-    aria-label="AI connection settings" title="Connect Codex or an LLM; check voice setup" disabled={!spaceId}
+    aria-label="AI connection settings" title="Set up Copilot, providers, voice or an MCP agent" disabled={!spaceId}
     onClick={() => {
       window.dispatchEvent(new Event('set:copilot-reset-input'));
       closeSetCopilot();

@@ -1,6 +1,7 @@
 """Actual shell at phone sizes; synthetic viewport/audio/server, not a physical iPhone test."""
 import json
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright, expect
@@ -151,7 +152,10 @@ with sync_playwright() as p:
             popup.get_by_role('button', name='AI connection settings').first.click()
             expect(popup).not_to_be_visible()
             expect(page.get_by_role('button', name='AI Providers', exact=True)).to_have_attribute('aria-pressed', 'true')
-            setup = page.get_by_role('region', name='Personal Codex connection')
+            agent_link = page.get_by_role('link', name='Connect an agent with MCP')
+            expect(agent_link).to_be_in_viewport()
+            expect(agent_link).to_have_attribute('href', re.compile(r'/settings\?tab=mcp$'))
+            setup = page.get_by_role('region', name='Codex in SET Copilot')
             expect(setup).to_be_visible()
             expect(setup.locator('pre')).to_be_hidden()
             setup.get_by_text('Server setup', exact=True).click()
@@ -164,7 +168,7 @@ with sync_playwright() as p:
             # Enabling/rechecking the deployment reveals existing official sign-in.
             mode['codex'] = 'enabled'
             setup.get_by_role('button', name='Recheck Codex').click()
-            card = page.get_by_role('region', name='Codex · Sign in with ChatGPT')
+            card = page.get_by_role('region', name='Codex in SET Copilot')
             checkbox = card.get_by_role('checkbox', name='Use Codex for my Copilot')
             expect(checkbox).to_be_visible()
             expect(card).to_contain_text('workspace content to OpenAI')

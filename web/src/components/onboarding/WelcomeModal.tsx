@@ -1,17 +1,17 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, GraduationCap, HardDrive, MessageCircle, Users, Wrench } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, GraduationCap, HardDrive, MessageCircle, Plug, Users, Wrench } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useApiResource } from '../../lib/useApiResource';
 import { useApp, type Space, type User } from '../../stores/app';
+import { canUseMcp } from '../../lib/workspaceNavigation';
 import { startTour } from '../../lib/tour';
 import { toast } from '../Toast';
 import QuickGuide from './QuickGuide';
 import { setGuideGoal } from './GuideSteps';
 import type { GuideGoal } from '../../lib/guideGoals';
 import CodexSettings from '../copilot/CodexSettings';
-import ModelSettings from '../ModelSettings';
 import LocalSetup from './LocalSetup';
 
 const starters = [
@@ -30,6 +30,7 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
   const canEdit = role === 'owner' || role === 'editor';
   const offerStarter = canEdit && !user.onboarding?.seededSpaces?.includes(spaceId);
   const [step, setStep] = useState<Step>('guide');
+  const [guided, setGuided] = useState(true);
   const [picked, setPicked] = useState<Starter>();
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<'starter' | 'welcome'>();
@@ -105,11 +106,15 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
   const heading = 'set-display text-[1.75rem] sm:text-[2rem] focus:outline-none';
   const choice = 'group flex w-full items-center gap-3 rounded-xl border border-set-border p-3.5 text-left motion-safe:transition-colors hover:border-set-accent/70 hover:bg-set-panel2/60';
   const options = [
-    ...(personal ? [{ icon: MessageCircle, name: 'Sign in with ChatGPT', detail: 'Personal Copilot chats through Codex.', action: () => setStep('chatgpt') }] : []),
+    ...(canUseMcp(space) ? [{
+      icon: Plug, name: 'Connect an agent', detail: 'Codex CLI, Claude Code or another MCP app.',
+      action: () => { goal.current = guided ? 'agent' : undefined; void finish(picked, '/settings?tab=mcp'); },
+    }] : []),
+    ...(personal ? [{ icon: MessageCircle, name: 'Sign in with ChatGPT', detail: 'Use Codex in SET Copilot.', action: () => setStep('chatgpt') }] : []),
     ...(canEdit ? [{ icon: HardDrive, name: 'Use a local model', detail: role === 'owner'
-      ? 'Game drafts or team chat on your server.'
-      : 'Connect Ollama or LM Studio for workspace chat.', action: () => setStep('local') }] : []),
-    { icon: BookOpen, name: 'Continue without AI', detail: 'You can still use lessons, games and quizzes.', action: () => void finish() },
+      ? 'Search, practice games or workspace chat.'
+      : 'Workspace chat with Ollama or LM Studio.', action: () => setStep('local') }] : []),
+    { icon: BookOpen, name: 'Continue without AI', detail: 'Set up AI later in Settings.', action: () => void finish() },
   ];
 
   return <dialog ref={dialog} aria-labelledby={step === 'chatgpt' ? 'personal-codex-heading' : 'welcome-heading'}
@@ -124,7 +129,8 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
     }}>
     <div className="p-4 sm:p-7">
       <fieldset key={step} disabled={saving || !!failed} className="set-onboarding-step min-w-0">
-        {step === 'guide' && <QuickGuide user={user} space={space} onSetup={() => setStep(offerStarter ? 'starter' : 'choose')}
+        {step === 'guide' && <QuickGuide user={user} space={space} guided={guided} setGuided={setGuided}
+          onSetup={() => setStep(offerStarter ? 'starter' : 'choose')}
           onFinish={(destination, id) => { goal.current = id; void finish(null, destination); }} />}
         {(step === 'local' || step === 'choose' || step === 'starter') && (
           <button type="button" onClick={back} className="-mt-2 mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-set-dim hover:text-set-text">
@@ -162,11 +168,7 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
         </>}
         {step === 'choose' && <>
           <h2 id="welcome-heading" tabIndex={-1} className={heading}>AI setup</h2>
-          <p className="mb-5 mt-2 text-sm text-set-dim">Optional. You can set this up later in Settings.</p>
-          <div className="space-y-2.5">
-            {role==='owner' && <ModelSettings key={spaceId} spaceId={spaceId} onboarding/>}
-            {codex.loading && <p role="status" className="text-sm text-set-dim">Checking ChatGPT availability…</p>}
-            {codex.error && <button type="button" className="set-btn min-h-11" onClick={codex.reload}>Retry ChatGPT availability check</button>}
+          <div className="mt-4 space-y-2.5">
             {options.map(({ icon: Icon, name, detail, action }, index) => (
               <button key={name} type="button" aria-label={name} aria-describedby={'welcome-option-' + index} onClick={action} className={choice}>
                 <Icon size={21} className="shrink-0 text-set-accent" />
@@ -177,12 +179,13 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
                 <ChevronRight size={17} className="shrink-0 text-set-dim group-hover:text-set-text" />
               </button>
             ))}
+            {codex.loading && <p role="status" className="text-sm text-set-dim">Checking ChatGPT availability…</p>}
+            {codex.error && <button type="button" className="set-btn min-h-11" onClick={codex.reload}>Retry ChatGPT availability check</button>}
           </div>
         </>}
         {step === 'chatgpt' && <CodexSettings onboarding={{ back, backRef: codexBack, done: () => void finish() }} />}
         {step === 'local' && canEdit && <>
           <h2 id="welcome-heading" tabIndex={-1} className={heading}>Use a local model</h2>
-          {role === 'owner' && <p className="mt-2 text-sm text-set-dim">Set up game drafts, workspace chat or both.</p>}
           <div className="mt-5"><LocalSetup spaceId={spaceId} onDone={() => void finish()} /></div>
         </>}
       </fieldset>
@@ -192,7 +195,7 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
         <div className="flex flex-wrap gap-2">
           <button type="button" className="set-btn-primary min-h-11" onClick={() => void finish(picked, pending.current)}>Try again</button>
           {failed === 'welcome' && <button type="button" className="set-btn min-h-11" onClick={() => leave(pending.current)}>Continue for now</button>}
-          {failed === 'starter' && <button type="button" className="set-btn min-h-11" onClick={() => { setPicked(undefined); void finish(null); }}>Skip starter pages</button>}
+          {failed === 'starter' && <button type="button" className="set-btn min-h-11" onClick={() => { setPicked(undefined); void finish(null, pending.current); }}>Skip starter pages</button>}
         </div>
       </div>}
     </div>

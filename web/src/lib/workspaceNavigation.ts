@@ -59,8 +59,12 @@ export function workspaceTitle(path: string, search: string) {
 
 type Access = Pick<Space, 'role' | 'permissions'>;
 
-export function canAskAcrossSources({ role, permissions }: Access) {
-  return role === 'owner' || !permissions || permissions.some(p => p === 'mcpUse' || p === 'aiUse');
+export function canUseMcp({ role, permissions }: Access) {
+  return role === 'owner' || !permissions || permissions.includes('mcpUse');
+}
+
+export function canAskAcrossSources(space: Access) {
+  return canUseMcp(space) || !!space.permissions?.includes('aiUse');
 }
 
 export function connectionNavigation({ role, permissions }: Access, requested: string | null) {

@@ -44,7 +44,11 @@ Missing flags, unknown modes and `cloud` deny access.
 
 ## Connect your account
 
-1. Open **Settings → AI Providers**. If sign-in is off, see **Server setup**. After the operator enables it, select **Recheck Codex**.
+To use SET from Codex CLI, open **Connections → Agents** and follow [MCP setup](../README.md#connect-agents-with-mcp).
+
+For Codex in SET Copilot, use the steps below.
+
+1. Open **Settings → AI Providers → Codex in SET Copilot**. If sign-in is off, see **Server setup**. After the operator enables it, select **Recheck Codex**.
 2. Select **Sign in with ChatGPT**, then **Continue with ChatGPT**. Enter the code only on the official sign-in page. You may need to enable device codes in ChatGPT security settings or ask your workspace administrator.
 3. Return to SET. When the status reads **Connected**, select **Use Codex for my Copilot**. This changes only your account.
 

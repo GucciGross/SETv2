@@ -124,7 +124,7 @@ export default function CodexSettings({ onboarding }: {
     <ArrowLeft size={16} /> {status?.login ? 'Cancel and go back' : 'Back'}
   </button>;
   const title = <h2 id="personal-codex-heading" tabIndex={setup ? -1 : undefined}
-    className={setup ? 'set-display text-[1.75rem] focus:outline-none' : 'font-semibold text-set-text'}>Codex · Sign in with ChatGPT</h2>;
+    className={setup ? 'set-display text-[1.75rem] focus:outline-none' : 'font-semibold text-set-text'}>Codex in SET Copilot</h2>;
 
   if (setup && !available) return <>
     {back}{title}
@@ -135,7 +135,7 @@ export default function CodexSettings({ onboarding }: {
   </>;
   if (!loading && !error && !available && !['self-hosted', 'unconfigured'].includes(deploymentMode)) return null;
   if (!available) return <section className="set-card p-4 mb-5" aria-labelledby="codex-setup-heading">
-    <h2 id="codex-setup-heading" className="font-semibold">Personal Codex connection</h2>
+    <h2 id="codex-setup-heading" className="font-semibold">Codex in SET Copilot</h2>
     {loading ? <p role="status" className="mt-2 text-sm text-set-dim">Checking this deployment…</p> : <>
       {error ? <p role="alert" className="mt-2 text-sm text-set-err">{error}</p> : <>
         <p className="mt-2 text-sm text-set-dim">ChatGPT sign-in is off. Ask your server operator to enable Codex.</p>
@@ -163,7 +163,7 @@ export default function CodexSettings({ onboarding }: {
         Copilot sends your prompts and relevant workspace content to OpenAI. Workspace permissions and approvals still apply.
       </p>
       <p className="mb-3 text-xs text-set-dim">
-        Only connect on a server you trust. This self-host stores your credentials in a private Codex directory for your account.
+        Only sign in on a server you trust. SET stores your credentials in your account’s private Codex directory.
       </p>
       {status?.account && <p className="text-sm text-set-text mb-3">{status.account.email}{status.account.planType ? ` · ${status.account.planType}` : ''}</p>}
       {status?.login ? (

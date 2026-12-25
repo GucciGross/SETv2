@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { drawerPosition, drawerWidth, workspaceScreen, workspaceSection, workspaceTitle } from './workspaceNavigation';
+import { canAskAcrossSources, canUseMcp, drawerPosition, drawerWidth, workspaceScreen, workspaceSection, workspaceTitle } from './workspaceNavigation';
 
 describe('workspace navigation', () => {
+  it('distinguishes a personal Copilot from permission to connect an external agent', () => {
+    const chat = { role: 'viewer' as const, permissions: ['aiUse'] };
+    expect(canAskAcrossSources(chat)).toBe(true);
+    expect(canUseMcp(chat)).toBe(false);
+    expect(canUseMcp({ role: 'editor', permissions: [] })).toBe(false);
+    expect(canUseMcp({ role: 'viewer', permissions: ['mcpUse'] })).toBe(true);
+    expect(canUseMcp({ role: 'owner', permissions: [] })).toBe(true);
+    expect(canUseMcp({ role: 'viewer' })).toBe(true);
+  });
+
   it('keeps detail views in their collections without showing internal identifiers', () => {
     expect(workspaceSection('notebook/private-id/deck/other-id')).toBe('notebooks');
     expect(workspaceSection('db/123')).toBe('databases');

@@ -35,6 +35,8 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         user['onboarding']['checklistHidden'] = True
     if flow == 'bot':
         user['mascot'] = None
+    if flow == 'chat-only':
+        spaces[0]['permissions'] = ['aiUse']
     if flow == 'manager':
         spaces[0]['procedureManager'] = True
     account = {'connected': False, 'selected': False, 'busy': False, 'account': None,
@@ -48,6 +50,8 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         if url.netloc != urlparse(base).netloc:
             return route.abort()
         path = url.path
+        if path.startswith('/.well-known/'):
+            return route.fulfill(status=503)
         if not path.startswith('/api/'):
             return route.continue_()
         if req.method != 'GET':
@@ -93,6 +97,11 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
                 return route.fulfill(json={'databases': [dict(id='starter-db', name='Planning', row_count=1)]})
         if path == f'/api/spaces/{space}/alignment':
             return route.fulfill(json=dict(procedures=[], canReport=True, canAssign=False))
+        if path == f'/api/spaces/{space}/intelligence':
+            return route.fulfill(json=dict(owner=True, enabled=False, state=dict(status='disabled')))
+        if path == f'/api/spaces/{space}/intelligence/models':
+            return route.fulfill(json=dict(providers=[], local=dict(cpu=2, recommendation='both',
+                models=dict(embedding='local-embed', reranking='local-rank'))))
         if path == builder:
             return route.fulfill(json=game)
         if path == scan:
@@ -100,6 +109,8 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
                 {'kind': 'ollama', 'baseUrl': 'http://ollama:11434', 'models': ['sample', 'sample', 'sample:cloud', 'embed']},
                 {'kind': 'lmstudio', 'baseUrl': 'http://localhost:1234', 'models': ['chat-local']},
             ]})
+        if path == f'/api/spaces/{space}/mcp/mine':
+            return route.fulfill(json=dict(mcpEnabled=True, connections=[]))
         if path == '/api/codex/capabilities':
             return route.fulfill(json={'available': available, 'personalOnly': True, 'deploymentMode': 'self-hosted'})
         if path == '/api/codex/account':
@@ -205,6 +216,11 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         assert not errors, errors
         page.close()
         return
+    if flow == 'agent':
+        dialog.get_by_label('Show steps as I go').uncheck()
+        choose('AI setup')
+        choose('Back')
+        expect(dialog.get_by_label('Show steps as I go')).not_to_be_checked()
     choose('AI setup' if role == 'viewer' else 'Starter pages & AI')
     if flow == 'team':
         team = dialog.get_by_role('button', name='Team onboarding')
@@ -225,14 +241,25 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
     expect(dialog.get_by_role('heading', name='AI setup')).to_be_focused()
     expect(dialog.get_by_text('Checking ChatGPT availability…')).to_be_hidden()
     expect(button('Continue without AI')).to_be_visible()
+    expect(button('Connect an agent')).to_have_count(int(flow != 'chat-only'))
     expect(button('Sign in with ChatGPT')).to_have_count(int(available))
     expect(button('Use a local model')).to_have_count(int(role != 'viewer'))
     expect(dialog.get_by_role('button', name=re.compile(r'SET Cloud|API key|install', re.I))).to_have_count(0)
     expect(dialog.locator('input')).to_have_count(0)
     fits()
     assert not writes and scan not in reads and '/api/codex/account' not in reads, (writes, reads)
+    assert f'/api/spaces/{space}/intelligence/models' not in reads
 
-    if flow == 'cancel':
+    if flow == 'agent':
+        expect(button('Connect an agent')).to_have_accessible_description(re.compile('Codex CLI.*MCP'))
+        if folder := os.environ.get('SET_DESIGN_SCREENSHOTS'):
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(Path(folder) / 'ai-options-320.png'), animations='disabled')
+        choose('Connect an agent')
+        page.wait_for_url(f'**/app/space/{space}/settings?tab=mcp')
+        expect(page.get_by_role('region', name='Connect an agent')).to_be_visible()
+        expect(page.get_by_role('complementary', name='Step-by-step guide')).to_have_count(0)
+    elif flow == 'cancel':
         choose('Sign in with ChatGPT')
         choose('Sign in with ChatGPT')
         expect(dialog.get_by_text('TEST-1234', exact=True)).to_be_visible()
@@ -242,7 +269,9 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         writes.clear()
         choose('Continue without AI')
     elif flow == 'game':
+        expect(button('Continue without AI')).to_be_in_viewport()
         choose('Use a local model')
+        expect(button('Enable SET Local')).to_be_visible()
         expect(button('Install & use Sample')).to_be_visible()
         assert scan not in reads and not writes, (reads, writes)
         choose('Install & use Sample')
@@ -253,7 +282,7 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         choose('Continue to SET')
     elif flow == 'codex':
         choose('Sign in with ChatGPT')
-        expect(dialog.get_by_role('heading', name='Codex · Sign in with ChatGPT')).to_be_visible()
+        expect(dialog.get_by_role('heading', name='Codex in SET Copilot')).to_be_visible()
         assert not writes, writes
         choose('Sign in with ChatGPT')
         expect(dialog.get_by_text('TEST-1234', exact=True)).to_be_visible()
@@ -493,6 +522,8 @@ with sync_playwright() as p:
     exercise(browser, 'editor', flow='local')
     exercise(browser, 'owner', mobile=True, flow='game')
     exercise(browser, 'viewer', flow='cancel')
+    exercise(browser, 'viewer', mobile=True, flow='agent')
+    exercise(browser, 'viewer', flow='chat-only')
     exercise(browser, 'viewer', mobile=True, available=False)
     exercise(browser, 'viewer', mobile=True)
     browser.close()

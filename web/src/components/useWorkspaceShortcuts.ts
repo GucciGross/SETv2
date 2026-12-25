@@ -3,6 +3,7 @@ import {
   BookOpen, Bot, Compass, Cpu, FileText, GraduationCap, Home, Inbox, KeyRound, ListTodo, Network,
   HeartPulse, Plug, Settings, Workflow, type LucideIcon,
 } from 'lucide-react';
+import { canAskAcrossSources, canUseMcp } from '../lib/workspaceNavigation';
 import { matchesShortcut } from '../lib/workspaceSearch';
 import { useApp } from '../stores/app';
 import { customizeBot } from './BotCustomizer';
@@ -33,7 +34,7 @@ export function useWorkspaceShortcuts(spaceId: string, query: string) {
   add(Home, 'Home', '', 'dashboard recent work start');
   add(Inbox, 'Inbox', '/inbox', 'notifications approvals mentions alerts unread updates');
   add(Workflow, 'Workflows', '/workflows', 'run plan checklist daily brief');
-  if (space && (space.role === 'owner' || !space.permissions || space.permissions.some(p => p === 'aiUse' || p === 'mcpUse'))) {
+  if (space && canAskAcrossSources(space)) {
     add(Bot, 'Ask across sources', '/workflows?view=agent', 'compare pages notebooks reading list agent handoff');
   }
   add(ListTodo, 'My Tasks', '/tasks', 'assignments assigned due next task to-do todo');
@@ -51,7 +52,7 @@ export function useWorkspaceShortcuts(spaceId: string, query: string) {
   add(Compass, 'Quick guide and tour', openGuide, 'help onboarding replay welcome getting started walkthrough');
   add(BookOpen, 'Search help', '/docs', 'documentation docs manual user guide instructions troubleshooting');
   add(Bot, 'Customize bot and mascot', customizeBot, 'my bots avatar pet look costume wardrobe change name');
-  if (space && (space.role === 'owner' || !space.permissions || space.permissions.includes('mcpUse'))) {
+  if (space && canUseMcp(space)) {
     add(Plug, 'Connect an agent with MCP', '/settings?tab=mcp', 'connections agents setup codex claude cursor hermes');
   }
   if (space && (space.role === 'owner' || !space.permissions || space.permissions.includes('contentApi'))) {

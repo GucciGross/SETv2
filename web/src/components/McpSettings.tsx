@@ -7,7 +7,7 @@ import { Activity, ScrollText, KeyRound, Ban } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip } from './DitherChart';
 import { useApp, type Space } from '../stores/app';
 import { accessLabel } from '../lib/connectionSetup';
-import { connectionNavigation } from '../lib/workspaceNavigation';
+import { canUseMcp, connectionNavigation } from '../lib/workspaceNavigation';
 import { useApiResource } from '../lib/useApiResource';
 import MemoryLinks from './MemoryLinks';
 import AgentMemorySetup from './AgentMemorySetup';
@@ -30,7 +30,7 @@ function Connections({ space }: { space: Space }) {
   const canEdit = owner || role === 'editor';
   const { links, current: [view] } = connectionNavigation(space, search.get('connect'));
   const mine = useConnections(view === 'access' || view === 'agents' ? spaceId : null);
-  const mcp = owner || !grants || grants.includes('mcpUse');
+  const mcp = canUseMcp(space);
   const content = owner || !grants || grants.includes('contentApi');
 
   return <div className="min-w-0">

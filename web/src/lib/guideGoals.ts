@@ -1,4 +1,5 @@
 import type { Space } from '../stores/app';
+import { canUseMcp } from './workspaceNavigation';
 
 export type GuideStep = { title: string; to: string; hint: string };
 export type GuideGoal = {
@@ -43,7 +44,7 @@ export function guideGoals(space: Space, paths: boolean): GuideGoal[] {
       inbox, home,
     ] } : { id: 'notebooks', label: 'Explore notebooks', steps: [books, read, home] });
   }
-  if (!space.permissions || can('mcpUse')) list.push({ id: 'agent', label: !space.permissions || can('contentApi') ? 'Connect an agent or script' : 'Connect an agent', steps: [
+  if (canUseMcp(space)) list.push({ id: 'agent', label: !space.permissions || can('contentApi') ? 'Connect an agent or script' : 'Connect an agent', steps: [
     { title: 'Connections & MCP', to: '/settings?tab=mcp', hint: 'Copy the setup request into your agent, or select your app for manual setup. Sign in yourself.' },
     access, tryTask,
   ] });

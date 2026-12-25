@@ -135,11 +135,12 @@ Save a private draft and resume it from **My drafts**. **Review & share** create
 
 Open **Quick guide → Starter pages & AI** to choose a starter kit or **Skip starter pages**. If you see **AI setup**, open it directly. Available options depend on your role and server.
 
+- **Connect an agent** opens [MCP setup](#connect-agents-with-mcp) for Codex CLI, Claude Code and other clients. Sign in to SET from your client.
 - **Sign in with ChatGPT** connects your own Copilot on an eligible self-hosted installation. Sign in on OpenAI’s page, then select **Use Codex for my Copilot**.
-- **Use a local model** lets owners set up the game builder in approved workspaces. Owners and editors can select **Find local models** to discover Ollama or LM Studio, then choose whether to enable chat for everyone. Installing a game model leaves chat settings alone.
+- **Use a local model** lets owners enable local search and configure the game builder where available. Owners and editors can select **Find local models** to connect Ollama or LM Studio for workspace chat. A game model does not change the chat settings.
 - **Continue without AI** skips new connections, model downloads and discovery. You can still import documents, make games and schedule practice. Existing connections stay as they are.
 
-Select **Review setup** on the dashboard to revisit the choices. Use **Settings → AI Providers** to change an existing connection. Each feature has separate permissions and usage limits.
+Select **Review setup** on the dashboard to revisit the choices. Use **Connections → My access** to review agent permissions. Use **Settings → AI Providers** to change Copilot or workspace models. Each feature has separate permissions and usage limits.
 
 | What you want | Where to configure it | Who uses it |
 | --- | --- | --- |
@@ -205,7 +206,7 @@ For files stored only on your computer, **Choose local folder** syncs while SET 
 
 Connect an MCP client with read-only access and open **Connections → Agents → Use SET as agent memory**. Try asking “When is the project due? Check the latest meeting notes and link to the page.”
 
-Choose **Enable SET Local** during onboarding for bundled CPU embeddings and reranking. The image build downloads two pinned model files. Choose separate providers in **Settings → Intelligence**. See the [answer and status API](docs/SET_INTELLIGENCE.md#versioned-api).
+Choose **Use a local model → Enable SET Local** during setup for bundled CPU embeddings and reranking. The image build downloads two pinned model files. Choose separate providers in **Settings → Intelligence**. See the [answer and status API](docs/SET_INTELLIGENCE.md#versioned-api).
 
 Open **Home → SET Intelligence** for ranked evidence, conflict warnings and a page review queue. Copilot and MCP clients can call `search_intelligence` and MCP clients can call `review_knowledge`. See [SET Intelligence](docs/SET_INTELLIGENCE.md) for model setup, source access and evaluation.
 

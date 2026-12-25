@@ -1,6 +1,15 @@
 # SET Intelligence
 
-Open **Home → SET Intelligence** to search. Try a phrase such as “safety training” and compare numbered passages. On iPhone open **Home → SET Intelligence** or use **Search all workspace knowledge** from the Library. The page title filter stays available. **Ask** answers from shared knowledge with numbered citations. **Search** shows matching passages, ranking reasons and revision feedback. **Review** lists items that may need maintenance. **Index** shows progress and, for owners, usage and model settings. Pull down to refresh. See [pairing permissions](SET_CONNECT.md#pair-an-iphone) for trusted phones. Search requires a connection. The demo and legacy phone fixture do not call the engine.
+Open **Home → SET Intelligence**. Search for a phrase such as "safety training". Search needs a connection.
+
+- **Search** shows matching passages. Open **Details and feedback** to see why a passage matched. Check for a **Superseded revision** warning before you use it.
+- **Ask** returns an answer from shared knowledge. Open a numbered source to check its wording.
+- **Review duplicates and stale pages** lists pages that may need work.
+- **Search index** shows progress. Owners can also see usage.
+
+On iPhone, use **Home → SET Intelligence** or **Search all workspace knowledge** in the Library. You can still filter by page title. **Review** lists maintenance items. **Index** shows progress and model settings for owners. Pull down to refresh.
+
+See [pairing permissions](SET_CONNECT.md#pair-an-iphone) for trusted phones. The demo and legacy phone fixture do not use the search engine.
 
 ## What is searchable
 
@@ -23,11 +32,24 @@ Check the full rule, including exceptions, with `read_page`. Cite the returned a
 
 Plain PostgreSQL works. The Docker PostgreSQL image also supports pgvector. The migration selects the available cosine implementation. Shared search combines literal matches, English full-text ranks, title and phrase matches, optional semantic similarity, revision reviews, inbound links, recency and feedback. A bounded shortlist is reranked. This is an exact scan with a shortlist, so benchmark large libraries before deployment.
 
-On self-hosted Docker, choose **Enable SET Local** during onboarding or in **Settings → Intelligence**. The image bundles the CPU versions of all-MiniLM-L6-v2 and ms-marco-MiniLM-L-6-v2. The image build downloads pinned model files and checks their SHA-256 digests. See intelligence-local/NOTICE and LICENSE. The inference container has no public port and runs on an internal Docker network. It has a 1 GiB memory limit. On smaller CPU allocations onboarding recommends embeddings alone. The bundled models target English. There is no bundled text generator.
+On a self-hosted Docker server, open **Settings → Intelligence** and select **Enable SET Local**. During setup, owners can also find this option under **Use a local model**. Select **Try search** in Settings to check the results.
+
+The image includes CPU versions of `all-MiniLM-L6-v2` and `ms-marco-MiniLM-L-6-v2`. The build downloads pinned model files and checks their SHA-256 digests. See [NOTICE](../intelligence-local/NOTICE) and [LICENSE](../intelligence-local/LICENSE). The inference container runs on an internal Docker network with no public port and a 1 GiB memory limit.
+
+SET recommends embeddings alone for smaller CPU allocations. The bundled models target English. Answers quote sources. The image has no text generator.
 
 Local-only mode constrains Intelligence search, reranking, scoped retrieval and the Ask API to bundled inference and source quotations. It skips bound RAGFlow retrieval. Other chat, Copilot, transcription, import and integration settings still apply. An external agent receives the evidence that it requests.
 
-To mix providers, register them under **Settings → AI Providers**, then open **Settings → Intelligence** and turn off the bundled-only checkbox. Pick each model independently. Use **Find installed Ollama and LM Studio models** for local discovery. Selecting a discovered model creates a workspace provider without replacing default chat. Choose **Test models** for synthetic probes, then **Save and index**. The provider for each role sees the shared data required by that role. Pricing is optional. The token estimate uses four characters per token and a 25% allowance for overlapping text. It excludes chat and reranking fees. A managed deployment can expose its existing SET Cloud provider and set GATEWAY_EMBED_MODEL to a supported model in its gateway pricing configuration. Managed usage requires an active gateway and credits.
+To use other models, open **Settings → AI Providers** and connect a provider.
+
+1. Open **Settings → Intelligence → Search models**. Clear **Use only SET Local models** if selected.
+2. Choose each provider and model. On a self-host, you can also select **Find Ollama or LM Studio models**. When you add a model, SET saves a workspace provider and keeps the default chat provider.
+3. Select **Test models** to send sample requests. Check the results beside the button.
+4. Select **Save and index**. Each provider receives the shared data that its task requires.
+
+Pricing is optional. The estimate assumes four characters per token and adds 25% for overlapping text. It excludes chat and reranking fees.
+
+A managed deployment can use its existing SET Cloud provider. Set `GATEWAY_EMBED_MODEL` to a supported model in the gateway pricing configuration. Managed usage needs an active gateway and credits.
 
 The provider must accept POST /embeddings under its configured base URL, returning one embedding per input in data. Optional POST /rerank receives model, query, documents and top_n. It must return results with index and relevance_score for each passage. Use a trusted endpoint reachable by the SET server. Configure the URL at the provider's API root, including /v1 if needed. When a model is unavailable, shared retrieval can still show lexical results.
 

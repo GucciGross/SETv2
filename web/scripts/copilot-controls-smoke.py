@@ -96,7 +96,7 @@ with sync_playwright() as p:
                 expect(mic).to_be_enabled()
             if settings:
                 open_ai_providers(page)
-                card = page.get_by_role('region', name='Codex · Sign in with ChatGPT')
+                card = page.get_by_role('region', name='Codex in SET Copilot')
                 if name in ('voice-settings', 'voice-catalog-unavailable'):
                     voice_card = page.get_by_role('region', name='Voice setup')
                     expect(voice_card).to_be_visible()
