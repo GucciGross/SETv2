@@ -1,9 +1,32 @@
+import { Check, Copy } from 'lucide-react';
+import courier from '../scenery/courier.png';
+import { useCopyText } from './useCopyText';
 import { active, type Work } from './useAssignments';
 import Snippet from './Snippet';
 import SelectedSources from './SelectedSources';
 
+function Delivered({ reply }: { reply: string }) {
+  const { code, status, copy } = useCopyText(reply);
+  return <div className="mt-3 rounded-xl bg-set-panel2/70 px-4 pb-4 pt-1 leading-relaxed [overflow-wrap:anywhere]">
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2 border-b border-dashed border-set-border pb-1">
+      <p className="inline-flex min-h-11 items-center gap-2 font-semibold">
+        <img src={courier} alt="" width={50} height={31} className="w-10 [image-rendering:pixelated]"/>
+        Agent reply
+      </p>
+      <button type="button" className="inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline"
+        onClick={copy} aria-label="Copy reply">
+        {status === 'copied' ? <Check size={16} aria-hidden/> : <Copy size={16} aria-hidden/>}
+        <span aria-live="polite">{status === 'copied' ? 'Copied' : 'Copy reply'}</span>
+      </button>
+    </div>
+    <span ref={code} className="block select-text whitespace-pre-wrap" aria-live="polite">{reply}</span>
+    {status === 'manual' && <p className="mt-2 text-set-dim" role="status">Copy the selected reply manually.</p>}
+  </div>;
+}
+
 export function AgentReply({ item }: { item: Work }) {
   if (!item.reply) return null;
+  if (item.state === 'completed') return <Delivered key={item.id + ':' + item.version} reply={item.reply}/>;
   return <div className="mt-3 rounded-xl bg-set-panel2/70 px-4 py-3 leading-relaxed">
     <p className="font-semibold">{active(item) ? 'Agent update' : 'Agent reply'}</p>
     <p aria-live="polite" className="mt-1 whitespace-pre-wrap">{item.reply}</p>
@@ -23,11 +46,11 @@ export function AgentPrompt({ item }: { item: Work }) {
   </>;
 }
 
-export default function AssignmentDetails({ item, canPrompt }: { item: Work; canPrompt: boolean }) {
+export default function AssignmentDetails({ item, canPrompt, agent }: { item: Work; canPrompt: boolean; agent?: string }) {
   const instructions = item.instructions !== item.summary && <p className="mt-2 whitespace-pre-wrap">{item.instructions}</p>;
   return <div className="text-sm [overflow-wrap:anywhere]">
     <AgentReply item={item}/>
-    <SelectedSources sources={item.links}/>
+    <SelectedSources sources={item.links} agent={canPrompt && item.state === 'completed' ? agent : undefined}/>
     {item.reply || item.links?.length ? instructions && <details>
       <summary className="min-h-11 cursor-pointer py-3 font-medium">Original instructions</summary>
       {instructions}

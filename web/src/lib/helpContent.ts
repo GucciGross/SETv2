@@ -54,7 +54,7 @@ Press **Ctrl+K** or **⌘ K**, or use the search icon. Search for **onboarding**
 3. Sign in yourself. Check the app, return address and workspace. Start with **Read only** and leave private drafts off.
 4. Match the installation ID from \`get_agent_permissions\` to **My access**. If you have several connections with the same name, check the ID before you use one.
 
-**Check address** tests the sign-in endpoint from SET. A loopback address works only from that computer. For an approved remote setup, open **Settings → Remote access**. Check the operator and wait for **Online**. Browser and MCP access are both needed for **Copy remote setup request**.
+**Check address** tests agent sign-in from this browser. If the check fails, choose **Try again**. **Server details** shows what to check with your admin. A loopback address works only from that computer. For an approved remote setup, open **Settings → Remote access**. Check the operator and wait for **Online**. Browser and MCP access are both needed for **Copy remote setup request**.
 
 ### Run a quick task
 
@@ -69,6 +69,8 @@ Choose **Assign to agent** on Home or in Inbox. If available, **Can you edit pag
 If you signed in again, check the installation ID in **My access**. Older connections stay active until you disconnect them.
 
 The agent must check its SET inbox. If it waits, choose **Copy agent prompt** and paste it into the agent. Open one of your two latest requests on Home or see all replies in **Inbox → Agent work**. If sending fails, retry the same assignment. Cancelling cannot reverse completed changes.
+
+Use **Copy reply** to copy just the answer. **New question** opens a blank draft with the same sources. SET checks which agents can answer. If a page changed or a source is unavailable, choose the sources again.
 
 To preview one request, choose **Quick task → Find my next assignment**. The agent sees its own work in progress first, then the nearest deadline. The lookup leaves the request unchanged.
 

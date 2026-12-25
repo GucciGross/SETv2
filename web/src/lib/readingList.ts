@@ -1,21 +1,36 @@
 import { z } from 'zod';
-import { assignees, maxQuestion, questionSource, type QuestionSource } from './sourceQuestion';
+import { assignees, maxQuestion, questionSource, type QuestionSource, type Selection } from './sourceQuestion';
+
+export const sourceLimit = 5;
+const kind = z.enum(['page', 'notebook']);
+const reference = z.object({ kind, id: z.uuid() });
+export const refKey = (ref: Pick<QuestionSource, 'kind' | 'id'>) => ref.kind + ':' + ref.id;
 
 // Navigation can suggest a destination. Only the server's response to the
 // actual selection determines which installations can receive the question.
 export const sourceShortcut = z.object({
   questionAgent: z.uuid(),
-  questionKinds: z.array(z.enum(['page', 'notebook'])).min(1).max(2),
-});
+  questionKinds: z.array(kind).min(1).max(2),
+  questionSources: z.array(reference).min(1).max(sourceLimit).optional(),
+}).refine(({ questionKinds, questionSources: refs }) => !refs ||
+  (new Set(refs.map(refKey)).size === refs.length && refs.every(r => questionKinds.includes(r.kind))));
 
-export const sourceLimit = 5;
+// Reuse a whole selection, never a partial one. Leave all titles, text, URLs
+// and the earlier agent response out of the browser's navigation state.
+export function reuseSources(agent: string | undefined, sources: Selection[]) {
+  if (!agent || sources.some(source => source.unavailable || source.changed)) return;
+  return sourceShortcut.safeParse({
+    questionAgent: agent, questionKinds: [...new Set(sources.map(s => s.kind))],
+    questionSources: sources,
+  }).data;
+}
+
 export const formats = {
   compare: 'Compare the sources. Separate common ground, differences and missing evidence.',
   summary: 'Write a short summary with the key points grouped by source.',
   checklist: 'Draft a checklist. Preserve the order of steps, requirements and exceptions.',
 };
 export type Format = keyof typeof formats;
-export const refKey = (ref: Pick<QuestionSource, 'kind' | 'id'>) => ref.kind + ':' + ref.id;
 export const readingQuery = (spaceId: string, refs: QuestionSource[]) =>
   '/spaces/' + spaceId + '/mcp/reading-list?refs=' + encodeURIComponent(refs.map(refKey).join(','));
 

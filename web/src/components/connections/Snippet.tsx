@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCopyText } from './useCopyText';
 import { Check, Copy } from 'lucide-react';
 
 /** Only public addresses and templates belong here. Never render an API key. */
@@ -12,28 +12,7 @@ export default function Snippet({ value, label, onCopy, preview }: {
 function CopyBlock({ value, label, onCopy, preview }: {
   value: string; label: string; onCopy?: () => void; preview?: boolean;
 }) {
-  const details = useRef<HTMLDetailsElement>(null);
-  const code = useRef<HTMLElement>(null);
-  const [status, setStatus] = useState<'idle' | 'copied' | 'manual'>('idle');
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      if (!code.current) return;
-      setStatus('copied');
-      onCopy?.();
-    } catch {
-      if (details.current) details.current.open = true;
-      if (code.current) {
-        const range = document.createRange();
-        range.selectNodeContents(code.current);
-        const selection = window.getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-      }
-      setStatus('manual');
-    }
-  }
+  const { details, code, status, copy } = useCopyText(value, onCopy);
 
   if (preview) return <div className="mt-4 min-w-0">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

@@ -21,6 +21,10 @@ def exercise(browser, width, owner):
     page.route_web_socket('**/*', lambda socket: None)
     page.add_init_script("localStorage.setItem('set_token', 'test-only')")
     page.add_init_script("localStorage.setItem('set_theme', '" + ('light' if owner else 'dark') + "')")
+    page.add_init_script("""Object.defineProperty(navigator, 'clipboard', {value: {writeText: async value => {
+        if (window.blockCopy) throw Error('Unavailable')
+        window.copied = value
+    }}})""")
     errors, writes, requests = [], [], []
     page.on('pageerror', lambda error: errors.append(str(error)))
     user = dict(id='reader', name='Casey', email='casey@example.invalid', onboarding=dict(welcomed=True))
@@ -42,9 +46,10 @@ def exercise(browser, width, owner):
                  permissionCheck=dict(ok=True, at=now.isoformat()),
                  tasks=[dict(name='set/my-tasks', tool='list_my_tasks', title='Prioritize my tasks')])
     state = dict(fail=False, tasks=True, empty=False, agent_error=0)
+    lab = '40000000-0000-4000-8000-000000000001'
     work = [
         dict(id='one', requestId='a', summary='Where do returned tools go?', agentName='Lab assistant',
-             agentId='lab', state='completed', reply='Use the return shelf by the door. See “Workshop checklist”.',
+             agentId=lab, state='completed', reply='Use the return shelf by the door. See “Workshop checklist”.',
              instructions='Check the latest workshop checklist. Include a citation.',
              links=[dict(kind='page', id=notice_id, title='Workshop checklist', changed=True),
                     dict(kind='notebook', id=other, title='Weekend shifts')]),
@@ -64,6 +69,12 @@ def exercise(browser, width, owner):
             return route.continue_()
         p = url.path
         requests.append(p)
+        if p == api + '/mcp/reading-list':
+            assert owner and req.method == 'GET'
+            assert parse_qs(url.query) == {'refs': ['page:' + notice_id + ',notebook:' + other]}
+            return route.fulfill(json=dict(copilot='denied', mcp='enabled', clients=['Second agent'],
+                assignees=[dict(id='40000000-0000-4000-8000-000000000002', name='Second agent')],
+                sources=[dict(kind='page', id=notice_id, approved=False), dict(kind='notebook', id=other, readySources=1)]))
         if p == api + '/mcp/mine':
             assert owner and req.method == 'GET'
             return route.fulfill(json=dict(connections=[agent], mcpEnabled=True))
@@ -102,7 +113,7 @@ def exercise(browser, width, owner):
             preview = 'preview' in args
             rows = [] if state['empty'] else [
                 dict(row, updatedAt=now.isoformat(), dueAt=(now + timedelta(days=1)).isoformat(),
-                     request='Read your SET inbox.', canAssign=True) for row in work]
+                     request='Read your SET inbox.', canAssign=state.get('assign', True)) for row in work]
             if state.get('hold'):
                 held.append((route, rows))
                 return
@@ -136,8 +147,10 @@ def exercise(browser, width, owner):
                                            next=None if state['empty'] or 'unread=1' in url.query else notice_id))
         library = p.startswith(api + '/')
         return route.fulfill(json=dict(user=user, spaces=spaces, settings=dict(surfaces=dict(paths=library)),
-            pages=[dict(id='quick', title='Inbox', parent_id=None)] if library else [], activities=[], tasks=[], notifications=[],
-            notebooks=[], subjects=[], databases=[], providers=[], presets=[], available=False, agents=dict(set_guide={})))
+            pages=[dict(id='quick', title='Inbox', parent_id=None),
+                   dict(id=notice_id, title='Workshop checklist', parent_id=None)] if library else [],
+            activities=[], tasks=[], notifications=[],
+            notebooks=[dict(id=other, title='Weekend shifts', source_count=1, chunk_count=1)] if library else [], subjects=[], databases=[], providers=[], presets=[], available=False, agents=dict(set_guide={})))
 
     page.route('**/*', transport)
     page.goto(base + root + '/inbox', wait_until='domcontentloaded')
@@ -178,17 +191,56 @@ def exercise(browser, width, owner):
         expect(main.get_by_text(work[0]['reply'])).to_be_visible()
         expect(button('Agent work')).to_have_attribute('aria-pressed', 'true')
         expect(main.get_by_role('link', name='Manage assignments')).to_have_attribute(
-            'href', root + '/settings?tab=mcp&connect=agents&assigned=lab')
+            'href', root + '/settings?tab=mcp&connect=agents&assigned=' + lab)
         sources = main.get_by_role('region', name='Selected sources')
         expect(sources.get_by_role('link', name='Page Workshop checklist')).to_have_attribute('href', root + '/page/' + notice_id)
         expect(sources.get_by_role('link', name='Notebook Weekend shifts')).to_have_attribute('href', root + '/notebook/' + other)
         expect(sources).to_contain_text('Changed since assignment')
+        reuse = button('New question with these sources')
+        expect(reuse).to_have_count(0)
         shot('reply')
+        button('Copy reply').click()
+        expect(button('Copy reply')).to_have_text('Copied')
+        assert page.evaluate('window.copied') == work[0]['reply']
+        page.evaluate('window.blockCopy = true')
+        button('Copy reply').click()
+        expect(main).to_contain_text('Copy the selected reply manually.')
+        assert page.evaluate('String(window.getSelection())') == work[0]['reply']
+        page.evaluate('window.blockCopy = false')
+        work[0]['links'][0]['changed'] = False
+        state['assign'] = False
+        button('Refresh').click()
+        expect(main.get_by_role('link', name='Review access')).to_be_visible()
+        expect(reuse).to_have_count(0)
+        state['assign'] = True
+        button('Refresh').click()
+        reuse.press('Enter')
+        expect(page).to_have_url(base + root + '/workflows?view=agent')
+        expect(main.get_by_role('heading', name='Your question')).to_be_focused()
+        expect(button('Remove Workshop checklist')).to_be_visible()
+        expect(button('Remove Weekend shifts')).to_be_visible()
+        question = main.get_by_role('textbox', name='What should the agent look for?', exact=False)
+        expect(question).to_have_value('')
+        question.fill('Which shift returns the tools?')
+        expect(main).to_contain_text('This agent can’t answer from all selected sources')
+        expect(button('Assign to agent')).to_be_disabled()
+        assert not sent and not writes
+        formats = main.get_by_role('group', name='Answer format')
+        assert formats.evaluate("""el => [...el.querySelectorAll('button')].every(b => {
+            const range = document.createRange()
+            range.selectNodeContents(b)
+            return range.getClientRects().length === 1 && b.scrollWidth <= b.clientWidth + 1
+        })""")
+        shot('reuse')
+        page.go_back()
+        expect(reuse).to_be_visible()
         main.get_by_text('Original instructions').click()
         expect(main.get_by_text(work[0]['instructions'])).to_be_visible()
         button('All agent work').click()
         main.get_by_role('link').filter(has_text=work[1]['summary']).click()
         expect(button('Copy agent prompt')).to_be_visible()
+        expect(button('Copy reply')).to_have_count(0)
+        expect(reuse).to_have_count(0)
         shot('pending')
         button('All agent work').click()
         button('Older assignments').click()

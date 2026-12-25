@@ -228,7 +228,7 @@ function Inbox({ space }: { space: Space }) {
         </p>
       </AgentDesk>
       <h2 className="mt-5 text-xl font-semibold leading-snug tracking-tight">{selected.summary}</h2>
-      <AssignmentDetails item={selected} canPrompt={!!selected.canAssign}/>
+      <AssignmentDetails item={selected} canPrompt={!!selected.canAssign} agent={selected.agentId}/>
       {active(selected) && <p className="mt-2 text-sm text-set-dim">Due {time(selected.dueAt)}</p>}
       <div className="mt-1 flex flex-wrap gap-x-5">
         <button type="button" className={link} onClick={() => switchView('Agent work')}>All agent work</button>

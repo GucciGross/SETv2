@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { BookOpen, Check, ExternalLink, FileText, Plus, RefreshCw, Search, Send, X } from 'lucide-react';
 import { useApp } from '../stores/app';
@@ -24,7 +24,11 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
   const kinds = shortcut?.questionKinds ?? (['page', 'notebook'] as const);
   const [kind, setKind] = useState<QuestionSource['kind']>(kinds[0]);
   const [query, search] = useState('');
-  const [keys, choose] = useState(() => initialPages.map(id => 'page:' + id));
+  const [keys, choose] = useState(() => shortcut?.questionSources?.map(refKey) ?? initialPages.map(id => 'page:' + id));
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (shortcut?.questionSources) heading.current?.focus();
+  }, [shortcut]);
   const [topic, write] = useState('');
   const [choice, setFormat] = useState<Format>();
   const format = choice ?? (keys.length > 1 ? 'compare' : 'summary');
@@ -86,7 +90,7 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
 
     <section className="min-w-0 [overflow-wrap:anywhere]" aria-labelledby="agent-request">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-set-border pb-3">
-        <h2 id="agent-request" className="text-xl font-semibold">Your question</h2>
+        <h2 id="agent-request" className="scroll-mt-20 text-xl font-semibold" ref={heading} tabIndex={-1}>Your question</h2>
         <span role="status" className="tabular-nums text-set-dim">{keys.length} of {sourceLimit} selected</span>
       </div>
       <ol className="divide-y divide-set-border">
@@ -112,10 +116,11 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
       <div role="group" aria-label="Answer format" className="mt-2 flex flex-wrap gap-1 rounded-lg border border-set-border bg-set-bg p-1">
         {(Object.keys(formats) as Format[]).map(key => <button key={key} type="button"
           aria-pressed={key === format} onClick={() => setFormat(key)}
-          className="min-h-11 flex-1 rounded-md px-2 font-medium text-set-dim aria-pressed:bg-set-panel aria-pressed:text-set-accent aria-pressed:shadow-sm">
+          className="min-h-11 flex-auto whitespace-nowrap rounded-md px-1.5 font-medium text-set-dim aria-pressed:bg-set-panel aria-pressed:text-set-accent aria-pressed:shadow-sm">
           {labels[key]}
         </button>)}
       </div>
+      {shortcut && missing && <p role="status" className="mt-3">Remove unavailable sources to continue.</p>}
       {active && (checking || shortcut) && ready ? <Review spaceId={spaceId} selected={selected} format={format}
         topic={topic} preferred={shortcut?.questionAgent}/>
         : !shortcut && <>

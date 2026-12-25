@@ -1,12 +1,21 @@
 import { BookOpen, FileText } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { reuseSources } from '../../lib/readingList';
 import { selectionPath, type Selection } from '../../lib/sourceQuestion';
 
-export default function SelectedSources({ sources }: { sources?: Selection[] }) {
+export default function SelectedSources({ sources, agent }: { sources?: Selection[]; agent?: string }) {
   const { spaceId } = useParams();
+  const navigate = useNavigate();
   if (!spaceId || !sources?.length) return null;
+  const shortcut = reuseSources(agent, sources);
   return <section aria-label="Selected sources" className="mt-3 text-sm [overflow-wrap:anywhere]">
-    <p className="font-medium">Selected sources</p>
+    <div className="flex flex-wrap items-center justify-between gap-x-3">
+      <p className="font-medium">Selected sources</p>
+      {shortcut && <button type="button" className="min-h-11 font-semibold text-set-accent hover:underline"
+        onClick={() => navigate('/app/space/' + spaceId + '/workflows?view=agent', { state: shortcut })}>
+        New question<span className="sr-only"> with these sources</span>
+      </button>}
+    </div>
     <ul>
       {sources.map((source, i) => {
         const path = selectionPath(spaceId, source);

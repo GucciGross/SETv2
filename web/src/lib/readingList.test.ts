@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkedList, listQuestion, readingQuery } from './readingList';
+import { checkedList, listQuestion, readingQuery, reuseSources, sourceShortcut } from './readingList';
 import type { QuestionSource } from './sourceQuestion';
 
 const page = { kind: 'page', id: '11111111-1111-4111-8111-111111111111', title: 'Private title' } as const;
@@ -10,6 +10,23 @@ const options = { copilot: 'setup', mcp: 'enabled', clients: ['My installation']
 ] };
 
 describe('Multi-source handoff', () => {
+  it('reuses only the installation ID and the complete, ordered selection', () => {
+    const agent = '33333333-3333-4333-8333-333333333333';
+    const shortcut = reuseSources(agent, [book, { ...page, edition: '/private-link' }]);
+    expect(shortcut).toEqual({
+      questionAgent: agent, questionKinds: ['notebook', 'page'],
+      questionSources: [{ kind: 'notebook', id: book.id }, { kind: 'page', id: page.id }],
+    });
+    expect(reuseSources(agent, [{ ...page, changed: true }, book])).toBeUndefined();
+    expect(reuseSources(agent, [page, { kind: 'notebook', unavailable: true }])).toBeUndefined();
+    expect(reuseSources(agent, [page, page])).toBeUndefined();
+    expect(reuseSources(undefined, refs)).toBeUndefined();
+    expect(reuseSources('not an installation', refs)).toBeUndefined();
+    expect(reuseSources(agent, [])).toBeUndefined();
+    expect(reuseSources(agent, [{ ...page, id: 'outside' }])).toBeUndefined();
+    expect(sourceShortcut.safeParse({ ...shortcut, questionKinds: ['page'] }).success).toBe(false);
+  });
+
   it('excludes source text, titles and installation names from the prompt and preview request', () => {
     const list = checkedList(refs, options);
     const prompt = listQuestion(list, 'compare', 'Which test?');
