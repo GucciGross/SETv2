@@ -1,0 +1,70 @@
+.set-guide-heading {
+  --edge: 1rem;
+  margin: calc(-1 * var(--edge)) calc(-1 * var(--edge)) 0;
+  padding: 1.25rem var(--edge) 3.5rem;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  gap: .625rem;
+  align-items: center;
+  background-color: #151d35;
+  color: #fff7e6;
+}
+html.light .set-guide-heading {
+  background-color: #fff0d6;
+  color: #331e30;
+}
+.set-guide-heading::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url('../scenery/guide-night.png') right bottom / 100% auto no-repeat;
+  mask-image: linear-gradient(90deg, transparent 60%, black 72%), linear-gradient(transparent 50%, black 74%);
+  image-rendering: pixelated;
+}
+html.light .set-guide-heading::before { background-image: url('../scenery/guide-day.png'); }
+.set-guide-heading > button:last-child {
+  color: rgb(var(--set-text));
+  background: rgb(var(--set-panel) / .93);
+  border-radius: 50%;
+}
+.set-guide-mark {
+  display: inline-block;
+  width: 2.25rem;
+  aspect-ratio: 1;
+  flex: none;
+  background: url('../scenery/field-guide.png') left center / 500% 100% no-repeat;
+  image-rendering: pixelated;
+}
+.set-guide-choice {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: .75rem;
+  text-align: left;
+  min-height: 3.25rem;
+}
+.set-guide-choice:is(:hover,:focus-visible) { color: rgb(var(--set-accent)); }
+.set-guide-progress .set-guide-mark { width: 1.75rem; }
+@media (min-width: 40rem) {
+  .set-guide-heading { --edge: 1.75rem; padding-block: 1.5rem 3.5rem; }
+}
+@media (max-width: 32rem) {
+  .set-guide-heading { padding-block: .375rem clamp(3.5rem, 17vw, 5.25rem); }
+  .set-guide-heading::before {
+    background-size: 100% 100%;
+    top: 2.875rem;
+    mask-image: linear-gradient(transparent, black 20%);
+  }
+  .set-guide-heading h2 { font-size: clamp(1.1875rem, 6vw, 1.5rem); }
+  .set-guide-choice { gap: .625rem; min-height: 3rem; }
+  .set-guide-mark { width: 2rem; }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .set-guide-choice .set-guide-mark { transition: transform 180ms ease-out; }
+  .set-guide-choice:hover .set-guide-mark { transform: translateY(-2px) rotate(-5deg); }
+}
+@media (forced-colors: active) {
+  .set-guide-heading::before { display: none; }
+}

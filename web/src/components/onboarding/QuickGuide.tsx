@@ -1,9 +1,10 @@
-import { ArrowRight, BookOpen, Bot, ChevronRight, Compass, FileText, GraduationCap, ListChecks, Plug, Settings2, Users, X } from 'lucide-react';
+import { ArrowRight, BookOpen, Bot, ChevronRight, Compass, Settings2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, type Space, type User } from '../../stores/app';
 import { rememberWorkspace, savedWorkspace } from '../../lib/workspaceNavigation';
 import { guideGoals, type GuideGoal } from '../../lib/guideGoals';
+import GuideMark from './GuideMark';
 import { BotButton, customizeBot } from '../BotCustomizer';
 
 export function openGuide() {
@@ -36,14 +37,12 @@ export default function QuickGuide({ user, space, guided, setGuided, onSetup, on
   const personal = space.kind === 'personal';
   const teamAvailable = personal && spaces.some(s => s.kind === 'team');
   const goals = guideGoals(space, paths);
-  const icons = { tasks: ListChecks, manage: Users, write: FileText, read: FileText, train: GraduationCap,
-    study: GraduationCap, enable: GraduationCap, notebooks: BookOpen, agent: Plug, api: Plug, access: Plug };
 
   return <>
-    <div className="flex items-center gap-2 sm:gap-3">
+    <div className="set-guide-heading">
       <BotButton size={46} label="Edit bot appearance" />
       <div className="min-w-0 flex-1">
-        <h2 id="welcome-heading" tabIndex={-1} className="set-display text-[clamp(1.25rem,6.5vw,2rem)] focus:outline-none">
+        <h2 id="welcome-heading" tabIndex={-1} className="set-display text-[clamp(1.25rem,5.4vw,1.875rem)] focus:outline-none">
           {first ? 'Welcome to SET' : 'Quick guide'}
         </h2>
       </div>
@@ -88,19 +87,14 @@ export default function QuickGuide({ user, space, guided, setGuided, onSetup, on
       </label>
     </div>
     <div className="divide-y divide-set-border border-y border-set-border">
-      {goals.map(({ id, label, steps }) => {
-        const Icon = icons[id];
-        return (
-        <button key={id} type="button" className="group flex min-h-12 w-full items-center gap-3 py-2.5 text-left"
+      {goals.map(({ id, label, steps }) => (
+        <button key={id} type="button" className="set-guide-choice"
           onClick={() => onFinish(steps[0].to, guided ? id : undefined)}>
-          <Icon size={19} className="shrink-0 text-set-accent" aria-hidden />
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold group-hover:underline">{label}</span>
-          </span>
-          <ChevronRight size={16} className="shrink-0 text-set-dim group-hover:text-set-text" aria-hidden />
+          <GuideMark goal={id}/>
+          <span className="min-w-0 flex-1 text-sm font-semibold">{label}</span>
+          <ChevronRight size={16} className="shrink-0 text-set-dim" aria-hidden />
         </button>
-        );
-      })}
+      ))}
     </div>
     <div className="-mb-2 mt-2 flex flex-wrap items-center justify-between gap-x-2 text-[13px] font-medium text-set-dim">
       <button type="button" onClick={customizeBot} aria-haspopup="dialog" className="inline-flex min-h-11 items-center gap-1.5 hover:text-set-text">

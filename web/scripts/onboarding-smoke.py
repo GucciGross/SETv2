@@ -34,7 +34,7 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
     if flow == 'guide':
         spaces.insert(0, {'id': 'personal', 'name': 'My notes', 'kind': 'personal', 'role': 'owner'})
         user['onboarding']['checklistHidden'] = True
-    if flow == 'bot':
+    if flow in ('bot', 'assign'):
         user['mascot'] = None
     if flow == 'chat-only':
         spaces[0]['permissions'] = ['aiUse']
@@ -150,10 +150,12 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
     expect(button('Take the tour')).to_be_visible()
     assert not writes and '/api/codex/capabilities' not in reads
     fits()
-    if flow in ('guide', 'bot', 'manager'):
+    if flow in ('guide', 'bot', 'manager', 'assign'):
         if flow == 'guide':
             expect(dialog.get_by_text('Write a page', exact=True)).to_be_visible()
+            expect(button('Assign to agent')).to_be_visible()
             dialog.get_by_label('Choose workspace').select_option(space)
+            expect(button('Assign to agent')).to_have_count(0)
             expect(dialog.get_by_text('Read a page', exact=True)).to_be_visible()
             expect(dialog.get_by_text('Write a page', exact=True)).to_have_count(0)
             expect(dialog.get_by_text('Create training', exact=True)).to_have_count(0)
@@ -200,6 +202,19 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             expect(page).to_have_url(f'{base}/app/space/{space}/tasks')
             expect(steps).to_have_count(0)
             assert len(writes) == 2
+        elif flow == 'assign':
+            expect(button('Assign to agent')).to_be_in_viewport()
+            if folder := os.environ.get('SET_DESIGN_SCREENSHOTS'):
+                Path(folder).mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(Path(folder) / 'assign-guide.png'), animations='disabled')
+            choose('Assign to agent')
+            expect(page).to_have_url(f'{base}/app/space/{space}/inbox?view=agents&new=1')
+            steps = page.get_by_role('complementary', name='Step-by-step guide')
+            expect(steps).to_contain_text('Read and reply')
+            expect(steps.get_by_role('link')).to_have_count(0)
+            expect(page.get_by_role('region', name='Connect an agent')).to_be_visible()
+            expect(page.get_by_role('button', name='Try again', exact=True)).to_be_visible()
+            assert writes == [('PUT', welcome, {'welcomed': True})]
         elif flow == 'manager':
             expect(dialog.get_by_text('Write a page', exact=True)).to_have_count(0)
             dialog.get_by_text('Team follow-up', exact=True).click()
@@ -546,6 +561,7 @@ with sync_playwright() as p:
     exercise(browser, 'viewer', flow='guide')
     exercise(browser, 'viewer', flow='guide', mobile=True)
     exercise(browser, 'viewer', flow='manager')
+    exercise(browser, 'editor', flow='assign', mobile=True)
     exercise(browser, 'owner', flow='bot', mobile=True)
     exercise(browser, 'owner', flow='team')
     exercise(browser, 'owner', mobile=True, flow='codex')

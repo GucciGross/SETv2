@@ -11,8 +11,22 @@ describe('Quick guide destinations', () => {
     expect(ids()).toEqual(['tasks', 'read', 'study', 'access']);
     expect(ids({ permissions: ['pages', 'contentApi'] }, false)).toEqual(['tasks', 'write', 'notebooks', 'api']);
     expect(ids({ procedureManager: true, permissions: ['mcpUse'] })).toEqual(['tasks', 'manage', 'read', 'agent']);
-    expect(ids({ role: 'owner' }, false)).toEqual(['tasks', 'write', 'enable', 'agent']);
+    expect(ids({ role: 'owner' }, false)).toEqual(['tasks', 'write', 'enable', 'agent', 'assign']);
     expect(ids({ role: 'editor' })).toEqual(['tasks', 'write', 'train', 'access']);
+  });
+
+  it('guides eligible editors from a draft to the receipt without restoring access after a role change', () => {
+    const access = { permissions: ['mcpUse'] };
+    const goals = guideGoals({ ...member, ...access, role: 'editor' }, true);
+    const assign = goals.find(g => g.id === 'assign')!.steps;
+    expect(assign[0].to).toBe('/inbox?view=agents&new=1');
+    expect(activeGuideStep(assign, '/inbox', '?view=agents&new=1')).toBe(0);
+    expect(activeGuideStep(assign, '/inbox', '?view=agents&requestId=receipt')).toBe(1);
+    expect(activeGuideStep(assign, '/inbox', '?view=agents')).toBe(1);
+    expect(activeGuideStep(assign, '/inbox', '?view=unread')).toBe(-1);
+    expect(activeGuideStep(assign, '/settings', '?tab=mcp&connect=access')).toBe(2);
+    expect(ids(access)).not.toContain('assign');
+    expect(ids({ role: 'editor', permissions: ['contentApi'] })).not.toContain('assign');
   });
 
   it('matches only the intended view and stops on an unrelated route', () => {
