@@ -9,6 +9,7 @@ type Ref = SourceCards['source'];
 type Draft = {
   id: string; title: string; published: boolean;
   origin: Ref & { revision: string };
+  checked: string | null; pending: boolean;
 };
 
 // Only the member who opens the update gets Studio links. Do not include
@@ -21,7 +22,9 @@ export async function watchedCards(space: string, user: string, work: string, ve
 
   const size = 6;
   const candidates = await q<Draft>(
-    `SELECT a.id,a.title,a.card_source AS origin,a.published_revision IS NOT NULL AS published
+    `SELECT a.id,a.title,a.card_source AS origin,a.published_revision IS NOT NULL AS published,
+       CASE WHEN a.published_revision IS NOT NULL THEN a.published_source_revision END AS checked,
+       a.published_revision IS DISTINCT FROM a.draft_revision AS pending
      FROM h5p_activities a JOIN memberships m ON m.space_id=a.space_id AND m.user_id=$2
      WHERE a.space_id=$1 AND m.role IN ('editor','owner') AND NOT a.archived AND a.draft_revision>0
        AND a.card_source->>'kind'=$3 AND lower(a.card_source->>'id')=$4
@@ -31,7 +34,7 @@ export async function watchedCards(space: string, user: string, work: string, ve
   // Reuse a single read for activities made from the same one.
   const checked = new Map<string, string | null>();
   const items = [];
-  for (const { origin, ...activity } of candidates.slice(0, size)) {
+  for (const { origin, checked: published, pending, ...activity } of candidates.slice(0, size)) {
     const { kind, id } = origin;
     const source: Ref = kind === 'page' ? { kind, id } :
       { kind, id, sourceId: origin.sourceId, chunkId: origin.chunkId };
@@ -48,7 +51,10 @@ export async function watchedCards(space: string, user: string, work: string, ve
       }
     }
     const revision = checked.get(key);
-    if (revision !== origin.revision) items.push({ ...activity, unavailable: !revision });
+    // A publication only covers that saved revision. A newly edited draft
+    // still needs a check if its source differs from the original.
+    if (revision !== (published ?? origin.revision) || (pending && revision !== origin.revision))
+      items.push({ ...activity, unavailable: !revision });
   }
   return { items, more: candidates.length > size };
 }

@@ -27,12 +27,15 @@ export function useCardReview(activity: H5PActivity | null) {
   const { data, error, loading, reload } = useApiResource<Review>(url);
   // Hide a previous read immediately if the next one fails, including lost access.
   const latest = origin && !loading && !error ? data : undefined;
-  const changed = !!latest && latest.origin.revision !== origin?.revision;
+  const published = activity?.publishedRevision ? activity.publishedSourceRevision : undefined;
+  const saved = latest?.origin.revision;
+  const changed = !!saved && (saved !== (published ?? origin?.revision) ||
+    (!!activity?.hasUnpublishedChanges && saved !== origin?.revision));
   const [dialog, show] = useState<ReviewMode>();
   const open = (name: ReviewMode) => { show(name); reload(); };
   const needsReview = !!origin && !loading && (!latest || changed);
   const expectedSource = latest && { source: reference(latest.origin), revision: latest.origin.revision };
-  return { origin, latest, changed, loading, error, reload, needsReview, expectedSource, dialog, open, close: () => show(undefined) };
+  return { origin, latest, changed, published, loading, error, reload, needsReview, expectedSource, dialog, open, close: () => show(undefined) };
 }
 
 type Props = {
@@ -45,7 +48,8 @@ export default function CardSourceReview(props: Props) {
   const canWatch = useApp(s => s.currentSpaceId === activity.spaceId && hasAgentWork(s.spaces.find(w => w.id === activity.spaceId)));
   if (!r.origin) return null;
   const Icon = r.loading ? RefreshCw : r.needsReview ? FileWarning : Check;
-  const label = r.loading ? 'Checking source…' : !r.latest ? 'Source check failed' : r.changed ? 'Source changed' : 'Source unchanged';
+  const label = r.loading ? 'Checking source…' : !r.latest ? 'Source check failed' : r.changed ? 'Source changed' :
+    r.published ? 'Source unchanged since publishing' : 'Source unchanged';
   return <aside className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-y border-set-border py-1 text-sm [overflow-wrap:anywhere]" aria-label="Card source">
     <span role="status" className={'inline-flex items-center gap-1.5 font-medium ' + (r.needsReview ? 'text-set-warn' : '')}>
       <Icon size={16} aria-hidden/>{label}
@@ -119,6 +123,8 @@ function ReviewDialog({ activity, original, review: r, busy, dirty, publish, rem
         <summary className="cursor-pointer py-2">Source revision</summary>
         <p>{original.title} · Original</p>
         <code className="select-all text-xs">{original.revision}</code>
+        {r.published && <><p className="mt-2">At publication · Revision {activity.publishedRevision}</p>
+          <code className="select-all text-xs">{r.published}</code></>}
         {current && r.changed && <><p className="mt-2">Latest</p><code className="select-all text-xs">{current.origin.revision}</code></>}
       </details>}
       {confirming && <p>Learners will see this draft everywhere the activity appears.</p>}

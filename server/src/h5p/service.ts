@@ -18,6 +18,7 @@ export interface ActivityRow {
   id: string; space_id: string; title: string; draft_revision: number; published_revision: number | null;
   access_epoch: number; archived: boolean; source_deck_id: string | null; updated_at: string;
   source_activity_id: string | null;
+  published_source_revision?: string | null;
   card_source?: { kind: 'page' | 'notebook'; id: string; sourceId?: string; chunkId?: string; locator?: string; title: string; revision: string; releaseId: string | null };
   role: Role; draft_library?: string; published_library?: string; published_title?: string;
 }
@@ -43,6 +44,8 @@ export function summary(row: ActivityRow) {
     publishedRevision: row.published_revision, hasUnpublishedChanges: author && row.draft_revision !== row.published_revision,
     archived: row.archived, canEdit: author, updatedAt: row.updated_at,
     ...(author ? { sourceDeckId: row.source_deck_id, ...(row.card_source && { cardSource: row.card_source }) } : {}),
+    ...(author && row.card_source && row.published_revision && row.published_source_revision
+      ? { publishedSourceRevision: row.published_source_revision } : {}),
   };
 }
 export async function revisionFor(activityId: string, revision: number): Promise<Revision> {
@@ -216,7 +219,11 @@ export async function publishActivity(id: string, user: JwtUser, expected: numbe
         throw new StudioError(409, 'The source changed. Review the latest text before publishing.');
     }
     if (publish) await client.query('UPDATE h5p_revisions SET published_at=COALESCE(published_at,now()) WHERE activity_id=$1 AND revision=$2', [id, row.draft_revision]);
-    await client.query('UPDATE h5p_activities SET published_revision=$2,access_epoch=access_epoch+$3,updated_at=now() WHERE id=$1', [id, publish ? row.draft_revision : null, publish ? 0 : 1]);
+    // Only a check in this transaction establishes a publication baseline.
+    // A retry without a check must not inherit one from a previous publication.
+    await client.query(`UPDATE h5p_activities SET published_revision=$2,access_epoch=access_epoch+$3,
+        updated_at=now(),published_source_revision=$4 WHERE id=$1`,
+      [id, publish ? row.draft_revision : null, publish ? 0 : 1, publish && checked ? checked.revision : null]);
   });
   const row = await activityFor(id, user.id);
   void recordActivity(row.space_id, user.id, publish ? 'h5p_published' : 'h5p_unpublished', { activityId: id, revision: expected });

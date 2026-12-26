@@ -529,9 +529,40 @@ const corrected = await read(await checkWatch(revised));
 assert.deepEqual(corrected.watch.diff.changes, [null, 'updated']);
 const labelCards = { id: labels, title: 'Labels', published: true, unavailable: false };
 assert.deepEqual(await reviewCards(corrected, 1), { items: [labelCards], more: false });
-await call(editor, 'PATCH', '/h5p/activities/' + lobbyCards, { archived: true });
+// A successful source check at publication clears the old alert. An
+// unchecked republish or a new draft does not inherit that check.
+const lobbyUrl = '/h5p/activities/' + lobbyCards;
+const firstSource = (await call(editor, 'GET', lobbyUrl)).activity.cardSource;
+const nextSource = (await call(editor, 'GET', space + '/h5p/card-source?' + new URLSearchParams(selection[0]))).origin;
+const checkAtPublish = { expectedRevision: 1, expectedSource: { source: selection[0], revision: nextSource.revision } };
+await call(viewer, 'POST', lobbyUrl + '/publish', checkAtPublish, 403);
+for (let attempt = 0; attempt < 2; attempt++) {
+  const saved = (await call(editor, 'POST', lobbyUrl + '/publish', checkAtPublish)).activity;
+  assert.deepEqual(saved.cardSource, firstSource);
+  assert.notEqual(firstSource.revision, saved.publishedSourceRevision);
+  assert.equal(saved.publishedSourceRevision, nextSource.revision);
+  assert.deepEqual(await reviewCards(revised, 0), { items: [], more: false });
+}
+const learnerCards = (await call(viewer, 'GET', lobbyUrl)).activity;
+assert.ok(!('cardSource' in learnerCards) && !('publishedSourceRevision' in learnerCards));
+await call(editor, 'POST', lobbyUrl + '/unpublish', { expectedRevision: 1 });
+assert.deepEqual(await reviewCards(revised, 0), lobbyResult);
+await call(editor, 'POST', lobbyUrl + '/publish', checkAtPublish);
+const blind = (await call(editor, 'POST', lobbyUrl + '/publish', { expectedRevision: 1 })).activity;
+assert.ok(!('publishedSourceRevision' in blind));
+assert.equal((await reviewCards(revised, 0)).items[0].id, lobbyCards);
+await call(editor, 'POST', lobbyUrl + '/publish', checkAtPublish);
+await call(editor, 'POST', lobbyUrl + '/restore', { expectedRevision: 1, revision: 1 });
+assert.equal((await reviewCards(revised, 0)).items[0].id, lobbyCards);
+await call(editor, 'PATCH', lobbyUrl, { archived: true });
 assert.deepEqual(await reviewCards(revised, 0), { items: [], more: false });
 assert.equal((await checkWatch(corrected)).changed, false);
+const labelRef = { ...trackedFile, chunkId: part.chunk };
+const labelOrigin = (await call(editor, 'GET', space + '/h5p/card-source?' + new URLSearchParams(labelRef))).origin;
+await call(editor, 'POST', '/h5p/activities/' + labels + '/publish', {
+  expectedRevision: 1, expectedSource: { source: labelRef, revision: labelOrigin.revision },
+});
+assert.deepEqual(await reviewCards(corrected, 1), { items: [], more: false });
 await call(owner, 'DELETE', '/sources/' + part.source);
 const missing = await read(await checkWatch(corrected));
 assert.deepEqual(missing.watch.diff.changes, [null, 'unavailable']);

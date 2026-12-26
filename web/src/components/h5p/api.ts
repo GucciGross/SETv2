@@ -4,6 +4,7 @@ export type GameReview =
   | { status: 'flagged'; item: number; reason: 'wrong_answer' | 'unsupported_rule' | 'ambiguous' | 'gives_away_answer' }
   | { status: 'unavailable' | 'discarded' };
 export interface H5PActivity {
+  publishedSourceRevision?: string;
   cardSource?: { kind: 'page' | 'notebook'; id: string; sourceId?: string; chunkId?: string; locator?: string; title: string; revision: string; releaseId: string | null };
   builder?: { name: string; assisted: boolean; review?: GameReview };
   sourcePath?: { id: string; changed: boolean };

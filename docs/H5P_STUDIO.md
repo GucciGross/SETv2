@@ -32,7 +32,11 @@ Open an update in **Inbox → Agent work**. **Cards to review** links to activit
 
 **Source changed** means the saved page or notebook text has a different revision. Source edits leave the cards unchanged. Compare the latest text with your answers. Edit the current draft to keep its placements, or choose **Start separate draft** for new suggestions. A separate draft leaves the original and its learners alone.
 
-Studio checks the reviewed source again when you publish. If someone edits it during review, check the latest text and try again. If the source is unavailable, choose **Retry check**. Use **Publish without source check** only after verifying the answers independently.
+Studio checks the reviewed source again when you publish. If someone edits it during review, check the latest text and try again.
+
+After publication, **Source unchanged since publishing** means the source still matches the revision SET checked at publication. It does not verify the answers. Expand **Source revision** to see the original and publication references. A new draft can need review again. If you unpublish the activity or publish without a source check, SET compares against the original.
+
+If the source is unavailable, choose **Retry check**. Use **Publish without source check** only after verifying the answers independently.
 
 ### Make recall cards with an agent
 

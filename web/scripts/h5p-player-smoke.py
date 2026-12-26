@@ -111,6 +111,18 @@ def review_cards(page, studio, source, publication):
     expect(studio.get_by_role('button', name='Add to learning path')).to_be_visible()
     assert publication == [dict(expectedRevision=1, expectedSource=dict(
         source=dict(kind='page', id=course), revision='b' * 64))]
+    expect(status).to_contain_text('Source unchanged since publishing')
+    status.get_by_role('button', name='Review source').click()
+    reviewed = page.get_by_role('dialog', name='Card source')
+    reviewed.get_by_text('Source revision', exact=True).click()
+    expect(reviewed).to_contain_text('At publication · Revision 1')
+    expect(reviewed.locator('code')).to_have_text(['a' * 64, 'b' * 64])
+    page.keyboard.press('Escape')
+    source['revision'] = 'c' * 64
+    status.get_by_role('button', name='Review source').click()
+    expect(reviewed).to_contain_text('The source changed.')
+    expect(status).to_contain_text('Source changed')
+    page.keyboard.press('Escape')
 
 
 def exercise(browser, mobile, role, library):
@@ -143,7 +155,7 @@ def exercise(browser, mobile, role, library):
             assert parse_qs(url.query) == {'kind': ['page'], 'id': [course]}
             if source['status'] != 200:
                 return route.fulfill(status=source['status'], json={'error': 'Denied'})
-            return route.fulfill(json=dict(origin={**original, 'revision': 'b' * 64}, truncated=False,
+            return route.fulfill(json=dict(origin={**original, 'revision': source.get('revision', 'b' * 64)}, truncated=False,
                 excerpt='Use the blue tray.', cards=[dict(question='Which tray?', answer='Use the blue tray.')]))
         if url.path == endpoint + '/publish' and req.method == 'POST':
             assert editor
@@ -154,6 +166,7 @@ def exercise(browser, mobile, role, library):
             return route.fulfill(json={'activity': {
                 'id': game, 'spaceId': space, 'title': 'Desk handover', 'library': library, 'canEdit': True,
                 'draftRevision': 1, 'publishedRevision': 1, 'hasUnpublishedChanges': False,
+                **({'cardSource': original, 'publishedSourceRevision': 'b' * 64} if source else {}),
             }})
         if url.path == f'/api/spaces/{space}/h5p/activities/{game}/paths':
             assert editor and req.method == 'GET'
