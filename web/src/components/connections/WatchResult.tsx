@@ -3,14 +3,20 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, Bell, BellOff, RefreshCw } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { useApp } from '../../stores/app';
-import { action, type Work } from './useAssignments';
+import { inboxChanged } from '../../lib/notifications';
+import { action, type InboxWork, type Work } from './useAssignments';
 
-type Props = { item: Work; spaceId: string; refresh: () => void };
+type Props = { spaceId: string; refresh: () => void } & (
+  | { item: Work; panel?: false }
+  | { item: InboxWork; panel: true; stopped: (item: InboxWork) => void }
+);
 const when = (stamp: string) => new Date(stamp).toLocaleString(undefined, { month: 'short', day: 'numeric',
   hour: 'numeric', minute: '2-digit' });
 
-export default function WatchResult({ item, spaceId, refresh }: Props) {
-  const watch = item.watch;
+export default function WatchResult(props: Props) {
+  const { item, spaceId, refresh, panel } = props;
+  const control = panel ? props.item.watchControl : undefined;
+  const watch = panel ? control && { ...control, enabled: true, latestRequest: null } : props.item.watch;
   const lock = useRef(false);
   const [busy, setBusy] = useState<'toggle' | 'check'>();
   const [error, warn] = useState('');
@@ -20,7 +26,8 @@ export default function WatchResult({ item, spaceId, refresh }: Props) {
   if (!watch) return null;
   const enabled = watch.enabled;
   const newer = enabled && watch.latestRequest && watch.latestRequest !== item.requestId ? watch.latestRequest : null;
-  const name = item.sourceWatch ? 'Watch changes' : item.searchIn ? 'Watch search' : item.results?.tool === 'list_my_tasks' ? 'Watch priorities' : 'Watch next lesson';
+  const name = panel ? '' : props.item.sourceWatch ? 'Watch changes' : props.item.searchIn ? 'Watch search'
+    : props.item.results?.tool === 'list_my_tasks' ? 'Watch priorities' : 'Watch next lesson';
   const root = '/app/space/' + spaceId + '/inbox?view=agents';
   async function save(method: 'toggle' | 'check') {
     if (!watch || lock.current || useApp.getState().currentSpaceId !== spaceId) return;
@@ -32,11 +39,15 @@ export default function WatchResult({ item, spaceId, refresh }: Props) {
     try {
       if (method === 'toggle') {
         await api.put(url, { version: item.version, previous: watch.generation, pickupId: watch.pickupId, enabled: !enabled });
+        if (panel) props.stopped(props.item);
       } else {
         const result = await api.post<{ enabled: boolean; changed: boolean; checkedAt: string }>(url,
           { generation: watch.generation });
         if (!result.enabled) warn('Watching stopped. Check agent access.');
-        else report({ text: result.changed ? 'New update in Inbox.' : 'No changes.', stamp: result.checkedAt });
+        else {
+          report({ text: result.changed ? 'New update in Inbox.' : 'No changes.', stamp: result.checkedAt });
+          if (result.changed) window.dispatchEvent(new Event(inboxChanged));
+        }
       }
     } catch (e) {
       warn(e instanceof ApiError && [403,404,409].includes(e.status) ? e.message
@@ -48,22 +59,27 @@ export default function WatchResult({ item, spaceId, refresh }: Props) {
     }
   }
 
-  return <div className="mt-2 border-t border-dashed border-set-border pt-2 text-sm">
+  const checkButton = enabled && <button type="button" className={action} disabled={!!busy} onClick={() => save('check')}
+    aria-label={panel ? 'Check now · ' + item.summary : undefined}>
+    <RefreshCw size={15} aria-hidden/>{busy === 'check' ? 'Checking…' : 'Check now'}
+  </button>;
+  const stamp = <span aria-live={panel ? undefined : 'polite'} className={panel ? 'basis-full text-xs text-set-dim' : 'text-set-dim'}>{enabled
+    ? watch.checkedAt ? <time dateTime={watch.checkedAt}>Checked {when(watch.checkedAt)}</time> : 'First check pending'
+    : 'Get an Inbox update when the result changes.'}</span>;
+  return <div className={panel ? 'set-watch-actions text-sm' : 'mt-2 border-t border-dashed border-set-border pt-2 text-sm'}>
     {newer && <Link className={action} to={root + '&requestId=' + encodeURIComponent(newer) + '&filter=watching'}>
       Open latest update <ArrowRight size={16} aria-hidden/>
     </Link>}
     <div className="flex flex-wrap items-center gap-x-4">
-      <button className={enabled ? 'set-btn inline-flex min-h-11 items-center gap-2' : action} disabled={!!busy}
+      {panel && <>{stamp}{checkButton}</>}
+      <button className={panel ? 'inline-flex min-h-11 items-center gap-1.5 text-set-dim hover:text-set-text hover:underline' :
+        enabled ? 'set-btn inline-flex min-h-11 items-center gap-2' : action} disabled={!!busy}
+        aria-label={panel ? 'Stop watching · ' + item.summary : undefined}
         type="button" onClick={() => save('toggle')}>
         {enabled ? <BellOff size={16} aria-hidden/> : <Bell size={16} aria-hidden/>}
         {busy === 'toggle' ? enabled ? 'Stopping…' : 'Starting…' : enabled ? 'Stop watching' : name}
       </button>
-      {enabled && <button type="button" className={action} disabled={!!busy} onClick={() => save('check')}>
-        <RefreshCw size={15} aria-hidden/>{busy === 'check' ? 'Checking…' : 'Check now'}
-      </button>}
-      <span aria-live="polite" className="text-set-dim">{enabled
-        ? watch.checkedAt ? <time dateTime={watch.checkedAt}>Checked {when(watch.checkedAt)}</time> : 'First check pending'
-        : 'Get an Inbox update when the result changes.'}</span>
+      {!panel && <>{checkButton}{stamp}</>}
     </div>
     {receipt && (!receipt.stamp || !watch.checkedAt || Date.parse(receipt.stamp) >= Date.parse(watch.checkedAt)) &&
       <p role="status" className="text-set-dim">{receipt.text}</p>}

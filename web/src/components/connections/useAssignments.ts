@@ -39,6 +39,8 @@ export type Work = {
 export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId' | 'version' | 'backgroundRun'
   | 'unread' | 'saved' | 'attention' | 'overdue' | 'watching' | 'watchUpdate'> & {
   agentId: string; agentName: string; updatedAt: string;
+  watchControl?: { kind: 'sources' | 'search' | 'lesson' | 'priorities' | null;
+    checkedAt: string | null; pickupId: string; generation: string };
 };
 export type AssignmentFilter = 'all' | 'unread' | 'attention' | 'active' | 'saved' | 'watching';
 export type WorkList = { items: (InboxWork | InboxWork & Work)[]; more: boolean; counts?: Record<AssignmentFilter, number> };

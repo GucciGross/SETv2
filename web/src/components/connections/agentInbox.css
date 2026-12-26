@@ -82,3 +82,25 @@
   .set-mail-search .set-mail-field { width: 100%; padding-inline: 1rem; }
   .set-mail-filter[aria-pressed="true"] { outline: 2px solid Highlight; }
 }
+.set-mail-delivery .set-watch-radar { width: 60%; margin: 0; max-height: 6.875rem; }
+.set-watch-list { container-type: inline-size; }
+.set-watch-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 .5rem;
+  padding-block: .625rem;
+}
+.set-watch-item .set-guide-mark { width: 2.75rem; height: 2.75rem; }
+.set-watch-actions { grid-column: 1 / -1; overflow-wrap: anywhere; }
+@container (min-width: 42rem) {
+  .set-watch-item { grid-template-columns: minmax(0, 1fr) auto 16rem; column-gap: 1rem; }
+  .set-watch-actions { grid-column: auto; padding-top: .625rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .set-mail-scene[data-motion="true"] .set-watch-sweep {
+    transform-origin: 28px 23px;
+    animation: set-watch-sweep 1.2s steps(32) 1;
+  }
+}
+@keyframes set-watch-sweep { to { transform: rotate(1turn); } }

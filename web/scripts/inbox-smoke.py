@@ -252,6 +252,11 @@ def exercise(browser, width, owner):
             active_filter = args.get('filter', ['all'])[0]
             if active_filter != 'all':
                 rows = [r for r in rows if r.get(active_filter)]
+            if active_filter == 'watching' and not preview and 'requestId' not in args:
+                for row in rows:
+                    active = row.pop('watch')
+                    row['watchControl'] = dict(kind='search', generation=active['generation'],
+                        checkedAt=active['checkedAt'], pickupId=active['pickupId'])
             if preview:
                 rows = rows[:2]
             elif 'requestId' in args:
@@ -732,11 +737,19 @@ def exercise(browser, width, owner):
         shot('watch')
         button('All agent work').click()
         filters.get_by_role('button', name='Watching assignments').click()
-        expect(main.get_by_role('region', name='Recent assignments').get_by_role('link')).to_have_count(1)
+        watched = main.get_by_role('region', name='Recent assignments')
+        expect(watched.get_by_role('link')).to_have_count(1)
+        expect(watched).to_contain_text('Checked')
+        expect(main.get_by_role('heading', name='1 watch', exact=True)).to_be_visible()
+        expect(main.locator('.set-watch-radar')).to_have_count(1)
+        watched.get_by_role('button', name='Check now').press('Enter')
+        expect(watched).to_contain_text('No changes.')
+        expect(watched.get_by_role('button', name='Stop watching')).to_be_enabled()
+        shot('watching')
         main.get_by_role('link').filter(has_text=work[0]['summary']).click()
         button('Stop watching').press('Enter')
         expect(button('Watch search')).to_be_visible()
-        assert state['checks'] == 2
+        assert state['checks'] == 3
         previous_link = main.get_by_role('link', name='Previous reply')
         expect(previous_link).to_have_count(0)
         work[0]['watch']['diff'] = dict(kind='passages', changes=['new', 'updated', 'new'],

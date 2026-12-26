@@ -4,6 +4,7 @@ import { useApp } from '../../stores/app';
 import { activeBot } from '../../lib/botLooks';
 import { useHomeScene } from '../scenery/Landscape';
 import Mascot from '../Mascot';
+import WatchRadar from './WatchRadar';
 import delivered from '../scenery/delivered.png';
 import mailbox from '../scenery/mailbox.png';
 import type { AssignmentFilter, WorkList } from './useAssignments';
@@ -37,14 +38,16 @@ export default function AgentInboxTools({ filter, choose, text, search, counts }
   const spaceId = useApp(s => s.currentSpaceId!);
   const { scene } = useHomeScene(userId, spaceId);
   const bot = useApp(activeBot);
+  const watching = filter === 'watching';
+  const count = watching ? counts?.watching : counts?.all;
+  const noun = text.trim() ? (count === 1 ? ' match' : ' matches') :
+    watching ? (count === 1 ? ' watch' : ' watches') : (count === 1 ? ' assignment' : ' assignments');
   function clear() { search(''); input.current?.focus(); }
   return <div className="set-agent-inbox mt-5">
     <div className="set-scenery set-mail-search" data-scene={scene}>
       <div className="set-mail-field">
         <h2 className="set-display text-xl font-semibold tracking-tight" aria-live="polite">
-          {counts ? counts.all.toLocaleString() + (text.trim()
-            ? counts.all === 1 ? ' match' : ' matches'
-            : counts.all === 1 ? ' assignment' : ' assignments') : 'Assignments'}
+          {count != null ? count.toLocaleString() + noun : watching ? 'Watching' : 'Assignments'}
         </h2>
         <div className="relative mt-2">
           <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-set-dim"/>
@@ -63,8 +66,9 @@ export default function AgentInboxTools({ filter, choose, text, search, counts }
         <div className="set-mail-delivery">
           {bot.enabled !== false && <Mascot config={bot} still
             mood={counts?.active ? 'thinking' : 'idle'}/>}
-          <img key={counts?.unread ? 'delivered' : 'waiting'} data-full={!!counts?.unread} alt=""
-            width={80} height={52} src={counts?.unread ? delivered : mailbox}/>
+          {watching ? <WatchRadar count={count || 0}/> :
+            <img key={counts?.unread ? 'delivered' : 'waiting'} data-full={!!counts?.unread} alt=""
+              width={80} height={52} src={counts?.unread ? delivered : mailbox}/>}
         </div>
       </div>}
     </div>

@@ -34,7 +34,7 @@ Only the signed-in member can enable pickup. Never sign in, read credentials or 
 
 A member can watch local search results, priorities or a next lesson in **Inbox → Agent work**. To follow a saved page or indexed notebook, choose **Ask an agent → Watch**. For up to five sources, use **Workflows → Ask across sources → Watch**. In Studio, **Watch changes** follows the page or the whole notebook behind a set of recall cards. **Cards to review** on a source update opens the affected activities for the author. Select **Open watch** to check now or stop. On a page update, **View changes** compares the saved versions from both checks when history is available.
 
-SET checks for changes on the server about once a minute while it’s online. A source watch reports which selections changed between checks. It doesn’t send text to a model. Each agent can watch up to five requests. Members can manage them in **Inbox → Agent work → Watching**. Never pick up these completed updates or set a watch for the member.
+SET checks for changes on the server about once a minute while it’s online. A source watch reports which selections changed between checks. It doesn’t send text to a model. Each agent can watch up to five requests. In **Inbox → Agent work → Watching**, members can see the last check, check again or stop updates without marking a reply as read. Never pick up these completed updates or set a watch for the member.
 
 **Desktop clients** must see `pickupEnabled: true` before polling. This flag refers only to the client queue. For Codex CLI, the member chooses **Automatic pickup → Use a desktop app instead → Use desktop listener**. Download the listener and run the displayed command with Node 22. The terminal must stay open for this mode.
 

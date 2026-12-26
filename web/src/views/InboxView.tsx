@@ -24,6 +24,7 @@ import { AgentDesk } from '../components/scenery/AgentDesk';
 import { active, runningInSet, type AssignmentFilter, type WorkList } from '../components/connections/useAssignments';
 import AgentInboxTools, { assignmentFilter, noAssignments } from '../components/connections/AgentInboxTools';
 import { SaveAssignment } from '../components/connections/WorkMarks';
+import WatchList from '../components/connections/WatchList';
 
 type Feed = { notifications: Notification[]; next: string | null };
 type Filter = 'All' | 'Unread' | 'Learning' | 'Approvals' | 'Agent work';
@@ -294,7 +295,9 @@ function Inbox({ space }: { space: Space }) {
         </Link>
       </div>
     </article>}
-    {assignments.length > 0 && !requestId && <section aria-label={agentTab ? 'Recent assignments' : 'Agent work'}
+    {listing && workFilter === 'watching' && !work.error &&
+      <WatchList key={JSON.stringify([query, offset])} items={assignments} spaceId={id} offset={offset} refresh={work.reload}/>}
+    {assignments.length > 0 && !requestId && workFilter !== 'watching' && <section aria-label={agentTab ? 'Recent assignments' : 'Agent work'}
       className={agentTab ? '' : 'mt-6'}>
       {!agentTab && <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 border-b border-set-border">
         <h2 className="text-lg font-semibold">Agent work</h2>

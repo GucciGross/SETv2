@@ -385,6 +385,20 @@ assert.deepEqual(await bell(), { unread: watchList.counts.unread, requestId: nul
 assert.equal(watchList.counts.watching, 1);
 assert.equal(watchList.items.length, 1);
 assert.equal(watchList.items[0].id, latest.id);
+const monitor = watchList.items[0].watchControl;
+assert.deepEqual(Object.keys(monitor).sort(), ['checkedAt', 'generation', 'kind', 'pickupId']);
+assert.equal(monitor.generation, latest.watch.generation);
+assert.equal(monitor.pickupId, latest.watch.pickupId);
+assert.equal(monitor.kind, 'search');
+assert.ok(Number.isFinite(Date.parse(monitor.checkedAt)));
+assert.ok(!JSON.stringify(await mailbox()).includes('watchControl'));
+const previewWatch = await call(editor, 'GET', mine + '/handoffs?preview=1&filter=watching');
+assert.equal(previewWatch.items[0].id, latest.id);
+assert.ok(!('watchControl' in previewWatch.items[0]));
+assert.equal((await mailbox('watching', latest.summary.slice(0, 16))).items[0].watchControl.generation, monitor.generation);
+assert.ok((await checkWatch({ id: latest.id, watch: monitor })).enabled);
+const stillUnread = (await mailbox('watching')).items[0];
+assert.ok(stillUnread.unread && Date.parse(stillUnread.watchControl.checkedAt) >= Date.parse(monitor.checkedAt));
 assert.ok(!JSON.stringify(watchList).includes('before shelving'));
 assert.ok(!JSON.stringify(watchList).includes('previousRequest'));
 assert.equal((await mailbox('watching', '', owner)).counts.watching, 0);
@@ -476,6 +490,9 @@ const group = { ...sourceWatch, requestId: randomUUID(), sources: selection };
 await watchSources(group, 409);
 const part = await index('Keep the stack of blank labels by the printer.');
 const groupWatch = await read(await watchSources(group));
+const selectedWatch = (await mailbox('watching')).items.find(row => row.id === groupWatch.id);
+assert.equal(selectedWatch.watchControl.kind, 'sources');
+assert.ok(!JSON.stringify(selectedWatch).includes(tracked.id));
 const reviewCards = (item, index, status, who = editor, suffix = '') => call(who, 'GET',
   mine + '/handoffs/' + item.id + '/cards/' + index + '?version=' + item.version + suffix, null, status);
 const makeCards = async (source, title) => {

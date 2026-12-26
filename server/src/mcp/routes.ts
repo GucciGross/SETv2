@@ -928,7 +928,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     if (req.method === 'POST' || preview || (!id && !requestId)) {
       const query = req.method === 'POST'
         ? z.object({ query: z.string().trim().min(1).max(120).regex(/^[^\u0000]+$/) }).strict().parse(req.body).query : undefined;
-      return listAssignments(spaceId, userId, { id, requestId, offset, limit, filter, query });
+      return listAssignments(spaceId, userId, { id, requestId, offset, limit, filter, query, preview: !!preview });
     }
     const canDraft = role && await getRole(userId, spaceId, 'drafts');
     const rows = await q(

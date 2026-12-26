@@ -40,16 +40,26 @@ export async function unreadAgentUpdates(spaceId: string, userId: string) {
 
 type ListOptions = {
   id?: string; requestId?: string; offset: number; limit: number;
-  filter: z.infer<typeof filters>; query?: string;
+  filter: z.infer<typeof filters>; query?: string; preview?: boolean;
 };
+
+// Only the dedicated Watching list needs these fields. Never return a
+// signature, a search term, a source ID or the watch's private results.
+const watchControls = `, CASE WHEN f.enabled AND f.latest_id=w.id AND a.pickup_id=f.pickup_id
+  THEN jsonb_build_object('generation',f.generation,'pickupId',f.pickup_id,'checkedAt',f.checked_at,
+    'kind',CASE w.detail#>>'{results,tool}'
+      WHEN 'watch_sources' THEN 'sources' WHEN 'find_passages' THEN 'search'
+      WHEN 'list_my_tasks' THEN 'priorities' WHEN 'get_next_learning_step' THEN 'lesson'
+    END) END AS "watchControl"`;
 
 // Only summaries and counts cross this boundary. Even search cannot match
 // private instructions, replies or source text. Counts share the same snapshot.
 export async function listAssignments(spaceId: string, userId: string, options: ListOptions) {
   const { id, requestId, offset, limit, filter, query } = options;
+  const controls = filter === 'watching' && !options.preview && !requestId && !id ? watchControls : '';
   const result = await one<{ items: unknown[]; counts: Record<string, number> }>(
     `WITH mailbox AS (
-       SELECT ${summaryColumns}, (${live} AND NOT ${attention}) AS active, w.created_at
+       SELECT ${summaryColumns}${controls}, (${live} AND NOT ${attention}) AS active, w.created_at
        ${mailboxFrom} WHERE ${mailboxWhere}
          AND ($7::text IS NULL OR strpos(lower(w.summary),lower($7))>0 OR strpos(lower(${agentName}),lower($7))>0)
      ), page AS (
