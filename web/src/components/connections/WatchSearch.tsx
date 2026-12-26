@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, BookOpen, FileText } from 'lucide-react';
 import { useApiResource } from '../../lib/useApiResource';
 import { AgentDesk } from '../scenery/AgentDesk';
+import { defaultApp, setupApp } from './AppForTask';
 import { useConnections } from './MyAccess';
 import { action, agentWatches } from './useAssignments';
 import QuestionAssignment from './QuestionAssignment';
@@ -46,11 +47,15 @@ export default function WatchSearch({ spaceId, terms, back, dismiss }: Props) {
   const agent = selected ? current.find(c => c.pickup?.id === selected) : preferred;
   const destinations = agent ? [{ id: agent.id, name: agent.name, native: agent.native, pickup: agent.pickup! }] : [];
   const canConnect = !connections.some(c => c.native) && !current.length && !selected;
-  const searchIn = agent?.searchIn ?? 'workspace';
+  const apps = !current.length && !selected ? connections.filter(c => c.setup?.searchIn) : [];
+  const [choice, choose] = useState<string>();
+  const selection = choice ?? defaultApp(apps);
+  const setupChoice = apps.find(c => c.id === selection);
+  const searchIn = agent?.searchIn ?? setupChoice?.setup?.searchIn ?? 'workspace';
 
-  const eligible = data?.mcpEnabled && !error && (agent || canConnect);
+  const eligible = data?.mcpEnabled && !error && (agent || canConnect || apps.length > 0);
   const preview = useApiResource<Preview>(eligible ? `/spaces/${spaceId}/mcp/preview-search` : null,
-    { keywords: terms, searchIn, ...(agent && { agentId: agent.id, pickupId: agent.pickup!.id }) });
+    { keywords: terms, searchIn, setupId: setupChoice?.id, ...(agent && { agentId: agent.id, pickupId: agent.pickup!.id }) });
   const latest = !preview.error && !preview.loading && preview.data?.latestRequest;
   const refresh = () => { reload(); preview.reload(); };
 
@@ -77,13 +82,14 @@ export default function WatchSearch({ spaceId, terms, back, dismiss }: Props) {
     if (!data?.mcpEnabled) return <p role="status">Agent connections are off on this server.</p>;
     if (eligible && preview.error) return <p role="alert">Couldn’t check matching passages.{' '}
       <button type="button" className={action} onClick={refresh}>Retry preview</button></p>;
-    if (eligible && preview.loading) return <p role="status">Checking passages…</p>;
+    if (eligible && !apps.length && preview.loading) return <p role="status">Checking passages…</p>;
     if (latest && agent) return <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="text-set-dim">Watching with {agent.portrait?.look?.name || agent.name}</span>
       <Link className="set-btn-primary inline-flex min-h-11 items-center gap-2"
         to={`/app/space/${spaceId}/inbox?view=agents&requestId=${latest}`}>Open latest reply <ArrowRight size={16} aria-hidden/></Link>
     </div>;
-    if (canConnect) return <ConnectForTask spaceId={spaceId} loading={loading} reload={refresh}
+    if (canConnect || apps.length) return <ConnectForTask spaceId={spaceId} loading={loading || preview.loading} reload={reload}
+      canConnect={canConnect} setup={apps.map(setupApp)} selection={selection} onSelect={choose}
       task={{ tool: 'find_passages', keywords: terms, watch: true }}/>;
     if (agent && available.includes(agent)) return send;
     if (!agent && current.length) return selected ? <p role="status">This connection changed. Choose an agent again.</p> : null;
@@ -119,6 +125,7 @@ export default function WatchSearch({ spaceId, terms, back, dismiss }: Props) {
           <h3 className="text-base font-semibold"><bdi>{terms}</bdi></h3>
           <p className="mt-1 text-[13px]">SET checks {scope[searchIn]} about once a minute. Changes to the top five passages go to Inbox.</p>
         </AgentDesk>}
+        {eligible && apps.length > 0 && preview.loading && <p role="status" className="mt-3">Checking passages…</p>}
         {eligible && !preview.error && !preview.loading && preview.data && <Matches hits={preview.data.hits}/>}
       </>}
       <div className="mt-3">{options()}</div>

@@ -13,6 +13,12 @@ export type Assignee = z.infer<typeof assignees>[number];
 // generic source-question installation or client listener as a fallback.
 export const localSearch = z.object({
   canConnect: z.boolean(),
+  // An app may be able to switch to SET without having an active queue.
+  // Never merge these choices into agents or accept a hosted pickup here.
+  setup: z.array(z.object({
+    id: z.uuid(), name: z.string(), nickname: z.string().optional(),
+    pickup: z.object({ id: z.uuid(), listening: z.boolean() }).strict().nullable(),
+  })).optional(),
   watch: z.object({ requestId: z.uuid(), agentId: z.uuid() }).optional(),
   agents: z.array(z.object({
     id: z.uuid(), name: z.string(), nickname: z.string().optional(), native: z.boolean().optional(), canBrief: z.boolean().optional(),
@@ -20,6 +26,7 @@ export const localSearch = z.object({
   })),
 });
 export type LocalSearch = z.infer<typeof localSearch>;
+export type SetupApp = NonNullable<LocalSearch['setup']>[number];
 export function canFind(input: string) {
   const trimmed = input.trim();
   return trimmed.length >= 2 && trimmed.length <= 120 && /[\p{L}\p{N}]/u.test(trimmed) &&

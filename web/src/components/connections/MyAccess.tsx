@@ -20,6 +20,7 @@ export type Connection = {
   permissionCheck: { at: string; ok: boolean } | null;
   canPickUp?: boolean; pickup?: Pickup | null; native?: boolean;
   searchIn?: import('./useAssignments').SearchIn;
+  setup?: { brief: boolean; searchIn?: import('./useAssignments').SearchIn };
   usage?: import('./useAssignments').WatchUsage;
   canAssign?: boolean; hasAssignments?: boolean; questionKinds?: ('page' | 'notebook')[];
   tasks?: AgentTask[]; lastTask?: { tool: string; at: string; ok: boolean } | null;

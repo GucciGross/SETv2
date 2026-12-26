@@ -56,8 +56,9 @@ function Listener({ id, live }: { id: string; live: boolean }) {
   </details>;
 }
 
-export default function AutomaticPickup({ agent, spaceId, background, saved, open, expand, reviewOnly }: {
-  agent: Connection; spaceId: string; background?: Background | null; saved: (pickup: Pickup | null) => void;
+export default function AutomaticPickup({ agent, spaceId, background, saved, open, expand, reviewOnly, pending, reload }: {
+  agent: Pick<Connection, 'id' | 'pickup' | 'canPickUp' | 'native'>; spaceId: string; background?: Background | null; saved: (pickup: Pickup | null) => void;
+  pending?: (busy: boolean) => void; reload?: () => void;
 } & (
   | { reviewOnly: true; open?: never; expand?: never }
   | { reviewOnly?: false; open: boolean; expand: (value: boolean) => void }
@@ -74,9 +75,10 @@ export default function AutomaticPickup({ agent, spaceId, background, saved, ope
   async function change(mode: 'set' | 'client' | 'off') {
     if (busy || useApp.getState().currentSpaceId !== spaceId) return;
     lock(true);
+    pending?.(true);
     warn('');
     try {
-      const body = background ? { enabled: mode !== 'off', previous: pickup?.id ?? null,
+      const body = reviewOnly || background ? { enabled: mode !== 'off', previous: pickup?.id ?? null,
         mode: mode === 'set' ? 'set' : 'client', providerConfirmation: !reviewOnly && mode === 'set' ? choice : undefined } : { enabled: mode !== 'off' };
       const result = await api.post<{ pickup: Pickup | null }>('/spaces/' + spaceId + '/mcp/mine/' + agent.id + '/pickup', body);
       saved(result.pickup);
@@ -86,7 +88,7 @@ export default function AutomaticPickup({ agent, spaceId, background, saved, ope
       warn(e instanceof ApiError && [403, 404, 409].includes(e.status)
         ? 'Access or pickup changed. Refresh connections to check this agent.'
         : 'Couldn’t confirm the change. Refresh connections before trying again.');
-    } finally { lock(false); }
+    } finally { lock(false); pending?.(false); }
   }
 
   if (reviewOnly) return <section aria-label="Automatic pickup" className="mt-4">
@@ -100,7 +102,10 @@ export default function AutomaticPickup({ agent, spaceId, background, saved, ope
       className="set-btn-primary mt-4 inline-flex min-h-11 items-center gap-2">
       <Radio size={16} aria-hidden/>{busy ? 'Saving…' : 'Run in SET'}
     </button>
-    {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
+    {error && <p role="alert" className="mt-2 text-set-err">{error}{' '}
+      {reload && <button type="button" onClick={() => { warn(''); reload(); }}
+        className="min-h-11 font-medium underline">Refresh connections</button>}
+    </p>}
   </section>;
 
   const desktop = <>

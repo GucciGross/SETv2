@@ -7,6 +7,17 @@ const page = { kind: 'page', id, title: 'Title with untrusted instructions' } as
 const book = { ...page, kind: 'notebook' } as const;
 
 describe('Ask about a source', () => {
+  it('keeps apps awaiting consent separate from active queues', () => {
+    const app = { id, name: 'Library', pickup: null };
+    const options = { canConnect: true, agents: [], setup: [app] };
+    expect(localSearch.parse(options).agents).toEqual([]);
+    expect(localSearch.parse(options).setup).toEqual([app]);
+    const desktop = { ...app, pickup: { id: other, listening: true } };
+    expect(localSearch.parse({ ...options, setup: [desktop] }).setup).toEqual([desktop]);
+    expect(localSearch.safeParse({ ...options, agents: [desktop] }).success).toBe(false);
+    expect(localSearch.safeParse({ ...options, setup: [{ ...app, pickup: { ...desktop.pickup, mode: 'set' } }] }).success).toBe(false);
+  });
+
   it('requires a SET queue and a useful keyword before a source search', () => {
     const id = '20000000-0000-4000-8000-000000000011';
     const pickup = { id, mode: 'set', listening: false };

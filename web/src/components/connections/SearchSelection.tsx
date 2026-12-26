@@ -1,3 +1,4 @@
+import AppForTask, { type AppOptions } from './AppForTask';
 import { PinChoice, initialPin } from './WatchPin';
 import { useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Bell, BookOpenCheck, MessageCircle, Search } from 'lucide-react';
@@ -45,9 +46,10 @@ type Props = {
   preferred?: string;
 };
 
-export function ConnectForTask({ spaceId, loading, reload, task, children }: Pick<Props, 'spaceId' | 'loading' | 'reload'> & {
-  task: Starter; children?: ReactNode;
-}) {
+type ConnectProps = Pick<Props, 'spaceId' | 'loading' | 'reload'> & { task: Starter; children?: ReactNode };
+
+export function ConnectForTask({ task, children, ...options }: ConnectProps & AppOptions) {
+  const { spaceId, loading, reload } = options;
   const { start, panel, busy, error, warn } = useFirstTask(spaceId, reload, reload);
   const [references, include] = useState(false);
   const prepare = task.tool === 'list_my_tasks' && references;
@@ -57,7 +59,7 @@ export function ConnectForTask({ spaceId, loading, reload, task, children }: Pic
   const offer = !fixedWatch && (task.tool === 'list_my_tasks' || (find && !!task.keywords && !!task.questionSources?.length));
   const { watching, change } = useTaskFrequency(offer
     ? JSON.stringify([spaceId, task.tool, find && task.questionSources]) : undefined);
-  return <section ref={panel}>
+  return <AppForTask {...options} loading={loading || busy} intro={children}><section ref={panel}>
     <form onSubmit={e => {
       e.preventDefault();
       if (!ready) return;
@@ -90,7 +92,7 @@ export function ConnectForTask({ spaceId, loading, reload, task, children }: Pic
     {error && <p role="alert" className="mt-2">{error}{' '}
       <button type="button" className="min-h-11 font-medium underline" onClick={() => { warn(''); reload(); }}>Recheck access</button>
     </p>}
-  </section>;
+  </section></AppForTask>;
 }
 
 export default function SearchSelection({ spaceId, selected, query, setQuery, options, loading, reload, onTracking, preferred }: Props) {
@@ -101,7 +103,7 @@ export default function SearchSelection({ spaceId, selected, query, setQuery, op
     : selected.every(s => s.kind === 'notebook') ? 'notebooks' : 'workspace';
 
   if (!selected.length) return null;
-  if (!agents.length && !options?.canConnect) return <p className="mt-4 text-set-dim" role="status">
+  if (!agents.length && !options?.canConnect && !options?.setup?.length) return <p className="mt-4 text-set-dim" role="status">
     No SET agent can search this selection.{' '}
     <Link to={'/app/space/' + spaceId + '/settings?tab=mcp'} className="text-set-accent underline">Check agent access</Link>
   </p>;
@@ -123,6 +125,7 @@ export default function SearchSelection({ spaceId, selected, query, setQuery, op
       reload={reload} onTracking={onTracking} onRefine={() => requestAnimationFrame(() => field.current?.focus())}>
       {keywords}
     </QuestionAssignment> : <ConnectForTask spaceId={spaceId} loading={loading} reload={reload}
+      setup={options?.setup} canConnect={options?.canConnect}
       task={{ tool: 'find_passages', keywords: query.trim(), questionSources: listRefs(selected) }}>
       {keywords}
     </ConnectForTask>}

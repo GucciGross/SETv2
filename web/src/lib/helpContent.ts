@@ -53,13 +53,15 @@ Press **Ctrl+K** or **⌘ K**, or use the search icon. Search for **onboarding**
     md: `
 ### Run in the background
 
-Editors and owners with MCP access can search for **SET agent** (Ctrl+K or ⌘K) or open **Assign to agent** on Home or in Inbox. Pick a first task and choose **Connect and run**. For updates, check the Inbox option and choose **Connect and watch**. Leave the task blank to **Connect SET agent** without starting work.
+Editors and owners with MCP access can search for **SET agent** (Ctrl+K or ⌘K) or open **Assign to agent** on Home or in Inbox. Pick a first task. **Preview results** shows what SET found without connecting. Choose **Connect and run** for one reply, or turn on Inbox updates and choose **Connect and watch**. Leave the task blank to **Connect SET agent** without starting work.
 
 **Next lesson** appears when Learning Paths is on. Check **My Tasks** for procedure updates.
 
-**My Tasks → Task brief** shows up to three priorities with lesson previews or suggested reading. No agent is needed to view it. For updates in Inbox, choose **Connect and watch** or **Watch task brief**. Open the latest reply to pin the watch to Home or stop it. Search for **Watching** to see all active watches.
+**My Tasks → Task brief** shows up to three priorities with lesson previews or suggested reading. No agent is needed to view it. For updates in Inbox, choose **Connect and watch** or **Watch task brief**. Select **Pin watch to Home** now or from the latest reply. Search for **Watching** to see all active watches.
 
 In workspace search, choose **Watch this search** to preview up to five passages. Choose **Connect and watch** or **Watch search** for Inbox updates, even if there are no matches yet. **Open latest reply** takes you to an existing watch.
+
+To reuse a connected app, choose it under **Run with**. Check its name and installation ID. **Run in SET** enables background replies. Start the task separately. The app can read its assignments and replies.
 
 Choose **Find passages** to search by keyword. Use **Read in context** for surrounding text or open the title for the full source. **Refine search** keeps your keywords for the next search.
 
@@ -104,7 +106,7 @@ In **Inbox → Agent work**, search by title or agent. **Needs attention** shows
 
 To save a search or custom reply in the background, select **Save reply as a private draft** before sending with **Run in SET**. Watch updates stay in Inbox. **Create private draft** saves a copy after delivery. **Original reply** takes you back to the assignment. Use **Review & share** when you’re ready to publish.
 
-Watch updates flag new or changed matches. **Previous reply** opens the earlier results. SET hides passages that have changed or are no longer available.
+Watch updates flag new or changed matches. **Previous reply** opens the earlier results. **Watch history** lists changes without marking replies read. Select a reply to open it. SET hides passages that have changed or are no longer available.
 
 **New question** reuses the selected sources. If a page changed or a source is unavailable, choose the sources again.
 
@@ -157,6 +159,8 @@ Call \`review_workspace_action\` with \`action\` set to \`procedure_update\` or 
 ### Notifications
 
 The bell shows assignments, due dates within seven days and comment activity. Open a notification to see its source.
+
+For optional agent alerts, open **Inbox → Agent work → Watching → Device alerts**. Enable push, choose **Watch updates** or **All replies**, then **Save alerts**. This applies to the current browser and workspace. The browser’s push service gets a notification without the task or reply text. Check Inbox if alerts don’t arrive.
 
 ### Comments & @mentions
 

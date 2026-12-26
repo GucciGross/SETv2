@@ -54,7 +54,7 @@ export default function WatchSources({ spaceId, selected, options, loading, relo
     }
   }
 
-  if (!agent && !agents.length && !options?.canConnect) return <p role="status" className="mt-4">
+  if (!agent && !agents.length && !options?.canConnect && !options?.setup?.length) return <p role="status" className="mt-4">
     No SET agent can watch this selection.{' '}
     <Link to={'/app/space/' + spaceId + '/settings?tab=mcp'} className={action}>Check access</Link>
   </p>;
@@ -67,6 +67,7 @@ export default function WatchSources({ spaceId, selected, options, loading, relo
     {watching ? <Link className={action} to={inbox + '&requestId=' + watching.requestId + '&filter=watching'}>
       Open watch <ArrowRight size={16} aria-hidden/>
     </Link> : !agents.length ? <ConnectForTask spaceId={spaceId} loading={loading} reload={reload}
+      setup={options?.setup} canConnect={options?.canConnect}
       task={{ tool: 'watch_sources', sources: listRefs(selected) }}/> : <>
       {agents.length > 1 && <label className="mt-3 block font-medium">Agent
         <select className="set-input mt-1 min-h-11 w-full text-base" disabled={busy || loading}

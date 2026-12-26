@@ -8,6 +8,7 @@ import SourcePractice from '../SourcePractice';
 import { toast } from '../Toast';
 import StarterTaskLink from '../onboarding/StarterTaskLink';
 import { AgentDesk } from '../scenery/AgentDesk';
+import { setupApp } from './AppForTask';
 import { useConnections } from './MyAccess';
 import { action, agentWatches } from './useAssignments';
 import QuestionAssignment from './QuestionAssignment';
@@ -115,7 +116,9 @@ function WatchOptions({ spaceId, tracking, track }: {
   </div>;
   if (current.length) return <p className="mt-3">No watch slots available.{' '}
     <Link className={action} to={agentWatches(spaceId)}>Manage watches</Link></p>;
-  if (first) return <ConnectForTask spaceId={spaceId} task={{ tool: 'prepare_my_tasks', watch: true }}
+  const setup = connections.filter(c => c.setup?.brief).map(setupApp);
+  if (first || setup.length) return <ConnectForTask spaceId={spaceId} task={{ tool: 'prepare_my_tasks', watch: true }}
+    setup={setup} canConnect={first}
     loading={loading} reload={reload}><WatchNote/></ConnectForTask>;
   return <Link className={action} to={`/app/space/${spaceId}/settings?tab=mcp&connect=agents`}>
     Check agent access <ArrowRight size={16} aria-hidden/>

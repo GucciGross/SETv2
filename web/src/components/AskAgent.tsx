@@ -81,10 +81,10 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
   const busy = copilot?.sending || (copilot && copilot.state !== 'idle');
   const connected = data?.mcp === 'enabled' && data.clients?.length > 0;
   const local = source && data?.mcp === 'enabled' ? localSearch.safeParse(data.localSearch).data : undefined;
-  const canSearch = !!(local?.agents.length || local?.canConnect);
+  const canSearch = !!(local?.agents.length || local?.canConnect || local?.setup?.length);
   const searching = mode ? mode === 'search' : canSearch && !ready && !connected && !agents.length;
   const priority = !source && data?.mcp === 'enabled' ? localSearch.safeParse(data.priorities).data : undefined;
-  const canRank = !!(priority?.agents.length || priority?.canConnect);
+  const canRank = !!(priority?.agents.length || priority?.canConnect || priority?.setup?.length);
   const Alternatives = quiz || canRank || (canAssign && agents.some(a => a.pickup?.mode === 'set')) ? 'details' : 'div';
 
   // Keep a composed question in this tab while the user configures access.
@@ -157,7 +157,8 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
                 agents={priority.agents} preferred={priority.agents.find(a => a.native)?.id}
                 loading={loading} reload={reload} onTracking={setTracking}/> : <>
                   <h3 className="mt-4 font-semibold">Prioritize my tasks</h3>
-                  <ConnectForTask spaceId={spaceId} loading={loading} reload={reload} task={{ tool: 'list_my_tasks' }}/>
+                  <ConnectForTask spaceId={spaceId} loading={loading} reload={reload} setup={priority.setup}
+                    canConnect={priority.canConnect} task={{ tool: 'list_my_tasks' }}/>
                 </>}
             </div>}
           </>}

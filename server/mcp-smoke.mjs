@@ -289,6 +289,13 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     writer?.canAssign && who.canReceiveHandoffs && reader && !reader.canAssign);
   check('only connections with source access and reply permission offer a question shortcut',
     writer.questionKinds.join() === 'page,notebook' && reader.questionKinds.length === 0);
+  const setupFor = async id => (await http('GET', own)).json.connections.find(c => c.id === id)?.setup;
+  const sourceOptions = async () => (await http('GET', '/spaces/' + team.id + '/mcp/ask/page/' + home.id)).json.localSearch;
+  const initial = await sourceOptions();
+  check('an existing reply grant can be reviewed without enabling it or offering a reader',
+    writer.setup?.brief && writer.setup.searchIn === 'workspace' && !writer.pickup && !reader.setup &&
+    !initial.agents.length && initial.setup?.some(c => c.id === writer.id && !c.pickup) &&
+    !initial.setup.some(c => c.id === reader.id));
   const handoff = {
     recipientId: login.json.user.id, agentId: writer.id, requireMcpReply: true, requestId: crypto.randomUUID(),
     summary: 'Identify the home page', instructions: 'Report the title of the robotics home page.',
@@ -330,6 +337,17 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('narrower tool policies restrict or remove the shortcut',
     !(await kinds()).length && (await allow([...withoutPage, 'search_knowledge'])).status === 200 &&
     (await kinds()).join() === 'notebook');
+  check('the app offer requires both pickup and permission to read the selected source',
+    !await setupFor(writer.id) && (await allow([...withoutPage, 'get_agent_permissions', 'search_workspace', 'search_knowledge'])).status === 200 &&
+    (await setupFor(writer.id))?.searchIn === 'notebooks' && !(await setupFor(writer.id))?.brief &&
+    !(await sourceOptions()).setup?.some(c => c.id === writer.id));
+  const appPreview = (setupId, searchIn) => http('POST', '/spaces/' + team.id + '/mcp/preview-search',
+    { keywords: 'robotics', setupId, searchIn });
+  const restrictedPreview = await appPreview(writer.id, 'notebooks');
+  check('before consent only the current search scope can be previewed, without a reply or a new queue',
+    restrictedPreview.status === 200 && Array.isArray(restrictedPreview.json.hits) && !restrictedPreview.json.latestRequest &&
+    (await appPreview(writer.id, 'workspace')).status === 409 && (await appPreview(reader.id, 'workspace')).status === 409 &&
+    !(await http('GET', own)).json.connections.find(c => c.id === writer.id).pickup);
   check('source question cannot bypass reply checks', (await send({ ...handoff, requireMcpReply: undefined })).status === 403);
   check('the source must exist here at submission', (await allow(null)).status === 200 &&
     (await send({ ...handoff, questionSources: [{ kind: 'page', id: crypto.randomUUID() }] })).status === 409);
@@ -646,6 +664,8 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('server pickup identifies the active mode without offering the desktop listener',
     serverAccess.pickupMode === 'set' && !serverAccess.pickupEnabled && !serverAccess.autoPickup &&
     !serverAccess.pickupSetupUrl && !!serverAccess.nextAssignment);
+  check('running on the server does not grant source search',
+    !await setupFor(target) && !(await sourceOptions()).agents.some(c => c.id === target));
   check('background work cannot be claimed by a desktop client and manual work stays put',
     !(await watch()).enabled &&
     (await narrow('accept_handoff', { id: hostedJob.id, version: 1, note: 'Manual claim' })).isError &&
@@ -696,6 +716,10 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     accessOnly.tasks[0].id === 'get_agent_permissions' && !accessOnly.tasks[0].watchable);
   const allReads = [...sourceTools, 'search_workspace', 'prepare_my_tasks', 'list_my_tasks', 'list_pages'];
   await restrict(allReads);
+  const currentOptions = await sourceOptions();
+  check('a confirmed SET connection takes the place of the setup offer',
+    !await setupFor(target) && !currentOptions.setup && currentOptions.agents.some(c => c.id === target) &&
+    (await appPreview(target, 'workspace')).status === 409);
   const allOffers = (await offers()).tasks;
   check('SET task review links target this installation and accept no instructions or pickup credentials',
     allOffers.map(t => t.id).sort().join() === 'find_passages,get_agent_permissions,list_my_tasks,list_pages,prepare_my_tasks' &&

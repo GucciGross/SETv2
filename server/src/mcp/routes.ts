@@ -632,6 +632,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     type Destination = { id: string; name: string; nickname?: string; native?: boolean; pickup?: ReturnType<typeof pickupState> };
     const assignees = new Map<string, Destination>();
     const local = new Map<string, Destination>();
+    const setup = new Map<string, Destination>();
     const offerLocal = mcp === 'enabled' && (mcpRole === 'owner' || mcpRole === 'editor');
     if (offerLocal) {
       // The lesson preview and the task list are separate reads. Never infer
@@ -639,10 +640,14 @@ export async function mcpRoutes(app: FastifyInstance) {
       for (const c of learning ? clients : readable) {
         if (!acceptsMcpWork(c, c.scope)) continue;
         const identity = { id: c.id, name: c.name, ...(c.nickname && { nickname: c.nickname }), ...(c.native && { native: true }) };
-        if (c.pickup_mode === 'set' && c.pickup_id && permitsPickup(c, c.scope) &&
-            permitsRead(c, c.scope, learning ? 'list_my_tasks' : 'search_workspace')) {
-          local.set(c.id, { ...identity, ...(learning && permitsBrief(c) && { canBrief: true }),
-            pickup: { id: c.pickup_id, mode: 'set', listening: false, provider: null, review: false } });
+        if (permitsPickup(c, c.scope) && permitsRead(c, c.scope, learning ? 'list_my_tasks' : 'search_workspace')) {
+          if (c.pickup_mode === 'set' && c.pickup_id) {
+            local.set(c.id, { ...identity, ...(learning && permitsBrief(c) && { canBrief: true }),
+              pickup: { id: c.pickup_id, mode: 'set', listening: false, provider: null, review: false } });
+          } else if (!c.native) {
+            // These apps need a separate opt-in before they can receive a local task.
+            setup.set(c.id, { ...identity, pickup: pickupState(c) });
+          }
         }
         if (learning) continue;
         const pickup = permitsPickup(c, c.scope) && (c.pickup_mode === 'client' || provider?.id === c.pickup_provider)
@@ -657,7 +662,8 @@ export async function mcpRoutes(app: FastifyInstance) {
         await one("SELECT 1 FROM providers WHERE space_id=$1 AND nullif(chat_model,'') IS NOT NULL LIMIT 1", [spaceId])
           ? 'workspace' : 'setup';
     }
-    const options = offerLocal ? { agents: [...local.values()], canConnect: !clients.some(c => c.native) } : undefined;
+    const options = offerLocal ? { agents: [...local.values()], canConnect: !clients.some(c => c.native),
+      ...(!local.size && setup.size > 0 && { setup: [...setup.values()] }) } : undefined;
     return { mcp, clients: [...new Set(names)], copilot, priorities: learning ? options : undefined,
       localSearch: learning ? undefined : options, assignees: learning ? undefined : [...assignees.values()] };
   }
@@ -678,6 +684,7 @@ export async function mcpRoutes(app: FastifyInstance) {
   // of URLs, and no preview creates work or acknowledges a previous reply.
   const searchPreview = z.union([
     z.object({ keywords, searchIn: z.literal('workspace') }).strict(),
+    z.object({ keywords, searchIn, setupId: z.string().uuid() }).strict(),
     z.object({ keywords, searchIn, agentId: z.string().uuid(), pickupId: z.string().uuid() }).strict(),
   ]);
   app.post('/spaces/:spaceId/mcp/preview-search', async (req, reply) => {
@@ -693,7 +700,17 @@ export async function mcpRoutes(app: FastifyInstance) {
     if (!input.success) return invalid();
     const { keywords: instructions, searchIn: scope } = input.data;
     let latestRequest: string | undefined;
-    if ('agentId' in input.data) {
+    if ('setupId' in input.data) {
+      // This preview neither requires nor grants pickup. Check the member's
+      // exact app before narrowing results. Never return its watch history.
+      const app = await one(
+        `SELECT ${watchAccessSql} FROM workspace_agents a
+         WHERE a.space_id=$1 AND a.user_id=$2 AND a.id=$3 AND a.revoked_at IS NULL
+           AND a.client_id<>'set-background' AND (a.pickup_id IS NULL OR a.pickup_mode<>'set')`,
+        [spaceId, user, input.data.setupId]);
+      if (!app?.grants.some((grant: string) => permitsPickup(app, grant)) || searchScope(app) !== scope)
+        return reply.code(409).send({ error: 'Agent access changed. Check the connection.' });
+    } else if ('agentId' in input.data) {
       const plan = requestedWatch({ instructions, searchIn: scope });
       if (!plan) return invalid();
       const agent = await one(
@@ -823,6 +840,8 @@ export async function mcpRoutes(app: FastifyInstance) {
         ...connection, ...(settings && usage && { usage }), tasks, canAssign: !!assignments.length && (!row.native || !!pickup),
         questionKinds: row.native && !pickup?.provider ? [] : questionKinds,
         canPickUp, pickup, canBrief,
+        ...(settings && !row.native && canPickUp && !hosted &&
+          { setup: { brief: permitsBrief(row), searchIn: searchScope(row) } }),
         ...(canBrief && task_watches?.prepare_my_tasks && { briefWatch: task_watches.prepare_my_tasks }),
         ...(hosted && permitted('list_my_tasks') && task_watches?.list_my_tasks && { priorityWatch: task_watches.list_my_tasks }),
         ...(hosted && permitted(stepToolName) && task_watches?.[stepToolName] && { lessonWatch: task_watches[stepToolName] }),

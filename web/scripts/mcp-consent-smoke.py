@@ -311,6 +311,24 @@ def run(p):
     page.goto(suggested["reviewUrl"])
     expect(main).to_contain_text("This agent can’t run the linked task in SET.")
     expect(main.get_by_role("searchbox", name="Search pages and notebooks")).to_have_count(0)
+    # The other same-name app only has question tools. Offer the one
+    # eligible installation in My Tasks and keep assignment separate.
+    before = api(mine + "/handoffs", headers=session)["items"]
+    page.goto(origin + root + "/tasks?brief=1")
+    brief = page.get_by_role("dialog", name="Task brief", exact=True)
+    switch = brief.get_by_role("combobox", name="Run with")
+    expect(switch).to_have_value(active["id"])
+    assert len(switch.locator("option").all_text_contents()) == 3  # prompt, app and separate SET agent
+    switch.select_option("new")
+    expect(brief.get_by_role("button", name="Connect and watch")).to_be_visible()
+    switch.select_option(active["id"])
+    assert not active_installation()["pickup"]
+    brief.get_by_role("button", name="Run in SET", exact=True).press("Enter")
+    expect(brief.get_by_role("button", name="Watch task brief")).to_be_enabled()
+    assert active_installation()["pickup"]["mode"] == "set" and not original_installation()["pickup"]
+    assert [w["id"] for w in api(mine + "/handoffs", headers=session)["items"]] == [w["id"] for w in before]
+    assert len(api(mine, headers=session)["connections"]) == 2
+    print("PASS reused the eligible same-name app without a new connection or an automatic assignment")
     api("/oauth/revoke", form={"token": updated["access_token"]})
     page.goto(suggested["reviewUrl"])
     expect(main).to_contain_text("This connection can’t receive assignments.")
