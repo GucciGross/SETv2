@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, BookOpen, Bot, Check, Copy, Download, ListChecks, Play, RefreshCw } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bot, Check, ChevronDown, Copy, Download, ListChecks, Pin, PinOff, Play, RefreshCw } from 'lucide-react';
 import { useApp } from '../stores/app';
 import AgentReadingList from '../components/AgentReadingList';
-import { api } from '../lib/api';
-import { planOptions, planText, runPlan, savedSections, sectionsFor, type Plan, type Section } from '../lib/workPlan';
+import { api, ApiError } from '../lib/api';
+import { PlanShelf } from '../components/scenery/PlanShelf';
+import { planOptions, planPin, planText, runPlan, savedSections, sectionsFor, type Plan, type PlanPin, type Section } from '../lib/workPlan';
 import { sourceLimit } from '../lib/readingList';
 import { canAskAcrossSources } from '../lib/workspaceNavigation';
 
@@ -45,7 +46,7 @@ function Workflows({ user, space, allowed, agent }: { user: string; space: strin
         onClick={() => { if (!handoff) ask(pages ?? []); }}><Bot size={17} aria-hidden/>Ask across sources</button>
     </div>}
     <div hidden={handoff} className="mt-5">
-      <PlanBuilder space={space} storageKey={'set-plan:' + user + ':' + space} allowed={allowed} ask={agent ? ask : undefined}/>
+      <PlanBuilder user={user} active={!handoff} space={space} storageKey={'set-plan:' + user + ':' + space} allowed={allowed} ask={agent ? ask : undefined}/>
     </div>
     {agent && (pages || handoff) && <div hidden={!handoff}>
       <AgentReadingList key={pages?.join(',') ?? ''} active={handoff} spaceId={space} initialPages={pages ?? []}/>
@@ -53,7 +54,8 @@ function Workflows({ user, space, allowed, agent }: { user: string; space: strin
   </div>;
 }
 
-function PlanBuilder({ space, storageKey, allowed, ask }: {
+function PlanBuilder({ user, active, space, storageKey, allowed, ask }: {
+  user: string; active: boolean;
   space: string; storageKey: string; allowed: Section[]; ask?: (ids: string[]) => void;
 }) {
   const [sources, choose] = useState(() => {
@@ -65,6 +67,26 @@ function PlanBuilder({ space, storageKey, allowed, ask }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const current = useRef<AbortController>();
+  const [pin, setPin] = useState<PlanPin>();
+  const [pinError, explain] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [expanded, expand] = useState(false);
+  const [conflict, changed] = useState(false);
+  const pinUrl = '/spaces/' + space + '/my-plan';
+  const pinned = !!pin?.sections.length;
+  const missing = pin?.sections.some(key => !allowed.includes(key));
+  const modified = pin && allowed.some(key => sources.includes(key) !== pin.sections.includes(key));
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 1023px)').matches);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 1023px)');
+    const resize = () => setCompact(media.matches);
+    media.addEventListener('change', resize);
+    return () => media.removeEventListener('change', resize);
+  }, []);
+  const canFold = pinned || (compact && !!plan && !plan.failed.length);
+  const folded = canFold && !expanded;
+  const canPin = pin && !conflict && !!plan && !plan.failed.length && (!pinned || modified || missing);
+  const locked = busy || saving;
   useEffect(() => () => current.current?.abort(), []);
   function save() {
     try {
@@ -72,7 +94,7 @@ function PlanBuilder({ space, storageKey, allowed, ask }: {
       setSaved('Saved on this device.');
     } catch { setSaved('Couldn’t save in this browser. You can still run the plan.'); }
   }
-  async function build() {
+  const collect = useCallback(async (keys: Section[]) => {
     current.current?.abort();
     const controller = new AbortController();
     current.current = controller;
@@ -80,20 +102,79 @@ function PlanBuilder({ space, storageKey, allowed, ask }: {
     setError(false);
     setPlan(undefined);
     try {
-      const result = await runPlan(space, sources, url => api.get(url, controller.signal));
-      if (!controller.signal.aborted) setPlan(result);
+      const result = await runPlan(space, keys, url => api.get(url, controller.signal));
+      if (!controller.signal.aborted) {
+        setPlan(result);
+        if (!result.failed.length) expand(false);
+      }
     } catch {
       if (!controller.signal.aborted) setError(true);
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
+  }, [space]);
+
+  // Opening Ask across sources directly must not run a private plan.
+  // Keep a plan intact when switching tabs to prepare an assignment.
+  useEffect(() => {
+    if (!active || pin || pinError) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.get(pinUrl, signal).then(value => {
+      if (signal.aborted) return;
+      const data = planPin.parse(value);
+      setPin(data);
+      if (data.sections.length) {
+        const keys = allowed.filter(key => data.sections.includes(key));
+        choose(keys);
+        expand(keys.length !== data.sections.length);
+        if (keys.length) void collect(keys);
+      }
+    }).catch(() => {
+      if (!signal.aborted) explain('Couldn’t load your pinned sources.');
+    });
+    return () => controller.abort();
+  }, [active, pinUrl, pin, pinError, allowed, collect]);
+
+  async function store(keys: Section[]) {
+    if (!pin || locked || conflict) return;
+    setSaving(true);
+    explain('');
+    setSaved('');
+    try {
+      const data = planPin.parse(await api.put(pinUrl, { revision: pin.revision, sections: keys }));
+      if (data.sections.length !== keys.length || keys.some(key => !data.sections.includes(key))) throw Error('Save not confirmed');
+      setPin(data);
+      expand(false);
+      setSaved(keys.length ? 'Pinned to Home.' : 'Removed from Home.');
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        explain('Your plan changed on another device.');
+        changed(true);
+      } else if (e instanceof ApiError && e.status === 403) explain('Access changed. Check your sources or reload the workspace.');
+      else explain('Couldn’t confirm the change. Try again.');
+    } finally { setSaving(false); }
   }
+  function refreshPin() {
+    setPin(undefined);
+    setPlan(undefined);
+    setSaved('');
+    changed(false);
+    explain('');
+  }
+  const build = () => void collect(sources);
+  if (!pin && !pinError) return <p role="status" className="my-5 text-sm text-set-dim">Loading plan…</p>;
 
   return <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(16rem,1fr)_1.9fr] lg:gap-12">
     <section aria-label="Plan setup">
-      <h2 className="text-xl font-semibold">Build a checklist</h2>
-      <p className="mt-2 text-sm leading-relaxed text-set-dim">Choose what to collect each time you run it. Only your choices can be saved.</p>
-      <fieldset disabled={busy} className="mt-3 divide-y divide-set-border border-y border-set-border">
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <h2 className="text-xl font-semibold">{pinned ? 'Pinned sources' : 'Sources'}</h2>
+        {canFold && <button type="button" aria-expanded={expanded} className={link} onClick={() => expand(!expanded)}>
+          {expanded ? 'Hide sources' : 'Edit sources'}<ChevronDown size={16} aria-hidden className={expanded ? 'rotate-180' : ''}/>
+        </button>}
+      </div>
+      {missing && <p role="status" className="mt-2 text-sm">Some pinned sources are unavailable.</p>}
+      <fieldset hidden={folded} disabled={locked} className="mt-3 divide-y divide-set-border border-y border-set-border">
         <legend className="sr-only">Checklist sources</legend>
         {allowed.map(key => <label key={key} className="flex min-h-12 cursor-pointer items-center gap-3 py-2 text-sm font-medium">
           <input type="checkbox" className="size-4 shrink-0 accent-set-accent" checked={sources.includes(key)}
@@ -103,30 +184,47 @@ function PlanBuilder({ space, storageKey, allowed, ask }: {
             }}/>{planOptions[key]}
         </label>)}
       </fieldset>
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button type="button" className="set-btn-primary inline-flex min-h-11 items-center gap-2" disabled={busy || !sources.length} onClick={build}>
+      <div className={'flex flex-wrap items-center gap-x-4 gap-y-1 ' + (folded ? 'mt-1' : 'mt-4')}>
+        <button type="button" className="set-btn-primary inline-flex min-h-11 items-center gap-2" disabled={locked || !sources.length} onClick={build}>
           {busy || plan ? <RefreshCw size={15} aria-hidden className={busy ? 'motion-safe:animate-spin' : ''}/> : <Play size={15} aria-hidden/>}
           {busy ? 'Collecting…' : plan ? 'Run again' : 'Run plan'}
         </button>
-        <button type="button" className={link + ' disabled:opacity-50'} disabled={!sources.length || busy} onClick={save}>Save choices</button>
+        {!pinned && !folded && <button type="button" className={link + ' disabled:opacity-50'} disabled={!sources.length || locked} onClick={save}>Save choices</button>}
+        {pinned && <button type="button" className={link} disabled={locked || conflict} onClick={() => store([])}>
+          <PinOff size={15} aria-hidden/>Unpin
+        </button>}
+        {canPin && <button type="button" className={link + ' text-set-accent'} disabled={locked || !sources.length}
+          onClick={() => store(sources)}><Pin size={16} aria-hidden/>{pinned ? 'Update pinned sources' : 'Pin to Home'}</button>}
       </div>
-      <p className="mt-1 text-sm text-set-dim" role="status">{saved}</p>
+      {canPin && <p className="mt-1 text-sm text-set-dim">Pin sources across devices. Items refresh when you open the plan.</p>}
+      {pinError && <p role="alert" className="mt-3 text-sm">{pinError}{' '}
+        {(!pin || conflict) && <button type="button" className={link + ' underline'} disabled={locked} onClick={refreshPin}>
+          {conflict ? 'Load latest' : 'Retry'}
+        </button>}
+      </p>}
+      <p className="flex flex-wrap items-center gap-x-2 text-sm text-set-dim" role="status">
+        {saved}
+        {pinned && saved && <Link className={link + ' text-set-accent'} to={'/app/space/' + space}>
+          Open Home<ArrowRight size={15} aria-hidden/>
+        </Link>}
+      </p>
     </section>
     <section aria-label="Private checklist" className="min-w-0" aria-busy={busy}>
       {error || !!plan?.failed.length ? <div role="alert" className="mb-4 border-l-2 border-set-warn pl-4 text-sm">
         <p>Couldn’t collect {error ? 'your plan' : plan?.failed.map(k => planOptions[k]).join(', ')}. Retry or uncheck the missing sources.</p>
         <button type="button" className={link + ' underline'} onClick={build}>Retry</button>
       </div> : null}
-      {plan ? <Checklist plan={plan} ask={ask}/> : !error && <div className="border-t border-set-border py-6 lg:border-l lg:border-t-0 lg:px-8">
-        <BookOpen className="text-set-accent" size={24} aria-hidden/>
-        <h2 className="mt-3 text-lg font-semibold">{busy ? 'Reading your selected sources…' : 'Your private plan'}</h2>
-        <p className="mt-2 max-w-md text-sm leading-relaxed text-set-dim">Collect up to six items per source. Review the list, open the original work or download your selection. Running this won’t mark anything read or complete.</p>
-      </div>}
+      {plan ? <Checklist plan={plan} ask={ask} user={user} space={space} keys={sources}/> : !error && <>
+        <PlanShelf user={user} space={space} keys={sources} busy={busy}/>
+        <p className="mt-4 max-w-md text-sm leading-relaxed text-set-dim">Up to six items per source. Running a plan leaves work and read status unchanged.</p>
+      </>}
     </section>
   </div>;
 }
 
-function Checklist({ plan, ask }: { plan: Plan; ask?: (ids: string[]) => void }) {
+function Checklist({ plan, ask, user, space, keys }: {
+  plan: Plan; ask?: (ids: string[]) => void; user: string; space: string; keys: Section[];
+}) {
   const [skip, setSkip] = useState<string[]>([]);
   const [copy, setCopy] = useState<'idle' | 'done' | 'manual'>('idle');
   const chosen = plan.groups.map(g => ({ ...g, items: g.items.filter((_, i) => !skip.includes(g.key + i)) }));
@@ -142,11 +240,9 @@ function Checklist({ plan, ask }: { plan: Plan; ask?: (ids: string[]) => void })
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
   return <>
-    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-      <h2 className="text-xl font-semibold">Your private plan</h2>
-      <p className="text-xs text-set-dim" role="status">{items.length} selected · {plan.at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</p>
-    </div>
-    <p className="mt-1 text-sm text-set-dim">Select items to include. Changes here leave the originals untouched.</p>
+    <PlanShelf user={user} space={space} keys={keys} busy={false} plan={plan} count={items.length}/>
+    {!plan.failed.length && plan.groups.some(g => g.items.length) &&
+      <p className="mt-3 text-sm text-set-dim">Select items for your checklist.</p>}
     {plan.groups.map(g => <section className="mt-4" key={g.key}>
       <div className="flex flex-wrap items-center justify-between gap-x-3 border-b border-set-border">
         <h3 className="py-2 font-semibold">{planOptions[g.key]}</h3>

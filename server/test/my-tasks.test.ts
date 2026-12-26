@@ -41,7 +41,13 @@ test('My Tasks reads use caller identity and expose revisions and learning avail
   const task = { pageId: 'a', pageTitle: 'Chapter', index: 1, text: 'Read notes', checked: false };
   const practice = { due: 2, upcoming: 1, nextDueAt: null };
   let pathsEnabled = true;
+  let planReads = 0;
   const query = t.mock.method(pool, 'query', (async (sql: string, params: unknown[]) => {
+    if (sql.includes('FROM workspace_plans')) {
+      assert.deepEqual(params, [userId, spaceId]);
+      planReads++;
+      return { rows: [{ sections: ['tasks'], revision: 2 }] };
+    }
     if (sql.startsWith('SELECT data FROM settings WHERE space_id')) {
       assert.deepEqual(params, [spaceId]);
       return { rows: pathsEnabled ? [{data:{surfaces:{paths:true}}}] : [] };
@@ -87,7 +93,7 @@ test('My Tasks reads use caller identity and expose revisions and learning avail
   assert.equal((await app.inject({ url })).statusCode, 401);
   assert.equal((await app.inject({ url: `/spaces/${crypto.randomUUID()}/mytasks`, headers })).statusCode, 404);
   const result = await app.inject({ url, headers });
-  assert.deepEqual(result.json(), { practice, paths: [path], pathsEnabled: true, tasks: [{ ...task, revision: page.revision }], completedToday: 1 });
+  assert.deepEqual(result.json(), { practice, paths: [path], pathsEnabled: true, pinnedPlan: true, tasks: [{ ...task, revision: page.revision }], completedToday: 1 });
   pathsEnabled = false;
   const disabled = await app.inject({ url, headers });
   assert.equal(disabled.json().pathsEnabled, false);
@@ -105,6 +111,7 @@ test('My Tasks reads use caller identity and expose revisions and learning avail
   assert.deepEqual(await callTool('list_my_tasks', args, { spaceId, userId, role: 'viewer' }), {
     scope: 'mcp:read', result: { practice, paths: [{ ...path, done: '1', total: '3' }], tasks: [task] },
   });
+  assert.equal(planReads, 2, 'MCP and Copilot do not read private plan settings');
 });
 
 test('My Tasks keeps finished and blocked assignments separate from resumable voluntary work', async t => {

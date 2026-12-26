@@ -1,4 +1,5 @@
-import { inboxLearning, groupInbox } from './inbox';
+import { z } from 'zod';
+import { inboxLearning, groupInbox, hasAgentWork } from './inbox';
 import { notificationLabel, notificationTarget, type Notification } from './notifications';
 import { pageTaskUrl, type TaskList, type ProcedureTask } from './learningCalendar';
 import type { Space, PageMeta } from '../stores/app';
@@ -6,11 +7,26 @@ import type { Space, PageMeta } from '../stores/app';
 export const planOptions = {
   learning: 'Assigned learning and practice',
   inbox: 'Unread updates',
+  agents: 'Unread agent updates',
   tasks: 'Shared page tasks',
   recent: 'Pages edited in the last 7 days',
   review: 'Knowledge health',
 };
 export type Section = keyof typeof planOptions;
+const known = Object.keys(planOptions) as Section[];
+const section = z.custom<Section>(key => typeof key === 'string' && known.some(s => s === key));
+export const planPin = z.object({
+  revision: z.int().nonnegative(),
+  sections: z.array(section).max(known.length).refine(keys => new Set(keys).size === keys.length),
+});
+export type PlanPin = z.infer<typeof planPin>;
+
+const mailbox = z.object({
+  items: z.array(z.object({
+    summary: z.string(), agentName: z.string(), unread: z.literal(true), requestId: z.uuid(),
+  })),
+  more: z.boolean(),
+});
 export type PlanItem = { title: string; link: string; note?: string; pageId?: string };
 export type Group = { key: Section; items: PlanItem[]; more: boolean; link: string };
 export type Plan = { groups: Group[]; failed: Section[]; at: Date };
@@ -20,7 +36,8 @@ const issues = { links: 'Missing links', titles: 'Duplicate titles', age: 'Pages
 
 export function sectionsFor(space: Space, paths: boolean) {
   const editor = space.role === 'owner' || space.role === 'editor' || space.permissions?.includes('pages');
-  return (Object.keys(planOptions) as Section[]).filter(key => (key !== 'review' || editor) && (key !== 'learning' || paths));
+  return known.filter(key => (key !== 'review' || editor) && (key !== 'learning' || paths)
+    && (key !== 'agents' || hasAgentWork(space)));
 }
 
 export function savedSections(allowed: Section[], raw?: string | null) {
@@ -31,19 +48,20 @@ export function savedSections(allowed: Section[], raw?: string | null) {
       if (choices.length) return choices;
     }
   } catch { /* Use current defaults for a damaged preference. */ }
-  return allowed.filter(key => key !== 'review' && key !== 'recent');
+  return allowed.filter(key => key !== 'review' && key !== 'recent' && key !== 'agents');
 }
 
 export async function runPlan(spaceId: string, sections: Section[], read: Read, at = new Date()): Promise<Plan> {
   const api = '/spaces/' + spaceId, base = '/app/space/' + spaceId;
   const wants = (key: Section) => sections.includes(key);
   // Read only selected inputs. Both task sections share one request.
-  const [tasks, schedule, feed, pages, review] = await Promise.allSettled([
+  const [tasks, schedule, feed, pages, review, replies] = await Promise.allSettled([
     wants('tasks') || wants('learning') ? read<TaskList>(api + '/mytasks') : null,
     wants('learning') ? read<{ tasks: ProcedureTask[] }>(api + '/procedure-tasks') : null,
     wants('inbox') ? read<{ notifications: Notification[]; next: string | null }>(api + '/inbox?unread=1') : null,
     wants('recent') ? read<{ pages: PageMeta[] }>(api + '/pages') : null,
     wants('review') ? read<Health>(api + '/knowledge-health?days=90&offset=0') : null,
+    wants('agents') ? read<unknown>(api + '/mcp/mine/handoffs?filter=unread') : null,
   ]);
   const groups: Group[] = [], failed: Section[] = [];
   const add = (key: Section, items: PlanItem[], route: string, more = false) =>
@@ -66,6 +84,14 @@ export async function runPlan(spaceId: string, sections: Section[], read: Read, 
       add('inbox', updates.map(n => ({ title: notificationLabel(n), link: notificationTarget(n, spaceId) ?? base + '/inbox',
         pageId: n.payload.pageId })), '/inbox', !!feed.value.next);
     }
+  }
+  if (wants('agents')) {
+    // Request only list metadata. Following an item is the member's choice.
+    const agent = replies.status === 'fulfilled' && mailbox.safeParse(replies.value).data;
+    if (!agent) failed.push('agents');
+    else add('agents', agent.items.map(r => ({
+      title: r.summary, note: r.agentName, link: base + '/inbox?view=agents&requestId=' + r.requestId,
+    })), '/inbox?view=agents&filter=unread', agent.more);
   }
   if (wants('tasks')) {
     if (!list) failed.push('tasks');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planText, runPlan, savedSections, sectionsFor, type Group } from './workPlan';
+import { planPin, planText, runPlan, savedSections, sectionsFor, type Group } from './workPlan';
 
 const viewer = { id: 'space', kind: 'team', name: '', icon: '', role: 'viewer', permissions: [] };
 const at = new Date('2026-01-10T12:00:00Z');
@@ -35,6 +35,34 @@ describe('On-demand work plan', () => {
     }), at);
     expect(plan.failed).toEqual(['learning', 'tasks']);
     expect(plan.groups[0].items).toHaveLength(1);
+  });
+
+  it('includes agent updates only by choice and links directly without fetching the reply', async () => {
+    const allowed = sectionsFor({ ...viewer, role: 'owner' }, false);
+    expect(allowed).toContain('agents');
+    expect(savedSections(allowed)).not.toContain('agents');
+    expect(sectionsFor(viewer, true)).not.toContain('agents');
+    const requestId = '40000000-0000-4000-8000-000000000000';
+    const item = { requestId, summary: 'Read the delivery notes', agentName: 'Desk', unread: true, reply: 'Private result' };
+    const reads: string[] = [];
+    const result = await runPlan('space', ['agents'], read(path => {
+      reads.push(path);
+      return { items: [item], more: true };
+    }));
+    expect(reads).toEqual(['/spaces/space/mcp/mine/handoffs?filter=unread']);
+    expect(result.groups[0]).toEqual({
+      key: 'agents', more: true, link: '/app/space/space/inbox?view=agents&filter=unread',
+      items: [{ title: item.summary, note: 'Desk', link: '/app/space/space/inbox?view=agents&requestId=' + requestId }],
+    });
+    const broken = await runPlan('space', ['agents'], read(() => ({ items: [{ ...item, requestId: '../other' }], more: false })));
+    expect(broken.failed).toEqual(['agents']);
+    expect(broken.groups).toEqual([]);
+  });
+
+  it('does not treat damaged pins as permission to use default sources', () => {
+    for (const sections of [['unknown'], ['inbox', 'inbox'], ['tasks', null], [42]])
+      expect(planPin.safeParse({ revision: 3, sections }).success).toBe(false);
+    expect(planPin.safeParse({ revision: 3, sections: [] }).success).toBe(true);
   });
 
   it('limits exported plain text to the chosen items and keeps each title on one line', () => {

@@ -70,15 +70,15 @@ function Tasks({ spaceId }: { spaceId: string }) {
   const hasLearning = !!(training.length || schedule.data?.tasks?.some(t => t.active) || data?.paths.length || data?.started?.length || editions.pending.length || editions.completed.length);
 
   useLayoutEffect(() => {
-    if (pending || !nextFocus.current) return;
+    if (pending || loading || !nextFocus.current) return;
     // Wait for React to mount and enable the new control. A user may have
     // moved to another control while the request was in flight.
     const id = nextFocus.current;
     nextFocus.current = null;
     if (document.activeElement !== document.body) return;
     const target = id === 'undo' ? undoButton.current : document.getElementById(id);
-    (target ?? filter.current)?.focus();
-  }, [pending]);
+    (target ?? filter.current ?? document.getElementById('open-tasks'))?.focus();
+  }, [pending, loading]);
 
   async function setChecked(task: PageTask, checked: boolean) {
     if (pending || loading || !canEdit) return;
@@ -159,7 +159,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
             <PrivateChecklists key={spaceId} spaceId={spaceId}/>
             <section aria-labelledby="open-tasks">
             <div className="flex flex-wrap items-baseline justify-between gap-1 border-b border-set-border pb-3">
-              <h2 className="text-lg font-semibold" id="open-tasks">Page tasks</h2>
+              <h2 className="text-lg font-semibold" id="open-tasks" tabIndex={-1}>Page tasks</h2>
               <span className="text-xs text-set-dim tabular-nums" role="status">{data.tasks.length} open · {data.completedToday} completed</span>
             </div>
             {(data.tasks.length > 0 || query) && (
@@ -199,7 +199,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
                   </Link>
                   {canAsk && <button type="button" aria-label={'Ask about ' + task.text} title="Ask about this task"
                     className="set-btn-ghost inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 p-2 text-sm"
-                    disabled={!!pending || loading} aria-haspopup="dialog" onClick={() => ask(task)}>
+                    id={`ask-${task.pageId}-${task.index}`} disabled={!!pending || loading} aria-haspopup="dialog" onClick={() => ask(task)}>
                     <Bot size={18} aria-hidden/><span className="hidden sm:inline">Ask</span>
                   </button>}
                 </li>
@@ -210,7 +210,11 @@ function Tasks({ spaceId }: { spaceId: string }) {
         </div>
       </>}
       {help && canAsk && <TaskHelp spaceId={spaceId} task={help} close={() => ask(undefined)}
-        refresh={() => { ask(undefined); reload(); }}/>}
+        refresh={() => {
+          nextFocus.current = `ask-${help.pageId}-${help.index}`;
+          ask(undefined);
+          reload();
+        }}/>}
     </div>
   );
 }

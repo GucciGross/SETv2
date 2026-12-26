@@ -58,7 +58,9 @@ Select your bot to customize its look, celebrations and reply style. Changes app
 
 **Inbox** shows updates, lesson deadlines, agent replies and pending Copilot decisions. Open the original chat to make a decision.
 
-For a private checklist, open **Inbox → Workflows → My plan**. Choose the inputs, select **Run plan** and remove any unwanted items. A copy or download includes the selected text and workspace links. **Save choices** keeps your preferences on this device. You decide when to run the plan.
+Open **Inbox → Workflows → My plan**. Choose sources and select **Run plan**. **Save choices** remembers the sources in this browser. **Pin to Home** adds a shortcut on your devices. Opening the pinned plan refreshes the selected sources without completing tasks or marking replies read.
+
+Checkboxes in the results control which items you copy, download or ask about. A pin keeps the source list only. To change it, select **Edit sources**, run the plan and choose **Update pinned sources**. **Unpin** removes the shortcut on all your devices.
 
 ### Find the next lesson
 

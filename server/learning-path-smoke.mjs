@@ -34,6 +34,11 @@ async function checkPath(who, id, doneIndices, canEditSteps, hasActivities = fal
   assert.equal(row.can_edit_steps, canEditSteps);
   assert.equal(row.has_activities, hasActivities);
 }
+const planUrl = space + '/my-plan';
+const pin = (who, revision, sections, status) => call(who, 'PUT', planUrl, { revision, sections }, status);
+await call(learner, 'GET', planUrl, null, 404);
+await pin(learner, 0, ['tasks'], 404);
+await pin(manager, 0, ['learning'], 403);
 await call(manager, 'GET', space + '/paths', null, 403); // disabled by default
 await call(manager, 'GET', week, null, 403);
 await call(manager, 'GET', space + '/practice', null, 403);
@@ -54,6 +59,33 @@ await previews(404);
 await seedStudy(404);
 await call(manager, 'POST', space + '/invite', { email: learner.user.email, role: 'viewer' });
 assert.ok((await call(learner, 'GET', onboardingChecklist)).checklist.length);
+{
+  const initial = { revision: 0, sections: [] };
+  assert.deepEqual(await call(learner, 'GET', planUrl), initial);
+  await pin(learner, 0, ['review'], 403);
+  await pin(learner, 0, ['agents'], 403);
+  await pin(learner, 0, ['tasks', 'tasks'], 400);
+  await pin(learner, 0, ['unknown'], 400);
+  await call(learner, 'PUT', planUrl, { ...initial, title: 'Do not save item text' }, 400);
+  const mine = { revision: 1, sections: ['learning', 'inbox', 'tasks'] };
+  const writes = await Promise.all([
+    pin(learner, 0, ['tasks', 'learning', 'inbox']), pin(learner, 0, mine.sections),
+  ]);
+  assert.deepEqual(writes, [mine, mine]);
+  assert.deepEqual(await call(learner, 'GET', planUrl), mine);
+  assert.deepEqual(await call(manager, 'GET', planUrl), initial);
+  assert.equal((await call(learner, 'GET', space + '/mytasks')).pinnedPlan, true);
+  assert.ok(!('pinnedPlan' in await call(manager, 'GET', space + '/mytasks')));
+  assert.deepEqual((await pin(manager, 0, ['review', 'agents'])).sections, ['agents', 'review']);
+  await pin(learner, 0, ['recent'], 409);
+  const removed = await pin(learner, 1, []);
+  assert.deepEqual(removed, { revision: 2, sections: [] });
+  assert.deepEqual(await pin(learner, 1, []), removed);
+  await pin(learner, 1, mine.sections, 409);
+  await pin(manager, 1, []);
+  assert.ok(!('pinnedPlan' in await call(learner, 'GET', space + '/mytasks')));
+  console.log('PASS personal plan sources, roles, lost response, isolation, unpin and stale writes');
+}
 await previews(403);
 await seedStudy(403);
 await call(learner, 'GET', space + '/ai/detect-local', null, 403);

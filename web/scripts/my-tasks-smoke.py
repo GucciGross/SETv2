@@ -131,11 +131,16 @@ with sync_playwright() as p:
     expect(help_box).to_contain_text('The task or connection changed.')
     assert len(plans) == 1 and plans[0]['instructions'] == 'lab supplies' and plans[0]['searchIn'] == 'workspace'
     assert 'questionSources' not in plans[0] and plans[0]['expectedTask'] == dict(pageId=page_id, revision='a' * 32, index=1)
-    help_box.get_by_role('button', name='Refresh My Tasks').click()
+    editor.route('**/api/spaces/*/mytasks', lambda route: pending.update(refresh=route), times=1)
+    with editor.expect_request('**/api/spaces/*/mytasks'):
+        help_box.get_by_role('button', name='Refresh My Tasks').click()
     expect(help_box).to_have_count(0)
+    expect(ask).to_be_disabled()
+    pending['refresh'].fulfill(json={'paths': [assignment], 'tasks': [task, other], 'completedToday': 1})
     expect(ask).to_be_enabled()
+    expect(ask).to_be_focused()
     assert not writes
-    ask.press('Enter')
+    editor.keyboard.press('Enter')
     expect(terms).to_have_value('supplies')
     editor.keyboard.press('Escape')
     expect(ask).to_be_focused()

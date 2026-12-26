@@ -29,7 +29,7 @@ import ErrorBoundary from '../components/ErrorBoundary';
 import Checklist from '../components/onboarding/Checklist';
 import { openGuide } from '../components/onboarding/QuickGuide';
 import {
-  Plug, Send, Activity, FileText, BookOpen, Database, ArrowRight, TrendingUp, Zap, NotebookPen, Square, Flame, Wrench,
+  Plug, Send, ListChecks, Activity, FileText, BookOpen, Database, ArrowRight, TrendingUp, Zap, NotebookPen, Square, Flame, Wrench,
 } from 'lucide-react';
 
 interface Suggestion {
@@ -230,6 +230,9 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
       <div className="set-view">
         <HomeGreeting today={today} spaceName={space?.name} thinking={!!focus?.late} message={greeting}
           picker={<ScenePicker {...scenery} />}>
+          {tasks?.pinnedPlan && <Link className="set-btn inline-flex min-h-11 items-center gap-2 text-sm" to={base + '/workflows'}>
+            <ListChecks size={16} aria-hidden/>My plan
+          </Link>}
           {pathsEnabled && <AskAgent spaceId={spaceId} label={hasAgentWork(space) ? 'Ask about learning' : undefined}/>}
           {pathsEnabled && (canWrite || space?.procedureManager) && <Link className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
             to={base + '/paths?alignment'}>Team follow-up</Link>}

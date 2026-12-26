@@ -347,6 +347,8 @@ For practice in another app, open **Quiz me → Other ways to ask**. Use **Copy 
 
 ### Compare sources
 
+**Workflows → My plan** collects up to six items per source. Select **Run plan**, then **Pin to Home** to refresh those sources whenever you open the plan. The pin follows your account in this workspace. **Save choices** works in this browser only. Opening a plan leaves tasks and read status unchanged.
+
 Open **Workflows → Ask across sources** and choose up to five pages or notebooks. **Search text** finds passages in just those sources. For a model answer, add a topic for notebooks. Select **Compare**, **Summarize** or **Checklist**, then **Check sources and access**. You can assign the question if one agent has access to every source and permission to reply.
 
 ### Read an original source

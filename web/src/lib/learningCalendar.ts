@@ -49,6 +49,7 @@ export interface PathSummary extends LearningPath {
 
 export interface PageTask { pageId: string; pageTitle: string; index: number; text: string; revision: string }
 export interface TaskList {
+  pinnedPlan?: true;
   training?: TrainingCycle[];
   practice?: PracticeSummary;
   paths: Assignment[];

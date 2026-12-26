@@ -7,6 +7,8 @@ import { savePageContent } from '../pages/routes.js';
 import { listMyTasks, parsePageTasks } from './tasks.js';
 import { pendingTraining } from '../operations/training.js';
 import { getSurfaces } from '../surfaces.js';
+import { myPlan, planRoutes } from './my-plan.js';
+import { human } from '../mcp/personal.js';
 import { pageChecklistRoutes } from './page-checklists.js';
 
 // Same content fingerprint as the list query. Used for edit conflicts only.
@@ -18,16 +20,19 @@ const revisionOf = (markdown: string) => createHash('md5').update(markdown).dige
  */
 export async function myTasksRoutes(app: FastifyInstance) {
   pageChecklistRoutes(app);
+  planRoutes(app);
   app.get('/spaces/:spaceId/mytasks', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
     reply.header('Cache-Control', 'private, no-store');
-    const [tasks, training, surfaces] = await Promise.all([
+    const [tasks, training, surfaces, plan] = await Promise.all([
       listMyTasks(spaceId, req.user!.id, { includeRevision: true }),
       pendingTraining(spaceId, req.user!.id),
       getSurfaces(spaceId),
+      human(req) ? myPlan(req.user!.id, spaceId) : null,
     ]);
-    return { ...tasks, ...(training.length ? { training } : {}), pathsEnabled: !!surfaces.paths };
+    return { ...tasks, ...(training.length ? { training } : {}), pathsEnabled: !!surfaces.paths,
+      ...(plan?.sections.length && { pinnedPlan: true }) };
   });
 
   // toggle the nth checkbox of a page from the My Tasks view

@@ -82,7 +82,7 @@ def exercise(browser, width):
             if state['work'] == 'practice':
                 return route.fulfill(json=dict(paths=[], tasks=[], practice=dict(due=2, upcoming=0, nextDueAt=None)))
             if state['work'] == 'started':
-                return route.fulfill(json=dict(paths=[], tasks=[], started=[path]))
+                return route.fulfill(json=dict(paths=[], tasks=[], started=[path], pinnedPlan=True))
             return route.fulfill(json=dict(paths=[path], tasks=[]))
         if url.path.endswith('/brief'):
             return route.fulfill(json=dict(brief=dict(next=[dict(pageId=page_id, pathId=path_id,
@@ -145,7 +145,9 @@ def exercise(browser, width):
     reload_work('practice')
     expect(page.get_by_role('link', name='Open practice')).to_have_attribute('href', root + '/practice')
     expect(page.get_by_role('link', name='Daily challenge')).to_have_count(1)
+    expect(page.get_by_role('link', name='My plan', exact=True)).to_have_count(0)
     reload_work('started')
+    expect(page.get_by_role('link', name='My plan', exact=True)).to_have_attribute('href', root + '/workflows')
     expect(page.get_by_role('link', name='Resume Shift handover')).to_have_attribute('href', lesson)
     expect(page.get_by_text('Duplicate lesson')).to_have_count(0)
     state['connections'] = False

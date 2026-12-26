@@ -24,7 +24,8 @@ def exercise(browser, width, fixture):
     page.add_init_script("localStorage.setItem('set_token', 'test-only')")
     page.add_init_script("localStorage.setItem('set_theme', '" + ('light' if fixture else 'dark') + "')")
     errors, writes, requests, previews = [], [], [], []
-    agents, sent = [], []
+    agents, sent, pins = [], [], []
+    pinned = dict(revision=0, sections=[])
     second = '60000000-0000-4000-8000-000000000006'
     page.on('pageerror', lambda error: errors.append(str(error)))
     state = dict(offline=True, ready=0, blocked=False)
@@ -42,6 +43,24 @@ def exercise(browser, width, fixture):
         if not p.startswith('/api/'):
             return route.continue_()
         requests.append(p)
+        if p == api + '/my-plan':
+            if req.method == 'GET':
+                return route.fulfill(json=pinned)
+            assert req.method == 'PUT'
+            pins.append(req.post_data_json)
+            if len(pins) <= 2:
+                assert pins[-1] == dict(revision=0, sections=['learning', 'tasks'])
+                pinned.update(revision=1, sections=['learning', 'tasks'])
+                if len(pins) == 1:
+                    return route.abort()
+                return route.fulfill(json=pinned)
+            assert pins[-1] == dict(revision=1, sections=[])
+            pinned.update(revision=2, sections=['tasks'])
+            return route.fulfill(status=409)
+        if p == api + '/mcp/mine/handoffs' and parse_qs(url.query).get('filter') == ['unread']:
+            assert fixture and req.method == 'GET'
+            return route.fulfill(json=dict(items=[dict(requestId=second, agentName='Desk agent',
+                summary='Scan the kit', unread=True)], more=False))
         if p == '/api/v1/spaces/' + space + '/tools/create_handoff':
             assert req.method == 'POST' and fixture
             args = req.post_data_json['arguments']
@@ -136,7 +155,16 @@ def exercise(browser, width, fixture):
     result = saved.value.path().read_text(encoding='utf-8')
     assert 'Measure the axle length' not in result and 'Check wheel alignment' in result
     assert 'test-only' not in result and root + '/page/' + gears + '?path=test&step=1' in result
+    if width < 1024:
+        expect(button('Edit sources')).to_have_attribute('aria-expanded', 'false')
+        button('Edit sources').press('Enter')
     if fixture:
+        assert not pins
+        main.get_by_role('checkbox', name='Unread agent updates').check()
+        button('Run plan').click()
+        expect(main.get_by_role('link', name='Open Scan the kit')).to_have_attribute(
+            'href', root + '/inbox?view=agents&requestId=' + second)
+        main.get_by_role('checkbox', name='Measure the axle length', exact=False).uncheck()
         assert not page.evaluate('controlsFixture.calls.length')
         button('Ask about 2 pages').click()
         expect(main).to_contain_text('2 of 5 selected')
@@ -229,6 +257,24 @@ def exercise(browser, width, fixture):
         page.reload(wait_until='domcontentloaded')
         expect(main.get_by_role('checkbox', name='Unread updates')).not_to_be_checked(timeout=30000)
         assert not any('reading-list' in p or 'knowledge-health' in p for p in requests)
+        expect(main.get_by_role('checkbox', name='Unread agent updates')).to_have_count(0)
+        button('Run plan').press('Enter')
+        button('Pin to Home').press('Enter')
+        expect(main.get_by_role('alert')).to_contain_text('Couldn’t confirm')
+        button('Pin to Home').press('Enter')
+        expect(button('Unpin')).to_be_visible()
+        expect(main.get_by_role('link', name='Open Home')).to_have_attribute('href', root)
+        page.reload(wait_until='domcontentloaded')
+        expect(main).to_contain_text('Build a rover')
+        expect(button('Edit sources')).to_have_attribute('aria-expanded', 'false')
+        expect(main).not_to_contain_text('Sam commented on')
+        button('Unpin').press('Enter')
+        expect(main.get_by_role('alert')).to_contain_text('another device')
+        button('Load latest').press('Enter')
+        expect(main).to_contain_text('Check wheel alignment')
+        expect(main).not_to_contain_text('Build a rover')
+        assert len(pins) == 3
+        shot('pinned-plan')
     assert not errors, errors
     assert not writes, writes
     page.close()
