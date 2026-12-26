@@ -31,11 +31,37 @@ The client can request `mcp:read mcp:reply` or omit the scope. Check the actual 
 
 If the option is missing, check the workspace role and the scopes at the direct SET address. Relay supports read or write access. Use the direct address for replies without general writes.
 
+## Automatic pickup
+
+Use **Read and reply** on your own installation. You need an editor or owner role, permission checks and the five assignment tools. Keep private drafts off. A connection alone cannot wake a closed app.
+
+1. In **Connections → Agents**, select the installation. Open **Automatic pickup** and select **Turn on pickup**.
+2. On the computer where Codex CLI connects to SET, select **Download listener**. Use Node 22 and a trusted SET site. You can [review the script](../web/public/set-pickup.mjs) before running it.
+3. Open a terminal in the download folder. Run the command SET shows. Leave the terminal open. The listener uses the existing Codex profile and MCP sign-in. It reads local server names from the CLI configuration to disable unrelated connections. Never paste a token into the command.
+4. Wait for **Listening**. Choose **Assign work** or **Inbox → Assign to agent**. Try **Can you edit pages?** and check the reply in **Inbox → Agent work**.
+
+For a different MCP server name, append `--server NAME` from `codex mcp list`. Append `--once` to check for one assignment and exit. The bundled listener uses the Codex CLI app-server interface. The test version was 0.167.1. For other clients, use the [MCP pickup protocol](../web/public/SET-AGENT.md#automatic-pickup).
+
+### What runs
+
+- Only new assignments with **Use automatic pickup** checked enter the queue. Clear the checkbox for a manual handoff. To queue one older pending request, open it in **Inbox → Agent work** and choose **Queue for pickup**. Approvals and work from other agents stay out.
+- The three unchanged shortcuts check page editing access, list open tasks or list page titles using SET tools. They do not need a model turn.
+- For other requests, the listener sends your instructions and selected evidence to the model configured in Codex. Usage limits and fees may apply. The answer runs in a separate read-only thread with shell, web search and MCP tools disabled. Select sources for workspace questions.
+- The listener can read and reply. It cannot grant access, publish, decide an approval or complete a learner’s assessment. Ordinary manual use of the same installation still has its existing permissions.
+
+### Stop or recover
+
+**Waiting for listener** means SET has no recent check from that installation. Check the terminal and run the start command again if needed. The listener checks about every 12 seconds when idle. A lost connection can take about a minute to appear in SET.
+
+**Ctrl+C** stops the listener. Pending assignments remain queued. **Turn off pickup** returns pending work to manual pickup. Active work can finish. Turning it on again starts a fresh queue.
+
+If pickup stops after acceptance, check **Inbox → Agent work** and the latest reply before retrying. Use **Resume in your agent** for interrupted work. A restart skips accepted work. For a changed page, review the current source and assign a new question.
+
 ## Run a task
 
 - Under **Quick task**, select **Copy task request** and paste it into your agent. Read the answer there. SET shows the latest matching tool call for that installation. Another call to the same tool can update the status.
 - Choose **Ask about sources** to select up to five pages or notebooks. SET checks the selected agent first. If access changes, choose another agent or revise your selection.
-- **Home → Assign to agent** opens a draft. Select **Can you edit pages?** for a first request if the agent can check its permissions. Review the agent, instructions and due time before sending. You can also start from **Inbox → Agent work** or **Quick guide**. The agent must check that inbox. If it waits, select **Copy agent prompt** and paste the request into the agent. Existing Slack subscriptions can also deliver a card.
+- **Home → Assign to agent** opens a draft. Select **Can you edit pages?** for a first request if the agent can check its permissions. Review the agent, instructions and due time before sending. You can also start from **Inbox → Agent work** or **Quick guide**. For manual pickup, select **Copy agent prompt** and paste it into the agent. Existing Slack subscriptions can also deliver a card.
 
 Open one of your two latest requests in **Home → Agent work**. Select **Copy reply** to copy the answer as plain text.
 
@@ -75,7 +101,7 @@ For **Explain** or **Checklist**, an editor or owner can assign the question to 
 
 1. Check the installation ID, especially if two agents share a name. Review the local due time and **Preview assignment**.
 2. Assign the question to the named agent. SET sends your question, instructions and source IDs to its inbox. An existing Slack subscription can also send a card.
-3. If SET cannot confirm delivery, retry the same request to avoid a duplicate. If the agent needs a message, use **Copy agent prompt**.
+3. If SET cannot confirm delivery, retry the same request to avoid a duplicate. If the listener is offline, start it or use **Pick up manually → Copy agent prompt**.
 4. Choose **Refresh reply** or **View in Inbox**. Under **Inbox → Agent work**, open your assignment for the answer and original instructions. You see only your own assignments. To cancel, open **Manage assignments**.
 
 **Selected sources** links to the inputs you chose. Check the answer against them. A page marked **Changed since assignment** has a different title, text or release. Approved guidance opens its current edition. Notebook links show the current notebook. Older assignments may have no source links.

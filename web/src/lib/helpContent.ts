@@ -68,7 +68,11 @@ Choose **Assign to agent** on Home or in Inbox. If available, **Can you edit pag
 
 If you signed in again, check the installation ID in **My access**. Older connections stay active until you disconnect them.
 
-The agent must check its SET inbox. If it waits, choose **Copy agent prompt** and paste it into the agent. Open one of your two latest requests on Home or see all replies in **Inbox → Agent work**. If sending fails, retry the same assignment. Cancelling cannot reverse completed changes.
+For automatic replies, open **Automatic pickup** on the connection. Turn it on, download the listener and run the command with Node 22 on the computer where Codex CLI connects to SET. Leave the terminal open. Wait for **Listening**. Your agent can send instructions and selected sources to its model. Usage limits and fees may apply.
+
+Clear **Use automatic pickup** for a manual request. Choose **Queue for pickup** on an earlier assignment to start just that one. If the listener stops, restart it or use **Pick up manually → Copy agent prompt**. Turning pickup off keeps queued work manual.
+
+Read replies on Home or in **Inbox → Agent work**. If sending fails, retry the same assignment. Cancelling cannot reverse completed changes.
 
 Use **Copy reply** to copy just the answer. **New question** opens a blank draft with the same sources. SET checks which agents can answer. If a page changed or a source is unavailable, choose the sources again.
 
@@ -297,7 +301,7 @@ If you can add sources, upload PDFs, Markdown or text, or paste a transcript. On
 
 On a saved page or in a notebook with searchable sources, select **Ask an agent**. Choose **Explain**, **Checklist** or **Quiz me**. Give the notebook a topic, or leave a page question blank to cover its main points.
 
-For an explanation or checklist, editors and owners can assign the question to a connected agent with source and reply access. Check the recipient, due time and **Preview assignment** first. If the agent needs a message to begin, choose **Copy agent prompt**.
+For an explanation or checklist, editors and owners can assign the question to a connected agent with source and reply access. Check the recipient, due time and **Preview assignment** first. Keep **Use automatic pickup** checked to start with a connected listener. For manual pickup, choose **Copy agent prompt**.
 
 Read the reply here or in **Inbox → Agent work**. Use **Selected sources** to check the answer. Page links open the current version or approved edition. A changed page carries a notice.
 
@@ -532,6 +536,7 @@ Use \`tools/list\` to see what your installation can use. The [tool catalog](/ap
 1. Call \`get_agent_permissions\`. Verify the workspace, installation ID, scopes and restrictions. Use the tasks it returns.
 2. For the next direct assignment, follow \`nextAssignment\` when offered. It calls \`get_agent_inbox\` with \`{"view":"next_assignment"}\`. For a specific request, use its ID. Read \`get_handoff_history\` and verify the recipient and instructions. A preview never authorizes action.
 3. **Read and reply** lets an editor’s or owner’s agent use \`accept_handoff\`, \`complete_handoff\` and \`decline_handoff\`. Include the current ID, version and note. If the version changed, read the history again.
+4. For a listener, require \`pickupEnabled\` and follow \`autoPickup\`. Poll \`get_agent_inbox\` with view \`auto_pickup\` and your installation ID. Only start after \`accept_handoff\` with \`automatic: true\` confirms the claim.
 
 For a protected change, use \`request_approval\` and wait for a human decision. Never approve your own request.
 

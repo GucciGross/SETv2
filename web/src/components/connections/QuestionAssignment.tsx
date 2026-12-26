@@ -5,6 +5,7 @@ import { useApp } from '../../stores/app';
 import { ApiError } from '../../lib/api';
 import { uuid } from '../../lib/utils';
 import type { Assignee, QuestionSource } from '../../lib/sourceQuestion';
+import { PickupChoice } from './AutomaticPickup';
 import { action, active, sendAssignment, tomorrow, useAssignments } from './useAssignments';
 import { AgentPrompt, AgentReply } from './AssignmentDetails';
 import WorkState from './WorkState';
@@ -33,6 +34,7 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
   const userId = useApp(s => s.user?.id);
   const [selected, select] = useState(() => preferred ?? (agents.length === 1 ? agents[0].id : ''));
   const agent = agents.find(a => a.id === selected);
+  const [manual, setManual] = useState(false);
   const [due, schedule] = useState(tomorrow);
   const [busy, setBusy] = useState(false);
   const [failure, warn] = useState('');
@@ -78,6 +80,7 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
     if (!Number.isFinite(+date) || +date <= Date.now()) return warn('Choose a future due date.');
     void send({ agent, payload: {
       requestId: uuid(), instructions, summary: summary.replace(/\s+/g, ' ').slice(0, 120), dueAt: date.toISOString(),
+      pickupId: manual ? undefined : agent.pickup?.id,
       questionSources: sources.map(({ kind, id }) => ({ kind, id })),
     } });
   }
@@ -94,7 +97,7 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
         : item ? <>
           <AgentReply item={item}/>
           {item.reply && <SelectedSources sources={item.links}/>}
-          <AgentPrompt item={item}/>
+          <AgentPrompt item={item} spaceId={spaceId} refresh={history.refresh}/>
         </> : history.loading ? <p role="status">Checking assignment…</p>
         : uncertain ? <p role="alert">Couldn’t confirm delivery. Retry here to avoid a duplicate.</p>
         : <p role="status">Saved. Check your inbox for updates.</p>}
@@ -125,6 +128,7 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
         {agents.map(a => <option key={a.id} value={a.id}>{a.name} · {a.id.slice(0, 8)}</option>)}
       </select>
     </label>}
+    {agent?.pickup && <PickupChoice pickup={agent.pickup} manual={manual} onChange={setManual} disabled={loading}/>}
     <div className="flex flex-wrap items-end justify-between gap-2">
       <label className="block min-w-0 max-w-full text-set-dim">Due (your time)
         <input type="datetime-local" className="set-input mt-1 block min-h-11 min-w-0 max-w-full text-base"
@@ -135,7 +139,7 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
         <Send size={15} aria-hidden className="shrink-0"/><span className="min-w-0">Assign to {agents.length === 1 && agent ? agent.name : 'agent'}</span>
       </button>
     </div>
-    <p className="mt-2 text-set-dim">Sends your question and source IDs to the agent’s SET inbox. Slack gets a card if you subscribed to handoffs.</p>
+    <p className="mt-2 text-set-dim">{agent?.pickup && !manual ? 'Your agent can send this question and source text to its model.' : 'Sends your question and source IDs to the agent’s SET inbox.'} Slack gets a card if you subscribed to handoffs.</p>
     {instructions && <details>
       <summary className="cursor-pointer py-2 text-set-dim underline underline-offset-4">Preview assignment</summary>
       <p className="whitespace-pre-wrap rounded-lg bg-set-bg p-3">{instructions}</p>

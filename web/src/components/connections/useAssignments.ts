@@ -9,6 +9,8 @@ export const states = {
 };
 export type Work = {
   id: string; requestId: string; summary: string; instructions: string; dueAt: string;
+  agentId: string; queueId?: string;
+  pickup?: 'queued' | 'waiting' | 'picked' | null;
   version: number; state: keyof typeof states; reply: string | null; request: string; canAssign?: boolean; links?: Selection[];
 };
 export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId'> & {
@@ -25,7 +27,7 @@ export function tomorrow() {
 
 export function sendAssignment(spaceId: string, userId: string, agentId: string, request: {
   requestId: string; summary: string; instructions: string; dueAt: string;
-  questionSources?: Pick<QuestionSource, 'kind' | 'id'>[];
+  questionSources?: Pick<QuestionSource, 'kind' | 'id'>[]; pickupId?: string;
 }) {
   return api.post<{ result: { id: string; state: string } }>('/v1/spaces/' + spaceId + '/tools/create_handoff', {
     arguments: { ...request, agentId, recipientId: userId, requireMcpReply: true },

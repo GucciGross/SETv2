@@ -26,7 +26,8 @@ def test(browser):
     checks = [503, 403, 200, 401]
     state = {'active': False, 'offline': False}
     agents, assignments, sent = [], [], []
-    state.update(assignments_offline=False)
+    state.update(assignments_offline=False, pickup_unavailable=True)
+    generation = '7640fb90-614c-4fa9-b5fa-387aafe111bf'
 
     source = dict(id='source-a', name='Workshop notes', provider='obsidian', mode='obsidian', mine=True,
                   manage=False, managed=False, agents=False, count=5, issues=[], syncedAt=expires)
@@ -76,6 +77,13 @@ def test(browser):
             entry = {'id': installation, 'name': 'Personal script', 'installedAt': expires, 'apiExpiresAt': expires,
                      'apiScopes': ['tools:call'], 'apiTools': ['get_agent_permissions'], 'policy': 'granted'}
             return r.fulfill(json={'mcpEnabled': True, 'connections': agents + ([entry] if state['active'] else [])})
+        if path.startswith(mine + '/') and path.endswith('/pickup'):
+            assert req.method == 'POST' and path == mine + '/' + agents[0]['id'] + '/pickup'
+            assert list(req.post_data_json) == ['enabled']
+            if state['pickup_unavailable']:
+                return r.fulfill(status=503)
+            agents[0]['pickup'] = dict(id=generation, listening=False) if req.post_data_json['enabled'] else None
+            return r.fulfill(json={'pickup': agents[0]['pickup']})
         if path.endswith('/handoffs') and path.startswith(mine + '/'):
             assert path == mine + '/' + agents[0]['id'] + '/handoffs'
             if state['assignments_offline']:
@@ -339,7 +347,8 @@ def test(browser):
     button('Back to my agents').click()
     button('Set up replies').click()
     expect(setup.get_by_label('First task')).to_have_value('replies')
-    agents[0] = dict(agent(4), name='Shelf assistant', mcpScope='mcp:read mcp:reply', canAssign=True, questionKinds=['page'])
+    expect(panel.get_by_role('region', name='Automatic pickup')).to_have_count(0)
+    agents[0] = dict(agent(4), name='Shelf assistant', mcpScope='mcp:read mcp:reply', canAssign=True, canPickUp=True, questionKinds=['page'])
     button('Refresh connections').click()
     page.set_viewport_size({'width': 1340, 'height': 960})
     expect(button('Quick task')).to_have_attribute('aria-pressed', 'true')
@@ -352,6 +361,36 @@ def test(browser):
     field = work.get_by_label('Instructions for Shelf assistant')
     field.fill('Find the page for new volunteers.')
     capture('assign', work)
+    pickup = panel.get_by_role('region', name='Automatic pickup')
+    toggle = pickup.get_by_role('button', name='Automatic pickup')
+    toggle.focus()
+    page.keyboard.press('Enter')
+    expect(pickup).to_contain_text('Usage limits')
+    button('Turn on pickup').click()
+    expect(pickup.get_by_role('alert')).to_contain_text('Refresh connections')
+    expect(work.get_by_role('checkbox')).to_have_count(0)
+    capture('pickup-unavailable', pickup)
+    state.update(pickup_unavailable=False)
+    button('Refresh connections').click()
+    button('Turn on pickup').click()
+    expect(pickup).to_contain_text('Waiting for listener')
+    expect(pickup.get_by_role('link', name='Download listener')).to_have_attribute('href', '/set-pickup.mjs')
+    button('Copy start command').click()
+    assert page.evaluate('window.copied') == 'node set-pickup.mjs --agent ' + agents[0]['id']
+    expect(field).to_have_value('Find the page for new volunteers.')
+    capture('pickup-setup', pickup)
+    agents[0]['pickup'].update(listening=True)
+    button('Refresh connections').click()
+    expect(pickup).to_contain_text('Listening')
+    expect(pickup.locator('svg.set-station')).to_have_attribute('data-live', 'true')
+    toggle.click()
+    capture('pickup-ready', panel)
+    page.set_viewport_size({'width': 390, 'height': 844})
+    capture('pickup-ready-phone', pickup)
+    use = work.get_by_role('checkbox', name='Use automatic pickup')
+    expect(use).to_be_checked()
+    use.uncheck()
+    use.check()
     button('Assign to agent').click()
     expect(work).to_contain_text('Couldn’t confirm the assignment')
     expect(field).to_have_value('Find the page for new volunteers.')
@@ -359,7 +398,12 @@ def test(browser):
     expect(work).to_contain_text('Waiting for agent')
     expect(field).to_have_count(0)
     expect(button('New assignment')).to_be_visible()
-    assert len(sent) == 2 and sent[0] == sent[1]
+    assert len(sent) == 2 and sent[0] == sent[1] and sent[0]['pickupId'] == generation
+    assignments[0].update(pickup='queued')
+    button('Refresh assignments').click()
+    expect(work).to_contain_text('Queued for automatic pickup')
+    expect(button('Copy agent prompt')).not_to_be_visible()
+    work.get_by_text('Pick up manually', exact=True).click()
     button('Copy agent prompt').click()
     assert page.evaluate('window.copied') == assignments[0]['request']
     state['assignments_offline'] = True
@@ -377,6 +421,10 @@ def test(browser):
     expect(work.locator('b')).to_have_count(0)
     expect(button('Cancel assignment')).to_have_count(0)
     capture('assign-complete-phone', work)
+    toggle.click()
+    button('Turn off pickup').click()
+    expect(pickup).to_contain_text('Set up')
+    expect(work.get_by_role('checkbox')).to_have_count(0)
 
     state.update(sources_offline=True, sources=True)
     page.get_by_text('Use SET as agent memory', exact=True).click()

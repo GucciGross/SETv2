@@ -1,4 +1,7 @@
-import { Check, Copy } from 'lucide-react';
+import { useState } from 'react';
+import { api, ApiError } from '../../lib/api';
+import { useApp } from '../../stores/app';
+import { Check, Copy, Radio } from 'lucide-react';
 import courier from '../scenery/courier.png';
 import { useCopyText } from './useCopyText';
 import { active, type Work } from './useAssignments';
@@ -33,9 +36,50 @@ export function AgentReply({ item }: { item: Work }) {
   </div>;
 }
 
-export function AgentPrompt({ item }: { item: Work }) {
+type PromptProps = { item: Work; spaceId: string; refresh: () => void };
+
+function QueueAssignment({ item, spaceId, refresh }: PromptProps) {
+  const [busy, lock] = useState(false);
+  const [error, warn] = useState('');
+  async function enqueue() {
+    if (busy || !item.queueId || spaceId !== useApp.getState().currentSpaceId) return;
+    lock(true);
+    warn('');
+    try {
+      await api.post('/spaces/' + spaceId + '/mcp/mine/' + item.agentId + '/handoffs/' + item.id + '/pickup',
+        { version: item.version, pickupId: item.queueId });
+    } catch (e) {
+      warn(e instanceof ApiError && [403, 404, 409].includes(e.status)
+        ? 'The assignment or access changed. Check the latest status.'
+        : 'Couldn’t confirm pickup. Refresh the assignment before retrying.');
+    } finally {
+      lock(false);
+      refresh();
+    }
+  }
+  return <>
+    <button className="set-btn-primary mt-3 inline-flex min-h-11 items-center gap-2" type="button"
+      disabled={busy} onClick={enqueue}>
+      <Radio size={16} aria-hidden/>{busy ? 'Queueing…' : 'Queue for pickup'}
+    </button>
+    {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
+  </>;
+}
+
+export function AgentPrompt({ item, spaceId, refresh }: PromptProps) {
   if (!active(item) || item.canAssign === false) return null;
   const prompt = <Snippet preview label="Copy agent prompt" value={item.request}/>;
+  if (item.state === 'pending' && (item.pickup || item.queueId)) return <div className="mt-3">
+    {item.queueId ? <QueueAssignment item={item} spaceId={spaceId} refresh={refresh}/> :
+      <p role="status" className="inline-flex items-center gap-2 font-medium">
+        <Radio aria-hidden size={16} className="shrink-0"/>
+        {item.pickup === 'queued' ? 'Queued for automatic pickup' : 'Waiting for the listener. Start it from Connections.'}
+      </p>}
+    <details>
+      <summary className="min-h-11 cursor-pointer py-3 text-set-dim">Pick up manually</summary>
+      {prompt}
+    </details>
+  </div>;
   if (item.state !== 'pending') return <details className="mt-1">
     <summary className="min-h-11 cursor-pointer py-3 text-set-dim">Resume in your agent</summary>
     {prompt}
@@ -46,7 +90,7 @@ export function AgentPrompt({ item }: { item: Work }) {
   </>;
 }
 
-export default function AssignmentDetails({ item, canPrompt, agent }: { item: Work; canPrompt: boolean; agent?: string }) {
+export default function AssignmentDetails({ item, canPrompt, agent, spaceId, refresh }: PromptProps & { canPrompt: boolean; agent?: string }) {
   const instructions = item.instructions !== item.summary && <p className="mt-2 whitespace-pre-wrap">{item.instructions}</p>;
   return <div className="text-sm [overflow-wrap:anywhere]">
     <AgentReply item={item}/>
@@ -55,6 +99,6 @@ export default function AssignmentDetails({ item, canPrompt, agent }: { item: Wo
       <summary className="min-h-11 cursor-pointer py-3 font-medium">Original instructions</summary>
       {instructions}
     </details> : instructions}
-    {canPrompt && <AgentPrompt item={item}/>}
+    {canPrompt && <AgentPrompt item={item} spaceId={spaceId} refresh={refresh}/>}
   </div>;
 }

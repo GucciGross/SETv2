@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { one, q } from '../db.js';
 import { config } from '../config.js';
 import { mcpActor } from '../mcp/actor.js';
-import { questionSources, questionTools, bindQuestionSources } from '../mcp/question-sources.js';
+import { acceptsMcpWork, permitsPickup, verifyPickup, watchPickup } from './pickup.js';
+import { questionSources, questionTools, bindQuestionSources, questionLinks } from '../mcp/question-sources.js';
 import { getRole } from '../lib/http.js';
 import { assertEdit } from '../spaces/resource-rules.js';
 import { batch, restore } from './documents.js';
@@ -67,20 +68,6 @@ const target = z.discriminatedUnion('tool', [
     .strict(),
 ]);
 // Keep the owner's tool picker in sync with the permissions enforced below.
-const inboxReads = ['get_agent_inbox', 'get_handoff_history'];
-export const replyTools = ['accept_handoff', 'decline_handoff', 'complete_handoff'];
-export const assignmentTools = [...inboxReads, ...replyTools];
-
-// Check a single live OAuth grant before offering a two-way assignment.
-// Existing handoffs to people and API installations have different capabilities.
-export function acceptsMcpWork(agent: Parameters<typeof allowed>[0], scope: string) {
-  const scopes = scope.split(' ');
-  return agent.policy === 'granted' && scopes.includes('mcp:read') &&
-    (scopes.includes('mcp:reply') || scopes.includes('mcp:write')) &&
-    inboxReads.every(name => allowed(agent, name, true)) &&
-    replyTools.every(name => allowed(agent, name, false));
-}
-
 const common = { requestId: id, summary: z.string().trim().min(1).max(200) };
 const access = `space_id=$1 AND ((sponsor=$2 AND ($3::uuid IS NULL OR creator=$3)) OR (recipient=$2 AND ($3::uuid IS NULL OR agent=$3)))`;
 function params(c: Ctx) {
@@ -97,7 +84,7 @@ async function checkRefs(c: Ctx, refs: z.infer<typeof references>) {
 }
 async function create(
   c: Ctx,
-  a: { requestId: string; summary: string },
+  a: { requestId: string; summary: string; pickupId?: string },
   kind: string,
   recipient: string,
   agent: string | null,
@@ -112,8 +99,8 @@ async function create(
     const {
       rows: [work],
     } = await db.query(
-      `INSERT INTO agent_work(space_id,sponsor,creator,token_id,kind,recipient,agent,due_at,detail,request_id,summary,fingerprint,api_id)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT DO NOTHING RETURNING id,state,version,due_at`,
+      `INSERT INTO agent_work(space_id,sponsor,creator,token_id,kind,recipient,agent,due_at,detail,request_id,summary,fingerprint,api_id,pickup_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT DO NOTHING RETURNING id,state,version,due_at`,
       [
         ...params(c),
         actor(c)?.tokenId,
@@ -126,6 +113,7 @@ async function create(
         a.summary,
         fingerprint,
         actor(c)?.apiId,
+        a.pickupId,
       ],
     );
     if (!work) {
@@ -136,6 +124,12 @@ async function create(
         [c.spaceId, c.userId, a.requestId, fingerprint],
       );
       return old ?? fail('Request ID already used.');
+    }
+    if (a.pickupId) {
+      const current = await db.query(
+        `SELECT 1 FROM workspace_agents WHERE id=$1 AND space_id=$2 AND user_id=$3
+         AND pickup_id=$4 AND revoked_at IS NULL FOR SHARE`, [agent, c.spaceId, c.userId, a.pickupId]);
+      if (!current.rowCount) fail('Pickup settings changed. Refresh the connection before assigning.', 409);
     }
     // Only validate new requests. A retry must still find the original after approval
     // changes the page. A conflict rolls back both the work and any queued Slack card.
@@ -157,13 +151,19 @@ async function create(
 export async function readWork(c: Ctx, workId: string) {
   const work = await one(
     // Clients get typed source IDs, never the internal comparison data.
-    "SELECT id,kind,summary,sponsor,creator,recipient,agent,state,version,detail-'questionVersions' AS detail,due_at,created_at,updated_at FROM agent_work WHERE " +
+    "SELECT id,kind,summary,sponsor,creator,recipient,agent,state,version,detail-'questionVersions' AS detail,due_at,created_at,updated_at,picked_at AS \"pickedAt\",detail->'questionVersions' AS versions FROM agent_work WHERE " +
       access +
       ' AND id=$4',
     [...params(c), workId],
   );
   if (!work) fail('Work item unavailable.', 404);
-  return work;
+  const { versions, ...result } = work;
+  if (work.pickedAt && work.state === 'accepted' && work.detail.questionSources && actor(c)?.tool === 'get_handoff_history') {
+    const links = await questionLinks(c.spaceId, work.detail.questionSources, versions);
+    result.sourcesCurrent = links.length === work.detail.questionSources.length &&
+      links.every(link => !('unavailable' in link) && !('changed' in link && link.changed));
+  }
+  return result;
 }
 export async function inbox(c: Ctx, skip = 0) {
   return q(
@@ -203,6 +203,7 @@ export async function transition(
     action: (typeof states)[number];
     note: string;
     deliverables?: z.infer<typeof references>;
+    automatic?: true;
   },
 ) {
   const work = await readWork(c, a.id);
@@ -215,6 +216,11 @@ export async function transition(
     (actor(c) && actor(c)?.id !== (sender ? work.creator : work.agent))
   )
     fail('Wrong handoff participant.', 403);
+  // Only a listener that actually claimed this version may report an
+  // interruption after acceptance. Manual handoff transitions stay unchanged.
+  const interrupted = a.automatic && a.action === 'decline' && work.pickedAt &&
+    work.state === 'accepted' && actor(c)?.tokenId;
+  if (a.automatic && a.action !== 'accept' && !interrupted) fail('No automatic pickup to stop.');
   const next = {
     accept: 'accepted',
     update: 'running',
@@ -223,7 +229,7 @@ export async function transition(
     cancel: 'cancelled',
   }[a.action];
   if (
-    !(
+    !interrupted && !(
       work.state === 'pending'
         ? ['accept', 'decline', 'cancel']
         : work.state === 'accepted' || work.state === 'running'
@@ -234,12 +240,15 @@ export async function transition(
     fail('Invalid handoff transition.');
   await checkRefs(c, a.deliverables ?? []);
   return tx(async (db) => {
+    const pickup = a.automatic && a.action === 'accept';
+    if (pickup) await verifyPickup(db, c, a.id);
     const {
       rows: [result],
     } = await db.query(
-      `UPDATE agent_work SET version=version+1,state=$3,updated_at=now(),detail=detail||$4::jsonb
+      `UPDATE agent_work SET version=version+1,state=$3,updated_at=now(),detail=detail||$4::jsonb,
+ picked_at=CASE WHEN $5 THEN now() ELSE picked_at END
  WHERE id=$1 AND version=$2 RETURNING id,version,state`,
-      [a.id, a.version, next, JSON.stringify({ deliverables: a.deliverables })],
+      [a.id, a.version, next, JSON.stringify({ deliverables: a.deliverables }), !!pickup],
     );
     if (!result) fail('Refresh the handoff.');
     await audit(db, c, next, a.id, a.note);
@@ -321,7 +330,7 @@ export const workTools = [
         FROM workspace_agents WHERE id=$1 AND api_id=$2 AND space_id=$3 AND user_id=$4
         AND policy<>'paused' AND api_expires_at>now()`,[a.id,a.apiId,c.spaceId,c.userId]) ?? fail('Grant unavailable.',403);
       const grant = await one(
-        `SELECT a.id,a.policy,a.allowed_tools,a.review_tools,t.scope
+        `SELECT a.id,a.policy,a.allowed_tools,a.review_tools,t.scope,a.pickup_id IS NOT NULL AS "pickupEnabled"
  FROM workspace_agents a JOIN mcp_tokens t ON t.agent_id=a.id
  WHERE a.space_id=$1 AND a.user_id=$2 AND a.id=$3 AND t.id=$4 AND t.status='active'`,
         [c.spaceId, c.userId, a.id, a.tokenId],
@@ -344,6 +353,7 @@ export const workTools = [
       ...common,
       recipientId: id,
       agentId: id.optional(),
+      pickupId: id.optional().describe('Current pickup setting from your own Connections. Omit for manual pickup.'),
       questionSources: questionSources.optional().describe('Personal source questions only. Require one connected agent with read access to all listed sources and permission to reply.'),
       requireMcpReply: z.literal(true).optional().describe('For a personal handoff to your own connected MCP agent. Verify it can read and answer the assignment.'),
       dueAt: z.string().datetime(),
@@ -352,6 +362,8 @@ export const workTools = [
     },
     async (a, c) => {
       let selected = null;
+      if (a.pickupId && (!a.requireMcpReply || a.sources.length))
+        fail('Choose a personal assignment with no extra attachments for automatic pickup.', 403);
       if (a.questionSources && !a.requireMcpReply) fail('Source questions need a connected agent that can reply.', 403);
       if (a.requireMcpReply) {
         if (!config.mcpEnabled || !c.personal || actor(c) || !a.agentId || a.recipientId !== c.userId)
@@ -365,6 +377,7 @@ export const workTools = [
           [a.agentId, c.userId, c.spaceId]);
         if (!grant || !acceptsMcpWork(grant, grant.scope) || !await getRole(c.userId, c.spaceId, 'mcpUse'))
           fail('This agent can no longer receive and answer handoffs.', 403);
+        if (a.pickupId && !permitsPickup(grant, grant.scope)) fail('Check pickup permissions before assigning.', 403);
         if (a.questionSources) {
           if (!questionTools(a.questionSources).every(name => allowed(grant, name, true)))
             fail('This agent can no longer read all the selected sources.', 403);
@@ -397,16 +410,27 @@ export const workTools = [
       action + '_handoff',
       action + ' a handoff at its current version',
       'write',
-      { id, version, note, deliverables: references.optional() },
-      (a, c) => transition(c, { ...a, action }),
+      { id, version, note, deliverables: references.optional(),
+        ...((action === 'accept' || action === 'decline') && {
+          automatic: z.literal(true).optional().describe('Claim an auto_pickup item or report an interrupted automatic claim.'),
+        }) },
+      (a, c) => transition(c, { ...a, action, automatic: a.automatic === true ? true : undefined }),
     ),
   ),
   operation(
     'get_agent_inbox',
     'Pending approvals, sent work and received handoffs',
     'read',
-    { offset, view: z.literal('next_assignment').optional().describe('For MCP agents with reply access. Return one direct assignment without accepting it. Omit offset.') },
-    async (a, c) => a.view ? nextAssignment(c, a.offset) : { items: await inbox(c, a.offset) },
+    {
+      offset,
+      view: z.enum(['next_assignment', 'auto_pickup']).optional().describe('Preview one direct assignment or poll opted-in work as a listener. Omit offset.'),
+      installationId: id.optional().describe('Required only for auto_pickup. Match the installation from get_agent_permissions.'),
+    },
+    async (a, c) => {
+      if (a.view === 'auto_pickup' && !a.offset) return watchPickup(c, a.installationId);
+      if (a.view === 'auto_pickup' || a.installationId) fail('Use installationId only with auto_pickup and omit offset.', 400);
+      return a.view ? nextAssignment(c, a.offset) : { items: await inbox(c, a.offset) };
+    },
   ),
   operation(
     'get_handoff_history',

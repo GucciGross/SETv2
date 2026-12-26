@@ -4,7 +4,8 @@ import { CheckCircle2, Plus, RefreshCw } from 'lucide-react';
 import { accessLabel, permissionPrompt, taskRequest } from '../../lib/connectionSetup';
 import { useApp } from '../../stores/app';
 import AgentSetup from './AgentSetup';
-import type { Connection, useConnections } from './MyAccess';
+import AutomaticPickup from './AutomaticPickup';
+import type { Connection, Pickup, useConnections } from './MyAccess';
 import Snippet from './Snippet';
 import AskAgent from '../AskAgent';
 import AssignedWork, { SourceTaskLink } from './AssignedWork';
@@ -47,10 +48,10 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list, startAs
   // Passive observation only. The connecting app must run the actual check
   // and task. useConnections also refreshes when this tab regains focus.
   useEffect(() => {
-    if (!waiting || unavailable || loading || document.hidden || agent?.policy === 'paused') return;
-    const timer = window.setTimeout(reload, 4000);
+    if ((!waiting && !agent?.pickup) || unavailable || loading || document.hidden || agent?.policy === 'paused') return;
+    const timer = window.setTimeout(reload, waiting && !agent?.pickup?.listening ? 4000 : 15000);
     return () => window.clearTimeout(timer);
-  }, [waiting, unavailable, loading, reload, data, agent?.policy]);
+  }, [waiting, unavailable, loading, reload, data, agent?.policy, agent?.pickup]);
 
   function reset(id: string, start?: typeof adding) {
     select(id);
@@ -88,6 +89,11 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list, startAs
         {!agent && <p role="status" className="text-set-dim">{id ? 'This agent is no longer connected. Choose another installation.'
           : 'Choose an installation to see its permission check.'}</p>}
         {agent && <Connected key={agent.id} agent={agent} spaceId={spaceId} paths={paths} follow={follow}
+          saved={pickup => {
+            list.update(snapshot => ({ ...snapshot, connections: snapshot.connections.map(c => c.id === agent.id ? { ...c, pickup } : c) }));
+            if (pickup) follow();
+            else { watch(0); reload(); }
+          }}
           refresh={single ? refresh : undefined} showWork={agent.id === assigned} startAssignment={startAssignment}/>}
       </div>}
       {data && !unavailable && (adding || agents.length > 0) && <div className="mt-2 flex flex-wrap items-center gap-x-6 border-t border-set-border pt-2">
@@ -104,12 +110,13 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list, startAs
   </>;
 }
 
-function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssignment }: {
+function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssignment, saved }: {
+  saved: (pickup: Pickup | null) => void;
   showWork: boolean; refresh?: ReactNode; startAssignment: boolean;
   agent: Connection; spaceId: string; paths: boolean; follow: () => void;
 }) {
   const [chosen, choose] = useState('');
-  const [assigning, assign] = useState(showWork && !!agent.hasAssignments);
+  const [assigning, assign] = useState(!!agent.pickup || (showWork && !!agent.hasAssignments));
   const [previous, recheck] = useState<string>();
   const [awaiting, setAwaiting] = useState<{ tool: string; at?: string }>();
   const tasks = (agent.tasks ?? []).filter(task => paths || task.tool !== 'get_next_learning_step');
@@ -123,6 +130,7 @@ function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssi
   const check = agent.permissionCheck;
   const paused = agent.policy === 'paused';
   const canCheck = agent.canCheck !== false;
+  const listening = !!agent.canPickUp && agent.pickup?.listening;
   const waiting = canCheck && (!check || check.at === previous);
   const verified = !paused && canCheck && !waiting && check?.ok;
   const showTask = !paused && (verified || !canCheck);
@@ -130,9 +138,13 @@ function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssi
   const workOpen = startAssignment ? !!agent.canAssign && showTask : hasWork && assigning;
   const hasQuickTasks = !!(showTask && tasks.length);
   const checking = useRef<HTMLDivElement>(null);
+  const testPrompt = <>
+    <Snippet label="Copy test prompt" value={permissionPrompt} onCopy={follow}/>
+    <p className="text-set-dim">Match the installation ID in your agent to <code className="select-text text-xs">{agent.id}</code>.</p>
+  </>;
 
   return <>
-    <AgentDesk signal={paused ? 'paused' : verified ? 'verified' : waiting ? 'waiting' : 'issue'}>
+    <AgentDesk signal={paused ? 'paused' : listening ? 'listening' : verified ? 'verified' : waiting ? 'waiting' : 'issue'}>
       <h3 className="set-display text-xl sm:text-2xl">{agent.name}</h3>
       <p className="mt-1 text-set-dim">{accessLabel(agent.mcpScope)}
         {agent.mcpScope?.includes('mcp:drafts') && ' · Includes private drafts and study notes'}</p>
@@ -145,13 +157,20 @@ function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssi
           : verified ? <span className="inline-flex flex-wrap items-center gap-1.5 text-set-ok">
             <CheckCircle2 size={16} aria-hidden/>Permission check passed · {format(check.at)}
           </span> : !waiting && check ? 'Permission check failed. Check the workspace in your app and try again.'
-          : previous ? 'Waiting for a new check from this agent…' : 'Signed in. Check access in your agent.'}
+          : agent.pickup ? 'The listener will check access when it starts.'
+          : previous ? 'Waiting for a new check from this agent…'
+          : agent.canPickUp ? 'Signed in. Set up pickup or check access manually.' : 'Signed in. Check access in your agent.'}
       </div>
-      {!paused && canCheck && !verified && <>
-        <Snippet label="Copy test prompt" value={permissionPrompt} onCopy={follow}/>
-        <p className="text-set-dim">Match the installation ID in your agent to <code className="select-text text-xs">{agent.id}</code>.</p>
-      </>}
+      {!paused && canCheck && !verified && !agent.canPickUp && testPrompt}
     </div>
+    <AutomaticPickup agent={agent} spaceId={spaceId} saved={pickup => {
+      if (pickup) assign(true);
+      saved(pickup);
+    }}/>
+    {!verified && agent.canPickUp && <details open={!!previous || !!check}>
+      <summary className="min-h-11 cursor-pointer py-3 font-medium text-set-accent">Check access manually</summary>
+      {testPrompt}
+    </details>}
     {!startAssignment && hasWork && (showTask || agent.hasAssignments) && <div role="group" aria-label="Agent actions"
       className="mt-4 inline-flex max-w-full flex-wrap gap-1 rounded-xl bg-set-bg p-1">
       {(hasQuickTasks ? [false, true] : [true]).map(work => <button key={String(work)} type="button" aria-pressed={workOpen === work}
@@ -193,7 +212,7 @@ function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssi
         <summary className="cursor-pointer py-3 text-set-dim">Installation ID</summary>
         <code className="block select-text pb-3 text-xs">{agent.id}</code>
       </details>
-      {verified && <button type="button" className={secondary} onClick={() => {
+      {verified && !listening && <button type="button" className={secondary} onClick={() => {
         recheck(check.at); setAwaiting(undefined); assign(false); checking.current?.focus();
       }}>Check again</button>}
       {!startAssignment && !workOpen && verified && paths && agent.canSuggest && (!tasks.length || task?.tool === 'get_next_learning_step') && <AskAgent spaceId={spaceId}/>}

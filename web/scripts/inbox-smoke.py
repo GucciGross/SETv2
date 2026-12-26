@@ -88,6 +88,14 @@ def exercise(browser, width, owner):
             assert sent[0] == payload
             work.insert(0, dict(payload, id='new', agentName=agent['name'], state='pending'))
             return route.fulfill(json={'result': {'id': 'new', 'state': 'pending'}})
+        if p == api + '/mcp/mine/desk/handoffs/two/pickup':
+            assert owner and req.method == 'POST' and req.post_data_json == dict(pickupId=lab, version=1)
+            state['queued'] = state.get('queued', 0) + 1
+            if state['queued'] == 1:
+                return route.fulfill(status=503)
+            work[1].pop('queueId')
+            work[1].update(version=2, pickup='waiting')
+            return route.abort()  # Refresh must find the queued item after an uncertain response.
         if p == api + '/mcp/mine/desk/handoffs':
             assert sent and req.method == 'GET'
             assert parse_qs(url.query) == {'requestId': [sent[0]['requestId']]}
@@ -242,6 +250,19 @@ def exercise(browser, width, owner):
         expect(button('Copy reply')).to_have_count(0)
         expect(reuse).to_have_count(0)
         shot('pending')
+        work[1].update(queueId=lab, version=1)
+        button('Refresh').click()
+        expect(button('Queue for pickup')).to_be_visible()
+        expect(button('Copy agent prompt')).not_to_be_visible()
+        button('Queue for pickup').press('Enter')
+        expect(main).to_contain_text('Couldn’t confirm pickup')
+        button('Queue for pickup').click()
+        expect(main).to_contain_text('Waiting for the listener')
+        assert state['queued'] == 2
+        expect(button('Queue for pickup')).to_have_count(0)
+        main.get_by_text('Pick up manually', exact=True).click()
+        expect(button('Copy agent prompt')).to_be_visible()
+        shot('pickup-offline')
         button('All agent work').click()
         button('Older assignments').click()
         main.get_by_role('link').filter(has_text=work[2]['summary']).click()

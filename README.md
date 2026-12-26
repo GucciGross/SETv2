@@ -195,7 +195,9 @@ For another task in the agent, select **Quick task → Copy task request**. Past
 
 If the agent can check its permissions, select **Can you edit pages?** to fill in an editable first assignment. For a question about a page or notebook, choose **Ask about sources**. Check the recipient, sources and due time before sending. [Set up replies](docs/MCP_AUTHORIZATION.md#receive-answers-in-set) if the connection is read-only.
 
-The agent must check its SET inbox. If it waits, choose **Copy agent prompt** on the assignment and paste it into that agent. Open one of your two latest requests on Home or read all replies in **Inbox → Agent work**. For another question with the same sources, select **New question** when available. To preview the next request without accepting it, choose **Quick task → Find my next assignment** in Connections.
+For automatic replies, open **Connections → Automatic pickup**. Turn it on for your installation and start the [Codex CLI listener](docs/MCP_AUTHORIZATION.md#automatic-pickup) once. When SET shows **Listening**, assign work as usual. Other MCP clients can [implement the same checks](web/public/SET-AGENT.md#automatic-pickup).
+
+Read replies on Home or in **Inbox → Agent work**. **New question** reuses the selected sources. For manual pickup, use **Copy agent prompt** on the assignment. To preview work without accepting it, choose **Quick task → Find my next assignment**.
 
 [Agent guide](web/public/SET-AGENT.md) · [Tool index](web/public/SET-AGENT.md#tool-index) · [Connection checks](docs/MCP_AUTHORIZATION.md) · [Hermes on Slack](docs/HERMES_SLACK.md)
 

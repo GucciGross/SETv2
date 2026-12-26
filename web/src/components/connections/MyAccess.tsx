@@ -6,10 +6,12 @@ import { useApiResource } from '../../lib/useApiResource';
 import { accessLabel, type AgentTask } from '../../lib/connectionSetup';
 import { confirmDialog } from '../Confirm';
 
+export type Pickup = { id: string; listening: boolean };
 export type Connection = {
   id: string; name: string; installedAt: string; policy: string;
   lastUsed: string | null; mcpScope: string | null;
   permissionCheck: { at: string; ok: boolean } | null;
+  canPickUp?: boolean; pickup?: Pickup | null;
   canAssign?: boolean; hasAssignments?: boolean; questionKinds?: ('page' | 'notebook')[];
   tasks?: AgentTask[]; lastTask?: { tool: string; at: string; ok: boolean } | null;
   canCheck: boolean; canSuggest: boolean;
@@ -80,6 +82,10 @@ export default function MyAccess({ spaceId, workspace, list }: {
           {c.mcpScope && <p>MCP · {accessLabel(c.mcpScope)}
             {c.mcpScope.includes('mcp:drafts') && ' · Includes private drafts and study notes'}
           </p>}
+          {c.pickup && <Link className="inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline"
+            to={'?tab=mcp&connect=agents&assigned=' + c.id}>
+            Automatic pickup · {c.canPickUp ? c.pickup.listening ? 'Listening' : 'Waiting for listener' : 'Check access'}
+          </Link>}
           {c.apiExpiresAt && <p>API · {c.apiTools?.length === 1 && c.apiTools[0] === 'get_agent_permissions' &&
             c.apiScopes?.length === 1 ? 'Permissions check only'
             : c.apiTools?.length === 1 && c.apiTools[0] === 'get_next_learning_step' && c.apiScopes?.length === 1

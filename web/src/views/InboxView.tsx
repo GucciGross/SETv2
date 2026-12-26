@@ -224,11 +224,12 @@ function Inbox({ space }: { space: Space }) {
         <p className="text-base font-semibold">{selected.agentName}</p>
         <p role="status" className="mt-1 text-sm">
           <WorkState state={selected.state}/>
+          {selected.pickup === 'picked' && <span className="block text-set-dim">Picked up automatically</span>}
           <time dateTime={selected.updatedAt} className="mt-1 block text-set-dim">{time(selected.updatedAt)}</time>
         </p>
       </AgentDesk>
       <h2 className="mt-5 text-xl font-semibold leading-snug tracking-tight">{selected.summary}</h2>
-      <AssignmentDetails item={selected} canPrompt={!!selected.canAssign} agent={selected.agentId}/>
+      <AssignmentDetails item={selected} canPrompt={!!selected.canAssign} agent={selected.agentId} spaceId={id} refresh={work.reload}/>
       {active(selected) && <p className="mt-2 text-sm text-set-dim">Due {time(selected.dueAt)}</p>}
       <div className="mt-1 flex flex-wrap gap-x-5">
         <button type="button" className={link} onClick={() => switchView('Agent work')}>All agent work</button>

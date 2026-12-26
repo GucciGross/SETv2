@@ -38,7 +38,7 @@ html.light .set-desk { --sky: #fff2db; }
   mask: url('./edge.png') center / 100% 100% no-repeat;
 }
 .set-desk-view:is([data-signal="waiting"], [data-signal="pending"]) { --signal: #ffd75f; }
-.set-desk-view:is([data-signal="verified"], [data-signal="completed"]) { --signal: #5affe2; }
+.set-desk-view:is([data-signal="verified"], [data-signal="completed"], [data-signal="listening"]) { --signal: #5affe2; }
 .set-desk-view:is([data-signal="issue"], [data-signal="declined"]) { --signal: #ffab97; }
 .set-desk-view:is([data-signal="paused"], [data-signal="cancelled"]) { --signal: #f6dba9; }
 .set-desk-print {

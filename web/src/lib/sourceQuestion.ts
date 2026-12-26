@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 export type QuestionSource = { kind: 'page' | 'notebook'; id: string; title: string };
-export const assignees = z.array(z.object({ id: z.uuid(), name: z.string() }));
+export const assignees = z.array(z.object({
+  id: z.uuid(), name: z.string(), pickup: z.object({ id: z.uuid(), listening: z.boolean() }).optional(),
+}));
 export type Assignee = z.infer<typeof assignees>[number];
 
 const metadata = z.discriminatedUnion('kind', [

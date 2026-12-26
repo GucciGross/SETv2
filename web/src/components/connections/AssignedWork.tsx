@@ -7,6 +7,7 @@ import { action, active, sendAssignment, tomorrow, useAssignments, type Work } f
 import { useApp } from '../../stores/app';
 import { confirmDialog } from '../Confirm';
 import type { Connection } from './MyAccess';
+import { PickupChoice } from './AutomaticPickup';
 import WorkState from './WorkState';
 import AssignmentDetails from './AssignmentDetails';
 
@@ -39,11 +40,13 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment }: 
   const [offset, page] = useState(0);
   const [expanded, expand] = useState('');
   const [instructions, edit] = useState('');
+  const [manual, setManual] = useState(false);
+  const pickup = agent.canPickUp ? agent.pickup : null;
   const [due, schedule] = useState(tomorrow);
   const [busy, lock] = useState(false);
   const [message, report] = useState('');
   const [error, warn] = useState('');
-  const retry = useRef<{ key: string; requestId: string } | undefined>(undefined);
+  const retry = useRef<{ key: string; requestId: string; pickupId?: string } | undefined>(undefined);
   // The Inbox composer never opens the installation's full history. After
   // an uncertain send, look up only the original request, even on refresh.
   const [sent, setSent] = useState('');
@@ -65,6 +68,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment }: 
     }
     retry.current = undefined;
     compose(false);
+    setManual(false);
     edit('');
     expand(id);
     page(0);
@@ -89,21 +93,26 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment }: 
     }
     const text = instructions.trim();
     const key = JSON.stringify([text, due]);
-    if (retry.current?.key !== key) retry.current = { key, requestId: uuid() };
-    const { requestId } = retry.current;
+    if (retry.current?.key !== key)
+      retry.current = { key, requestId: uuid(), pickupId: manual ? undefined : pickup?.id };
+    const { requestId, pickupId } = retry.current;
     lock(true);
     warn('');
     report('');
     try {
       const { result } = await sendAssignment(spaceId, userId, agent.id, {
-        requestId,
-        summary: text.replace(/\s+/g, ' ').slice(0, 120), instructions: text, dueAt: dueAt.toISOString(),
+        requestId, pickupId,
+        summary: ideas.find(idea => idea.text === text)?.label ?? text.replace(/\s+/g, ' ').slice(0, 120),
+        instructions: text, dueAt: dueAt.toISOString(),
       });
       received(result.id);
       if (!startAssignment) refresh();
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) warn('Access changed. Refresh connections before assigning work.');
-      else if (startAssignment) {
+      else if (e instanceof ApiError && e.status === 409 && pickupId) {
+        retry.current = undefined;
+        warn('Pickup settings changed. Refresh connections before assigning again.');
+      } else if (startAssignment) {
         setUncertain(requestId);
         warn('Couldn’t confirm delivery. Retry here to avoid a duplicate.');
       } else warn('Couldn’t confirm the assignment. Refresh the list or retry with the same details.');
@@ -146,15 +155,20 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment }: 
             input.current?.focus();
           }}>{idea.label}</button>)}
       </div>}
-      <label className="mt-2 block w-fit max-w-full font-medium">Due (your time)
-        <input type="datetime-local" className="set-input mt-1 block min-h-11 min-w-0 max-w-full text-base font-normal"
-          required disabled={busy} value={due}
-          onChange={e => { resetDraft(); schedule(e.target.value); }}/>
-      </label>
-      <p className="my-3 text-set-dim">Your agent must check its SET inbox. Slack also gets a card if you’ve subscribed to handoffs.</p>
-      <button type="submit" disabled={busy || !!(uncertain && loading) || !instructions.trim() || !due || !userId} className="set-btn-primary min-h-11">
-        {busy ? 'Saving…' : retry.current ? 'Retry assignment' : 'Assign to agent'}
-      </button>
+      <div className="mt-2 flex flex-wrap items-end gap-x-5 gap-y-2">
+        <label className="block min-w-0 max-w-full font-medium">Due (your time)
+          <input type="datetime-local" className="set-input mt-1 block min-h-11 min-w-0 max-w-full text-base font-normal"
+            required disabled={busy} value={due}
+            onChange={e => { resetDraft(); schedule(e.target.value); }}/>
+        </label>
+        {pickup && <PickupChoice pickup={pickup} manual={manual} disabled={busy}
+          onChange={value => { resetDraft(); setManual(value); }}/>}
+        <button type="submit" disabled={busy || !!(uncertain && loading) || !instructions.trim() || !due || !userId}
+          className="set-btn-primary min-h-11 sm:ml-auto">
+          {busy ? 'Saving…' : retry.current ? 'Retry assignment' : 'Assign to agent'}
+        </button>
+      </div>
+      <p className="mt-2 text-set-dim">{(!pickup || manual) && 'Your agent must check its SET inbox. '}Slack gets a card if you subscribed to handoffs.</p>
     </form>}
     {message && <p role="status" className="sr-only">{message}</p>}
     {error && <p role="alert" className="mt-3 text-set-err">{error}</p>}
@@ -181,7 +195,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment }: 
               <ChevronDown size={16} aria-hidden className={'shrink-0 ' + (expanded === item.id ? 'rotate-180' : '')}/>
             </button>
             {expanded === item.id && <>
-              <AssignmentDetails item={item} canPrompt={!!agent.canAssign}/>
+              <AssignmentDetails item={item} canPrompt={!!agent.canAssign} spaceId={spaceId} refresh={refresh}/>
               <div className="flex flex-wrap gap-x-5">
                 <Link className={action} to={inbox + encodeURIComponent(item.requestId)}>View in Inbox</Link>
                 {active(item) && <button type="button" className={action} disabled={busy} onClick={() => void cancel(item)}>Cancel assignment</button>}

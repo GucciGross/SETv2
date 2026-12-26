@@ -52,7 +52,9 @@ def exercise(browser, width, fixture):
             assert 'Bench test notes' not in str(args) and 'Drive train assembly' not in str(args)
             assert 'Reply in this SET handoff' in args['instructions']
             if len(sent) == 1:
+                assert args['pickupId'] == space
                 return route.fulfill(status=403)
+            assert 'pickupId' not in args
             if len(sent) == 2:
                 return route.fulfill(status=503)
             return route.fulfill(json={'result': dict(id='demo', state='pending')})
@@ -163,16 +165,20 @@ def exercise(browser, width, fixture):
         assert not page.evaluate('controlsFixture.calls.length')
         expect(button('Assign to agent')).to_have_count(0)
         agents.extend([dict(id='50000000-0000-4000-8000-000000000005', name='Lab assistant'),
-                       dict(id=second, name='Lab assistant')])
+                       dict(id=second, name='Lab assistant', pickup=dict(id=space, listening=True))])
         button('Recheck access').click()
         receiver = main.get_by_role('combobox', name='Agent', exact=True)
         expect(receiver).to_have_value('')
         expect(button('Assign to agent')).to_be_disabled()
         receiver.select_option(second)
+        use_pickup = main.get_by_role('checkbox', name='Use automatic pickup')
+        expect(use_pickup).to_be_checked()
+        expect(main).to_contain_text('source text to its model')
         shot('choose-agent')
         assert not sent
         button('Assign to agent').click()
         expect(main).to_contain_text('Agent access changed')
+        use_pickup.uncheck()
         button('Assign to agent').click()
         expect(main).to_contain_text('Couldn’t confirm delivery')
         button('Retry assignment').click()

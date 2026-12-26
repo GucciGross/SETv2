@@ -448,6 +448,93 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     !(await narrowRpc('resources/list')).resources.length &&
     !suggestions.some(t => t.name === 'set/daily-brief') &&
     suggestions.find(t => t.name === 'set/research-brief')?.arguments.some(a => a.name === 'notebookId' && a.required));
+  // Automatic pickup is a personal, per-installation opt-in. A listener can
+  // observe only a pending id/version. Work starts after one atomic claim.
+  const changePickup = (id, enabled, bearer = token) => http('POST', own + '/' + id + '/pickup', { enabled },
+    { authorization: 'Bearer ' + bearer });
+  const watch = async () => (await narrow('get_agent_inbox', permission.autoPickup.arguments)).structuredContent;
+  const settings = async () => (await http('GET', own)).json.connections.find(c => c.id === target);
+  const direct = pickupId => ({ ...question, pickupId, requestId: crypto.randomUUID() });
+  const manual = (await send(direct())).json.result;
+  check('only the member can opt in a reply installation',
+    !permission.pickupEnabled && permission.autoPickup.tool === 'get_agent_inbox' && !(await watch()).enabled &&
+    (await changePickup(reader.id, true)).status === 403 &&
+    [401, 403].includes((await changePickup(target, true, t5.access_token)).status) &&
+    (await narrow('get_agent_inbox', { view: 'auto_pickup', installationId: writer.id })).isError &&
+    (await narrow('get_agent_inbox', { view: 'auto_pickup' })).isError);
+  const enabled = (await changePickup(target, true)).json.pickup;
+  check('enable retries keep the same queue and never sweep manual work',
+    enabled.id && !enabled.listening && (await changePickup(target, true)).json.pickup.id === enabled.id &&
+    !(await watch()).items.length && (await settings()).pickup.listening &&
+    (await pageChoices()).find(c => c.id === target).pickup.id === enabled.id &&
+    (await narrow('accept_handoff', { id: manual.id, version: manual.version, note: 'Skip', automatic: true })).isError &&
+    (await send({ ...direct(enabled.id), requireMcpReply: undefined, questionSources: undefined })).status === 403);
+  const queued = direct(enabled.id);
+  const jobId = (await send(queued)).json.result.id;
+  const signal = await watch();
+  check('pickup sees one opaque direct assignment only on the intended installation',
+    signal.enabled && signal.workspaceId === team.id && signal.installationId === target &&
+    signal.items.length === 1 && signal.items[0].id === jobId && Object.keys(signal.items[0]).sort().join() === 'id,version' &&
+    (await send(queued)).json.result.id === jobId &&
+    (await byRequest(target, queued.requestId))[0]?.pickup === 'queued' &&
+    (await send({ ...direct(enabled.id), agentId: writer.id })).status === 409);
+  const acceptNext = item => narrow('accept_handoff', { ...item, automatic: true, note: 'Picked up automatically.' });
+  const race = await Promise.all([acceptNext(signal.items[0]), acceptNext(signal.items[0])]);
+  const won = race.find(r => !r.isError)?.structuredContent;
+  const claimed = (await narrow('get_handoff_history', { id: jobId })).structuredContent;
+  check('two listeners start exactly one turn and a restart does not duplicate it',
+    race.filter(r => r.isError).length === 1 && won?.version === 2 && !(await watch()).items.length &&
+    claimed.work.sourcesCurrent && claimed.work.pickedAt && claimed.events.filter(e => e.action === 'accepted').length === 1);
+  await narrow('complete_handoff', { id: jobId, version: won.version, note: home.title });
+  const receipt = (await byRequest(target, queued.requestId))[0];
+  check('automatic results use the existing sponsor inbox and audit trail',
+    receipt.pickup === 'picked' && receipt.state === 'completed' && receipt.reply === home.title &&
+    !(await inbox('?preview=1')).json.items.some(i => 'pickup' in i));
+  const revoked = direct(enabled.id);
+  await send(revoked);
+  const offered = (await watch()).items[0];
+  await restrict(sourceTools.filter(t => t !== 'get_agent_permissions'));
+  check('removing permission checks blocks both polling and a stale claim',
+    (await narrow('get_agent_inbox', permission.autoPickup.arguments)).isError && (await acceptNext(offered)).isError &&
+    (await changePickup(target, true)).status === 403);
+  await restrict(sourceTools);
+  await changePickup(target, false);
+  const reset = (await changePickup(target, true)).json.pickup;
+  check('turning pickup off invalidates queued work and outdated composers',
+    reset.id !== enabled.id && (await acceptNext(offered)).isError && !(await watch()).items.length &&
+    (await send(direct(enabled.id))).status === 409 && !(await byRequest(target, revoked.requestId))[0]?.pickup);
+  const requeue = (agent, item, pickupId, bearer = token) =>
+    http('POST', own + '/' + agent + '/handoffs/' + item.id + '/pickup',
+      { version: item.version, pickupId }, { authorization: 'Bearer ' + bearer });
+  const priorItem = (await byRequest(target, revoked.requestId))[0];
+  check('one old assignment can be queued only by its sender in the current opt-in',
+    priorItem.queueId === reset.id && (await requeue(target, priorItem, enabled.id)).status === 409 &&
+    (await requeue(writer.id, priorItem, reset.id)).status === 404 &&
+    [401, 403].includes((await requeue(target, priorItem, reset.id, t5.access_token)).status) &&
+    (await requeue(target, { ...priorItem, version: 12 }, reset.id)).status === 409 &&
+    (await requeue(target, receipt, reset.id)).status === 409);
+  const twice = await Promise.all([requeue(target, priorItem, reset.id), requeue(target, priorItem, reset.id)]);
+  const offeredAgain = (await watch()).items[0];
+  const claimedAgain = (await acceptNext(offeredAgain)).structuredContent;
+  const again = (await narrow('get_handoff_history', { id: priorItem.id })).structuredContent;
+  check('queue retries preserve the original sources, deadline and version history without sweeping other work',
+    twice.every(r => r.status === 200) && offeredAgain.id === priorItem.id && offeredAgain.version === priorItem.version + 1 &&
+    claimedAgain.state === 'accepted' && !(await watch()).items.length && again.work.due_at === priorItem.dueAt &&
+    again.work.detail.questionSources[0].id === home.id && again.events.filter(e => e.action === 'pickup_queued').length === 1);
+  await narrow('complete_handoff', { id: priorItem.id, version: claimedAgain.version, note: home.title });
+  check('a retry of the original send after pickup changed still finds the committed handoff',
+    (await send(revoked)).json.result.id === priorItem.id);
+  const interrupted = direct(reset.id);
+  await send(interrupted);
+  const acceptedJob = (await acceptNext((await watch()).items[0])).structuredContent;
+  const stopped = await narrow('decline_handoff', {
+    id: acceptedJob.id, version: acceptedJob.version, automatic: true, note: 'Could not read this source.',
+  });
+  check('a failed listener can leave a visible reason without completing or retrying the job',
+    stopped.structuredContent.state === 'declined' && !(await watch()).items.length &&
+    (await byRequest(target, interrupted.requestId))[0].reply === 'Could not read this source.');
+  await changePickup(target, false);
+  check('disabling pickup leaves the manual queue intact', !(await watch()).enabled && (await peek()).items.length === 1);
   const temp = (await http('POST', '/pages', { spaceId: team.id, title: 'Equipment return', markdown: 'Check in each item.' })).json.page;
   const ref = { ...question, requestId: crypto.randomUUID(), questionSources: [{ kind: 'page', id: temp.id }] };
   const assignedPage = (await send(ref)).json.result;
