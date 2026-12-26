@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { listMyTasks } from '../team/tasks.js';
-import { allowed } from './core.js';
+import { allowed, hash } from './core.js';
+import { sourceRound } from '../study/sourceRound.js';
 import { keywords, passagePosition, passageText, resolvePassages, searchTools, taskReferences, type Passage } from './passages.js';
 
 export const taskBriefReads = ['list_my_tasks', ...searchTools('workspace')];
@@ -111,15 +112,35 @@ export function briefText(data?: Resolved) {
   return (lines.join('\n\n') || empty) + '\n\nCheck My Tasks for procedure updates.';
 }
 
-export async function prepareMyTasks(args: unknown, { spaceId, userId }: { spaceId: string; userId: string }) {
-  z.object({}).strict().parse(args);
+export function briefPassages(brief: Extract<Resolved, { tool: 'prepare_my_tasks' }>) {
+  return brief.references.filter((hit): hit is Passage => !!hit);
+}
+
+export async function currentBrief(spaceId: string, userId: string) {
   const current = await listMyTasks(spaceId, userId, { forPriorities: true });
   const results = await prepareBrief(spaceId, topPriorities(current));
   const brief = (await resolvePriorities(spaceId, userId, [{ id: 'current', results }], current)).get('current');
   if (brief?.tool !== 'prepare_my_tasks') throw new Error('Task brief unavailable.');
+  return { results, brief };
+}
+
+// A member can pause the round without saving the task list or excerpts.
+// Bind the bookmark to the tasks, source positions and revisions shown.
+export function briefPractice({ results, brief }: Awaited<ReturnType<typeof currentBrief>>) {
+  const practice = sourceRound(briefPassages(brief));
+  return { practice, practiceKey: hash([results, practice]) };
+}
+
+export async function prepareMyTasks(args: unknown, { spaceId, userId, personal }: {
+  spaceId: string; userId: string; personal?: boolean;
+}) {
+  z.object({}).strict().parse(args);
+  const current = await currentBrief(spaceId, userId);
+  const { brief } = current;
   const root = '/app/space/' + spaceId;
   return {
     briefUrl: root + '/tasks?brief=1', myTasksUrl: root + '/tasks',
+    ...(personal && briefPractice(current)),
     note: 'References are suggestions. Check My Tasks in SET for procedure updates.',
     priorities: brief.priorities.flatMap((task, i) => {
       if (!task) return [];

@@ -59,7 +59,7 @@ export function usePracticeExit(spaceId: string | null | undefined, target: Roun
       const status = error instanceof ApiError ? error.status : 0;
       if (status === 412) setNotice({ title: 'Saved practice changed', text: 'Open My Tasks for the latest round.', closeOnly: true });
       else if ([403, 404, 409].includes(status)) setNotice({ title: 'Practice unavailable',
-        text: 'A source changed or access ended. Start a new round from a current source.', closeOnly: true });
+        text: 'Your tasks, sources or access changed. Start a new round.', closeOnly: true });
       else setNotice({ title: order.length ? 'Couldn’t confirm the save' : 'Couldn’t confirm removal from My Tasks',
         retry: () => void save(order, change) });
     } finally {

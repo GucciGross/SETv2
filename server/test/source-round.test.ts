@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { hash } from '../src/operations/core.js';
+import { replyRound } from '../src/study/quickPractice.js';
 import { sourceRound } from '../src/study/sourceRound.js';
 
 const page = { id: randomUUID(), kind: 'page' as const, title: 'Desk',
@@ -35,4 +37,13 @@ test('repeat cues appear once, and conflicting source wording leaves a cue out',
   const one = { ...page, excerpt: 'File the collection slip.' };
   const two = { ...book, excerpt: 'File the delivery slip.' };
   assert.deepEqual(sourceRound([one, two]), []);
+});
+
+test('notebook cards keep their exact passage and can reopen a bookmark saved before deep links', () => {
+  const work = randomUUID();
+  const chunkId = randomUUID();
+  const original = sourceRound([book]);
+  const round = replyRound(work, 1, [{ ...book, chunkId }]);
+  assert.equal(round.practiceKey, hash([work, 1, original]));
+  assert.ok(round.practice.length && round.practice.every(c => c.source.chunkId === chunkId));
 });

@@ -4,6 +4,8 @@ import { requestsBrief } from '../../lib/workspaceLink';
 import { ArrowRight, X } from 'lucide-react';
 import { useApiResource } from '../../lib/useApiResource';
 import { parseTaskBrief } from '../../lib/taskBrief';
+import SourcePractice from '../SourcePractice';
+import { toast } from '../Toast';
 import StarterTaskLink from '../onboarding/StarterTaskLink';
 import { AgentDesk } from '../scenery/AgentDesk';
 import { useConnections } from './MyAccess';
@@ -13,7 +15,7 @@ import { ConnectForTask } from './SearchSelection';
 import { BriefPriorities } from './TaskBriefPreview';
 import TaskBriefMark from './TaskBriefMark';
 
-type Props = { spaceId: string; canWatch: boolean };
+type Props = { spaceId: string; canWatch: boolean; refreshPractice: () => void };
 
 export default function MyTaskBrief(props: Props) {
   const [params, setParams] = useSearchParams();
@@ -38,7 +40,7 @@ export default function MyTaskBrief(props: Props) {
   </>;
 }
 
-function Brief({ spaceId, canWatch, close }: Props & { close: () => void }) {
+function Brief({ spaceId, canWatch, refreshPractice, close }: Props & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [tracking, track] = useState(false);
   // The member previews their own tasks. A connection is only needed for updates.
@@ -67,6 +69,9 @@ function Brief({ spaceId, canWatch, close }: Props & { close: () => void }) {
           <button type="button" className={action} onClick={preview.reload}>Retry brief</button></div>
         : <>
           <BriefPriorities data={data}/>
+          {data.practiceKey && <SourcePractice passages brief spaceId={spaceId} cards={data.practice}
+            from={{ brief: true }} roundKey={data.practiceKey} sources={data.priorities.flatMap(p => p.reference ? [p.reference] : [])}
+            onSaved={() => { refreshPractice(); close(); toast('Practice saved in My Tasks.', 'ok'); }}/>}
           {!data.priorities.length && <StarterTaskLink spaceId={spaceId} onPreview={close}/>}
           <p className="text-[13px] text-set-dim">Procedure updates and recurring training stay in My Tasks.</p>
         </>)}

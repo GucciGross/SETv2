@@ -12,9 +12,9 @@ export function sourceRound(hits: Passage[]) {
   const groups: Card[][] = [];
   for (const hit of hits) {
     if ('unavailable' in hit) continue;
-    const { kind, id, title, edition, source, sourceId, locator, excerpt } = hit;
+    const { kind, id, title, edition, source, sourceId, locator, chunkId, excerpt } = hit;
     const cards: Card[] = [];
-    const origin = { kind, id, title, edition, source, sourceId, locator };
+    const origin = { kind, id, title, edition, source, sourceId, locator, ...(chunkId && { chunkId }) };
     for (const line of sourceLines(excerpt)) {
       if (/^\s*(?:#{1,6}\s|[QA]:|!\[|@\[|---|===|\[\[|::|\{)/i.test(line)) continue;
       const text = plain(line);

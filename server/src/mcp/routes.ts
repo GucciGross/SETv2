@@ -12,7 +12,7 @@ import { watchedPageChange } from '../operations/watched-page-change.js';
 import { watchedCards } from '../operations/watched-cards.js';
 import { passageContext } from '../operations/passage-context.js';
 import { findPassages, keywords, passageText, readablePassages, resolvePassages, searchIn, searchScope } from '../operations/passages.js';
-import { briefText, permitsBrief, resolvePriorities, taskBriefReads } from '../operations/priorities.js';
+import { briefPassages, briefText, permitsBrief, resolvePriorities, taskBriefReads } from '../operations/priorities.js';
 import { saveReplyDraft } from '../operations/reply-drafts.js';
 import { changeChecklist, checklistFor, editChecklist, listChecklists, progressFields, progressJoin } from '../operations/reply-checklists.js';
 import { existingSourceWatch, sourceWatchRequest, startSourceWatch } from '../operations/source-watches.js';
@@ -1154,6 +1154,9 @@ export async function mcpRoutes(app: FastifyInstance) {
               questionTools(refs).every(tool => allowed(agent, tool, true))
             : !Object.values(shortcuts).includes(instructions));
         const brief = results?.tool === 'prepare_my_tasks' && work.backgroundRun;
+        const ranked = priorities.get(work.id);
+        const tasks = ranked?.tool === 'prepare_my_tasks'
+          ? { ...ranked, ...replyRound(work.id, work.version, briefPassages(ranked)) } : ranked;
         const canCopy = !work.searchIn || work.replyDraft?.exists || found?.hits.some(hit => !('unavailable' in hit));
         return {
           ...work, instructions, links, ...(canRepeat && { canRepeat: true }),
@@ -1167,9 +1170,9 @@ export async function mcpRoutes(app: FastifyInstance) {
           }),
           results: found
             ? { ...found, ...replyRound(work.id, work.version, found.hits) }
-            : quotes.get(work.id) ?? priorities.get(work.id) ?? resolved?.get(work.id),
+            : quotes.get(work.id) ?? tasks ?? resolved?.get(work.id),
           replyDraft: canCopy && !work.sourceWatch && !brief ? work.replyDraft : undefined,
-          reply: showReply ? brief ? briefText(priorities.get(work.id)) : found?.hits.length ? passageText(found) : work.searchIn && results && !found
+          reply: showReply ? brief ? briefText(ranked) : found?.hits.length ? passageText(found) : work.searchIn && results && !found
             ? 'Search results unavailable. Check agent access.' : reply : null,
           request: work.native || work.searchIn || work.sourceWatch ? '' : workRequest(work.id, work.agentId), canAssign,
           pickup: pickup === 'picked' || pickup === 'interrupted' || canPickUp ? pickup : null,

@@ -1,15 +1,17 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { BookOpenCheck, X } from 'lucide-react';
+import { ArrowRight, BookOpenCheck, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../stores/app';
 import { api, ApiError } from '../lib/api';
 import { canFind, type QuestionSource } from '../lib/sourceQuestion';
 import { practiceCards, practicePath, type PracticeCard, type RoundTarget } from '../lib/sourceRound';
+import GuideMark from './onboarding/GuideMark';
 import PracticeRound from './PracticeRound';
 
 type Props = { spaceId: string; sources: QuestionSource[] } & (
   | { topic?: string; loading?: boolean; passages?: false; cards?: never }
-  | { passages: true; cards: unknown; topic?: never; loading?: never; workId: string; version: number; roundKey?: string }
+  | { passages: true; cards: unknown; topic?: never; loading?: never; roundKey?: string;
+      from: { workId: string; version: number } | { brief: true }; brief?: boolean; onSaved?: () => void }
 );
 
 export default function SourcePractice(props: Props) {
@@ -34,7 +36,7 @@ export default function SourcePractice(props: Props) {
     const identity = { userId, spaceId };
     pause(false);
     const target = props.passages && props.roundKey
-      ? { from: { workId: props.workId, version: props.version }, roundKey: props.roundKey } : undefined;
+      ? { from: props.from, roundKey: props.roundKey } : undefined;
     show({ ...identity, cards: saved, target });
     if (saved) return;
     pending.current?.abort();
@@ -60,8 +62,17 @@ export default function SourcePractice(props: Props) {
 
   return <>
     {passages ? <button type="button" aria-haspopup="dialog" onClick={start}
-      className="mt-2 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
-      <BookOpenCheck size={16} aria-hidden/>Practice these passages
+      className={props.brief
+        ? 'group my-2 flex w-full items-center gap-2 rounded-xl border border-set-border bg-set-panel px-3 py-2 text-left hover:border-set-accent'
+        : 'mt-2 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline'}>
+      {props.brief ? <>
+        <GuideMark goal="study"/>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold group-hover:underline">Practice this brief</span>
+          <span className="text-[13px] text-set-dim">{saved?.length} {saved?.length === 1 ? 'card' : 'cards'} · Ungraded</span>
+        </span>
+        <ArrowRight className="shrink-0 text-set-accent" size={17} aria-hidden/>
+      </> : <><BookOpenCheck size={16} aria-hidden/>Practice these passages</>}
     </button> : <>
       <div className="my-3 flex flex-wrap items-center justify-between gap-2">
         <span className="text-set-dim">Up to 5 cards · No AI or grades</span>
@@ -78,13 +89,17 @@ export default function SourcePractice(props: Props) {
     </span>}
     {session && session.userId === userId && session.spaceId === spaceId &&
       <PracticeSession cards={session.cards} target={session.target} error={session.error} topic={topic}
-        finish={finish} retry={start} saved={() => { finish(); pause(true); }}/>}
+        finish={finish} retry={start} saved={() => {
+          finish();
+          if (props.passages && props.onSaved) props.onSaved();
+          else pause(true);
+        }}/>}
   </>;
 }
 
-export function PracticeSession({ cards, target, error, topic, finish, retry, saved }: {
+export function PracticeSession({ cards, target, error, topic, finish, retry, saved, currentBrief }: {
   cards?: PracticeCard[]; target?: RoundTarget; error?: string; topic?: string;
-  finish: () => void; saved: () => void; retry?: () => void;
+  finish: () => void; saved: () => void; retry?: () => void; currentBrief?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
@@ -106,6 +121,9 @@ export function PracticeSession({ cards, target, error, topic, finish, retry, sa
           onClick={finish}><X size={18}/></button>
       </div>
       {error ? <div role="alert">{error}
+        {currentBrief && <Link to={currentBrief} className="mt-3 flex min-h-11 items-center gap-2 font-semibold text-set-accent hover:underline">
+          Open current brief<ArrowRight size={16} aria-hidden/>
+        </Link>}
         {retry && <button type="button" className="set-btn ml-2 min-h-11" onClick={retry}>Retry</button>}
       </div> : !cards ? <p role="status">Finding source sentences…</p> :
         cards.length ? <PracticeRound cards={cards} target={target} saved={saved} finish={finish}/> : <>

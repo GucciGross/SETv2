@@ -170,17 +170,17 @@ export async function practiceSelection(spaceId: string, refs: SourceRef[]) {
      )
      SELECT r.pos, r.kind,g.id,g.title,g.edition_url AS edition,
        NULL::uuid AS "sourceId",NULL::text AS source,NULL::text AS locator,
-       left(g.markdown,6000) AS excerpt
+       left(g.markdown,6000) AS excerpt,NULL::uuid AS "chunkId"
      FROM selected r JOIN guidance_pages g ON g.id=r.id
      WHERE r.kind='page' AND ${pageFilter}
      UNION ALL
-     SELECT r.pos, r.kind,chunk.id,chunk.title,NULL,chunk.source_id,chunk.name,chunk.locator,chunk.excerpt
+     SELECT r.pos, r.kind,chunk.id,chunk.title,NULL,chunk.source_id,chunk.name,chunk.locator,chunk.excerpt,chunk.chunk_id
      FROM selected r CROSS JOIN LATERAL (
        SELECT n.id,n.title,s.id AS source_id,s.name,concat_ws(' · ',nullif(c.heading,''),nullif(c.page_label,'')) AS locator,
-              left(c.content,2000) AS excerpt
+              left(c.content,2000) AS excerpt,c.id AS chunk_id
        FROM notebooks n JOIN sources s ON s.notebook_id=n.id
        CROSS JOIN LATERAL (
-         SELECT heading,page_label,content FROM chunks
+         SELECT id,heading,page_label,content FROM chunks
          WHERE notebook_id=n.id AND source_id=s.id ORDER BY idx LIMIT 1
        ) c
        WHERE r.kind='notebook' AND n.id=r.id AND ${bookFilter}

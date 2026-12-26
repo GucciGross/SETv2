@@ -216,7 +216,9 @@ For a private round, choose **Quiz me → Start practice**. Optional keywords li
 
 SET hides a word in up to five sentences. Choose **Hint**, type a guess or select **Show word**. The answer links to the original source. **Repeat later** moves the card to the end of this round. Your guesses stay in this tab. This exercise creates no assignment, score or progress record.
 
-Quick practice requires access to the sources and either MCP or Copilot in SET. You can use it without an agent installation or model. When a **Find passages** reply has suitable text, **Practice these passages** uses only those excerpts.
+For practice from selected pages or notebooks, you need source access and either MCP or Copilot enabled. You can use it without an agent installation or model. In a **Find passages** reply, **Practice these passages** uses only the returned excerpts.
+
+In **My Tasks → Task brief**, any member can choose **Practice this brief** when the references contain suitable sentences. The same action appears on eligible agent replies in Inbox. A saved reply still requires the agent’s read and reply permissions. If tasks, sources or access change, choose **Open current brief**. You can check the new cards before replacing your saved round.
 
 For a model answer, choose **Ask a question** and select **Explain** or **Checklist**. To use another app for practice, select **Quiz me → Other ways to ask**. Enter a topic for a notebook. A page question can cover the whole page. **Preview prompt** shows what will go on the clipboard. Opening the dialog checks your connections without searching the notebook or calling a model.
 

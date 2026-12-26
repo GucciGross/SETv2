@@ -8,7 +8,7 @@ import GuideMark from './onboarding/GuideMark';
 import { PracticeSession } from './SourcePractice';
 import { toast } from './Toast';
 
-type Session = { revision: number; error?: string; retry?: boolean; cards?: PracticeCard[]; remaining?: number[] };
+type Session = { revision: number; error?: string; currentBrief?: string; retry?: boolean; cards?: PracticeCard[]; remaining?: number[] };
 
 export default function SavedPractice({ spaceId }: { spaceId: string }) {
   const base = practicePath(spaceId);
@@ -53,8 +53,10 @@ export default function SavedPractice({ spaceId }: { spaceId: string }) {
       if (signal.aborted) return;
       const status = e instanceof ApiError ? e.status : 0;
       if (status === 412) open({ revision, error: 'Saved practice changed. Close this window to refresh My Tasks.' });
-      else if ([403, 404, 409].includes(status)) open({ revision,
-        error: 'A source changed or access ended. Remove this round from My Tasks or start a new one.' });
+      else if ([403, 404, 409].includes(status)) open(current?.brief ? { revision,
+        error: 'Your tasks, sources or access changed. This round is out of date.',
+        currentBrief: '/app/space/' + spaceId + '/tasks?brief=1',
+      } : { revision, error: 'A source changed or access ended. Remove this round from My Tasks or start a new one.' });
       else open({ revision, retry: true, error: 'Couldn’t load saved practice.' });
     }
   }
@@ -102,7 +104,7 @@ export default function SavedPractice({ spaceId }: { spaceId: string }) {
           onClick={() => void discard(current.revision)}><Trash2 aria-hidden size={16}/></button>
       </div>
     </section>}
-    {session && <PracticeSession cards={session.cards} error={session.error} finish={finish}
+    {session && <PracticeSession currentBrief={session.currentBrief} cards={session.cards} error={session.error} finish={finish}
       target={session.remaining ? { revision: session.revision, remaining: session.remaining } : undefined}
       retry={session.retry ? () => void resume(session.revision) : undefined}
       saved={() => { finish(); toast('Practice saved in My Tasks.', 'ok'); }}/>}

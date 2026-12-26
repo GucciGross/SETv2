@@ -12,6 +12,8 @@ const reference = z.discriminatedUnion('kind', [
 ]);
 const brief = z.object({
   myTasksUrl: z.string(),
+  practice: z.unknown().optional(),
+  practiceKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   priorities: z.array(z.object({
     kind: z.enum(['page', 'path', 'edition']), title: z.string(), url: z.string(),
     lesson: z.string().nullable().optional(), page: z.string().optional(),

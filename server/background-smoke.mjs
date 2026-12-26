@@ -310,7 +310,19 @@ const brief = job(initial, 'Prepare my top three open tasks in deadline order. P
   const limited = await grant(required.slice(0, -1));
   await tool('prepare_my_tasks', {}, 403, limited);
   const key = await grant(required);
-  assert.deepEqual((await tool('prepare_my_tasks', {}, 200, key)).result, direct);
+  const { practice: cards, practiceKey, ...expected } = direct;
+  assert.deepEqual((await tool('prepare_my_tasks', {}, 200, key)).result, expected);
+  assert.deepEqual(cards.map(c => c.source.id), [card.id]);
+  const base = space + '/mcp/practice';
+  const save = (change, status, who = editor) => call(who, 'PUT', base + '/saved', change, status);
+  const resume = (revision, status) => call(editor, 'POST', base + '/resume', { revision }, status);
+  const round = { from: { brief: true }, revision: 0, remaining: [0], roundKey: practiceKey };
+  await save({ ...round, from: { brief: true, task: card.id } }, 400);
+  await save({ ...round, roundKey: '0'.repeat(64) }, 409);
+  await save(round, [401, 403], key);
+  assert.deepEqual(await save(round), { revision: 1, left: 1, brief: true });
+  assert.deepEqual((await resume(1)).cards, cards);
+  assert.deepEqual(await save(round), { revision: 1, left: 1, brief: true });
   const a = await Promise.all([send(brief), send(brief)]);
   assert.equal(a[0].result.id, a[1].result.id);
   const reply = await completed(brief);
@@ -318,6 +330,12 @@ const brief = job(initial, 'Prepare my top three open tasks in deadline order. P
   assert.ok(!reply.replyDraft && reply.reply.includes('bottom shelf'));
   assert.deepEqual(reply.results.priorities, ranked.priorities);
   assert.deepEqual(reply.results.references.map(p => p.id), [page.id, card.id]);
+  assert.deepEqual(reply.results.practice, cards);
+  const from = { workId: reply.id, version: reply.version };
+  await save({ ...round, revision: 1, from }, 409);
+  await save({ ...round, revision: 1, from, roundKey: reply.results.practiceKey });
+  assert.deepEqual(await call(editor, 'GET', base + '/saved'), { revision: 2, left: 1, brief: true });
+  assert.deepEqual((await resume(2)).cards, cards);
   const url = mine + '/handoffs/' + reply.id + '/passages/1?version=' + reply.version;
   assert.ok((await call(editor, 'GET', url)).focus.includes('bottom shelf'));
   await call(owner, 'GET', url, null, 404);
@@ -325,9 +343,13 @@ const brief = job(initial, 'Prepare my top three open tasks in deadline order. P
   const hidden = await read(brief);
   assert.ok(!hidden.results && !hidden.watch && !JSON.stringify(hidden).includes('bottom shelf'));
   await call(editor, 'GET', url, null, 403);
+  await resume(2, 403);
   await restrict('granted');
   await call(owner, 'PATCH', '/pages/' + card.id, { markdown: 'Load a cart one row at a time.' });
   const stale = await read(brief);
+  await resume(2, 409);
+  await save({ ...round, revision: 2 }, 409);
+  assert.deepEqual(stale.results.practice, []);
   assert.ok(stale.results.references[1].unavailable && !/bottom shelf|one row/.test(stale.reply));
   await call(editor, 'GET', url, null, 409);
   await call(owner, 'DELETE', '/pages/' + card.id);
@@ -904,6 +926,7 @@ try {
   assert.equal(shelf.sourceId, hit.sourceId);
   assert.match(shelf.focus, /blue tray/);
   assert.ok(bookFound.results.practice.length && bookFound.results.practice[0].source.sourceId === hit.sourceId);
+  assert.equal(bookFound.results.practice[0].source.chunkId, hit.chunkId);
   const practice = (data, status, who = editor) => call(who, 'POST', space + '/mcp/practice', data, status);
   const reading = { sources: [{ kind: 'page', id: outside.id }, { kind: 'notebook', id: notebook.id }] };
   // Even with a provider selected, the watcher stays local. Keep the
@@ -924,6 +947,7 @@ try {
   assert.deepEqual(previewDeck.cards.map(c => c.source.id), [outside.id, notebook.id, notebook.id]);
   assert.deepEqual(await practice(reading), previewDeck);
   assert.equal(previewDeck.cards[1].source.sourceId, hit.sourceId);
+  assert.ok(previewDeck.cards[1].source.chunkId);
   assert.ok(!JSON.stringify(previewDeck).includes('excerpt'));
   assert.deepEqual((await practice({ sources: onlyPage, topic: 'blue tray' })).cards, []);
   const fromBook = await practice({ sources: [reading.sources[1]], topic: 'blue tray' });
@@ -985,8 +1009,9 @@ try {
     roundKey: bookFound.results.practiceKey, remaining: [0] };
   await pause({ ...linked, revision: 5 }, 403);
   await pause(linked, 404, owner);
-  await pause(linked, 200, editor);
-  assert.deepEqual((await resume(1, 200, editor)).cards, bookFound.results.practice);
+  const editorRound = (await progress(editor)).revision;
+  await pause({ ...linked, revision: editorRound }, 200, editor);
+  assert.deepEqual((await resume(editorRound + 1, 200, editor)).cards, bookFound.results.practice);
   console.log('Private paused practice, source positions, exact order, retries, stale writes and removal passed.');
   assert.deepEqual((await mailbox()).counts, snapshot);
   console.log('Private source practice, typed requests, viewer access, source boundaries and no assignment writes passed.');
@@ -1136,7 +1161,7 @@ try {
   assert.ok((await read(asked)).canRepeat);
   assert.deepEqual(await practice(reading), previewDeck);
   await call(editor, 'PATCH', '/chunks/' + chunks[0].id, { content: chunks[0].content + ' Close the register.' });
-  await resume(1, 409, editor);
+  await resume(editorRound + 1, 409, editor);
   assert.equal((await read(repeat)).checklist.blocked, 'source');
   await updateSteps(8, { index: 0, checked: false }, 409);
   await updateSteps(8, { listed: false });
@@ -1211,8 +1236,8 @@ try {
   const noPractice = await update(disabled.version, { aiUse: false, mcpUse: false });
   await practice(reading, 403);
   await context(bookFound, 0, 403);
-  await resume(1, 403, editor);
-  assert.deepEqual(await pause({ revision: 1, remove: true }, 200, editor), { revision: 2, left: 0 });
+  await resume(editorRound + 1, 403, editor);
+  assert.deepEqual(await pause({ revision: editorRound + 1, remove: true }, 200, editor), { revision: editorRound + 2, left: 0 });
   const hidden = await update(noPractice.version, { drafts: false });
   await fromReply(result, null, 403);
   assert.ok(!('replyDraft' in await read(find)));

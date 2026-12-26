@@ -50,6 +50,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
   const granted = space?.permissions?.includes('tasks');
   const role = space?.role;
   const canAsk = hasAgentWork(space);
+  const [practiceKey, refreshPractice] = useState(0);
   const [help, ask] = useState<PageTask>();
   const pathsEnabled = useApp(s => s.surfaces.paths);
   const canEdit = role === 'editor' || role === 'owner' || !!granted;
@@ -117,7 +118,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
       <header className="mb-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:mb-7">
         <h1 className="set-display text-4xl sm:text-[2.625rem]">My Tasks</h1>
         <div className="flex flex-wrap items-center gap-x-4">
-          <MyTaskBrief spaceId={spaceId} canWatch={canAsk}/>
+          <MyTaskBrief spaceId={spaceId} canWatch={canAsk} refreshPractice={() => refreshPractice(n => n + 1)}/>
           {pathsEnabled && <>
             <Link className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium hover:underline" to={'/app/space/' + spaceId + '/learning'}>
               <GraduationCap size={17} aria-hidden /> My learning
@@ -160,7 +161,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
             <EditionAssignments spaceId={spaceId} assignments={editions.completed} completed />
           </div>}
           <div className="min-w-0">
-            <SavedPractice spaceId={spaceId}/>
+            <SavedPractice key={spaceId + practiceKey} spaceId={spaceId}/>
             <PrivateChecklists key={spaceId} spaceId={spaceId}/>
             <section aria-labelledby="open-tasks">
             <div className="flex flex-wrap items-baseline justify-between gap-1 border-b border-set-border pb-3">

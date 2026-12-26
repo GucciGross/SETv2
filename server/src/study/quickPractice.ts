@@ -12,19 +12,22 @@ import {
   findPassages, keywords, passageResult, practiceSelection, readablePassages,
   resolvePassages, selectionScope, type Passage,
 } from '../operations/passages.js';
+import { briefPassages, briefPractice, briefResult, currentBrief, permitsBrief, resolvePriorities } from '../operations/priorities.js';
 import { sourceRound } from './sourceRound.js';
 
 const selection = z.object({ sources: questionSources, topic: keywords.optional() }).strict();
 const assignment = z.object({ workId: z.string().uuid(), version }).strict();
+const myBrief = z.object({ brief: z.literal(true) }).strict();
 const origin = z.union([
+  myBrief,
   z.object({ sources: questionSources, passages: passageResult.optional() }).strict(),
-  assignment,
+  assignment.extend({ brief: z.literal(true).optional() }).strict(),
 ]);
 const revision = z.number().int().min(0).max(2147483646);
 const remaining = z.array(z.number().int().min(0).max(4)).min(1).max(5)
   .refine(items => new Set(items).size === items.length);
 export const savePractice = z.union([
-  z.object({ revision, remaining, from: z.union([selection, assignment]),
+  z.object({ revision, remaining, from: z.union([selection, assignment, myBrief]),
     roundKey: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
   z.object({ revision: version, remaining }).strict(),
   z.object({ revision: version, remove: z.literal(true) }).strict(),
@@ -35,9 +38,15 @@ type Origin = z.infer<typeof origin>;
 type Slot = { revision: number; receipt: string; origin: Origin | null; roundKey: string | null; remaining: number[] };
 type Member = { space: string; user: string };
 
+// Keep the original bookmark fingerprint. Exact notebook links add
+// navigation metadata to existing cards, without changing their content.
+function cardContent(cards: ReturnType<typeof sourceRound>) {
+  return cards.map(({ source: { chunkId, ...source }, ...cue }) => ({ ...cue, source }));
+}
+
 export function replyRound(work: string, version: number, hits: Passage[]) {
   const practice = sourceRound(hits);
-  return { practice, practiceKey: hash([work, version, practice]) };
+  return { practice, practiceKey: hash([work, version, cardContent(practice)]) };
 }
 
 async function passages(space: string, results: z.infer<typeof passageResult>) {
@@ -48,15 +57,23 @@ async function passages(space: string, results: z.infer<typeof passageResult>) {
 // A saved keyword search pins the matched positions. We never persist the
 // keywords, copy source text into a second store or search again on resume.
 async function build({ space, user }: Member, from: Origin | z.infer<typeof selection>) {
+  if ('brief' in from && !('workId' in from)) {
+    const { practice, practiceKey } = briefPractice(await currentBrief(space, user));
+    return { cards: practice, roundKey: practiceKey, origin: from };
+  }
   const role = config.mcpEnabled && await getRole(user, space, 'mcpUse');
   if ('workId' in from) {
     if (role !== 'editor' && role !== 'owner') fail('Agent access is unavailable.', 403);
     const item = await currentReply(space, user, from.workId, from.version);
     const results = readablePassages(item);
-    if (!results) fail('Check the agent’s access to these sources.', 403);
-    const hits = await passages(space, results);
+    const brief = briefResult.safeParse(item.results).data;
+    const resolved = brief && permitsBrief(item)
+      ? (await resolvePriorities(space, user, [{ id: from.workId, results: brief }])).get(from.workId) : undefined;
+    const hits = results ? await passages(space, results)
+      : resolved?.tool === 'prepare_my_tasks' ? briefPassages(resolved) : undefined;
+    if (!hits) fail('Check the agent’s access to these sources.', 403);
     const { practice, practiceKey } = replyRound(from.workId, from.version, hits);
-    return { cards: practice, roundKey: practiceKey, origin: from };
+    return { cards: practice, roundKey: practiceKey, origin: brief ? { ...from, brief: true as const } : from };
   }
 
   if (!role && !await getRole(user, space, 'aiUse')) fail('Agent access is unavailable.', 403);
@@ -68,7 +85,7 @@ async function build({ space, user }: Member, from: Origin | z.infer<typeof sele
     : 'passages' in from ? from.passages : undefined;
   const hits = results ? await passages(space, results) : await practiceSelection(space, sources);
   const cards = sourceRound(hits);
-  return { cards, roundKey: hash([sources, revisions, cards]), origin: { sources, passages: results } };
+  return { cards, roundKey: hash([sources, revisions, cardContent(cards)]), origin: { sources, passages: results } };
 }
 
 async function slot({ space, user }: Member) {
@@ -77,8 +94,9 @@ async function slot({ space, user }: Member) {
      FROM saved_practice_rounds WHERE space_id=$1 AND user_id=$2`, [space, user]);
 }
 
-function summary(row: Slot | null) {
-  return { revision: row?.revision ?? 0, left: row?.remaining.length ?? 0 };
+function summary(row: Pick<Slot, 'revision' | 'remaining' | 'origin'> | null) {
+  return { revision: row?.revision ?? 0, left: row?.remaining.length ?? 0,
+    ...(row?.origin && 'brief' in row.origin && row.origin.brief && { brief: true }) };
 }
 
 const conflict = 'Your saved round changed. Check My Tasks.';
@@ -116,7 +134,7 @@ async function update(member: Member, input: Save) {
         WHERE space_id=$1 AND user_id=$2 AND revision=$7 RETURNING revision`, [...values, revision])
     : await one(`INSERT INTO saved_practice_rounds(space_id,user_id,revision,receipt,origin,round_key,remaining)
         VALUES ($1,$2,1,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING revision`, values);
-  if (saved) return { revision: saved.revision, left: queue.length };
+  if (saved) return summary({ revision: saved.revision, remaining: queue, origin: source });
   const latest = await slot(member);
   if (latest?.receipt === receipt) return summary(latest);
   fail(conflict, 412);

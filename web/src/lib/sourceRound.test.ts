@@ -38,3 +38,14 @@ it('a resumed round keeps the exact order and rejects duplicate, missing or subs
   expect(resumedPractice(id, { ...raw, sources: [page] })).toBeUndefined();
   expect(resumedPractice(id, { ...raw, sources: undefined })).toBeUndefined();
 });
+
+it('opens the exact indexed paragraph and rejects a substituted passage in a task brief', () => {
+  const chunkId = '30000000-0000-4000-8000-000000000003';
+  const source = { ...entry.source, chunkId };
+  const card = { ...entry, source };
+  expect(practiceCards(id, [card], [source])?.[0].to).toBe(
+    '/app/space/' + id + '/notebook/' + id + '?source=' + sourceId + '&chunk=' + chunkId);
+  for (const other of [{ ...source, chunkId: sourceId }, { ...source, sourceId: id }, { ...source, chunkId: '#other' }])
+    expect(practiceCards(id, [{ ...card, source: other }], [source])).toBeUndefined();
+  expect(practiceCards(id, [{ ...card, source: { ...page, chunkId } }], [page])).toBeUndefined();
+});

@@ -227,7 +227,7 @@ Open a reply from Home or **Inbox → Agent work**. Choose **Open private draft*
 <details>
 <summary>More tasks and server setup</summary>
 
-- For ungraded practice, choose **Ask an agent → Quiz me → Start practice** on a saved page or notebook. No provider or installation is required. You can also choose **Practice these passages** in a search reply.
+- For ungraded practice, choose **Ask an agent → Quiz me → Start practice** on a saved page or notebook. No provider or installation is required. Use **Practice this brief** in a task brief or **Practice these passages** in a search reply to review the excerpts. Notebook answers link to the exact passage.
 - Choose **Save and exit** to pause a round. Sign in to the same workspace and open **My Tasks → Quick practice → Resume**. Each person can save one round per workspace. SET keeps the remaining card order and source references. Guesses stay in the browser.
 - In **Inbox → Workflows → Ask across sources**, select up to five pages or notebooks. **Save list** stores a name and links in your account. Open **Saved lists** on another device to use them again. SET checks access each time. Saving or removing a list leaves active watches unchanged.
 - Choose **Search text** to find excerpts without a model. On a saved page or notebook, use **Ask an agent → Search text** to look only there. Enter keywords and select **Watch matches** for Inbox updates when results change. To compare pages with notebooks, one agent needs `read_page`, `search_knowledge` and reply access.

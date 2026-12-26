@@ -151,8 +151,12 @@ with sync_playwright() as p:
         if 'brief' not in pending:
             pending['brief'] = route
             return
-        route.fulfill(json={'result': {'myTasksUrl': workspace + '/tasks', 'priorities': [
-            dict(kind='page', title=task['text'], page=task['pageTitle'], due=None, reference=None,
+        source = dict(kind='page', id=page_id, title='Supplies')
+        lesson = 'Leave the labels behind the desk.'
+        route.fulfill(json={'result': {'myTasksUrl': workspace + '/tasks', 'practiceKey': '1' * 64, 'practice': [
+            dict(before='Leave the ', word='labels', after=' behind the desk.', source=source)], 'priorities': [
+            dict(kind='page', title=task['text'], page=task['pageTitle'], due=None,
+                 reference=dict(**source, url=f'{workspace}/page/{page_id}', excerpt=lesson),
                  url=f'{workspace}/page/{page_id}#task-1-' + task['revision'])]}})
     editor.route(brief_path, preview_brief)
     show_brief = editor.get_by_role('button', name='Task brief', exact=True)
@@ -281,6 +285,15 @@ with sync_playwright() as p:
     reader_brief = open_shortcut(viewer)
     expect(reader_brief.get_by_role('button', name='Connect and watch')).to_have_count(0)
     expect(reader_brief.get_by_role('link', name='Check agent access')).to_have_count(0)
+    start_round = reader_brief.get_by_role('button', name='Practice this brief 1 card · Ungraded')
+    start_round.press('Enter')
+    quick = viewer.get_by_role('dialog', name='Quick practice')
+    expect(quick).to_contain_text('Leave the')
+    quick.get_by_role('button', name='Show word').press('Enter')
+    expect(quick.get_by_role('link', name='Open source Supplies')).to_have_attribute('href', workspace + '/page/' + page_id)
+    viewer.keyboard.press('Escape')
+    expect(start_round).to_be_focused()
+    assert not saves and not resumed
     viewer.keyboard.press('Escape')
     expect(viewer.get_by_role('button', name='Task brief', exact=True)).to_be_focused()
     expect(readonly.get_by_role('link', name='Restock supplies')).to_have_attribute(
