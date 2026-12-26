@@ -3,6 +3,7 @@ import { ArrowRight, BookOpen, FileText, ScanText } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { selectionPath } from '../../lib/sourceQuestion';
 import PassageReader, { HighlightTerms } from './PassageReader';
+import PassagePreview from './PassagePreview';
 import type { Passage, WatchDiff } from './useAssignments';
 import { ChangeMark } from './WatchChanges';
 
@@ -37,7 +38,8 @@ export default function PassageList({ hits, spaceId, query, workId, version, ref
         {query === undefined
           ? <blockquote className="select-text whitespace-pre-wrap border-l-2 border-set-accent pl-3">{hit.excerpt}</blockquote>
           : <p className="select-text whitespace-pre-wrap border-l-2 border-set-accent/50 pl-3">
-            <HighlightTerms text={hit.excerpt?.trim() ?? ''} query={query}/>
+            {hit.kind === 'page' ? <PassagePreview text={hit.excerpt?.trim() ?? ''} query={query}/>
+              : <HighlightTerms text={hit.excerpt?.trim() ?? ''} query={query}/>}
           </p>}
         <button type="button" className="inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline"
           onClick={() => select(i)}>

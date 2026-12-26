@@ -609,7 +609,9 @@ def exercise(browser, width, owner):
         work[0].update(version=5, searchIn='workspace', instructions='supplies', reply=literal,
                        results=dict(tool='find_passages', hits=[
                            dict(kind='notebook', id=other, title='Lab notes', sourceId=lab, source='Desk', excerpt=literal),
-                           dict(kind='page', id=notice_id, title='Checklist', excerpt='Keep supplies dry.'),
+                           dict(kind='page', id=notice_id, title='Checklist',
+                                excerpt='## Closing shift\n- [x] Close\n- [ ] Keep supplies dry.\n' +
+                                        '[Do not follow](https://example.invalid/) <b>store</b>'),
                            dict(kind='notebook', id=other, title='Wrong target', sourceId='../secret'),
                            dict(kind='page', unavailable=True)]))
         button('Refresh').click()
@@ -620,6 +622,11 @@ def exercise(browser, width, owner):
         expect(passages.get_by_role('link')).to_have_count(2)
         expect(passages.get_by_text('Source changed or unavailable.')).to_have_count(2)
         expect(passages.locator('mark')).to_have_count(2)
+        expect(passages.locator('strong')).to_have_text('Closing shift')
+        expect(passages).to_contain_text('Checked task')
+        expect(passages).to_contain_text('Open task')
+        expect(passages).to_contain_text('<b>store</b>')
+        expect(passages.locator('a[href*=example], b, input')).to_have_count(0)
         expect(passages).to_contain_text(literal)
         expect(passages.locator('img')).to_have_count(0)
         read_in_place = passages.get_by_role('button', name='Read in context')
