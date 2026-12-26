@@ -5,6 +5,8 @@ import { api, ApiError } from '../../lib/api';
 import { checkGrant, example, type Grant, readRequest, resources, type Resource, type Syntax } from '../../lib/contentSetup';
 import { useApiResource } from '../../lib/useApiResource';
 import type { LearningStep } from '../../lib/learningStep';
+import { briefTools, type TaskBrief } from '../../lib/taskBrief';
+import TaskBriefPreview from './TaskBriefPreview';
 import LearningStepLink from '../LearningStepLink';
 import { useApp } from '../../stores/app';
 import { confirmDialog } from '../Confirm';
@@ -18,7 +20,7 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
   const pages = useApp(s => s.pages);
   const pathsEnabled = useApp(s => s.surfaces.paths);
   const [kind, setKind] = useState<Resource>('permissions');
-  const [step, setStep] = useState<LearningStep>();
+  const [preview, setPreview] = useState<LearningStep | TaskBrief>();
   const [id, setId] = useState('');
   const [syntax, setSyntax] = useState<Syntax>('PowerShell');
   const [phase, setPhase] = useState<Phase>('idle');
@@ -31,7 +33,7 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
     allowed && kind === 'course' && pathsEnabled ? '/spaces/' + spaceId + '/paths' : null);
   const options = kind === 'course' ? courses.data?.paths ?? [] : pages.filter(p => !p.is_template);
   const request = readRequest(spaceId, kind, id);
-  const ready = kind === 'permissions' || (kind === 'learning' ? pathsEnabled : options.some(item => item.id === id));
+  const ready = kind === 'permissions' || kind === 'brief' || (kind === 'learning' ? pathsEnabled : options.some(item => item.id === id));
   const busy = phase === 'issuing' || phase === 'checking' || phase === 'revoking';
   const issued = !!expires && phase !== 'expired';
   const secure = window.isSecureContext;
@@ -48,7 +50,7 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
   }, [expires]);
 
   function expire() {
-    setStep(undefined);
+    setPreview(undefined);
     current.current = undefined;
     checking.current?.abort();
     setPhase('expired');
@@ -56,7 +58,7 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
     setCopied(false);
   }
   function choose(resource: Resource, value = '') {
-    setStep(undefined);
+    setPreview(undefined);
     setKind(resource);
     setId(value);
     setPhase('idle');
@@ -115,7 +117,7 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
       setExpires('');
       setCopied(false);
       setPhase('revoked');
-      setStep(undefined);
+      setPreview(undefined);
     } catch {
       if (current.current !== grant) return;
       setPhase('issued');
@@ -128,11 +130,12 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
     const controller = new AbortController();
     checking.current = controller;
     const timer = setTimeout(() => controller.abort(), 12000);
+    setPreview(undefined);
     setPhase('checking');
     setError('');
     try {
-      const result = await checkGrant(request, grant, controller.signal, preview => {
-        if (current.current === grant) setStep(preview);
+      const result = await checkGrant(request, grant, controller.signal, data => {
+        if (current.current === grant) setPreview(data);
       });
       if (current.current !== grant) return;
       if (result === 'expired') return expire();
@@ -173,9 +176,18 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
         </fieldset>
         {courses.error && <p role="alert">Couldn’t load courses. <button className="set-btn" onClick={courses.reload}>Retry</button></p>}
         <p className="text-set-dim">{kind === 'permissions' ? 'Checks permissions without reading pages or courses.'
+          : kind === 'brief' ? <>This key can list your tasks, read pages and search the workspace and notebooks.
+            {' '}Separate notebook searches can use a configured search provider.</>
           : kind === 'learning' ? 'Reads your next lesson, progress or practice count until expiry. Procedure checks stay in My Tasks.'
           : kind === 'page' ? 'Reads the selected page’s live text, which can differ from approved guidance.'
           : 'Reads this course’s editions and approved procedures.'}</p>
+        {kind === 'brief' && <details>
+          <summary className="min-h-11 cursor-pointer py-2.5 font-medium">{briefTools.length} allowed tools</summary>
+          <ul className="my-2 flex flex-wrap gap-1.5">
+            {briefTools.map(name => <li key={name} className="rounded-lg bg-set-panel2 px-2 py-1 text-xs"><code>{name}</code></li>)}
+          </ul>
+          <p className="text-set-dim">The test runs only <code>prepare_my_tasks</code> in SET.</p>
+        </details>}
         <div className="mt-5 border-t border-set-border pt-4">
           {!issued ? <>
             <p className="mt-1 text-set-dim">Keys expire within 15 minutes. Revoke early in {access}.</p>
@@ -202,9 +214,10 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
             <div role="status">{phase === 'verified' && <p className="flex items-center gap-2 font-medium text-set-ok">
               <CheckCircle2 size={16} aria-hidden/>Key verified for {workspace}
             </p>}</div>
-            {phase === 'verified' && kind === 'learning' && step && <div className="mt-3 border-y border-set-border py-2">
-              <LearningStepLink result={step} spaceId={spaceId}/>
-            </div>}
+            {phase === 'verified' && preview && ('priorities' in preview ? <TaskBriefPreview data={preview}/> :
+              <div className="mt-3 border-y border-set-border py-2">
+                <LearningStepLink result={preview} spaceId={spaceId}/>
+              </div>)}
           </>}
           {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
         </div>

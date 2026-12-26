@@ -240,7 +240,7 @@ Your server provides `/SET-AGENT.md` and `/api/mcp/docs.json`. Set `APP_URL` to 
 3. Open **Example request** for PowerShell, curl, JavaScript or Python. Keep the key private.
 4. Choose **Revoke key** when done. You can run the test without copying the key.
 
-See the [Content API quickstart](docs/CONTENT_API.md#try-a-read-only-request) for other scopes.
+For a working example with your own data, [preview a task brief](docs/CONTENT_API.md#prepare-a-task-brief). This key also grants task, page and search access. See the [Content API quickstart](docs/CONTENT_API.md#try-a-read-only-request) for narrower scopes.
 
 ### Save a web clip
 

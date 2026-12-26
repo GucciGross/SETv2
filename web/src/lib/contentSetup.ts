@@ -1,8 +1,10 @@
+import { briefTools, parseTaskBrief, type TaskBrief } from './taskBrief';
 import { parseLearningStep, type LearningStep } from './learningStep';
 
 export const resources = {
   permissions: 'Check permissions only',
   learning: 'Read my next learning step',
+  brief: 'Task brief and workspace search',
   page: 'Read one page',
   course: 'Read one course',
 };
@@ -13,6 +15,11 @@ export type Grant = { installationId: string; expiresAt: string; token: string }
 export function readRequest(spaceId: string, kind: Resource, id = '') {
   const root = '/api/v1/spaces/' + encodeURIComponent(spaceId);
   const target = encodeURIComponent(id);
+  if (kind === 'brief') return {
+    path: root + '/tools/prepare_my_tasks',
+    grant: { scopes: ['tools:call'], toolNames: [...briefTools] },
+    valid: (data: {result?: unknown}) => parseTaskBrief(spaceId, data?.result),
+  };
   if (kind === 'learning') return {
     path: root + '/tools/get_next_learning_step',
     grant: { scopes: ['tools:call'], toolNames: ['get_next_learning_step'] },
@@ -36,7 +43,7 @@ const args = '{"arguments":{}}';
 
 // Test the new grant itself. Using the interactive API helper would send the
 // user's broader session and sign them out if only this grant expired.
-export async function checkGrant(request: ReadRequest, grant: Grant, signal: AbortSignal, preview?: (data: LearningStep) => void) {
+export async function checkGrant(request: ReadRequest, grant: Grant, signal: AbortSignal, preview?: (data: LearningStep | TaskBrief) => void) {
   const body = request.grant.toolNames ? args : undefined;
   const response = await fetch(request.path, {
     method: body ? 'POST' : 'GET', body, signal, cache: 'no-store', redirect: 'error', credentials: 'omit',

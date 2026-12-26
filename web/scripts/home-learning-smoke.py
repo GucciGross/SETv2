@@ -103,6 +103,16 @@ def exercise(browser, width):
             grants.append(req.post_data_json)
             return route.fulfill(json=dict(token=token, installationId='fixture',
                                            expiresAt=(now + timedelta(minutes=15)).isoformat()))
+        if url.path.endswith('/tools/prepare_my_tasks'):
+            assert req.headers.get('authorization') == 'Bearer ' + token
+            assert req.post_data_json == {'arguments': {}}
+            if state.get('denyBrief'):
+                return route.fulfill(status=403, json={'error': 'denied'})
+            return route.fulfill(json={'result': dict(myTasksUrl=root + '/tasks', priorities=[
+                dict(kind='path', title='Desk tour', due=None, lesson='Shift handover', url=lesson,
+                     reference=dict(kind='page', id=page_id, title='Shift handover', excerpt='Start at the desk.',
+                                    url=root + '/page/' + page_id))
+            ])})
         if url.path.endswith('/tools/get_next_learning_step'):
             assert req.headers.get('authorization') == 'Bearer ' + token
             assert req.post_data_json == {'arguments': {}}
@@ -252,6 +262,31 @@ def exercise(browser, width):
     button('Revoke key').click()
     page.get_by_role('dialog').get_by_role('button', name='Revoke key').click()
     expect(page.get_by_role('link', name='Shift handover')).to_have_count(0)
+    page.get_by_label('Key access').select_option('brief')
+    expect(page.get_by_text('5 allowed tools')).to_be_visible()
+    page.get_by_text('5 allowed tools').press('Enter')
+    expect(page.get_by_text('search_knowledge', exact=True)).to_be_visible()
+    button('Create read-only key').press('Enter')
+    button('Test key').press('Enter')
+    brief = page.get_by_role('region', name='Task brief')
+    expect(brief.get_by_role('link', name='Desk tour')).to_have_attribute('href', lesson)
+    assert grants[-1] == dict(scopes=['tools:call'], toolNames=[
+        'prepare_my_tasks', 'list_my_tasks', 'search_workspace', 'read_page', 'search_knowledge'])
+    brief.get_by_text('Lesson preview').press('Enter')
+    expect(brief).to_contain_text('Start at the desk.')
+    expect(brief.get_by_role('link', name='Open source')).to_have_attribute('target', '_blank')
+    assert brief.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
+    state['denyBrief'] = True
+    button('Test key').press('Enter')
+    expect(page.get_by_role('alert')).to_contain_text('Access denied')
+    expect(brief).to_have_count(0)
+    state['denyBrief'] = False
+    button('Test key').press('Enter')
+    expect(brief).to_be_visible()
+    assert token not in page.locator('body').inner_text()
+    button('Revoke key').click()
+    page.get_by_role('dialog').get_by_role('button', name='Revoke key').click()
+    expect(brief).to_have_count(0)
     state.update(priorities=True, connections=False, work='assignment')
     page.goto(fixture.replace('&viewer=1', ''), wait_until='domcontentloaded')
     button('Ask about learning').click()

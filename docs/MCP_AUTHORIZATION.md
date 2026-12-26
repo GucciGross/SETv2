@@ -59,17 +59,17 @@ For a specific topic, enter keywords and choose **Find passages**. SET searches 
 
 The keywords stay in the assignment. SET runs this search locally even when you’ve enabled a model. The search field reflects the agent’s access. It requires `search_workspace` and at least one of `read_page` or `search_knowledge`.
 
-**Prioritize my tasks**, **Check access** and **Next lesson** also run without a model. **Next lesson** needs Learning Paths. Opening the suggestion does not complete it. Check **My Tasks** for procedure updates.
+**Prioritize my tasks**, **Prepare my tasks**, **Check access** and **Next lesson** also run without a model. **Next lesson** needs Learning Paths. Opening the suggestion does not complete it. Check **My Tasks** for procedure updates.
 
 For an existing MCP installation, select it under **Connections → Agents**. Open **Automatic pickup** and choose **Run in SET**. The connection needs Read and reply access, permission checks and the five assignment tools. SET handles new assignments within those permissions. It cannot launch a closed desktop app. Clear **Run in SET** on an assignment to leave it for your own app.
 
 ### Watch for changes
 
-For a connected agent with **Run in SET**, open **Assign to agent → Watch for changes**. Enter keywords and choose **Watch search**, or choose **Watch priorities** or **Watch next lesson**. You can close the tab after sending. SET starts the watch when it delivers the first reply. **Run once** keeps future updates off.
+For a connected agent with **Run in SET**, open **Assign to agent → Watch for changes**. Enter keywords and choose **Watch search**, or select **Watch priorities**, **Watch task brief** or **Watch next lesson**. You can close the tab after sending. SET starts the watch when it delivers the first reply. **Run once** keeps future updates off.
 
 To follow an earlier result, open the reply in **Inbox → Agent work** and choose the corresponding watch action. You can watch a search with no matches. A search limited to selected pages or notebooks keeps that selection.
 
-SET checks each watch about once a minute while the server is running. A change to the top five matches, top three priorities or next learning step adds an unread reply. Open **Previous reply** to compare results. A match marked **Updated** comes from a changed passage or page. A new deadline or the next lesson in the same course can change a priority. Items can drop out of the list when others move up. Always check **My Tasks** for procedure updates.
+SET checks each watch about once a minute while the server is running. A change to the top five matches, top three priorities or next learning step adds an unread reply. **Watch task brief** also follows each suggested source. Open the update to see which reference changed. Open **Previous reply** to compare results. A match marked **Updated** comes from a changed passage or page. A new deadline or the next lesson in the same course can change a priority. Items can drop out of the list when others move up. Always check **My Tasks** for procedure updates.
 
 In **H5P Studio**, choose **Watch changes** on recall cards made from a page or notebook. SET watches the page or the entire notebook. On a source update, **Cards to review** checks each linked activity against its own page, file or indexed passage. Only the member who opens the update gets these links. The agent gets no Studio access. Watching leaves drafts, published versions and assignments unchanged.
 
@@ -220,6 +220,10 @@ With Learning Paths on, open **My Tasks → Ask an agent**. Open the suggested l
 For a short list, choose **Prioritize my tasks**. Editors and owners with MCP access can connect the SET agent here. Connecting grants read and reply access. Choose the task to run it.
 
 SET lists up to three open paths, editions or page tasks, earliest deadline first. Open a title to start. Each time you open the reply in **Inbox → Agent work**, SET checks the links against your current priorities. **Original reply** preserves the earlier list. This task requires `list_my_tasks` separately from the lesson preview.
+
+For a task brief, select **Include references from pages and notebooks**. With an existing connection, you can also choose **Assign to agent → Prepare my tasks**. Select **Read in context** to check a passage. If the task leaves your top three or the source changes, the old brief hides that passage.
+
+MCP clients can use `set/task-brief` or call `prepare_my_tasks` with `{}`. The same connection needs `list_my_tasks`, `search_workspace`, `read_page` and `search_knowledge`. See the [task brief response](CONTENT_API.md#prepare-a-task-brief). For priorities alone, keep using `list_my_tasks`.
 
 For another client, open **Other ways to ask** if shown. Copy the question or use the MCP prompt `set/next-learning-step`. **Send to Copilot** sends the question to the configured provider in the current chat. A prompt does not limit an agent’s other grants. For access to this tool alone, use the [single-tool API key](CONTENT_API.md#read-the-next-learning-step).
 

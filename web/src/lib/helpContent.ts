@@ -121,6 +121,8 @@ Open **My access** to disconnect your own client. To limit an installation, open
 
 Open **Connections → API**. Choose **Check permissions only**, **Create read-only key** and **Test key**. For a script, open **Example request**. Set \`SET_API_KEY\` privately in its environment.
 
+To read your priorities and suggested passages, choose **Task brief and workspace search**. Review the five tools before creating a key. The key also allows separate reads of tasks and pages, workspace searches and notebook searches. **Test key** runs only the local brief. Open a result in a new tab to keep the key controls available.
+
 Keep the key out of chat, logs and source code. Keys expire within 15 minutes. Revoke yours when finished.
 
 ### Link existing notes

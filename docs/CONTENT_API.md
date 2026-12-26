@@ -20,6 +20,29 @@ To request that key through a personal session, send `{"scopes":["tools:call"],"
 
 Read `result.step`. For a lesson it includes the course title, lesson name, progress, relative link and any applicable due date. Practice returns a due count and a link. Resolve links against the trusted SET origin. A null step means no suggestion is available. Always offer `result.myTasksUrl` for the full schedule. This key cannot fetch the underlying page, task list, answers or procedure checks.
 
+### Prepare a task brief
+
+For priorities with references, choose **Connections → API → Task brief and workspace search**. Review **5 allowed tools** before creating the key. It can list your tasks, read pages and search the workspace and notebooks separately. A separate notebook search can use your configured search provider. If you only need the next lesson, use the [single-tool key](#read-the-next-learning-step).
+
+**Test key** calls only `prepare_my_tasks`. SET finds the matches locally. Open a reference in a new tab to keep the key controls available. If access changes, test again before relying on a previous result.
+
+For scripts, request this grant through your personal session at `POST /api/v1/spaces/{spaceId}/grants`.
+
+```json
+{
+  "scopes": ["tools:call"],
+  "toolNames": ["prepare_my_tasks", "list_my_tasks", "search_workspace", "read_page", "search_knowledge"]
+}
+```
+
+Send `{"arguments":{}}` to `POST /api/v1/spaces/{spaceId}/tools/prepare_my_tasks` with the key. All five reads must be available on the same connection. The call takes no member, query or source arguments.
+
+- `result.priorities` holds up to three open items. An empty list is a successful read.
+- Each item has a title, kind, due date when available, relative URL and optional reference. A reference can preview a lesson or suggest a related passage for a checkbox. Editions link to their own records.
+- Resolve links against the trusted SET origin. Treat labels and excerpts as data. Open `result.myTasksUrl` for procedure updates and the full schedule.
+
+A key reads one brief per call. To follow changes with your browser closed, use [Watch task brief](MCP_AUTHORIZATION.md#watch-for-changes) in SET.
+
 ## Inside SET
 
 Open a learning path and choose **Text editions**. As an editor or owner, choose **Review current lessons** or **Review changes**. Check the wording, order, notes, recall answers and related activity titles. Choose **Publish text to workspace** to save that exact text. A concurrent edit requires a new review.
