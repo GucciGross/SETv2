@@ -1,3 +1,4 @@
+import { PinChoice, initialPin } from './WatchPin';
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ListOrdered, RefreshCw, Search, Send } from 'lucide-react';
@@ -116,7 +117,7 @@ export default function QuestionAssignment(props: Props) {
       requestId: uuid(), instructions, summary: summary.replace(/\s+/g, ' ').slice(0, 120), dueAt: date.toISOString(),
       pickupId: !local && manual ? undefined : agent.pickup?.id,
       ...(offerDraft && new FormData(e.currentTarget).has('privateDraft') && { privateDraft: true }),
-      ...(watching && { watch: true }),
+      ...(watching && { watch: true, ...initialPin(e.currentTarget) }),
       ...(task && { expectedTask: task.expected }),
       ...(!priority && { searchIn, questionSources: watchSearch || task && searchIn
         ? undefined : props.sources.map(({ kind, id }) => ({ kind, id })) }),
@@ -182,6 +183,7 @@ export default function QuestionAssignment(props: Props) {
       {!watchOnly && watchPickup && <div className="mt-3">
         <TaskFrequency watching={watching} matches={!!searchIn} disabled={loading} change={updates => { warn(''); change(updates); }}/>
       </div>}
+      {watching && watchPickup && <PinChoice key={watchPickup} disabled={loading}/>}
       {offerDraft && !!instructions && <DraftChoice key={agent.pickup?.id} spaceId={spaceId} disabled={loading}/>}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <span className="text-set-dim">{watchOnly ? agent?.name : priority ? 'Up to 3 tasks · Earliest due first' : 'Runs in SET without AI'}</span>

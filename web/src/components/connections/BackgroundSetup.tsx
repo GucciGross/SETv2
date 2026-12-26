@@ -1,3 +1,4 @@
+import { PinChoice, initialPin } from './WatchPin';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Check, Plug } from 'lucide-react';
@@ -57,9 +58,9 @@ export default function BackgroundSetup({ spaceId, background, connected, onExte
   const ready = tool !== 'find_passages' || canFind(search);
   const first = tool === 'list_my_tasks' && references ? 'prepare_my_tasks' : tool;
 
-  function connect() {
+  function connect(form: HTMLFormElement) {
     if (changed || !ready) return;
-    const updates = canWatch && watch ? { watch: true as const } : {};
+    const updates = canWatch && watch ? { watch: true as const, ...initialPin(form) } : {};
     return start(choice, !first ? undefined : first === 'find_passages'
       ? { tool: first, keywords: search.trim(), ...updates }
       : { tool: first, ...updates });
@@ -70,7 +71,7 @@ export default function BackgroundSetup({ spaceId, background, connected, onExte
       <h3 className="set-display text-xl sm:text-2xl">SET agent</h3>
       <p className="mt-1">Get replies in your Inbox, even with your browser closed.</p>
     </AgentDesk>
-    <form className="set-pickup-form" onSubmit={event => { event.preventDefault(); void connect(); }}>
+    <form className="set-pickup-form" onSubmit={event => { event.preventDefault(); void connect(event.currentTarget); }}>
       <fieldset className="min-w-0" disabled={busy}>
         <legend className="mb-2 font-semibold">First task <span className="font-normal text-set-dim">· Optional</span></legend>
         <div className="set-first-tasks">
@@ -104,6 +105,7 @@ export default function BackgroundSetup({ spaceId, background, connected, onExte
           <input type="checkbox" className="size-4 shrink-0 accent-set-accent" checked={watch}
             onChange={e => follow(e.target.checked)}/>Send Inbox updates when the result changes
         </label>}
+        {canWatch && watch && <PinChoice/>}
         <p className="mt-3 text-set-dim">SET can read and reply. It can’t edit pages or approve requests.</p>
         <ProviderChoice spaceId={spaceId} {...background} selected={choice} choose={choose}/>
         <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1">

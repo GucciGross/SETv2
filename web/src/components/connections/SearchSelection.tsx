@@ -1,3 +1,4 @@
+import { PinChoice, initialPin } from './WatchPin';
 import { useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Bell, BookOpenCheck, MessageCircle, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -60,8 +61,10 @@ export function ConnectForTask({ spaceId, loading, reload, task, children }: Pic
     <form onSubmit={e => {
       e.preventDefault();
       if (!ready) return;
-      if (prepare) return void start(undefined, { tool: 'prepare_my_tasks', ...(watching && { watch: true }) });
-      void start(undefined, watching && (find || task.tool === 'list_my_tasks') ? { ...task, watch: true } : task);
+      const pin = fixedWatch || watching ? initialPin(e.currentTarget) : {};
+      if (prepare) return void start(undefined, { tool: 'prepare_my_tasks', ...(watching && { watch: true, ...pin }) });
+      void start(undefined, watching && (find || task.tool === 'list_my_tasks')
+        ? { ...task, watch: true, ...pin } : { ...task, ...pin });
     }}
       onChange={() => warn('')}>
       <fieldset disabled={busy} className="min-w-0">
@@ -72,6 +75,7 @@ export function ConnectForTask({ spaceId, loading, reload, task, children }: Pic
         {offer && <div className="mt-3">
           <TaskFrequency watching={watching} disabled={loading} matches={find} change={updates => { warn(''); change(updates); }}/>
         </div>}
+        {(fixedWatch || watching) && <PinChoice disabled={loading}/>}
         <p className="my-3 text-set-dim">The SET agent can read and reply in this workspace. It can’t edit pages or approve requests.</p>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
           <button type="submit" disabled={!ready} className="set-btn-primary inline-flex min-h-11 items-center gap-2">

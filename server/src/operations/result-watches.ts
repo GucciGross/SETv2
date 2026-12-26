@@ -104,17 +104,18 @@ export async function checkWatchRequest(db: PoolClient, agent: string, pickup: s
 // already holds the installation lock and has rechecked the grant.
 export async function followRequestedReply(db: PoolClient, work: string, pickup: string, detail: WatchSource) {
   const plan = detail.watchOnPickup === pickup && watchPlan(detail);
-  return !!plan && startResultWatch(db, work, pickup, plan.signature);
+  return !!plan && startResultWatch(db, work, pickup, plan.signature, detail.pinOnPickup);
 }
 
 // The caller holds the installation lock and has checked the live grant.
-export async function startResultWatch(db: PoolClient, work: string, pickup: string, signature: string) {
+export async function startResultWatch(db: PoolClient, work: string, pickup: string, signature: string, pinHome = false) {
   const inserted = await db.query(`INSERT INTO agent_result_watches(
-       root_id,latest_id,space_id,user_id,agent,pickup_id,signature,checked_at,next_check)
-     SELECT id,id,space_id,sponsor,agent,pickup_id,$3,now(),now()+interval '1 minute' FROM agent_work w
+       root_id,latest_id,space_id,user_id,agent,pickup_id,signature,checked_at,next_check,home_pinned_at)
+     SELECT id,id,space_id,sponsor,agent,pickup_id,$3,now(),now()+interval '1 minute',CASE WHEN $4::boolean THEN now() END
+     FROM agent_work w
      WHERE w.id=$1 AND w.pickup_id=$2 AND w.background_run AND w.state='completed' AND w.creator IS NULL
        AND (SELECT count(*) FROM agent_result_watches WHERE agent=w.agent AND enabled)<${maxWatches}
-     ON CONFLICT DO NOTHING RETURNING space_id,user_id`, [work,pickup,signature]);
+     ON CONFLICT DO NOTHING RETURNING space_id,user_id`, [work,pickup,signature,pinHome]);
   if (inserted.rowCount) await db.query(
     `INSERT INTO agent_events(space_id,user_id,work_id,action) VALUES($1,$2,$3,'watch_started')`,
     [inserted.rows[0].space_id, inserted.rows[0].user_id, work]);

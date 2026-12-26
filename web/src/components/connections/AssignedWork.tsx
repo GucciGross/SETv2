@@ -1,3 +1,4 @@
+import { PinChoice } from './WatchPin';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ArrowRight, ChevronDown, Radar, RefreshCw, Search } from 'lucide-react';
@@ -45,6 +46,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
   const userId = useApp(s => s.user?.id);
   const [composing, compose] = useState(!!startAssignment || !agent.hasAssignments);
   const input = useRef<HTMLTextAreaElement>(null);
+  const pin = useRef<HTMLInputElement>(null);
   const [offset, page] = useState(0);
   const [expanded, expand] = useState('');
   const [customText, edit] = useState<string>();
@@ -147,7 +149,8 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
     setQuick(searchIn ? 'find_passages' : shortcut ?? '');
     const privateDraft = !!(!watching && hosted && event && new FormData(event.currentTarget).has('privateDraft'));
     const questionSources = searchIn || repeatOf ? refs : undefined;
-    const key = JSON.stringify([text, due, searchIn, repeatOf, questionSources, privateDraft, watching]);
+    const pinHome = watching && pin.current?.checked;
+    const key = JSON.stringify([text, due, searchIn, repeatOf, questionSources, privateDraft, watching, pinHome]);
     if (retry.current?.key !== key)
       retry.current = { key, requestId: uuid(), pickupId: manual && !agent.native ? undefined : pickup?.id };
     const { requestId, pickupId } = retry.current;
@@ -157,7 +160,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
     try {
       const { result } = await sendAssignment(spaceId, userId, agent.id, {
         requestId, pickupId, searchIn, repeatOf, ...(privateDraft && { privateDraft: true }),
-        ...(watching && { watch: true }), questionSources,
+        ...(watching && { watch: true }), ...(pinHome && { pinHome: true }), questionSources,
         summary: searchIn ? 'Search for “' + text + '”' : repeatOf && prior && text === prior.instructions
           ? prior.summary : actions.find(idea => idea.text === text)?.label ?? text.replace(/\s+/g, ' ').slice(0, 120),
         instructions: text, dueAt: dueAt.toISOString(),
@@ -226,6 +229,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
         <Radar size={16} aria-hidden/>Already watching · Open latest reply <ArrowRight size={15} aria-hidden/>
       </Link>}
       <TaskFrequency watching={watching} disabled={busy} change={updates => { resetDraft(); follow(updates); }}/>
+      {watching && !linksOnly && <PinChoice key={pickup?.id} inputRef={pin} disabled={busy} onChange={resetDraft}/>}
       {watching && agent.usage && !error && <Link to={agentWatches(spaceId, agent.id)} className={action}>
         <WatchGauge usage={agent.usage}/><ArrowRight size={14} aria-hidden/>
       </Link>}

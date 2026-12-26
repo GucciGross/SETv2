@@ -1,3 +1,4 @@
+import { PinChoice } from './WatchPin';
 import { useRef, useState } from 'react';
 import { ArrowRight, Bell } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -20,7 +21,8 @@ export default function WatchSources({ spaceId, selected, options, loading, relo
   const [choice, choose] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, warn] = useState('');
-  const attempt = useRef<{ pickup: string; requestId: string }>();
+  const pin = useRef<HTMLInputElement>(null);
+  const attempt = useRef<{ key: string; requestId: string }>();
   const agents = options?.agents ?? [];
   const watching = options?.watch;
   const agent = watching ? agents.find(a => a.id === watching.agentId)
@@ -30,13 +32,16 @@ export default function WatchSources({ spaceId, selected, options, loading, relo
 
   async function start() {
     if (!agent || busy || loading || watching || !selected.length || useApp.getState().currentSpaceId !== spaceId) return;
-    if (attempt.current?.pickup !== agent.pickup.id) attempt.current = { pickup: agent.pickup.id, requestId: uuid() };
+    const pinHome = !!pin.current?.checked;
+    const sources = listRefs(selected);
+    const key = JSON.stringify([agent.pickup.id, sources, pinHome]);
+    if (attempt.current?.key !== key) attempt.current = { key, requestId: uuid() };
     setBusy(true);
     warn('');
     try {
       const response = await api.post<{ enabled: boolean }>('/spaces/' + spaceId + '/mcp/mine/source-watch', {
         agentId: agent.id, pickupId: agent.pickup.id, requestId: attempt.current.requestId,
-        sources: listRefs(selected),
+        sources, ...(pinHome && { pinHome: true }),
       });
       attempt.current = undefined;
       if (!response.enabled) warn('This watch was stopped. Start a new watch to resume.');
@@ -73,6 +78,7 @@ export default function WatchSources({ spaceId, selected, options, loading, relo
       {agent && !agent.native && <p className="mt-3 text-set-dim">
         {agent.name} runs in SET. Slack gets a card if you subscribed to handoffs.
       </p>}
+      {agent && <PinChoice key={agent.pickup.id} inputRef={pin} disabled={busy || loading}/>}
       <button type="button" className="set-btn-primary mt-3 inline-flex min-h-11 items-center gap-2" onClick={start}
         disabled={!agent || busy || loading}>
         <Bell size={16} aria-hidden/>{busy || loading ? 'Checking…' : selected.length === 1 ? 'Watch ' + selected[0].kind : 'Watch sources'}

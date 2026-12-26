@@ -112,7 +112,7 @@ def test(browser):
             if 'first' in req.post_data_json:
                 first = req.post_data_json['first']
                 assert list(req.post_data_json) == ['first'] and first['requestId']
-                assert first == dict(tool='find_passages', requestId=first['requestId'], keywords='holds', watch=True)
+                assert first == dict(tool='find_passages', requestId=first['requestId'], keywords='holds', watch=True, pinHome=True)
                 state.setdefault('first_attempts', []).append(first['requestId'])
                 return r.fulfill(status=409, json={'error': 'Access changed. Refresh connections.'})
             assert req.post_data_json == {'providerConfirmation': state['background']['provider']['id']}
@@ -145,10 +145,10 @@ def test(browser):
             if agents[0].get('native'):
                 assert data['agentId'] == agents[0]['id'] and data['pickupId'] == generation
                 if data.get('watch'):
-                    assert data['watch'] is True and 'privateDraft' not in data and data['instructions'].startswith('List up to three')
+                    assert data['watch'] is True and data['pinHome'] is True and 'privateDraft' not in data and data['instructions'].startswith('List up to three')
                     state.setdefault('watched', []).append(data['requestId'])
                     return r.fulfill(status=409, json={'error': 'Already watching this request.'})
-                assert data['summary'] == 'Find pages' and 'top-level pages' in data['instructions'] and 'watch' not in data
+                assert data['summary'] == 'Find pages' and 'top-level pages' in data['instructions'] and 'watch' not in data and 'pinHome' not in data
                 sent.append(data)
                 assignments.append(dict(data, state='completed', id='server-job', version=3, native=True,
                                         pickup='picked', backgroundRun=True, reply='Returning a book', request=''))
@@ -629,8 +629,17 @@ def test(browser):
     search.fill(' holds ')
     assert len(previews) == 2
     watch = page.get_by_role('checkbox', name='Send Inbox updates')
+    pin = page.get_by_role('checkbox', name='Pin watch to Home')
     expect(watch).not_to_be_checked()
+    expect(pin).to_have_count(0)
     watch.press('Space')
+    expect(pin).not_to_be_checked()
+    pin.press('Space')
+    watch.press('Space')
+    expect(pin).to_have_count(0)
+    watch.press('Space')
+    expect(pin).not_to_be_checked()
+    pin.press('Space')
     capture('first-task', page.get_by_role('region', name='SET agent', exact=True))
     for attempt in range(2):
         with page.expect_response('**' + mine + '/background') as response:
@@ -638,10 +647,12 @@ def test(browser):
         assert response.value.status == 409
         expect(page.get_by_role('alert')).to_contain_text('Access changed')
         expect(search).to_have_value(' holds ')
+        expect(pin).to_be_checked()
     assert len(state['first_attempts']) == 2 and len(set(state['first_attempts'])) == 1
     assert not agents and not page.evaluate('window.copied')
     button('Check access').press('Enter')
     expect(watch).to_have_count(0)
+    expect(pin).to_have_count(0)
     button('Prioritize my tasks').press('Enter')
     expect(watch).not_to_be_checked()
     include = page.get_by_role('region', name='SET agent').get_by_role('checkbox', name='Include references from pages and notebooks')
@@ -684,12 +695,15 @@ def test(browser):
     expect(panel.get_by_role('link', name='3 of 5 watches · 1 queued')).to_have_attribute('href', watches)
     expect(panel.get_by_role('link', name='Manage watches')).to_have_attribute('href', watches)
     expect(panel.locator('.set-brief-action')).to_contain_text('Watch task brief')
+    expect(pin).not_to_be_checked()
+    pin.press('Space')
     button('Watch priorities').press('Enter')
     expect(panel).to_contain_text('Already watching this request.')
     expect(panel.get_by_role('alert').filter(has_text='Already watching')).to_be_in_viewport()
     expect(panel.get_by_role('link', name='Open Watching')).to_have_attribute('href', watches)
     assert len(state['watched']) == 1 and not assignments
     button('Run once').press('Enter')
+    expect(pin).to_have_count(0)
     expect(panel).not_to_contain_text('Already watching this request.')
     personal = panel.get_by_role('checkbox', name='Save reply as a private draft')
     expect(personal).to_have_count(0)

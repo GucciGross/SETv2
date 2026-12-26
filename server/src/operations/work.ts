@@ -97,7 +97,7 @@ async function create(
   agent: string | null,
   due: string,
   detail: z.infer<typeof target> | {
-    instructions: string; sources: z.infer<typeof references>; searchIn?: z.infer<typeof searchIn>; draftOnPickup?: string; watchOnPickup?: string;
+    instructions: string; sources: z.infer<typeof references>; searchIn?: z.infer<typeof searchIn>; draftOnPickup?: string; watchOnPickup?: string; pinOnPickup?: true;
     questionSources?: z.infer<typeof questionSources>; questionVersions?: Record<string, string>;
   },
 ) {
@@ -189,7 +189,7 @@ export async function readWork(c: Ctx, workId: string) {
     // Clients get typed source IDs, never the internal comparison data.
     `SELECT id,kind,summary,sponsor,creator,recipient,agent,state,version,
        (CASE WHEN detail ?| ARRAY['searchIn','sourceWatch'] OR detail#>>'{results,tool}'='prepare_my_tasks'
-         THEN detail-'results' ELSE detail END)-'questionVersions'-'watchDiff'-'draftOnPickup'-'watchOnPickup'-'watchSkipped' AS detail,
+         THEN detail-'results' ELSE detail END)-'questionVersions'-'watchDiff'-'draftOnPickup'-'watchOnPickup'-'pinOnPickup'-'watchSkipped' AS detail,
        due_at,created_at,updated_at,picked_at AS "pickedAt",detail->'questionVersions' AS versions FROM agent_work WHERE ` +
       access +
       ' AND id=$4',
@@ -411,6 +411,7 @@ export const workTools = [
       expectedTask: taskReference.optional().describe('Personal session only. Require an open checkbox on this exact revision. Never changes the task.'),
       repeatOf: id.optional().describe('Personal session only. Original request ID on this connection. Source questions require the same instructions, sources and revisions.'),
       watch: z.literal(true).optional().describe('Personal session only. Watch a local passage search, task priorities or next lesson after the first reply.'),
+      pinHome: z.literal(true).optional().describe('Personal session only. Pin this new watch to your Home when the first reply arrives.'),
       privateDraft: z.literal(true).optional().describe('Personal session and Run in SET only. Save a private copy of this reply. Never applies to watch updates.'),
       searchIn: searchIn.optional().describe('Personal Run in SET only. Search locally using the instructions as keywords. Never sends the query to a model.'),
       questionSources: questionSources.optional().describe('Personal source questions only. Require one connected agent with read access to all listed sources and permission to reply.'),
@@ -430,6 +431,7 @@ export const workTools = [
       }
       if (a.repeatOf && (!a.requireMcpReply || a.searchIn || a.sources.length))
         fail('Reuse a personal request without adding attachments or a search.', 403);
+      if (a.pinHome && !a.watch) fail('To pin this to Home, start a watch.', 400);
       if (a.watch && (!a.pickupId || !a.requireMcpReply || !c.personal || actor(c) || a.privateDraft || a.repeatOf))
         fail('Start a watch from a personal Run in SET request without a private draft.', 403);
       if (a.privateDraft && (!a.pickupId || !a.requireMcpReply || !c.personal || actor(c) ||
@@ -482,7 +484,7 @@ export const workTools = [
         sources: a.sources,
         ...(a.searchIn && { searchIn: a.searchIn }),
         ...(a.privateDraft && { draftOnPickup: a.pickupId }),
-        ...(a.watch && { watchOnPickup: a.pickupId }),
+        ...(a.watch && { watchOnPickup: a.pickupId, pinOnPickup: a.pinHome }),
         ...selected,
       });
     },

@@ -104,7 +104,7 @@ async function answer(job: Job, signal: AbortSignal) {
     if (evidenceId && hash(await evidenceFor(job.space, plan.refs, job.summary, job.detail)) !== evidenceId)
       throw new NeedsReview('A source changed. Review the latest version and assign again.');
     const result = await db.query(
-      `UPDATE agent_work SET state='completed',version=version+1,updated_at=now(),detail=(detail-'watchOnPickup')||$3::jsonb
+      `UPDATE agent_work SET state='completed',version=version+1,updated_at=now(),detail=(detail-'watchOnPickup'-'pinOnPickup')||$3::jsonb
        WHERE id=$1 AND version=$2 AND state='accepted' AND background_run`,
       [job.id, job.version, JSON.stringify({ results: reply.results })]);
     if (result.rowCount) {

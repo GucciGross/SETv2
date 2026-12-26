@@ -55,7 +55,7 @@ Editors and owners with MCP access can get replies while the browser is closed. 
 
 1. Press Ctrl+K (⌘K on Mac) and choose **SET agent**. You can also open **Home → Assign to agent**.
 2. Under **First task**, choose **Prioritize my tasks**. To check the current results before connecting, select **Preview results**. For **Find passages**, type your keywords and press Enter to preview. A preview creates no assignment or connection.
-3. Choose **Connect and run** for a single reply. For updates, select **Send Inbox updates when the result changes**, then **Connect and watch**.
+3. Choose **Connect and run** for a single reply. For updates, select **Send Inbox updates when the result changes**, then **Connect and watch**. Select **Pin watch to Home** before connecting if you want the latest reply on Home.
 4. SET opens the assignment. To return later, open **Inbox → Agent work**.
 
 You can also leave **First task** blank and choose **Connect SET agent**. Start an assignment whenever you’re ready. For example, **Find pages** lists up to five top-level pages without reading their contents.
@@ -86,7 +86,7 @@ In **H5P Studio**, choose **Watch changes** on recall cards made from a page or 
 
 Open **Inbox → Agent work → Watching** for the last check time and a summary of the latest update. **Check now** runs an extra check. If nothing changed, the previous summary stays in place. Open a title to read the reply, or choose **Stop watching** to end updates and keep earlier replies.
 
-Select **Pin watch to Home** on the list or in the latest reply. The pin follows the latest reply. Home and Watching show changes such as new matches or updated references without marking the reply read. **Unpin from Home** keeps the watch active. Stopping the watch removes the pin. Use **Save for later** to keep a specific reply.
+Select **Pin watch to Home** when you start the watch, in **Watching** or in the latest reply. The pin follows the latest reply. Home and Watching show changes such as new matches or updated references without marking the reply read. **Unpin from Home** keeps the watch active. Stopping the watch removes the pin. Use **Save for later** to keep a specific reply.
 
 For one connection, open **Connections → Agents → Manage watches**. Each agent can watch five requests. The count includes queued requests, even when you narrow the list with a search. Select **Assign to agent** for a blank request to that installation or **All agents** to remove the filter.
 

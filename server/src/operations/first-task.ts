@@ -7,17 +7,18 @@ import { bindQuestionSources, questionSources } from '../mcp/question-sources.js
 import { keywords, selectionScope } from './passages.js';
 import { requireOpenTask, taskReference } from './task-context.js';
 
-const saved = { requestId: id, watch: z.literal(true).optional() };
+const pinHome = z.literal(true).optional();
+const saved = { requestId: id, watch: z.literal(true).optional(), pinHome };
 export const firstTask = z.union([
   z.object({ ...saved, tool: z.literal('find_passages'), keywords,
     expectedTask: taskReference.optional(), questionSources: questionSources.optional() }).strict()
     .refine(task => !task.expectedTask || !task.questionSources),
   z.object({ ...saved, tool: z.enum(['prepare_my_tasks', 'list_my_tasks', 'get_next_learning_step']) }).strict(),
   z.object({ requestId: id, tool: z.enum(['list_pages', 'get_agent_permissions']) }).strict(),
-]);
+]).refine(task => !('pinHome' in task && task.pinHome) || task.watch);
 export const firstRequest = z.union([
   firstTask,
-  z.object({ requestId: id, tool: z.literal('watch_sources'), sources: questionSources }).strict(),
+  z.object({ requestId: id, tool: z.literal('watch_sources'), sources: questionSources, pinHome }).strict(),
 ]);
 export type FirstTask = z.infer<typeof firstRequest>;
 
@@ -27,7 +28,7 @@ const labels = {
 };
 
 export function starterDetail(task: z.infer<typeof firstTask>, pickupId: string) {
-  const watch = 'watch' in task && task.watch ? { watchOnPickup: pickupId } : {};
+  const watch = 'watch' in task && task.watch ? { watchOnPickup: pickupId, pinOnPickup: task.pinHome } : {};
   if (task.tool !== 'find_passages') return { summary: labels[task.tool],
     detail: { instructions: shortcuts[task.tool], sources: [], ...watch } };
   const refs = task.questionSources;
@@ -55,7 +56,7 @@ export async function queueFirstTask(db: PoolClient, space: string, user: string
     // connection back too. A replay above cannot restart a stopped watch.
     const { startSourceWatch } = await import('./source-watches.js');
     await startSourceWatch(space, user, {
-      agentId: agent.id, pickupId: agent.pickup_id, requestId: task.requestId, sources: task.sources,
+      agentId: agent.id, pickupId: agent.pickup_id, requestId: task.requestId, sources: task.sources, pinHome: task.pinHome,
     }, { db, fingerprint });
     return;
   }

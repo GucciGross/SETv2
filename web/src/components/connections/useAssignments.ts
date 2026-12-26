@@ -65,9 +65,9 @@ export function tomorrow() {
 
 export type TaskRef = { pageId: string; index: number; revision: string };
 export type Starter = (
-  | { tool: 'find_passages'; keywords: string; expectedTask?: TaskRef; questionSources?: Pick<QuestionSource, 'id' | 'kind'>[]; watch?: true }
-  | { tool: 'watch_sources'; sources: Pick<QuestionSource, 'id' | 'kind'>[] }
-  | { tool: 'list_my_tasks' | 'prepare_my_tasks' | 'get_next_learning_step'; watch?: true }
+  | { tool: 'find_passages'; keywords: string; expectedTask?: TaskRef; questionSources?: Pick<QuestionSource, 'id' | 'kind'>[]; watch?: true; pinHome?: true }
+  | { tool: 'watch_sources'; pinHome?: true; sources: Pick<QuestionSource, 'id' | 'kind'>[] }
+  | { tool: 'list_my_tasks' | 'prepare_my_tasks' | 'get_next_learning_step'; watch?: true; pinHome?: true }
   | { tool: 'list_pages' | 'get_agent_permissions' }
 );
 
@@ -82,7 +82,7 @@ export function agentWatches(spaceId: string, agentId?: string) {
 
 export function sendAssignment(spaceId: string, userId: string, agentId: string, request: {
   requestId: string; summary: string; instructions: string; dueAt: string;
-  expectedTask?: TaskRef; questionSources?: Pick<QuestionSource, 'kind' | 'id'>[]; repeatOf?: string; pickupId?: string; searchIn?: SearchIn; privateDraft?: true; watch?: true;
+  expectedTask?: TaskRef; questionSources?: Pick<QuestionSource, 'kind' | 'id'>[]; repeatOf?: string; pickupId?: string; searchIn?: SearchIn; privateDraft?: true; watch?: true; pinHome?: true;
 }) {
   return api.post<{ result: { id: string; state: string } }>('/v1/spaces/' + spaceId + '/tools/create_handoff', {
     arguments: { ...request, agentId, recipientId: userId, requireMcpReply: true },

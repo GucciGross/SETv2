@@ -7,7 +7,7 @@ import { startResultWatch, watchAccessSql } from './result-watches.js';
 import { canWatch, sourceInstructions, sourceSignature, watchPlan, type WatchAccess } from './watch-plan.js';
 
 export const sourceWatchRequest = z.object({
-  agentId: id, pickupId: id, requestId: id, sources: questionSources,
+  agentId: id, pickupId: id, requestId: id, sources: questionSources, pinHome: z.literal(true).optional(),
 }).strict();
 
 // Show the member their own active watch alongside the source. The caller
@@ -25,13 +25,14 @@ export async function existingSourceWatch(space: string, user: string, refs: Ref
 // differences are unread. The same selection in another order still matches.
 export async function startSourceWatch(space: string, user: string, request: z.infer<typeof sourceWatchRequest>,
   connection?: { db: PoolClient; fingerprint: string }) {
-  const { agentId, pickupId, requestId, sources } = request;
+  const { agentId, pickupId, requestId, sources, pinHome } = request;
   const { bindings, first, revisions } = await sourceSnapshot(space, sources, true);
   const detail = { instructions: sourceInstructions, sources: [], sourceWatch: true, ...bindings,
     results: { tool: 'watch_sources', revisions } };
   const plan = watchPlan(detail);
   if (!plan) fail('Choose saved pages or indexed notebooks.', 400);
-  const fingerprint = connection?.fingerprint ?? hash([agentId, pickupId, plan.signature]);
+  // Keep retries of older requests stable. Only a new watch can set its initial pin.
+  const fingerprint = connection?.fingerprint ?? hash([agentId, pickupId, plan.signature, ...(pinHome ? [true] : [])]);
   const save = async (db: PoolClient) => {
     const { rows: [agent] } = await db.query<WatchAccess>(
       `SELECT ${watchAccessSql} FROM workspace_agents a
@@ -64,7 +65,7 @@ export async function startSourceWatch(space: string, user: string, request: z.i
        ON CONFLICT DO NOTHING RETURNING id, version`,
       [space, user, agentId, summary, JSON.stringify(detail), requestId, fingerprint, pickupId]);
     if (!item) fail('Request ID already used.', 409);
-    if (!await startResultWatch(db, item.id, pickupId, plan.signature))
+    if (!await startResultWatch(db, item.id, pickupId, plan.signature, pinHome))
       fail('This agent is watching five requests. Stop one in Agent work first.', 409);
     await db.query(`INSERT INTO agent_events(space_id,user_id,agent,action,work_id,note)
       VALUES($1,$2,$3,'completed',$4,'Source check started.')`, [space, user, agentId, item.id]);
