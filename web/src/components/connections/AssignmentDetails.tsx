@@ -71,7 +71,7 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
   const cards = cardTargets(spaceId, item).length > 0;
   const diff = item.watchUpdate && item.backgroundRun ? item.watch?.diff : undefined;
   if (item.sourceWatch && item.backgroundRun) return <div className="mt-3 rounded-xl bg-set-panel2/70 p-3">
-    {diff?.kind === 'sources' && <WatchChanges spaceId={spaceId} diff={diff}/>}
+    {diff?.kind === 'sources' && <WatchChanges spaceId={spaceId} diff={diff} item={item} refresh={refresh}/>}
     <SelectedSources sources={item.links} label={item.watchUpdate ? 'Sources in this update' : 'Selected sources'}
       changes={diff?.kind === 'sources' ? diff.changes : undefined}
       comparison={diff?.kind === 'sources' ? { workId: item.id, version: item.version, indices: diff.compare ?? [] } : undefined}/>
@@ -107,7 +107,7 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
     {requestedCopy && !item.replyDraft?.id && <p role="status" className="mb-2 text-set-dim">
       {passages && !passages.length ? 'No matches to save.' : 'Reply received. No draft was saved.'}
     </p>}
-    {diff && <WatchChanges spaceId={spaceId} diff={diff}/>}
+    {diff && <WatchChanges spaceId={spaceId} diff={diff} item={item} refresh={refresh}/>}
     {spaceId && (current || pages?.length || passages?.length || priorities?.length) ? <>
       {!!priorities?.length && <TaskPriorities tasks={priorities} changes={diff?.kind === 'priorities' ? diff.changes : undefined}/>}
       {!!passages?.length && <PassageList hits={passages} spaceId={spaceId} query={item.instructions}

@@ -25,7 +25,7 @@ export type Work = {
   unread?: boolean; saved?: boolean; attention?: boolean; overdue?: boolean;
   searchIn?: SearchIn | null;
   watching?: boolean; watchUpdate?: boolean; sourceWatch?: boolean;
-  watch?: { enabled: boolean; generation: string | null; pickupId: string; checkedAt: string | null; latestRequest: string | null; diff?: WatchDiff };
+  watch?: { enabled: boolean; generation: string | null; pickupId: string; checkedAt: string | null; latestRequest: string | null; earlierUnread?: number; diff?: WatchDiff };
   draftRequested?: boolean; watchSkipped?: boolean;
   checklist?: ReplySteps;
   replyDraft?: { id: string | null; exists: boolean; published: boolean } | null;

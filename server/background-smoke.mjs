@@ -422,6 +422,35 @@ assert.deepEqual(gone.watch.diff, { kind: 'passages', changes: [], gone: 1, prev
 assert.ok(!JSON.stringify(gone).includes('blue cart'));
 assert.equal((await mailbox('watching')).items[0].id, gone.id);
 assert.deepEqual((await read(latest)).results.hits, [{ kind: 'page', unavailable: true }]);
+// Reading one watch's backlog is explicit and bounded by the opened update.
+// A newer delivery, the original request and other watches stay untouched.
+const earlier = { earlierUpdates: true };
+assert.equal(gone.watch.earlierUnread, 2);
+assert.equal(revisedHit.watch.earlierUnread, 1);
+assert.ok(!latest.watch.earlierUnread);
+assert.ok(!JSON.stringify(await mailbox('watching')).includes('earlierUnread'));
+assert.ok(!JSON.stringify(await call(editor, 'GET', mine + '/' + agentId + '/handoffs')).includes('earlierUnread'));
+await mark(following, earlier, 409);
+await mark(revisedHit, earlier, 409, owner);
+await mark(revisedHit, earlier, 403, viewer);
+await mark({ ...revisedHit, version: revisedHit.version + 1 }, earlier, 409);
+await mark(revisedHit, { ...earlier, seen: true }, 400);
+await mark(revisedHit, { ...earlier, saved: false }, 400);
+const beforeRead = (await bell()).unread;
+const [ack, retry] = await Promise.all([mark(revisedHit, earlier), mark(revisedHit, earlier), mark(latest, { saved: true })]);
+assert.equal(ack.marked + retry.marked, 1);
+assert.equal((await bell()).unread, beforeRead - 1);
+assert.deepEqual(await mark(revisedHit, earlier), { marked: 0 });
+assert.ok((await read(latest)).saved && !(await read(latest)).unread);
+assert.equal((await read(revisedHit)).unread, true);
+assert.equal((await read(gone)).unread, true);
+assert.equal((await read(gone)).watch.earlierUnread, 1);
+assert.deepEqual(await mark(gone, earlier), { marked: 1 });
+assert.equal((await read(gone)).unread, true);
+assert.equal((await read(following)).unread, following.unread);
+assert.equal((await bell()).unread, beforeRead - 2);
+assert.equal((await mailbox('watching')).items[0].id, gone.id);
+console.log('PASS watch catch-up, concurrent saves, version checks and later delivery isolation');
 await Promise.all([setWatch(following, false), setWatch(gone, false)]);
 await setWatch(emptyResult, true, 409);
 await checkWatch(gone, 409);

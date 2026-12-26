@@ -175,6 +175,14 @@ def exercise(browser, width, owner):
                 return route.fulfill(status=409, json={'error': 'Source changed.'})
             hit = work[0]['results']['hits'][part]
             return route.fulfill(json=dict(hit, before='Read the next step. ', focus=hit['excerpt'], after=' Dry tools before storage.'))
+        if p == api + '/mcp/mine/handoffs/new/marks':
+            assert owner and req.method == 'PUT'
+            assert req.post_data_json == dict(earlierUpdates=True, version=6)
+            state['earlier'] = state.get('earlier', 0) + 1
+            if state['earlier'] == 1:
+                return route.fulfill(status=503)
+            work[0]['watch']['earlierUnread'] = 0
+            return route.abort()  # The server received it. Refresh once without resending.
         if p == api + '/mcp/mine/handoffs/new/watch':
             assert owner
             if req.method == 'PUT':
@@ -771,6 +779,7 @@ def exercise(browser, width, owner):
         assert state['checks'] == 3
         previous_link = main.get_by_role('link', name='Previous reply')
         expect(previous_link).to_have_count(0)
+        work[0]['watch']['earlierUnread'] = 2
         work[0]['watch']['diff'] = dict(kind='passages', changes=['new', 'updated', 'new'],
                                        gone=1, previousRequest=other)
         work[0].update(watchUpdate=True, reply='Found three passages.', results=dict(tool='find_passages', hits=[
@@ -784,6 +793,14 @@ def exercise(browser, width, owner):
         expect(passages.get_by_text('Updated', exact=True)).to_have_count(1)
         expect(passages.get_by_role('link')).to_have_count(2)
         shot('watch-changes')
+        catch_up = button('Mark 2 earlier updates as read')
+        expect(catch_up).to_be_visible()
+        catch_up.press('Enter')
+        expect(main).to_contain_text('Couldn’t confirm. Try again.')
+        catch_up.press('Enter')
+        expect(main).to_contain_text('Earlier updates marked as read')
+        expect(catch_up).to_have_count(0)
+        assert state['earlier'] == 2
         work[0]['watch']['diff'] = dict(kind='priorities', changes=[None, 'different'], fewer=1, previousRequest=other)
         work[0].update(searchIn=None, reply='Review your priorities.', results=dict(tool='list_my_tasks',
             priorities=[None, dict(kind='page', id=lab, title='Count the books', page='Shift', index=2, due=None)]))

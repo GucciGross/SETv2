@@ -16,7 +16,7 @@ import { changeChecklist, checklistFor, editChecklist, listChecklists, progressF
 import { existingSourceWatch, sourceWatchRequest, startSourceWatch } from '../operations/source-watches.js';
 import { changeWatch, checkWatch, watchChange } from '../operations/result-watches.js';
 import { canWatch, watchPlan } from '../operations/watch-plan.js';
-import { filters, listAssignments, mailboxFrom, mailboxWhere, markAssignment, summaryColumns } from '../operations/assignment-mailbox.js';
+import { earlierUnread, filters, listAssignments, mailboxFrom, mailboxWhere, markAssignment, markEarlierUpdates, summaryColumns } from '../operations/assignment-mailbox.js';
 import {opsUri,opsStamp} from '../operations/alerts.js';
 import {subscribeRoutes,subscribe,stamp,knowledgeUri} from './subscriptions.js';
 import { z } from 'zod';
@@ -902,8 +902,15 @@ export async function mcpRoutes(app: FastifyInstance) {
     const userId = req.user!.id;
     if (!await getRole(userId, spaceId, 'mcpUse')) return reply.code(403).send({ error: 'Agent access is unavailable.' });
     const version = z.number().int().positive().max(2147483647);
-    const mark = z.union([z.object({ version, seen: z.literal(true) }).strict(), z.object({ version, saved: z.boolean() }).strict()]).parse(req.body);
-    const result = await markAssignment(spaceId, userId, workId, mark.version, 'saved' in mark ? mark.saved : undefined);
+    const { data: mark } = z.union([
+      z.object({ version, seen: z.literal(true) }).strict(),
+      z.object({ version, saved: z.boolean() }).strict(),
+      z.object({ version, earlierUpdates: z.literal(true) }).strict(),
+    ]).safeParse(req.body);
+    if (!mark) return reply.code(400).send({ error: 'Send one Inbox action with the reply version.' });
+    const result = 'earlierUpdates' in mark
+      ? await markEarlierUpdates(spaceId, userId, workId, mark.version)
+      : await markAssignment(spaceId, userId, workId, mark.version, 'saved' in mark ? mark.saved : undefined);
     if (!result) return reply.code(409).send({ error: 'Assignment changed or unavailable. Refresh your inbox.' });
     return result;
   });
@@ -933,6 +940,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     const canDraft = role && await getRole(userId, spaceId, 'drafts');
     const rows = await q(
       `SELECT ${summaryColumns},
+              ${requestId && !id ? earlierUnread : 'NULL'} AS "older",
               w.detail->>'instructions' AS instructions, w.detail->'results' AS results, w.detail->>'searchIn' AS "searchIn",
               a.pickup_mode, a.pickup_provider, a.pickup_id, w.detail->'sources' AS attachments,
               f.enabled AS followed, f.generation, f.checked_at AS "checkedAt", w.detail->'watchDiff' AS diff,
@@ -987,7 +995,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     return {
       items: visible.map(({ grants, policy, allowed_tools, review_tools, instructions, reply, refs, versions,
         pickup, queueId, results, pickup_mode, pickup_provider, pickup_id, attachments,
-        followed, generation, checkedAt, latestRequest, diff, installed, progress, ...work }) => {
+        followed, generation, checkedAt, latestRequest, diff, older, installed, progress, ...work }) => {
         const agent = { policy, allowed_tools, review_tools };
         const canAssign = !!(config.mcpEnabled && role && grants?.some((scope: string) =>
           canTakeWork({ role, scope, ...agent })));
@@ -1018,7 +1026,7 @@ export async function mcpRoutes(app: FastifyInstance) {
           }, links) : undefined,
           ...(role && pickup_id && (followed || canCompare) && {
             watch: { enabled: !!followed, generation, pickupId: pickup_id, checkedAt, latestRequest,
-              ...(work.watchUpdate && canCompare && diff && { diff }) },
+              ...(work.watchUpdate && canCompare && diff && { diff, ...(older != null && { earlierUnread: older }) }) },
           }),
           results: found
             ? { ...found, ...replyRound(work.id, work.version, found.hits) }

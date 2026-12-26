@@ -1,6 +1,7 @@
 import { History, Plus, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { WatchDiff } from './useAssignments';
+import { EarlierUpdates } from './WorkMarks';
+import type { WatchDiff, Work } from './useAssignments';
 
 function summary(diff: WatchDiff) {
   if (diff.kind === 'sources') {
@@ -21,13 +22,16 @@ function summary(diff: WatchDiff) {
     .filter(Boolean).join(' · ') || 'Match order changed';
 }
 
-export function WatchChanges({ diff, spaceId }: { diff: WatchDiff; spaceId: string }) {
+export function WatchChanges({ diff, item, spaceId, refresh }: {
+  diff: WatchDiff; item: Work; spaceId: string; refresh: () => void;
+}) {
   return <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 rounded-lg bg-set-panel px-3 text-[13px]">
     <p className="py-2 font-semibold">{summary(diff)}</p>
     <Link className="inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline"
       to={'/app/space/' + spaceId + '/inbox?view=agents&requestId=' + encodeURIComponent(diff.previousRequest)}>
       <History size={15} aria-hidden/>Previous reply
     </Link>
+    <EarlierUpdates item={item} spaceId={spaceId} refresh={refresh}/>
   </div>;
 }
 

@@ -83,7 +83,7 @@ The background agent can read and reply. It cannot change pages, run shell comma
 
 **Home → Agent work** shows the two most recent assignments. Open **Inbox → Agent work** to search by title or agent. Search skips instructions and answers.
 
-- **Unread** includes new replies, declines and interrupted runs. Opening the update marks that version as read on your other devices.
+- **Unread** includes new replies, declines and interrupted runs. Opening the update marks that version as read on your other devices. To clear older alerts from the same watch, choose **Mark earlier updates as read**. The original reply and newer updates keep their read status. Saved replies stay saved.
 - **Needs attention** shows interrupted, declined and overdue assignments. Read the reason before retrying.
 - **Active** shows work still on schedule. **Save for later** keeps an assignment under **Saved** without changing the agent’s queue.
 

@@ -94,3 +94,38 @@ export async function markAssignment(spaceId: string, userId: string, workId: st
      RETURNING saved,seen_version`, [spaceId, userId, workId, version, saved ?? null]);
   return row && { saved: row.saved, seen: row.seen_version === version };
 }
+
+// A watch can be restarted from an older reply. Use completion order, not
+// the current head, link ancestry, client time or the latest server clock.
+// A root result is an assignment in its own right and has no watch_root.
+const earlierUpdates = `SELECT prior.id, prior.version
+  FROM agent_work prior
+  LEFT JOIN agent_work_marks m ON m.work_id=prior.id
+  WHERE prior.watch_root=w.watch_root AND prior.agent=w.agent AND prior.id<>w.id
+    AND prior.space_id=w.space_id AND prior.sponsor=w.sponsor AND prior.recipient=w.sponsor
+    AND prior.creator IS NULL AND prior.kind='handoff' AND prior.background_run AND prior.state='completed'
+    AND prior.version>coalesce(m.seen_version,0)
+    AND EXISTS (SELECT 1 FROM agent_events e WHERE e.work_id=prior.id AND e.action='completed'
+      AND e.id < (SELECT id FROM agent_events WHERE work_id=w.id AND action='completed' ORDER BY id LIMIT 1))`;
+
+export const earlierUnread = `CASE WHEN w.watch_root IS NOT NULL
+  THEN (SELECT count(*)::int FROM (${earlierUpdates}) earlier) END`;
+
+export async function markEarlierUpdates(spaceId: string, userId: string, workId: string, version: number) {
+  return one<{ marked: number }>(`
+    WITH opened AS (
+      SELECT w.id,w.watch_root,w.space_id,w.sponsor,w.agent
+      FROM agent_work w JOIN workspace_agents a ON a.id=w.agent
+      WHERE ${personalAssignment} AND a.client_id IS NOT NULL AND w.id=$3 AND w.version=$4
+        AND w.watch_root IS NOT NULL AND w.background_run AND w.state='completed'
+    ), receipts AS (
+      INSERT INTO agent_work_marks(work_id,seen_version)
+      SELECT earlier.id,earlier.version FROM opened w CROSS JOIN LATERAL (${earlierUpdates}) earlier
+      ORDER BY earlier.id
+      ON CONFLICT(work_id) DO UPDATE SET seen_version=excluded.seen_version
+        WHERE agent_work_marks.seen_version<excluded.seen_version
+      RETURNING work_id
+    )
+    SELECT count(*)::int AS marked FROM receipts HAVING EXISTS(SELECT 1 FROM opened)`,
+    [spaceId, userId, workId, version]);
+}

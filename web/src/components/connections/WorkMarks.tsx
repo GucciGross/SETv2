@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bookmark, BookmarkCheck } from 'lucide-react';
+import { Bookmark, BookmarkCheck, CheckCheck } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { inboxChanged } from '../../lib/notifications';
 import type { InboxWork, Work } from './useAssignments';
@@ -51,6 +51,43 @@ export function VisibleReply({ spaceId, item, refresh, children }: {
         setFailed(false); retry(n => n + 1);
       }}>Retry</button>
     </p>}
+  </div>;
+}
+
+export function EarlierUpdates({ item, spaceId, refresh }: {
+  item: Work; spaceId: string; refresh: () => void;
+}) {
+  const [status, setStatus] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
+  const count = item.watch?.earlierUnread;
+  const current = status === 'done' || (status !== 'idle' && count === 0);
+  if (!count && !current) return null;
+
+  async function read() {
+    if (status === 'busy' || !count) return;
+    setStatus('busy');
+    try {
+      await api.put(marks(spaceId, item.id), { version: item.version, earlierUpdates: true });
+      setStatus('done');
+    } catch {
+      setStatus('failed');
+    } finally {
+      // Both reads resolve a dropped acknowledgement. No write is replayed.
+      window.dispatchEvent(new Event(inboxChanged));
+      refresh();
+    }
+  }
+
+  return <div className="w-full border-t border-set-border">
+    {current ? <p role="status" className="flex min-h-11 items-center gap-1.5 text-set-dim">
+      <CheckCheck size={15} aria-hidden/>Earlier updates marked as read
+    </p> : <>
+      {status === 'failed' && <p role="alert" className="pt-2 text-set-err">Couldn’t confirm. Try again.</p>}
+      <button type="button" className="flex min-h-11 items-center gap-1.5 text-left font-medium text-set-accent hover:underline"
+        onClick={read} disabled={status === 'busy'}>
+        <CheckCheck size={15} aria-hidden className="shrink-0"/>
+        {status === 'busy' ? 'Marking as read…' : count === 1 ? 'Mark 1 earlier update as read' : `Mark ${count} earlier updates as read`}
+      </button>
+    </>}
   </div>;
 }
 
