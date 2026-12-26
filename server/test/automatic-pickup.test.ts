@@ -20,7 +20,7 @@ const page = { id: randomUUID(), kind: 'page' };
 const notebook = { id: randomUUID(), kind: 'notebook' };
 const question = { instructions: 'Compare returns policies', questionSources: [page, notebook] };
 const answer = { outcome: 'answered', reply: 'Scan the book.' };
-const shortcuts = [...readFileSync(new URL('../../web/src/components/connections/AssignedWork.tsx', import.meta.url), 'utf8')
+const shortcuts = [...readFileSync(new URL('../../web/src/lib/agentShortcuts.ts', import.meta.url), 'utf8')
   .matchAll(/text: '([^']+)' \}/g)].map(m => m[1]);
 
 function client(detail = question, changes: Record<string, any> = {}) {

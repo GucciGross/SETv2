@@ -170,7 +170,13 @@ To ask about those sources again, open a completed reply in **Inbox**. Select **
 
 ### Ask what to learn next
 
-In a workspace with Learning Paths on, choose **Ask an agent** on Home, in My Tasks or below the agent check. SET previews the result of `get_next_learning_step` locally. Copy the question into your chosen client or use the MCP prompt `set/next-learning-step` if available. In Copilot, **Send to Copilot** sends the question to the configured provider in the current chat. A prompt does not limit an agent’s other grants. For access to this tool alone, use the [single-tool API key](CONTENT_API.md#read-the-next-learning-step).
+With Learning Paths on, open **My Tasks → Ask an agent**. Open the suggested lesson or practice directly. SET previews `get_next_learning_step` locally.
+
+For a short list, choose **Prioritize my tasks**. Editors and owners with MCP access can connect the SET agent here. Connecting grants read and reply access. Choose the task to run it.
+
+SET lists up to three open paths, editions or page tasks, earliest deadline first. Open a title to start. Each time you open the reply in **Inbox → Agent work**, SET checks the links against your current priorities. **Original reply** preserves the earlier list. This task requires `list_my_tasks` separately from the lesson preview.
+
+For another client, open **Other ways to ask** if shown. Copy the question or use the MCP prompt `set/next-learning-step`. **Send to Copilot** sends the question to the configured provider in the current chat. A prompt does not limit an agent’s other grants. For access to this tool alone, use the [single-tool API key](CONTENT_API.md#read-the-next-learning-step).
 
 The tool takes `{}` and uses the token’s member and workspace. It returns one suggestion or a null step. Procedure checks, recurring training, team assignments for other members and answers are excluded. Keep a link to My Tasks even when no suggestion is available.
 

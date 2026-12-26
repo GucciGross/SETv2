@@ -30,20 +30,13 @@ type Props = {
   preferred?: string;
 };
 
-export default function SearchSelection({ spaceId, selected, options, loading, reload, onTracking, preferred }: Props) {
-  const [query, setQuery] = useState('');
+export function ConnectForTask({ spaceId, loading, reload }: Pick<Props, 'spaceId' | 'loading' | 'reload'>) {
   const [busy, setBusy] = useState(false);
   const [error, warn] = useState('');
-  const field = useRef<HTMLInputElement>(null);
-  const source = selected.length === 1 ? selected[0] : undefined;
-  const agents = options?.agents ?? [];
-  const scope = selected.every(s => s.kind === 'page') ? 'pages'
-    : selected.every(s => s.kind === 'notebook') ? 'notebooks' : 'workspace';
-
   // Connecting only creates the read-and-reply installation. Recheck the
-  // selection before enabling a search, including after a lost response.
+  // permissions before enabling a task, including after a lost response.
   async function connect() {
-    if (spaceId !== useApp.getState().currentSpaceId || !options?.canConnect || busy || loading) return;
+    if (spaceId !== useApp.getState().currentSpaceId || busy || loading) return;
     setBusy(true);
     warn('');
     try {
@@ -55,6 +48,24 @@ export default function SearchSelection({ spaceId, selected, options, loading, r
       setBusy(false);
     }
   }
+
+  return <>
+    <p className="my-3 text-set-dim">The SET agent can read and reply in this workspace. It can’t edit pages or approve requests.</p>
+    <button type="button" className="set-btn-primary inline-flex min-h-11 items-center gap-2"
+      disabled={loading || busy} onClick={connect}>
+      {busy ? 'Connecting…' : 'Connect SET agent'} <ArrowRight size={16} aria-hidden/>
+    </button>
+    {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
+  </>;
+}
+
+export default function SearchSelection({ spaceId, selected, options, loading, reload, onTracking, preferred }: Props) {
+  const [query, setQuery] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  const source = selected.length === 1 ? selected[0] : undefined;
+  const agents = options?.agents ?? [];
+  const scope = selected.every(s => s.kind === 'page') ? 'pages'
+    : selected.every(s => s.kind === 'notebook') ? 'notebooks' : 'workspace';
 
   if (!selected.length) return null;
   if (!agents.length && !options?.canConnect) return <p className="mt-4 text-set-dim" role="status">
@@ -80,12 +91,6 @@ export default function SearchSelection({ spaceId, selected, options, loading, r
       {keywords}
     </QuestionAssignment> : <>
       {keywords}
-      <p className="my-3 text-set-dim">The SET agent can read and reply in this workspace. It can’t edit pages or approve requests.</p>
-      <button type="button" className="set-btn-primary inline-flex min-h-11 items-center gap-2"
-        disabled={loading || busy} onClick={connect}>
-        {busy ? 'Connecting…' : 'Connect SET agent'} <ArrowRight size={16} aria-hidden/>
-      </button>
-      {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
-    </>}
+      <ConnectForTask spaceId={spaceId} loading={loading} reload={reload}/>    </>}
   </div>;
 }

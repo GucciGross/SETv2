@@ -27,7 +27,9 @@ def exercise(browser, width):
     page.route_web_socket('**/*', lambda socket: None)
     page.on('pageerror', lambda error: errors.append(str(error)))
     calls = []
-    state = dict(offline=True, connections=True, work='assignment')
+    state = dict(offline=True, connections=True, work='assignment', priorities=False, connected=False)
+    sends = []
+    install = dict(id=path_id, name='SET agent', native=True, pickup=dict(id=page_id, mode='set', listening=False))
     grants = []
     writes = []
     token = 'synthetic-credential'
@@ -53,7 +55,29 @@ def exercise(browser, width):
                 return route.fulfill(status=503)
             return route.fulfill(json=dict(copilot='workspace' if state['connections'] else 'setup',
                                             clients=['Test agent'] if state['connections'] else [],
-                                            mcp='enabled', preview=preview, question=question))
+                                            mcp='enabled', preview=preview, question=question,
+                                            priorities=dict(agents=[install] if state['connected'] else [],
+                                                            canConnect=not state['connected']) if state['priorities'] else None))
+        if url.path.endswith('/mcp/mine/background'):
+            assert state['priorities'] and req.method == 'POST' and req.post_data_json == {}
+            state['connected'] = True
+            # A lost acknowledgement must not prevent safe recovery.
+            return route.abort()
+        if url.path.endswith('/tools/create_handoff'):
+            assignment = req.post_data_json['arguments']
+            assert assignment['requireMcpReply'] and assignment['agentId'] == path_id and assignment['pickupId'] == page_id
+            assert 'questionSources' not in assignment and 'searchIn' not in assignment
+            assert assignment['instructions'].startswith('List up to three of my open SET tasks')
+            sends.append(assignment)
+            return route.abort()
+        if url.path.endswith('/handoffs') and state['priorities']:
+            return route.fulfill(json=dict(more=False, items=[dict(
+                **sends[0], id=page_id, version=3, state='completed', backgroundRun=True, native=True,
+                reply='First week', results=dict(tool='list_my_tasks', priorities=[
+                    dict(kind='path', title='First week', lesson='Shift handover', due=None, id=path_id,
+                         pageId=page_id, index=1), None,
+                    dict(kind='page', title='Check the log', page='Desk', due=None, id=page_id, index=0)])
+            )] if sends else []))
         if url.path.endswith('/mytasks'):
             if state['work'] == 'practice':
                 return route.fulfill(json=dict(paths=[], tasks=[], practice=dict(due=2, upcoming=0, nextDueAt=None)))
@@ -104,6 +128,8 @@ def exercise(browser, width):
     dialog.get_by_role('button', name='Retry').click()
     expect(dialog.get_by_role('link', name='Shift handover')).to_have_attribute('href', lesson)
     expect(dialog).to_contain_text('Test agent')
+    expect(button('Prioritize my tasks')).to_have_count(0)
+    expect(button('Connect SET agent')).to_have_count(0)
     assert dialog.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
     page.evaluate('window.deny=true')
     button('Copy question').click()
@@ -211,6 +237,22 @@ def exercise(browser, width):
     button('Revoke key').click()
     page.get_by_role('dialog').get_by_role('button', name='Revoke key').click()
     expect(page.get_by_role('link', name='Shift handover')).to_have_count(0)
+    state.update(priorities=True, connections=False, work='assignment')
+    page.goto(fixture.replace('&viewer=1', ''), wait_until='domcontentloaded')
+    button('Ask about learning').click()
+    expect(dialog.get_by_role('link', name='Shift handover')).to_have_attribute('href', lesson)
+    button('Connect SET agent').press('Enter')
+    expect(button('Prioritize my tasks')).to_be_enabled()
+    assert not sends
+    button('Prioritize my tasks').press('Enter')
+    results = dialog.get_by_role('list', name='Task priorities')
+    expect(results.get_by_role('link', name='First week')).to_have_attribute('href', lesson)
+    expect(results.get_by_role('link', name='Check the log')).to_have_attribute('href', root + '/page/' + page_id)
+    expect(dialog).to_contain_text('Your priorities changed.')
+    assert len(sends) == 1 and not page.evaluate('window.copied')
+    assert dialog.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
+    results.get_by_role('link', name='First week').press('Enter')
+    expect(dialog).to_have_count(0)
     page.close()
 
 
@@ -219,5 +261,5 @@ with sync_playwright() as p:
         browser = getattr(p, engine).launch()
         exercise(browser, width)
         browser.close()
-        print('PASS', engine, 'Home, retry, privacy, clipboard, Copilot, one-step key and revocation')
+        print('PASS', engine, 'Home, retry, privacy, clipboard, Copilot, one-step key, revocation and priority links')
 assert not errors, errors

@@ -9,7 +9,7 @@ import Snippet from './connections/Snippet';
 
 import { ApiError } from '../lib/api';
 import QuestionAssignment from './connections/QuestionAssignment';
-import SearchSelection, { SourceMode } from './connections/SearchSelection';
+import SearchSelection, { ConnectForTask, SourceMode } from './connections/SearchSelection';
 import { assignees, localSearch, questionSource, sourceQuestion, type Answer, type QuestionSource } from '../lib/sourceQuestion';
 import { SourcePrompt, SourceQuestion } from './SourceQuestion';
 
@@ -19,6 +19,7 @@ interface Options {
   clients: string[];
   assignees?: unknown;
   localSearch?: unknown;
+  priorities?: unknown;
   question?: string;
   preview?: unknown;
   source?: unknown;
@@ -72,7 +73,9 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
   const local = source && data?.mcp === 'enabled' ? localSearch.safeParse(data.localSearch).data : undefined;
   const canSearch = !!(local?.agents.length || local?.canConnect);
   const searching = mode ? mode === 'search' : canSearch && !ready && !connected && !agents.length;
-  const Alternatives = canAssign && agents.some(a => a.pickup?.mode === 'set') ? 'details' : 'div';
+  const priority = !source && data?.mcp === 'enabled' ? localSearch.safeParse(data.priorities).data : undefined;
+  const canRank = !!(priority?.agents.length || priority?.canConnect);
+  const Alternatives = canRank || (canAssign && agents.some(a => a.pickup?.mode === 'set')) ? 'details' : 'div';
 
   // Keep a composed question in this tab while the user configures access.
   // No question text is stored locally or placed in the settings URL.
@@ -107,7 +110,7 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
   return <dialog ref={dialog} className="set-onboarding set-card m-auto max-h-[calc(100dvh-1.5rem)] w-[min(34rem,calc(100%-1.5rem))] max-w-none overflow-y-auto overscroll-contain p-0 text-left text-set-text backdrop:bg-black/60"
     aria-labelledby="ask-agent" onKeyDown={e => e.stopPropagation()} onCancel={onClose}
     onClick={e => {
-      if (e.target === e.currentTarget || (searching && e.target instanceof Element && e.target.closest('a[href]:not([target])'))) onClose();
+      if (e.target === e.currentTarget || (e.target instanceof Element && e.target.closest('a[href]:not([target])'))) onClose();
     }}>
     <div className="min-w-0 p-4 text-sm leading-relaxed [overflow-wrap:anywhere] sm:p-6">
       <div className="flex items-start justify-between gap-3">
@@ -131,13 +134,22 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
           summary={answer + ' · ' + (topic.trim() || 'Main points of this ' + source.kind)}>
           {details}
         </QuestionAssignment> : details
-          : <section aria-label="Learning preview" className="my-4 border-y border-set-border py-3">
-          <p className="font-semibold">What the learning tool can return</p>
-          <LearningStepLink result={data.preview} spaceId={spaceId} />
-          <p className="mt-1 text-set-dim">Previewing this step keeps it in SET. For procedure checks and recurring training, open{' '}
-            <Link to={base + '/tasks'} className="font-medium underline">My Tasks</Link>.</p>
-        </section>}
-        <Alternatives hidden={tracking && canAssign}>
+          : <>
+            {!tracking && <section aria-label="Learning preview" className="my-4">
+              <LearningStepLink result={data.preview} spaceId={spaceId} scenic/>
+              <p className="mt-2 text-set-dim">This preview stays in SET. For procedure checks and recurring training, open{' '}
+                <Link to={base + '/tasks'} className="font-medium underline">My Tasks</Link>.</p>
+            </section>}
+            {priority && (canRank || tracking) && <div className="border-t border-set-border pb-2">
+              {priority.agents.length || tracking ? <QuestionAssignment priority spaceId={spaceId}
+                agents={priority.agents} preferred={priority.agents.find(a => a.native)?.id}
+                loading={loading} reload={reload} onTracking={setTracking}/> : <>
+                  <h3 className="mt-4 font-semibold">Prioritize my tasks</h3>
+                  <ConnectForTask spaceId={spaceId} loading={loading} reload={reload}/>
+                </>}
+            </div>}
+          </>}
+        <Alternatives hidden={tracking}>
         {Alternatives === 'details' && <summary className="min-h-11 cursor-pointer py-3 font-medium">Other ways to ask</summary>}
         {source ? <>
           {data.mcp === 'enabled' && !canAssign && <p className="mb-2 text-set-dim">
@@ -163,9 +175,9 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
           </Link>}
         </section>}
         {data.mcp === 'enabled' && <section aria-label="Connected agents" className={ready ? 'mt-4 border-t border-set-border pt-4' : ''}>
-          {connected || canAssign ? <>
-            {!source && <><h3 className="font-semibold">Use a connected agent</h3>
-            <p className="mt-1 text-set-dim">Copy the question into {data.clients.join(' or ')}. Choose the SET connection for {workspace}. The app can read the result using its existing permissions.</p></>}
+          {connected || canAssign || priority && !priority.canConnect ? <>
+            {!source && connected && <><h3 className="font-semibold">Use a connected agent</h3>
+            <p className="mt-1 text-set-dim">Paste into {data.clients.join(' or ')} using its {workspace} connection. Existing permissions apply.</p></>}
             <Link {...setup} to={base + '/settings?tab=mcp&connect=access'} className="inline-flex min-h-11 items-center gap-2 font-medium hover:underline">Review access <SetupIcon size={15} aria-hidden/></Link>
           </> : <Link {...setup} to={base + '/settings?tab=mcp'} className="inline-flex min-h-11 items-center gap-2 font-semibold hover:underline">
             <Plug size={16} aria-hidden/>Connect an agent with MCP <SetupIcon size={15} aria-hidden/>
@@ -173,7 +185,6 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
         </section>}
         {source && ((!connected && data.mcp === 'enabled') || (!ready && data.copilot !== 'denied')) &&
           <p className="mt-1 text-xs text-set-dim">Setup opens in a new tab. Return here to keep your question.</p>}
-        {!source && !ready && !connected && <p className="mt-2 text-set-dim">You can keep learning in SET without connecting an agent.</p>}
         </Alternatives>
         </>}
       </>)}

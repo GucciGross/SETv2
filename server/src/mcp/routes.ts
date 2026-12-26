@@ -3,6 +3,7 @@ import {remoteMcp} from '../relay/dispatch.js';
 import {allowed,reviewable,tx} from '../operations/core.js';
 import { human } from './personal.js';
 import { passageText, readablePassages, resolvePassages, searchScope } from '../operations/passages.js';
+import { resolvePriorities } from '../operations/priorities.js';
 import { saveReplyDraft } from '../operations/reply-drafts.js';
 import { filters, listAssignments, mailboxFrom, mailboxWhere, markAssignment, summaryColumns } from '../operations/assignment-mailbox.js';
 import {opsUri,opsStamp} from '../operations/alerts.js';
@@ -559,21 +560,25 @@ export async function mcpRoutes(app: FastifyInstance) {
     // Check all tools on one installation before grouping by display name.
     const readable = clients.filter(c => tools.every(tool => permitsRead(c, c.scope, tool)));
     const names = readable.filter(c => !c.native).map(c => c.name);
-    const provider = readable.some(c => c.pickup_id && c.pickup_provider) && !tools.includes(stepToolName)
+    const learning = tools.includes(stepToolName);
+    const provider = readable.some(c => c.pickup_id && c.pickup_provider) && !learning
       ? (await backgroundDestination(spaceId, userId))?.info : null;
     // Group by installation only after one token has passed every check.
     type Destination = { id: string; name: string; native?: boolean; pickup?: ReturnType<typeof pickupState> };
     const assignees = new Map<string, Destination>();
     const local = new Map<string, Destination>();
-    const offerLocal = mcp === 'enabled' && (mcpRole === 'owner' || mcpRole === 'editor') && !tools.includes(stepToolName);
-    if (mcpRole === 'owner' || mcpRole === 'editor') {
-      for (const c of readable) {
+    const offerLocal = mcp === 'enabled' && (mcpRole === 'owner' || mcpRole === 'editor');
+    if (offerLocal) {
+      // The lesson preview and the task list are separate reads. Never infer
+      // access to checkboxes from permission to get the next lesson.
+      for (const c of learning ? clients : readable) {
         if (!acceptsMcpWork(c, c.scope)) continue;
-        if (offerLocal && c.pickup_mode === 'set' && c.pickup_id && permitsPickup(c, c.scope) &&
-            allowed(c, 'search_workspace', true)) {
+        if (c.pickup_mode === 'set' && c.pickup_id && permitsPickup(c, c.scope) &&
+            permitsRead(c, c.scope, learning ? 'list_my_tasks' : 'search_workspace')) {
           local.set(c.id, { id: c.id, name: c.name, ...(c.native && { native: true }),
             pickup: { id: c.pickup_id, mode: 'set', listening: false, provider: null, review: false } });
         }
+        if (learning) continue;
         const pickup = permitsPickup(c, c.scope) && (c.pickup_mode === 'client' || provider?.id === c.pickup_provider)
           ? pickupState(c, provider) : null;
         if (!c.native || pickup) assignees.set(c.id, { id: c.id, name: c.name,
@@ -589,8 +594,10 @@ export async function mcpRoutes(app: FastifyInstance) {
           ? 'workspace' : 'setup';
     }
     return { mcp, clients: [...new Set(names)], copilot,
-      ...(offerLocal && { localSearch: { agents: [...local.values()], canConnect: !clients.some(c => c.native) } }),
-      ...(!tools.includes(stepToolName) ? { assignees: [...assignees.values()] } : {}) };
+      ...(offerLocal && { [learning ? 'priorities' : 'localSearch']: {
+        agents: [...local.values()], canConnect: !clients.some(c => c.native),
+      } }),
+      ...(!learning ? { assignees: [...assignees.values()] } : {}) };
   }
 
   // Preview the limited tool result before the person decides whether to ask.
@@ -843,6 +850,10 @@ export async function mcpRoutes(app: FastifyInstance) {
       const results = readablePassages(row);
       return results ? [{ id: row.id, results }] : [];
     }) : []);
+    const priorities = await resolvePriorities(spaceId, userId, role && config.mcpEnabled ? visible.filter(row =>
+      row.backgroundRun && row.state === 'completed' && row.results?.tool === 'list_my_tasks' &&
+      row.grants?.some((scope: string) => permitsPickup(row, scope) && permitsRead(row, scope, 'list_my_tasks'))
+    ).map(({ id, results }) => ({ id, results })) : []);
     const resolved = visible.some(row => row.results) ? await resolveResults(spaceId, userId, visible) : undefined;
     const provider = visible.some(row => row.queueId && row.pickup_provider)
       ? (await backgroundDestination(spaceId, userId))?.info : null;
@@ -862,7 +873,7 @@ export async function mcpRoutes(app: FastifyInstance) {
         const showReply = !(work.state === 'pending' && !work.backgroundRun || work.state === 'cancelled' && work.backgroundRun);
         const canCopy = !work.searchIn || work.replyDraft?.exists || found?.hits.some(hit => !('unavailable' in hit));
         return {
-          ...work, instructions, links, results: found ?? resolved?.get(work.id),
+          ...work, instructions, links, results: found ?? priorities.get(work.id) ?? resolved?.get(work.id),
           replyDraft: canCopy ? work.replyDraft : undefined,
           reply: showReply ? found?.hits.length ? passageText(found) : work.searchIn && results && !found
             ? 'Search results unavailable. Check agent access.' : reply : null,

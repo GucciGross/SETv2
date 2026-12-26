@@ -51,6 +51,8 @@ Press **Ctrl+K** or **⌘ K**, or use the search icon. Search for **onboarding**
 
 Choose **Assign to agent → Connect SET agent** on Home or in Inbox. Editors and owners with MCP access can start **Find pages**, **Prioritize my tasks** or **Check access** in one click. **Next lesson** appears when Learning Paths is on. Check **My Tasks** for procedure updates.
 
+In **My Tasks → Ask an agent**, open your next lesson or choose **Prioritize my tasks** for up to three links. SET checks each link against your current list when you reopen the reply.
+
 To search by keyword, choose **Find passages**. Open a result to read the source. **Refine search** lets you edit the keywords before sending a new search.
 
 These tasks run without a listener, terminal or AI provider. You can close your browser while the SET server stays online.

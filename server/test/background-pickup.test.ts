@@ -5,10 +5,11 @@ import { readFileSync } from 'node:fs';
 import { backgroundPlan, shortcuts, stoppedAssignment } from '../src/operations/background-access.js';
 import { modelReply, NeedsReview, shortcutReply } from '../src/operations/background-replies.js';
 import { passageExcerpt, readablePassages, searchScope } from '../src/operations/passages.js';
-import { backgroundOptions, pickupOptions, pickupState } from '../src/operations/pickup.js';
+import { priorityKey, priorityResult, topPriorities } from '../src/operations/priorities.js';
+import { resultLinks, backgroundOptions, pickupOptions, pickupState } from '../src/operations/pickup.js';
 
 test('only the four exact task prompts run as fixed reads, including the server-only lesson link', () => {
-  const ui = readFileSync(new URL('../../web/src/components/connections/AssignedWork.tsx', import.meta.url), 'utf8');
+  const ui = readFileSync(new URL('../../web/src/lib/agentShortcuts.ts', import.meta.url), 'utf8');
   const buttons = Object.fromEntries([...ui.matchAll(/tool: '([^']+)', label: '[^']+',\s+text: '([^']+)'/g)]
     .map(([, name, text]) => [name, text]));
   assert.deepEqual(buttons, shortcuts);
@@ -137,4 +138,21 @@ test('only a complete plain-text answer can leave the model, without tools or re
     await assert.rejects(send(), e => e instanceof NeedsReview && !e.message.includes('PRIVATE DETAIL'));
   }
   assert.equal(requests.length, 1 + invalid.length);
+});
+
+test('priorities retain distinct steps and editions for this member without accepting addresses from clients', () => {
+  const shared = { title: 'First shift', total: 2, done: 1, nextPageTitle: 'Holds', nextIndex: 1 };
+  const path = { ...shared, id: randomUUID(), nextPageId: randomUUID(), due_date: '2030-10-10' };
+  const edition = { ...shared, pathId: path.id, editionId: randomUUID(), number: 3, assignedAt: new Date() };
+  const earlier = { ...path, id: randomUUID(), due_date: '2030-10-09' };
+  const top = topPriorities({ paths: [path, earlier, { ...path, done: 2 }], editionAssignments: [edition],
+    tasks: [{ pageId: path.nextPageId, pageTitle: 'Holds', index: 0, checked: false, text: 'Read the log' }], completedToday: 0 });
+  assert.deepEqual(top.map(p => p.id), [earlier.id, path.id, edition.editionId]);
+  assert.notEqual(priorityKey(top[1]), priorityKey({ ...top[1], index: 0 }));
+  assert.notEqual(priorityKey(top[1]), priorityKey({ ...top[1], title: 'Second shift' }));
+  const stored = { tool: 'list_my_tasks', keys: top.map(priorityKey) };
+  assert.ok(priorityResult.safeParse(stored).success);
+  assert.ok(!resultLinks.safeParse(stored).success);
+  assert.ok(!priorityResult.safeParse({ ...stored, keys: ['https://example.test'] }).success);
+  assert.ok(!priorityResult.safeParse({ ...stored, keys: [...stored.keys, stored.keys[0]] }).success);
 });

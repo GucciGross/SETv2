@@ -6,10 +6,11 @@ import { nextLearningStep } from '../team/next-learning.js';
 import { listMyTasks } from '../team/tasks.js';
 import { allowed } from './core.js';
 import type { shortcuts, Detail } from './background-access.js';
+import { priorityKey, topPriorities, type priorityResult } from './priorities.js';
 import type { passageResult } from './passages.js';
 import type { resultLinks, learningResult } from './pickup.js';
 
-export type Reply = { note: string; results?: z.infer<typeof resultLinks | typeof learningResult | typeof passageResult> };
+export type Reply = { note: string; results?: z.infer<typeof resultLinks | typeof learningResult | typeof passageResult | typeof priorityResult> };
 // Only messages created here are safe to show in an assignment. Upstream
 // errors, stack traces and partial answers can contain private data.
 export class NeedsReview extends Error {}
@@ -42,14 +43,10 @@ export async function shortcutReply(name: keyof typeof shortcuts, spaceId: strin
     return { note: (next || 'Your next lesson is ready.') + '\n\nCheck My Tasks for procedure updates.',
       results: { tool: 'get_next_learning_step', stepUrl: step?.url ?? null } };
   }
-  const data = await listMyTasks(spaceId, userId);
-  const courses = [...data.paths, ...(data.started ?? []), ...(data.editionAssignments ?? [])]
-    .filter(p => p.done < p.total).map(p => ({ title: p.title, due: 'due_date' in p ? p.due_date : null }));
-  const top = [...courses, ...data.tasks.map(t => ({ title: t.text, due: null }))]
-    .sort((a, b) => (a.due ?? 'z').localeCompare(b.due ?? 'z')).slice(0, 3);
+  const top = topPriorities(await listMyTasks(spaceId, userId));
   const lines = top.map(t => '• ' + label(t.title) + (t.due ? ' · Due ' + t.due : ''));
   return { note: (lines.join('\n') || 'No open tasks or courses found.') + '\n\nCheck My Tasks for procedure updates.',
-    results: { tool: 'list_my_tasks' } };
+    results: { tool: 'list_my_tasks', keys: top.map(priorityKey) } };
 }
 
 const changed = 'A source changed or is unavailable. Check the latest version and assign again.';

@@ -3,6 +3,8 @@ import { api, ApiError } from '../../lib/api';
 import { useApp } from '../../stores/app';
 import { ArrowRight, Check, Copy, FileText, Layers, PenLine, Radio } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { taskTargets } from '../../lib/taskTargets';
+import TaskPriorities from './TaskPriorities';
 import { cardTargets } from '../../lib/cardTargets';
 import { selectionPath } from '../../lib/sourceQuestion';
 import GuideMark from '../onboarding/GuideMark';
@@ -62,6 +64,7 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
   const hasText = !item.searchIn || passages?.some(hit => !hit.unavailable);
   const lesson = results?.tool === 'get_next_learning_step';
   const current = lesson && results.current;
+  const priorities = item.backgroundRun && results?.tool === 'list_my_tasks' ? taskTargets(spaceId, results.priorities) : undefined;
   const tasks = results?.tool === 'list_my_tasks' || (lesson && !current);
   const original = <span ref={code} className="block select-text whitespace-pre-wrap" aria-live="polite">{reply}</span>;
   return <div className="mt-3 rounded-xl bg-set-panel2/70 px-4 pb-4 pt-1 leading-relaxed [overflow-wrap:anywhere]">
@@ -69,7 +72,7 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
       <p className="inline-flex min-h-11 items-center gap-2 font-semibold">
         {lesson ? <GuideMark goal="study"/> : pages || passages || tasks ? <GuideMark goal={pages || passages ? 'read' : 'tasks'}/> :
           <img src={courier} alt="" width={50} height={31} className="w-10 [image-rendering:pixelated]"/>}
-        {passages?.length ? 'Passages' : 'Agent reply'}
+        {priorities?.length ? 'Your priorities' : passages?.length ? 'Passages' : 'Agent reply'}
       </p>
       {hasText && <button type="button" className="inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline"
         onClick={copy} aria-label="Copy reply">
@@ -77,10 +80,11 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
         <span aria-live="polite">{status === 'copied' ? 'Copied' : 'Copy reply'}</span>
       </button>}
     </div>
-    {spaceId && (current || pages?.length || passages?.length) ? <>
+    {spaceId && (current || pages?.length || passages?.length || priorities?.length) ? <>
+      {!!priorities?.length && <TaskPriorities tasks={priorities}/>}
       {!!passages?.length && <PassageList hits={passages} spaceId={spaceId} query={item.instructions}/>}
-      {current && <>
-        <LearningStepLink spaceId={spaceId} result={current}/>
+      {current && <LearningStepLink spaceId={spaceId} result={current}/>}
+      {(current || !!priorities?.length) && <>
         <Link to={'/app/space/' + spaceId + '/tasks'}
           className="inline-flex min-h-11 items-center font-medium text-set-accent hover:underline">
           Check My Tasks for procedure updates
@@ -104,7 +108,7 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
         {original}
       </details>
     </> : original}
-    {spaceId && tasks && <Link to={'/app/space/' + spaceId + '/tasks'}
+    {spaceId && tasks && !priorities?.length && <Link to={'/app/space/' + spaceId + '/tasks'}
       className="mt-1 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
       Open My Tasks <ArrowRight size={16} aria-hidden/>
     </Link>}

@@ -147,3 +147,23 @@ html.light [data-scene="orbit"] { --set-print: url('./dome-day.png'); }
 }
 .set-scene-option :checked + .set-landscape { outline: 2px solid rgb(var(--set-accent)); }
 .set-scene-option :focus-visible + .set-landscape { outline: 2px solid rgb(var(--set-text)); outline-offset: 3px; }
+
+/* Keep the next lesson and the controls in view together on a phone. */
+.set-learning-scene .set-scenery-copy { padding: .75rem 1rem; }
+.set-learning-scene .set-landscape { aspect-ratio: 3 / 1; }
+@container (min-width: 26rem) {
+  .set-learning-scene .set-scenery:not([data-scene="off"]) .set-scenery-copy {
+    width: 58%;
+    min-height: 7.5rem;
+    display: grid;
+    align-items: center;
+  }
+  .set-learning-scene .set-scenery > .set-landscape {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: -1;
+    width: 46%;
+    aspect-ratio: auto;
+    mask: url('./edge.png') center / 100% 100% no-repeat;
+  }
+}
