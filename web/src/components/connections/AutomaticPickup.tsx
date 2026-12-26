@@ -56,13 +56,15 @@ function Listener({ id, live }: { id: string; live: boolean }) {
   </details>;
 }
 
-export default function AutomaticPickup({ agent, spaceId, background, saved, open, expand }: {
-  open: boolean; expand: (value: boolean) => void;
+export default function AutomaticPickup({ agent, spaceId, background, saved, open, expand, reviewOnly }: {
   agent: Connection; spaceId: string; background?: Background | null; saved: (pickup: Pickup | null) => void;
-}) {
+} & (
+  | { reviewOnly: true; open?: never; expand?: never }
+  | { reviewOnly?: false; open: boolean; expand: (value: boolean) => void }
+)) {
   const { pickup } = agent;
   const hosted = pickup?.mode === 'set';
-  const [choice, choose] = useState<string | undefined>(pickup?.provider ? background?.provider?.id : undefined);
+  const [choice, choose] = useState<string | undefined>(!reviewOnly && pickup?.provider ? background?.provider?.id : undefined);
   const [busy, lock] = useState(false);
   const [error, warn] = useState('');
   const live = !!(agent.canPickUp && (hosted || pickup?.listening));
@@ -75,10 +77,10 @@ export default function AutomaticPickup({ agent, spaceId, background, saved, ope
     warn('');
     try {
       const body = background ? { enabled: mode !== 'off', previous: pickup?.id ?? null,
-        mode: mode === 'set' ? 'set' : 'client', providerConfirmation: mode === 'set' ? choice : undefined } : { enabled: mode !== 'off' };
+        mode: mode === 'set' ? 'set' : 'client', providerConfirmation: !reviewOnly && mode === 'set' ? choice : undefined } : { enabled: mode !== 'off' };
       const result = await api.post<{ pickup: Pickup | null }>('/spaces/' + spaceId + '/mcp/mine/' + agent.id + '/pickup', body);
       saved(result.pickup);
-      expand(mode === 'client' || (mode === 'off' && !!agent.native));
+      expand?.(mode === 'client' || (mode === 'off' && !!agent.native));
       if (mode !== 'set') choose(undefined);
     } catch (e) {
       warn(e instanceof ApiError && [403, 404, 409].includes(e.status)
@@ -86,6 +88,20 @@ export default function AutomaticPickup({ agent, spaceId, background, saved, ope
         : 'Couldn’t confirm the change. Refresh connections before trying again.');
     } finally { lock(false); }
   }
+
+  if (reviewOnly) return <section aria-label="Automatic pickup" className="mt-4">
+    <h3 className="flex items-center gap-2 text-lg font-semibold">
+      <Station live={false}/>Background replies
+    </h3>
+    <p className="mt-2">SET can run built-in tasks while your app is closed. This app can read its assignments and replies.</p>
+    <p className="mt-2 text-set-dim">App permissions stay the same. Custom AI replies stay off.</p>
+    {pickup && <p className="mt-3 text-set-warn">Switching from the desktop listener leaves queued work for manual pickup. Work in progress can finish.</p>}
+    <button type="button" disabled={busy} onClick={() => change('set')}
+      className="set-btn-primary mt-4 inline-flex min-h-11 items-center gap-2">
+      <Radio size={16} aria-hidden/>{busy ? 'Saving…' : 'Run in SET'}
+    </button>
+    {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
+  </section>;
 
   const desktop = <>
     <p>Keep the Codex CLI listener running on your computer. Your agent may send instructions and selected sources to its model. Usage limits and fees may apply.</p>

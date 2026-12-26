@@ -144,7 +144,8 @@ def run(p):
         if not denied:
             return json.loads(response["content"][0]["text"])
 
-    assert "assignmentUrl" not in tool("get_agent_permissions", {})
+    readonly = tool("get_agent_permissions", {})
+    assert "assignmentUrl" not in readonly and "pickupSetupUrl" not in readonly
     assert not tool("search_workspace", {"query": "Personal sketches"})["pages"]
     tool("read_page", {"ref": private_page}, denied=True)
     tool("create_page", {"title": "Forbidden write"}, denied=True)
@@ -254,6 +255,29 @@ def run(p):
     pickup = active["pickup"]
     assert pickup["mode"] == "set" and not pickup["provider"] and not active["hasAssignments"]
     assert not api(f"/spaces/{personal}/mcp/mine", headers=session)["connections"]
+    # An existing installation can offer a setup review. Opening it must
+    # neither switch modes nor dispatch a task to either same-name client.
+    assert "pickupSetupUrl" not in permissions
+    review = rights["pickupSetupUrl"]
+    assert review == rights["assignmentUrl"] + "&review=pickup"
+    page.goto(review + "&enabled=1&providerConfirmation=test&watch=1")
+    check = main.get_by_role("region", name="Review agent")
+    expect(check).to_contain_text(rights["id"])
+    expect(check).not_to_contain_text(active["id"])
+    expect(check.get_by_role("link", name="Download listener")).to_have_count(0)
+    expect(check.get_by_role("textbox")).to_have_count(0)
+    def original_installation():
+        return next(c for c in api(mine, headers=session)["connections"] if c["id"] == rights["id"])
+    assert not original_installation()["pickup"]
+    assert main.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    check.get_by_role("button", name="Run in SET", exact=True).press("Enter")
+    expect(main).to_contain_text("Runs in SET")
+    switched = original_installation()["pickup"]
+    assert switched["mode"] == "set" and not switched["provider"]
+    assert active_installation()["pickup"]["id"] == pickup["id"] and not active_installation()["hasAssignments"]
+    api(mine + "/" + rights["id"] + "/pickup", headers=session,
+        data={"enabled": False, "mode": "client", "previous": switched["id"]})
+    print("PASS private upgrade link, separate consent, two same-name clients and no provider")
     # Both installations have the same client name. Never route by label.
     launch = permissions["assignmentUrl"]
     assert launch == origin + root + "/inbox?view=agents&new=1&connection=" + active["id"]

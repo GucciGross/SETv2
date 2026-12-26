@@ -3,7 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Plus, RefreshCw } from 'lucide-react';
 import { accessLabel, permissionPrompt, taskRequest } from '../../lib/connectionSetup';
 import { useApp } from '../../stores/app';
-import { assignmentConnection, assignmentTask, type SetTask } from '../../lib/workspaceLink';
+import { assignmentConnection, assignmentTask, pickupReview, type SetTask } from '../../lib/workspaceLink';
 import AgentSetup from './AgentSetup';
 import AgentPortrait from './AgentPortrait';
 import { agentLabel } from './AgentMark';
@@ -28,7 +28,8 @@ export default function AgentWizard(props: Props) {
   const target = connection !== null ? 'connection' : props.startAssignment && setup === 'set' ? 'set'
     : !props.startAssignment && !params.has('assigned') && setup === 'app' ? 'app' : undefined;
   const review = connection ? assignmentTask(params) : undefined;
-  return <Wizard key={(connection ?? target ?? 'all') + (review ?? '')} {...props} target={target} connection={connection} review={review}/>;
+  const key = (connection ?? target ?? 'all') + (review ?? (pickupReview(params) ? 'pickup' : ''));
+  return <Wizard key={key} {...props} target={target} connection={connection} review={review}/>;
 }
 
 function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, target, connection, review }: Props & {
@@ -119,6 +120,28 @@ function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, ta
       <div className="flex flex-wrap gap-x-5">{refresh}{otherAgents}</div>
     </>}
   </div>;
+
+  // A setup link is a review, never an assignment. The member may already
+  // have enabled pickup on another device. Then show the live task choices.
+  if (linked && agent && pickupReview(params) && (!agent.canPickUp || agent.pickup?.mode !== 'set')) {
+    const route = '/app/space/' + spaceId + '/inbox?view=agents&new=1&connection=' + agent.id;
+    return <section className="set-card min-w-0 p-4 text-sm leading-relaxed sm:p-6 [overflow-wrap:anywhere]" aria-label="Review agent">
+      <AgentDesk look={agent.portrait?.look} signal={agent.pickup?.listening ? 'listening' : 'idle'}>
+        <h3 className="set-display text-xl sm:text-2xl">{agentLabel(agent.name, agent.portrait?.look)}</h3>
+        <p className="text-set-dim">{workspace} · {accessLabel(agent.mcpScope)}
+          {agent.mcpScope?.includes('mcp:drafts') && ' · Includes private drafts and study notes'}</p>
+      </AgentDesk>
+      <p className="mt-3 text-set-dim">Installation <code className="select-text text-xs">{agent.id}</code></p>
+      {background && agent.canPickUp && !agent.native
+        ? <fieldset disabled={loading} className="min-w-0"><AutomaticPickup key={agent.id} agent={agent} spaceId={spaceId}
+          background={background} reviewOnly saved={reload}/></fieldset>
+        : <p role="alert" className="mt-3">Background replies aren’t available for this connection. Check access with a workspace owner.</p>}
+      <div className="mt-3 flex flex-wrap items-center gap-x-5">
+        <Link className={secondary} to={route}>Back to assignments</Link>{refresh}
+      </div>
+      {otherAgents}
+    </section>;
+  }
 
   return <>
     {offerSet && background && <BackgroundSetup key={background.provider?.id} spaceId={spaceId} background={background} onExternal={target ? undefined : () => useExternal(true)}

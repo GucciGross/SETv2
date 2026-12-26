@@ -121,7 +121,8 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
 // ---------- 5. protocol layer ----------
 {
   const init = await mcp(rpc(1, 'initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'smoke', version: '0' } }));
-  check('initialize handshake', init.json?.result?.protocolVersion === '2025-11-25' && init.json.result.serverInfo?.name === 'set');
+  check('initialize handshake', init.json?.result?.protocolVersion === '2025-11-25' && init.json.result.serverInfo?.name === 'set' &&
+    init.json.result.instructions?.includes('pickupSetupUrl'));
   const ping = await mcp(rpc(2, 'ping'));
   check('ping', ping.json?.result && !ping.json.error);
   const bad = await mcp(rpc(3, 'no/such/method'));
@@ -395,6 +396,8 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('permission result links to a blank form for this exact installation',
     assignmentLink.pathname === '/app/space/' + team.id + '/inbox' &&
     assignmentLink.search === '?view=agents&new=1&connection=' + target && !assignmentLink.hash && !permission.runInSet);
+  check('eligible app can offer setup without turning on pickup',
+    permission.pickupSetupUrl === permission.assignmentUrl + '&review=pickup' && !permission.pickupMode);
   check('read and reply accepts assignments without a content grant',
     target !== writer.id && permission.id === target && permission.scope === 'mcp:read mcp:reply' &&
     permission.canReceiveHandoffs && (await pageChoices()).some(c => c.id === target));
@@ -460,6 +463,7 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     (await narrow('get_agent_inbox', pickup)).isError &&
     !(await narrow('get_agent_permissions')).structuredContent.nextAssignment &&
     !(await narrow('get_agent_permissions')).structuredContent.assignmentUrl &&
+    !(await narrow('get_agent_permissions')).structuredContent.pickupSetupUrl &&
     !(await narrowRpc('prompts/list')).prompts.some(task => task.name === 'set/next-assignment') &&
     !(await inbox('?requestId=' + nextRequest)).json.items[0].canAssign &&
     (await inbox('?preview=1')).json.more &&
@@ -640,7 +644,8 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const hostedJob = (await send(hosted)).json.result;
   const serverAccess = (await narrow('get_agent_permissions')).structuredContent;
   check('server pickup identifies the active mode without offering the desktop listener',
-    serverAccess.pickupMode === 'set' && !serverAccess.pickupEnabled && !serverAccess.autoPickup && !!serverAccess.nextAssignment);
+    serverAccess.pickupMode === 'set' && !serverAccess.pickupEnabled && !serverAccess.autoPickup &&
+    !serverAccess.pickupSetupUrl && !!serverAccess.nextAssignment);
   check('background work cannot be claimed by a desktop client and manual work stays put',
     !(await watch()).enabled &&
     (await narrow('accept_handoff', { id: hostedJob.id, version: 1, note: 'Manual claim' })).isError &&

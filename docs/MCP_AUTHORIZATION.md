@@ -35,6 +35,8 @@ SET runs these tasks on the server. The connected app can read its assignments, 
 
 For manual setup, choose the app under **Setup method** and select **Access → Read and reply**. In Codex, use `codex mcp list` to check the SET address. For an existing connection named `set`, run `codex mcp login set --scopes "mcp:read,mcp:reply"`.
 
+If your app already has reply access, ask it for **Background replies**. Use `pickupSetupUrl` from `get_agent_permissions` when available. Check the workspace and installation, then choose **Run in SET**. This keeps custom AI replies off. Switching from a desktop listener leaves queued work for manual pickup. Work in progress can finish.
+
 For eligible direct connections, `get_agent_permissions` returns `assignmentUrl`. It opens a blank form for that installation, even if two apps have the same name. Sign in with the account you used to connect it. If access changed, choose another agent.
 
 With **Run in SET**, the app can offer a specific task. Look in `get_agent_permissions` under `runInSet.tasks`. Each entry has an `id`, a `title` and a `watchable` flag. A passage search also lists its `searchIn` scope. Use the supplied `reviewUrl` when available. Keep it in the signed-in member’s private session. Relay omits local links.

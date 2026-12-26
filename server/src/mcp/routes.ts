@@ -52,6 +52,7 @@ const PROTOCOL_VERSION = '2025-11-25';
 const SERVER_INFO = { name: 'set', version: '2.2.0-rc.1' };
 const instructions = [
   'Start with get_agent_permissions when available. Match the workspace and installation before acting. Use prompts/list for ready-to-run tasks. Never sign in, grant access or make a decision on someone’s behalf.',
+  'For background setup, offer pickupSetupUrl privately when available. Only the member can choose Run in SET. Verify pickupMode after setup.',
   'For a task that should run in SET, offer the matching runInSet.tasks reviewUrl. Only the member can send it or choose updates. A link does not start work.',
   'For a watch summary, use runInSet.watchUpdates when offered. Report only returned changes. Do not poll or mark anything read.',
   'Use only tools available to this connection. Use search_intelligence for ranked evidence, cite titles and locators, and check for conflicts.',
@@ -127,6 +128,9 @@ async function assignmentHints(req: FastifyRequest, auth: Connection, output: ob
   const url = inbox && inbox + '&new=1&connection=' + auth.agentId;
   const hints = { nextAssignment: assignmentLookup, ...(url && { assignmentUrl: url }) };
   if (!hosted) return { ...hints,
+    // Offer the member a way to review this exact installation. No provider,
+    // listener command or consent travels in the URL.
+    ...(url && permitsPickup(auth, auth.scope) && { pickupSetupUrl: url + '&review=pickup' }),
     autoPickup: { tool: 'get_agent_inbox', arguments: { view: 'auto_pickup', installationId: auth.agentId } } };
   if (!permitsPickup(auth, auth.scope)) return hints;
   const titles: Record<keyof typeof shortcuts, string> = {

@@ -25,6 +25,12 @@ export function assignmentTask(q: URLSearchParams) {
   return values.length === 1 && assignmentConnection(q) ? setTasks.find(id => id === values[0]) : undefined;
 }
 
+// Opening a review never changes how this member's assignments run.
+export function pickupReview(q: URLSearchParams) {
+  const values = q.getAll('review');
+  return values.length === 1 && values[0] === 'pickup' && !!assignmentConnection(q) && !q.has('setTask');
+}
+
 // A brief is a read of the signed-in member's own priorities. It never
 // starts a watch, names a connection or accepts task details from the URL.
 export function requestsBrief(q: URLSearchParams) {
@@ -76,7 +82,8 @@ export function workspaceLink(value: unknown): string | null {
       const connection = assignmentConnection(q);
       if (connection !== null) {
         const task = assignmentTask(q);
-        return connection ? inbox + '&new=1&connection=' + connection + (task ? '&setTask=' + task : '') : inbox;
+        const review = task ? '&setTask=' + task : pickupReview(q) ? '&review=pickup' : '';
+        return connection ? inbox + '&new=1&connection=' + connection + review : inbox;
       }
       return inbox + '&new=1' + (q.get('setup') === 'set' ? '&setup=set' : '');
     }

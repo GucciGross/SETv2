@@ -157,3 +157,15 @@ it('keeps a fixed task on the right connection through login, without any action
     expect(workspaceLink(link + '&setTask=' + task)).toBe(link);
   }
 });
+
+it('carries a pickup review for one installation, never a provider, a mode change or a second action', () => {
+  const form = space + '/inbox?view=agents&new=1';
+  const link = form + '&connection=' + path;
+  const review = link + '&review=pickup';
+  expect(workspaceLink(review + '&mode=set&enabled=true&previous=' + page + '&providerConfirmation=secret')).toBe(review);
+  expect(workspaceLink(form + '&review=pickup')).toBe(form);
+  expect(workspaceLink(review + '&review=pickup')).toBe(link);
+  expect(workspaceLink(link + '&review=enable')).toBe(link);
+  expect(workspaceLink(review + '&setTask=list_pages')).toBe(link + '&setTask=list_pages');
+  expect(workspaceLink(review + '&connection=' + page)).toBe(space + '/inbox?view=agents');
+});

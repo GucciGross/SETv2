@@ -188,7 +188,7 @@ Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/
 
 Press Ctrl+K (⌘K on Mac) and search for **Task brief**, or open **My Tasks → Task brief**. Anyone in the workspace can see their own priorities and suggested passages without connecting an agent. Editors and owners with MCP access can choose **Connect and watch** or **Watch task brief** for updates in Inbox. **Open latest reply** returns to an existing watch. Check **My Tasks** separately for procedure updates and recurring training.
 
-Editors and owners with MCP access can open **Assign to agent**, choose a first task and select **Connect and run**. For updates, check the Inbox option and select **Connect and watch**. To connect without sending a task, choose **Connect SET agent**. You can close your browser. Keep the machine hosting SET online. Built-in tasks need no download, terminal or API key.
+Editors and owners with MCP access can open **Assign to agent**, choose a first task and select **Preview results** when available. Choose **Connect and run** for one reply. For updates, check the Inbox option, optionally pin the watch to Home, then select **Connect and watch**. To connect without sending a task, choose **Connect SET agent**. You can close your browser. Keep the machine hosting SET online. Built-in tasks need no download, terminal or API key.
 
 Already searching? In **Search workspace** or the command palette (Ctrl+K or ⌘K), choose **Watch this search**. Check the matching pages and notebook sources. Choose **Connect and watch** or **Watch search**. If the same agent already watches those terms, choose **Open latest reply**.
 
@@ -218,7 +218,7 @@ To work in the app itself, select **Quick task → Copy task request**. Paste th
 
 If the agent can check its permissions, select **Can you edit pages?** to fill in an editable first assignment. For a question about a page or notebook, choose **Ask about sources**. Check the recipient, sources and due time before sending. [Set up replies](docs/MCP_AUTHORIZATION.md#receive-answers-in-set) if the connection is read-only.
 
-For an existing reply connection, choose **Automatic pickup → Run in SET**. SET uses that connection’s permissions and handles the reply on the server. It cannot wake a closed desktop app. To run work inside your own client, use the [optional desktop listener](docs/MCP_AUTHORIZATION.md#desktop-listener) or [MCP pickup protocol](web/public/SET-AGENT.md#automatic-pickup).
+For an existing reply connection, open the **Background replies** link from your app if available. Check the workspace and installation, then select **Run in SET**. You can also choose **Automatic pickup → Run in SET** under **Connections → Agents**. SET uses that connection’s permissions and handles the reply on the server. It cannot wake a closed desktop app. To run work inside your own client, use the [optional desktop listener](docs/MCP_AUTHORIZATION.md#desktop-listener) or [MCP pickup protocol](web/public/SET-AGENT.md#automatic-pickup).
 
 For a search or custom request that runs in SET, check **Save reply as a private draft** before sending. SET keeps one editable copy with a link to the assignment. Watch updates stay in Inbox.
 
