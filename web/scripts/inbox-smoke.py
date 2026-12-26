@@ -237,7 +237,13 @@ def exercise(browser, width, owner):
             work[0]['replyDraft'].update(id=notice_id, exists=True)
             return route.abort()  # The server saved one draft, but the response never arrived.
         if p == api + '/mcp/mine/desk/handoffs/two/pickup':
-            assert owner and req.method == 'POST' and req.post_data_json == dict(pickupId=lab, version=1)
+            assert owner and req.method == 'POST'
+            if req.post_data_json.get('enableInSet'):
+                assert req.post_data_json == dict(enableInSet=True, previous=lab, version=2)
+                work[1].pop('enableInSet')
+                work[1].update(pickup='queued')
+                return route.fulfill(status=409, json=dict(error='Listener connected.'))
+            assert req.post_data_json == dict(pickupId=lab, version=1)
             state['queued'] = state.get('queued', 0) + 1
             if state['queued'] == 1:
                 return route.fulfill(status=503)
@@ -507,6 +513,24 @@ def exercise(browser, width, owner):
         main.get_by_text('Pick up manually', exact=True).click()
         expect(button('Copy agent prompt')).to_be_visible()
         shot('pickup-offline')
+        enable = button('Enable and run')
+        expect(enable).to_have_count(0)
+        work[1].update(enableInSet=dict(previous=lab), instructions=
+                       'Can you edit pages here? Check your SET permissions and reply without opening or changing a page.')
+        button('Refresh').click()
+        expect(enable).to_be_visible()
+        expect(main).to_contain_text('Other queued tasks need manual pickup.')
+        expect(main).to_contain_text('Custom AI replies stay off.')
+        task_preview = main.get_by_text('Check page editing access without opening a page', exact=True)
+        expect(main.get_by_text(work[1]['instructions'])).not_to_be_visible()
+        task_preview.press('Enter')
+        expect(main.get_by_text(work[1]['instructions']).first).to_be_visible()
+        task_preview.press('Enter')
+        shot('switch-pickup')
+        enable.press('Enter')
+        expect(main).to_contain_text('Queued for automatic pickup')
+        expect(enable).to_have_count(0)
+        assert state['queued'] == 2
         cancel = button('Cancel assignment')
         confirm = page.get_by_role('dialog', name='Cancel this assignment?')
         cancel.press('Enter')

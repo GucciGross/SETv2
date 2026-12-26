@@ -29,6 +29,24 @@ function Station({ live }: { live: boolean }) {
   </svg>;
 }
 
+export function BackgroundConsent({ replacing, task }: {
+  replacing: boolean; task?: { agentName?: string; agentId: string };
+}) {
+  return <>
+    <h3 className="flex items-center gap-2 text-lg font-semibold">
+      <Station live={false}/>Background replies
+    </h3>
+    {task ? <p className="mt-2">SET runs this and future built-in tasks even when{' '}
+      <bdi className="font-medium">{task.agentName || 'this app'}</bdi> · <code className="text-xs" title={task.agentId}>{task.agentId.slice(0, 8)}</code> is closed.
+      The app can read its assignments and replies.</p> :
+      <p className="mt-2">SET can run built-in tasks while your app is closed. This app can read its assignments and replies.</p>}
+    <p className="mt-2 text-set-dim">App permissions stay the same. Custom AI replies stay off.</p>
+    {replacing && <p className="mt-3 text-set-warn">{task
+      ? 'This replaces the desktop listener. Other queued tasks need manual pickup.'
+      : 'Switching from the desktop listener leaves queued work for manual pickup.'} Work in progress can finish.</p>}
+  </>;
+}
+
 export function PickupChoice({ pickup, manual, onChange, disabled }: {
   pickup: Pickup; manual: boolean; onChange: (manual: boolean) => void; disabled?: boolean;
 }) {
@@ -92,12 +110,7 @@ export default function AutomaticPickup({ agent, spaceId, background, saved, ope
   }
 
   if (reviewOnly) return <section aria-label="Automatic pickup" className="mt-4">
-    <h3 className="flex items-center gap-2 text-lg font-semibold">
-      <Station live={false}/>Background replies
-    </h3>
-    <p className="mt-2">SET can run built-in tasks while your app is closed. This app can read its assignments and replies.</p>
-    <p className="mt-2 text-set-dim">App permissions stay the same. Custom AI replies stay off.</p>
-    {pickup && <p className="mt-3 text-set-warn">Switching from the desktop listener leaves queued work for manual pickup. Work in progress can finish.</p>}
+    <BackgroundConsent replacing={!!pickup}/>
     <button type="button" disabled={busy} onClick={() => change('set')}
       className="set-btn-primary mt-4 inline-flex min-h-11 items-center gap-2">
       <Radio size={16} aria-hidden/>{busy ? 'Saving…' : 'Run in SET'}

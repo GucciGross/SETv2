@@ -220,7 +220,7 @@ If the agent can check its permissions, select **Can you edit pages?** to fill i
 
 To reuse an app in **Task brief** or **Watch this search**, choose it under **Run with**. Select **Run in SET**, then start the watch. The app can read its assignments and replies. Choose **New SET agent** for a separate connection.
 
-You can also open the **Background replies** link from your app if available. Check the workspace and installation, then select **Run in SET**. The same setting is under **Connections → Agents → Automatic pickup**. SET uses that connection’s permissions and handles the reply on the server. It cannot wake a closed desktop app. To run work inside your own client, use the [optional desktop listener](docs/MCP_AUTHORIZATION.md#desktop-listener) or [MCP pickup protocol](web/public/SET-AGENT.md#automatic-pickup).
+You can also open the **Background replies** link from your app if available. Check the workspace and installation, then select **Run in SET**. The same setting is under **Connections → Agents → Automatic pickup**. For a [waiting built-in task](docs/MCP_AUTHORIZATION.md#run-a-waiting-task), open **Inbox → Agent work** and choose **Enable and run** if available. SET uses that connection’s permissions and handles the reply on the server. It cannot wake a closed desktop app. To run work inside your own client, use the [optional desktop listener](docs/MCP_AUTHORIZATION.md#desktop-listener) or [MCP pickup protocol](web/public/SET-AGENT.md#automatic-pickup).
 
 For a search or custom request that runs in SET, check **Save reply as a private draft** before sending. SET keeps one editable copy with a link to the assignment. Watch updates stay in Inbox.
 

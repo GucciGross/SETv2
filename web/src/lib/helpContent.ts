@@ -98,7 +98,7 @@ If a job stops, read the reason under **Needs attention**. Review the sources an
 
 To run work in Codex CLI instead, select **Use a desktop app instead → Use desktop listener**. Download the listener and run the command with Node 22 on the computer where Codex connects to SET. Keep the terminal open. Wait for **Listening**. The desktop model may receive instructions and selected sources. Usage limits and fees may apply.
 
-If the listener stops, restart it or use **Pick up manually → Copy agent prompt**. Review older installations in **My access**.
+If the listener stops, open the assignment in **Inbox → Agent work**. For an unchanged built-in task, **Enable and run** replaces the listener and runs that task in SET. Other queued tasks need manual pickup. You can also restart the listener or use **Pick up manually → Copy agent prompt**. Review older installations in **My access**.
 
 In **Inbox → Agent work**, search by title or agent. **Needs attention** shows stopped, declined and overdue work. **Save for later** keeps an assignment under **Saved** across devices.
 

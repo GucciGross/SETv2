@@ -23,7 +23,7 @@ export type ReplySteps = {
 type WatchHome = { pinned: boolean; version: number };
 export type Work = {
   id: string; requestId: string; summary: string; instructions: string; dueAt: string;
-  agentId: string; queueId?: string;
+  agentId: string; agentName?: string; queueId?: string; enableInSet?: { previous: string | null };
   unread?: boolean; saved?: boolean; attention?: boolean; overdue?: boolean;
   searchIn?: SearchIn | null;
   watching?: boolean; watchStopped?: boolean; watchUpdate?: boolean; sourceWatch?: boolean;

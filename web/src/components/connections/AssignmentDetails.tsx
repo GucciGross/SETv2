@@ -3,6 +3,7 @@ import { api, ApiError } from '../../lib/api';
 import { useApp } from '../../stores/app';
 import { ArrowRight, Check, Copy, FileText, Layers, PenLine, Radio, RotateCw } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { brief, ideas, lesson } from '../../lib/agentShortcuts';
 import { taskTargets } from '../../lib/taskTargets';
 import SourcePractice from '../SourcePractice';
 import TaskPriorities from './TaskPriorities';
@@ -16,6 +17,7 @@ import courier from '../scenery/courier.png';
 import { useCopyText } from './useCopyText';
 import { action, active, type Work } from './useAssignments';
 import Snippet from './Snippet';
+import { BackgroundConsent } from './AutomaticPickup';
 import PassageList from './PassageList';
 import WatchResult from './WatchResult';
 import { WatchChanges } from './WatchChanges';
@@ -202,12 +204,14 @@ function QueueAssignment({ item, spaceId, refresh }: PromptProps) {
   const [busy, lock] = useState(false);
   const [error, warn] = useState('');
   async function enqueue() {
-    if (busy || !item.queueId || spaceId !== useApp.getState().currentSpaceId) return;
+    if (busy || (!item.queueId && !item.enableInSet) || spaceId !== useApp.getState().currentSpaceId) return;
     lock(true);
     warn('');
     try {
       await api.post('/spaces/' + spaceId + '/mcp/mine/' + item.agentId + '/handoffs/' + item.id + '/pickup',
-        { version: item.version, pickupId: item.queueId });
+        item.enableInSet
+          ? { version: item.version, enableInSet: true, previous: item.enableInSet.previous }
+          : { version: item.version, pickupId: item.queueId });
     } catch (e) {
       warn(e instanceof ApiError && [403, 404, 409].includes(e.status)
         ? 'The assignment or access changed. Check the latest status.'
@@ -217,13 +221,16 @@ function QueueAssignment({ item, spaceId, refresh }: PromptProps) {
       refresh();
     }
   }
+  const label = item.enableInSet ? 'Enable and run' : !item.queueInSet ? 'Queue for pickup'
+    : item.pickup === 'interrupted' ? 'Retry in SET' : 'Run in SET';
   return <div className="mt-3">
+    {item.enableInSet && <BackgroundConsent replacing={!!item.enableInSet.previous} task={item}/>}
     {item.queueProvider && <p className="text-set-dim">
       {item.links?.length ? 'Sends instructions and selected sources' : 'Sends instructions'} to {item.queueProvider}. Charges may apply.
     </p>}
     <button className="set-btn-primary mt-3 inline-flex min-h-11 items-center gap-2" type="button"
-      disabled={busy} onClick={enqueue}>
-      <Radio size={16} aria-hidden/>{busy ? 'Queueing…' : item.queueInSet ? item.pickup === 'interrupted' ? 'Retry in SET' : 'Run in SET' : 'Queue for pickup'}
+      disabled={busy} aria-busy={busy} onClick={enqueue}>
+      <Radio size={16} aria-hidden/>{busy ? 'Queueing…' : label}
     </button>
     {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
   </div>;
@@ -236,8 +243,8 @@ export function AgentPrompt({ item, spaceId, refresh }: PromptProps) {
   if (item.native || item.searchIn) return item.queueId ? <QueueAssignment item={item} spaceId={spaceId} refresh={refresh}/> :
     <p className="mt-3 text-set-dim">Check Automatic pickup or start a new assignment.</p>;
   const prompt = <Snippet preview label="Copy agent prompt" value={item.request}/>;
-  if (item.state === 'pending' && ((item.pickup && item.pickup !== 'interrupted') || item.queueId)) return <div className="mt-3">
-    {item.queueId ? <QueueAssignment item={item} spaceId={spaceId} refresh={refresh}/> :
+  if (item.state === 'pending' && ((item.pickup && item.pickup !== 'interrupted') || item.queueId || item.enableInSet)) return <div className="mt-3">
+    {item.queueId || item.enableInSet ? <QueueAssignment key={item.id} item={item} spaceId={spaceId} refresh={refresh}/> :
       <p role="status" className="inline-flex items-center gap-2 font-medium">
         <Radio aria-hidden size={16} className="shrink-0"/>
         {item.pickup === 'queued' ? 'Queued for automatic pickup' : 'Waiting for the listener. Start it from Connections.'}
@@ -259,6 +266,8 @@ export function AgentPrompt({ item, spaceId, refresh }: PromptProps) {
 
 export default function AssignmentDetails({ item, canPrompt, agent, spaceId, refresh }: PromptProps & { canPrompt: boolean; agent?: string }) {
   if (item.sourceWatch && item.backgroundRun) return <AgentReply item={item} spaceId={spaceId} refresh={refresh}/>;
+  const preview = item.state === 'pending' && !item.links?.length && !item.queueProvider &&
+    [...ideas, lesson, brief].find(task => task.text === item.instructions)?.preview;
   const instructions = !item.searchIn && item.instructions !== item.summary && <p className="mt-2 whitespace-pre-wrap">{item.instructions}</p>;
   return <div className="text-sm [overflow-wrap:anywhere]">
     <AgentReply item={item} spaceId={spaceId} refresh={refresh}/>
@@ -269,8 +278,8 @@ export default function AssignmentDetails({ item, canPrompt, agent, spaceId, ref
       <RotateCw size={15} aria-hidden/>{item.links?.length ? 'Ask again' : 'Reuse instructions'}
     </Link>}
     <SelectedSources sources={item.links} agent={canPrompt && item.state === 'completed' ? agent : undefined}/>
-    {item.reply || item.links?.length ? instructions && <details>
-      <summary className="min-h-11 cursor-pointer py-3 font-medium">Original instructions</summary>
+    {item.reply || item.links?.length || preview ? instructions && <details>
+      <summary className="min-h-11 cursor-pointer py-3 font-medium">{preview || 'Original instructions'}</summary>
       {instructions}
     </details> : instructions}
     {canPrompt && <AgentPrompt item={item} spaceId={spaceId} refresh={refresh}/>}

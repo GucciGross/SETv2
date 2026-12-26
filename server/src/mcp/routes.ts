@@ -27,7 +27,7 @@ import { mcpActor, remoteMcp } from './actor.js';
 import { readGuidance } from '../intelligence/guidance.js';
 import { procedureInstructions } from '../agents/procedures.js';
 import { acceptsMcpWork, assignmentTools, backgroundOptions, connectBackground, permitsPickup, pickupOptions,
-  pickupState, queuePickup, replyTools, resolveResults, setPickup } from '../operations/pickup.js';
+  canEnableForTask, pickupState, queueOptions, queuePickup, replyTools, resolveResults, setPickup, waitingForSetup } from '../operations/pickup.js';
 import { firstPreview, previewFirstTask } from '../operations/first-preview.js';
 import { backgroundDestination, backgroundPlan, backgroundSettings, shortcuts } from '../operations/background-access.js';
 import { notebookKey, refSchema, questionSources, questionTools, resolveQuestionSources, questionLinks, type Ref } from './question-sources.js';
@@ -937,8 +937,9 @@ export async function mcpRoutes(app: FastifyInstance) {
     reply.header('Cache-Control', 'private, no-store');
     try {
       if (workId) {
-        const request = z.object({ version: z.number().int().positive(), pickupId: z.string().uuid() }).strict().parse(req.body);
-        return await queuePickup(spaceId, req.user!.id, id, workId, request);
+        const request = queueOptions.safeParse(req.body);
+        if (!request.success) return reply.code(400).send({ error: 'Check the assignment version and pickup setting.' });
+        return await queuePickup(spaceId, req.user!.id, id, workId, request.data);
       }
       return { pickup: await setPickup(spaceId, req.user!.id, id, options) };
     } catch (error) {
@@ -1126,6 +1127,7 @@ export async function mcpRoutes(app: FastifyInstance) {
               ${requestId && !id ? earlierUnread : 'NULL'} AS "older",
               w.detail->>'instructions' AS instructions, w.detail->'results' AS results, w.detail->>'searchIn' AS "searchIn",
               a.pickup_mode, a.pickup_provider, a.pickup_id, w.detail->'sources' AS attachments,
+              ${waitingForSetup} AS can_enable,
               f.enabled AS followed, f.generation, f.checked_at AS "checkedAt", ${watchPin} AS home, w.detail->'watchDiff' AS diff,
               w.detail ? 'draftOnPickup' AS "draftRequested", w.detail ? 'sourceWatch' AS "sourceWatch",
               f.root_id IS NULL AND w.detail ? 'watchSkipped' AS "watchSkipped",
@@ -1178,7 +1180,7 @@ export async function mcpRoutes(app: FastifyInstance) {
       ? (await backgroundDestination(spaceId, userId))?.info : null;
     return {
       items: visible.map(({ grants, policy, allowed_tools, review_tools, instructions, reply, refs, versions,
-        pickup, queueId, results, pickup_mode, pickup_provider, pickup_id, attachments,
+        pickup, queueId, results, pickup_mode, pickup_provider, pickup_id, attachments, can_enable,
         followed, generation, checkedAt, latestRequest, home, diff, older, installed, progress, ...work }) => {
         const agent = { policy, allowed_tools, review_tools };
         const canAssign = !!(config.mcpEnabled && role && grants?.some((scope: string) =>
@@ -1224,6 +1226,8 @@ export async function mcpRoutes(app: FastifyInstance) {
             ? 'Search results unavailable. Check agent access.' : reply : null,
           request: work.native || work.searchIn || work.sourceWatch ? '' : workRequest(work.id, work.agentId), canAssign,
           pickup: pickup === 'picked' || pickup === 'interrupted' || canPickUp ? pickup : null,
+          ...(requestId && can_enable && canPickUp && canEnableForTask(agent, instructions) &&
+            { enableInSet: { previous: pickup_id } }),
           ...(queueId && canPickUp && supported && (!work.searchIn || pickup_mode === 'set') && !links?.some(s => 'unavailable' in s || ('changed' in s && s.changed)) && {
             queueId, ...(plan && { queueInSet: true, queueProvider: plan.shortcut ? null : provider?.label }),
           }),

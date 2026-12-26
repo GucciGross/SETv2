@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { one, q } from '../db.js';
-import { backgroundAccess, checkDestination, type ProviderChoice } from './background-access.js';
+import { backgroundAccess, backgroundPlan, checkDestination, type ProviderChoice } from './background-access.js';
 import { nextLearningStep } from '../team/next-learning.js';
 import { questionSources, questionTools } from '../mcp/question-sources.js';
 import { firstRequest, queueFirstTask, type FirstTask } from './first-task.js';
@@ -116,14 +116,35 @@ export async function setPickup(spaceId: string, userId: string, installation: s
   return installationDb ? save(installationDb) : tx(save);
 }
 
+const versioned = z.object({ version: z.number().int().positive() }).strict();
+export const queueOptions = z.union([
+  versioned.extend({ pickupId: z.string().uuid() }),
+  versioned.extend({ enableInSet: z.literal(true), previous: z.string().uuid().nullable() }),
+]);
+
+// Recheck this condition under lock. An idle desktop listener may have
+// reconnected or claimed the assignment since the member opened the reply.
+export const waitingForSetup = `w.state='pending' AND NOT w.background_run AND w.picked_at IS NULL
+  AND a.client_id<>'set-background' AND coalesce(w.detail->'sources','[]'::jsonb)='[]'::jsonb
+  AND NOT (w.detail ?| ARRAY['questionSources','searchIn','sourceWatch','watchOnPickup','draftOnPickup','pinOnPickup'])
+  AND (a.pickup_id IS NULL OR (a.pickup_mode='client' AND a.pickup_id=w.pickup_id
+    AND (a.pickup_seen_at IS NULL OR a.pickup_seen_at<=now()-interval '45 seconds')))`;
+
+// Match the whole built-in request. Free text, even one extra word, needs
+// its own provider review or the existing manual handoff.
+export function canEnableForTask(agent: Grant, instructions: string) {
+  const plan = backgroundPlan({ instructions });
+  return !!plan.shortcut && plan.tools.every(tool => allowed(agent, tool, true));
+}
+
 // An explicit member action can queue one pending handoff. Keep its original
 // source versions, history and deadline. Never migrate the rest of the inbox.
 export async function queuePickup(spaceId: string, userId: string, installation: string, workId: string,
-  request: { version: number; pickupId: string }) {
+  request: z.infer<typeof queueOptions>) {
   return tx(async db => {
     const { rows: [row] } = await db.query(
       `SELECT a.policy, a.allowed_tools, a.review_tools, a.pickup_id, a.pickup_mode, a.pickup_provider, w.state, w.version, w.detail,
-              w.pickup_id=a.pickup_id AS queued,
+              w.pickup_id=a.pickup_id AS queued, ${waitingForSetup} AS eligible,
               (SELECT array_agg(t.scope) FROM agent_assignment_grants t WHERE t.agent_id=a.id AND t.space_id=$1
                AND t.user_id=$2 AND (t.expires_at IS NULL OR t.expires_at>now())) AS grants
        FROM workspace_agents a JOIN agent_work w ON w.agent=a.id AND w.space_id=a.space_id
@@ -134,14 +155,31 @@ export async function queuePickup(spaceId: string, userId: string, installation:
     const refs = row.detail.questionSources ? questionSources.parse(row.detail.questionSources) : [];
     if (!row.grants?.some((scope: string) => permitsPickup(row, scope) &&
         questionTools(refs).every(name => allowed(row, name, true)))) fail('Check agent access before queueing.', 403);
-    if (row.pickup_id !== request.pickupId) fail('Pickup settings changed. Refresh the assignment.', 409);
-    if (row.queued) return { ok: true };
+    if ('pickupId' in request) {
+      if (row.pickup_id !== request.pickupId) fail('Pickup settings changed. Refresh the assignment.', 409);
+      if (row.queued) return { ok: true };
+    }
     if (row.state !== 'pending' || row.version !== request.version || row.detail.sources?.length)
       fail('Review the latest assignment before queueing.', 409);
-    if (row.detail.searchIn && row.pickup_mode !== 'set') fail('Choose Run in SET to retry this search.', 409);
-    if (row.pickup_mode === 'set') await backgroundAccess(spaceId, userId, row, row.detail);
+    let pickupId: string;
+    if ('enableInSet' in request) {
+      if (!row.eligible || row.pickup_id !== request.previous || !canEnableForTask(row, row.detail.instructions))
+        fail('Check the latest pickup settings and assignment.', 409);
+      // Both the opt-in and the queue entry commit together. No provider,
+      // watch, draft or second assignment can be selected by this action.
+      await backgroundAccess(spaceId, userId, { ...row, pickup_provider: null }, row.detail);
+      const saved = await setPickup(spaceId, userId, installation, {
+        enabled: true, mode: 'set', previous: request.previous,
+      }, db);
+      if (!saved?.id) fail('Could not enable background replies.', 409);
+      pickupId = saved.id;
+    } else {
+      if (row.detail.searchIn && row.pickup_mode !== 'set') fail('Choose Run in SET to retry this search.', 409);
+      if (row.pickup_mode === 'set') await backgroundAccess(spaceId, userId, row, row.detail);
+      pickupId = request.pickupId;
+    }
     await db.query('UPDATE agent_work SET pickup_id=$2, version=version+1, updated_at=now(), background_run=false, picked_at=NULL WHERE id=$1',
-      [workId, request.pickupId]);
+      [workId, pickupId]);
     await db.query(`INSERT INTO agent_events(space_id,user_id,action,work_id)
                      VALUES($1,$2,'pickup_queued',$3)`, [spaceId, userId, workId]);
     return { ok: true };

@@ -74,6 +74,12 @@ The keywords stay in the assignment. SET runs this search locally even when you�
 
 For an existing MCP installation, select it under **Connections → Agents**. Open **Automatic pickup** and choose **Run in SET**. The connection needs Read and reply access, permission checks and the five assignment tools. SET handles new assignments within those permissions. It cannot launch a closed desktop app. Clear **Run in SET** on an assignment to leave it for your own app.
 
+### Run a waiting task
+
+Open the assignment in **Inbox → Agent work**. For an unchanged built-in task, **Enable and run** turns on background replies and runs the original assignment. Check the app name and installation ID first. The app can read its assignments and replies. Its permissions stay the same and custom AI stays off.
+
+If a desktop listener is offline, this replaces it. Other queued tasks need manual pickup. Work in progress can finish. If the listener reconnects first, refresh the assignment to see who picked it up. For custom text or selected sources, review **Automatic pickup** or use the existing prompt.
+
 ### Watch for changes
 
 From workspace search or the command palette (Ctrl+K or ⌘K), choose **Watch this search**. Check the agent and scope. The preview lists up to five matches from saved pages and ready notebook sources. Commands and databases are excluded. Previewing runs a local search without a model and leaves your Inbox unchanged.
