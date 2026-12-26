@@ -15,6 +15,7 @@ export type Connection = {
   lastUsed: string | null; mcpScope: string | null;
   permissionCheck: { at: string; ok: boolean } | null;
   canPickUp?: boolean; pickup?: Pickup | null; native?: boolean;
+  searchIn?: import('./useAssignments').SearchIn;
   canAssign?: boolean; hasAssignments?: boolean; questionKinds?: ('page' | 'notebook')[];
   tasks?: AgentTask[]; lastTask?: { tool: string; at: string; ok: boolean } | null;
   canCheck: boolean; canSuggest: boolean;

@@ -7,15 +7,18 @@ export const states = {
   pending: 'Waiting for agent', accepted: 'Accepted', running: 'In progress',
   completed: 'Completed', declined: 'Declined', cancelled: 'Cancelled',
 };
+export type SearchIn = 'workspace' | 'pages' | 'notebooks';
+export type Passage = Selection & { source?: string; locator?: string; excerpt?: string };
 export type Work = {
   id: string; requestId: string; summary: string; instructions: string; dueAt: string;
   agentId: string; queueId?: string;
   unread?: boolean; saved?: boolean; attention?: boolean; overdue?: boolean;
+  searchIn?: SearchIn | null;
   replyDraft?: { id: string | null; exists: boolean; published: boolean } | null;
   pickup?: 'queued' | 'waiting' | 'picked' | 'background' | 'interrupted' | null;
   native?: boolean; backgroundRun?: boolean; queueInSet?: boolean; queueProvider?: string | null;
   results?: { tool: 'list_pages'; pages: Selection[] } | { tool: 'list_my_tasks' }
-    | { tool: 'get_next_learning_step'; current: unknown };
+    | { tool: 'get_next_learning_step'; current: unknown } | { tool: 'find_passages'; hits: Passage[] };
   version: number; state: keyof typeof states; reply: string | null; request: string; canAssign?: boolean; links?: Selection[];
 };
 export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId' | 'version' | 'backgroundRun'
@@ -36,7 +39,7 @@ export function tomorrow() {
 
 export function sendAssignment(spaceId: string, userId: string, agentId: string, request: {
   requestId: string; summary: string; instructions: string; dueAt: string;
-  questionSources?: Pick<QuestionSource, 'kind' | 'id'>[]; pickupId?: string;
+  questionSources?: Pick<QuestionSource, 'kind' | 'id'>[]; pickupId?: string; searchIn?: SearchIn;
 }) {
   return api.post<{ result: { id: string; state: string } }>('/v1/spaces/' + spaceId + '/tools/create_handoff', {
     arguments: { ...request, agentId, recipientId: userId, requireMcpReply: true },

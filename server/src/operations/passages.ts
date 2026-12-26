@@ -1,0 +1,148 @@
+import { z } from 'zod';
+import type { PoolClient } from 'pg';
+import { pool, q } from '../db.js';
+import { terms } from '../intelligence/evidence.js';
+import { allowed } from './core.js';
+
+export const searchIn = z.enum(['workspace', 'pages', 'notebooks']);
+export type SearchIn = z.infer<typeof searchIn>;
+export const keywords = z.string().trim().min(2).max(120)
+  .refine(s => /[\p{L}\p{N}]/u.test(s) && !/[\u0000-\u001f\uD800-\uDFFF]/u.test(s));
+
+export function searchTools(scope: SearchIn) {
+  return ['search_workspace', ...(scope === 'notebooks' ? [] : ['read_page']),
+    ...(scope === 'pages' ? [] : ['search_knowledge'])];
+}
+
+export function searchScope(grant: Parameters<typeof allowed>[0]): SearchIn | undefined {
+  return searchIn.options.find(scope => searchTools(scope).every(tool => allowed(grant, tool, true)));
+}
+
+const hit = z.object({
+  kind: z.enum(['page', 'notebook']), id: z.string().uuid(),
+  revision: z.string().min(1).max(80), start: z.number().int().positive().max(2147483647),
+}).strict();
+export const passageResult = z.object({
+  tool: z.literal('find_passages'), scope: searchIn, hits: z.array(hit).max(5),
+}).strict();
+type Stored = z.infer<typeof passageResult>;
+
+export function readablePassages(grant: Parameters<typeof allowed>[0] & {
+  backgroundRun?: boolean; searchIn?: string; results?: unknown;
+}) {
+  if (!grant.backgroundRun || !grant.searchIn) return;
+  const result = passageResult.safeParse(grant.results).data;
+  if (!result || result.scope !== grant.searchIn || !searchTools(result.scope).every(t => allowed(grant, t, true))) return;
+  if (result.hits.some(h => h.kind === 'page' ? result.scope === 'notebooks' : result.scope === 'pages')) return;
+  return result;
+}
+type Ref = z.infer<typeof hit>;
+
+const pageFilter = `g.space_id=$1 AND NOT g.is_template AND NOT g.working_copy AND NOT g.superseded
+  AND (g.release_id IS NULL OR g.edition_url IS NOT NULL)`;
+const pageVersion = "coalesce(g.release_id::text,'') || '/' || g.revision";
+const bookFilter = `n.space_id=$1 AND n.description IS DISTINCT FROM 'Deep research run' AND s.status='ready'`;
+const bookVersion = `md5(jsonb_build_array(n.id,n.title,s.id,s.name,c.heading,c.page_label,c.content)::text)`;
+const bookJoin = `JOIN sources s ON s.id=c.source_id AND s.notebook_id=c.notebook_id
+  JOIN notebooks n ON n.id=c.notebook_id`;
+
+// This path uses only local text. A search never calls an embedding service,
+// chat provider, desktop client or URL from a document. One hit per source.
+export async function findPassages(spaceId: string, scope: SearchIn, query: string) {
+  const hits = await q<Ref>(
+    `WITH candidates AS (
+       SELECT 'page' AS kind, g.id, g.id AS source, ${pageVersion} AS revision,
+         g.markdown AS body, g.title AS title, to_tsvector('english',left(g.title||' '||g.markdown,100000)) AS words
+       FROM guidance_pages g WHERE $4 AND ${pageFilter}
+       UNION ALL
+       SELECT 'notebook', c.id, s.id, ${bookVersion}, c.content, coalesce(c.heading,''), c.tsv
+       FROM chunks c ${bookJoin} WHERE $5 AND ${bookFilter}
+     ), matches AS (
+       SELECT DISTINCT ON (kind,source) kind, id, revision, body,
+         (CASE WHEN strpos(lower(body),lower($2))>0 THEN 2 ELSE 0 END
+          + CASE WHEN strpos(lower(title),lower($2))>0 THEN 1 ELSE 0 END
+          + coalesce(ts_rank_cd(words,search),0)) AS score
+       FROM candidates CROSS JOIN plainto_tsquery('english',$2) search
+       WHERE words @@ search OR strpos(lower(body),lower($2))>0 OR strpos(lower(title),lower($2))>0
+       ORDER BY kind,source,score DESC,id
+     ), best AS (
+       SELECT * FROM matches ORDER BY score DESC,kind,id LIMIT 5
+     )
+     SELECT kind,id,revision,greatest(1,coalesce(nullif(strpos(lower(body),lower($2)),0),
+       (SELECT min(nullif(strpos(lower(body),term),0)) FROM unnest($3::text[]) term),1)-85) AS start
+     FROM best ORDER BY score DESC,kind,id`,
+    [spaceId, keywords.parse(query), terms(query), scope !== 'notebooks', scope !== 'pages']);
+  return {
+    note: hits.length ? (hits.length === 1 ? 'Found one passage.' : `Found ${hits.length} passages.`) : 'No matching passages.',
+    results: passageResult.parse({ tool: 'find_passages', scope, hits }),
+  };
+}
+
+// The stored character offset leaves up to 85 characters before the match.
+// Prefer a nearby sentence or section break. Never interpret source markup.
+export function passageExcerpt(window: string, start: number, locator?: string) {
+  const chars = Array.from(window);
+  let excerpt = chars.slice(0, 340).join('');
+  if (start > 1) {
+    const lead = chars.slice(0, 85).join('');
+    const boundary = [...lead.matchAll(/\n+|[.!?]\s+/gu)].at(-1);
+    if (boundary) excerpt = excerpt.slice(boundary.index! + boundary[0].length);
+    else excerpt = '…' + excerpt.replace(/^\S*\s+/u, match => match.length <= lead.length ? '' : match);
+  }
+  if (chars.length > 340) {
+    const cut = excerpt.replace(/\s+\S{0,40}$/u, '');
+    excerpt = (cut || excerpt).trimEnd() + '…';
+  }
+  excerpt = excerpt.trim();
+  const first = /^#{1,6}[ \t]+([^\n]{1,160})\n+/u.exec(excerpt);
+  if (first) {
+    const heading = first[1].trim();
+    if (!locator) locator = heading;
+    if (locator === heading || locator.startsWith(heading + ' · ')) excerpt = excerpt.slice(first[0].length).trimStart();
+  }
+  return { excerpt, locator };
+}
+
+type Resolved = {
+  kind: Ref['kind']; id: string; title: string; sourceId?: string; source?: string;
+  locator?: string; edition?: string | null; excerpt: string;
+};
+export type Passage = Resolved | { kind: Ref['kind']; unavailable: true };
+export type Passages = { tool: 'find_passages'; hits: Passage[] };
+
+// Store positions and revisions, never copies of source text in work history.
+// Resolve all visible assignments together, with the same eligibility checks
+// as the initial search. Never substitute a new passage for an old one.
+export async function resolvePassages(spaceId: string, assignments: { id: string; results: Stored }[],
+  db: Pick<PoolClient, 'query'> = pool) {
+  const refs = assignments.flatMap(item => item.results.hits);
+  const rows = !refs.length ? [] : (await db.query<Resolved & { key: string; start: number }>(
+    `WITH refs AS (
+       SELECT DISTINCT * FROM jsonb_to_recordset($2::jsonb) r(kind text,id uuid,revision text,start int)
+     )
+     SELECT r.kind||r.id||r.revision||':'||r.start AS key, r.start,r.kind,g.id,g.title,g.edition_url AS edition,
+       NULL::uuid AS "sourceId",NULL::text AS source,NULL::text AS locator,
+       substr(g.markdown,r.start,341) AS excerpt
+     FROM refs r JOIN guidance_pages g ON r.kind='page' AND g.id=r.id
+     WHERE ${pageFilter} AND ${pageVersion}=r.revision
+     UNION ALL
+     SELECT r.kind||r.id||r.revision||':'||r.start,r.start,r.kind,n.id,n.title,NULL,s.id,s.name,
+       concat_ws(' · ',nullif(c.heading,''),nullif(c.page_label,'')),substr(c.content,r.start,341)
+     FROM refs r JOIN chunks c ON r.kind='notebook' AND c.id=r.id ${bookJoin}
+     WHERE ${bookFilter} AND ${bookVersion}=r.revision`, [spaceId, JSON.stringify(refs)])).rows;
+  const byRef = new Map(rows.map(({ key, start, locator, excerpt, ...match }) =>
+    [key, { ...match, ...passageExcerpt(excerpt, start, locator) }]));
+  return new Map(assignments.map(item => {
+    const hits = item.results.hits.map((ref): Passage =>
+      byRef.get(ref.kind + ref.id + ref.revision + ':' + ref.start) ?? { kind: ref.kind, unavailable: true });
+    return [item.id, { tool: 'find_passages' as const, hits }];
+  }));
+}
+
+export function passageText(result: Passages) {
+  return result.hits.map(item => {
+    if ('unavailable' in item) return 'Source changed or unavailable.';
+    const name = [item.title, item.source, item.locator].filter(Boolean).join(' · ');
+    return name + '\n' + item.excerpt.trim();
+  }).join('\n\n');
+}

@@ -12,6 +12,8 @@ describe('Ask about a source', () => {
     const edition = base + '/paths?path=' + other + '&edition=' + id;
     expect(selectionPath(id, page)).toBe(base + '/page/' + id);
     expect(selectionPath(id, book)).toBe(base + '/notebook/' + id);
+    expect(selectionPath(id, { ...book, sourceId: other })).toBe(base + '/notebook/' + id + '?source=' + other);
+    expect(selectionPath(id, { ...book, sourceId: '?source=outside' })).toBeUndefined();
     expect(selectionPath(id, { ...page, edition, changed: true })).toBe(edition);
     expect(selectionPath(other, { ...page, edition })).toBeUndefined();
     expect(selectionPath(id, { kind: 'notebook', unavailable: true })).toBeUndefined();

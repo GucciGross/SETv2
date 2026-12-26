@@ -483,6 +483,9 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     (await pageChoices()).find(c => c.id === target).pickup.id === enabled.id &&
     (await narrow('accept_handoff', { id: manual.id, version: manual.version, note: 'Skip', automatic: true })).isError &&
     (await send({ ...direct(enabled.id), requireMcpReply: undefined, questionSources: undefined })).status === 403);
+  check('a SET search never enters a desktop queue',
+    (await send({ ...direct(enabled.id), questionSources: undefined, searchIn: 'notebooks', instructions: 'returns' })).status === 403 &&
+    !(await watch()).items.length);
   const queued = direct(enabled.id);
   const jobId = (await send(queued)).json.result.id;
   const signal = await watch();

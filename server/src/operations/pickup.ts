@@ -130,6 +130,7 @@ export async function queuePickup(spaceId: string, userId: string, installation:
     if (row.queued) return { ok: true };
     if (row.state !== 'pending' || row.version !== request.version || row.detail.sources?.length)
       fail('Review the latest assignment before queueing.', 409);
+    if (row.detail.searchIn && row.pickup_mode !== 'set') fail('Choose Run in SET to retry this search.', 409);
     if (row.pickup_mode === 'set') await backgroundAccess(spaceId, userId, row, row.detail);
     await db.query('UPDATE agent_work SET pickup_id=$2, version=version+1, updated_at=now(), background_run=false, picked_at=NULL WHERE id=$1',
       [workId, request.pickupId]);
@@ -155,7 +156,7 @@ export async function watchPickup(c: Ctx, installationId: string | undefined) {
   const items = await q(
     `SELECT id, version FROM agent_work
      WHERE space_id=$1 AND sponsor=$2 AND recipient=$2 AND agent=$3 AND pickup_id=$4
-       AND creator IS NULL AND kind='handoff' AND state='pending'
+       AND creator IS NULL AND kind='handoff' AND state='pending' AND NOT (detail ? 'searchIn')
      ORDER BY due_at NULLS LAST, created_at, id LIMIT 1`,
     [...params, current.pickup_id]);
   return { ...target, enabled: true, resultLinks: true, items };

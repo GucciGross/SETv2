@@ -2,6 +2,7 @@ import { ContentError } from '../learning/editions.js';
 import {remoteMcp} from '../relay/dispatch.js';
 import {allowed,reviewable,tx} from '../operations/core.js';
 import { human } from './personal.js';
+import { passageText, readablePassages, resolvePassages, searchScope } from '../operations/passages.js';
 import { saveReplyDraft } from '../operations/reply-drafts.js';
 import { filters, listAssignments, mailboxFrom, mailboxWhere, markAssignment, summaryColumns } from '../operations/assignment-mailbox.js';
 import {opsUri,opsStamp} from '../operations/alerts.js';
@@ -387,7 +388,7 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
 }
 
 const sourceTools = ['get_agent_permissions', 'read_page', 'search_knowledge', ...assignmentTools];
-const backgroundTools = [...new Set([...sourceTools, ...Object.keys(shortcuts)])];
+const backgroundTools = [...new Set([...sourceTools, 'search_workspace', ...Object.keys(shortcuts)])];
 
 export async function mcpRoutes(app: FastifyInstance) {
   // ---- MCP endpoint (Streamable HTTP) ----
@@ -692,6 +693,7 @@ export async function mcpRoutes(app: FastifyInstance) {
         lastTask: tasks.some(t => t.tool === lastTask?.tool) ? lastTask : null,
         canCheck: permitted('get_agent_permissions'),
         canSuggest: permitted(stepToolName),
+        searchIn: pickup?.mode === 'set' && assignments.some(s => permitsPickup(row, s)) ? searchScope(row) : undefined,
       };
     });
     return { connections, mcpEnabled: config.mcpEnabled, background };
@@ -798,7 +800,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     const canDraft = role && await getRole(userId, spaceId, 'drafts');
     const rows = await q(
       `SELECT ${summaryColumns},
-              w.detail->>'instructions' AS instructions, w.detail->'results' AS results,
+              w.detail->>'instructions' AS instructions, w.detail->'results' AS results, w.detail->>'searchIn' AS "searchIn",
               a.pickup_mode, a.pickup_provider,
               CASE WHEN w.background_run AND w.state='pending' THEN 'interrupted'
                    WHEN w.picked_at IS NOT NULL THEN 'picked'
@@ -828,6 +830,10 @@ export async function mcpRoutes(app: FastifyInstance) {
     const links = requestId && rows[0]?.refs
       ? await questionLinks(spaceId, rows[0].refs, rows[0].versions) : undefined;
     const visible = rows.slice(0, limit);
+    const passages = await resolvePassages(spaceId, role ? visible.flatMap(row => {
+      const results = readablePassages(row);
+      return results ? [{ id: row.id, results }] : [];
+    }) : []);
     const resolved = visible.some(row => row.results) ? await resolveResults(spaceId, userId, visible) : undefined;
     const provider = visible.some(row => row.queueId && row.pickup_provider)
       ? (await backgroundDestination(spaceId, userId))?.info : null;
@@ -840,15 +846,20 @@ export async function mcpRoutes(app: FastifyInstance) {
         const canPickUp = canAssign && grants.some((scope: string) => permitsPickup(agent, scope) &&
           questionTools(refs ?? []).every(name => allowed(agent, name, true)));
         const plan = queueId && canPickUp && pickup_mode === 'set'
-          ? backgroundPlan({ instructions, questionSources: refs }) : null;
+          ? backgroundPlan({ instructions, questionSources: refs, searchIn: work.searchIn ?? undefined }) : null;
         const supported = !plan || (plan.tools.every(tool => allowed(agent, tool, true)) &&
           (plan.shortcut || provider?.id === pickup_provider));
+        const found = passages.get(work.id);
+        const showReply = !(work.state === 'pending' && !work.backgroundRun || work.state === 'cancelled' && work.backgroundRun);
+        const canCopy = !work.searchIn || work.replyDraft?.exists || found?.hits.some(hit => !('unavailable' in hit));
         return {
-          ...work, instructions, links, results: resolved?.get(work.id),
-          reply: (work.state === 'pending' && !work.backgroundRun) || (work.state === 'cancelled' && work.backgroundRun) ? null : reply,
-          request: work.native ? '' : workRequest(work.id, work.agentId), canAssign,
+          ...work, instructions, links, results: found ?? resolved?.get(work.id),
+          replyDraft: canCopy ? work.replyDraft : undefined,
+          reply: showReply ? found?.hits.length ? passageText(found) : work.searchIn && results && !found
+            ? 'Search results unavailable. Check agent access.' : reply : null,
+          request: work.native || work.searchIn ? '' : workRequest(work.id, work.agentId), canAssign,
           pickup: pickup === 'picked' || pickup === 'interrupted' || canPickUp ? pickup : null,
-          ...(queueId && canPickUp && supported && !links?.some(s => 'unavailable' in s || ('changed' in s && s.changed)) && {
+          ...(queueId && canPickUp && supported && (!work.searchIn || pickup_mode === 'set') && !links?.some(s => 'unavailable' in s || ('changed' in s && s.changed)) && {
             queueId, ...(plan && { queueInSet: true, queueProvider: plan.shortcut ? null : provider?.label }),
           }),
         };

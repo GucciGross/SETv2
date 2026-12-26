@@ -20,7 +20,7 @@ For server-run replies, choose **Assign to agent → Connect SET agent**. For a 
 
 Only the signed-in member can enable pickup. Never sign in, read credentials or turn on pickup on someone’s behalf.
 
-**Runs in SET** means the server handles that queue. The permission result shows `pickupMode: "set"` and omits `autoPickup`. Leave it to SET. Server jobs require no desktop listener. SET can check permissions, find pages, list tasks and suggest the next lesson. Custom replies use only the workspace provider the member confirmed. A personal Copilot login does not authorize background model use.
+**Runs in SET** means the server handles that queue. The permission result shows `pickupMode: "set"` and omits `autoPickup`. Leave it to SET. Server jobs require no desktop listener. SET can check permissions, find pages and passages, list tasks and suggest the next lesson. Only SET can process keyword searches or attach passage results. Leave these assignments in SET. Custom replies use only the workspace provider the member confirmed. A personal Copilot login does not authorize background model use.
 
 **Desktop clients** must see `pickupEnabled: true` before polling. This flag refers only to the client queue. For Codex CLI, the member chooses **Automatic pickup → Use a desktop app instead → Use desktop listener**. Download the listener and run the displayed command with Node 22. The terminal must stay open for this mode.
 

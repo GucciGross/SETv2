@@ -509,6 +509,33 @@ def exercise(browser, width, owner):
         button('Refresh').click()
         expect(main.get_by_role('link', name='Open My Tasks')).to_have_attribute('href', root + '/tasks')
         expect(results).to_have_count(0)
+        # Search results are literal text. Only validated local source IDs can become links.
+        literal = 'Inspect supplies <img src="https://example.invalid/">'
+        work[0].update(version=5, searchIn='workspace', instructions='supplies', reply=literal,
+                       results=dict(tool='find_passages', hits=[
+                           dict(kind='notebook', id=other, title='Lab notes', sourceId=lab, source='Desk', excerpt=literal),
+                           dict(kind='page', id=notice_id, title='Checklist', excerpt='Keep supplies dry.'),
+                           dict(kind='notebook', id=other, title='Wrong target', sourceId='../secret'),
+                           dict(kind='page', unavailable=True)]))
+        button('Refresh').click()
+        passages = main.get_by_role('list', name='Matching passages')
+        expect(passages.get_by_role('link', name='Notebook source Desk')).to_have_attribute(
+            'href', root + '/notebook/' + other + '?source=' + lab)
+        expect(passages.get_by_role('link', name='Page Checklist')).to_have_attribute('href', root + '/page/' + notice_id)
+        expect(passages.get_by_role('link')).to_have_count(2)
+        expect(passages.get_by_text('Source changed or unavailable.')).to_have_count(2)
+        expect(passages.locator('mark')).to_have_count(2)
+        expect(passages).to_contain_text(literal)
+        expect(passages.locator('img')).to_have_count(0)
+        button('Copy reply').click()
+        expect(main).to_contain_text('Copy the selected reply manually.')
+        assert page.evaluate('String(window.getSelection())') == literal
+        work[0].update(version=6, reply='No matching passages.', results=dict(tool='find_passages', hits=[]))
+        button('Refresh').click()
+        expect(main).to_contain_text('No matching passages.')
+        expect(passages).to_have_count(0)
+        expect(button('Copy reply')).to_have_count(0)
+        expect(button('Create private draft')).to_have_count(0)
     else:
         page.goto(base + root, wait_until='domcontentloaded')
         expect(main.get_by_role('navigation', name='Workspace shortcuts')).to_be_visible(timeout=30000)

@@ -9,6 +9,7 @@ import courier from '../scenery/courier.png';
 import { useCopyText } from './useCopyText';
 import { active, type Work } from './useAssignments';
 import Snippet from './Snippet';
+import PassageList from './PassageList';
 import { VisibleReply } from './WorkMarks';
 import SelectedSources from './SelectedSources';
 import LearningStepLink from '../LearningStepLink';
@@ -55,6 +56,8 @@ function Delivered({ item, reply, spaceId, refresh }: PromptProps & { reply: str
   const { results } = item;
   const { code, details, status, copy } = useCopyText(reply);
   const pages = results?.tool === 'list_pages' ? results.pages : undefined;
+  const passages = results?.tool === 'find_passages' ? results.hits : undefined;
+  const hasText = !item.searchIn || passages?.some(hit => !hit.unavailable);
   const lesson = results?.tool === 'get_next_learning_step';
   const current = lesson && results.current;
   const tasks = results?.tool === 'list_my_tasks' || (lesson && !current);
@@ -62,17 +65,18 @@ function Delivered({ item, reply, spaceId, refresh }: PromptProps & { reply: str
   return <div className="mt-3 rounded-xl bg-set-panel2/70 px-4 pb-4 pt-1 leading-relaxed [overflow-wrap:anywhere]">
     <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2 border-b border-dashed border-set-border pb-1">
       <p className="inline-flex min-h-11 items-center gap-2 font-semibold">
-        {lesson ? <GuideMark goal="study"/> : pages || tasks ? <GuideMark goal={pages ? 'read' : 'tasks'}/> :
+        {lesson ? <GuideMark goal="study"/> : pages || passages || tasks ? <GuideMark goal={pages || passages ? 'read' : 'tasks'}/> :
           <img src={courier} alt="" width={50} height={31} className="w-10 [image-rendering:pixelated]"/>}
-        Agent reply
+        {passages?.length ? 'Passages' : 'Agent reply'}
       </p>
-      <button type="button" className="inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline"
+      {hasText && <button type="button" className="inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline"
         onClick={copy} aria-label="Copy reply">
         {status === 'copied' ? <Check size={16} aria-hidden/> : <Copy size={16} aria-hidden/>}
         <span aria-live="polite">{status === 'copied' ? 'Copied' : 'Copy reply'}</span>
-      </button>
+      </button>}
     </div>
-    {spaceId && (current || pages?.length) ? <>
+    {spaceId && (current || pages?.length || passages?.length) ? <>
+      {!!passages?.length && <PassageList hits={passages} spaceId={spaceId} query={item.instructions}/>}
       {current && <>
         <LearningStepLink spaceId={spaceId} result={current}/>
         <Link to={'/app/space/' + spaceId + '/tasks'}
@@ -93,7 +97,7 @@ function Delivered({ item, reply, spaceId, refresh }: PromptProps & { reply: str
             : <span className="block py-3 text-set-dim">Page unavailable</span>}</li>;
         })}
       </ul>}
-      <details ref={details}>
+      <details ref={details} hidden={!!passages && status !== 'manual'}>
         <summary className="min-h-11 cursor-pointer py-3 text-set-dim">Original reply</summary>
         {original}
       </details>
@@ -102,8 +106,13 @@ function Delivered({ item, reply, spaceId, refresh }: PromptProps & { reply: str
       className="mt-1 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
       Open My Tasks <ArrowRight size={16} aria-hidden/>
     </Link>}
-    {item.replyDraft && <div className="mt-2 border-t border-dashed border-set-border">
+    {(item.replyDraft || item.searchIn && item.canAssign) && <div className="mt-2 flex flex-wrap items-center gap-x-5 border-t border-dashed border-set-border">
       <ReplyDraft spaceId={spaceId} item={item} refresh={refresh}/>
+      {item.searchIn && item.canAssign && <Link className="mt-2 inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline"
+        to={'/app/space/' + spaceId + '/inbox?view=agents&new=1'}
+        state={{ refine: { spaceId, agentId: item.agentId, requestId: item.requestId } }}>
+        Refine search <ArrowRight size={16} aria-hidden/>
+      </Link>}
     </div>}
     {status === 'manual' && <p className="mt-2 text-set-dim" role="status">Copy the selected reply manually.</p>}
   </div>;
@@ -157,7 +166,7 @@ export function AgentPrompt({ item, spaceId, refresh }: PromptProps) {
   if (!active(item) || item.canAssign === false) return null;
   if (item.pickup === 'background') return <p role="status" className="mt-3">Queued in SET. You can close this tab.</p>;
   if (item.backgroundRun && item.state === 'accepted') return null;
-  if (item.native) return item.queueId ? <QueueAssignment item={item} spaceId={spaceId} refresh={refresh}/> :
+  if (item.native || item.searchIn) return item.queueId ? <QueueAssignment item={item} spaceId={spaceId} refresh={refresh}/> :
     <p className="mt-3 text-set-dim">Check Automatic pickup or start a new assignment.</p>;
   const prompt = <Snippet preview label="Copy agent prompt" value={item.request}/>;
   if (item.state === 'pending' && ((item.pickup && item.pickup !== 'interrupted') || item.queueId)) return <div className="mt-3">
@@ -182,7 +191,7 @@ export function AgentPrompt({ item, spaceId, refresh }: PromptProps) {
 }
 
 export default function AssignmentDetails({ item, canPrompt, agent, spaceId, refresh }: PromptProps & { canPrompt: boolean; agent?: string }) {
-  const instructions = item.instructions !== item.summary && <p className="mt-2 whitespace-pre-wrap">{item.instructions}</p>;
+  const instructions = !item.searchIn && item.instructions !== item.summary && <p className="mt-2 whitespace-pre-wrap">{item.instructions}</p>;
   return <div className="text-sm [overflow-wrap:anywhere]">
     <AgentReply item={item} spaceId={spaceId} refresh={refresh}/>
     <SelectedSources sources={item.links} agent={canPrompt && item.state === 'completed' ? agent : undefined}/>

@@ -6,6 +6,7 @@ import { acceptsMcpWork, permitsPickup, resultLinks, verifyPickup, watchPickup }
 import { questionSources, questionTools, bindQuestionSources, questionLinks } from '../mcp/question-sources.js';
 import { getRole } from '../lib/http.js';
 import { backgroundAccess } from './background-access.js';
+import { searchIn } from './passages.js';
 import { assertEdit } from '../spaces/resource-rules.js';
 import { batch, restore } from './documents.js';
 import {
@@ -91,7 +92,7 @@ async function create(
   agent: string | null,
   due: string,
   detail: z.infer<typeof target> | {
-    instructions: string; sources: z.infer<typeof references>;
+    instructions: string; sources: z.infer<typeof references>; searchIn?: z.infer<typeof searchIn>;
     questionSources?: z.infer<typeof questionSources>; questionVersions?: Record<string, string>;
   },
 ) {
@@ -132,6 +133,8 @@ async function create(
          WHERE id=$1 AND space_id=$2 AND user_id=$3 AND pickup_id=$4 AND revoked_at IS NULL FOR SHARE`,
         [agent, c.spaceId, c.userId, a.pickupId]);
       if (!current) fail('Pickup settings changed. Refresh the connection before assigning.', 409);
+      if ('searchIn' in detail && detail.searchIn && current.pickup_mode !== 'set')
+        fail('Choose Run in SET to find passages.', 403);
       if (current.pickup_mode === 'set' && 'instructions' in detail)
         await backgroundAccess(c.spaceId, c.userId, current, detail);
     }
@@ -188,7 +191,7 @@ async function nextAssignment(c: Ctx, skip: number) {
        FROM agent_work w
       WHERE space_id=$1 AND sponsor=$2 AND recipient=$2 AND agent=$3
         AND creator IS NULL AND kind='handoff' AND state IN ('pending','accepted','running')
-        AND NOT w.background_run AND NOT EXISTS (SELECT 1 FROM workspace_agents a
+        AND NOT w.background_run AND NOT (w.detail ? 'searchIn') AND NOT EXISTS (SELECT 1 FROM workspace_agents a
           WHERE a.id=w.agent AND a.pickup_id=w.pickup_id AND a.pickup_mode='set')
       ORDER BY (state='pending'),due_at NULLS LAST,created_at,id LIMIT 1`,
     [c.spaceId, c.userId, installation.id],
@@ -216,6 +219,7 @@ export async function transition(
   const work = await readWork(c, a.id);
   if (a.action !== 'complete' && a.deliverables)
     fail('Attach deliverables when completing the handoff.', 400);
+  if (work.detail.searchIn && a.action !== 'cancel') fail('Only SET can handle this search.', 403);
   if (work.kind !== 'handoff' || work.version !== a.version) fail('Refresh the handoff before changing it.');
   if (a.results && (a.action !== 'complete' || !work.pickedAt || work.state !== 'accepted' ||
       !actor(c)?.tokenId || work.detail.questionSources || work.detail.sources?.length))
@@ -369,6 +373,7 @@ export const workTools = [
       recipientId: id,
       agentId: id.optional(),
       pickupId: id.optional().describe('Current pickup setting from your own Connections. Omit for manual pickup.'),
+      searchIn: searchIn.optional().describe('Personal Run in SET only. Search locally using the instructions as keywords. Never sends the query to a model.'),
       questionSources: questionSources.optional().describe('Personal source questions only. Require one connected agent with read access to all listed sources and permission to reply.'),
       requireMcpReply: z.literal(true).optional().describe('For a personal handoff to your own connected MCP agent. Verify it can read and answer the assignment.'),
       dueAt: z.string().datetime(),
@@ -377,6 +382,8 @@ export const workTools = [
     },
     async (a, c) => {
       let selected = null;
+      if (a.searchIn && (!a.pickupId || !a.requireMcpReply || a.questionSources || a.sources.length))
+        fail('Local search needs a personal SET queue without attachments.', 403);
       if (a.pickupId && (!a.requireMcpReply || a.sources.length))
         fail('Choose a personal assignment with no extra attachments for automatic pickup.', 403);
       if (a.questionSources && !a.requireMcpReply) fail('Source questions need a connected agent that can reply.', 403);
@@ -418,6 +425,7 @@ export const workTools = [
       return create(c, a, 'handoff', a.recipientId, a.agentId ?? null, a.dueAt, {
         instructions: a.instructions,
         sources: a.sources,
+        ...(a.searchIn && { searchIn: a.searchIn }),
         ...selected,
       });
     },

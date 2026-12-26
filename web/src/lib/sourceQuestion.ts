@@ -20,14 +20,17 @@ export function questionSource(current: QuestionSource, value: unknown) {
 }
 
 export type Selection = { kind: 'page' | 'notebook'; unavailable: true } |
-  QuestionSource & { unavailable?: never; edition?: string | null; changed?: boolean };
+  QuestionSource & { unavailable?: never; edition?: string | null; changed?: boolean; sourceId?: string };
 
 // Only the server's structured selection can produce a link. The agent's
 // free-form reply and any URLs it contains remain plain text.
 export function selectionPath(spaceId: string, source: Selection) {
   if (source.unavailable || !z.uuid().safeParse(spaceId).success || !z.uuid().safeParse(source.id).success) return;
   const root = '/app/space/' + spaceId;
-  if (source.kind === 'notebook') return root + '/notebook/' + source.id;
+  if (source.kind === 'notebook') {
+    if (source.sourceId != null && !z.uuid().safeParse(source.sourceId).success) return;
+    return root + '/notebook/' + source.id + (source.sourceId ? '?source=' + source.sourceId : '');
+  }
   if (source.kind !== 'page') return;
   if (source.edition == null) return root + '/page/' + source.id;
   const prefix = root + '/paths?path=';

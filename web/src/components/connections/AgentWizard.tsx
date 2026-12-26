@@ -23,7 +23,9 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list, startAs
   const { state } = useLocation();
   const returning = useRef(startAssignment && state?.reviewPickup === true);
   const assigned = startAssignment ? null : params.get('assigned');
-  const [selected, select] = useState(assigned ?? '');
+  const searchAgent = startAssignment && state?.refine?.spaceId === spaceId && typeof state.refine.agentId === 'string'
+    ? state.refine.agentId : '';
+  const [selected, select] = useState(assigned ?? searchAgent);
   const [adding, setAdding] = useState<{ ids: string[]; replies?: boolean }>();
   const [watchUntil, watch] = useState(0);
   const [expired, setExpired] = useState(false);

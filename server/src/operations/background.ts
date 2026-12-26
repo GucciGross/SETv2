@@ -2,12 +2,12 @@ import type { PoolClient } from 'pg';
 import { config } from '../config.js';
 import { pool } from '../db.js';
 import { hash, tx } from './core.js';
-import { backgroundAccess, type Detail } from './background-access.js';
+import { backgroundAccess, stoppedAssignment, type Detail } from './background-access.js';
 import { evidenceFor, modelReply, NeedsReview, shortcutReply, type Reply } from './background-replies.js';
+import { findPassages } from './passages.js';
 import { permitsPickup } from './pickup.js';
 
 type Job = { id: string; agent: string; space: string; sponsor: string; version: number; summary: string; detail: Detail };
-const interrupted = 'SET stopped before confirming a reply. Review the assignment before retrying. A model request may have been billed.';
 
 // Commit the claim before doing any work. The installation lock serializes
 // switches and keeps two replicas from claiming two jobs for the same agent.
@@ -48,7 +48,7 @@ async function verify(job: Job, db?: PoolClient) {
        ${db ? 'FOR UPDATE OF a,w' : ''}`, [job.id, job.version, job.space, job.sponsor, job.agent]);
   if (!grant || !permitsPickup(grant, grant.scope)) throw new NeedsReview('Pickup or access changed. Check the connection before retrying.');
   const access = await backgroundAccess(job.space, job.sponsor, grant, job.detail)
-    .catch(() => { throw new NeedsReview('Check agent access and the workspace AI provider before retrying.'); });
+    .catch(() => { throw new NeedsReview(stoppedAssignment(job.detail, true)); });
   return { grant, ...access };
 }
 
@@ -65,26 +65,28 @@ async function release(job: Job, reason: string) {
 
 async function recover() {
   const { rows } = await pool.query<Job>(
-    `SELECT id,agent,space_id AS space,sponsor,version FROM agent_work
+    `SELECT id,agent,space_id AS space,sponsor,version,detail FROM agent_work
      WHERE background_run AND state='accepted' AND updated_at < now()-interval '2 minutes'
      ORDER BY updated_at LIMIT 20`);
-  for (const job of rows) await release(job, interrupted);
+  for (const job of rows) await release(job, stoppedAssignment(job.detail));
 }
 
 async function answer(job: Job, signal: AbortSignal) {
   const { grant, plan } = await verify(job);
   let reply: Reply;
   let evidenceId: string | undefined;
-  if (plan.shortcut) {
+  if (plan.shortcut === 'find_passages') {
+    reply = await findPassages(job.space, plan.scope, job.detail.instructions);
+  } else if (plan.shortcut) {
     reply = await shortcutReply(plan.shortcut, job.space, job.sponsor, grant);
   } else {
     const evidence = await evidenceFor(job.space, plan.refs, job.summary, job.detail);
     evidenceId = hash(evidence);
     const { target } = await verify(job);
-    if (!target || signal.aborted) throw new NeedsReview(interrupted);
+    if (!target || signal.aborted) throw new NeedsReview(stoppedAssignment(job.detail));
     reply = await modelReply(target.provider, job.detail.instructions, evidence, signal);
   }
-  if (signal.aborted) throw new NeedsReview(interrupted);
+  if (signal.aborted) throw new NeedsReview(stoppedAssignment(job.detail));
   await tx(async db => {
     await verify(job, db);
     if (evidenceId && hash(await evidenceFor(job.space, plan.refs, job.summary, job.detail)) !== evidenceId)
@@ -103,7 +105,7 @@ export async function runBackgroundJob(shutdown: AbortSignal) {
   try {
     await answer(job, AbortSignal.any([shutdown, AbortSignal.timeout(90_000)]));
   } catch (error) {
-    await release(job, error instanceof NeedsReview ? error.message : interrupted);
+    await release(job, error instanceof NeedsReview ? error.message : stoppedAssignment(job.detail));
   }
   return true;
 }

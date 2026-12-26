@@ -3,6 +3,7 @@ import { getRole } from '../lib/http.js';
 import { workspaceDestination } from '../llm/destination.js';
 import { questionSources, questionTools } from '../mcp/question-sources.js';
 import { allowed, fail } from './core.js';
+import { keywords, searchIn, searchTools, type SearchIn } from './passages.js';
 
 // An exact shortcut is a fixed read, never a model-selected tool. A modified
 // request requires separate provider consent, even if the title is unchanged.
@@ -15,6 +16,7 @@ export const shortcuts = {
 
 export type Detail = {
   instructions: string;
+  searchIn?: SearchIn;
   sources?: unknown[];
   questionSources?: unknown;
   questionVersions?: Record<string, string>;
@@ -23,9 +25,26 @@ export type Detail = {
 export function backgroundPlan(detail: Detail) {
   if (!detail.instructions?.trim() || detail.sources?.length) fail('Check the instructions and attachments.', 400);
   const refs = detail.questionSources ? questionSources.parse(detail.questionSources) : [];
+  if (detail.searchIn !== undefined) {
+    if (refs.length || !keywords.safeParse(detail.instructions).success)
+      fail('Enter 2–120 characters to search SET. Leave attachments off this assignment.', 400);
+    const scope = searchIn.parse(detail.searchIn);
+    return { shortcut: 'find_passages' as const, refs, scope, tools: searchTools(scope) };
+  }
   const shortcut = !refs.length ? (Object.keys(shortcuts) as (keyof typeof shortcuts)[])
     .find(name => shortcuts[name] === detail.instructions) : undefined;
   return { shortcut, refs, tools: shortcut ? [shortcut] : questionTools(refs) };
+}
+
+// Recovery has the original request, but today's permissions or provider
+// may have changed. Warn about costs only when a model could have run.
+export function stoppedAssignment(detail: Detail, access = false) {
+  let local = false;
+  try { local = !!backgroundPlan(detail).shortcut; } catch { /* Unknown request. Keep the cost warning. */ }
+  if (access) return local ? 'Check the agent’s permissions before retrying.'
+    : 'Check agent access and the workspace AI provider before retrying.';
+  return local ? 'SET stopped before finishing. Retry the assignment.'
+    : 'SET stopped before confirming a reply. A model request may have been billed. Review the assignment before retrying.';
 }
 
 export type ProviderChoice = { id: string; label: string };

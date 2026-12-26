@@ -2,11 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { backgroundPlan, shortcuts } from '../src/operations/background-access.js';
+import { backgroundPlan, shortcuts, stoppedAssignment } from '../src/operations/background-access.js';
 import { modelReply, NeedsReview, shortcutReply } from '../src/operations/background-replies.js';
+import { passageExcerpt, readablePassages, searchScope } from '../src/operations/passages.js';
 import { backgroundOptions, pickupOptions, pickupState } from '../src/operations/pickup.js';
 
-test('only the four exact task buttons are model-free, including the server-only lesson link', () => {
+test('only the four exact task prompts run as fixed reads, including the server-only lesson link', () => {
   const ui = readFileSync(new URL('../../web/src/components/connections/AssignedWork.tsx', import.meta.url), 'utf8');
   const buttons = Object.fromEntries([...ui.matchAll(/tool: '([^']+)', label: '[^']+',\s+text: '([^']+)'/g)]
     .map(([, name, text]) => [name, text]));
@@ -22,6 +23,56 @@ test('only the four exact task buttons are model-free, including the server-only
     assert.throws(() => backgroundPlan({ instructions, questionSources: [{ kind: 'url', id: randomUUID() }] }));
   }
   assert.throws(() => backgroundPlan({ instructions: ' ' }));
+});
+
+test('interrupted local reads never show a provider or billing warning', () => {
+  for (const instructions of Object.values(shortcuts)) {
+    assert.doesNotMatch(stoppedAssignment({ instructions }), /billed|model/i);
+    assert.doesNotMatch(stoppedAssignment({ instructions }, true), /provider/i);
+    assert.match(stoppedAssignment({ instructions: instructions + ' Shorten this.' }), /billed/);
+    assert.match(stoppedAssignment({ instructions, questionSources: [{ kind: 'page', id: randomUUID() }] }), /billed/);
+  }
+  assert.doesNotMatch(stoppedAssignment({ instructions: 'books', searchIn: 'pages' }), /billed|model/i);
+});
+
+test('keyword searches require a typed scope and all of its read permissions', () => {
+  const forPages = { policy: 'granted', allowed_tools: ['search_workspace', 'read_page'] };
+  const forBooks = { policy: 'granted', allowed_tools: ['search_workspace', 'search_knowledge'] };
+  assert.equal(searchScope({ policy: 'granted' }), 'workspace');
+  assert.equal(searchScope(forPages), 'pages');
+  assert.equal(searchScope(forBooks), 'notebooks');
+  assert.equal(searchScope({ policy: 'granted', allowed_tools: ['read_page', 'search_knowledge'] }), undefined);
+  assert.equal(searchScope({ policy: 'paused' }), undefined);
+  assert.equal(backgroundPlan({ instructions: 'Find passages' }).shortcut, undefined);
+  const local = backgroundPlan({ instructions: 'Find passages', searchIn: 'workspace' });
+  assert.equal(local.shortcut, 'find_passages');
+  assert.deepEqual(local.tools, ['search_workspace', 'read_page', 'search_knowledge']);
+  for (const instructions of ['a', '...', 'a'.repeat(121), 'text\nnew request'])
+    assert.throws(() => backgroundPlan({ instructions, searchIn: 'pages' }));
+  assert.throws(() => backgroundPlan({ instructions: 'returns', searchIn: 'notebooks',
+    questionSources: [{ kind: 'page', id: randomUUID() }] }));
+  const result = { policy: 'granted', searchIn: 'pages', backgroundRun: true,
+    results: { tool: 'find_passages', scope: 'pages', hits: [
+      { id: randomUUID(), kind: 'page', revision: 'test revision', start: 1 },
+    ] } };
+  assert.deepEqual(readablePassages(result), result.results);
+  assert.equal(readablePassages({ ...result, ...forBooks }), undefined);
+  assert.equal(readablePassages({ ...result, backgroundRun: false }), undefined);
+  assert.equal(readablePassages({ ...result, searchIn: 'workspace' }), undefined);
+  assert.equal(readablePassages({ ...result, results: { ...result.results, url: 'https://example.invalid' } }), undefined);
+});
+
+test('passages keep sentence boundaries, location and literal text', () => {
+  const body = 'Put the book on the holds shelf.';
+  assert.equal(passageExcerpt('hboard before placing it on the cart. ' + body, 20).excerpt, body);
+  assert.equal(passageExcerpt('## Holds\n' + body, 1).locator, 'Holds');
+  assert.equal(passageExcerpt('# Holds\n' + body, 1, 'Holds · p.1').excerpt, body);
+  assert.equal(passageExcerpt('unchanged <img src="https://example.invalid">', 1).excerpt,
+    'unchanged <img src="https://example.invalid">');
+  assert.equal(passageExcerpt('test '.repeat(80), 1).excerpt.endsWith('test…'), true);
+  const unicode = passageExcerpt('📕'.repeat(350), 2).excerpt;
+  assert.equal(Array.from(unicode).length, 342);
+  assert.ok(unicode.startsWith('…📕') && unicode.endsWith('📕…'));
 });
 
 test('a server queue cannot inherit client liveness, a different model or an unchecked generation', () => {

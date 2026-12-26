@@ -6,9 +6,10 @@ import { nextLearningStep } from '../team/next-learning.js';
 import { listMyTasks } from '../team/tasks.js';
 import { allowed } from './core.js';
 import type { shortcuts, Detail } from './background-access.js';
+import type { passageResult } from './passages.js';
 import type { resultLinks, learningResult } from './pickup.js';
 
-export type Reply = { note: string; results?: z.infer<typeof resultLinks | typeof learningResult> };
+export type Reply = { note: string; results?: z.infer<typeof resultLinks | typeof learningResult | typeof passageResult> };
 // Only messages created here are safe to show in an assignment. Upstream
 // errors, stack traces and partial answers can contain private data.
 export class NeedsReview extends Error {}

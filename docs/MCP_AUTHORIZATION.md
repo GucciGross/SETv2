@@ -39,6 +39,10 @@ Editors and owners with MCP access can get replies while the browser is closed. 
 2. Choose **Find pages**. SET lists up to five top-level pages without reading their contents.
 3. Open **Inbox → Agent work**. Look for **Picked up by SET**. Open a page from the reply.
 
+For a specific topic, enter keywords and choose **Find passages**. SET searches current pages and ready notebook sources. It returns up to five results, one per page or source. Open a title to read the source. If the content changed, use **Refine search** to check the latest version.
+
+The keywords stay in the assignment. SET runs this search locally even when you’ve enabled a model. The search field reflects the agent’s access. It requires `search_workspace` and at least one of `read_page` or `search_knowledge`.
+
 **Prioritize my tasks**, **Check access** and **Next lesson** also run without a model. **Next lesson** needs Learning Paths. Opening the suggestion does not complete it. Check **My Tasks** for procedure updates.
 
 For an existing MCP installation, select it under **Connections → Agents**. Open **Automatic pickup** and choose **Run in SET**. The connection needs Read and reply access, permission checks and the five assignment tools. SET handles new assignments within those permissions. It cannot launch a closed desktop app. Clear **Run in SET** on an assignment to leave it for your own app.

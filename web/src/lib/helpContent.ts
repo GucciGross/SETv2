@@ -51,7 +51,9 @@ Press **Ctrl+K** or **⌘ K**, or use the search icon. Search for **onboarding**
 
 Choose **Assign to agent → Connect SET agent** on Home or in Inbox. Editors and owners with MCP access can start **Find pages**, **Prioritize my tasks** or **Check access** in one click. **Next lesson** appears when Learning Paths is on. Check **My Tasks** for procedure updates.
 
-SET can read and reply while the server stays online. You can close your browser. No listener, terminal or AI provider is needed for these tasks.
+To search by keyword, choose **Find passages**. Open a result to read the source. **Refine search** lets you edit the keywords before sending a new search.
+
+These tasks run without a listener, terminal or AI provider. You can close your browser while the SET server stays online.
 
 For custom replies, choose the workspace model when connecting or under **Automatic pickup**. Instructions and selected sources go to that provider. Charges may apply. Your personal Copilot sign-in is separate.
 

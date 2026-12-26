@@ -36,6 +36,15 @@
 }
 .set-pickup-examples .set-guide-mark { width: 2.25rem; height: 2.25rem; }
 
+.set-passage-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: end;
+}
+.set-passage-search label { flex: 2 0 min(12rem, 100%); min-width: 0; }
+.set-passage-search button { flex: 1 0 auto; }
+.set-passage-search p { flex-basis: 100%; }
 .set-pickup-tasks {
   display: grid;
   gap: .625rem;
