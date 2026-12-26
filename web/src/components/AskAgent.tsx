@@ -66,6 +66,7 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
   const ready = data?.copilot === 'personal' || data?.copilot === 'workspace';
   const busy = copilot?.sending || (copilot && copilot.state !== 'idle');
   const connected = data?.mcp === 'enabled' && data.clients?.length > 0;
+  const Alternatives = canAssign && agents.some(a => a.pickup?.mode === 'set') ? 'details' : 'div';
 
   // Keep a composed question in this tab while the user configures access.
   // No question text is stored locally or placed in the settings URL.
@@ -124,7 +125,8 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
           <p className="mt-1 text-set-dim">Previewing this step keeps it in SET. For procedure checks and recurring training, open{' '}
             <Link to={base + '/tasks'} className="font-medium underline">My Tasks</Link>.</p>
         </section>}
-        <div hidden={tracking && canAssign}>
+        <Alternatives hidden={tracking && canAssign}>
+        {Alternatives === 'details' && <summary className="min-h-11 cursor-pointer py-3 font-medium">Other ways to ask</summary>}
         {source ? <>
           {data.mcp === 'enabled' && !canAssign && <p className="mb-2 text-set-dim">
             {connected ? <>Paste into <strong className="text-set-text">{data.clients.join(' or ')}</strong> using its {workspace} connection. </> : null}
@@ -149,7 +151,7 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
           </Link>}
         </section>}
         {data.mcp === 'enabled' && <section aria-label="Connected agents" className={ready ? 'mt-4 border-t border-set-border pt-4' : ''}>
-          {connected ? <>
+          {connected || canAssign ? <>
             {!source && <><h3 className="font-semibold">Use a connected agent</h3>
             <p className="mt-1 text-set-dim">Copy the question into {data.clients.join(' or ')}. Choose the SET connection for {workspace}. The app can read the result using its existing permissions.</p></>}
             <Link {...setup} to={base + '/settings?tab=mcp&connect=access'} className="inline-flex min-h-11 items-center gap-2 font-medium hover:underline">Review access <SetupIcon size={15} aria-hidden/></Link>
@@ -160,7 +162,7 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
         {source && ((!connected && data.mcp === 'enabled') || (!ready && data.copilot !== 'denied')) &&
           <p className="mt-1 text-xs text-set-dim">Setup opens in a new tab. Return here to keep your question.</p>}
         {!source && !ready && !connected && <p className="mt-2 text-set-dim">You can keep learning in SET without connecting an agent.</p>}
-        </div>
+        </Alternatives>
       </>)}
     </div>
   </dialog>;

@@ -47,9 +47,17 @@ Press **Ctrl+K** or **⌘ K**, or use the search icon. Search for **onboarding**
     id: 'mcp',
     title: 'Connect an agent',
     md: `
+### Run in the background
+
+Choose **Assign to agent → Connect SET agent** on Home or in Inbox. Editors and owners with MCP access can start **Find pages**, **Prioritize my tasks** or **Check access** in one click. **Next lesson** appears when Learning Paths is on. Check **My Tasks** for procedure updates.
+
+SET can read and reply while the server stays online. You can close your browser. No listener, terminal or AI provider is needed for these tasks.
+
+For custom replies, choose the workspace model when connecting or under **Automatic pickup**. Instructions and selected sources go to that provider. Charges may apply. Your personal Copilot sign-in is separate.
+
 ### Connect over MCP
 
-1. Choose **Connections → Agents**. Keep **Check access only** for the first request.
+1. Choose **Connections → Agents → Connect an MCP app**. Keep **Check access only** for the first request.
 2. Select **Copy setup request** and paste it into your agent. For manual setup, pick an app under **Setup method**.
 3. Sign in yourself. Check the app, return address and workspace. Start with **Read only** and leave private drafts off.
 4. Match the installation ID from \`get_agent_permissions\` to **My access**. If you have several connections with the same name, check the ID before you use one.
@@ -64,13 +72,15 @@ Choose the connected app and a task under **Quick task**. Select **Copy task req
 
 Editors and owners can use **Set up replies** on a read-only connection. For a new agent, choose **Set up replies in SET** under **First task**. Choose **Read and reply** at sign-in to allow answers without page edits.
 
-Choose **Assign to agent** on Home or in Inbox. If available, **Can you edit pages?** fills in a draft. Choose **Ask about sources** for a page or notebook. Check the recipient, instructions and due time before sending.
+Choose **Assign to agent** on Home or in Inbox. Use **Ask about sources** for a page or notebook. Check the recipient, provider and due time before sending.
 
-If you signed in again, check the installation ID in **My access**. Older connections stay active until you disconnect them.
+On a connected app, choose **Automatic pickup → Run in SET** to use the server. SET uses that connection’s permissions. Clear **Run in SET** for a manual request. You can queue an older assignment from its Inbox entry.
 
-For automatic replies, open **Automatic pickup** on the connection. Turn it on, download the listener and run the command with Node 22 on the computer where Codex CLI connects to SET. Leave the terminal open. Wait for **Listening**. Your agent can send instructions and selected sources to its model. Usage limits and fees may apply.
+If a job stops, read the reason under **Needs attention**. Review the sources and any provider charges before selecting **Retry in SET**. Changing pickup settings stops queued work and discards unfinished server replies.
 
-Clear **Use automatic pickup** for a manual request. Choose **Queue for pickup** on an earlier assignment to start just that one. If the listener stops, restart it or use **Pick up manually → Copy agent prompt**. Turning pickup off keeps queued work manual.
+To run work in Codex CLI instead, select **Use a desktop app instead → Use desktop listener**. Download the listener and run the command with Node 22 on the computer where Codex connects to SET. Keep the terminal open. Wait for **Listening**. The desktop model may receive instructions and selected sources. Usage limits and fees may apply.
+
+If the listener stops, restart it or use **Pick up manually → Copy agent prompt**. Review older installations in **My access**.
 
 Open **Inbox → Agent work** to read a reply or **Cancel assignment**. Cancellation can’t undo work already started. If sending fails, retry the same assignment.
 
@@ -301,7 +311,7 @@ If you can add sources, upload PDFs, Markdown or text, or paste a transcript. On
 
 On a saved page or in a notebook with searchable sources, select **Ask an agent**. Choose **Explain**, **Checklist** or **Quiz me**. Give the notebook a topic, or leave a page question blank to cover its main points.
 
-For an explanation or checklist, editors and owners can assign the question to a connected agent with source and reply access. Check the recipient, due time and **Preview assignment** first. Keep **Use automatic pickup** checked to start with a connected listener. For manual pickup, choose **Copy agent prompt**.
+For an explanation or checklist, editors and owners can assign the question to an agent with source and reply access. Check the recipient, due time and **Preview assignment** first. The SET agent needs a confirmed workspace model. For a desktop client, use its listener or **Copy agent prompt**.
 
 Read the reply here or in **Inbox → Agent work**. Use **Selected sources** to check the answer. Page links open the current version or approved edition. A changed page carries a notice.
 

@@ -56,6 +56,8 @@ test('listener identity, explicit opt-in and fresh activity are separate', async
   assert.deepEqual(await identify(client().call, agentId), session);
   for (const change of [{ id: randomUUID() }, { canReceiveHandoffs: false }, { pickupEnabled: false }, { autoPickup: undefined }])
     await assert.rejects(identify(client(question, { get_agent_permissions: { ...grant, ...change } }).call, agentId));
+  await assert.rejects(identify(client(question, { get_agent_permissions: { ...grant, pickupMode: 'set' } }).call, agentId),
+    /SET is handling pickup/);
   assert.equal(pickupState({ pickup_id: null, pickup_seen_at: new Date() }), null);
   assert.equal(pickupState({ pickup_id: id, pickup_seen_at: new Date(Date.now() - 60_000) })?.listening, false);
   assert.equal(pickupState({ pickup_id: id, pickup_seen_at: new Date() })?.listening, true);

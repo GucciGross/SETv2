@@ -23,6 +23,7 @@ const connection = 'Check your SET sign-in, installation ID and Read and reply a
 export async function identify(call, agentId) {
   const p = await call('get_agent_permissions', {});
   if (!uuid(agentId) || agentId !== p?.id || !uuid(p.workspaceId)) throw new Stop('Wrong SET installation. Check the command in Connections.');
+  if (p.pickupMode === 'set') throw new Stop('SET is handling pickup for this connection. No listener needed.');
   if (!p.canReceiveHandoffs || p.autoPickup?.arguments?.installationId !== agentId) throw new Stop(connection);
   if (!p.pickupEnabled) throw new Stop('Automatic pickup is off. Turn it on in Connections.');
   return { agentId, workspaceId: p.workspaceId };

@@ -76,9 +76,23 @@ def test(browser):
                 return r.fulfill(status=503)
             entry = {'id': installation, 'name': 'Personal script', 'installedAt': expires, 'apiExpiresAt': expires,
                      'apiScopes': ['tools:call'], 'apiTools': ['get_agent_permissions'], 'policy': 'granted'}
-            return r.fulfill(json={'mcpEnabled': True, 'connections': agents + ([entry] if state['active'] else [])})
+            return r.fulfill(json={'mcpEnabled': True, 'connections': agents + ([entry] if state['active'] else []),
+                                   'background': state.get('background')})
+        if path == mine + '/background':
+            assert req.method == 'POST' and state['background']
+            assert req.post_data_json == {'providerConfirmation': state['background']['provider']['id']}
+            if not agents:
+                agents.append(dict(agent(7), name='SET agent', native=True, mcpScope=None, permissionCheck=None,
+                                   canAssign=True, canPickUp=True, questionKinds=['page'],
+                                   pickup=dict(mode='set', listening=False, id=generation, provider='model.example')))
+                return r.abort()  # Connection was saved. No second installation should be created.
+            return r.fulfill(json=dict(id=agents[0]['id']))
         if path.startswith(mine + '/') and path.endswith('/pickup'):
             assert req.method == 'POST' and path == mine + '/' + agents[0]['id'] + '/pickup'
+            if agents[0].get('native'):
+                assert req.post_data_json == dict(enabled=False, mode='client', previous=generation)
+                agents[0].update(pickup=None, canAssign=False)
+                return r.fulfill(json=dict(pickup=None))
             assert list(req.post_data_json) == ['enabled']
             if state['pickup_unavailable']:
                 return r.fulfill(status=503)
@@ -92,6 +106,13 @@ def test(browser):
         if path == root + '/tools/create_handoff':
             data = req.post_data_json['arguments']
             assert agents[0]['canAssign'] and data['requireMcpReply'] and data['recipientId'] == 'tester'
+            if agents[0].get('native'):
+                assert data['agentId'] == agents[0]['id'] and data['pickupId'] == generation
+                assert data['summary'] == 'Find pages' and 'top-level pages' in data['instructions']
+                sent.append(data)
+                assignments.append(dict(data, state='completed', id='server-job', version=3, native=True,
+                                        pickup='picked', backgroundRun=True, reply='Returning a book', request=''))
+                return r.fulfill(json={'result': {'id': 'server-job', 'state': 'pending'}})
             assert data['agentId'] == agents[0]['id'] and data['instructions'] == 'Find the page for new volunteers.'
             sent.append(data)
             if len(sent) == 1:
@@ -495,6 +516,49 @@ def test(browser):
     receiver.select_option(alternatives[0]['id'])
     expect(button('Assign to Shelf assistant')).to_be_enabled()
     assert len(sent) == 2 and not page.evaluate('controlsFixture.calls.length')
+
+    # One-time background setup, including an uncertain response. No prompts,
+    # credentials or permission checks in a second app.
+    page.set_viewport_size({'width': 1340, 'height': 960})
+    agents.clear()
+    assignments.clear()
+    state.update(background=dict(provider=dict(id='b' * 64, label='model.example')), active=False)
+    page.goto(base + '/scripts/fixtures/copilot-controls.html?settings', wait_until='domcontentloaded')
+    button('Connections & MCP').click(timeout=50000)
+    connect_set = button('Connect SET agent')
+    expect(connect_set).to_be_visible()
+    expect(button('Copy setup request')).to_have_count(0)
+    button('Connect an MCP app').click()
+    expect(setup).to_be_visible()
+    button('Back to SET agent').click()
+    choice = page.get_by_role('checkbox', name='Use model.example')
+    expect(choice).not_to_be_checked()
+    choice.press('Space')
+    connect_set.press('Enter')
+    expect(page.get_by_role('alert')).to_contain_text('Couldn’t confirm the connection')
+    button('Refresh connections').click()
+    expect(panel).to_contain_text('Runs in SET')
+    expect(button('Copy test prompt')).to_have_count(0)
+    expect(panel.get_by_role('link', name='Download listener')).to_have_count(0)
+    capture('background-tasks')
+    page.set_viewport_size({'width': 360, 'height': 765})
+    capture('background-tasks-phone')
+    button('Find pages').press('Enter')
+    expect(panel.get_by_text('Returning a book', exact=True)).to_be_visible()
+    assert len(sent) == 3 and len(agents) == 1 and not page.evaluate('window.copied')
+    toggle.click()
+    button('Turn off pickup').click()
+    expect(panel.get_by_text('Off', exact=True)).to_be_visible()
+    expect(button('New assignment')).to_have_count(0)
+    expect(button('Set up replies')).to_have_count(0)
+    # A read-only MCP app can stay connected while the member sets up SET.
+    agents[:] = [dict(agent(3), name='Shelf assistant')]
+    button('Refresh connections').click()
+    button('Set up replies').click()
+    expect(connect_set).to_be_visible()
+    button('Connect an MCP app').click()
+    expect(setup.get_by_label('First task')).to_have_value('replies')
+    assert agents[0]['mcpScope'] == 'mcp:read'
     assert not errors, errors
     page.close()
 

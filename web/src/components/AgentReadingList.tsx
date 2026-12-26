@@ -159,8 +159,8 @@ function Review({ spaceId, selected, format, topic, preferred }: {
   const ready = list.copilot === 'personal' || list.copilot === 'workspace';
   const busy = copilot?.sending || (copilot && copilot.state !== 'idle');
   const connected = list.mcp === 'enabled' && !!list.clients.length;
-  const agents = connected ? list.assignees ?? [] : [];
-  const Alternatives = preferred && agents.some(agent => agent.id === preferred) ? 'details' : 'div';
+  const agents = list.mcp === 'enabled' ? list.assignees ?? [] : [];
+  const Alternatives = agents.some(agent => agent.id === preferred || agent.pickup?.mode === 'set') ? 'details' : 'div';
   return <div className="mt-5 border-t border-set-border pt-4 leading-relaxed">
     {!preferred && !tracking && <h3 className="flex items-center gap-2 font-semibold" role="status"><Check size={17} className="text-set-ok" aria-hidden/>Sources verified</h3>}
     {agents.length ? <QuestionAssignment spaceId={spaceId} agents={agents} sources={selected} preferred={preferred} onTracking={setTracking}
@@ -184,8 +184,8 @@ function Review({ spaceId, selected, format, topic, preferred }: {
         {!ready && list.copilot !== 'denied' && <Link {...setup} className={link} to={base + 'providers'}>Check Copilot setup <ExternalLink size={13} aria-hidden/></Link>}
         {list.mcp === 'enabled' && <div className="mt-2">
           {connected && !agents.length && <p>Copy the question into {list.clients.join(' or ')} and choose this workspace.</p>}
-          <Link {...setup} className={link} to={base + 'mcp' + (connected ? '&connect=access' : '')}>
-            {connected ? 'Review access' : 'Connect an agent with MCP'} <ExternalLink size={13} aria-hidden/>
+          <Link {...setup} className={link} to={base + 'mcp' + (connected || agents.length ? '&connect=access' : '')}>
+            {connected || agents.length ? 'Review access' : 'Connect an agent with MCP'} <ExternalLink size={13} aria-hidden/>
           </Link>
         </div>}
       </Alternatives>

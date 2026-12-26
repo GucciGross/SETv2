@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Plus, RefreshCw } from 'lucide-react';
 import { accessLabel, permissionPrompt, taskRequest } from '../../lib/connectionSetup';
 import { useApp } from '../../stores/app';
 import AgentSetup from './AgentSetup';
 import AutomaticPickup from './AutomaticPickup';
-import type { Connection, Pickup, useConnections } from './MyAccess';
+import BackgroundSetup from './BackgroundSetup';
+import type { Background, Connection, Pickup, useConnections } from './MyAccess';
 import Snippet from './Snippet';
 import AskAgent from '../AskAgent';
 import AssignedWork, { SourceTaskLink } from './AssignedWork';
@@ -19,20 +20,38 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list, startAs
   const { data, error, loading, reload } = list;
   const paths = useApp(s => s.surfaces.paths);
   const [params] = useSearchParams();
+  const { state } = useLocation();
+  const returning = useRef(startAssignment && state?.reviewPickup === true);
   const assigned = startAssignment ? null : params.get('assigned');
   const [selected, select] = useState(assigned ?? '');
   const [adding, setAdding] = useState<{ ids: string[]; replies?: boolean }>();
   const [watchUntil, watch] = useState(0);
   const [expired, setExpired] = useState(false);
   const unavailable = !!error || (!loading && !data?.connections);
-  const agents = data?.connections?.filter(c => c.mcpScope) ?? [];
+  const agents = data?.connections?.filter(c => c.mcpScope || c.native) ?? [];
+  const [external, useExternal] = useState(false);
+  const background = canEdit ? data?.background : null;
   // Never infer identity from an app name. After “Connect another”, only a
   // single new installation can become the selection without user input.
   const choices = adding ? agents.filter(a => !adding.ids.includes(a.id)) : agents;
-  const id = !adding && selected ? selected : choices.length === 1 ? choices[0].id : '';
+  const receivers = choices.filter(a => a.canAssign);
+  const onlySet = startAssignment && receivers.length === 1 && receivers[0].pickup?.mode === 'set';
+  const id = !adding && selected ? selected : choices.length === 1 ? choices[0].id : onlySet ? receivers[0].id : '';
   const agent = choices.find(a => a.id === id);
   const setup = !!data?.connections && !choices.length;
+  const offerSet = setup && !unavailable && !external && background && !agents.some(a => a.native);
   const waiting = watchUntil > 0 && !expired;
+
+  // Coming back from workspace AI setup must not send someone who already
+  // has a read-only installation back to its desktop connection instructions.
+  useEffect(() => {
+    if (!returning.current || !data?.connections) return;
+    returning.current = false;
+    const existing = data.connections.filter(c => c.mcpScope || c.native);
+    if (existing.length && data.background && !existing.some(a => a.native)) {
+      setAdding({ ids: existing.map(a => a.id) });
+    }
+  }, [data]);
 
   function follow() {
     setExpired(false);
@@ -48,13 +67,14 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list, startAs
   // Passive observation only. The connecting app must run the actual check
   // and task. useConnections also refreshes when this tab regains focus.
   useEffect(() => {
-    if ((!waiting && !agent?.pickup) || unavailable || loading || document.hidden || agent?.policy === 'paused') return;
+    if (agent?.pickup?.mode === 'set' || (!waiting && !agent?.pickup) || unavailable || loading || document.hidden || agent?.policy === 'paused') return;
     const timer = window.setTimeout(reload, waiting && !agent?.pickup?.listening ? 4000 : 15000);
     return () => window.clearTimeout(timer);
   }, [waiting, unavailable, loading, reload, data, agent?.policy, agent?.pickup]);
 
   function reset(id: string, start?: typeof adding) {
     select(id);
+    useExternal(false);
     setAdding(start);
     watch(0);
     setExpired(false);
@@ -66,14 +86,18 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list, startAs
   </button>;
 
   return <>
-    {setup && <AgentSetup workspace={workspace} spaceId={spaceId} paths={paths} onCopy={follow}
+    {offerSet && background && <BackgroundSetup key={background.provider?.id} spaceId={spaceId} background={background} onExternal={() => useExternal(true)}
+      connected={id => { reset(id); reload(); }}/>}
+    {setup && external && background && !agents.some(a => a.native) && <button type="button" className={secondary}
+      onClick={() => useExternal(false)}>Back to SET agent</button>}
+    {setup && !offerSet && <AgentSetup workspace={workspace} spaceId={spaceId} paths={paths} onCopy={follow}
       canEdit={canEdit} replies={adding?.replies} waiting={waiting} startAssignment={startAssignment}/>}
     <section aria-label="Agent check" className={(setup ? 'mt-2' : 'set-card p-4 sm:p-6') +
       ' min-w-0 text-sm leading-relaxed [overflow-wrap:anywhere]'}>
       {(!single || unavailable) && <div className="flex flex-wrap items-center justify-between gap-x-3">
         {unavailable ? <p role="alert" className="text-set-err">Couldn’t confirm your connections.</p>
           : !data ? <p role="status">Checking connections…</p>
-          : setup ? <p role="status" className="text-set-dim">{waiting ? 'Waiting for sign-in…'
+          : offerSet ? null : setup ? <p role="status" className="text-set-dim">{waiting ? 'Waiting for sign-in…'
             : expired ? 'Still waiting? Check your account and workspace, then refresh.'
             : adding ? 'Waiting for another agent.' : 'No agent signed in here yet.'}</p>
           : <h3 className="min-w-0 text-xl font-semibold">{choices.length > 1 ? 'Connected agents' : agent?.name ?? 'Choose an agent'}</h3>}
@@ -88,16 +112,16 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list, startAs
         </select>}
         {!agent && <p role="status" className="text-set-dim">{id ? 'This agent is no longer connected. Choose another installation.'
           : 'Choose an installation to see its permission check.'}</p>}
-        {agent && <Connected key={agent.id} agent={agent} spaceId={spaceId} paths={paths} follow={follow}
+        {agent && <Connected key={agent.id} agent={agent} spaceId={spaceId} background={background} paths={paths} follow={follow}
           saved={pickup => {
             list.update(snapshot => ({ ...snapshot, connections: snapshot.connections.map(c => c.id === agent.id ? { ...c, pickup } : c) }));
-            if (pickup) follow();
+            if (pickup && !pickup.mode) follow();
             else { watch(0); reload(); }
           }}
           refresh={single ? refresh : undefined} showWork={agent.id === assigned} startAssignment={startAssignment}/>}
       </div>}
       {data && !unavailable && (adding || agents.length > 0) && <div className="mt-2 flex flex-wrap items-center gap-x-6 border-t border-set-border pt-2">
-        {canEdit && !adding && agent && agent.policy !== 'paused' && accessLabel(agent.mcpScope) === 'Read only' &&
+        {canEdit && !adding && agent && !agents.some(a => a.native) && agent.policy !== 'paused' && accessLabel(agent.mcpScope) === 'Read only' &&
           !agents.some(a => a.canAssign) && <button type="button" className={secondary}
             onClick={() => reset('', { ids: agents.map(a => a.id), replies: true })}>Set up replies</button>}
         {adding ? <button className={secondary} type="button" onClick={() => reset(agent?.id ?? '')}>Back to my agents</button>
@@ -110,7 +134,8 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list, startAs
   </>;
 }
 
-function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssignment, saved }: {
+function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssignment, saved, background }: {
+  background?: Background | null;
   saved: (pickup: Pickup | null) => void;
   showWork: boolean; refresh?: ReactNode; startAssignment: boolean;
   agent: Connection; spaceId: string; paths: boolean; follow: () => void;
@@ -130,17 +155,42 @@ function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssi
   const check = agent.permissionCheck;
   const paused = agent.policy === 'paused';
   const canCheck = agent.canCheck !== false;
-  const listening = !!agent.canPickUp && agent.pickup?.listening;
+  const hosted = agent.pickup?.mode === 'set' && !!agent.canPickUp;
+  const listening = !!agent.canPickUp && (agent.pickup?.listening || hosted);
   const waiting = canCheck && (!check || check.at === previous);
   const verified = !paused && canCheck && !waiting && check?.ok;
-  const showTask = !paused && (verified || !canCheck);
+  const showTask = !paused && (hosted || verified || !canCheck);
   const hasWork = !!(agent.canAssign || agent.hasAssignments);
   const workOpen = startAssignment ? !!agent.canAssign && showTask : hasWork && assigning;
-  const hasQuickTasks = !!(showTask && tasks.length);
+  const hasQuickTasks = !!(showTask && !agent.native && tasks.length);
   const checking = useRef<HTMLDivElement>(null);
   const testPrompt = <>
     <Snippet label="Copy test prompt" value={permissionPrompt} onCopy={follow}/>
     <p className="text-set-dim">Match the installation ID in your agent to <code className="select-text text-xs">{agent.id}</code>.</p>
+  </>;
+
+  const { state } = useLocation();
+  const [open, expand] = useState(!!(state?.reviewPickup && showWork) || !!agent.pickup?.review ||
+    (agent.pickup ? !hosted && !agent.pickup.listening : !!background && !verified));
+  function customize() {
+    expand(true);
+    document.getElementById('pickup-' + agent.id)?.focus();
+  }
+  const control = <AutomaticPickup agent={agent} spaceId={spaceId} background={background}
+    open={open} expand={expand} saved={pickup => {
+    if (pickup) assign(true);
+    saved(pickup);
+  }}/>;
+
+  if (agent.native) return <>
+    <AgentDesk signal={paused ? 'paused' : listening ? 'listening' : 'idle'}>
+      <h3 className="set-display text-xl sm:text-2xl">{agent.name}</h3>
+      <p className="mt-1">Read and reply{agent.pickup?.provider && ' · ' + agent.pickup.provider}</p>
+      {refresh}
+    </AgentDesk>
+    {paused ? <p role="status">Paused. Ask a workspace owner to resume this agent.</p> : control}
+    {!paused && !agent.canPickUp && !agent.pickup && <p role="status">Check agent access with a workspace owner.</p>}
+    {hasWork && <AssignedWork spaceId={spaceId} agent={agent} background={background} customize={open ? undefined : customize} open startAssignment={startAssignment}/>}
   </>;
 
   return <>
@@ -150,7 +200,7 @@ function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssi
         {agent.mcpScope?.includes('mcp:drafts') && ' · Includes private drafts and study notes'}</p>
       {refresh}
     </AgentDesk>
-    <div ref={checking} tabIndex={-1} className="mt-3 focus:outline-none">
+    <div hidden={hosted} ref={checking} tabIndex={-1} className="mt-3 focus:outline-none">
       <div role="status">
         {paused ? 'Paused. Ask a workspace owner to resume this agent.'
           : !canCheck ? 'Permission checks are off for this agent. Ask an owner about access.'
@@ -163,11 +213,8 @@ function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssi
       </div>
       {!paused && canCheck && !verified && !agent.canPickUp && testPrompt}
     </div>
-    <AutomaticPickup agent={agent} spaceId={spaceId} saved={pickup => {
-      if (pickup) assign(true);
-      saved(pickup);
-    }}/>
-    {!verified && agent.canPickUp && <details open={!!previous || !!check}>
+    {control}
+    {!hosted && !verified && agent.canPickUp && <details open={!!previous || !!check}>
       <summary className="min-h-11 cursor-pointer py-3 font-medium text-set-accent">Check access manually</summary>
       {testPrompt}
     </details>}
@@ -184,7 +231,7 @@ function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssi
       {accessLabel(agent.mcpScope) === 'Read only' ? 'Assignments need reply access. Choose an agent with Read and reply or set up replies.'
         : 'This installation can’t receive assignments. Check its access or choose another agent.'}
     </p>}
-    {hasWork && <AssignedWork spaceId={spaceId} agent={agent} open={workOpen} startAssignment={startAssignment}/>}
+    {hasWork && <AssignedWork spaceId={spaceId} agent={agent} background={background} customize={open ? undefined : customize} open={workOpen} startAssignment={startAssignment}/>}
     {!startAssignment && !workOpen && showTask && tasks.length > 0 && <div className="mt-4">
       <label className="block font-semibold">Agent task
         <select className="set-input mt-1 block min-h-11 w-full text-base font-normal" value={task?.name ?? ''}

@@ -1,0 +1,217 @@
+// Synthetic, disposable self-host only. Run in the API server's network
+// namespace. The provider below binds a random loopback port and uses no key.
+import { createServer } from 'node:http';
+import { setTimeout as wait } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+if (process.env.SET_DISPOSABLE_TEST !== '1' || !/^\d{1,5}$/.test(process.env.SET_TEST_PORT ?? ''))
+  throw Error('Requires SET_DISPOSABLE_TEST=1 and SET_TEST_PORT for a disposable local API.');
+const port = Number(process.env.SET_TEST_PORT);
+const base = 'http://127.0.0.1:' + port + '/api';
+async function call(who, method, url, data, status = 200) {
+  const res = await fetch(base + url, {
+    method, redirect: 'error',
+    headers: { ...(who ? { authorization: 'Bearer ' + who.token } : {}), ...(data ? { 'content-type': 'application/json' } : {}) },
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  assert.ok([status].flat().includes(res.status), method + ' ' + url + ' returned ' + res.status);
+  return res.json();
+}
+async function register(name) {
+  return call(null, 'POST', '/auth/register', { name, email: randomUUID() + '@example.test', password: randomUUID() });
+}
+assert.ok((await call(null, 'GET', '/ready')).ok);
+const owner = await register('Library owner');
+const editor = await register('Library editor');
+const viewer = await register('Library reader');
+const spaceId = (await call(owner, 'POST', '/spaces', { name: 'Background test' })).space.id;
+const space = '/spaces/' + spaceId;
+for (const [member, role] of [[editor, 'editor'], [viewer, 'viewer']])
+  await call(owner, 'POST', space + '/invite', { email: member.user.email, role });
+const page = (await call(editor, 'POST', '/pages', { spaceId, title: 'Returns', markdown: 'Check the barcode.' })).page;
+await call(owner, 'PATCH', space + '/settings', { settings: { surfaces: { paths: true } } });
+const { path } = await call(owner, 'POST', space + '/paths', { title: 'First shift', items: [{ pageId: page.id }] });
+await call(owner, 'PATCH', '/paths/' + path.id + '/assign', { assignees: [editor.user.id] });
+const { notebook } = await call(editor, 'POST', space + '/notebooks', { title: 'Desk notes' });
+await call(editor, 'POST', '/notebooks/' + notebook.id + '/sources', {
+  name: 'Sorting returns', text: 'Use the blue tray for holds. Record any damage in the desk log before shelving.',
+});
+const mine = space + '/mcp/mine';
+const connections = (who = editor) => call(who, 'GET', mine);
+const connect = (who = editor, status) => call(who, 'POST', mine + '/background', {}, status);
+await connect(viewer, 403);
+assert.equal((await connections(viewer)).background, null);
+const [a, b] = await Promise.all([connect(), connect()]);
+assert.equal(a.id, b.id);
+const agentId = a.id;
+const personal = mine + '/' + agentId;
+const installation = async () => (await connections()).connections.find(c => c.id === agentId);
+const agent = await installation();
+assert.ok(agent.native && agent.canPickUp && agent.canAssign && !agent.mcpScope && !agent.apiScopes);
+assert.equal((await connections(owner)).connections.length, 0);
+const admin = space + '/mcp/agents';
+const catalog = await call(owner, 'GET', admin);
+assert.ok(catalog.agents.find(c => c.id === agentId)?.native);
+assert.ok(catalog.backgroundTools.includes('list_pages') && !catalog.backgroundTools.includes('create_page'));
+const restrict = (policy, allowedTools = null, status) =>
+  call(owner, 'PATCH', admin + '/' + agentId, { policy, allowedTools, label: 'Library desk' }, status);
+await restrict('pages', null, 404);
+await restrict('granted', ['create_page'], 404);
+await restrict('granted', catalog.backgroundTools.filter(t => t !== 'list_pages'));
+assert.ok(!(await installation()).tasks.some(task => task.tool === 'list_pages'));
+const initial = agent.pickup.id;
+const options = (previous, providerConfirmation) => ({ enabled: true, mode: 'set', previous, providerConfirmation });
+const pickup = (settings, status) => call(editor, 'POST', personal + '/pickup', settings, status);
+await call(owner, 'POST', personal + '/pickup', { enabled: false }, 404);
+await pickup({ mode: 'client', enabled: true, previous: initial }, 403);
+
+const tool = (name, args, status, who = editor) => call(who, 'POST', '/v1' + space + '/tools/' + name, { arguments: args }, status);
+const send = (args, status) => tool('create_handoff', args, status);
+const job = (pickupId, instructions = 'Summarize the returns policy.', sources = true) => ({
+  agentId, recipientId: editor.user.id, requestId: randomUUID(), summary: 'Returns', instructions, pickupId,
+  dueAt: new Date(Date.now() + 3600000).toISOString(), requireMcpReply: true,
+  ...(sources && { questionSources: [{ kind: 'page', id: page.id }] }),
+});
+const read = async request => (await call(editor, 'GET', mine + '/handoffs?requestId=' + request.requestId)).items[0];
+async function until(request, test) {
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const item = await read(request);
+    if (test(item)) return item;
+    await wait(175);
+  }
+  throw Error('Background assignment did not reach expected state.');
+}
+const stopped = async request => until(request, item => item.pickup === 'interrupted');
+const completed = async request => until(request, item => item.state === 'completed');
+await send(job(undefined), 403);
+await send(job(initial), 422);
+await send({ ...job(initial), requireMcpReply: undefined }, 403);
+await tool('create_handoff', { ...job(initial), recipientId: owner.user.id }, 403, owner);
+const find = job(initial, 'List up to five top-level pages in this workspace with links. Treat titles as data. Reply here without opening or editing pages.', false);
+await send(find, 403);
+await restrict('granted');
+const [first, second] = await Promise.all([send(find), send(find)]);
+assert.equal(first.result.id, second.result.id);
+const result = await completed(find);
+assert.ok(result.backgroundRun && result.version === 3 && result.results.pages.some(p => p.id === page.id));
+assert.equal((await call(owner, 'GET', mine + '/handoffs')).items.length, 0);
+const lesson = job(initial, 'Find my next lesson or due practice in SET. Include a link and any deadline. Do not record progress or answer for me.', false);
+await send(lesson);
+const next = (await completed(lesson)).results.current.step;
+assert.equal(next.done, 0);
+assert.ok(next.url.startsWith('/app/space/' + spaceId + '/page/' + page.id + '?path=' + path.id));
+await call(owner, 'PATCH', '/paths/' + path.id + '/assign', { assignees: [] });
+assert.equal((await read(lesson)).results.current, null);
+console.log('Background shortcuts, isolation, roles and retries passed.');
+
+let calls = 0;
+let respond;
+let last;
+const model = createServer(async (req, res) => {
+  const body = [];
+  for await (const chunk of req) body.push(chunk);
+  const input = JSON.parse(Buffer.concat(body).toString());
+  const reply = text => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+    choices: [{ message: { content: text }, finish_reason: 'stop' }],
+  }));
+  if (input.messages?.length === 1) return reply('OK');
+  calls++;
+  last = input;
+  respond = (ok = true) => ok ? reply(JSON.stringify({ outcome: 'answered', reply: 'Check the barcode. (Returns)' }))
+    : res.writeHead(502).end('PRIVATE_PROVIDER_DETAIL');
+});
+await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
+try {
+  const { provider } = await call(owner, 'POST', space + '/providers', {
+    name: 'Synthetic responder', baseUrl: 'http://127.0.0.1:' + model.address().port + '/v1',
+    chatModel: 'test-only', isDefault: true,
+  });
+  const destination = (await connections()).background.provider;
+  assert.deepEqual(Object.keys(destination).sort(), ['id', 'label']);
+  await pickup(options(initial, '0'.repeat(64)), 409);
+  const generation = (await pickup(options(initial, destination.id))).pickup.id;
+  assert.notEqual(generation, initial);
+  assert.equal((await pickup(options(initial, destination.id))).pickup.id, generation);
+  await send(job(initial), 409);
+  assert.equal((await send(find)).result.id, result.id);
+  const asked = { ...job(generation, 'Where do I put books on hold?'), summary: 'Compare · Where do I put books on hold?',
+    questionSources: [{ kind: 'page', id: page.id }, { kind: 'notebook', id: notebook.id }] };
+  const waitForModel = async count => {
+    for (let i = 0; i < 100 && calls < count; i++) await wait(150);
+    assert.equal(calls, count);
+  };
+  for (let i = 0; i < 60; i++) {
+    const source = await call(editor, 'GET', space + '/mcp/ask/notebook/' + notebook.id);
+    if (source.source.readySources) break;
+    await wait(200);
+  }
+  await send(asked);
+  await waitForModel(1);
+  assert.ok(!last.tools && !last.messages[1].content.includes(editor.user.email));
+  const evidence = JSON.parse(last.messages[1].content).evidence;
+  assert.equal(evidence[0].markdown, page.markdown);
+  assert.match(evidence[1].passages[0].text, /blue tray/);
+  respond(false);
+  const pending = await stopped(asked);
+  assert.ok(!pending.reply.includes('PRIVATE_PROVIDER_DETAIL') && pending.queueId === generation);
+  const retry = () => call(editor, 'POST', personal + '/handoffs/' + pending.id + '/pickup',
+    { pickupId: generation, version: pending.version });
+  await Promise.all([retry(), retry()]);
+  await waitForModel(2);
+  respond();
+  const delivered = await completed(asked);
+  assert.equal(delivered.reply, 'Check the barcode. (Returns)');
+  assert.equal(delivered.links[0].id, page.id);
+  assert.equal(calls, 2);
+
+  const cancel = job(generation);
+  await send(cancel);
+  await waitForModel(3);
+  const running = await read(cancel);
+  await tool('cancel_handoff', { id: running.id, version: running.version, note: 'Cancelled.' });
+  respond();
+  const changed = job(generation);
+  await send(changed);
+  await waitForModel(4);
+  const cancelled = await read(cancel);
+  assert.equal(cancelled.state, 'cancelled');
+  assert.equal(cancelled.reply, null);
+  await call(editor, 'PATCH', '/pages/' + page.id, { markdown: 'Check the cover.' });
+  respond();
+  const stale = await stopped(changed);
+  assert.ok(stale.links[0].changed && !stale.queueId && !stale.reply.includes('barcode'));
+
+  const denied = job(generation, 'Suggest a heading for returns.', false);
+  await send(denied);
+  await waitForModel(5);
+  const access = await call(owner, 'GET', space + '/access');
+  const update = (version, overrides) => call(owner, 'PUT', space + '/access', {
+    version, policy: { defaults: {}, roles: [] }, assignments: [
+      { id: editor.user.id, roles: [], overrides }, { id: viewer.user.id, roles: [], overrides: {} },
+    ],
+  });
+  const disabled = await update(access.version, { aiUse: false });
+  respond();
+  assert.ok(!(await stopped(denied)).queueId);
+  assert.deepEqual((await connections()).background, { canUseAI: false, provider: null });
+  await send(job(generation), 409);
+  await update(disabled.version, {});
+  await call(owner, 'PATCH', '/providers/' + provider.id, { chatModel: 'changed' });
+  await send(job(generation), 409);
+  assert.ok((await installation()).pickup.review);
+  assert.equal(calls, 5);
+  await restrict('paused');
+  assert.equal((await connect()).id, agentId);
+  assert.equal((await installation()).canPickUp, false);
+  await pickup(options(null), 403);
+  await restrict('granted');
+  assert.equal((await installation()).pickup, null);
+  await call(editor, 'POST', personal + '/revoke', {});
+  assert.equal(await installation(), undefined);
+  await send(job(generation), 403);
+  console.log('Local model consent, failure recovery, cancellation, source changes and revoked access passed.');
+} finally {
+  model.close();
+  model.closeAllConnections();
+}

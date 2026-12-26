@@ -564,6 +564,28 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     (await byRequest(target, interrupted.requestId))[0].reply === 'Could not read this source.');
   await changePickup(target, false);
   check('disabling pickup leaves the manual queue intact', !(await watch()).enabled && (await peek()).items.length === 1);
+  const onServer = (await http('POST', own + '/' + target + '/pickup',
+    { enabled: true, mode: 'set', previous: null })).json.pickup;
+  const hosted = { ...direct(onServer.id), summary: 'Check access', questionSources: undefined,
+    instructions: 'Can you edit pages here? Check your SET permissions and reply without opening or changing a page.' };
+  const hostedJob = (await send(hosted)).json.result;
+  const serverAccess = (await narrow('get_agent_permissions')).structuredContent;
+  check('server pickup identifies the active mode without offering the desktop listener',
+    serverAccess.pickupMode === 'set' && !serverAccess.pickupEnabled && !serverAccess.autoPickup && !!serverAccess.nextAssignment);
+  check('background work cannot be claimed by a desktop client and manual work stays put',
+    !(await watch()).enabled &&
+    (await narrow('accept_handoff', { id: hostedJob.id, version: 1, note: 'Manual claim' })).isError &&
+    (await peek()).items[0]?.id === manual.id);
+  let delivered;
+  for (let i = 0; i < 60; i++) {
+    delivered = (await byRequest(target, hosted.requestId))[0];
+    if (delivered.state === 'completed') break;
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  check('SET answers within the reply-only scope without a running MCP client',
+    delivered.state === 'completed' && delivered.backgroundRun && delivered.version === 3 &&
+    delivered.reply.includes('can’t edit') && (await send(hosted)).json.result.id === hostedJob.id);
+  await changePickup(target, false);
   const temp = (await http('POST', '/pages', { spaceId: team.id, title: 'Equipment return', markdown: 'Check in each item.' })).json.page;
   const ref = { ...question, requestId: crypto.randomUUID(), questionSources: [{ kind: 'page', id: temp.id }] };
   const assignedPage = (await send(ref)).json.result;

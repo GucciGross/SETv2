@@ -22,7 +22,7 @@ export function guideGoals(space: Space, paths: boolean): GuideGoal[] {
   const alignment = { title: 'Team follow-up', to: '/paths?alignment', hint: 'Choose an approved procedure to see who needs follow-up.' };
   const access = { title: 'My access', to: '/settings?tab=mcp&connect=access', hint: 'Match the installation ID in your app. Disconnect apps you no longer use.' };
   const tryTask = { title: 'Try a task', to: '/settings?tab=mcp&connect=agents', hint: hasAgentWork(space)
-    ? 'For replies in SET, open Automatic pickup and start the listener. Quick tasks run in your agent.'
+    ? 'Try Find pages. For a connected app, choose Automatic pickup → Run in SET.'
     : 'Choose a task and paste its request into your agent. Check the result in that app.' };
   const list: GuideGoal[] = [{ id: 'tasks', label: 'Find my work', steps: [tasks, inbox, home] }];
   if (paths && space.procedureManager) list.push({ id: 'manage', label: 'Team follow-up', steps: [alignment, inbox, home] });
@@ -48,7 +48,9 @@ export function guideGoals(space: Space, paths: boolean): GuideGoal[] {
     ] } : { id: 'notebooks', label: 'Explore notebooks', steps: [books, read, home] });
   }
   if (canUseMcp(space)) list.push({ id: 'agent', label: !space.permissions || can('contentApi') ? 'Connect an agent or script' : 'Connect an agent', steps: [
-    { title: 'Connections & MCP', to: '/settings?tab=mcp', hint: 'Choose your app under Setup method. Check the workspace and sign in yourself.' },
+    { title: 'Connections & MCP', to: '/settings?tab=mcp', hint: hasAgentWork(space)
+      ? 'Choose Connect SET agent for background replies or Connect an MCP app for your own client.'
+      : 'Choose your app under Setup method. Check the workspace and sign in yourself.' },
     access, tryTask,
   ] });
   else if (can('contentApi')) list.push({ id: 'api', label: 'Connect a script', steps: [
@@ -57,7 +59,7 @@ export function guideGoals(space: Space, paths: boolean): GuideGoal[] {
   ] });
   else list.push({ id: 'access', label: 'Review connected apps', steps: [access, inbox, home] });
   if (hasAgentWork(space)) list.push({ id: 'assign', label: 'Assign to agent', steps: [
-    { title: 'Assign to agent', to: agentTaskPath, hint: 'Choose an agent with Read and reply access. For Automatic pickup, start the listener and wait for Listening.' },
+    { title: 'Assign to agent', to: agentTaskPath, hint: 'Choose Connect SET agent. For a Read and reply connection, choose Automatic pickup → Run in SET.' },
     { title: 'Agent work', to: '/inbox?view=agents', hint: 'Open an assignment to read the reply or cancel it.' },
     access,
   ] });

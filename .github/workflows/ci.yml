@@ -68,6 +68,7 @@ jobs:
           curl --fail --silent http://127.0.0.1:4000/health > /dev/null
           node smoke.mjs
           node mcp-smoke.mjs
+          SET_DISPOSABLE_TEST=1 SET_TEST_PORT=4000 node background-smoke.mjs
           SET_DISPOSABLE_TEST=1 SET_TEST_PORT=4000 node slack-workspace-smoke.mjs
           python3 -B -m unittest discover -s ../integrations/hermes-set -p test_plugin.py
           H5P_TEST_DATABASE=1 H5P_BROWSER_TEST=1 node h5p-smoke.mjs

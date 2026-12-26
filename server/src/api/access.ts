@@ -62,7 +62,8 @@ export async function registerGrant(actor: Access, grant: Grant) {
   const saved = grant.installationId
     ? await one(`UPDATE workspace_agents SET api_id=$4,api_expires_at=$5,api_scopes=$6,api_tools=$7,
         api_session=$8,api_session_version=$9
-        WHERE id=$1 AND space_id=$2 AND user_id=$3 AND revoked_at IS NULL AND policy<>'paused' RETURNING id`, args)
+        WHERE id=$1 AND space_id=$2 AND user_id=$3 AND client_id<>'set-background'
+          AND revoked_at IS NULL AND policy<>'paused' RETURNING id`, args)
     : await one(`INSERT INTO workspace_agents(id,space_id,user_id,client_id,api_id,api_expires_at,
         api_scopes,api_tools,api_session,api_session_version)
         VALUES($1,$2,$3,'set-content',$4,$5,$6,$7,$8,$9) RETURNING id`, args);

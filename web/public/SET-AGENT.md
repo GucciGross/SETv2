@@ -1,6 +1,6 @@
 # SET agent instructions
 
-In SET, open **Connections → Agents**. Copy the setup request or select an app. Check the server address and sign in yourself. Keep credentials in the client’s secure configuration.
+For server-run replies, choose **Assign to agent → Connect SET agent**. For a separate client, open **Connections → Agents → Connect an MCP app**. Check the server address and sign in yourself. Keep credentials in the client’s secure configuration.
 
 ## First message to the agent
 
@@ -14,11 +14,15 @@ In SET, open **Connections → Agents**. Copy the setup request or select an app
 - Check `tasks` or use `prompts/list` and `prompts/get`. Offer only available tasks. A prompt alone runs no tools. Use the indicated tool when the user requests the task.
 - For the next direct assignment, use the `nextAssignment` call from `get_agent_permissions` when offered. It calls `get_agent_inbox` with `{"view":"next_assignment"}`. This returns one summary for this installation, prioritizing work in progress, then the earliest deadline. An empty queue returns `items: []` and `next: null`. The `set/next-assignment` prompt previews the same item. Never accept work on a preview request.
 - For a specific assignment, use its ID even if another item comes first. When asked to work, call `get_handoff_history` with that ID. For the next item, the lookup supplies this call in `next`. Verify the recipient, scope and current version. If offered, `set/work-on-handoff` takes the assignment `id`. Report the result in SET.
-- People can find assignments and replies in **Inbox → Agent work**. Use [automatic pickup](#automatic-pickup) only with an active listener and the member’s opt-in. For manual work, use **Copy agent prompt** on the assignment.
+- People can find assignments and replies in **Inbox → Agent work**. Respect the member’s [automatic pickup](#automatic-pickup) choice. For manual work, use **Copy agent prompt** on the assignment.
 
 ## Automatic pickup
 
-Only the signed-in member can enable pickup for their installation in **Connections**. For Codex CLI, use **Automatic pickup → Download listener** and run the displayed command with Node 22. Keep it running. Do not read credentials, sign in or enable pickup on someone’s behalf.
+Only the signed-in member can enable pickup. Never sign in, read credentials or turn on pickup on someone’s behalf.
+
+**Runs in SET** means the server handles that queue. The permission result shows `pickupMode: "set"` and omits `autoPickup`. Leave it to SET. Server jobs require no desktop listener. SET can check permissions, find pages, list tasks and suggest the next lesson. Custom replies use only the workspace provider the member confirmed. A personal Copilot login does not authorize background model use.
+
+**Desktop clients** must see `pickupEnabled: true` before polling. This flag refers only to the client queue. For Codex CLI, the member chooses **Automatic pickup → Use a desktop app instead → Use desktop listener**. Download the listener and run the displayed command with Node 22. The terminal must stay open for this mode.
 
 For another MCP client, use its existing authenticated connection. The [Node listener](set-pickup.mjs) exports `identify(call, installationId)` and `runOnce({ call, answer, origin }, session)` for adapters. The `call(name, arguments)` function must reject tool errors and return structured content. The `answer({ instructions, evidence })` function must have no action tools. Return `{ outcome: "answered", reply }` or `{ outcome: "needs_person", reply: "" }`. Use the trusted SET origin for links.
 

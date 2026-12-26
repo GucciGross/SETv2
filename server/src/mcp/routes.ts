@@ -9,7 +9,9 @@ import { z } from 'zod';
 import { mcpActor } from './actor.js';
 import { readGuidance } from '../intelligence/guidance.js';
 import { procedureInstructions } from '../agents/procedures.js';
-import { acceptsMcpWork, assignmentTools, permitsPickup, pickupState, queuePickup, replyTools, resolveResults, setPickup } from '../operations/pickup.js';
+import { acceptsMcpWork, assignmentTools, backgroundOptions, connectBackground, permitsPickup, pickupOptions,
+  pickupState, queuePickup, replyTools, resolveResults, setPickup } from '../operations/pickup.js';
+import { backgroundDestination, backgroundPlan, backgroundSettings, shortcuts } from '../operations/background-access.js';
 import { refSchema, questionSources, questionTools, resolveQuestionSources, questionLinks, type Ref } from './question-sources.js';
 import { assignmentLookup, promptInfo, starterPrompts, starters, workPrompt, workRequest } from './starters.js';
 import { nextLearningStep, stepPrompt, stepToolName } from '../team/next-learning.js';
@@ -174,7 +176,9 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
           ...output, workspaceId: auth.spaceId, canReceiveHandoffs: canTakeWork(auth),
           canEditPages: ['append_to_page', 'replace_page_markdown', 'update_document'].some(tool => canRun(auth, tool)),
           ...(canTakeWork(auth) && { nextAssignment: assignmentLookup,
-            autoPickup: { tool: 'get_agent_inbox', arguments: { view: 'auto_pickup', installationId: auth.agentId } },
+            ...('pickupMode' in output && output.pickupMode === 'set' ? {} : {
+              autoPickup: { tool: 'get_agent_inbox', arguments: { view: 'auto_pickup', installationId: auth.agentId } },
+            }),
           }),
           tasks: availableStarters(auth).map(({ name, tool, title }) => ({ name, tool, title })),
         } : output;
@@ -386,6 +390,9 @@ function human(req: FastifyRequest) {
     || (!delegatedUser(req) && !!req.user && presentedSession(req)?.userId === req.user.id));
 }
 
+const sourceTools = ['get_agent_permissions', 'read_page', 'search_knowledge', ...assignmentTools];
+const backgroundTools = [...new Set([...sourceTools, ...Object.keys(shortcuts)])];
+
 export async function mcpRoutes(app: FastifyInstance) {
   // ---- MCP endpoint (Streamable HTTP) ----
   app.post('/mcp', async (req, reply) => {
@@ -498,9 +505,10 @@ export async function mcpRoutes(app: FastifyInstance) {
     if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpAudit'))) return;
     const agents = await q(
       `SELECT a.id, a.label, a.policy,a.allowed_tools,a.review_tools, a.client_id IS NOT NULL AS "usesMcp",
-              coalesce(c.client_name,'Content API') AS client_name, u.name AS sponsor,
+              a.client_id='set-background' AS native,
+              CASE WHEN a.client_id='set-background' THEN 'SET agent' ELSE coalesce(c.client_name,'Content API') END AS client_name, u.name AS sponsor,
               a.revoked_at,a.installed_at,a.api_expires_at,a.synced_at,cardinality(a.sync_conflicts) AS conflicts,
-              count(t.id) FILTER (WHERE t.status = 'active') + CASE WHEN a.api_id IS NOT NULL AND a.api_expires_at>now() THEN 1 ELSE 0 END AS grants,
+              count(t.id) FILTER (WHERE t.status = 'active') + CASE WHEN a.api_id IS NOT NULL AND a.api_expires_at>now() THEN 1 WHEN a.client_id='set-background' AND a.revoked_at IS NULL THEN 1 ELSE 0 END AS grants,
               max(t.last_used_at) AS last_used
        FROM workspace_agents a JOIN users u ON u.id = a.user_id
        LEFT JOIN mcp_clients c ON c.client_id = a.client_id
@@ -514,8 +522,7 @@ export async function mcpRoutes(app: FastifyInstance) {
       name: t.name, title: t.title, draft: isDraftTool(t.name), reply: replyTools.includes(t.name),
       readOnly: t.scope === 'mcp:read' && t.annotations?.readOnlyHint !== false,
     }));
-    const sourceTools = ['get_agent_permissions', 'read_page', 'search_knowledge', ...assignmentTools];
-    return { agents, reviewable, tools: catalog.map(t => t.name), catalog, assignmentTools, sourceTools };
+    return { agents, reviewable, tools: catalog.map(t => t.name), catalog, assignmentTools, sourceTools, backgroundTools };
   });
 
   app.patch('/spaces/:spaceId/mcp/agents/:id', async (req, reply) => {
@@ -523,13 +530,18 @@ export async function mcpRoutes(app: FastifyInstance) {
     if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpAgents'))) return;
     if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
     const body = z.object({ label: z.string().trim().max(80), policy: z.enum(['granted', 'observe', 'pages', 'paused']),allowedTools:z.array(z.string().refine(n=>TOOLS.some(t=>t.name===n))).max(512).nullable().optional(),reviewTools:z.array(z.string().refine(n=>reviewable.includes(n))).max(10).optional() }).strict().parse(req.body);
+    const supported = ['granted', 'paused'].includes(body.policy) && !body.reviewTools?.length &&
+      (!body.allowedTools || body.allowedTools.every(name => backgroundTools.includes(name)));
     const saved = await one(
       `UPDATE workspace_agents SET label = NULLIF($3, ''), policy = $4,
        pickup_id=CASE WHEN $4='granted' THEN pickup_id END,
        pickup_seen_at=CASE WHEN $4='granted' THEN pickup_seen_at END,
-       allowed_tools=CASE WHEN $5 THEN $6 ELSE allowed_tools END,review_tools=coalesce($7,review_tools) WHERE id = $1 AND space_id = $2 AND revoked_at IS NULL RETURNING id`,
-      [z.string().uuid().parse(id), spaceId, body.label, body.policy,body.allowedTools!==undefined,body.allowedTools,body.reviewTools]);
-    if (!saved) return reply.code(404).send({ error: 'Agent not found' });
+       pickup_provider=CASE WHEN $4='granted' THEN pickup_provider END,
+       allowed_tools=CASE WHEN $5 THEN $6 ELSE allowed_tools END,review_tools=coalesce($7,review_tools)
+       WHERE id = $1 AND space_id = $2 AND revoked_at IS NULL AND (client_id IS DISTINCT FROM 'set-background' OR $8)
+       RETURNING id`,
+      [z.string().uuid().parse(id), spaceId, body.label, body.policy,body.allowedTools!==undefined,body.allowedTools,body.reviewTools,supported]);
+    if (!saved) return reply.code(404).send({ error: 'Check the agent and its supported permissions.' });
     await q("INSERT INTO agent_events(space_id,user_id,agent,action,note) VALUES($1,$2,$3,'policy_changed',$4)",[spaceId,req.user!.id,id,JSON.stringify({policy:body.policy,allowed:body.allowedTools,review:body.reviewTools})]);
     return { ok: true };
   });
@@ -541,21 +553,26 @@ export async function mcpRoutes(app: FastifyInstance) {
     const [mcpRole, aiRole] = await Promise.all([getRole(userId, spaceId, 'mcpUse'), getRole(userId, spaceId, 'aiUse')]);
     const mcp = !config.mcpEnabled ? 'disabled' : mcpRole ? 'enabled' : 'denied';
     const clients = mcp === 'enabled' ? await q(
-      `SELECT a.id, coalesce(a.label,c.client_name,'MCP client') AS name, a.policy, a.allowed_tools, a.review_tools, t.scope,
-              a.pickup_id, a.pickup_seen_at
-       FROM workspace_agents a JOIN mcp_tokens t ON t.agent_id=a.id AND t.user_id=a.user_id AND t.space_id=a.space_id
+      `SELECT a.id, coalesce(a.label,c.client_name,'SET agent') AS name, a.policy, a.allowed_tools, a.review_tools, t.scope,
+              a.pickup_id, a.pickup_seen_at, a.pickup_mode, a.pickup_provider, a.client_id='set-background' AS native
+       FROM workspace_agents a JOIN agent_assignment_grants t ON t.agent_id=a.id AND t.user_id=a.user_id AND t.space_id=a.space_id
        LEFT JOIN mcp_clients c ON c.client_id=a.client_id
-       WHERE a.space_id=$1 AND a.user_id=$2 AND a.revoked_at IS NULL AND t.status='active'
+       WHERE a.space_id=$1 AND a.user_id=$2 AND a.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())
        ORDER BY t.last_used_at DESC NULLS LAST, a.installed_at DESC`, [spaceId, userId]) : [];
     // Check all tools on one installation before grouping by display name.
     const readable = clients.filter(c => tools.every(tool => permitsRead(c, c.scope, tool)));
-    const names = readable.map(c => c.name);
+    const names = readable.filter(c => !c.native).map(c => c.name);
+    const provider = readable.some(c => c.pickup_id && c.pickup_provider) && !tools.includes(stepToolName)
+      ? (await backgroundDestination(spaceId, userId))?.info : null;
     // Group by installation only after one token has passed every check.
-    const assignees = new Map<string, { id: string; name: string; pickup?: ReturnType<typeof pickupState> }>();
+    const assignees = new Map<string, { id: string; name: string; native?: boolean; pickup?: ReturnType<typeof pickupState> }>();
     if (mcpRole === 'owner' || mcpRole === 'editor') {
       for (const c of readable) {
-        if (acceptsMcpWork(c, c.scope)) assignees.set(c.id, { id: c.id, name: c.name,
-          ...(c.pickup_id && permitsPickup(c, c.scope) && { pickup: pickupState(c) }),
+        if (!acceptsMcpWork(c, c.scope)) continue;
+        const pickup = permitsPickup(c, c.scope) && (c.pickup_mode === 'client' || provider?.id === c.pickup_provider)
+          ? pickupState(c, provider) : null;
+        if (!c.native || pickup) assignees.set(c.id, { id: c.id, name: c.name,
+          ...(c.native && { native: true }), ...(pickup && { pickup }),
         });
       }
     }
@@ -627,11 +644,14 @@ export async function mcpRoutes(app: FastifyInstance) {
     // Report only the member's own permission check and latest starter call.
     // Never send error details, inputs, results, tokens or policy lists.
     const rows = await q(
-      `SELECT a.id, coalesce(a.label, c.client_name, 'Content API') AS name, a.policy, a.allowed_tools, a.review_tools,
-              a.installed_at AS "installedAt", max(t.last_used_at) AS "lastUsed", a.pickup_id, a.pickup_seen_at,
+      `SELECT a.id, coalesce(a.label, c.client_name,
+                CASE WHEN a.client_id='set-background' THEN 'SET agent' ELSE 'Content API' END) AS name,
+              a.policy, a.allowed_tools, a.review_tools, a.client_id='set-background' AS native,
+              a.installed_at AS "installedAt", max(t.last_used_at) AS "lastUsed",
+              a.pickup_id, a.pickup_seen_at, a.pickup_mode, a.pickup_provider,
               EXISTS (SELECT 1 FROM agent_work w WHERE w.space_id=a.space_id AND w.sponsor=a.user_id
                 AND w.recipient=a.user_id AND w.agent=a.id AND w.creator IS NULL AND w.kind='handoff') AS "hasAssignments",
-              string_agg(DISTINCT t.scope, ' ') AS "mcpScope",
+              string_agg(DISTINCT t.scope, ' ') FILTER (WHERE a.client_id<>'set-background') AS "mcpScope",
               array_agg(DISTINCT t.scope) FILTER (WHERE t.scope IS NOT NULL) AS grants,
               (SELECT jsonb_build_object('at', x.created_at, 'ok', x.ok, 'tool', x.tool)
                  FROM mcp_calls x WHERE x.space_id=a.space_id AND x.agent_id=a.id
@@ -646,42 +666,65 @@ export async function mcpRoutes(app: FastifyInstance) {
               CASE WHEN a.api_expires_at > now() THEN a.api_tools END AS "apiTools"
        FROM workspace_agents a
        LEFT JOIN mcp_clients c ON c.client_id=a.client_id
-       LEFT JOIN mcp_tokens t ON t.agent_id=a.id AND t.user_id=a.user_id AND t.space_id=a.space_id AND t.status='active'
+       LEFT JOIN agent_assignment_grants t ON t.agent_id=a.id AND t.user_id=a.user_id AND t.space_id=a.space_id
+         AND (t.expires_at IS NULL OR t.expires_at>now())
        WHERE a.space_id=$1 AND a.user_id=$2 AND a.revoked_at IS NULL AND
-             (t.id IS NOT NULL OR (a.api_id IS NOT NULL AND a.api_expires_at>now()))
+             (t.agent_id IS NOT NULL OR (a.api_id IS NOT NULL AND a.api_expires_at>now()))
        GROUP BY a.id, c.client_name ORDER BY a.installed_at DESC, a.id`,
       [spaceId, req.user!.id, starters.map(task => task.tool)]);
-    const role = config.mcpEnabled && rows.some(c => c.mcpScope) && await getRole(req.user!.id, spaceId, 'mcpUse');
+    const role = config.mcpEnabled && await getRole(req.user!.id, spaceId, 'mcpUse');
+    const settings = role === 'editor' || role === 'owner' ? await backgroundSettings(spaceId, req.user!.id) : null;
+    const background = settings ? { provider: settings.target?.info ?? null, canUseAI: settings.canUseAI } : null;
     const connections = rows.map(row => {
-      const { allowed_tools, review_tools, grants, lastTask, pickup_id, pickup_seen_at, ...connection } = row;
+      const { allowed_tools, review_tools, grants, lastTask, pickup_id, pickup_seen_at,
+        pickup_mode, pickup_provider, ...connection } = row;
+      const pickup = pickupState({ pickup_id, pickup_seen_at, pickup_mode, pickup_provider }, background?.provider);
       // One token must have all required scopes. Never combine separate grants.
       const permitted = (tool: string) => !!role && !!grants?.some((scope: string) =>
         canRun({ scope, role, policy: row.policy, allowed_tools, review_tools }, tool));
       const assignments: string[] = role && grants ? grants.filter((scope: string) =>
         canTakeWork({ role, scope, policy: row.policy, allowed_tools, review_tools })) : [];
-      const tasks = starterPrompts(permitted, !!assignments.length);
+      const tasks = starterPrompts(permitted, !!assignments.length).filter(task =>
+        !row.native || task.tool === 'list_pages' || task.tool === 'list_my_tasks');
       const questionKinds = (['page', 'notebook'] as const).filter(kind =>
         assignments.some(scope => permitsRead(row, scope, kind === 'page' ? 'read_page' : 'search_knowledge')));
       return {
-        ...connection, tasks, canAssign: !!assignments.length, questionKinds,
+        ...connection, tasks, canAssign: !!assignments.length && (!row.native || !!pickup),
+        questionKinds: row.native && !pickup?.provider ? [] : questionKinds,
         canPickUp: assignments.some(scope => permitsPickup(row, scope)),
-        pickup: pickupState({ pickup_id, pickup_seen_at }),
+        pickup,
         lastTask: tasks.some(t => t.tool === lastTask?.tool) ? lastTask : null,
         canCheck: permitted('get_agent_permissions'),
         canSuggest: permitted(stepToolName),
       };
     });
-    return { connections, mcpEnabled: config.mcpEnabled };
+    return { connections, mcpEnabled: config.mcpEnabled, background };
+  });
+
+  app.post('/spaces/:spaceId/mcp/mine/background', async (req, reply) => {
+    const { spaceId } = z.object({ spaceId: z.string().uuid() }).parse(req.params);
+    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
+    if (!config.mcpEnabled || !await getRole(req.user!.id, spaceId, 'mcpUse'))
+      return reply.code(403).send({ error: 'Agent access is unavailable.' });
+    const { providerConfirmation } = backgroundOptions.parse(req.body);
+    reply.header('Cache-Control', 'private, no-store');
+    try {
+      return await connectBackground(spaceId, req.user!.id, providerConfirmation);
+    } catch (error) {
+      if (error instanceof ContentError) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
   });
 
   async function managePickup(req: FastifyRequest, reply: FastifyReply) {
     const { spaceId, id, workId } = z.object({
       spaceId: z.string().uuid(), id: z.string().uuid(), workId: z.string().uuid().optional(),
     }).parse(req.params);
-    const enabled = workId ? true : z.object({ enabled: z.boolean() }).strict().parse(req.body).enabled;
+    const options = workId ? { enabled: true } : pickupOptions.parse(req.body);
     if (!(await requireSpace(req, reply, spaceId))) return;
     if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
-    if (enabled) {
+    if (options.enabled) {
       const role = config.mcpEnabled && await getRole(req.user!.id, spaceId, 'mcpUse');
       if (role !== 'owner' && role !== 'editor')
         return reply.code(403).send({ error: 'Pickup requires editor access and MCP.' });
@@ -692,7 +735,7 @@ export async function mcpRoutes(app: FastifyInstance) {
         const request = z.object({ version: z.number().int().positive(), pickupId: z.string().uuid() }).strict().parse(req.body);
         return await queuePickup(spaceId, req.user!.id, id, workId, request);
       }
-      return { pickup: await setPickup(spaceId, req.user!.id, id, enabled) };
+      return { pickup: await setPickup(spaceId, req.user!.id, id, options) };
     } catch (error) {
       if (error instanceof ContentError) return reply.code(error.status).send({ error: error.message });
       throw error;
@@ -721,20 +764,24 @@ export async function mcpRoutes(app: FastifyInstance) {
     const limit = preview ? 2 : 10;
     const rows = await q(
       `SELECT w.id, w.summary, w.state, w.version, w.due_at AS "dueAt", w.request_id AS "requestId",
-              w.updated_at AS "updatedAt", a.id AS "agentId", coalesce(a.label,c.client_name,'MCP client') AS "agentName",
+              w.updated_at AS "updatedAt", a.id AS "agentId", coalesce(a.label,c.client_name,'SET agent') AS "agentName",
+              a.client_id='set-background' AS native, w.background_run AS "backgroundRun",
               ${summaryOnly ? 'NULL AS instructions, NULL AS reply, NULL AS grants, NULL AS refs, NULL AS versions' : `
               w.detail->>'instructions' AS instructions, w.detail->'results' AS results,
-              CASE WHEN w.picked_at IS NOT NULL THEN 'picked'
+              a.pickup_mode, a.pickup_provider,
+              CASE WHEN w.background_run AND w.state='pending' THEN 'interrupted'
+                   WHEN w.picked_at IS NOT NULL THEN 'picked'
                    WHEN w.state='pending' AND w.pickup_id=a.pickup_id THEN
-                     CASE WHEN a.pickup_seen_at > now()-interval '45 seconds' THEN 'queued' ELSE 'waiting' END
+                     CASE WHEN a.pickup_mode='set' THEN 'background'
+                          WHEN a.pickup_seen_at > now()-interval '45 seconds' THEN 'queued' ELSE 'waiting' END
               END AS pickup,
               CASE WHEN w.state='pending' AND w.pickup_id IS DISTINCT FROM a.pickup_id
                 AND coalesce(w.detail->'sources', '[]'::jsonb)='[]'::jsonb THEN a.pickup_id END AS "queueId",
               w.detail->'questionSources' AS refs, w.detail->'questionVersions' AS versions,
               (SELECT e.note FROM agent_events e WHERE e.space_id=w.space_id AND e.work_id=w.id
                 AND e.agent=a.id AND e.note IS NOT NULL ORDER BY e.id DESC LIMIT 1) AS reply,
-              (SELECT array_agg(t.scope) FROM mcp_tokens t WHERE t.agent_id=a.id AND t.user_id=a.user_id
-                AND t.space_id=a.space_id AND t.status='active') AS grants`},
+              (SELECT array_agg(t.scope) FROM agent_assignment_grants t WHERE t.agent_id=a.id AND t.user_id=a.user_id
+                AND t.space_id=a.space_id AND (t.expires_at IS NULL OR t.expires_at>now())) AS grants`},
               a.policy, a.allowed_tools, a.review_tools
        FROM agent_work w JOIN workspace_agents a ON a.id=w.agent AND a.user_id=w.recipient AND a.space_id=w.space_id
        LEFT JOIN mcp_clients c ON c.client_id=a.client_id
@@ -748,20 +795,30 @@ export async function mcpRoutes(app: FastifyInstance) {
     const links = requestId && !summaryOnly && rows[0]?.refs
       ? await questionLinks(spaceId, rows[0].refs, rows[0].versions) : undefined;
     const visible = rows.slice(0, limit);
-    const resolved = visible.some(row => row.results) ? await resolveResults(spaceId, visible) : undefined;
+    const resolved = visible.some(row => row.results) ? await resolveResults(spaceId, userId, visible) : undefined;
+    const provider = visible.some(row => row.queueId && row.pickup_provider)
+      ? (await backgroundDestination(spaceId, userId))?.info : null;
     return {
       items: visible.map(({ grants, policy, allowed_tools, review_tools, instructions, reply, refs, versions,
-        pickup, queueId, results, ...work }) => {
+        pickup, queueId, results, pickup_mode, pickup_provider, ...work }) => {
         if (summaryOnly) return work;
         const agent = { policy, allowed_tools, review_tools };
         const canAssign = !!(config.mcpEnabled && role && grants?.some((scope: string) =>
           canTakeWork({ role, scope, ...agent })));
         const canPickUp = canAssign && grants.some((scope: string) => permitsPickup(agent, scope) &&
           questionTools(refs ?? []).every(name => allowed(agent, name, true)));
+        const plan = queueId && canPickUp && pickup_mode === 'set'
+          ? backgroundPlan({ instructions, questionSources: refs }) : null;
+        const supported = !plan || (plan.tools.every(tool => allowed(agent, tool, true)) &&
+          (plan.shortcut || provider?.id === pickup_provider));
         return {
-          ...work, instructions, reply, links, results: resolved?.get(work.id), request: workRequest(work.id, work.agentId), canAssign,
-          pickup: pickup === 'picked' || canPickUp ? pickup : null,
-          ...(queueId && canPickUp && !links?.some(s => 'unavailable' in s || ('changed' in s && s.changed)) && { queueId }),
+          ...work, instructions, links, results: resolved?.get(work.id),
+          reply: (work.state === 'pending' && !work.backgroundRun) || (work.state === 'cancelled' && work.backgroundRun) ? null : reply,
+          request: work.native ? '' : workRequest(work.id, work.agentId), canAssign,
+          pickup: pickup === 'picked' || pickup === 'interrupted' || canPickUp ? pickup : null,
+          ...(queueId && canPickUp && supported && !links?.some(s => 'unavailable' in s || ('changed' in s && s.changed)) && {
+            queueId, ...(plan && { queueInSet: true, queueProvider: plan.shortcut ? null : provider?.label }),
+          }),
         };
       }),
       more: rows.length > limit,
@@ -777,7 +834,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     } else if (!(await requireSpace(req, reply, spaceId, 'owner', 'mcpRevoke'))) return;
     if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
     const found = await tx(async db => {
-      const revoked = await db.query(`UPDATE workspace_agents SET policy='paused',revoked_at=now(),pickup_id=NULL,pickup_seen_at=NULL,
+      const revoked = await db.query(`UPDATE workspace_agents SET policy='paused',revoked_at=now(),pickup_id=NULL,pickup_seen_at=NULL,pickup_provider=NULL,
         api_id=NULL,api_session=NULL,api_expires_at=NULL
         WHERE id=$1 AND space_id=$2 AND revoked_at IS NULL AND ($3::uuid IS NULL OR user_id=$3)`,
         [id, spaceId, personal ? req.user!.id : null]);

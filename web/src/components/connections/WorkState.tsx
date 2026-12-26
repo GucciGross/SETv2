@@ -10,9 +10,11 @@ const styles = {
   cancelled: [Ban, 'text-set-dim'],
 } as const;
 
-export default function WorkState({ state }: Pick<Work, 'state'>) {
+export default function WorkState({ state, pickup, backgroundRun }: Pick<Work, 'state' | 'pickup' | 'backgroundRun'>) {
   const [Icon, color] = styles[state];
+  const title = pickup === 'interrupted' || (backgroundRun && state === 'pending') ? 'Needs attention' : pickup === 'background' ? 'Queued' :
+    backgroundRun && state === 'accepted' ? 'In progress' : states[state];
   return <span className={'inline-flex items-center gap-1.5 align-middle font-semibold ' + color}>
-    <Icon size={16} className="shrink-0" aria-hidden/>{states[state]}
+    <Icon size={16} className="shrink-0" aria-hidden/>{title}
   </span>;
 }

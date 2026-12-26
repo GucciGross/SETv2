@@ -1,8 +1,7 @@
-import { createHmac } from 'node:crypto';
+import { workspaceDestination } from '../llm/destination.js';
 import { z } from 'zod';
-import { config } from '../config.js';
 import { assertTrainingMarkdown } from '../learning/documents.js';
-import { chatCompletion, ensureBootstrapProvider, getProvider, MANAGED, providerPresets, type Provider } from '../llm/router.js';
+import { chatCompletion, type Provider } from '../llm/router.js';
 import { sourceLimit } from './content.js';
 
 export class DraftAIError extends Error {
@@ -16,19 +15,7 @@ export class DraftAIError extends Error {
 // but cannot select another provider, a model, or an arbitrary endpoint.
 async function destination(spaceId: string) {
   try {
-    await ensureBootstrapProvider(spaceId);
-    const provider = await getProvider(spaceId);
-    if (!provider || provider.space_id !== spaceId) return null;
-    const endpoint = new URL(provider.base_url);
-    if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password) return null;
-    const preset = providerPresets().find(p => p.baseUrl === provider.base_url.replace(/\/+$/, ''));
-    // Omit custom names, URL paths, query strings and internal gateway addresses.
-    const label = provider.name === MANAGED ? MANAGED : preset?.name ?? endpoint.host;
-    const id = createHmac('sha256', config.jwtSecret).update(JSON.stringify([
-      'page-draft-provider-v1', spaceId, provider.id, provider.name, label, provider.base_url,
-      provider.chat_model, provider.api_key, provider.operator_managed,
-    ])).digest('hex');
-    return { provider, info: { id, label } };
+    return await workspaceDestination(spaceId, 'draft');
   } catch {
     throw new DraftAIError('Could not check the workspace AI provider. Try again.', 503);
   }

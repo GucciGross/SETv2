@@ -10,7 +10,7 @@ import { KeyRound, UserCog } from 'lucide-react';
 import ModelSettings from '../components/ModelSettings';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import { canUseMcp } from '../lib/workspaceNavigation';
 import { useApiResource } from '../lib/useApiResource';
@@ -85,6 +85,12 @@ export default function SettingsView() {
   const root = useRef<HTMLDivElement>(null);
   const selected = search.get('tab') ?? (search.has('billing') ? 'billing' : null);
   const [tab, title, Icon] = settingsItems.find(([id]) => id === selected) ?? settingsItems[0];
+  const { state } = useLocation();
+  // A fixed, local return path. Provider settings never accept a redirect URL.
+  const fromAgent = tab === 'providers' && currentSpace && canUseMcp(currentSpace) && state?.backgroundSetup === true;
+  const returnTo = fromAgent ? (typeof state.agentId === 'string'
+    ? '/app/space/' + spaceId + '/settings?tab=mcp&connect=agents&assigned=' + encodeURIComponent(state.agentId)
+    : '/app/space/' + spaceId + '/inbox?view=agents&new=1') : undefined;
 
   // The shell owns the scroll container. Deep links and history changes should
   // start at the selected section, even when the previous section was long.
@@ -140,7 +146,7 @@ export default function SettingsView() {
         <section aria-label={title} className="min-w-0 [overflow-wrap:anywhere]">
           <div className="flex flex-wrap items-center justify-between gap-x-4 min-[1120px]:mb-5">
             <h2 className="hidden text-2xl font-semibold tracking-tight min-[1120px]:block">{title}</h2>
-            {tab === 'providers' && currentSpace && canUseMcp(currentSpace) &&
+            {tab === 'providers' && !fromAgent && currentSpace && canUseMcp(currentSpace) &&
               <Link className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-set-accent hover:underline max-[1119px]:mb-2" to="?tab=mcp">
                 Connect an agent with MCP <ArrowRight size={16} aria-hidden />
               </Link>}
@@ -152,7 +158,11 @@ export default function SettingsView() {
           {tab === 'channels' && <ChannelsTab key={spaceId} spaceId={spaceId!} canLinkDm={owner || !!grants?.includes('slackWorkspace')} />}
           {tab === 'mascot' && <MascotTab />}
           {tab === 'intelligence' && <ModelSettings key={spaceId} spaceId={spaceId!}/>}
-          {tab === 'providers' && <><CodexSettings /><ProvidersTab key={spaceId} spaceId={spaceId!} /><VoiceSettings /></>}
+          {tab === 'providers' && <>
+            {!fromAgent && <CodexSettings />}
+            <ProvidersTab key={returnTo ?? spaceId} spaceId={spaceId!} returnTo={returnTo} />
+            {!fromAgent && <VoiceSettings />}
+          </>}
           {tab === 'members' && <MembersTab key={spaceId} spaceId={spaceId!} />}
           {tab === 'relay' && <RemoteAccess key={settingsKey} spaceId={cloud?undefined:spaceId} />}
           {tab === 'security' && <AccountSecurity />}
@@ -490,7 +500,7 @@ interface Provider {
   is_default: boolean;
 }
 
-function ProvidersTab({ spaceId }: { spaceId: string }) {
+function ProvidersTab({ spaceId, returnTo }: { spaceId: string; returnTo?: string }) {
   const space = useApp(s => s.spaces.find(item => item.id === spaceId));
   const owner = space?.role === 'owner';
   const cloud = space?.cloud;
@@ -540,6 +550,9 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
     setProviderError('');
     if (!form.name.trim() || !form.baseUrl.trim()) {
       setProviderError('Enter a provider name and base URL.'); return;
+    }
+    if (returnTo && !form.chatModel.trim()) {
+      setProviderError('Enter a chat model for custom replies.'); return;
     }
     try {
       const url = new URL(form.baseUrl.trim());
@@ -598,12 +611,20 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
 
   return (
     <div>
-      {owner && <LocalGameBuilder spaceId={spaceId} />}
-      <h3 className="mb-2 mt-8 text-lg font-semibold tracking-tight">Workspace providers</h3>
+      {!returnTo && owner && <LocalGameBuilder spaceId={spaceId} />}
+      {!returnTo && <h3 className="mb-2 mt-8 text-lg font-semibold tracking-tight">Workspace providers</h3>}
       {list.error ? <p role="alert" className="mb-4 text-sm">
         {list.data ? 'Couldn’t refresh providers. Showing the last results.' : 'Couldn’t load providers.'}{' '}
         <button className="set-btn min-h-11" onClick={list.reload}>Try again</button>
       </p> : !list.data && <p role="status" className="mb-4 text-sm">Loading providers…</p>}
+      {returnTo && (!hasChat || list.error) && <Link className="mb-2 inline-flex min-h-11 items-center text-sm font-medium text-set-accent hover:underline"
+        state={{ reviewPickup: true }} to={returnTo}>Back to agent</Link>}
+      {returnTo && hasChat && !list.error && <div className="set-card mb-4 flex flex-wrap items-center justify-between gap-2 p-4">
+        <p className="text-sm">Choose whether your agent can use the workspace model.</p>
+        <Link className="set-btn-primary inline-flex min-h-11 items-center gap-2" state={{ reviewPickup: true }} to={returnTo}>
+          Continue to agent <ArrowRight size={16} aria-hidden />
+        </Link>
+      </div>}
       {owner && editable && list.data?.gatewayEnabled && !hasCloud && (
         <div className="set-card p-4 mb-4 flex flex-wrap items-center gap-3">
           <Cloud size={18} className="text-set-accent shrink-0" />
@@ -616,9 +637,9 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
         </div>
       )}
 
-      {manage && !!list.data && <form className="set-card mb-5 p-4 sm:p-5" onSubmit={event => { event.preventDefault(); void create(); }}>
+      {manage && !!list.data && !(returnTo && hasChat) && <form className="set-card mb-5 p-4 sm:p-5" onSubmit={event => { event.preventDefault(); void create(); }}>
         <fieldset disabled={savingProvider || !editable || list.loading} className="min-w-0">
-        <legend className="mb-2 font-semibold">Connect a provider</legend>
+        <legend className="mb-2 font-semibold">{returnTo ? 'Workspace AI for custom replies' : 'Connect a provider'}</legend>
         <p className="mb-4 text-sm text-set-dim">Use an OpenAI-compatible API.
           {cloud ? ' Cloud requires a public HTTPS address.' : ' In Docker, localhost points to the SET container.'}</p>
         {options.error && <p className="mb-3 text-sm" role="alert">
@@ -630,7 +651,7 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
               onClick={() => {
                 setProviderError('');
                 setForm(f => ({ ...f, name: p.name, baseUrl: p.baseUrl, apiKey: f.baseUrl === p.baseUrl ? f.apiKey : '',
-                  chatModel: p.chatModel ?? '', embedModel: p.embedModel ?? '' }));
+                  chatModel: p.chatModel ?? '', embedModel: returnTo ? '' : p.embedModel ?? '' }));
               }}>
               {p.name}
             </button>
@@ -654,20 +675,20 @@ function ProvidersTab({ spaceId }: { spaceId: string }) {
             <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Provider API key" type="password" autoComplete="new-password"
               placeholder="Optional for local models" value={form.apiKey} onChange={e => setForm(f => ({ ...f, apiKey: e.target.value }))} />
           </label>
-          <label>Chat model (optional)
+          <label>Chat model{!returnTo && ' (optional)'}
             <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Chat model" autoCapitalize="none" spellCheck={false}
               placeholder="Exact chat model name" value={form.chatModel} onChange={e => setForm(f => ({ ...f, chatModel: e.target.value }))} />
           </label>
-          <label>Embedding model <span className="font-normal text-set-dim">(optional)</span>
+          {!returnTo && <label>Embedding model <span className="font-normal text-set-dim">(optional)</span>
             <input className="set-input mt-1.5 min-h-11 font-normal" aria-label="Embedding model" placeholder="Leave blank for chat only"
               value={form.embedModel} onChange={e => setForm(f => ({ ...f, embedModel: e.target.value }))} />
-          </label>
+          </label>}
           <label className="flex min-h-11 items-center gap-2 self-end font-normal">
             <input type="checkbox" className="size-4 accent-set-accent"
               checked={!!form.chatModel.trim() && (!hasChat || form.isDefault)}
               disabled={!form.chatModel.trim() || !hasChat}
               onChange={e => setForm(f => ({ ...f, isDefault: e.target.checked }))} />
-            {hasChat ? 'Set as default for chat' : 'The first chat model becomes the default'}
+            {hasChat ? 'Set as default for chat' : returnTo ? 'The first chat model becomes the workspace default' : 'The first chat model becomes the default'}
           </label>
         </div>
         <p className="mt-4 text-sm leading-relaxed text-set-dim">

@@ -22,3 +22,48 @@
   22% { opacity: .18; }
   55% { opacity: 1; }
 }
+
+.set-pickup-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem 1.5rem;
+}
+.set-pickup-examples > span {
+  display: inline-flex;
+  gap: .4rem;
+  align-items: center;
+  font-weight: 600;
+}
+.set-pickup-examples .set-guide-mark { width: 2.25rem; height: 2.25rem; }
+
+.set-pickup-tasks {
+  display: grid;
+  gap: .625rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.75rem), 1fr));
+}
+.set-pickup-tasks[data-count="4"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(42%, 12.5rem)), 1fr));
+}
+.set-pickup-task {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  padding: .875rem;
+  text-align: left;
+  font-weight: 600;
+  color: rgb(var(--set-text));
+  border-radius: .875rem;
+  border: 1px solid rgb(var(--set-border));
+  background: rgb(var(--set-bg));
+}
+.set-pickup-task .set-guide-mark { width: 2.5rem; height: 2.5rem; flex: none; }
+.set-pickup-task > svg { flex: none; margin-left: auto; color: rgb(var(--set-accent)); }
+.set-pickup-task:disabled { opacity: .64; }
+.set-pickup-task:not(:disabled):is(:hover,:focus-visible) {
+  border-color: rgb(var(--set-accent));
+  background: rgb(var(--set-accent) / 8%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .set-pickup-task > svg { transition: transform .18s var(--set-ease); }
+  .set-pickup-task:not(:disabled):is(:hover,:focus-visible) > svg { transform: translateX(3px); }
+}

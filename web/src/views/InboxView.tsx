@@ -21,7 +21,7 @@ import AssignmentDetails from '../components/connections/AssignmentDetails';
 import CancelAssignment from '../components/connections/CancelAssignment';
 import WorkState from '../components/connections/WorkState';
 import { AgentDesk } from '../components/scenery/AgentDesk';
-import { active, type Work, type InboxWork } from '../components/connections/useAssignments';
+import { active, runningInSet, type Work, type InboxWork } from '../components/connections/useAssignments';
 
 type WorkList = { items: (InboxWork | InboxWork & Work)[]; more: boolean };
 type Feed = { notifications: Notification[]; next: string | null };
@@ -158,7 +158,7 @@ function Inbox({ space }: { space: Space }) {
     return () => { window.clearInterval(timer); window.removeEventListener(inboxChanged, feed.reload); };
   }, [feed.reload, tasks.reload]);
   useInboxRefresh(showActions, pending ? 4000 : 30000, actions.reload);
-  useInboxRefresh(!composing && (agentTab || !!assignments.length), awaiting ? 8000 : 30000, work.reload);
+  useInboxRefresh(!composing && (agentTab || !!assignments.length), selected && 'instructions' in selected && runningInSet(selected) ? 1800 : awaiting ? 8000 : 30000, work.reload);
 
   const parts = [feed, tasks, checks, actions, work];
   const loading = parts.some(r => r.loading);
@@ -221,11 +221,13 @@ function Inbox({ space }: { space: Space }) {
       ? <p role="alert" className="mt-4 text-sm">Agent work is unavailable. Check your workspace access.</p>
       : <Retry label="agent work" reload={work.reload}/>)}
     {selected && 'instructions' in selected && <article className="mt-6 max-w-prose [overflow-wrap:anywhere]">
-      <AgentDesk signal={selected.state}>
+      <AgentDesk signal={selected.pickup === 'interrupted' ? 'issue' : selected.state}>
         <p className="text-base font-semibold">{selected.agentName}</p>
         <p role="status" className="mt-1 text-sm">
-          <WorkState state={selected.state}/>
-          {selected.pickup === 'picked' && <span className="block text-set-dim">Picked up automatically</span>}
+          <WorkState state={selected.state} pickup={selected.pickup} backgroundRun={selected.backgroundRun}/>
+          {selected.pickup === 'picked' && <span className="block text-set-dim">
+            {selected.backgroundRun ? 'Picked up by SET' : 'Picked up automatically'}
+          </span>}
           <time dateTime={selected.updatedAt} className="mt-1 block text-set-dim">{time(selected.updatedAt)}</time>
         </p>
       </AgentDesk>
@@ -247,7 +249,7 @@ function Inbox({ space }: { space: Space }) {
         All agent work <ArrowRight size={15} aria-hidden/>
       </button>}>
       {assignments.map(item => <Row key={item.id} title={item.summary}
-        detail={<>{item.agentName} · <WorkState state={item.state}/> · {time(item.updatedAt)}</>} icon={Bot}
+        detail={<>{item.agentName} · <WorkState state={item.state} backgroundRun={item.backgroundRun}/> · {time(item.updatedAt)}</>} icon={Bot}
         url={base + '/inbox?view=agents&requestId=' + item.requestId}/>)}
     </Group>}
     {agentTab && !composing && !work.error && !requestId && <div className="flex flex-wrap gap-x-4">

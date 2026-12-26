@@ -177,7 +177,11 @@ Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/
 
 ### Connect agents with MCP
 
-To get a reply in SET, open **Home → Assign to agent**. Choose a connected agent or follow the sign-in steps. To connect without assigning work, open **Connections → Agents**. A local agent can use MCP without Relay or an API key.
+For replies in your Inbox, choose **Assign to agent → Connect SET agent**. Editors and owners with MCP access can run built-in tasks on the SET server. You can close your browser. Keep the machine hosting SET online. No download, terminal or API key is needed for these tasks.
+
+Choose **Find pages**, **Prioritize my tasks**, **Check access** or, with Learning Paths on, **Next lesson**. Each starts immediately. For custom requests and source questions, [review the workspace model](docs/MCP_AUTHORIZATION.md#automatic-pickup) first. Your personal ChatGPT sign-in stays separate.
+
+To use a different app, choose **Connections → Agents → Connect an MCP app**. A local client can use MCP without Relay or an API key.
 
 | Goal | First task | Access at sign-in |
 | --- | --- | --- |
@@ -195,7 +199,7 @@ For another task in the agent, select **Quick task → Copy task request**. Past
 
 If the agent can check its permissions, select **Can you edit pages?** to fill in an editable first assignment. For a question about a page or notebook, choose **Ask about sources**. Check the recipient, sources and due time before sending. [Set up replies](docs/MCP_AUTHORIZATION.md#receive-answers-in-set) if the connection is read-only.
 
-For automatic replies, open **Connections → Automatic pickup**. Turn it on for your installation and start the [Codex CLI listener](docs/MCP_AUTHORIZATION.md#automatic-pickup) once. When SET shows **Listening**, assign work as usual. Other MCP clients can [implement the same checks](web/public/SET-AGENT.md#automatic-pickup).
+For an existing reply connection, choose **Automatic pickup → Run in SET**. SET uses that connection’s permissions and handles the reply on the server. It cannot wake a closed desktop app. To run work inside your own client, use the [optional desktop listener](docs/MCP_AUTHORIZATION.md#desktop-listener) or [MCP pickup protocol](web/public/SET-AGENT.md#automatic-pickup).
 
 Read replies on Home or in **Inbox → Agent work**. **New question** reuses the selected sources. For manual pickup, use **Copy agent prompt** on the assignment. To preview work without accepting it, choose **Quick task → Find my next assignment**.
 

@@ -1,6 +1,6 @@
 # Connecting an MCP client
 
-Open **Connections → Agents** in your workspace. For a new connection, choose where you want the answer.
+For a background agent that runs on your SET server, [connect the SET agent](#automatic-pickup). To run work in a separate app, open **Connections → Agents → Connect an MCP app**. Choose where you want the answer.
 
 | Goal | First task | Choose at sign-in |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ Both levels let the agent read other permitted shared content. Neither allows pa
 
 ## Receive answers in SET
 
-If your agent already has reply access, [assign a task](#run-a-task). If it has read access only, select **Set up replies** when available. To add a separate connection, select **Connect another agent → First task → Set up replies in SET**.
+If your agent already has reply access, [assign a task](#run-a-task). If it has read access only, select **Set up replies** when available. To add a separate connection, select **Connect another agent**, then **Connect an MCP app** if offered. Set **First task** to **Set up replies in SET**.
 
 Choose **Read and reply** at sign-in. Each sign-in creates another installation. Review older grants in **My access**.
 
@@ -33,23 +33,52 @@ If the option is missing, check the workspace role and the scopes at the direct 
 
 ## Automatic pickup
 
-Use **Read and reply** on your own installation. You need an editor or owner role, permission checks and the five assignment tools. Keep private drafts off. A connection alone cannot wake a closed app.
+Editors and owners with MCP access can get replies while the browser is closed. The SET server must stay online. If you host SET on your laptop, keep that computer awake.
 
-1. In **Connections → Agents**, select the installation. Open **Automatic pickup** and select **Turn on pickup**.
+1. Open **Home → Assign to agent**. Choose **Connect SET agent**. If you already have an app, use **Connect another agent** to find this option.
+2. Choose **Find pages**. SET lists up to five top-level pages without reading their contents.
+3. Open **Inbox → Agent work**. Look for **Picked up by SET**. Open a page from the reply.
+
+**Prioritize my tasks**, **Check access** and **Next lesson** also run without a model. **Next lesson** needs Learning Paths. Opening the suggestion does not complete it. Check **My Tasks** for procedure updates.
+
+For an existing MCP installation, select it under **Connections → Agents**. Open **Automatic pickup** and choose **Run in SET**. The connection needs Read and reply access, permission checks and the five assignment tools. SET handles new assignments within those permissions. It cannot launch a closed desktop app. Clear **Run in SET** on an assignment to leave it for your own app.
+
+### Custom replies and source questions
+
+1. Choose **Set up custom replies** if the workspace has no chat provider. Enter a model approved for the data you plan to send. **Test and save** sets the first chat model as the workspace default. Your provider may charge for the test.
+2. Select **Continue to agent** if prompted. When connecting, select **Use … for custom replies**. For an existing connection, open **Automatic pickup**, select the provider and save.
+3. Write a request or choose **Ask about sources**. Select up to five pages or notebooks. Give notebooks a search topic. Check the selection and due time, then assign.
+
+SET sends the instructions and selected page text or matching notebook passages to the confirmed provider. Charges may apply. Notebook search uses the local text index. SET never uses a personal Copilot sign-in for these jobs. A provider change or loss of AI access pauses custom replies until the destination is available and confirmed. Built-in tasks still work if permitted.
+
+The background agent can read and reply. It cannot change pages, run shell commands, approve actions, publish content or take assessments. Other agents cannot add work to this queue.
+
+### Stop or recover server pickup
+
+- **Cancel assignment** blocks a late reply. This cannot recall material already sent to a model.
+- **Turn off pickup** or a change of mode stops pending work and discards unfinished background replies. Re-enabling pickup only applies to new requests. Select **Run in SET** on an eligible older assignment to queue it separately.
+- SET resumes queued work after a restart. If a model request was interrupted, allow up to three minutes for **Needs attention**. Check the reason and any usage charges before you choose **Retry in SET**. SET does not automatically repeat an uncertain model call.
+- If a page changed or a source disappeared, review the current sources and send a new question. Disconnect an unused installation in **My access**.
+
+### Desktop listener
+
+Use this option only when the reply should come from your desktop client and its model.
+
+1. In **Connections → Agents**, select a Read and reply installation. Open **Automatic pickup → Use a desktop app instead → Use desktop listener**.
 2. On the computer where Codex CLI connects to SET, select **Download listener**. Use Node 22 and a trusted SET site. You can [review the script](../web/public/set-pickup.mjs) before running it.
 3. Open a terminal in the download folder. Run the command SET shows. Leave the terminal open. The listener uses the existing Codex profile and MCP sign-in. It reads local server names from the CLI configuration to disable unrelated connections. Never paste a token into the command.
 4. Wait for **Listening**. Choose **Assign work** or **Inbox → Assign to agent**. Try **Can you edit pages?** and check the reply in **Inbox → Agent work**.
 
 For a different MCP server name, append `--server NAME` from `codex mcp list`. Append `--once` to check for one assignment and exit. The bundled listener uses the Codex CLI app-server interface. The test version was 0.167.1. For other clients, use the [MCP pickup protocol](../web/public/SET-AGENT.md#automatic-pickup).
 
-### What runs
+### What the listener runs
 
 - Only new assignments with **Use automatic pickup** checked enter the queue. Clear the checkbox for a manual handoff. To queue one older pending request, open it in **Inbox → Agent work** and choose **Queue for pickup**. Approvals and work from other agents stay out.
 - The three unchanged shortcuts use SET tools without calling a model. **Can you edit pages?** checks access. **Prioritize my tasks** links to **My Tasks**. **Find pages** opens pages by title. Choose **Original reply** to see the text and URLs.
 - For other requests, the listener sends your instructions and selected evidence to the model configured in Codex. Usage limits and fees may apply. The answer runs in a separate read-only thread with shell, web search and MCP tools disabled. Select sources for workspace questions.
 - The listener can read and reply. It cannot grant access, publish, decide an approval or complete a learner’s assessment. Ordinary manual use of the same installation still has its existing permissions.
 
-### Stop or recover
+### Stop or recover the listener
 
 **Waiting for listener** means SET has no recent check from that installation. Check the terminal and run the start command again if needed. The listener checks about every 12 seconds when idle. A lost connection can take about a minute to appear in SET.
 

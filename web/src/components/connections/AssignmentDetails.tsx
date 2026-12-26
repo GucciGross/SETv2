@@ -10,17 +10,20 @@ import { useCopyText } from './useCopyText';
 import { active, type Work } from './useAssignments';
 import Snippet from './Snippet';
 import SelectedSources from './SelectedSources';
+import LearningStepLink from '../LearningStepLink';
 
 function Delivered({ reply, results }: { reply: string; results?: Work['results'] }) {
   const { spaceId } = useParams();
   const { code, details, status, copy } = useCopyText(reply);
   const pages = results?.tool === 'list_pages' ? results.pages : undefined;
-  const tasks = results?.tool === 'list_my_tasks';
+  const lesson = results?.tool === 'get_next_learning_step';
+  const current = lesson && results.current;
+  const tasks = results?.tool === 'list_my_tasks' || (lesson && !current);
   const original = <span ref={code} className="block select-text whitespace-pre-wrap" aria-live="polite">{reply}</span>;
   return <div className="mt-3 rounded-xl bg-set-panel2/70 px-4 pb-4 pt-1 leading-relaxed [overflow-wrap:anywhere]">
     <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2 border-b border-dashed border-set-border pb-1">
       <p className="inline-flex min-h-11 items-center gap-2 font-semibold">
-        {pages || tasks ? <GuideMark goal={pages ? 'read' : 'tasks'}/> :
+        {lesson ? <GuideMark goal="study"/> : pages || tasks ? <GuideMark goal={pages ? 'read' : 'tasks'}/> :
           <img src={courier} alt="" width={50} height={31} className="w-10 [image-rendering:pixelated]"/>}
         Agent reply
       </p>
@@ -30,8 +33,15 @@ function Delivered({ reply, results }: { reply: string; results?: Work['results'
         <span aria-live="polite">{status === 'copied' ? 'Copied' : 'Copy reply'}</span>
       </button>
     </div>
-    {spaceId && pages?.length ? <>
-      <ul aria-label="Pages found" className="divide-y divide-set-border" aria-live="polite">
+    {spaceId && (current || pages?.length) ? <>
+      {current && <>
+        <LearningStepLink spaceId={spaceId} result={current}/>
+        <Link to={'/app/space/' + spaceId + '/tasks'}
+          className="inline-flex min-h-11 items-center font-medium text-set-accent hover:underline">
+          Check My Tasks for procedure updates
+        </Link>
+      </>}
+      {!!pages?.length && <ul aria-label="Pages found" className="divide-y divide-set-border" aria-live="polite">
         {pages.map((page, i) => {
           const path = page.kind === 'page' && selectionPath(spaceId, page);
           return <li key={i}>{path && !page.unavailable
@@ -43,7 +53,7 @@ function Delivered({ reply, results }: { reply: string; results?: Work['results'
             </Link>
             : <span className="block py-3 text-set-dim">Page unavailable</span>}</li>;
         })}
-      </ul>
+      </ul>}
       <details ref={details}>
         <summary className="min-h-11 cursor-pointer py-3 text-set-dim">Original reply</summary>
         {original}
@@ -61,7 +71,7 @@ export function AgentReply({ item }: { item: Work }) {
   if (!item.reply) return null;
   if (item.state === 'completed') return <Delivered key={item.id + ':' + item.version} reply={item.reply} results={item.results}/>;
   return <div className="mt-3 rounded-xl bg-set-panel2/70 px-4 py-3 leading-relaxed">
-    <p className="font-semibold">{active(item) ? 'Agent update' : 'Agent reply'}</p>
+    <p className="font-semibold">{item.pickup === 'interrupted' ? 'Pickup stopped' : active(item) ? 'Agent update' : 'Agent reply'}</p>
     <p aria-live="polite" className="mt-1 whitespace-pre-wrap">{item.reply}</p>
   </div>;
 }
@@ -87,19 +97,26 @@ function QueueAssignment({ item, spaceId, refresh }: PromptProps) {
       refresh();
     }
   }
-  return <>
+  return <div className="mt-3">
+    {item.queueProvider && <p className="text-set-dim">
+      {item.links?.length ? 'Sends instructions and selected sources' : 'Sends instructions'} to {item.queueProvider}. Charges may apply.
+    </p>}
     <button className="set-btn-primary mt-3 inline-flex min-h-11 items-center gap-2" type="button"
       disabled={busy} onClick={enqueue}>
-      <Radio size={16} aria-hidden/>{busy ? 'Queueing…' : 'Queue for pickup'}
+      <Radio size={16} aria-hidden/>{busy ? 'Queueing…' : item.queueInSet ? item.pickup === 'interrupted' ? 'Retry in SET' : 'Run in SET' : 'Queue for pickup'}
     </button>
     {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
-  </>;
+  </div>;
 }
 
 export function AgentPrompt({ item, spaceId, refresh }: PromptProps) {
   if (!active(item) || item.canAssign === false) return null;
+  if (item.pickup === 'background') return <p role="status" className="mt-3">Queued in SET. You can close this tab.</p>;
+  if (item.backgroundRun && item.state === 'accepted') return null;
+  if (item.native) return item.queueId ? <QueueAssignment item={item} spaceId={spaceId} refresh={refresh}/> :
+    <p className="mt-3 text-set-dim">Check Automatic pickup or start a new assignment.</p>;
   const prompt = <Snippet preview label="Copy agent prompt" value={item.request}/>;
-  if (item.state === 'pending' && (item.pickup || item.queueId)) return <div className="mt-3">
+  if (item.state === 'pending' && ((item.pickup && item.pickup !== 'interrupted') || item.queueId)) return <div className="mt-3">
     {item.queueId ? <QueueAssignment item={item} spaceId={spaceId} refresh={refresh}/> :
       <p role="status" className="inline-flex items-center gap-2 font-medium">
         <Radio aria-hidden size={16} className="shrink-0"/>

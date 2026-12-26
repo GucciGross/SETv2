@@ -6,18 +6,21 @@ import { useApiResource } from '../../lib/useApiResource';
 import { accessLabel, type AgentTask } from '../../lib/connectionSetup';
 import { confirmDialog } from '../Confirm';
 
-export type Pickup = { id: string; listening: boolean };
+export type Background = { canUseAI?: boolean; provider: { id: string; label: string } | null };
+export type Pickup = {
+  id: string; listening: boolean; mode?: 'set'; provider?: string | null; review?: boolean;
+};
 export type Connection = {
   id: string; name: string; installedAt: string; policy: string;
   lastUsed: string | null; mcpScope: string | null;
   permissionCheck: { at: string; ok: boolean } | null;
-  canPickUp?: boolean; pickup?: Pickup | null;
+  canPickUp?: boolean; pickup?: Pickup | null; native?: boolean;
   canAssign?: boolean; hasAssignments?: boolean; questionKinds?: ('page' | 'notebook')[];
   tasks?: AgentTask[]; lastTask?: { tool: string; at: string; ok: boolean } | null;
   canCheck: boolean; canSuggest: boolean;
   apiScopes: string[] | null; apiTools: string[] | null; apiExpiresAt: string | null;
 };
-type List = { connections: Connection[]; mcpEnabled: boolean };
+type List = { connections: Connection[]; mcpEnabled: boolean; background?: Background | null };
 
 export function useConnections(spaceId: string | null) {
   const result = useApiResource<List>(spaceId ? '/spaces/' + spaceId + '/mcp/mine' : null);
@@ -44,7 +47,8 @@ export default function MyAccess({ spaceId, workspace, list }: {
   async function disconnect(c: Connection) {
     if (busy || !(await confirmDialog({
       title: 'Disconnect ' + c.name + '?', confirmLabel: 'Disconnect', danger: true,
-      body: 'Installation ' + c.id.slice(0, 8) + ' will lose MCP, API and collection access to ' + workspace + '. You will need to authorize it again.',
+      body: c.native ? 'This stops background pickup and removes this agent’s assignments from your Inbox.' :
+        'Installation ' + c.id.slice(0, 8) + ' will lose MCP, API and collection access to ' + workspace + '. You will need to authorize it again.',
     }))) return;
     setMessage('');
     setBusy(true);
@@ -79,12 +83,14 @@ export default function MyAccess({ spaceId, workspace, list }: {
         <div className="min-w-0 flex-1 basis-56">
           <h4 className="text-base font-semibold">{c.name}{c.policy === 'paused' && ' · Paused'}</h4>
           <p className="my-1 select-text font-mono text-xs text-set-dim">{c.id}</p>
+          {c.native && <p>Runs in SET · Read and reply</p>}
           {c.mcpScope && <p>MCP · {accessLabel(c.mcpScope)}
             {c.mcpScope.includes('mcp:drafts') && ' · Includes private drafts and study notes'}
           </p>}
           {c.pickup && <Link className="inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline"
             to={'?tab=mcp&connect=agents&assigned=' + c.id}>
-            Automatic pickup · {c.canPickUp ? c.pickup.listening ? 'Listening' : 'Waiting for listener' : 'Check access'}
+            Automatic pickup · {!c.canPickUp || c.pickup.review ? 'Check access' :
+              c.pickup.mode === 'set' ? 'Runs in SET' : c.pickup.listening ? 'Listening' : 'Waiting for listener'}
           </Link>}
           {c.apiExpiresAt && <p>API · {c.apiTools?.length === 1 && c.apiTools[0] === 'get_agent_permissions' &&
             c.apiScopes?.length === 1 ? 'Permissions check only'

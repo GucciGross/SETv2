@@ -7,12 +7,12 @@ import { confirmDialog } from '../Confirm';
 import ToolPicker from './ToolPicker';
 
 type Agent = {
-  id: string; label: string | null; client_name: string; sponsor: string; usesMcp?: boolean;
+  id: string; native?: boolean; label: string | null; client_name: string; sponsor: string; usesMcp?: boolean;
   revoked_at: string | null; installed_at: string; synced_at?: string | null; conflicts: number;
   allowed_tools?: string[] | null; review_tools?: string[]; grants: string; policy: Policy;
 };
 type Options = {
-  tools: string[]; reviewable: string[]; catalog?: CatalogTool[]; assignmentTools?: string[]; sourceTools?: string[];
+  tools: string[]; backgroundTools?: string[]; reviewable: string[]; catalog?: CatalogTool[]; assignmentTools?: string[]; sourceTools?: string[];
 };
 type Rights = { edit: boolean; revoke: boolean };
 const policies = {
@@ -67,7 +67,10 @@ function Installation({ agent, url, edit, revoke, options, retired }: Rights & {
   const [feedback, setFeedback] = useState<Feedback>();
   const title = saved.label || saved.client_name;
   const id = agent.id.slice(0, 8);
-  const { allowed, unknown, missing } = toolRestrictions(restrict, raw, review, options.tools);
+  const tools = agent.native ? options.backgroundTools ?? [] : options.tools;
+  const catalog = options.catalog?.filter(t => tools.includes(t.name)) ?? tools.map(name => ({ name }));
+  const levels = agent.native ? { granted: 'Read and reply', paused: 'Paused' } : policies;
+  const { allowed, unknown, missing } = toolRestrictions(restrict, raw, review, tools);
   const assignments = agent.usesMcp ? options.assignmentTools ?? [] : [];
   const questions = agent.usesMcp ? options.sourceTools ?? [] : [];
   const invalid = !!(unknown.length || missing.length);
@@ -96,7 +99,8 @@ function Installation({ agent, url, edit, revoke, options, retired }: Rights & {
   async function disconnect() {
     if (!revoke || busy || !await confirmDialog({
       title: 'Revoke ' + title + '?',
-      body: 'Installation ' + id + ' will permanently lose OAuth, API and collection access. Its activity history stays in SET.',
+      body: agent.native ? 'This stops pickup and removes this agent’s assignments from the member’s Inbox. Activity history stays in SET.' :
+        'Installation ' + id + ' will permanently lose OAuth, API and collection access. Its activity history stays in SET.',
       confirmLabel: 'Revoke installation', danger: true,
     })) return;
     setBusy(true);
@@ -132,30 +136,32 @@ function Installation({ agent, url, edit, revoke, options, retired }: Rights & {
       {revoke && <button className="min-h-11 text-set-err hover:underline sm:ml-auto" type="button"
         disabled={busy} onClick={disconnect}>Revoke installation</button>}
     </div>
-    <p className="mb-2 text-xs text-set-dim">
+    {!agent.native && <p className="mb-2 text-xs text-set-dim">
       {agent.synced_at ? 'Last sync ' + new Date(agent.synced_at).toLocaleString() : 'No sync confirmed'}
       {!!agent.conflicts && <span className="font-semibold text-set-text"> · {agent.conflicts} {agent.conflicts === 1 ? 'conflict' : 'conflicts'}</span>}
-    </p>
+    </p>}
     {edit ? <fieldset className="min-w-0" disabled={busy}>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <label>Display name<input className="set-input mt-1 min-h-11 w-full" maxLength={80} value={name}
           placeholder={agent.client_name} onChange={e => setName(e.target.value)} /></label>
         <label>Access<select className="set-input mt-1 min-h-11 w-full" value={policy}
           onChange={e => setPolicy(e.target.value as Policy)}>
-          {Object.entries(policies).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {Object.entries(levels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
       </div>
-      {policy === 'paused' && <p className="mt-2 text-set-dim">Pausing stops this agent’s tools and subscriptions until you restore access.</p>}
+      {policy === 'paused' && <p className="mt-2 text-set-dim">{agent.native
+        ? 'Pausing turns off pickup. After you restore access, the member can turn it back on.'
+        : 'Pausing stops this agent’s tools and subscriptions until you restore access.'}</p>}
       <details onToggle={e => setShowTools(e.currentTarget.open)}>
-        <summary className="cursor-pointer py-3 font-medium">Tool permissions and approvals</summary>
+        <summary className="cursor-pointer py-3 font-medium">{agent.native ? 'Tool permissions' : 'Tool permissions and approvals'}</summary>
         <p className="text-set-dim">These limits apply within the member’s existing access.</p>
         <label className="flex min-h-11 cursor-pointer items-center gap-2">
           <input type="checkbox" checked={restrict} onChange={e => setRestrict(e.target.checked)} />
           Allow only these tools
         </label>
         {restrict && showTools && <ToolPicker raw={raw} update={value => { setRaw(value); setFeedback(undefined); }}
-          policy={policy} assignments={assignments} questions={questions} catalog={options.catalog ?? options.tools.map(name => ({ name }))} />}
-        {!!options.reviewable.length && <fieldset className="mt-2">
+          policy={policy} assignments={assignments} questions={questions} catalog={catalog} />}
+        {!agent.native && !!options.reviewable.length && <fieldset className="mt-2">
           <legend className="font-medium">Require approval from {agent.sponsor}</legend>
           <p className="mt-1 text-set-dim">Approval covers only the selected tools. Block other ways to edit the same content if needed.</p>
           <div className="mt-1 grid gap-x-3 sm:grid-cols-2">
@@ -185,7 +191,7 @@ function Installation({ agent, url, edit, revoke, options, retired }: Rights & {
           (allowed === null ? 'Within original grant' : allowed.length === 1 ? '1 tool selected' : allowed.length + ' tools selected') +
           (review.length ? ' · ' + review.length + (review.length === 1 ? ' requires approval' : ' require approval') : '')}</span>
       </div>
-    </fieldset> : <p>{title} · {policies[policy]}</p>}
+    </fieldset> : <p>{title} · {agent.native && policy === 'granted' ? 'Read and reply' : policies[policy]}</p>}
     {feedback && <p role={feedback.failed ? 'alert' : 'status'} className="mt-2 select-text">{feedback.text}</p>}
   </form>;
 }

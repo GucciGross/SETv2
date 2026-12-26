@@ -90,7 +90,7 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
     className="my-3 rounded-xl border border-set-border p-3 focus:outline-none">
     <div className="flex flex-wrap items-baseline justify-between gap-x-3">
       <h3 className="font-semibold">{attempt.agent.name}</h3>
-      {item && !history.offline && <p role="status"><WorkState state={item.state}/></p>}
+      {item && !history.offline && <p role="status"><WorkState state={item.state} pickup={item.pickup} backgroundRun={item.backgroundRun}/></p>}
     </div>
     <p className="mt-1 text-set-dim">{attempt.payload.summary}</p>
     {busy ? <p role="status">Assigning…</p> : <>
@@ -125,12 +125,12 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
     {selected && !agent && <p role="status" className="mb-2 text-set-dim">This agent can’t answer from all selected sources. Choose another agent.</p>}
     {(agents.length > 1 || !agent) && <label className="mb-2 block font-medium">Agent
       <select required className="set-input mt-1 min-h-11 w-full text-base" value={agent?.id ?? ''}
-        onChange={e => { select(e.target.value); warn(''); }}>
+        onChange={e => { select(e.target.value); setManual(false); warn(''); }}>
         <option disabled value="">Choose an agent</option>
         {agents.map(a => <option key={a.id} value={a.id}>{a.name} · {a.id.slice(0, 8)}</option>)}
       </select>
     </label>}
-    {agent?.pickup && <PickupChoice pickup={agent.pickup} manual={manual} onChange={setManual} disabled={loading}/>}
+    {agent?.pickup && !agent.native && <PickupChoice pickup={agent.pickup} manual={manual} onChange={setManual} disabled={loading}/>}
     <div className="flex flex-wrap items-end justify-between gap-2">
       <label className="block min-w-0 max-w-full text-set-dim">Due (your time)
         <input type="datetime-local" className="set-input mt-1 block min-h-11 min-w-0 max-w-full text-base"
@@ -141,7 +141,10 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
         <Send size={15} aria-hidden className="shrink-0"/><span className="min-w-0">Assign to {agents.length === 1 && agent ? agent.name : 'agent'}</span>
       </button>
     </div>
-    <p className="mt-2 text-set-dim">{agent?.pickup && !manual ? 'Your agent can send this question and source text to its model.' : 'Sends your question and source IDs to the agent’s SET inbox.'} Slack gets a card if you subscribed to handoffs.</p>
+    <p className="mt-2 text-set-dim">{agent?.pickup?.mode === 'set' && !manual
+      ? 'SET sends this question and selected source text to ' + agent.pickup.provider + '. Charges may apply.'
+      : agent?.pickup && !manual ? 'Your agent can send this question and source text to its model.' : 'Sends your question and source IDs to the agent’s SET inbox.'}
+      {!agent?.native && ' Slack gets a card if you subscribed to handoffs.'}</p>
     {instructions && <details>
       <summary className="cursor-pointer py-2 text-set-dim underline underline-offset-4">Preview assignment</summary>
       <p className="whitespace-pre-wrap rounded-lg bg-set-bg p-3">{instructions}</p>

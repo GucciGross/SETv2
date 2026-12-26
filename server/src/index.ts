@@ -53,6 +53,7 @@ import { importZipRoutes } from './team/importZip.js';
 import { memoryLinkRoutes } from './spaces/memoryLinks.js';
 import { startNotionSync } from './spaces/notionSync.js';
 import { memoryConnectRoutes } from './spaces/memoryConnect.js';
+import { startBackgroundPickup } from './operations/background.js';
 import { startCloudSync } from './spaces/memoryCloudSync.js';
 import { codegraphRoutes } from './team/codegraph.js';
 import {slackRoutes} from './operations/slack.js';
@@ -179,6 +180,8 @@ async function main() {
   }, { prefix: '/api' });
 
   await migrate();
+  const stopPickup = startBackgroundPickup();
+  app.addHook('onClose', async () => stopPickup());
   const stopMemorySync = startNotionSync();
   const stopCloudSync = startCloudSync();
   app.addHook('onClose', async () => stopCloudSync());

@@ -5,6 +5,7 @@ import { mcpActor } from '../mcp/actor.js';
 import { acceptsMcpWork, permitsPickup, resultLinks, verifyPickup, watchPickup } from './pickup.js';
 import { questionSources, questionTools, bindQuestionSources, questionLinks } from '../mcp/question-sources.js';
 import { getRole } from '../lib/http.js';
+import { backgroundAccess } from './background-access.js';
 import { assertEdit } from '../spaces/resource-rules.js';
 import { batch, restore } from './documents.js';
 import {
@@ -126,10 +127,13 @@ async function create(
       return old ?? fail('Request ID already used.');
     }
     if (a.pickupId) {
-      const current = await db.query(
-        `SELECT 1 FROM workspace_agents WHERE id=$1 AND space_id=$2 AND user_id=$3
-         AND pickup_id=$4 AND revoked_at IS NULL FOR SHARE`, [agent, c.spaceId, c.userId, a.pickupId]);
-      if (!current.rowCount) fail('Pickup settings changed. Refresh the connection before assigning.', 409);
+      const { rows: [current] } = await db.query(
+        `SELECT policy, allowed_tools, review_tools, pickup_mode, pickup_provider FROM workspace_agents
+         WHERE id=$1 AND space_id=$2 AND user_id=$3 AND pickup_id=$4 AND revoked_at IS NULL FOR SHARE`,
+        [agent, c.spaceId, c.userId, a.pickupId]);
+      if (!current) fail('Pickup settings changed. Refresh the connection before assigning.', 409);
+      if (current.pickup_mode === 'set' && 'instructions' in detail)
+        await backgroundAccess(c.spaceId, c.userId, current, detail);
     }
     // Only validate new requests. A retry must still find the original after approval
     // changes the page. A conflict rolls back both the work and any queued Slack card.
@@ -181,9 +185,11 @@ async function nextAssignment(c: Ctx, skip: number) {
   if (skip) fail('Omit offset when requesting the next assignment.', 400);
   const items = await q(
     `SELECT id,summary,state,version,due_at,due_at<now() AS overdue
-       FROM agent_work
+       FROM agent_work w
       WHERE space_id=$1 AND sponsor=$2 AND recipient=$2 AND agent=$3
         AND creator IS NULL AND kind='handoff' AND state IN ('pending','accepted','running')
+        AND NOT w.background_run AND NOT EXISTS (SELECT 1 FROM workspace_agents a
+          WHERE a.id=w.agent AND a.pickup_id=w.pickup_id AND a.pickup_mode='set')
       ORDER BY (state='pending'),due_at NULLS LAST,created_at,id LIMIT 1`,
     [c.spaceId, c.userId, installation.id],
   );
@@ -251,7 +257,10 @@ export async function transition(
     } = await db.query(
       `UPDATE agent_work SET version=version+1,state=$3,updated_at=now(),detail=detail||$4::jsonb,
  picked_at=CASE WHEN $5 THEN now() ELSE picked_at END
- WHERE id=$1 AND version=$2 RETURNING id,version,state`,
+ WHERE id=$1 AND version=$2 AND ($3='cancelled' OR (
+   NOT (background_run AND state='accepted') AND NOT EXISTS (
+     SELECT 1 FROM workspace_agents a WHERE a.id=agent_work.agent AND a.pickup_id=agent_work.pickup_id
+       AND a.pickup_mode='set'))) RETURNING id,version,state`,
       [a.id, a.version, next, JSON.stringify({ deliverables: a.deliverables, results: a.results }), !!pickup],
     );
     if (!result) fail('Refresh the handoff.');
@@ -334,7 +343,9 @@ export const workTools = [
         FROM workspace_agents WHERE id=$1 AND api_id=$2 AND space_id=$3 AND user_id=$4
         AND policy<>'paused' AND api_expires_at>now()`,[a.id,a.apiId,c.spaceId,c.userId]) ?? fail('Grant unavailable.',403);
       const grant = await one(
-        `SELECT a.id,a.policy,a.allowed_tools,a.review_tools,t.scope,a.pickup_id IS NOT NULL AS "pickupEnabled"
+        `SELECT a.id,a.policy,a.allowed_tools,a.review_tools,t.scope,
+        CASE WHEN a.pickup_id IS NOT NULL THEN a.pickup_mode END AS "pickupMode",
+        a.pickup_id IS NOT NULL AND a.pickup_mode='client' AS "pickupEnabled"
  FROM workspace_agents a JOIN mcp_tokens t ON t.agent_id=a.id
  WHERE a.space_id=$1 AND a.user_id=$2 AND a.id=$3 AND t.id=$4 AND t.status='active'`,
         [c.spaceId, c.userId, a.id, a.tokenId],
@@ -345,7 +356,7 @@ export const workTools = [
 
   operation('list_workspace_agents', 'Find workspace agent IDs for handoffs', 'editor', {}, async (_, c) => ({
     agents: await q(
-      `SELECT a.id,a.user_id sponsor,coalesce(a.label,cl.client_name,'Agent') name,a.policy FROM workspace_agents a JOIN memberships m USING(space_id,user_id) LEFT JOIN mcp_clients cl USING(client_id) WHERE a.space_id=$1 AND a.policy<>'paused'`,
+      `SELECT a.id,a.user_id sponsor,coalesce(a.label,cl.client_name,'Agent') name,a.policy FROM workspace_agents a JOIN memberships m USING(space_id,user_id) LEFT JOIN mcp_clients cl USING(client_id) WHERE a.space_id=$1 AND a.policy<>'paused' AND a.client_id<>'set-background'`,
       [c.spaceId],
     ),
   })),
@@ -373,15 +384,17 @@ export const workTools = [
         if (!config.mcpEnabled || !c.personal || actor(c) || !a.agentId || a.recipientId !== c.userId)
           fail('Choose one of your own MCP connections.', 403);
         const grant = await one(
-          `SELECT a.policy, a.allowed_tools, a.review_tools, t.scope
-           FROM workspace_agents a JOIN mcp_tokens t ON t.agent_id=a.id AND t.user_id=a.user_id AND t.space_id=a.space_id
-           WHERE a.id=$1 AND a.user_id=$2 AND a.space_id=$3 AND a.revoked_at IS NULL AND t.status='active'
+          `SELECT a.client_id, a.policy, a.allowed_tools, a.review_tools, t.scope
+           FROM workspace_agents a JOIN agent_assignment_grants t ON t.agent_id=a.id AND t.user_id=a.user_id AND t.space_id=a.space_id
+           WHERE a.id=$1 AND a.user_id=$2 AND a.space_id=$3 AND a.revoked_at IS NULL
+             AND (t.expires_at IS NULL OR t.expires_at>now())
              AND string_to_array(t.scope,' ') && ARRAY['mcp:reply','mcp:write']
              AND 'mcp:read'=ANY(string_to_array(t.scope,' '))`,
           [a.agentId, c.userId, c.spaceId]);
         if (!grant || !acceptsMcpWork(grant, grant.scope) || !await getRole(c.userId, c.spaceId, 'mcpUse'))
           fail('This agent can no longer receive and answer handoffs.', 403);
         if (a.pickupId && !permitsPickup(grant, grant.scope)) fail('Check pickup permissions before assigning.', 403);
+        if (grant.client_id === 'set-background' && !a.pickupId) fail('Turn on background pickup before assigning.', 403);
         if (a.questionSources) {
           if (!questionTools(a.questionSources).every(name => allowed(grant, name, true)))
             fail('This agent can no longer read all the selected sources.', 403);
@@ -396,8 +409,8 @@ export const workTools = [
         recipientRole === 'viewer' ||
         (a.agentId &&
           !(await one(
-            "SELECT 1 FROM workspace_agents WHERE space_id=$1 AND id=$2 AND user_id=$3 AND policy='granted'",
-            [c.spaceId, a.agentId, a.recipientId],
+            "SELECT 1 FROM workspace_agents WHERE space_id=$1 AND id=$2 AND user_id=$3 AND policy='granted' AND (client_id<>'set-background' OR $4)",
+            [c.spaceId, a.agentId, a.recipientId, !!a.pickupId],
           )))
       )
         fail('Unknown recipient.', 404);

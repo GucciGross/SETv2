@@ -3,12 +3,12 @@ import { ChevronDown, Download, Radio } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { useApp } from '../../stores/app';
 import { activeBot } from '../../lib/botLooks';
-import type { Connection, Pickup } from './MyAccess';
+import { ProviderChoice } from './BackgroundSetup';
+import type { Background, Connection, Pickup } from './MyAccess';
 import Snippet from './Snippet';
 import './pickup.css';
 
-// The station lights only after the server has heard from a listener for
-// this installation. The visible label carries the same state without motion.
+// Show only confirmed server pickup or recent listener activity.
 function Station({ live }: { live: boolean }) {
   const bot = useApp(activeBot);
   return <svg viewBox="0 0 46 36" className="set-station" data-live={live} data-motion={bot.animate !== false}
@@ -35,72 +35,108 @@ export function PickupChoice({ pickup, manual, onChange, disabled }: {
   return <label className="flex min-h-11 cursor-pointer items-center gap-2">
     <input type="checkbox" className="size-4 shrink-0 accent-set-accent" checked={!manual}
       disabled={disabled} onChange={e => onChange(!e.target.checked)}/>
-    <span>Use automatic pickup{!manual && !pickup.listening &&
-      <span className="block text-set-dim">Starts when the listener connects.</span>}</span>
+    <span>{pickup.mode === 'set' ? 'Run in SET' : 'Use automatic pickup'}
+      {!manual && !pickup.mode && !pickup.listening &&
+        <span className="block text-set-dim">Starts when the listener connects.</span>}</span>
   </label>;
 }
 
-export default function AutomaticPickup({ agent, spaceId, saved }: {
-  agent: Connection; spaceId: string; saved: (pickup: Pickup | null) => void;
+function Listener({ id, live }: { id: string; live: boolean }) {
+  return <details open={!live}>
+    <summary className="min-h-11 cursor-pointer py-2 font-medium">Start the listener</summary>
+    <p>Use Node 22 on the computer where Codex CLI is connected to SET.</p>
+    <a className="inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline"
+      href="/set-pickup.mjs" download="set-pickup.mjs">
+      <Download size={15} aria-hidden/>Download listener
+    </a>
+    <p>Run this in the download folder. Keep the terminal open.</p>
+    <Snippet label="Copy start command" value={'node set-pickup.mjs --agent ' + id}/>
+    <a href="/SET-AGENT.md#automatic-pickup" className="inline-flex min-h-11 items-center text-set-accent hover:underline"
+      target="_blank" rel="noreferrer">Other MCP clients</a>
+  </details>;
+}
+
+export default function AutomaticPickup({ agent, spaceId, background, saved, open, expand }: {
+  open: boolean; expand: (value: boolean) => void;
+  agent: Connection; spaceId: string; background?: Background | null; saved: (pickup: Pickup | null) => void;
 }) {
-  const [open, expand] = useState(!!agent.pickup && !agent.pickup.listening);
+  const { pickup } = agent;
+  const hosted = pickup?.mode === 'set';
+  const [choice, choose] = useState<string | undefined>(pickup?.provider ? background?.provider?.id : undefined);
   const [busy, lock] = useState(false);
   const [error, warn] = useState('');
-  const live = !!(agent.canPickUp && agent.pickup?.listening);
-  const enabled = !!agent.pickup;
-  if (!agent.canPickUp && !enabled) return null;
+  const live = !!(agent.canPickUp && (hosted || pickup?.listening));
+  const changed = !!choice && choice !== background?.provider?.id;
+  if (!agent.canPickUp && !pickup) return null;
 
-  async function change() {
+  async function change(mode: 'set' | 'client' | 'off') {
     if (busy || useApp.getState().currentSpaceId !== spaceId) return;
     lock(true);
     warn('');
     try {
-      const result = await api.post<{ pickup: Pickup | null }>('/spaces/' + spaceId + '/mcp/mine/' + agent.id + '/pickup',
-        { enabled: !enabled });
+      const body = background ? { enabled: mode !== 'off', previous: pickup?.id ?? null,
+        mode: mode === 'set' ? 'set' : 'client', providerConfirmation: mode === 'set' ? choice : undefined } : { enabled: mode !== 'off' };
+      const result = await api.post<{ pickup: Pickup | null }>('/spaces/' + spaceId + '/mcp/mine/' + agent.id + '/pickup', body);
       saved(result.pickup);
-      expand(!!result.pickup);
+      expand(mode === 'client' || (mode === 'off' && !!agent.native));
+      if (mode !== 'set') choose(undefined);
     } catch (e) {
-      warn(e instanceof ApiError && (e.status === 403 || e.status === 404)
-        ? 'Access changed. Refresh connections to check this agent.'
+      warn(e instanceof ApiError && [403, 404, 409].includes(e.status)
+        ? 'Access or pickup changed. Refresh connections to check this agent.'
         : 'Couldn’t confirm the change. Refresh connections before trying again.');
     } finally { lock(false); }
   }
 
+  const desktop = <>
+    <p>Keep the Codex CLI listener running on your computer. Your agent may send instructions and selected sources to its model. Usage limits and fees may apply.</p>
+    <button type="button" onClick={() => change('client')} className="set-btn mt-2 inline-flex min-h-11 items-center gap-2">
+      <Radio size={16} aria-hidden/>{busy ? 'Saving…' : background ? 'Use desktop listener' : 'Turn on pickup'}
+    </button>
+  </>;
   return <section aria-label="Automatic pickup" className="mt-3 rounded-xl bg-set-panel2/65">
-    <button type="button" aria-expanded={open} onClick={() => expand(!open)}
+    <button type="button" id={'pickup-' + agent.id} aria-expanded={open} onClick={() => expand(!open)}
       className="flex min-h-14 w-full items-center gap-3 rounded-xl px-3 py-2 text-left">
       <Station live={live}/>
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4">
         <span className="font-semibold">Automatic pickup</span>
-        <span role="status" className={live ? 'font-medium text-set-ok' : 'text-set-dim'}>
-          {!enabled ? 'Set up' : !agent.canPickUp ? 'Check access' : live ? 'Listening' : 'Waiting for listener'}
+        <span role="status" className={live && !pickup?.review ? 'font-medium text-set-ok' : 'text-set-dim'}>
+          {!pickup ? agent.native ? 'Off' : background ? 'Set up in SET' : 'Set up'
+            : !agent.canPickUp ? 'Check access' : pickup.review ? 'Review workspace AI'
+            : hosted ? 'Runs in SET' : live ? 'Listening' : 'Waiting for listener'}
         </span>
       </span>
       <ChevronDown size={16} aria-hidden className={'shrink-0 ' + (open ? 'rotate-180' : '')}/>
     </button>
-    {open && <div className="mx-3 border-t border-set-border pb-3 pt-3">
-      {!enabled ? <>
-        <p>Run the Codex CLI listener once per session. It checks access and starts new assignments automatically.</p>
-        <p className="my-2 text-set-dim">Your agent may send instructions and selected sources to its model. Usage limits and fees may apply.</p>
-      </> : !agent.canPickUp ? <p>Check Read and reply access, permission checks and assignment tools with an owner.</p> :
-        <details open={!live}>
-          <summary className="min-h-11 cursor-pointer py-2 font-medium">Start the listener</summary>
-          <p>Use Node 22 on the computer where Codex CLI is connected to SET.</p>
-          <a className="inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline"
-            href="/set-pickup.mjs" download="set-pickup.mjs">
-            <Download size={15} aria-hidden/>Download listener
-          </a>
-          <p>Run this in the download folder. Keep the terminal open.</p>
-          <Snippet label="Copy start command" value={'node set-pickup.mjs --agent ' + agent.id}/>
-          <a href="/SET-AGENT.md#automatic-pickup" className="inline-flex min-h-11 items-center text-set-accent hover:underline"
-            target="_blank" rel="noreferrer">Other MCP clients</a>
-        </details>}
-      {enabled && <p className="mb-2 text-set-dim">Turning off pickup leaves queued work for manual pickup. Work in progress can finish.</p>}
-      <button type="button" disabled={busy} onClick={change}
-        className={(enabled ? 'set-btn' : 'set-btn-primary') + ' inline-flex min-h-11 items-center gap-2'}>
-        <Radio size={16} aria-hidden/>{busy ? 'Saving…' : enabled ? 'Turn off pickup' : 'Turn on pickup'}
-      </button>
+    {open && <fieldset disabled={busy} className="mx-3 min-w-0 border-t border-set-border pb-3 pt-3">
+      {!agent.canPickUp ? <p>Check Read and reply access, permission checks and assignment tools with an owner.</p> : <>
+        {background && <>
+          <p>{agent.native ? 'SET runs your assignments on this server.' :
+            'SET replies with this connection’s permissions. You can close your desktop app.'}</p>
+          <ProviderChoice spaceId={spaceId} agentId={agent.id} {...background} selected={choice} choose={choose}/>
+          {pickup?.review && <p role="status">Custom replies are paused. Review the current provider.</p>}
+          {changed && <p role="status">Workspace AI changed. <button type="button" className="underline"
+            onClick={() => choose(undefined)}>Clear selection</button></p>}
+          {(!hosted || !!choice !== !!pickup?.provider || pickup?.review) &&
+            <button type="button" disabled={changed} onClick={() => change('set')}
+              className="set-btn-primary my-2 inline-flex min-h-11 items-center gap-2">
+              <Radio size={16} aria-hidden/>{busy ? 'Saving…' : hosted ? 'Save pickup settings' : 'Run in SET'}
+            </button>}
+        </>}
+        {pickup && !hosted ? <Listener id={agent.id} live={live}/> :
+          !agent.native && (background ? <details>
+            <summary className="min-h-11 cursor-pointer py-3 text-set-dim">Use a desktop app instead</summary>
+            {desktop}
+          </details> : desktop)}
+      </>}
+      {pickup && <>
+        <p className="my-2 text-set-dim">{hosted
+          ? 'Changing pickup stops queued work and discards unfinished replies. Sent requests may still be billed.'
+          : 'Changing pickup leaves queued work for manual pickup. Work in progress can finish.'}</p>
+        <button type="button" onClick={() => change('off')} className="set-btn inline-flex min-h-11 items-center gap-2">
+          {busy ? 'Saving…' : 'Turn off pickup'}
+        </button>
+      </>}
       {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
-    </div>}
+    </fieldset>}
   </section>;
 }

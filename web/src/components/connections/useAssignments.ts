@@ -10,13 +10,16 @@ export const states = {
 export type Work = {
   id: string; requestId: string; summary: string; instructions: string; dueAt: string;
   agentId: string; queueId?: string;
-  pickup?: 'queued' | 'waiting' | 'picked' | null;
-  results?: { tool: 'list_pages'; pages: Selection[] } | { tool: 'list_my_tasks' };
+  pickup?: 'queued' | 'waiting' | 'picked' | 'background' | 'interrupted' | null;
+  native?: boolean; backgroundRun?: boolean; queueInSet?: boolean; queueProvider?: string | null;
+  results?: { tool: 'list_pages'; pages: Selection[] } | { tool: 'list_my_tasks' }
+    | { tool: 'get_next_learning_step'; current: unknown };
   version: number; state: keyof typeof states; reply: string | null; request: string; canAssign?: boolean; links?: Selection[];
 };
-export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId'> & {
+export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId' | 'backgroundRun'> & {
   agentId: string; agentName: string; updatedAt: string;
 };
+export const runningInSet = (item: Work) => item.pickup === 'background' || (item.backgroundRun && item.state === 'accepted');
 export const active = (item: Pick<Work, 'state'>) => ['pending', 'accepted', 'running'].includes(item.state);
 export const action = 'inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline';
 export function tomorrow() {
@@ -53,7 +56,7 @@ export function useAssignments(spaceId: string, agentId: string, query: string |
   }, [open, url, reload]);
   useEffect(() => {
     if (!open || loading || offline || busy || document.hidden || Date.now() > until || !data?.items.some(active)) return;
-    const timer = window.setTimeout(reload, 8000);
+    const timer = window.setTimeout(reload, data.items.some(runningInSet) ? 1800 : 8000);
     return () => window.clearTimeout(timer);
   }, [open, loading, offline, busy, until, data, reload]);
   return { data, loading, offline, refresh };
