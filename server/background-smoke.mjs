@@ -213,6 +213,32 @@ assert.equal((await read(lesson)).results.current, null);
 console.log('Background shortcuts, isolation, roles and retries passed.');
 
 const search = (pid, term, searchIn = 'workspace') => ({ ...job(pid, term, false), searchIn, summary: 'Find ' + term });
+const openList = (await call(editor, 'GET', '/pages/' + checklist.id)).page;
+const expectedTask = { pageId: checklist.id, index: 1, revision: openList.revision };
+const fromTask = { ...search(initial, 'cart'), expectedTask };
+const beforeTasks = (await mailbox()).counts.all;
+await send({ ...fromTask, requireMcpReply: undefined }, 403);
+await send({ ...fromTask, searchIn: 'notebooks' }, 403);
+await send({ ...fromTask, questionSources: [{ kind: 'page', id: checklist.id }] }, 403);
+await send({ ...job(initial), expectedTask }, 403);
+await send({ ...fromTask, repeatOf: priorities.requestId }, 403);
+await tool('create_handoff', fromTask, 403, viewer);
+for (const ref of [{ index: 0 }, { index: 2 }, { revision: checklist.revision }, { pageId: randomUUID() }])
+  await send({ ...fromTask, expectedTask: { ...expectedTask, ...ref } }, 409);
+await restrict('granted', catalog.backgroundTools.filter(t => t !== 'read_page'));
+await send(fromTask, 403);
+await restrict('granted');
+assert.equal((await mailbox()).counts.all, beforeTasks);
+const [taskA, taskB] = await Promise.all([send(fromTask), send(fromTask)]);
+assert.equal(taskA.result.id, taskB.result.id);
+const help = await completed(fromTask);
+assert.ok(help.results.hits.some(hit => hit.id === checklist.id));
+assert.equal((await call(editor, 'GET', '/pages/' + checklist.id)).page.markdown, openList.markdown);
+await call(editor, 'PATCH', '/pages/' + checklist.id, { markdown: '- [x] Load a cart.\n- [ ] Check the wheels.' });
+assert.equal((await send(fromTask)).result.id, taskA.result.id);
+await send({ ...fromTask, requestId: randomUUID() }, 409);
+await call(editor, 'PATCH', '/pages/' + checklist.id, { markdown: openList.markdown });
+console.log('Task help, precise checkbox revision, single-grant access, no writes and repeat after a teammate edit passed.');
 const local = search(initial, 'barcode');
 const optionsBeforeAI = await pageOptions();
 assert.equal(optionsBeforeAI.assignees.length, 0);
@@ -759,7 +785,8 @@ try {
 // A first task and connection are committed together. A retry is a lookup,
 // not permission to change an existing installation or start another task.
 const start = (first, status, who = editor) => call(who, 'POST', mine + '/background', { first }, status);
-const initialSearch = { tool: 'find_passages', keywords: 'cover', requestId: randomUUID(), watch: true };
+const initialSearch = { tool: 'find_passages', keywords: 'cover', requestId: randomUUID(), watch: true, expectedTask };
+await start({ ...initialSearch, expectedTask: { ...expectedTask, index: 0 } }, 409);
 await start(initialSearch, 403, viewer);
 await start({ ...initialSearch, instructions: 'Custom reply' }, 400);
 await start({ ...initialSearch, keywords: '' }, 400);

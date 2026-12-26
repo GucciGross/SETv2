@@ -76,6 +76,52 @@ with sync_playwright() as p:
     search.fill('lab notes')
     expect(tasks.get_by_role('link')).to_have_count(2)
 
+    # An explicit task action may ask for guidance. It may never mark a
+    # checkbox or send a custom plan when local search was selected.
+    first, plans = [], []
+    def connections(route):
+        if not first:
+            first.append(route)
+            return
+        route.fulfill(json=dict(mcpEnabled=True, connections=[dict(
+            name='SET agent', id=page_id, native=True, canAssign=True, canPickUp=True,
+            pickup=dict(id=space, mode='set', listening=False, provider='Study model'),
+            questionKinds=['page'], searchIn='workspace')]))
+    editor.route('**/api/spaces/*/mcp/mine', connections)
+    ask = tasks.get_by_role('button', name='Ask about Check supplies')
+    with editor.expect_request('**/api/spaces/*/mcp/mine'):
+        ask.press('Enter')
+    help_box = editor.get_by_role('dialog', name='Ask about this task')
+    expect(help_box).to_contain_text('Checking connections…')
+    first[0].fulfill(status=503)
+    expect(help_box).to_contain_text('Couldn’t check your connections.')
+    help_box.get_by_role('button', name='Retry', exact=True).press('Enter')
+    terms = help_box.get_by_role('searchbox', name='Search pages and notebooks')
+    expect(terms).to_have_value('supplies')
+    terms.fill('lab supplies')
+    help_box.get_by_role('button', name='Request a plan').click()
+    expect(help_box).to_contain_text('Study model. Charges may apply.')
+    help_box.get_by_role('textbox', name='Focus on').fill('Quantity')
+    expect(help_box).to_contain_text('Keep the task open.')
+    help_box.get_by_role('button', name='Find guidance').click()
+    expect(terms).to_have_value('lab supplies')
+    assert not writes and not plans
+    def changed(route):
+        plans.append(route.request.post_data_json['arguments'])
+        route.fulfill(status=409, json=dict(error='Task changed'))
+    editor.route('**/api/v1/spaces/*/tools/create_handoff', changed)
+    help_box.get_by_role('button', name='Find passages').click()
+    expect(help_box).to_contain_text('The task or connection changed.')
+    assert len(plans) == 1 and plans[0]['instructions'] == 'lab supplies' and plans[0]['searchIn'] == 'workspace'
+    assert 'questionSources' not in plans[0] and plans[0]['expectedTask'] == dict(pageId=page_id, revision='a' * 32, index=1)
+    help_box.get_by_role('button', name='Refresh My Tasks').click()
+    expect(help_box).to_have_count(0)
+    expect(ask).to_be_enabled()
+    assert not writes
+    ask.press('Enter')
+    expect(terms).to_have_value('supplies')
+    editor.keyboard.press('Escape')
+    expect(ask).to_be_focused()
     complete = tasks.get_by_role('button', name='Complete Check supplies on Lab notes')
     undo = tasks.get_by_role('button', name='Undo')
     with editor.expect_request('**/mytasks/toggle'):

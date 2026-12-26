@@ -4,10 +4,11 @@ import { getSurfaces } from '../surfaces.js';
 import { backgroundAccess, shortcuts } from './background-access.js';
 import { fail, hash, id } from './core.js';
 import { keywords } from './passages.js';
+import { requireOpenTask, taskReference } from './task-context.js';
 
 const saved = { requestId: id, watch: z.literal(true).optional() };
 export const firstTask = z.union([
-  z.object({ ...saved, tool: z.literal('find_passages'), keywords }).strict(),
+  z.object({ ...saved, tool: z.literal('find_passages'), keywords, expectedTask: taskReference.optional() }).strict(),
   z.object({ ...saved, tool: z.enum(['list_my_tasks', 'get_next_learning_step']) }).strict(),
   z.object({ requestId: id, tool: z.enum(['list_pages', 'get_agent_permissions']) }).strict(),
 ]);
@@ -41,6 +42,7 @@ export async function queueFirstTask(db: PoolClient, space: string, user: string
   }
   if (task.tool === 'get_next_learning_step' && !(await getSurfaces(space)).paths)
     fail('Learning Paths is off. Choose another task.', 409);
+  if (task.tool === 'find_passages' && task.expectedTask) await requireOpenTask(db, space, task.expectedTask);
   const { summary, detail } = starterDetail(task, agent.pickup_id);
   // Verify the inserted policy. No model fallback, even for arbitrary keywords.
   const { plan } = await backgroundAccess(space, user, { ...agent, policy: agent.policy ?? 'paused', pickup_provider: null }, detail);

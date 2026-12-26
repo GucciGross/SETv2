@@ -18,6 +18,8 @@ For server-run replies, open **Assign to agent**, pick a first task and choose *
 - In **Inbox → Agent work**, choose **Reuse instructions** to edit a completed custom request. **Ask again** repeats a question with the same sources and revisions. Check the destination, cost and due date before assigning. If a source changed, start a new question. Only the personal app sends `repeatOf`.
 - The sender can choose **Create private draft** on a reply. For a single search or custom request that runs in SET, the member can also choose **Save reply as a private draft** before sending. Leave `privateDraft` out of client requests. Reply access grants no draft or publication rights. Respect the member’s [automatic pickup](#automatic-pickup) choice. For manual work, use **Copy agent prompt** on the assignment.
 
+In **My Tasks**, **Ask** next to an open checkbox can find passages with editable keywords. **Request a plan** is available when a connected agent can answer from that page. Both leave the checkbox open. Only the personal app sends `expectedTask`.
+
 For a shared checkbox, use `list_page_tasks`. Link to `/app/space/{workspaceId}/page/{pageId}#task-{index}-{revision}` with the returned index and revision. If the page changes, request the list again. Only mark a task complete when asked.
 
 ## Automatic pickup

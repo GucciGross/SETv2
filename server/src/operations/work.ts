@@ -8,6 +8,7 @@ import { getRole } from '../lib/http.js';
 import { personalAssignment } from './assignment-mailbox.js';
 import { backgroundAccess } from './background-access.js';
 import { searchIn } from './passages.js';
+import { requireOpenTask, taskReference } from './task-context.js';
 import { assertEdit } from '../spaces/resource-rules.js';
 import { batch, restore } from './documents.js';
 import {
@@ -87,7 +88,7 @@ async function checkRefs(c: Ctx, refs: z.infer<typeof references>) {
 }
 async function create(
   c: Ctx,
-  a: { requestId: string; summary: string; pickupId?: string; repeatOf?: string },
+  a: { requestId: string; summary: string; pickupId?: string; repeatOf?: string; expectedTask?: z.infer<typeof taskReference> },
   kind: string,
   recipient: string,
   agent: string | null,
@@ -128,6 +129,7 @@ async function create(
       );
       return old ?? fail('Request ID already used.');
     }
+    if (a.expectedTask) await requireOpenTask(db, c.spaceId, a.expectedTask);
     // Reuse only a completed personal request on the same installation. A
     // changed selection must never become a wider, ungrounded assignment.
     // Check after deduplication so a late retry still finds an accepted run.
@@ -394,6 +396,7 @@ export const workTools = [
       recipientId: id,
       agentId: id.optional(),
       pickupId: id.optional().describe('Current pickup setting from your own Connections. Omit for manual pickup.'),
+      expectedTask: taskReference.optional().describe('Personal session only. Require an open checkbox on this exact revision. Never changes the task.'),
       repeatOf: id.optional().describe('Personal session only. Original request ID on this connection. Source questions require the same instructions, sources and revisions.'),
       privateDraft: z.literal(true).optional().describe('Personal session and Run in SET only. Save a private copy of this reply. Never applies to watch updates.'),
       searchIn: searchIn.optional().describe('Personal Run in SET only. Search locally using the instructions as keywords. Never sends the query to a model.'),
@@ -405,6 +408,13 @@ export const workTools = [
     },
     async (a, c) => {
       let selected = null;
+      if (a.expectedTask) {
+        const linked = a.questionSources?.length === 1 && a.questionSources[0].kind === 'page' &&
+          a.questionSources[0].id.toLowerCase() === a.expectedTask.pageId.toLowerCase();
+        if (!a.requireMcpReply || a.repeatOf || a.sources.length ||
+            (a.searchIn ? a.questionSources || a.searchIn === 'notebooks' : !linked))
+          fail('Choose a personal page search or a question about this task’s page.', 403);
+      }
       if (a.repeatOf && (!a.requireMcpReply || a.searchIn || a.sources.length))
         fail('Reuse a personal request without adding attachments or a search.', 403);
       if (a.privateDraft && (!a.pickupId || !a.requireMcpReply || !c.personal || actor(c) ||
@@ -430,6 +440,8 @@ export const workTools = [
           fail('This agent can no longer receive and answer handoffs.', 403);
         if (a.pickupId && !permitsPickup(grant, grant.scope)) fail('Check pickup permissions before assigning.', 403);
         if (grant.client_id === 'set-background' && !a.pickupId) fail('Turn on background pickup before assigning.', 403);
+        if (a.expectedTask && !allowed(grant, 'read_page', true))
+          fail('The agent cannot read the task’s page.', 403);
         if (a.questionSources) {
           if (!questionTools(a.questionSources).every(name => allowed(grant, name, true)))
             fail('This agent can no longer read all the selected sources.', 403);

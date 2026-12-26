@@ -8,7 +8,7 @@ import { uuid } from '../../lib/utils';
 import { canFind, type Assignee, type QuestionSource } from '../../lib/sourceQuestion';
 import { PickupChoice } from './AutomaticPickup';
 import { DraftChoice } from './DraftChoice';
-import { action, active, sendAssignment, tomorrow, useAssignments, type SearchIn } from './useAssignments';
+import { action, active, sendAssignment, tomorrow, useAssignments, type SearchIn, type TaskRef } from './useAssignments';
 import { AgentPrompt, AgentReply } from './AssignmentDetails';
 import CancelAssignment from './CancelAssignment';
 import WorkState from './WorkState';
@@ -23,6 +23,7 @@ type Props = {
   children?: ReactNode;
   onTracking?: (active: boolean) => void;
   onRefine?: () => void;
+  task?: { expected: TaskRef; refresh: () => void };
 } & (
   | { priority: true; sources?: never; instructions?: never; summary?: never; searchIn?: never }
   | { priority?: false; sources: QuestionSource[]; instructions: string; summary: string; searchIn?: SearchIn }
@@ -35,7 +36,7 @@ type Attempt = {
 // Keep an outstanding request separate from the editable question. A timeout
 // can occur after the handoff commits. Never retarget or rewrite that retry.
 export default function QuestionAssignment(props: Props) {
-  const { spaceId, agents, preferred, searchIn, loading, reload, children, onTracking, onRefine, priority } = props;
+  const { spaceId, agents, preferred, searchIn, loading, reload, children, onTracking, onRefine, priority, task } = props;
   const instructions = priority ? priorities.text : props.instructions;
   const summary = priority ? priorities.label : props.summary;
   const local = priority || !!searchIn;
@@ -46,6 +47,7 @@ export default function QuestionAssignment(props: Props) {
   const [due, schedule] = useState(tomorrow);
   const [busy, setBusy] = useState(false);
   const [failure, warn] = useState('');
+  const [stale, setStale] = useState(false);
   const [attempt, track] = useState<Attempt>();
   const [uncertain, setUncertain] = useState(false);
   const history = useAssignments(spaceId, attempt?.agent.id ?? '',
@@ -71,6 +73,7 @@ export default function QuestionAssignment(props: Props) {
     } catch (error) {
       if (error instanceof ApiError && [400, 403, 404, 409, 422].includes(error.status)) {
         track(undefined);
+        if (task && [404, 409].includes(error.status)) return setStale(true);
         warn(priority || error.status === 403 ? 'Agent access changed. Check access before assigning again.'
           : 'Check the sources and agent access before trying again.');
       } else {
@@ -81,8 +84,8 @@ export default function QuestionAssignment(props: Props) {
     }
   }
 
-  const ready = agent && !loading && !busy && instructions && instructions.length <= 2000 && due && userId &&
-    (!local || agent.pickup?.mode === 'set') && (!searchIn || (canFind(instructions) && !!props.sources.length));
+  const ready = agent && !stale && !loading && !busy && instructions && instructions.length <= 2000 && due && userId &&
+    (!local || agent.pickup?.mode === 'set') && (!searchIn || (canFind(instructions) && (!!task || !!props.sources.length)));
   const offerDraft = !priority && agent?.pickup?.mode === 'set' && (local || !manual);
   function assign(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -93,7 +96,9 @@ export default function QuestionAssignment(props: Props) {
       requestId: uuid(), instructions, summary: summary.replace(/\s+/g, ' ').slice(0, 120), dueAt: date.toISOString(),
       pickupId: !local && manual ? undefined : agent.pickup?.id,
       ...(offerDraft && new FormData(e.currentTarget).has('privateDraft') && { privateDraft: true }),
-      ...(!priority && { searchIn, questionSources: props.sources.map(({ kind, id }) => ({ kind, id })) }),
+      ...(task && { expectedTask: task.expected }),
+      ...(!priority && { searchIn, questionSources: task && searchIn
+        ? undefined : props.sources.map(({ kind, id }) => ({ kind, id })) }),
     } });
   }
 
@@ -137,7 +142,7 @@ export default function QuestionAssignment(props: Props) {
   if (!agents.length) return null;
   return <>
     {!local && children}
-    <form aria-label={priority ? 'Prioritize tasks' : searchIn ? 'Search selected sources' : 'Assign question'} onSubmit={assign}
+    <form aria-label={priority ? 'Prioritize tasks' : searchIn ? task ? 'Find task guidance' : 'Search selected sources' : 'Assign question'} onSubmit={assign}
       className={local ? 'mt-3 min-w-0' : 'my-3 min-w-0 rounded-xl border border-set-border p-3'}>
     {selected && !agent && <p role="status" className="mb-2 text-set-dim">{priority ? 'This agent can’t read your tasks. Choose another agent.' : 'This agent can’t answer from all selected sources. Choose another agent.'}</p>}
     {(agents.length > 1 || !agent) && <label className="mb-2 block font-medium">Agent
@@ -181,6 +186,8 @@ export default function QuestionAssignment(props: Props) {
     </details>}
     {instructions.length > 2000 && <p role="alert">Shorten the question to fit the assignment.</p>}
     </>}
+    {stale && task && <p role="alert">The task or connection changed.{' '}
+      <button type="button" className={action} onClick={task.refresh}>Refresh My Tasks</button></p>}
     {failure && <p role="alert">{failure} <button type="button" className={action} onClick={reload}>Recheck access</button></p>}
     </form>
   </>;

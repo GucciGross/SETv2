@@ -1,12 +1,11 @@
-import { useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ArrowRight, Check, Plug } from 'lucide-react';
-import { api, ApiError } from '../../lib/api';
 import { useApp } from '../../stores/app';
 import { AgentDesk } from '../scenery/AgentDesk';
 import { canFind } from '../../lib/sourceQuestion';
-import { uuid } from '../../lib/utils';
-import { connectSetAgent, type FirstTask, type Work } from './useAssignments';
+import type { FirstTask } from './useAssignments';
+import { useFirstTask } from './useFirstTask';
 import type { Background } from './MyAccess';
 import GuideMark from '../onboarding/GuideMark';
 import './pickup.css';
@@ -43,60 +42,22 @@ export default function BackgroundSetup({ spaceId, background, connected, onExte
   spaceId: string; background: Background; connected: (id: string) => void; onExternal?: () => void;
 }) {
   const paths = useApp(s => s.surfaces.paths);
-  const navigate = useNavigate();
+  const { start, panel, busy, error, warn } = useFirstTask(spaceId, connected);
   const [choice, choose] = useState<string>();
   const [task, select] = useState<FirstTask['tool']>();
   const [watch, follow] = useState(false);
   const [search, setSearch] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, warn] = useState('');
   const changed = !!choice && choice !== background.provider?.id;
   const options = ['list_my_tasks', 'find_passages', paths ? 'get_next_learning_step' : 'list_pages', 'get_agent_permissions'] as const;
   const tool = task && options.some(key => key === task) ? task : undefined;
   const canWatch = tool === 'list_my_tasks' || tool === 'get_next_learning_step' || tool === 'find_passages';
   const ready = tool !== 'find_passages' || canFind(search);
-  const retry = useRef<{ key: string; requestId: string }>();
-  const active = useRef(false);
-  const panel = useRef<HTMLElement>(null);
 
-  async function connect() {
-    const user = useApp.getState().user?.id;
-    if (active.current || !user || changed || !ready || spaceId !== useApp.getState().currentSpaceId) return;
-    const current = () => panel.current?.isConnected && useApp.getState().user?.id === user &&
-      useApp.getState().currentSpaceId === spaceId;
-    const key = JSON.stringify([spaceId, user, choice, tool, canWatch && watch, tool === 'find_passages' && search.trim()]);
-    if (tool && retry.current?.key !== key) retry.current = { key, requestId: uuid() };
-    const requestId = retry.current?.requestId;
+  function connect() {
+    if (changed || !ready) return;
     const updates = canWatch && watch ? { watch: true as const } : {};
-    const first = tool && requestId ? tool === 'find_passages'
-      ? { tool, requestId, keywords: search.trim(), ...updates } : { tool, requestId, ...updates } : undefined;
-    const open = () => navigate('/app/space/' + spaceId + '/inbox?view=agents&requestId=' + requestId);
-    active.current = true;
-    setBusy(true);
-    warn('');
-    try {
-      const saved = await connectSetAgent(spaceId, choice, first);
-      if (!current()) return;
-      if (first && saved.requestId === first.requestId) open();
-      else connected(saved.id);
-    } catch (e) {
-      if (!current()) return;
-      const denied = e instanceof ApiError && [400, 403, 404, 409].includes(e.status);
-      // Read only this request after an uncertain POST. Never repeat
-      // connection consent or dispatch a second task to verify the first.
-      if (first && !denied) {
-        const receipt = await api.get<{ items: Work[] }>('/spaces/' + spaceId +
-          '/mcp/mine/handoffs?requestId=' + first.requestId).catch(() => null);
-        if (!current()) return;
-        if (receipt?.items?.some(w => w.requestId === first.requestId && w.native)) return open();
-      }
-      warn(denied ? first ? e.message : 'Access or workspace AI changed. Refresh connections and try again.'
-        : first ? 'Couldn’t confirm your task. Retry here or check Agent work.'
-        : 'Couldn’t confirm the connection. Refresh or try again.');
-    } finally {
-      active.current = false;
-      setBusy(false);
-    }
+    return start(choice, !tool ? undefined : tool === 'find_passages'
+      ? { tool, keywords: search.trim(), ...updates } : { tool, ...updates });
   }
 
   return <section aria-label="SET agent" ref={panel} className="set-card min-w-0 p-4 text-sm leading-relaxed sm:p-6 [overflow-wrap:anywhere]">

@@ -48,19 +48,21 @@ export function tomorrow() {
   return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-export type FirstTask = { requestId: string } & (
-  | { tool: 'find_passages'; keywords: string; watch?: true }
+export type TaskRef = { pageId: string; index: number; revision: string };
+export type Starter = (
+  | { tool: 'find_passages'; keywords: string; expectedTask?: TaskRef; watch?: true }
   | { tool: 'list_my_tasks' | 'get_next_learning_step'; watch?: true }
   | { tool: 'list_pages' | 'get_agent_permissions' }
 );
 
+export type FirstTask = Starter & { requestId: string };
 export function connectSetAgent(spaceId: string, providerConfirmation?: string, first?: FirstTask) {
   return api.post<{ id: string; requestId?: string }>('/spaces/' + spaceId + '/mcp/mine/background', { providerConfirmation, first });
 }
 
 export function sendAssignment(spaceId: string, userId: string, agentId: string, request: {
   requestId: string; summary: string; instructions: string; dueAt: string;
-  questionSources?: Pick<QuestionSource, 'kind' | 'id'>[]; repeatOf?: string; pickupId?: string; searchIn?: SearchIn; privateDraft?: true;
+  expectedTask?: TaskRef; questionSources?: Pick<QuestionSource, 'kind' | 'id'>[]; repeatOf?: string; pickupId?: string; searchIn?: SearchIn; privateDraft?: true;
 }) {
   return api.post<{ result: { id: string; state: string } }>('/v1/spaces/' + spaceId + '/tools/create_handoff', {
     arguments: { ...request, agentId, recipientId: userId, requireMcpReply: true },

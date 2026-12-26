@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowUpRight, CheckSquare, GraduationCap, Loader2, RotateCcw, Search, Square } from 'lucide-react';
+import { ArrowUpRight, Bot, CheckSquare, GraduationCap, Loader2, RotateCcw, Search, Square } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import PracticeLink from '../components/PracticeLink';
 import { useProcedureSchedule, useScheduleRefresh, localTime } from '../lib/procedureSchedule';
@@ -11,6 +11,8 @@ import AssignmentLink from '../components/AssignmentLink';
 import { EditionAssignments } from '../components/EditionAssignmentLink';
 import { StudyNotes } from '../components/StudyNotes';
 import AskAgent from '../components/AskAgent';
+import TaskHelp from '../components/connections/TaskHelp';
+import { hasAgentWork } from '../lib/inbox';
 import { useApp } from '../stores/app';
 
 function RequiredTraining({ spaceId, items }: { spaceId: string; items: TrainingCycle[] }) {
@@ -40,8 +42,11 @@ export default function MyTasksView() {
 }
 
 function Tasks({ spaceId }: { spaceId: string }) {
-  const granted = useApp(s => s.spaces.find(item => item.id === spaceId)?.permissions?.includes('tasks'));
-  const role = useApp(s => s.spaces.find(space => space.id === spaceId)?.role);
+  const space = useApp(s => s.spaces.find(item => item.id === spaceId));
+  const granted = space?.permissions?.includes('tasks');
+  const role = space?.role;
+  const canAsk = hasAgentWork(space);
+  const [help, ask] = useState<PageTask>();
   const pathsEnabled = useApp(s => s.surfaces.paths);
   const canEdit = role === 'editor' || role === 'owner' || !!granted;
   const url = `/spaces/${spaceId}/mytasks`;
@@ -187,12 +192,19 @@ function Tasks({ spaceId }: { spaceId: string }) {
                     <span className="block break-words text-[0.9375rem] font-medium">{task.text}</span>
                     <span className="mt-1 block break-words text-xs text-set-dim underline-offset-4 group-hover:underline">{task.pageTitle || 'Untitled'}</span>
                   </Link>
+                  {canAsk && <button type="button" aria-label={'Ask about ' + task.text} title="Ask about this task"
+                    className="set-btn-ghost inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 p-2 text-sm"
+                    disabled={!!pending || loading} aria-haspopup="dialog" onClick={() => ask(task)}>
+                    <Bot size={18} aria-hidden/><span className="hidden sm:inline">Ask</span>
+                  </button>}
                 </li>
               ))}
             </ul>}
           </section>
         </div>
       </>}
+      {help && canAsk && <TaskHelp spaceId={spaceId} task={help} close={() => ask(undefined)}
+        refresh={() => { ask(undefined); reload(); }}/>}
     </div>
   );
 }
