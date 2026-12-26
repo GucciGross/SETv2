@@ -11,9 +11,9 @@ const kinds = {
   lesson: ['Next lesson', 'study'], priorities: ['Task priorities', 'tasks'],
 } as const;
 
-type Props = { items: InboxWork[]; spaceId: string; offset: number; refresh: () => void };
+type Props = { items: InboxWork[]; spaceId: string; offset: number; refresh: () => void; scope?: string };
 
-export default function WatchList({ items, spaceId, offset, refresh }: Props) {
+export default function WatchList({ items, spaceId, offset, refresh, scope = '' }: Props) {
   const [stopped, report] = useState<Pick<InboxWork, 'requestId' | 'summary'>>();
   const notice = useRef<HTMLParagraphElement>(null);
   const root = '/app/space/' + spaceId + '/inbox?view=agents&requestId=';
@@ -26,19 +26,19 @@ export default function WatchList({ items, spaceId, offset, refresh }: Props) {
       className="mt-3 flex flex-wrap items-center gap-x-3 rounded text-sm [overflow-wrap:anywhere]">
       Stopped watching “{stopped.summary}”.
       <Link className="inline-flex min-h-11 items-center font-medium text-set-accent hover:underline"
-        to={root + stopped.requestId}>Open reply</Link>
+        to={root + stopped.requestId + scope}>Open reply</Link>
     </p>}
     {!!items.length && <section aria-label="Recent assignments" className="set-watch-list">
       <ul className="divide-y divide-set-border">
         {items.map(item => {
           const control = item.watchControl;
           const [kind, goal] = control?.kind ? kinds[control.kind] : ['Watch', 'agent'] as const;
-          const url = root + item.requestId + '&filter=watching' + (offset ? '&offset=' + offset : '');
+          const url = root + item.requestId + '&filter=watching' + scope + (offset ? '&offset=' + offset : '');
           // Updates replace the latest reply, but the control and keyboard
           // focus stay on the same watch. Never mount a read receipt here.
           return <li key={control?.generation || item.id} className="set-watch-item">
             <Link className="group flex min-w-0 flex-1 items-center gap-3 py-2 [overflow-wrap:anywhere]" to={url}>
-              <AgentMark look={item.agentLook} fallback={<GuideMark goal={goal}/>}/>
+              <AgentMark look={scope ? undefined : item.agentLook} fallback={<GuideMark goal={goal}/>}/>
               <span className="min-w-0">
                 <span className={'block leading-snug group-hover:underline ' + (item.unread ? 'font-semibold' : 'font-medium')}>
                   {item.unread && <span className="mr-2 inline-block size-2 rounded-full bg-set-accent align-middle">
@@ -46,7 +46,7 @@ export default function WatchList({ items, spaceId, offset, refresh }: Props) {
                   </span>}
                   {item.summary}
                 </span>
-                <span className="mt-1 block text-sm text-set-dim">{agentLabel(item.agentName, item.agentLook)} · {kind}</span>
+                <span className="mt-1 block text-sm text-set-dim">{!scope && agentLabel(item.agentName, item.agentLook) + ' · '}{kind}</span>
               </span>
             </Link>
             <SaveAssignment compact item={item} spaceId={spaceId} refresh={refresh} key={item.id}/>

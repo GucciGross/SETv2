@@ -104,6 +104,7 @@ def test(browser):
             assert req.post_data_json == {'providerConfirmation': state['background']['provider']['id']}
             if not agents:
                 agents.append(dict(agent(7), name='SET agent', native=True, mcpScope=None, permissionCheck=None,
+                                   usage=dict(limit=5, watching=2, queued=1),
                                    canAssign=True, canPickUp=True, questionKinds=['page'],
                                    pickup=dict(mode='set', listening=False, id=generation, provider='model.example')))
                 return r.abort()  # Connection was saved. No second installation should be created.
@@ -640,11 +641,13 @@ def test(browser):
     expect(button('Find pages')).to_have_count(0)
     expect(button('Check access')).to_have_count(0)
     expect(button('Assign to agent')).to_have_count(0)
+    watches = '/app/space/' + space + '/inbox?view=agents&filter=watching&forAgent=' + agents[0]['id']
+    expect(panel.get_by_role('link', name='3 of 5 watches · 1 queued')).to_have_attribute('href', watches)
+    expect(panel.get_by_role('link', name='Manage watches')).to_have_attribute('href', watches)
     button('Watch priorities').press('Enter')
     expect(panel).to_contain_text('Already watching this request.')
     expect(panel.get_by_role('alert').filter(has_text='Already watching')).to_be_in_viewport()
-    expect(panel.get_by_role('link', name='Open Watching')).to_have_attribute(
-        'href', '/app/space/' + space + '/inbox?view=agents&filter=watching')
+    expect(panel.get_by_role('link', name='Open Watching')).to_have_attribute('href', watches)
     assert len(state['watched']) == 1 and not assignments
     button('Run once').press('Enter')
     expect(panel).not_to_contain_text('Already watching this request.')

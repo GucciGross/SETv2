@@ -407,7 +407,8 @@ def exercise(browser, width):
     expect(ask).not_to_contain_text('Nothing is published.')
     button('Watch search').press('Enter')
     expect(ask).to_contain_text('Already watching this request.')
-    expect(ask.get_by_role('link', name='Open Watching')).to_have_attribute('href', '/app/space/' + space + '/inbox?view=agents&filter=watching')
+    expect(ask.get_by_role('link', name='Open Watching')).to_have_attribute(
+        'href', '/app/space/' + space + '/inbox?view=agents&filter=watching&forAgent=' + item)
     expect(field).to_have_value('tray')
     assert len(match_attempts) == 1
     button('Run once').press('Enter')

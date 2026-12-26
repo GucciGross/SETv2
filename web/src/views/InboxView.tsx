@@ -7,6 +7,7 @@ import {
 import { api, ApiError } from '../lib/api';
 import { useApp, type Space } from '../stores/app';
 import { useApiResource } from '../lib/useApiResource';
+import { inboxAgent } from '../lib/workspaceLink';
 import { useInboxRefresh } from '../lib/useInboxRefresh';
 import { useProcedureSchedule, useScheduleRefresh } from '../lib/procedureSchedule';
 import { type TaskList } from '../lib/learningCalendar';
@@ -143,6 +144,8 @@ function Inbox({ space }: { space: Space }) {
   const composing = agentTab && !requestId && params.get('new') === '1';
   const mine = useConnections(composing ? id : null);
   const listing = agentTab && !requestId && !composing;
+  const forAgent = agentTab && !composing ? inboxAgent(params) : null;
+  const scope = forAgent === null ? '' : '&forAgent=' + forAgent;
   const workFilter = assignmentFilter(agentTab ? params.get('filter') : filter === 'Unread' ? 'unread' : null);
   const offset = agentTab && /^\d{1,6}$/.test(params.get('offset') ?? '') ? Number(params.get('offset')) : 0;
   const [text, setText] = useState('');
@@ -158,6 +161,7 @@ function Inbox({ space }: { space: Space }) {
   function showList(value: AssignmentFilter, start = 0, replace = false) {
     const next = new URLSearchParams({ view: 'agents' });
     if (value !== 'all') next.set('filter', value);
+    if (forAgent !== null) next.set('forAgent', forAgent);
     if (start) next.set('offset', String(start));
     navigate(next, { replace });
     if (!replace) document.querySelector('[data-scroll-root]')?.scrollTo({ top: 0 });
@@ -178,14 +182,16 @@ function Inbox({ space }: { space: Space }) {
   const checks = useProcedureSchedule(showLearning ? id : null);
   const actions = useApiResource<{ receipts: ActionReceipt[] }>(showActions ? root + '/agent/receipts' : null);
   const workUrl = root + '/mcp/mine/handoffs';
-  const workQuery = workFilter === 'all' ? '' : '&filter=' + workFilter;
+  const workQuery = (workFilter === 'all' ? '' : '&filter=' + workFilter) + scope;
   const work = useApiResource<WorkList>(listing ? workUrl + (query ? '/search' : '') + '?offset=' + offset + workQuery
-    : requestId ? workUrl + '?requestId=' + encodeURIComponent(requestId)
+    : requestId ? workUrl + '?requestId=' + encodeURIComponent(requestId) + scope
     : agents && showFeed && !before ? workUrl + '?preview=1' + workQuery : null, query ? { query } : undefined);
   const assignments = work.error || searching ? [] : work.data?.items ?? [];
+  const scoped = !work.error && forAgent && work.data?.agent?.id === forAgent ? work.data.agent : undefined;
+  const unavailable = !!scope && (forAgent === '' || work.error instanceof ApiError && [403, 404].includes(work.error.status));
   const counts = work.error || searching ? undefined : work.data?.counts;
-  const showTools = listing && !(work.error instanceof ApiError && [401, 403, 404].includes(work.error.status)) &&
-    (!!text || workFilter !== 'all' || !!offset || !!counts?.all || !!assignments.length || !!work.error || !work.data && work.loading);
+  const showTools = listing && !unavailable && !(work.error instanceof ApiError && [401, 403, 404].includes(work.error.status)) &&
+    (!!scope || !!text || workFilter !== 'all' || !!offset || !!counts?.all || !!assignments.length || !!work.error || !work.data && work.loading);
   const selected = requestId && assignments.find(a => a.requestId === requestId);
   const awaiting = agentTab && (counts?.active ?? assignments.some(a => active(a) && !a.attention));
   const live = useLiveApproval(id);
@@ -224,7 +230,7 @@ function Inbox({ space }: { space: Space }) {
       <nav aria-label="Inbox shortcuts" className="order-last flex w-full flex-wrap gap-1 sm:order-none sm:ml-auto sm:w-auto">
         {agents && (composing
           ? <button type="button" className={button} onClick={() => switchView('Agent work')}>All agent work</button>
-          : <Link className={button} to={base + agentTaskPath}><Send size={16} aria-hidden/>Assign to agent</Link>)}
+          : <Link className={button} to={base + agentTaskPath + (forAgent ? '&connection=' + forAgent : '')}><Send size={16} aria-hidden/>Assign to agent</Link>)}
         <Link className={button} to={base + '/workflows'}><Workflow size={16} aria-hidden/>Workflows</Link>
         {capture && <Link className={button} to={base + '/page/' + capture.id}><FileText size={16} aria-hidden/>Quick captures</Link>}
       </nav>
@@ -240,7 +246,12 @@ function Inbox({ space }: { space: Space }) {
         {t === 'Agent work' && !!counts?.unread && !text && <span className="ml-1.5 tabular-nums text-set-accent" aria-hidden>{counts.unread}</span>}
       </button>)}
     </div>
-    {showTools && <AgentInboxTools filter={workFilter} choose={showList} text={text} search={search} counts={counts}/>}
+    {listing && scope && <div className="flex min-h-11 flex-wrap items-center gap-x-3 text-sm">
+      {scoped && <code className="select-text text-xs text-set-dim" title={scoped.id}>ID {scoped.id.slice(0, 8)}</code>}
+      {!scoped && !work.error && <span role="status" className="text-set-dim">Loading agent…</span>}
+      <Link className={link + ' ml-auto'} to={base + '/inbox?view=agents' + (workFilter === 'all' ? '' : '&filter=' + workFilter)}>All agents</Link>
+    </div>}
+    {showTools && <AgentInboxTools agent={scoped} filter={workFilter} choose={showList} text={text} search={search} counts={counts}/>}
     {before && <button type="button" className={link} onClick={() => switchView(filter)}>Back to latest updates</button>}
     {loading && (searching || !parts.some(r => r.data)) && <p role="status" className="mt-6 text-sm text-set-dim">{searching || query ? 'Searching assignments…' : 'Checking your inbox…'}</p>}
     {actions.error && <Retry label="Copilot actions" reload={actions.reload}/>}
@@ -265,7 +276,9 @@ function Inbox({ space }: { space: Space }) {
         ? <p role="status">MCP is off. Ask the server operator to enable it before assigning work.</p>
         : <AgentWizard spaceId={id} workspace={space.name} canEdit list={mine} startAssignment/>}
     </section>}
-    {work.error && (work.error instanceof ApiError && [403, 404].includes(work.error.status)
+    {unavailable ? <p role="alert" className="mt-4 text-sm">This connection is unavailable.{' '}
+      {requestId && <button className={link} type="button" onClick={() => switchView('Agent work')}>All agent work</button>}
+    </p> : !!work.error && (work.error instanceof ApiError && [403, 404].includes(work.error.status)
       ? <p role="alert" className="mt-4 text-sm">Agent work is unavailable. Check your workspace access.</p>
       : <Retry label="agent work" reload={work.reload}/>)}
     {selected && 'instructions' in selected && <article className="mt-6 max-w-prose [overflow-wrap:anywhere]">
@@ -291,7 +304,7 @@ function Inbox({ space }: { space: Space }) {
       </div>
       <div className="mt-1 flex flex-wrap gap-x-5">
         <button type="button" className={link} onClick={() => showList(workFilter, offset)}>
-          {text || workFilter !== 'all' ? 'Back to results' : 'All agent work'}
+          {text || scope || workFilter !== 'all' ? 'Back to results' : 'All agent work'}
         </button>
         <Link className={link} to={base + '/settings?tab=mcp&connect=agents&assigned=' + selected.agentId}
           state={selected.watchStopped && !selected.watch ? { reviewPickup: true } : undefined}>
@@ -300,7 +313,7 @@ function Inbox({ space }: { space: Space }) {
       </div>
     </article>}
     {listing && workFilter === 'watching' && !work.error &&
-      <WatchList key={JSON.stringify([query, offset])} items={assignments} spaceId={id} offset={offset} refresh={work.reload}/>}
+      <WatchList key={JSON.stringify([query, offset, scope])} scope={scope} items={assignments} spaceId={id} offset={offset} refresh={work.reload}/>}
     {assignments.length > 0 && !requestId && workFilter !== 'watching' && <section aria-label={agentTab ? 'Recent assignments' : 'Agent work'}
       className={agentTab ? '' : 'mt-6'}>
       {!agentTab && <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 border-b border-set-border">
@@ -312,11 +325,11 @@ function Inbox({ space }: { space: Space }) {
       <ul className="divide-y divide-set-border">
         {assignments.map(item => <Row key={item.id} title={item.summary} unread={item.unread}
           detail={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span>{agentLabel(item.agentName, item.agentLook)}</span>
+            {!scope && <span>{agentLabel(item.agentName, item.agentLook)}</span>}
             {workFilter !== 'stopped' && <WorkState state={item.state} backgroundRun={item.backgroundRun} overdue={item.overdue}
               watching={item.watching} watchStopped={item.watchStopped} watchUpdate={item.watchUpdate}/>}
             <AssignmentTime value={item.updatedAt}/>
-          </span>} icon={Bot} look={item.agentLook}
+          </span>} icon={Bot} look={scope ? undefined : item.agentLook}
           url={base + '/inbox?view=agents&requestId=' + item.requestId + workQuery + (offset ? '&offset=' + offset : '')}
           action={agentTab && <SaveAssignment compact spaceId={id} item={item} refresh={work.reload}/>}/>)}
       </ul>
@@ -332,7 +345,7 @@ function Inbox({ space }: { space: Space }) {
     </Group>}
     {feed.data?.next && !feed.error && <button type="button" className={link + ' mt-3'}
       onClick={() => switchView(filter, feed.data?.next ?? undefined)}>Older updates <ArrowRight size={15}/></button>}
-    {empty && <div role="status" className="mt-12 flex flex-col items-center gap-3 text-center">
+    {empty && !unavailable && <div role="status" className="mt-12 flex flex-col items-center gap-3 text-center">
       <CheckCheck size={26} className="text-set-accent" aria-hidden/>
       <p className="text-lg font-semibold">{agentTab ? (requestId ? 'Assignment unavailable' : offset ? 'No older assignments' : noAssignments(workFilter, query))
         : before ? 'No older updates' : filter === 'Unread' ? 'No unread updates'

@@ -120,3 +120,15 @@ it('retains just one connection ID on a blank assignment and drops action argume
   expect(workspaceLink(inbox + '&connection=' + path)).toBe(inbox);
   expect(workspaceLink(link + '&requestId=' + page)).toBe(inbox + '&requestId=' + page);
 });
+
+it('keeps one personal Inbox filter without copying a search, watch action or assignment', () => {
+  const inbox = space + '/inbox?view=agents';
+  const list = inbox + '&filter=watching&forAgent=' + path;
+  const detail = inbox + '&requestId=' + page + '&filter=watching&forAgent=' + path;
+  expect(workspaceLink(list + '&query=secret&watch=true&pickupId=' + page)).toBe(list);
+  expect(workspaceLink(detail + '&stop=true&generation=' + page)).toBe(detail);
+  expect(workspaceLink(list + '&forAgent=' + page)).toBe(inbox + '&filter=watching');
+  expect(workspaceLink(detail + '&forAgent=' + path)).toBe(inbox);
+  expect(workspaceLink(inbox + '&forAgent=wrong')).toBe(inbox);
+  expect(workspaceLink(list + '&new=1')).toBe(inbox + '&new=1');
+});

@@ -512,7 +512,18 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     !JSON.stringify(await narrow('get_agent_permissions')).includes(appearance.name) &&
     !JSON.stringify(await narrow('get_agent_inbox', pickup)).includes(appearance.name));
   const direct = pickupId => ({ ...question, pickupId, requestId: crypto.randomUUID() });
-  const manual = (await send(direct())).json.result;
+  const manualInput = direct();
+  const manual = (await send(manualInput)).json.result;
+  const filteredInbox = own + '/handoffs?forAgent=';
+  const filtered = (await http('GET', filteredInbox + target)).json;
+  const others = (await http('GET', filteredInbox + writer.id)).json;
+  const mismatch = filteredInbox + writer.id + '&requestId=' + manualInput.requestId;
+  check('each connection gets only its own summaries even when another has the same name',
+    filtered.agent.id === target && filtered.agent.look.name === appearance.name && !filtered.agent.usage &&
+    filtered.items.some(w => w.id === manual.id) && filtered.items.every(w => w.agentId === target && !w.instructions) &&
+    others.agent.id === writer.id && others.items.every(w => w.agentId === writer.id) &&
+    !(await http('GET', mismatch)).json.items.length &&
+    [401,403].includes((await http('GET', filteredInbox + target, undefined, { authorization: 'Bearer ' + t5.access_token })).status));
   check('only the member can opt in a reply installation',
     !permission.pickupEnabled && permission.autoPickup.tool === 'get_agent_inbox' && !(await watch()).enabled &&
     (await changePickup(reader.id, true)).status === 403 &&

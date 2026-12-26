@@ -5,9 +5,11 @@ import { activeBot } from '../../lib/botLooks';
 import { useHomeScene } from '../scenery/Landscape';
 import Mascot from '../Mascot';
 import WatchRadar from './WatchRadar';
+import WatchGauge from './WatchGauge';
+import { agentLabel } from './AgentMark';
 import delivered from '../scenery/delivered.png';
 import mailbox from '../scenery/mailbox.png';
-import type { AssignmentFilter, WorkList } from './useAssignments';
+import type { AssignmentFilter, InboxAgent, WorkList } from './useAssignments';
 import './agentInbox.css';
 
 const options = {
@@ -29,16 +31,17 @@ export function noAssignments(filter: AssignmentFilter, query: string) {
 }
 
 type Props = {
-  filter: AssignmentFilter; choose: (value: AssignmentFilter) => void;
+  agent?: InboxAgent; filter: AssignmentFilter; choose: (value: AssignmentFilter) => void;
   text: string; search: (value: string) => void; counts?: WorkList['counts'];
 };
 
-export default function AgentInboxTools({ filter, choose, text, search, counts }: Props) {
+export default function AgentInboxTools({ agent, filter, choose, text, search, counts }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const userId = useApp(s => s.user!.id);
   const spaceId = useApp(s => s.currentSpaceId!);
   const { scene } = useHomeScene(userId, spaceId);
-  const bot = useApp(activeBot);
+  const personal = useApp(activeBot);
+  const bot = agent?.look ? { ...personal, ...agent.look } : personal;
   const watching = filter === 'watching';
   const stopped = filter === 'stopped';
   const count = watching || stopped ? counts?.[filter] : counts?.all;
@@ -46,12 +49,15 @@ export default function AgentInboxTools({ filter, choose, text, search, counts }
     stopped ? (count === 1 ? ' stopped watch' : ' stopped watches') :
     watching ? (count === 1 ? ' watch' : ' watches') : (count === 1 ? ' assignment' : ' assignments');
   function clear() { search(''); input.current?.focus(); }
-  return <div className="set-agent-inbox mt-5">
+  const summary = count != null ? count.toLocaleString() + noun : stopped ? 'Stopped watches' : watching ? 'Watching' : 'Assignments';
+  return <div className={'set-agent-inbox' + (agent ? '' : ' mt-5')}>
     <div className="set-scenery set-mail-search" data-scene={scene}>
       <div className="set-mail-field">
-        <h2 className="set-display text-xl font-semibold tracking-tight" aria-live="polite">
-          {count != null ? count.toLocaleString() + noun : stopped ? 'Stopped watches' : watching ? 'Watching' : 'Assignments'}
+        <h2 className="set-display text-xl font-semibold tracking-tight [overflow-wrap:anywhere]" aria-live="polite">
+          {agent ? agentLabel(agent.name, agent.look) : summary}
         </h2>
+        {agent?.usage && <WatchGauge usage={agent.usage}/>}
+        {agent && <span className="sr-only" role="status">{summary}</span>}
         <div className="relative mt-2">
           <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-set-dim"/>
           <input ref={input} type="search" maxLength={120} autoComplete="off" aria-label="Search assignments by title or agent"

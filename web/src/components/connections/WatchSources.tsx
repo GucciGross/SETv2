@@ -8,7 +8,7 @@ import { listRefs } from '../../lib/readingList';
 import { useApp } from '../../stores/app';
 import { AgentDesk } from '../scenery/AgentDesk';
 import { ConnectForTask } from './SearchSelection';
-import { action } from './useAssignments';
+import { action, agentWatches } from './useAssignments';
 
 type Props = {
   spaceId: string; selected: QuestionSource[]; options?: LocalSearch; loading: boolean; reload: () => void;
@@ -78,7 +78,7 @@ export default function WatchSources({ spaceId, selected, options, loading, relo
         <Bell size={16} aria-hidden/>{busy || loading ? 'Checking…' : selected.length === 1 ? 'Watch ' + selected[0].kind : 'Watch sources'}
       </button>
       {error && <p role="alert" className="mt-2">{error}{' '}
-        <Link className={action} to={inbox + '&filter=watching'}>Open Watching</Link>
+        <Link className={action} to={agentWatches(spaceId, agent?.id)}>Open Watching</Link>
       </p>}
     </>}
   </section>;

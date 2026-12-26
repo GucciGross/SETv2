@@ -44,7 +44,9 @@ export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId' | 'v
     checkedAt: string | null; pickupId: string; generation: string };
 };
 export type AssignmentFilter = 'all' | 'unread' | 'attention' | 'active' | 'saved' | 'watching' | 'stopped';
-export type WorkList = { items: (InboxWork | InboxWork & Work)[]; more: boolean; counts?: Record<AssignmentFilter, number> };
+export type WatchUsage = { limit: number; watching: number; queued: number };
+export type InboxAgent = { id: string; name: string; native: boolean; look: BotLook | null; usage: WatchUsage | null };
+export type WorkList = { agent?: InboxAgent; items: (InboxWork | InboxWork & Work)[]; more: boolean; counts?: Record<AssignmentFilter, number> };
 export const runningInSet = (item: Work) => item.pickup === 'background' || (item.backgroundRun && item.state === 'accepted');
 export const active = (item: Pick<Work, 'state'>) => ['pending', 'accepted', 'running'].includes(item.state);
 export const action = 'inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline';
@@ -66,6 +68,10 @@ export type Starter = (
 export type FirstTask = Starter & { requestId: string };
 export function connectSetAgent(spaceId: string, providerConfirmation?: string, first?: FirstTask) {
   return api.post<{ id: string; requestId?: string }>('/spaces/' + spaceId + '/mcp/mine/background', { providerConfirmation, first });
+}
+
+export function agentWatches(spaceId: string, agentId?: string) {
+  return '/app/space/' + spaceId + '/inbox?view=agents&filter=watching' + (agentId ? '&forAgent=' + agentId : '');
 }
 
 export function sendAssignment(spaceId: string, userId: string, agentId: string, request: {

@@ -6,6 +6,7 @@ import { agentPortraitInput } from '../auth/mascot.js';
 import { readingListRoutes } from './reading-lists.js';
 import { quickPracticeRoutes, replyRound } from '../study/quickPractice.js';
 import { readableQuotes, resolveQuotes } from '../operations/source-quotes.js';
+import { watchUsage } from '../operations/watch-usage.js';
 import { watchedPageChange } from '../operations/watched-page-change.js';
 import { watchedCards } from '../operations/watched-cards.js';
 import { passageContext } from '../operations/passage-context.js';
@@ -687,6 +688,7 @@ export async function mcpRoutes(app: FastifyInstance) {
               a.installed_at AS "installedAt", max(t.last_used_at) AS "lastUsed",
               (SELECT jsonb_build_object('look',p.appearance,'revision',p.revision)
                  FROM agent_portraits p WHERE p.agent_id=a.id AND p.space_id=a.space_id AND p.user_id=a.user_id) AS portrait,
+              CASE WHEN a.pickup_mode='set' AND a.pickup_id IS NOT NULL THEN ${watchUsage} END AS usage,
               a.pickup_id, a.pickup_seen_at, a.pickup_mode, a.pickup_provider,
               EXISTS (SELECT 1 FROM agent_work w WHERE w.space_id=a.space_id AND w.sponsor=a.user_id
                 AND w.recipient=a.user_id AND w.agent=a.id AND w.creator IS NULL AND w.kind='handoff') AS "hasAssignments",
@@ -716,7 +718,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     const background = settings ? { provider: settings.target?.info ?? null, canUseAI: settings.canUseAI } : null;
     const connections = rows.map(row => {
       const { allowed_tools, review_tools, grants, lastTask, pickup_id, pickup_seen_at,
-        pickup_mode, pickup_provider, ...connection } = row;
+        pickup_mode, pickup_provider, usage, ...connection } = row;
       const pickup = pickupState({ pickup_id, pickup_seen_at, pickup_mode, pickup_provider }, background?.provider);
       // One token must have all required scopes. Never combine separate grants.
       const permitted = (tool: string) => !!role && !!grants?.some((scope: string) =>
@@ -728,7 +730,7 @@ export async function mcpRoutes(app: FastifyInstance) {
       const questionKinds = (['page', 'notebook'] as const).filter(kind =>
         assignments.some(scope => permitsRead(row, scope, kind === 'page' ? 'read_page' : 'search_knowledge')));
       return {
-        ...connection, tasks, canAssign: !!assignments.length && (!row.native || !!pickup),
+        ...connection, ...(settings && usage && { usage }), tasks, canAssign: !!assignments.length && (!row.native || !!pickup),
         questionKinds: row.native && !pickup?.provider ? [] : questionKinds,
         canPickUp: assignments.some(scope => permitsPickup(row, scope)),
         pickup,
@@ -960,23 +962,29 @@ export async function mcpRoutes(app: FastifyInstance) {
   // merge invitations from other members or work created by another agent.
   async function personalWork(req: FastifyRequest, reply: FastifyReply) {
     const { spaceId, id } = z.object({ spaceId: z.string().uuid(), id: z.string().uuid().optional() }).parse(req.params);
-    const { offset, requestId, preview, filter } = z.object({
+    const options = z.object({
+      forAgent: z.string().uuid().optional(),
       offset: z.coerce.number().int().min(0).max(1000000).default(0), requestId: z.string().uuid().optional(),
       preview: z.literal('1').optional(), filter: filters.default('all'),
-    }).parse(req.query);
+    }).safeParse(req.query);
+    if (!options.success) return reply.code(400).send({ error: 'Check the assignment link or return to Agent work.' });
+    const { offset, requestId, preview, filter, forAgent } = options.data;
     if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
     if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
     reply.header('Cache-Control', 'private, no-store');
     const userId = req.user!.id;
     const role = await getRole(userId, spaceId, 'mcpUse');
     if (!id && !role) return reply.code(403).send({ error: 'Agent access is unavailable.' });
+    if (forAgent && (id || preview)) return reply.code(400).send({ error: 'Filter the agent Inbox instead.' });
     // Lists show titles and status. Only fetch private text for the selected
     // assignment or an explicitly opened connection's assignment history.
     const limit = preview ? 2 : 10;
     if (req.method === 'POST' || preview || (!id && !requestId)) {
       const query = req.method === 'POST'
         ? z.object({ query: z.string().trim().min(1).max(120).regex(/^[^\u0000]+$/) }).strict().parse(req.body).query : undefined;
-      return listAssignments(spaceId, userId, { id, requestId, offset, limit, filter, query, preview: !!preview });
+      const list = await listAssignments(spaceId, userId, { id, requestId, forAgent, offset, limit, filter, query, preview: !!preview });
+      if (forAgent && !list.agent) return reply.code(404).send({ error: 'Connection unavailable.' });
+      return list;
     }
     const canDraft = role && await getRole(userId, spaceId, 'drafts');
     const rows = await q(
@@ -1010,9 +1018,9 @@ export async function mcpRoutes(app: FastifyInstance) {
        ${mailboxFrom}
        ${progressJoin}
        ${canDraft ? 'LEFT JOIN page_drafts d ON d.reply_work_id=w.id AND d.space_id=$1 AND d.author_id=$2' : ''}
-       WHERE ${mailboxWhere}
+       WHERE ${mailboxWhere} AND ($7::uuid IS NULL OR w.agent=$7)
        ORDER BY ${id ? 'w.created_at' : 'w.updated_at'} DESC, w.id DESC LIMIT $6 OFFSET $4`,
-      [spaceId, userId, id ?? null, offset, requestId ?? null, limit + 1]);
+      [spaceId, userId, id ?? null, offset, requestId ?? null, limit + 1, forAgent ?? null]);
     // A request ID is unique for this workspace and sender. Resolve only the
     // opened question. Older assignments without structured sources keep working.
     const links = requestId && rows[0]?.refs

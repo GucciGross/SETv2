@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { maxWatches } from './watch-usage.js';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { config } from '../config.js';
@@ -47,7 +48,7 @@ export async function changeWatch(space: string, user: string, work: string, inp
         'SELECT signature FROM agent_result_watches WHERE agent=$1 AND enabled', [row.agent]);
       if (rows.some(w => w.signature === plan.signature))
         fail('Already watching this request. Open Watching in Agent work.', 409);
-      if (rows.length >= 5) fail('This agent is watching five requests. Stop one in Agent work first.', 409);
+      if (rows.length >= maxWatches) fail('This agent is watching five requests. Stop one in Agent work first.', 409);
       await db.query(`INSERT INTO agent_result_watches(root_id,latest_id,space_id,user_id,agent,pickup_id,signature)
         VALUES($1,$2,$3,$4,$5,$6,$7)
         ON CONFLICT(root_id) DO UPDATE SET enabled=true,generation=gen_random_uuid(),check_id=NULL,
@@ -70,12 +71,12 @@ export async function checkWatchRequest(db: PoolClient, agent: string, pickup: s
      UNION ALL
      SELECT NULL,detail FROM agent_work WHERE agent=$1 AND pickup_id=$2 AND id<>$3
        AND state IN ('pending','accepted') AND creator IS NULL AND recipient=sponsor
-       AND detail->>'watchOnPickup'=$2::uuid::text LIMIT 5`, [agent, pickup, work]);
+       AND detail->>'watchOnPickup'=$2::uuid::text LIMIT ${maxWatches}`, [agent, pickup, work]);
   if (rows.some(row => row.signature === proposed.signature))
     fail('Already watching this request.', 409);
   if (rows.some(row => row.detail && requestedWatch(row.detail)?.signature === proposed.signature))
     fail('This watch is already queued. Check Agent work.', 409);
-  if (rows.length >= 5) fail('This agent has five watches. Stop one before adding another.', 409);
+  if (rows.length >= maxWatches) fail('This agent has five watches. Stop one before adding another.', 409);
 }
 
 // The member selected updates for this request and pickup only. Delivery
@@ -91,7 +92,7 @@ export async function startResultWatch(db: PoolClient, work: string, pickup: str
        root_id,latest_id,space_id,user_id,agent,pickup_id,signature,checked_at,next_check)
      SELECT id,id,space_id,sponsor,agent,pickup_id,$3,now(),now()+interval '1 minute' FROM agent_work w
      WHERE w.id=$1 AND w.pickup_id=$2 AND w.background_run AND w.state='completed' AND w.creator IS NULL
-       AND (SELECT count(*) FROM agent_result_watches WHERE agent=w.agent AND enabled)<5
+       AND (SELECT count(*) FROM agent_result_watches WHERE agent=w.agent AND enabled)<${maxWatches}
      ON CONFLICT DO NOTHING RETURNING space_id,user_id`, [work,pickup,signature]);
   if (inserted.rowCount) await db.query(
     `INSERT INTO agent_events(space_id,user_id,work_id,action) VALUES($1,$2,$3,'watch_started')`,

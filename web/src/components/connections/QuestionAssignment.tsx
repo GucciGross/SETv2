@@ -10,7 +10,7 @@ import { PickupChoice } from './AutomaticPickup';
 import { DraftChoice } from './DraftChoice';
 import { listRefs } from '../../lib/readingList';
 import TaskFrequency, { useTaskFrequency } from './TaskFrequency';
-import { action, active, sendAssignment, tomorrow, useAssignments, type SearchIn, type TaskRef } from './useAssignments';
+import { action, active, agentWatches, sendAssignment, tomorrow, useAssignments, type SearchIn, type TaskRef } from './useAssignments';
 import { AgentPrompt, AgentReply } from './AssignmentDetails';
 import CancelAssignment from './CancelAssignment';
 import WorkState from './WorkState';
@@ -203,7 +203,7 @@ export default function QuestionAssignment(props: Props) {
     {stale && task && <p role="alert">The task or connection changed.{' '}
       <button type="button" className={action} onClick={task.refresh}>Refresh My Tasks</button></p>}
     {failure && <p role="alert">{failure}{' '}
-      {watching && <><Link className={action} to={'/app/space/' + spaceId + '/inbox?view=agents&filter=watching'}>Open Watching</Link>{' '}</>}
+      {watching && <><Link className={action} to={agentWatches(spaceId, agent?.id)}>Open Watching</Link>{' '}</>}
       <button type="button" className={action} onClick={reload}>Recheck access</button>
     </p>}
     </form>

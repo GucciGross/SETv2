@@ -245,6 +245,13 @@ def exercise(browser, width, owner):
             rows = [] if state['empty'] else [
                 dict(row, updatedAt=now.isoformat(), dueAt=(now + timedelta(days=1)).isoformat(),
                      request='Read your SET inbox.', canAssign=state.get('assign', True)) for row in work]
+            scoped = {}
+            if 'forAgent' in args:
+                if args['forAgent'] != [lab]:
+                    return route.fulfill(status=404, json=dict(error='Connection unavailable.'))
+                rows = [r for r in rows if r['agentId'] == lab]
+                scoped = dict(agent=dict(id=lab, name='Lab assistant', native=False,
+                                         usage=dict(watching=0, queued=1, limit=5)))
             if state.get('hold'):
                 held.append((route, rows))
                 return
@@ -275,8 +282,8 @@ def exercise(browser, width, owner):
             elif args.get('offset') == ['10']:
                 rows = rows[2:]
             else:
-                return route.fulfill(json=dict(items=rows[:2], more=len(rows) > 2, counts=counts))
-            return route.fulfill(json=dict(items=rows, more=False, counts=counts))
+                return route.fulfill(json=dict(items=rows[:2], more=len(rows) > 2, counts=counts, **scoped))
+            return route.fulfill(json=dict(items=rows, more=False, counts=counts, **scoped))
         if p == api + '/agent/receipts':
             assert owner
             action = dict(callId='a', runId='run', tool='create_notebook', status='pending', execution='waiting',
@@ -505,6 +512,26 @@ def exercise(browser, width, owner):
         expect(sources.get_by_role('link')).to_have_count(0)
         page.go_back()
         button('Newer assignments').click()
+        expect(main).to_contain_text(work[0]['summary'])
+        scoped = base + root + '/inbox?view=agents&forAgent='
+        page.goto(scoped + lab, wait_until='domcontentloaded')
+        expect(main).to_contain_text('1 of 5 watches · 1 queued')
+        expect(results.get_by_role('listitem')).to_have_count(1)
+        expect(results).not_to_contain_text(work[1]['summary'])
+        filters.get_by_role('button', name='Saved assignments').press('Enter')
+        search.fill('unlisted')
+        expect(main).to_contain_text('No matching assignments')
+        expect(main).to_contain_text('1 of 5 watches')
+        search.press('Escape')
+        results.get_by_role('link').press('Enter')
+        assert 'forAgent=' + lab in page.url
+        button('Back to results').click()
+        expect(results.get_by_role('listitem')).to_have_count(1)
+        assert 'filter=saved' in page.url and 'forAgent=' + lab in page.url
+        page.goto(scoped + other, wait_until='domcontentloaded')
+        expect(main).to_contain_text('This connection is unavailable')
+        expect(main).not_to_contain_text(work[0]['summary'])
+        main.get_by_role('link', name='All agents').press('Enter')
         expect(main).to_contain_text(work[0]['summary'])
         state['agent_error'] = 503
         button('Refresh').click()

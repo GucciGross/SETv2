@@ -7,11 +7,14 @@ const routes = new RegExp('^/(?:page/' + id + '|h5p/' + id + '|notebook/(?:' + i
   '|notebook/' + id + '|tasks|paths|practice|settings|pages|notebooks|activity|h5p|inbox|learning|knowledge-health|workflows)$');
 const uuid = new RegExp('^' + id + '$');
 
-export function assignmentConnection(q: URLSearchParams) {
-  const values = q.getAll('connection');
+function installation(q: URLSearchParams, key: string) {
+  const values = q.getAll(key);
   if (!values.length) return null;
   return values.length === 1 && uuid.test(values[0]) ? values[0] : '';
 }
+
+export const assignmentConnection = (q: URLSearchParams) => installation(q, 'connection');
+export const inboxAgent = (q: URLSearchParams) => installation(q, 'forAgent');
 
 export function taskFragment(hash: string) {
   const match = /^#task-(0|[1-9]\d{0,8})-([a-f0-9]{32})$/.exec(hash);
@@ -50,13 +53,15 @@ export function workspaceLink(value: unknown): string | null {
     const inbox = base + '?view=agents';
     const filter = q.get('filter');
     const view = filter && ['unread', 'watching', 'stopped', 'active', 'attention', 'saved'].includes(filter) ? '&filter=' + filter : '';
-    if (q.has('requestId')) return valid('requestId') ? inbox + '&requestId=' + q.get('requestId') + view : inbox;
+    const agent = inboxAgent(q);
+    const scope = agent ? '&forAgent=' + agent : '';
+    if (q.has('requestId')) return valid('requestId') && agent !== '' ? inbox + '&requestId=' + q.get('requestId') + view + scope : inbox;
     if (q.get('new') === '1') {
       const connection = assignmentConnection(q);
       if (connection !== null) return connection ? inbox + '&new=1&connection=' + connection : inbox;
       return inbox + '&new=1' + (q.get('setup') === 'set' ? '&setup=set' : '');
     }
-    return inbox + view;
+    return inbox + view + scope;
   }
   if (route === '/settings') {
     if (q.get('tab') === 'health') return base + '?tab=health';

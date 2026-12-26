@@ -48,7 +48,7 @@ function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, ta
   const unavailable = !!error || (!loading && !data?.connections);
   const installations = data?.connections?.filter(c => c.mcpScope || c.native) ?? [];
   const linked = target === 'connection';
-  const agents = linked ? installations.filter(c => !c.native && c.id === connection && c.canAssign)
+  const agents = linked ? installations.filter(c => c.id === connection && c.canAssign)
     : target ? installations.filter(c => !!c.native === (target === 'set')) : installations;
   const [external, useExternal] = useState(target === 'app');
   const background = canEdit ? data?.background : null;
@@ -223,7 +223,8 @@ function Connected({ agent, spaceId, paths, follow, showWork, refresh, portrait,
   if (agent.native) return <>
     <AgentDesk look={agent.portrait?.look} signal={paused ? 'paused' : listening ? 'listening' : 'idle'}>
       <h3 className="set-display text-xl sm:text-2xl">{agentLabel(agent.name, agent.portrait?.look)}</h3>
-      <p className="mt-1">Read and reply{agent.pickup?.provider && ' · ' + agent.pickup.provider}</p>
+      <p className="mt-1">Read and reply{agent.pickup?.provider && ' · ' + agent.pickup.provider}
+        {linked && <code className="ml-2 select-text text-xs" title={agent.id}>{agent.id.slice(0, 8)}</code>}</p>
       <div className="flex flex-wrap gap-x-4">{refresh}{portrait}</div>
     </AgentDesk>
     {paused ? <p role="status">Paused. Ask a workspace owner to resume this agent.</p> : control}

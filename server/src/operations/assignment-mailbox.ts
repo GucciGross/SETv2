@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { one } from '../db.js';
+import { watchUsage } from './watch-usage.js';
 
 export const filters = z.enum(['all', 'unread', 'attention', 'active', 'saved', 'watching', 'stopped']);
 
@@ -41,7 +42,7 @@ export async function unreadAgentUpdates(spaceId: string, userId: string) {
 }
 
 type ListOptions = {
-  id?: string; requestId?: string; offset: number; limit: number;
+  id?: string; requestId?: string; forAgent?: string; offset: number; limit: number;
   filter: z.infer<typeof filters>; query?: string; preview?: boolean;
 };
 
@@ -54,15 +55,25 @@ const watchControls = `, CASE WHEN f.enabled AND f.latest_id=w.id AND a.pickup_i
       WHEN 'list_my_tasks' THEN 'priorities' WHEN 'get_next_learning_step' THEN 'lesson'
     END) END AS "watchControl"`;
 
+// Scope the list to the member's connection even when it has no matches.
+// A disconnected, foreign or API-only ID cannot broaden the Inbox.
+const selectedAgent = `(SELECT jsonb_build_object('id',a.id,'name',${agentName},
+    'look',ap.appearance,'native',a.client_id='set-background',
+    'usage',CASE WHEN a.pickup_mode='set' AND a.pickup_id IS NOT NULL THEN ${watchUsage} END)
+  FROM workspace_agents a LEFT JOIN mcp_clients c ON c.client_id=a.client_id
+    LEFT JOIN agent_portraits ap ON ap.agent_id=a.id AND ap.user_id=a.user_id AND ap.space_id=a.space_id
+  WHERE a.id=$9 AND a.space_id=$1 AND a.user_id=$2 AND a.client_id IS NOT NULL AND a.revoked_at IS NULL)`;
+
 // Only summaries and counts cross this boundary. Even search cannot match
 // private instructions, replies or source text. Counts share the same snapshot.
 export async function listAssignments(spaceId: string, userId: string, options: ListOptions) {
-  const { id, requestId, offset, limit, filter, query } = options;
+  const { id, requestId, forAgent, offset, limit, filter, query } = options;
   const controls = filter === 'watching' && !options.preview && !requestId && !id ? watchControls : '';
-  const result = await one<{ items: unknown[]; counts: Record<string, number> }>(
+  const result = await one<{ items: unknown[]; counts: Record<string, number>; agent?: object | null }>(
     `WITH mailbox AS (
        SELECT ${summaryColumns}${controls}, (${live} AND NOT ${attention}) AS active, w.created_at
        ${mailboxFrom} WHERE ${mailboxWhere}
+         AND ($9::uuid IS NULL OR w.agent=$9)
          AND ($7::text IS NULL OR strpos(lower(w.summary),lower($7))>0 OR strpos(lower(${agentName}),lower($7))>0
               OR strpos(lower(ap.appearance->>'name'),lower($7))>0)
      ), page AS (
@@ -71,7 +82,8 @@ export async function listAssignments(spaceId: string, userId: string, options: 
          OR ($8='stopped' AND "watchStopped")
        ORDER BY ${id ? 'created_at' : '"updatedAt"'} DESC, id DESC LIMIT $6 OFFSET $4
      )
-     SELECT json_build_object('all',count(*),'unread',count(*) FILTER (WHERE unread),
+     SELECT ${forAgent ? selectedAgent + ' AS agent,' : ''}
+       json_build_object('all',count(*),'unread',count(*) FILTER (WHERE unread),
          'attention',count(*) FILTER (WHERE attention),'active',count(*) FILTER (WHERE active),
          'saved',count(*) FILTER (WHERE saved),
          'watching',count(*) FILTER (WHERE watching),
@@ -79,9 +91,9 @@ export async function listAssignments(spaceId: string, userId: string, options: 
        (SELECT coalesce(jsonb_agg(to_jsonb(p)-'active'-'created_at'
          ORDER BY ${id ? 'created_at' : '"updatedAt"'} DESC, id DESC),'[]') FROM page p) AS items
      FROM mailbox`,
-    [spaceId, userId, id ?? null, offset, requestId ?? null, limit + 1, query ?? null, filter]);
-  const { counts, items } = result!;
-  return { counts, items: items.slice(0, limit), more: items.length > limit };
+    [spaceId, userId, id ?? null, offset, requestId ?? null, limit + 1, query ?? null, filter, forAgent ?? null]);
+  const { counts, items, agent } = result!;
+  return { counts, items: items.slice(0, limit), more: items.length > limit, ...(forAgent && { agent }) };
 }
 
 // A delayed receipt acknowledges only the version the member opened. The

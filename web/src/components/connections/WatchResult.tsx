@@ -4,7 +4,7 @@ import { ArrowRight, Bell, BellOff, RefreshCw } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { useApp } from '../../stores/app';
 import { inboxChanged } from '../../lib/notifications';
-import { action, type InboxWork, type Work } from './useAssignments';
+import { action, agentWatches, type InboxWork, type Work } from './useAssignments';
 
 type Props = { spaceId: string; refresh: () => void } & (
   | { item: Work; panel?: false }
@@ -83,6 +83,8 @@ export default function WatchResult(props: Props) {
     </div>
     {receipt && (!receipt.stamp || !watch.checkedAt || Date.parse(receipt.stamp) >= Date.parse(watch.checkedAt)) &&
       <p role="status" className="text-set-dim">{receipt.text}</p>}
-    {error && <p role="alert" className="mt-1 text-set-err">{error}</p>}
+    {error && <p role="alert" className="mt-1 text-set-err">{error}
+      {!enabled && <>{' '}<Link className={action} to={agentWatches(spaceId, item.agentId)}>Open Watching</Link></>}
+    </p>}
   </div>;
 }

@@ -7,7 +7,8 @@ import { reuseSources } from '../../lib/readingList';
 import { canFind } from '../../lib/sourceQuestion';
 import { ideas, lesson } from '../../lib/agentShortcuts';
 import { uuid } from '../../lib/utils';
-import { action, sendAssignment, tomorrow, useAssignments, type SearchIn, type Work } from './useAssignments';
+import WatchGauge from './WatchGauge';
+import { action, agentWatches, sendAssignment, tomorrow, useAssignments, type SearchIn, type Work } from './useAssignments';
 import { useApp } from '../../stores/app';
 import CancelAssignment from './CancelAssignment';
 import type { Background, Connection } from './MyAccess';
@@ -194,7 +195,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
   const inTasks = watching && !inSearch && !!quick;
   const failure = error && <p ref={issue} role="alert" className="my-1 text-set-err [overflow-wrap:anywhere]">
     {error}{watching && <>{' '}
-      <Link className={action} to={'/app/space/' + spaceId + '/inbox?view=agents&filter=watching'}>Open Watching</Link>
+      <Link className={action} to={agentWatches(spaceId, agent.id)}>Open Watching</Link>
     </>}
   </p>;
   return <section aria-label="Assigned work" className="py-3">
@@ -202,6 +203,9 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
       onClick={() => { compose(true); report(''); warn(''); }}>New assignment</button>}
     {allowWatch && <div className="mb-3">
       <TaskFrequency watching={watching} disabled={busy} change={updates => { resetDraft(); follow(updates); }}/>
+      {watching && agent.usage && !error && <Link to={agentWatches(spaceId, agent.id)} className={action}>
+        <WatchGauge usage={agent.usage}/><ArrowRight size={14} aria-hidden/>
+      </Link>}
     </div>}
     {showSearch && refs && <p className="mb-2 text-set-dim [overflow-wrap:anywhere]">
       {prior?.links?.map(s => !s.unavailable && s.title).filter(Boolean).join(' · ')}
@@ -309,6 +313,9 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
     {!startAssignment && <>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3">
         <h4 className="font-semibold">Recent assignments</h4>
+        {hosted && <Link className={action} to={agentWatches(spaceId, agent.id)}>
+          Manage watches <ArrowRight size={14} aria-hidden/>
+        </Link>}
         <button type="button" className={action} disabled={busy || loading} onClick={refresh}>
           <RefreshCw size={14} aria-hidden/>Refresh assignments
         </button>
