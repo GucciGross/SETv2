@@ -21,6 +21,7 @@ import RecentWork from '../components/RecentWork';
 import { useRecentWork } from '../lib/useRecentWork';
 import { useOfferShortcut } from '../lib/homeShortcut';
 import AskAgent from '../components/AskAgent';
+import { useTaskBrief } from '../components/connections/MyTaskBrief';
 import { botGreeting, chooseFocus } from '../lib/nextLearningTask';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, DitherHeatmap } from '../components/DitherChart';
 import { weeklyActivity, type ActivityDay } from '../lib/workspaceActivity';
@@ -152,6 +153,8 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   const base = '/app/space/' + spaceId;
   const current = useApp(s => s.currentSpaceId === spaceId && s.user?.id === userId);
   const agentPreview = useAgentPreview(current && hasAgentWork(space) ? spaceId : null);
+  const taskBrief = useTaskBrief({ spaceId, canWatch: hasAgentWork(space), refreshPractice: reload,
+    refreshWatches: agentPreview.reload });
   const teams = space?.kind === 'personal' ? spaces.filter(s => s.kind === 'team' && (!s.cloud || s.cloud.active)) : [];
   const refresh = () => {
     reload();
@@ -263,7 +266,9 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
             : 'Couldn’t load procedure updates. Some required work may be missing.'}</span>
           <button type="button" className="set-btn min-h-11" onClick={() => { reload(); schedule.reload(); }}>Retry</button>
         </div>}
-        {!waiting && <HomeAgenda agenda={agenda} spaceId={spaceId} focus={focus} scene={scenery.scene} due={list?.practice?.due} />}
+        {!waiting && <HomeAgenda agenda={agenda} spaceId={spaceId} focus={focus} scene={scenery.scene}
+          due={list?.practice?.due} brief={taskBrief.button}/>}
+        {taskBrief.dialog}
         {tasks && !waiting && !incomplete && !hasLearning && !returning && (
           <section className="mb-7">
             <Landscape scene={scenery.scene}>

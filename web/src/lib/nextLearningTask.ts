@@ -2,6 +2,7 @@ import { homeAgenda, type AgendaItem } from './homeAgenda';
 import { editionUrl, lessonUrl, pageTaskUrl, practiceUrl, type ProcedureTask, type TaskList } from './learningCalendar';
 
 export type Focus = AgendaItem & {
+  destination?: { title: string; verb: 'Start' | 'Resume' | 'Open' };
   source: 'required' | 'practice' | 'started' | 'page' | 'blocked' | 'upcoming' | 'missed';
 };
 type Agenda = ReturnType<typeof homeAgenda>;
@@ -18,7 +19,8 @@ export function chooseFocus(space: string, list: TaskList, agenda: Agenda, finis
   if (next) {
     const path = list.paths?.find(p => p.id === next.id);
     const action = path && path.title === path.nextPageTitle ? (path.done ? 'Resume lesson' : 'Start lesson') : next.action;
-    return { ...next, source: 'required', action };
+    return { ...next, source: 'required', action, destination: path?.nextPageTitle && path.nextPageTitle !== path.title
+      ? { verb: path.done ? 'Resume' : 'Start', title: path.nextPageTitle } : undefined };
   }
 
   const due = list.practice?.due;
@@ -28,15 +30,18 @@ export function chooseFocus(space: string, list: TaskList, agenda: Agenda, finis
   };
   const started = list.started?.find(p => p.id !== finishedId && p.done < p.total && p.nextPageId && p.nextIndex != null);
   if (started) return {
-    source: 'started', id: started.id, kind: 'At your own pace', title: started.title,
+    source: 'started', brief: true, id: started.id, kind: 'At your own pace', title: started.title,
     progress: [started.done, started.total], detail: started.done + ' of ' + started.total + ' lessons complete',
+    destination: started.nextPageTitle && started.nextPageTitle !== started.title
+      ? { verb: 'Resume', title: started.nextPageTitle } : undefined,
     action: 'Resume ' + (started.nextPageTitle && started.nextPageTitle !== started.title ? started.nextPageTitle : 'lesson'),
     url: lessonUrl(space, started.id, started.nextPageId!, started.nextIndex!),
   };
   // Page checkboxes are shared, never evidence of a personal assignment.
   const task = list.tasks?.[0];
   if (task) return {
-    source: 'page', id: task.pageId + '-' + task.index, kind: 'Page checklist', title: task.text,
+    source: 'page', brief: true, id: task.pageId + '-' + task.index, kind: 'Page checklist', title: task.text,
+    destination: task.pageTitle ? { verb: 'Open', title: task.pageTitle } : undefined,
     detail: 'Shared checklist', action: 'Open ' + (task.pageTitle || 'page'),
     url: pageTaskUrl(space, task),
   };

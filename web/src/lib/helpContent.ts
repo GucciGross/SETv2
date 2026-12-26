@@ -57,7 +57,7 @@ Editors and owners with MCP access can search for **SET agent** (Ctrl+K or ⌘K)
 
 **Next lesson** appears when Learning Paths is on. Check **My Tasks** for procedure updates.
 
-**My Tasks → Task brief** shows up to three priorities with lesson previews or suggested reading. No agent is needed to view it. For updates in Inbox, choose **Connect and watch** or **Watch task brief**. Select **Pin watch to Home** now or from the latest reply. Search for **Watching** to see all active watches.
+**Task brief** shows up to three priorities with lesson previews or suggested reading. Open it beside a learning path, assigned edition or page task on Home, or in **My Tasks**. No agent is needed to view it. For updates in Inbox, choose **Connect and watch** or **Watch task brief**. Select **Pin watch to Home** now or from the latest reply. Search for **Watching** to see all active watches.
 
 In workspace search, choose **Watch this search** to preview up to five passages. Choose **Connect and watch** or **Watch search** for Inbox updates, even if there are no matches yet. **Open latest reply** takes you to an existing watch.
 

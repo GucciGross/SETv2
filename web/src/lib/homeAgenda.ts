@@ -3,7 +3,7 @@ import { assignmentUrl, checkLabels, dueInfo, editionUrl, lessonUrl, localTime, 
 
 export type AgendaItem = {
   id: string; title: string; kind: string; detail: string; action: string; url: string;
-  when?: string; timeLabel?: string; late?: boolean; blocked?: boolean; progress?: [number, number];
+  brief?: true; when?: string; timeLabel?: string; late?: boolean; blocked?: boolean; progress?: [number, number];
 };
 
 function byTime(a: AgendaItem, b: AgendaItem) {
@@ -61,7 +61,7 @@ export function homeAgenda(space: string, list?: TaskList, procedures: Procedure
     if (p.total > 0 && p.done >= p.total) { finished++; continue; }
     const next = p.nextPageId && p.nextIndex != null;
     const date = p.due_date ? dueInfo(p.due_date, true, now) : undefined;
-    required.push({ id: p.id, title: p.title, kind: 'Learning path', when: p.due_date ?? undefined, blocked: !next,
+    required.push({ id: p.id, title: p.title, kind: 'Learning path', brief: next ? true : undefined, when: p.due_date ?? undefined, blocked: !next,
       timeLabel: date?.label, late: date?.overdue,
       detail: next ? p.total === 1 ? '1 lesson' : p.done + ' of ' + p.total + ' lessons complete'
         : 'No available lesson. Check the path for updates.',
@@ -73,7 +73,7 @@ export function homeAgenda(space: string, list?: TaskList, procedures: Procedure
   for (const e of list?.editionAssignments ?? []) {
     if (e.done >= e.total) { finished++; continue; }
     if (list?.training?.some(t => t.editionId === e.editionId)) continue;
-    required.push({ id: e.editionId, title: e.title, kind: 'Assigned edition ' + e.number,
+    required.push({ id: e.editionId, title: e.title, kind: 'Assigned edition ' + e.number, brief: true,
       detail: e.done + ' of ' + e.total + ' lessons acknowledged', progress: [e.done,e.total],
       action: e.done ? 'Resume edition' : 'Read edition', url: editionUrl(space,e.pathId,e.editionId) });
   }

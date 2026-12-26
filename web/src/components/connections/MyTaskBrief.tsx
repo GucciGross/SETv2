@@ -19,8 +19,15 @@ import TaskBriefMark from './TaskBriefMark';
 type Props = { spaceId: string; canWatch: boolean; refreshPractice: () => void };
 
 export default function MyTaskBrief(props: Props) {
+  const { button, dialog } = useTaskBrief(props, true);
+  return <>{button}{dialog}</>;
+}
+
+// Keep the dialog outside the Home recommendation. The next task can
+// change during a refresh while someone is practicing or watching the brief.
+export function useTaskBrief(props: Props & { refreshWatches?: () => void }, allowLink = false) {
   const [params, setParams] = useSearchParams();
-  const linked = requestsBrief(params);
+  const linked = allowLink && requestsBrief(params);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   function close() {
@@ -32,18 +39,24 @@ export default function MyTaskBrief(props: Props) {
       requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
     }
   }
-  return <>
-    <button ref={trigger} type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
+  return {
+    button: <button ref={trigger} type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
       className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium hover:underline [&_.set-task-folio]:w-7">
       <TaskBriefMark/>Task brief
-    </button>
-    {(linked || open) && <Brief {...props} close={close}/>}
-  </>;
+    </button>,
+    dialog: (linked || open) && <Brief {...props} close={close}/>,
+  };
 }
 
-function Brief({ spaceId, canWatch, refreshPractice, close }: Props & { close: () => void }) {
+function Brief({ spaceId, canWatch, refreshPractice, refreshWatches, close: dismiss }: Props & {
+  close: () => void; refreshWatches?: () => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [tracking, track] = useState(false);
+  function close() {
+    if (tracking) refreshWatches?.();
+    dismiss();
+  }
   // The member previews their own tasks. A connection is only needed for updates.
   const preview = useApiResource<{ result: unknown }>(`/v1/spaces/${spaceId}/tools/prepare_my_tasks`, { arguments: {} });
   const data = parseTaskBrief(spaceId, preview.data?.result);

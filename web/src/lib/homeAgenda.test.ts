@@ -30,6 +30,8 @@ it('sorts all required work by actual deadline and opens the right assignment, e
     [task,{ ...task,releaseId:'previous',active:false }],now);
   expect(result.required.map(r => r.id)).toEqual(['due','course','r','live']);
   expect(result.required[0].late).toBe(true);
+  // No brief on a recurring exam or procedure decision.
+  expect(result.required.filter(r => r.brief).map(r => r.id)).toEqual(['due', 'live']);
   expect(result.required[1].url).toBe('/app/space/s/notebook/none/deck/exam');
   expect(result.required[2]).toMatchObject({ url:'/app/space/s/tasks?release=r',action:'Read and acknowledge',when:at(8) });
   expect(result.required[3].url).toBe('/app/space/s/page/page?path=live&step=0');

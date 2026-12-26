@@ -17,12 +17,18 @@ it('keeps Home, the greeting and the milestone in agreement as work is completed
   const agenda = homeAgenda('s', list);
   const focus = chooseFocus('s', list, agenda);
   expect(focus).toEqual(nextLearningTask('s', list, []));
+  expect(focus?.destination).toEqual({ verb: 'Resume', title: 'Tour' });
+  expect(nextLearningTask('s', { ...empty, paths: [{ ...path, done: 0 }] }, [])?.destination)
+    .toEqual({ verb: 'Start', title: 'Tour' });
   expect(botGreeting(focus, agenda, list, true, false)).toContain('One more lesson');
   const completed = { ...list, paths: [{ ...path, done: 2 }] };
-  expect(nextLearningTask('s', completed, [])?.source).toBe('started');
+  expect(nextLearningTask('s', completed, [])).toMatchObject({ source: 'started', brief: true });
   const page = nextLearningTask('s', { ...completed, started: [] }, []);
-  expect(page).toMatchObject({ source: 'page', kind: 'Page checklist', url: '/app/space/s/page/sheet' });
-  expect(nextLearningTask('s', { ...completed, practice: review }, [])?.source).toBe('practice');
+  expect(page?.destination).toEqual({ verb: 'Open', title: 'Setup' });
+  expect(page).toMatchObject({ source: 'page', brief: true, kind: 'Page checklist', url: '/app/space/s/page/sheet' });
+  const practice = nextLearningTask('s', { ...completed, practice: review }, []);
+  expect(practice?.source).toBe('practice');
+  expect(practice?.brief).toBeUndefined();
   expect(botGreeting(null, homeAgenda('s', completed), completed, true, false)).toContain('finished');
   expect(botGreeting(null, homeAgenda('s', empty), empty, true, true)).toContain('build');
   expect(botGreeting(null, homeAgenda('s', empty), empty, true, false)).toContain('explore');
@@ -36,7 +42,9 @@ it('uses the first actionable Home assignment with the learner’s current relea
   expect(nextLearningTask('s', list, [{ ...procedure, active: false }])).toMatchObject({
     action: 'Resume Tour', url: '/app/space/s/page/a?path=p&step=1',
   });
-  expect(nextLearningTask('s', { ...empty, paths: [{ ...path, title: 'Tour' }] }, [])?.action).toBe('Resume lesson');
+  const sameTitle = nextLearningTask('s', { ...empty, paths: [{ ...path, title: 'Tour' }] }, []);
+  expect(sameTitle?.action).toBe('Resume lesson');
+  expect(sameTitle?.destination).toBeUndefined();
   expect(nextLearningTask('s', { ...list, paths: [{ ...path, done: 2 }] }, [])?.url).toBe('/app/space/s/practice');
 });
 

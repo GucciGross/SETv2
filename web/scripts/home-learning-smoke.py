@@ -27,6 +27,7 @@ def exercise(browser, width):
     page.route_web_socket('**/*', lambda socket: None)
     page.on('pageerror', lambda error: errors.append(str(error)))
     calls = []
+    home_briefs = []
     state = dict(offline=True, connections=True, work='assignment', priorities=False, connected=False)
     sends = []
     install = dict(id=path_id, name='SET agent', native=True, pickup=dict(id=page_id, mode='set', listening=False))
@@ -104,7 +105,11 @@ def exercise(browser, width):
             return route.fulfill(json=dict(token=token, installationId='fixture',
                                            expiresAt=(now + timedelta(minutes=15)).isoformat()))
         if url.path.endswith('/tools/prepare_my_tasks'):
-            assert req.headers.get('authorization') == 'Bearer ' + token
+            if state.get('viewerBrief'):
+                assert req.headers.get('authorization') != 'Bearer ' + token
+                home_briefs.append(req.method)
+            else:
+                assert req.headers.get('authorization') == 'Bearer ' + token
             assert req.post_data_json == {'arguments': {}}
             if state.get('denyBrief'):
                 return route.fulfill(status=403, json={'error': 'denied'})
@@ -140,7 +145,22 @@ def exercise(browser, width):
     page.goto(fixture, wait_until='domcontentloaded')
     expect(page.get_by_role('link', name='Resume Shift handover')).to_have_attribute('href', lesson, timeout=50000)
     expect(page.get_by_text('Duplicate lesson')).to_have_count(0)
-    assert not calls
+    expect(page.get_by_role('link', name='Resume Shift handover')).to_have_text('Resume')
+    expect(page.get_by_role('region', name='Next required task').get_by_text('Shift handover', exact=True)).to_be_visible()
+    assert not calls and not home_briefs
+    state.update(viewerBrief=True, denyBrief=True)
+    show = button('Task brief')
+    show.press('Enter')
+    priorities = page.get_by_role('dialog', name='Task brief', exact=True)
+    expect(priorities.get_by_role('alert')).to_contain_text('Couldn’t load your task brief')
+    state['denyBrief'] = False
+    button('Retry brief').press('Enter')
+    expect(priorities.get_by_role('link', name='Desk tour')).to_have_attribute('href', lesson)
+    expect(priorities.get_by_role('button', name='Connect and watch')).to_have_count(0)
+    expect(priorities.get_by_role('button', name='Watch task brief')).to_have_count(0)
+    assert home_briefs == ['POST', 'POST'] and not sends and not grants
+    page.keyboard.press('Escape')
+    expect(show).to_be_focused()
     trigger = button('Ask an agent')
     trigger.press('Enter')
     dialog = page.get_by_role('dialog', name='What should I learn next?')
@@ -165,11 +185,20 @@ def exercise(browser, width):
     page.keyboard.press('Escape')
     expect(trigger).to_be_focused()
 
+    show.press('Enter')
+    priorities.get_by_text('Lesson preview').press('Enter')
     reload_work('practice')
+    expect(page.locator('a[href$="/practice"]').first).to_be_visible()
+    expect(priorities.get_by_role('link', name='Open source')).to_be_visible()
+    assert priorities.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    button('Close task brief').press('Enter')
+    state['viewerBrief'] = False
+    expect(show).to_have_count(0)
     expect(page.get_by_role('link', name='Open practice')).to_have_attribute('href', root + '/practice')
     expect(page.get_by_role('link', name='Daily challenge')).to_have_count(1)
     expect(page.get_by_role('link', name='My plan', exact=True)).to_have_count(0)
     reload_work('started')
+    expect(show).to_be_visible()
     expect(page.get_by_role('link', name='My plan', exact=True)).to_have_attribute('href', root + '/workflows')
     expect(page.get_by_role('link', name='Resume Shift handover')).to_have_attribute('href', lesson)
     expect(page.get_by_text('Duplicate lesson')).to_have_count(0)

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, BookOpen, CalendarClock, CheckCircle2, Clock3, ListChecks, Repeat2, Target } from 'lucide-react';
 import { type AgendaItem, type homeAgenda } from '../lib/homeAgenda';
@@ -26,7 +27,9 @@ const categories = {
 const icons = { required: Clock3, upcoming: CalendarClock, blocked: CalendarClock, practice: Repeat2,
   started: BookOpen, page: ListChecks, missed: CalendarClock };
 
-function Recommendation({ item, spaceId, due, scene }: { scene: HomeScene; item: Focus; spaceId: string; due: number }) {
+function Recommendation({ item, spaceId, due, scene, brief }: {
+  scene: HomeScene; item: Focus; spaceId: string; due: number; brief?: ReactNode;
+}) {
   const Icon = icons[item.source];
   const [label, tag] = categories[item.source];
   const count = Math.min(due, roundLimit);
@@ -39,6 +42,7 @@ function Recommendation({ item, spaceId, due, scene }: { scene: HomeScene; item:
         <Time item={item} />
       </div>
       <h2 className="mt-3 text-2xl font-semibold leading-[1.16] tracking-tight sm:text-[clamp(1.5rem,3cqi,2rem)]">{item.title}</h2>
+      {item.destination && <p className="mt-1 text-base leading-snug"><bdi>{item.destination.title}</bdi></p>}
       <div className="mb-5 mt-2 flex w-full max-w-md flex-wrap items-center gap-x-3 gap-y-1 text-sm leading-relaxed text-set-dim">
         {item.progress && item.progress[1] > 1 && <div aria-hidden className="h-1.5 min-w-16 max-w-32 flex-1 overflow-hidden rounded-full bg-set-text/10">
           <div className="h-full rounded-full bg-set-accent" style={{ width: 100 * item.progress[0] / item.progress[1] + '%' }} />
@@ -46,10 +50,12 @@ function Recommendation({ item, spaceId, due, scene }: { scene: HomeScene; item:
         <span>{item.detail}</span>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-        <Link className="set-btn-primary group inline-flex min-h-11 max-w-full items-center gap-3 py-2.5" to={item.url}>
-          <span className="min-w-0 whitespace-normal">{item.action}</span>
+        <Link className="set-btn-primary group inline-flex min-h-11 max-w-full items-center gap-3 py-2.5" to={item.url}
+          aria-label={item.destination ? item.action : undefined}>
+          <span className="min-w-0 whitespace-normal">{item.destination?.verb ?? item.action}</span>
           <ArrowRight aria-hidden className="shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" size={17} />
         </Link>
+        {item.brief && brief}
         {item.source === 'practice' && <>
           <Link className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium hover:underline" to={challengeUrl(spaceId)}>
             <Target size={16} aria-hidden />Daily challenge · {count} {count === 1 ? 'question' : 'questions'}
@@ -81,8 +87,8 @@ function Rows({ title, items, limit, missed = false }: { title: string; items: A
   </section>;
 }
 
-export default function HomeAgenda({ agenda, spaceId, focus, scene, due = 0 }: {
-  agenda: Agenda; spaceId: string; scene: HomeScene; focus: Focus | null; due?: number;
+export default function HomeAgenda({ agenda, spaceId, focus, scene, due = 0, brief }: {
+  agenda: Agenda; spaceId: string; scene: HomeScene; focus: Focus | null; due?: number; brief?: ReactNode;
 }) {
   const navigate = useNavigate();
   const { required, upcoming, missed, finished, total } = agenda;
@@ -96,7 +102,7 @@ export default function HomeAgenda({ agenda, spaceId, focus, scene, due = 0 }: {
   const missedLimit = 3 - Math.min(othersLimit,others.length) - Math.min(laterLimit,later.length);
   return <div className={'mb-7 grid min-w-0 items-start gap-x-9 gap-y-5 [overflow-wrap:anywhere] ' +
     (hasMore ? 'lg:grid-cols-[minmax(0,1.9fr)_minmax(16rem,1fr)]' : '')}>
-    {focus ? <Recommendation item={focus} spaceId={spaceId} due={due} scene={scene} /> :
+    {focus ? <Recommendation item={focus} spaceId={spaceId} due={due} scene={scene} brief={brief} /> :
       <section className="min-w-0">
         <Landscape scene={scene} progress={[1, 1]}>
           <CheckCircle2 className="mb-3 text-set-ok" aria-hidden size={24} />
