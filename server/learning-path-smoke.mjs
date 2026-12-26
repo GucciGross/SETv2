@@ -433,10 +433,10 @@ assert.equal((await readChecklist()).markdown, markdown);
   const mark = (current, change, status = 200) => call(learner, 'PUT', item, {
     version: current.version, revision: current.revision, ...change,
   }, status);
-  const outsider = await register('ChecklistOther');
-  const other = (await call(outsider, 'POST', '/spaces', { name: 'Different workspace' })).space.id;
-  await call(outsider, 'GET', item, null, 404);
-  await call(outsider, 'GET', item.replace(spaceId, other), null, 404);
+  // The learner's private workspace supplies both isolation checks without
+  // another signup in the shared ingress test window.
+  await call(manager, 'GET', url.replace(spaceId, personal.id) + '/' + outside, null, 404);
+  await call(learner, 'GET', item.replace(spaceId, personal.id), null, 404);
   await call(learner, 'GET', url + '?offset=-1', null, 400);
   await call(learner, 'PUT', item, { listed: true }, 400);
   assert.ok(!(await call(learner, 'GET', url + '/' + checklist)).steps);

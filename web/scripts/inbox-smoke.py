@@ -818,6 +818,7 @@ def exercise(browser, width, owner):
         steps = ['Charge the scanner.', 'Scan <b>one</b> book.']
         work[0].update(version=10, results=None, reply='1. ' + steps[0] + '\n2. ' + steps[1],
                        checklist=dict(steps=steps, checked=[], listed=False, revision=0))
+        expect(button('Refresh')).to_be_enabled()
         button('Refresh').press('Enter')
         state.update(list_change=dict(listed=True), list_offline=True)
         button('Use as checklist').press('Enter')
@@ -845,6 +846,7 @@ def exercise(browser, width, owner):
         expect(button('Resume checklist')).to_be_focused()
         expect(listing).to_have_count(0)
         work[0]['checklist'].update(blocked='source', listed=True, revision=6)
+        expect(button('Refresh')).to_be_enabled()
         button('Refresh').press('Enter')
         expect(check).to_be_disabled()
         expect(main).to_contain_text('A source changed or is unavailable.')
