@@ -18,6 +18,7 @@ interface PageData {
   richLesson?: boolean;
   revision?: string | null;
   history_id?: string;
+  activeReleaseId?: string | null;
   updated_at: string;
   is_daily: boolean;
   lessons?: PageLesson[];

@@ -7,6 +7,7 @@ import { savePageContent } from '../pages/routes.js';
 import { listMyTasks, parsePageTasks } from './tasks.js';
 import { pendingTraining } from '../operations/training.js';
 import { getSurfaces } from '../surfaces.js';
+import { pageChecklistRoutes } from './page-checklists.js';
 
 // Same content fingerprint as the list query. Used for edit conflicts only.
 const revisionOf = (markdown: string) => createHash('md5').update(markdown).digest('hex');
@@ -16,6 +17,7 @@ const revisionOf = (markdown: string) => createHash('md5').update(markdown).dige
  * assigned learning paths plus every open checkbox task found in space pages.
  */
 export async function myTasksRoutes(app: FastifyInstance) {
+  pageChecklistRoutes(app);
   app.get('/spaces/:spaceId/mytasks', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;

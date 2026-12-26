@@ -38,7 +38,7 @@ with sync_playwright() as p:
                 route.fulfill(json={'ok': True, 'revision': task['revision']})
             else:
                 route.fulfill(status=409, json={'error': 'Page changed'})
-        elif path == f'/api/spaces/{space}/mcp/mine/checklists':
+        elif path == f'/api/spaces/{space}/mytasks/checklists':
             assert route.request.method == 'GET'
             if 'checklists' not in pending:
                 pending['checklists'] = True
@@ -186,12 +186,48 @@ with sync_playwright() as p:
         'paths': [{**assignment, 'due_date': '2026-01-12'}], 'started': [started],
         'tasks': [{**task, 'text': 'Restock supplies'}], 'completedToday': 1,
     }))
+    steps = dict(title='Opening the desk', version=space, checked=[], listed=False, revision=6,
+                 previous=dict(total=3, done=2, listed=True), steps=['Read the sheet.', 'Check the slips.'],
+                 before='## Before the shift\nFind the blue folder.', after='If it is missing, ask for a copy.')
+    def step_changes(route):
+        if 'steps' not in pending:
+            pending['steps'] = route
+            return
+        if route.request.method == 'PUT':
+            data = route.request.post_data_json
+            assert data == dict(revision=6, version=space, listed=True, restart=True)
+            steps.update(listed=True, revision=7)
+            steps.pop('previous')
+        route.fulfill(json=steps)
+    viewer.route('**/mytasks/checklists?*', lambda route: route.fulfill(json=dict(items=[
+        dict(pageId=page_id, summary=steps['title'], total=3, done=2, changed=True)], more=False)))
+    viewer.route('**/mytasks/checklists/' + page_id, step_changes)
     viewer.goto(fixture + '&viewer=1', wait_until='domcontentloaded')
     readonly = viewer.get_by_role('region', name='Page tasks')
     expect(readonly.get_by_role('link', name='Restock supplies')).to_have_attribute(
         'href', f'{workspace}/page/{page_id}#task-1-' + task['revision'])
     expect(readonly.get_by_role('button')).to_have_count(0)
-    expect(viewer.get_by_role('region', name='Private checklists')).to_have_count(0)
+    personal = viewer.get_by_role('region', name='Private checklists')
+    entry = personal.get_by_role('button', name='Opening the desk Page changed')
+    with viewer.expect_request('**/mytasks/checklists/' + page_id):
+        entry.press('Enter')
+    modal = viewer.get_by_role('dialog', name='Page checklist')
+    expect(modal).to_contain_text('Opening checklist…')
+    pending['steps'].fulfill(status=503)
+    modal.get_by_role('button', name='Retry').press('Enter')
+    expect(modal).to_contain_text('Starting over replaces those marks.')
+    expect(modal).to_contain_text('You finished 2 of 3 steps')
+    expect(modal).to_contain_text('Find the blue folder.')
+    expect(modal).to_contain_text(steps['after'])
+    expect(modal.get_by_role('checkbox')).to_have_count(0)
+    modal.get_by_role('button', name='Start over').press('Enter')
+    expect(modal.get_by_role('checkbox').first).to_be_focused()
+    expect(modal).to_contain_text(steps['after'])
+    expect(modal).to_contain_text('0 of 2 done')
+    assert modal.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    viewer.keyboard.press('Escape')
+    expect(modal).to_have_count(0)
+    expect(entry).to_be_focused()
     assigned = viewer.get_by_role('region', name='Assignments')
     expect(assigned.locator('time')).to_have_attribute('datetime', '2026-01-12')
     expect(assigned.get_by_role('link', name='Report writing')).to_have_count(0)

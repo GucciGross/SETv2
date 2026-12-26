@@ -5,11 +5,12 @@ import { ApiError } from '../../lib/api';
 import { selectionPath } from '../../lib/sourceQuestion';
 import { useApiResource } from '../../lib/useApiResource';
 import ReadingPreferences from '../ReadingPreferences';
+import { PageStepsButton } from '../PageChecklist';
 import type { Passage } from './useAssignments';
 import './passageReader.css';
 
 export type PassageTarget = { index: number; title: string; path: string };
-type Context = Passage & { before: string; focus: string; after: string };
+type Context = Passage & { before: string; focus: string; after: string; pageRevision?: string };
 
 export function HighlightTerms({ text, query }: { text: string; query: string }) {
   const terms = new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu));
@@ -76,6 +77,8 @@ export default function PassageReader({ spaceId, workId, version, targets, posit
               {data.kind === 'notebook' ? 'Open original source' : data.edition ? 'Open edition' : 'Open page'}
               <ArrowUpRight size={15} aria-hidden/>
             </Link>
+            {data.kind === 'page' && data.pageRevision && !data.unavailable && <PageStepsButton key={data.pageRevision}
+              pageId={data.id} spaceId={spaceId} source={data.pageRevision} markdown={data.before + data.focus + data.after}/>}
             <div className="ml-auto flex items-center">
               <button type="button" className="set-btn-ghost inline-flex min-h-11 min-w-11 items-center justify-center gap-2 p-1"
                 onClick={showMatch} aria-label="Jump to match" title="Jump to match">

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { replySteps } from '../src/operations/reply-steps.js';
+import { pageSteps, replySteps } from '../src/operations/reply-steps.js';
 
 test('private checklists keep complete steps in original order and treat links as text', () => {
   assert.deepEqual(replySteps('1. Turn on the scanner.\r\n\r\n2. Wait for two beeps.'), ['Turn on the scanner.', 'Wait for two beeps.']);
@@ -17,4 +17,15 @@ test('a missing step, warning outside the list or mixed format keeps the origina
     '1. First\n2. ---', '- [ ]\n- Tip', '- A\n'.repeat(21), '- A\n- ' + 'a'.repeat(2000)]) {
     assert.equal(replySteps(text), undefined);
   }
+});
+
+test('one ordinary page list keeps all text before and after the steps', () => {
+  const content = 'End at the desk.\n\n## Stops\n\n- The desk\n- The lift\n\nIf closed, turn around.';
+  assert.deepEqual(pageSteps(content), { before: 'End at the desk.\n\n## Stops', steps: ['The desk','The lift'],
+    after: 'If closed, turn around.' });
+  assert.deepEqual(pageSteps('## 開店\r\n1. 開く\r\n\r\n2. 確認する')?.steps, ['開く', '確認する']);
+  for (const invalid of ['1. A\n2. B\n  - Child', '1. A\n2. B\n\nWarning\n- Extra', '1. A\n3. C',
+    '- [ ] Shared\n- [ ] Shared', '- [x] Done\n- Other', '~~~md\n- A\n- B\n~~~',
+    '<table>\n- A\n- B', '![Do not enter](map.png)\n- A\n- B', '- A\nNote\n- B',
+    '- First\n- Second\n' + 'a'.repeat(3000)]) assert.equal(pageSteps(invalid), undefined);
 });

@@ -20,3 +20,17 @@ export function replySteps(text: unknown): string[] | undefined {
   }
   return steps;
 }
+
+// A short saved page may introduce one uninterrupted list and close with a
+// warning or exception. Keep both in view. Reject shared checkboxes, nested
+// lists, code, images and competing lists rather than inferring structure.
+export function pageSteps(markdown: string) {
+  if (markdown.length > 3000 || /(?:^|\n)(?:[ \t]+\S|>|\||[\x60~]{3}|.*!\[|.*<\/?[A-Za-z]|.*\[[ xX]\](?:\s|$))/.test(markdown)) return;
+  const lines = markdown.split(/\r?\n/);
+  const markers = lines.flatMap((line, index) => /^(?:\d+[.)]|[-*•+])[ \t]+/.test(line) ? [index] : []);
+  if (markers.length < 2 || markers.length > 20) return;
+  const start = markers[0], end = markers[markers.length - 1] + 1;
+  const steps = replySteps(lines.slice(start, end).join('\n'));
+  if (!steps || steps.length !== markers.length) return;
+  return { before: lines.slice(0, start).join('\n').trim(), steps, after: lines.slice(end).join('\n').trim() };
+}

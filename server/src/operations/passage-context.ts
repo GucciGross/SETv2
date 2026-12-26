@@ -25,5 +25,7 @@ export async function passageContext(space: string, user: string, work: string, 
   if (!ref) fail('Passage unavailable.', 404);
   const context = await readContext(space, ref);
   if (!context) fail('The source changed or is unavailable. Run the search again.', 409);
-  return context;
+  return ref.kind === 'page' && ref.revision.startsWith('/')
+    ? { ...context, pageRevision: ref.revision.slice(1) }
+    : context;
 }

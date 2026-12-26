@@ -43,15 +43,27 @@ export const progressFields = `CASE WHEN progress.work_id IS NOT NULL THEN json_
 export const progressJoin = `LEFT JOIN agent_reply_checklists progress ON progress.work_id=w.id AND progress.version=w.version
   AND progress.space_id=w.space_id AND progress.user_id=w.sponsor`;
 
-export async function listChecklists(space: string, user: string, offset: number) {
+export async function listChecklists(space: string, user: string, offset: number,
+  scope: 'agents' | 'pages' | 'both' = 'agents') {
   const rows = await q(
-    `SELECT w.request_id AS "requestId", w.summary, c.total, cardinality(c.checked) AS done
-       FROM agent_reply_checklists c JOIN agent_work w ON w.id=c.work_id AND w.version=c.version
-       JOIN workspace_agents a ON a.id=w.agent
-      WHERE ${personalAssignment} AND a.client_id IS NOT NULL AND w.state='completed'
-        AND c.space_id=$1 AND c.user_id=$2 AND c.listed
-      ORDER BY (cardinality(c.checked)=c.total), c.updated_at DESC, w.id LIMIT 6 OFFSET $3`, [space, user, offset]);
-  return { items: rows.slice(0, 5), more: rows.length > 5 };
+    `SELECT ref, page, summary, total, done, changed FROM (
+       SELECT w.request_id AS ref, false AS page, w.summary, c.total, cardinality(c.checked) AS done,
+              false AS changed, c.updated_at
+         FROM agent_reply_checklists c JOIN agent_work w ON w.id=c.work_id AND w.version=c.version
+         JOIN workspace_agents a ON a.id=w.agent
+        WHERE $4 AND ${personalAssignment} AND a.client_id IS NOT NULL AND w.state='completed'
+          AND c.space_id=$1 AND c.user_id=$2 AND c.listed
+       UNION ALL
+       SELECT p.id, true, p.title, c.total, cardinality(c.checked), c.version<>p.history_id, c.updated_at
+         FROM page_checklists c JOIN pages p ON p.id=c.page_id AND p.space_id=c.space_id
+         JOIN guidance_pages g ON g.id=p.id AND g.space_id=p.space_id
+        WHERE $5 AND c.space_id=$1 AND c.user_id=$2 AND c.listed
+          AND NOT p.is_template AND g.release_id IS NULL AND NOT g.superseded
+     ) lists ORDER BY (done=total AND NOT changed), updated_at DESC, ref LIMIT 6 OFFSET $3`,
+    [space, user, offset, scope !== 'pages', scope !== 'agents']);
+  return { items: rows.slice(0, 5).map(({ page, ref, changed, ...summary }) =>
+    page ? { pageId: ref, ...summary, ...(changed && { changed: true }) } : { requestId: ref, ...summary }),
+    more: rows.length > 5 };
 }
 
 export async function changeChecklist(space: string, user: string, work: string, edit: z.infer<typeof editChecklist>) {

@@ -22,6 +22,8 @@ In **My Tasks**, **Ask** next to an open checkbox can find passages with editabl
 
 For a reply made up of 2–20 steps, choose **Use as checklist**. Use one consistent bullet or number each line from 1. Keep warnings in the reply. SET skips conversion if there’s text outside the list. Reopen it in **My Tasks → Private checklists**. Removing a list keeps your checkmarks on the reply. Only the member can mark steps. This never completes a shared task or a lesson.
 
+A member can also open **Private checklist** on a short saved page with one numbered or bulleted list, or in **Read in context** on a matching passage. Keep the surrounding instructions with the steps. **Start over** replaces old marks after a page change. Shared checkboxes, rich lessons and approved procedures keep their own controls.
+
 For a shared checkbox, use `list_page_tasks`. Link to `/app/space/{workspaceId}/page/{pageId}#task-{index}-{revision}` with the returned index and revision. If the page changes, request the list again. Only mark a task complete when asked.
 
 ## Automatic pickup

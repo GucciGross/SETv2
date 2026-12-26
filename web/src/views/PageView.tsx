@@ -3,6 +3,7 @@ import PathLessonBar from '../components/PathLessonBar';
 import LearningMilestone from '../components/LearningMilestone';
 import { useRememberVisit } from '../lib/useRecentWork';
 import AskAgent from '../components/AskAgent';
+import { PageStepsButton } from '../components/PageChecklist';
 import { useEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -653,6 +654,8 @@ function PageContent() {
                 <ReadingPreferences />
                 {currentPage && spaceId && (status === 'idle' || status === 'saved') &&
                   <AskAgent key={page.id} spaceId={spaceId} source={{ kind: 'page', id: page.id, title: page.title }} />}
+                {currentPage && spaceId && !page.richLesson && !page.activeReleaseId && (status === 'idle' || status === 'saved') &&
+                  <PageStepsButton key={page.history_id} spaceId={spaceId} pageId={page.id} markdown={page.markdown} history={page.history_id}/>}
                 {(editor || space?.permissions?.includes('drafts')) && page.revision !== null && spaceId && <PageDraftReview spaceId={spaceId} pageId={page.id}
                   guard={noteGuard} disabled={status !== 'idle' && status !== 'saved'} />}
                 <button

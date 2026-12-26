@@ -154,7 +154,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
             <EditionAssignments spaceId={spaceId} assignments={editions.completed} completed />
           </div>}
           <div className="min-w-0">
-            {canAsk && <PrivateChecklists key={spaceId} spaceId={spaceId}/>}
+            <PrivateChecklists key={spaceId} spaceId={spaceId}/>
             <section aria-labelledby="open-tasks">
             <div className="flex flex-wrap items-baseline justify-between gap-1 border-b border-set-border pb-3">
               <h2 className="text-lg font-semibold" id="open-tasks">Page tasks</h2>

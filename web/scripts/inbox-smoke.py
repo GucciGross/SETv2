@@ -144,6 +144,10 @@ def exercise(browser, width, owner):
             return route.fulfill(json=dict(
                 before=dict(title='Old checklist', markdown='First line\nOld entry', at=now.isoformat()),
                 after=dict(title='Workshop checklist', markdown='First line\nNew <i>entry</i>', at=now.isoformat())))
+        if p == api + '/mytasks/checklists/' + notice_id:
+            assert req.method == 'GET'
+            return route.fulfill(json=dict(title='Checklist', version=lab, source='d' * 32, revision=0,
+                steps=['Dry supplies', 'Store tools'], after='Check the date.', listed=False, checked=[]))
         if p.startswith(api + '/mcp/mine/handoffs/new/passages/'):
             assert req.method == 'GET' and parse_qs(url.query) == {'version': [str(work[0]['version'])]}
             part = int(p.rsplit('/', 1)[1])
@@ -151,6 +155,9 @@ def exercise(browser, width, owner):
             if not state.get('read_online'):
                 return route.abort()
             if part == 1:
+                if state.pop('private_preview', False):
+                    return route.fulfill(json=dict(title='Checklist', kind='page', id=notice_id, pageRevision='d' * 32,
+                        before='', focus='- Dry supplies\n- Store tools\n', after='Check the date.'))
                 return route.fulfill(status=409, json={'error': 'Source changed.'})
             hit = work[0]['results']['hits'][part]
             return route.fulfill(json=dict(hit, before='Read the next step. ', focus=hit['excerpt'], after=' Dry tools before storage.'))
@@ -663,6 +670,18 @@ def exercise(browser, width, owner):
         expect(reader).to_contain_text(literal)
         assert reader.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
         shot('context')
+        state['private_preview'] = True
+        reader.get_by_role('button', name='Next', exact=True).press('Enter')
+        launch = reader.get_by_role('button', name='Private checklist', exact=True)
+        launch.press('Enter')
+        activity = page.get_by_role('dialog', name='Page checklist')
+        expect(activity.get_by_role('button', name='Start checklist')).to_be_visible()
+        expect(activity).to_contain_text('Check the date.')
+        page.keyboard.press('Escape')
+        expect(activity).to_have_count(0)
+        expect(launch).to_be_focused()
+        reader.get_by_role('button', name='Previous', exact=True).press('Enter')
+        expect(reader).to_contain_text('Dry tools before storage.')
         reader.get_by_role('button', name='Next', exact=True).press('Enter')
         expect(reader).to_contain_text('This source changed')
         expect(reader.get_by_role('button', name='Refresh assignment')).to_be_visible()

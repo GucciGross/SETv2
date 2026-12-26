@@ -380,6 +380,79 @@ await toggle(manager, {}, 409);
 await call(manager, 'PATCH', checklistUrl, { markdown }); // older client
 await call(manager, 'PATCH', checklistUrl, { revision: edited.revision, markdown: edit.markdown }, 409);
 assert.equal((await readChecklist()).markdown, markdown);
+// Ordinary lists are private practice, including for a read-only learner.
+// No edits to the shared page, no checked assignment and no previous
+// checkmarks on a replacement set of steps.
+{
+  const listTasks = (await myTasks(learner)).tasks;
+  const heading = 'Begin at the front desk.\n\n## Tour stops';
+  const text = heading + '\n\n- The reading room\n- The returns slot\n\nFinish beside the lift.';
+  const id = await newPage('Library tour', text);
+  const url = space + '/mytasks/checklists';
+  const item = url + '/' + id;
+  const list = (who = learner) => call(who, 'GET', url);
+  const read = (who = learner) => call(who, 'GET', item);
+  const mark = (current, change, status = 200) => call(learner, 'PUT', item, {
+    version: current.version, revision: current.revision, ...change,
+  }, status);
+  const outsider = await register('ChecklistOther');
+  const other = (await call(outsider, 'POST', '/spaces', { name: 'Different workspace' })).space.id;
+  await call(outsider, 'GET', item, null, 404);
+  await call(outsider, 'GET', item.replace(spaceId, other), null, 404);
+  await call(learner, 'GET', url + '?offset=-1', null, 400);
+  await call(learner, 'PUT', item, { listed: true }, 400);
+  assert.ok(!(await call(learner, 'GET', url + '/' + checklist)).steps);
+  const before = await read();
+  const original = (await call(learner, 'GET', '/pages/' + id)).page;
+  assert.equal(before.version, original.history_id);
+  assert.equal(before.before, heading);
+  assert.deepEqual(before.steps, ['The reading room', 'The returns slot']);
+  assert.equal(before.after, 'Finish beside the lift.');
+  assert.deepEqual(await list(), { items: [], more: false });
+  await mark(before, { index: 0, checked: true }, 409);
+  await mark(before, { listed: true, steps: ['no'] }, 400);
+  await mark(before, { listed: true, version: randomUUID() }, 409);
+  const [a,b] = await Promise.all([mark(before, { listed: true }), mark(before, { listed: true })]);
+  assert.equal(a.revision, 1);
+  assert.deepEqual(a,b);
+  assert.equal(a.listed, true);
+  assert.deepEqual((await list(manager)).items, []);
+  assert.equal((await read(manager)).revision, 0);
+  await mark(a, { index: 2, checked: true }, 409);
+  const first = await mark(a, { index: 1, checked: true });
+  assert.deepEqual(first, await mark(a, { index: 1, checked: true }));
+  await mark(a, { index: 0, checked: true }, 409);
+  assert.deepEqual(first.checked, [1]);
+  assert.deepEqual((await list()).items, [{pageId: id, summary: 'Library tour', total: 2, done: 1}]);
+  assert.equal((await call(learner, 'GET', '/pages/' + id)).page.history_id, original.history_id);
+  assert.deepEqual((await myTasks(learner)).tasks, listTasks);
+  const hidden = await mark(first, { listed: false });
+  assert.deepEqual(hidden.checked, [1]);
+  assert.deepEqual((await list()).items, []);
+  const shown = await mark(hidden, { listed: true });
+  const complete = await mark(shown, { index: 0, checked: true });
+  assert.deepEqual(complete.checked, [0,1]);
+  await call(manager, 'PATCH', '/pages/' + id, { markdown: text.replace('returns slot', 'hold shelf') });
+  await mark(complete, { index: 1, checked: false }, 409);
+  const stale = await read();
+  assert.deepEqual(stale.previous, { total: 2, done: 2, listed: true });
+  assert.deepEqual(stale.checked, []);
+  assert.ok((await list()).items[0].changed);
+  await mark(stale, { listed: true }, 409);
+  const fresh = await mark(stale, { listed: true, restart: true });
+  assert.deepEqual(fresh, await mark(stale, { listed: true, restart: true }));
+  assert.ok(fresh.listed && !fresh.previous);
+  assert.deepEqual(fresh.checked, []);
+  await call(manager, 'PATCH', '/pages/' + id, { markdown: 'There is no tour today.' });
+  const gone = await read();
+  assert.ok(!gone.steps && gone.previous.listed);
+  await mark(gone, { listed: true, restart: true }, 409);
+  await mark(gone, { listed: false });
+  assert.deepEqual((await list()).items, []);
+  await call(manager, 'DELETE', '/pages/' + id);
+  await call(learner, 'GET', item, null, 404);
+  console.log('PASS private page checklists, viewers, lost updates, explicit restart and source removal');
+}
 // A draft belongs in the editor's outline, never in the learner's summary.
 const { activity } = await call(manager, 'POST', space + '/h5p/activities', {
   title: 'Draft color exercise', placement: { kind: 'path', id: clone.id },

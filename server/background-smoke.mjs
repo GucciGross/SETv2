@@ -708,6 +708,8 @@ try {
   await updateSteps(1, { checked: true, index: 1 }, 409);
   assert.deepEqual((await read(repeat)).checklist, checkedA);
   assert.equal((await lists()).items[0].done, 1);
+  assert.deepEqual(await call(editor, 'GET', space + '/mytasks/checklists'), await lists());
+  assert.deepEqual(await call(viewer, 'GET', space + '/mytasks/checklists'), { items: [], more: false });
   assert.deepEqual((await updateSteps(2, { index: 0, checked: false })).checked, []);
   await updateSteps(1, firstMark, 409);
   const hiddenList = await updateSteps(3, { listed: false });
