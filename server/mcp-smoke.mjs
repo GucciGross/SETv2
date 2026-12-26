@@ -892,6 +892,7 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const liveBrief = await getBrief();
   check('a single read grant can prepare the member’s task brief',
     await offered() && liveBrief.result.structuredContent?.myTasksUrl === '/app/space/' + spaceId + '/tasks' &&
+    liveBrief.result.structuredContent.briefUrl === '/app/space/' + spaceId + '/tasks?brief=1' &&
     (await asMember('prompts/get', { name: 'set/task-brief' })).result.messages[0].content.text.includes('prepare_my_tasks'));
   for (const tool of briefTools.slice(1)) {
     await restrict(briefTools.filter(name => name !== tool));

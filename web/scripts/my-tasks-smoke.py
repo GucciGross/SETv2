@@ -170,6 +170,19 @@ with sync_playwright() as p:
     expect(brief.get_by_role('button', name='Connect and watch')).to_have_count(0)
     editor.keyboard.press('Escape')
     expect(show_brief).to_be_focused()
+    # The brief shortcut also works on My Tasks without a page reload.
+    def open_shortcut(t):
+        t.keyboard.press('Control+k')
+        field = t.get_by_role('combobox', name='Search or run a command')
+        field.fill('Task brief')
+        field.press('Enter')
+        panel = t.get_by_role('dialog', name='Task brief')
+        expect(panel.get_by_role('link', name='Check supplies')).to_be_visible()
+        return panel
+
+    open_shortcut(editor).get_by_role('button', name='Close task brief').press('Enter')
+    expect(brief).to_have_count(0)
+    expect(show_brief).to_be_focused()
     assert not writes and len(plans) == 1
     complete = tasks.get_by_role('button', name='Complete Check supplies on Lab notes')
     undo = tasks.get_by_role('button', name='Undo')
@@ -263,6 +276,13 @@ with sync_playwright() as p:
     viewer.route('**/mcp/practice/resume', resume_round)
     viewer.goto(fixture + '&viewer=1', wait_until='domcontentloaded')
     readonly = viewer.get_by_role('region', name='Page tasks')
+    expect(readonly).to_be_visible()
+    viewer.route(brief_path, preview_brief)
+    reader_brief = open_shortcut(viewer)
+    expect(reader_brief.get_by_role('button', name='Connect and watch')).to_have_count(0)
+    expect(reader_brief.get_by_role('link', name='Check agent access')).to_have_count(0)
+    viewer.keyboard.press('Escape')
+    expect(viewer.get_by_role('button', name='Task brief', exact=True)).to_be_focused()
     expect(readonly.get_by_role('link', name='Restock supplies')).to_have_attribute(
         'href', f'{workspace}/page/{page_id}#task-1-' + task['revision'])
     expect(readonly.get_by_role('button')).to_have_count(0)

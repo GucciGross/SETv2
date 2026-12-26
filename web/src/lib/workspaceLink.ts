@@ -25,6 +25,12 @@ export function assignmentTask(q: URLSearchParams) {
   return values.length === 1 && assignmentConnection(q) ? setTasks.find(id => id === values[0]) : undefined;
 }
 
+// A brief is a read of the signed-in member's own priorities. It never
+// starts a watch, names a connection or accepts task details from the URL.
+export function requestsBrief(q: URLSearchParams) {
+  return !q.has('release') && q.getAll('brief').length === 1 && q.get('brief') === '1';
+}
+
 export function taskFragment(hash: string) {
   const match = /^#task-(0|[1-9]\d{0,8})-([a-f0-9]{32})$/.exec(hash);
   return match ? { index: Number(match[1]), revision: match[2] } : null;
@@ -50,6 +56,7 @@ export function workspaceLink(value: unknown): string | null {
   if (route.startsWith('/page/') && taskFragment(url.hash)) return base + url.hash;
   if (route.startsWith('/h5p/') && q.get('preview') === '1') return base + '?preview=1';
   if (route === '/h5p' && valid('fromReply')) return base + '?fromReply=' + q.get('fromReply');
+  if (route === '/tasks' && requestsBrief(q)) return base + '?brief=1';
   if (route === '/tasks' && valid('release')) return base + '?release=' + q.get('release');
   if (route === '/paths') {
     if (valid('path') && valid('edition')) return base + '?path=' + q.get('path') + '&edition=' + q.get('edition');

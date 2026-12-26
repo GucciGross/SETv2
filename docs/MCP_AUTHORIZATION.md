@@ -53,7 +53,7 @@ In **Quick guide**, choose **Use the SET agent** for background replies. **Conne
 
 Editors and owners with MCP access can get replies while the browser is closed. The SET server must stay online. If you host SET on your laptop, keep that computer awake.
 
-1. Open **Home → Assign to agent**. If you already have an app, choose **Connect another agent**.
+1. Press Ctrl+K (⌘K on Mac) and choose **SET agent**. You can also open **Home → Assign to agent**.
 2. Under **First task**, choose **Prioritize my tasks**. Choose **Connect and run** for a single reply. For updates, select **Send Inbox updates when the result changes**, then **Connect and watch**.
 3. SET opens the assignment. To return later, open **Inbox → Agent work**.
 
@@ -235,7 +235,7 @@ SET lists up to three open paths, editions or page tasks, earliest deadline firs
 
 For a task brief, select **Include references from pages and notebooks**. With an existing connection, you can also choose **Assign to agent → Prepare my tasks**. Select **Read in context** to check a passage. If the task leaves your top three or the source changes, the old brief hides that passage.
 
-MCP clients can use `set/task-brief` or call `prepare_my_tasks` with `{}`. The same connection needs `list_my_tasks`, `search_workspace`, `read_page` and `search_knowledge`. See the [task brief response](CONTENT_API.md#prepare-a-task-brief). For priorities alone, keep using `list_my_tasks`.
+MCP clients can use `set/task-brief` or call `prepare_my_tasks` with `{}`. Offer `briefUrl` to open the current brief in SET. The link shows the signed-in member’s own priorities, even if someone else sent it. The same connection needs `list_my_tasks`, `search_workspace`, `read_page` and `search_knowledge`. See the [task brief response](CONTENT_API.md#prepare-a-task-brief). For priorities alone, keep using `list_my_tasks`.
 
 For another client, open **Other ways to ask** if shown. Copy the question or use the MCP prompt `set/next-learning-step`. **Send to Copilot** sends the question to the configured provider in the current chat. A prompt does not limit an agent’s other grants. For access to this tool alone, use the [single-tool API key](CONTENT_API.md#read-the-next-learning-step).
 

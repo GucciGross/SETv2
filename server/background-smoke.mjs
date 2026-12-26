@@ -301,6 +301,7 @@ const brief = job(initial, 'Prepare my top three open tasks in deadline order. P
   }
   await restrict('granted');
   const direct = (await tool('prepare_my_tasks', {})).result;
+  assert.equal(direct.briefUrl, '/app/space/' + spaceId + '/tasks?brief=1');
   assert.deepEqual(direct.priorities.map(p => p.reference.id), [page.id, card.id]);
   assert.ok(direct.priorities[1].url.endsWith('#task-0-' + checklist.revision));
   await tool('prepare_my_tasks', { userId: owner.user.id }, 400);

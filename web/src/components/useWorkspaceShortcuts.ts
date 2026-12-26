@@ -1,9 +1,10 @@
 import { useNavigate } from 'react-router-dom';
 import {
   BookOpen, Bot, Compass, Cpu, FileText, GraduationCap, Home, Inbox, KeyRound, ListTodo, Network,
-  HeartPulse, Plug, Settings, Workflow, type LucideIcon,
+  FolderOpen, HeartPulse, Plug, Radar, Send, Settings, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { canAskAcrossSources, canUseMcp } from '../lib/workspaceNavigation';
+import { agentTaskPath, hasAgentWork } from '../lib/inbox';
 import { matchesShortcut } from '../lib/workspaceSearch';
 import { useApp } from '../stores/app';
 import { customizeBot } from './BotCustomizer';
@@ -33,11 +34,19 @@ export function useWorkspaceShortcuts(spaceId: string, query: string) {
 
   add(Home, 'Home', '', 'dashboard recent work start');
   add(Inbox, 'Inbox', '/inbox', 'notifications approvals mentions alerts unread updates');
+  if (hasAgentWork(space)) {
+    add(Bot, 'SET agent', agentTaskPath + '&setup=set', 'connect automatic background pickup without terminal');
+    if (query.trim()) {
+      add(Send, 'Assign to agent', agentTaskPath, 'request send work');
+      add(Radar, 'Watching · Agent work', '/inbox?view=agents&filter=watching', 'active watches manage updates stop pin');
+    }
+  }
   add(Workflow, 'Workflows', '/workflows', 'run plan checklist daily brief');
   if (space && canAskAcrossSources(space)) {
     add(Bot, 'Ask across sources', '/workflows?view=agent', 'compare pages notebooks reading list agent handoff');
   }
   add(ListTodo, 'My Tasks', '/tasks', 'assignments assigned due next task to-do todo');
+  add(FolderOpen, 'Task brief', '/tasks?brief=1', 'my prepare priorities suggestions next references');
   if (pathsEnabled) {
     add(GraduationCap, 'Learning Paths', '/paths', 'courses lessons training');
     add(GraduationCap, 'My learning', '/learning', 'study progress mastery milestones weekly goal');

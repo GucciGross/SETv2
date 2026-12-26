@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { requestsBrief } from '../../lib/workspaceLink';
 import { ArrowRight, X } from 'lucide-react';
 import { useApiResource } from '../../lib/useApiResource';
 import { parseTaskBrief } from '../../lib/taskBrief';
@@ -15,13 +16,25 @@ import TaskBriefMark from './TaskBriefMark';
 type Props = { spaceId: string; canWatch: boolean };
 
 export default function MyTaskBrief(props: Props) {
+  const [params, setParams] = useSearchParams();
+  const linked = requestsBrief(params);
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  function close() {
+    setOpen(false);
+    if (linked) {
+      const next = new URLSearchParams(params);
+      next.delete('brief');
+      setParams(next, { replace: true, preventScrollReset: true });
+      requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+    }
+  }
   return <>
-    <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
+    <button ref={trigger} type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}
       className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium hover:underline [&_.set-task-folio]:w-7">
       <TaskBriefMark/>Task brief
     </button>
-    {open && <Brief {...props} close={() => setOpen(false)}/>}
+    {(linked || open) && <Brief {...props} close={close}/>}
   </>;
 }
 
@@ -40,9 +53,7 @@ function Brief({ spaceId, canWatch, close }: Props & { close: () => void }) {
 
   return <dialog ref={dialog} aria-labelledby="brief-title" onKeyDown={e => e.stopPropagation()} onCancel={close}
     className="set-onboarding set-card m-auto max-h-[calc(100dvh-1.5rem)] w-[min(34rem,calc(100%-1.5rem))] max-w-none overflow-y-auto overscroll-contain p-0 text-left text-set-text backdrop:bg-black/60"
-    onClick={e => {
-      if (e.target === e.currentTarget || (e.target instanceof Element && e.target.closest('a[href]:not([target])'))) close();
-    }}>
+    onClick={e => { if (e.target === e.currentTarget) close(); }}>
     <div className="min-w-0 p-4 text-sm leading-relaxed [overflow-wrap:anywhere] sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <h2 id="brief-title" tabIndex={-1} className="set-display text-2xl focus:outline-none">

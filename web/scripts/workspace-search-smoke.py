@@ -113,6 +113,10 @@ with sync_playwright() as p:
     sidebar.press('Escape')
     expect(sidebar).to_have_value('')
     expect(sidebar).to_be_focused()
+    for query, label in [('connect agent', 'SET agent'), ('watching', 'Watching · Agent work'),
+                         ('send work', 'Assign to agent'), ('my priorities', 'Task brief')]:
+        sidebar.fill(query)
+        expect(options.filter(has_text=label)).to_be_visible()
     sidebar.fill('onboarding')
     expect(options.filter(has_text='Quick guide and tour')).to_be_visible()
     sidebar.fill('my bot')
@@ -203,6 +207,12 @@ with sync_playwright() as p:
     sidebar.fill('missing')
     expect(page.get_by_text('No matches')).to_be_visible()
     expect(watch).to_have_count(0)
+    for query in ('SET agent', 'Assign to agent', 'Watching · Agent work'):
+        sidebar.fill(query)
+        expect(page.get_by_role('option', name=query + ' command', exact=True)).to_have_count(0)
+        expect(watch).to_have_count(0)
+    sidebar.fill('Task brief')
+    expect(options.filter(has_text='Task brief')).to_be_visible()
     assert not writes and not errors, errors
     browser.close()
     print('PASS workspace search, retry, late responses, keyboard navigation and focus')

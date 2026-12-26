@@ -119,7 +119,8 @@ export async function prepareMyTasks(args: unknown, { spaceId, userId }: { space
   if (brief?.tool !== 'prepare_my_tasks') throw new Error('Task brief unavailable.');
   const root = '/app/space/' + spaceId;
   return {
-    myTasksUrl: root + '/tasks', note: 'References are suggestions. Check My Tasks in SET for procedure updates.',
+    briefUrl: root + '/tasks?brief=1', myTasksUrl: root + '/tasks',
+    note: 'References are suggestions. Check My Tasks in SET for procedure updates.',
     priorities: brief.priorities.flatMap((task, i) => {
       if (!task) return [];
       const url = task.kind === 'page' ? root + '/page/' + task.id + '#task-' + task.index + '-' + task.revision

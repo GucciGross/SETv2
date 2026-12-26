@@ -20,6 +20,17 @@ it('keeps the specific workspace, occurrence, release and safe view options', ()
   expect(workspaceLink(lesson.replace('step=0', 'step=3'))).toBe(lesson.replace('step=0', 'step=3'));
 });
 
+it('opens a member’s brief without restoring connection, watch or task parameters', () => {
+  const tasks = space + '/tasks';
+  const brief = tasks + '?brief=1';
+  expect(workspaceLink(brief)).toBe(brief);
+  expect(workspaceLink(brief + '&watch=1&agentId=' + page + '&instructions=private#auto')).toBe(brief);
+  expect(workspaceLink(brief + '&brief=1')).toBe(tasks);
+  expect(workspaceLink(tasks + '?brief=true')).toBe(tasks);
+  expect(workspaceLink(brief + '&release=' + page)).toBe(tasks + '?release=' + page);
+  expect(workspaceLink(space + '/pages?brief=1')).toBe(space + '/pages');
+});
+
 it('restores an empty agent draft, a reply or its connection without bringing back content or actions', () => {
   const inbox = space + '/inbox?view=agents';
   const settings = space + '/settings?tab=mcp&connect=agents';
