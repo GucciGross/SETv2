@@ -76,7 +76,7 @@ def exercise(browser, width):
                 reply='First week', results=dict(tool='list_my_tasks', priorities=[
                     dict(kind='path', title='First week', lesson='Shift handover', due=None, id=path_id,
                          pageId=page_id, index=1), None,
-                    dict(kind='page', title='Check the log', page='Desk', due=None, id=page_id, index=0)])
+                    dict(kind='page', title='Check the log', page='Desk', due=None, id=page_id, index=0, revision='3' * 32)])
             )] if sends else []))
         if url.path.endswith('/mytasks'):
             if state['work'] == 'practice':
@@ -247,7 +247,7 @@ def exercise(browser, width):
     button('Prioritize my tasks').press('Enter')
     results = dialog.get_by_role('list', name='Task priorities')
     expect(results.get_by_role('link', name='First week')).to_have_attribute('href', lesson)
-    expect(results.get_by_role('link', name='Check the log')).to_have_attribute('href', root + '/page/' + page_id)
+    expect(results.get_by_role('link', name='Check the log')).to_have_attribute('href', root + '/page/' + page_id + '#task-0-' + '3' * 32)
     expect(dialog).to_contain_text('Your priorities changed.')
     assert len(sends) == 1 and not page.evaluate('window.copied')
     assert dialog.evaluate('e => e.scrollWidth <= e.clientWidth + 1')

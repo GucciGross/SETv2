@@ -95,7 +95,8 @@ with sync_playwright() as p:
     expect(tasks.get_by_role('alert')).to_contain_text('The page changed')
     expect(complete).to_be_visible()
     tasks.get_by_role('button', name='Refresh').click()
-    expect(tasks.get_by_role('link', name='Restock supplies')).to_be_visible()
+    expect(tasks.get_by_role('link', name='Restock supplies')).to_have_attribute(
+        'href', f'{workspace}/page/{page_id}#task-1-' + 'c' * 32)
     expect(complete).to_have_count(0)
     resume = editor.get_by_role('link', name='Resume Lab notes')
     expect(resume).to_have_attribute('href', f'{workspace}/page/{page_id}?path=course&step=1')
@@ -124,7 +125,8 @@ with sync_playwright() as p:
     }))
     viewer.goto(fixture + '&viewer=1', wait_until='domcontentloaded')
     readonly = viewer.get_by_role('region', name='Page tasks')
-    expect(readonly.get_by_role('link', name='Restock supplies')).to_have_attribute('href', f'{workspace}/page/{page_id}')
+    expect(readonly.get_by_role('link', name='Restock supplies')).to_have_attribute(
+        'href', f'{workspace}/page/{page_id}#task-1-' + task['revision'])
     expect(readonly.get_by_role('button')).to_have_count(0)
     assigned = viewer.get_by_role('region', name='Assignments')
     expect(assigned.locator('time')).to_have_attribute('datetime', '2026-01-12')

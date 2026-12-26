@@ -23,6 +23,7 @@ import { mdToDoc, docToMd, type TNode } from '../lib/markdown';
 import { uuid } from '../lib/utils';
 import { api, ApiError } from '../lib/api';
 import EditorSuggestions from './EditorSuggestions';
+import PageTaskMarker from './PageTaskMarker';
 import EditorToolbar, { ToolbarButton as Btn } from './EditorToolbar';
 import {
   Bold, Italic, Code, Heading1, Heading2, Heading3, List, ListOrdered, ListTodo,
@@ -173,6 +174,7 @@ export interface EditorHandle {
 }
 
 interface EditorProps {
+  taskIndex?: number;
   markdown: string;
   content?: TNode;
   readOnly?: boolean;
@@ -239,7 +241,7 @@ function pageDocument(markdown: string, rich?: TNode) {
   return rich?.type === 'doc' && Array.isArray(rich.content) ? rich : mdToDoc(markdown);
 }
 
-function PageReader({ markdown, content: rich, onWikiClick }: Pick<EditorProps, 'markdown' | 'content' | 'onWikiClick'>) {
+function PageReader({ markdown, content: rich, onWikiClick, taskIndex }: Pick<EditorProps, 'markdown' | 'content' | 'onWikiClick' | 'taskIndex'>) {
   const content = useMemo(() => pageDocument(markdown, rich), [markdown, rich]);
   const editor = useEditor({
     editable: false,
@@ -256,16 +258,19 @@ function PageReader({ markdown, content: rich, onWikiClick }: Pick<EditorProps, 
     onWikiClick?.(link.dataset.target ?? '');
   };
   return (
-    <EditorContent editor={editor} className="prose-set max-w-none pt-2"
-      onClick={followWikiLink} onKeyDown={event => { if (event.key === 'Enter') followWikiLink(event); }} />
+    <>
+      {editor && taskIndex != null && <PageTaskMarker editor={editor} markdown={markdown} index={taskIndex}/>}
+      <EditorContent editor={editor} className="prose-set max-w-none pt-2"
+        onClick={followWikiLink} onKeyDown={event => { if (event.key === 'Enter') followWikiLink(event); }} />
+    </>
   );
 }
 
 export default function Editor({ readOnly = false, ...props }: EditorProps) {
-  return readOnly ? <PageReader markdown={props.markdown} content={props.content} onWikiClick={props.onWikiClick} /> : <PageEditor {...props} />;
+  return readOnly ? <PageReader taskIndex={props.taskIndex} markdown={props.markdown} content={props.content} onWikiClick={props.onWikiClick} /> : <PageEditor {...props} />;
 }
 
-function PageEditor({ markdown, content, onSave, onTyping, onWikiClick, onReady, debounceMs = 700 }: EditorProps) {
+function PageEditor({ markdown, content, taskIndex, onSave, onTyping, onWikiClick, onReady, debounceMs = 700 }: EditorProps) {
   const lastSavedRef = useRef({ markdown, content });
   function save(doc: import('@tiptap/pm/model').Node) {
     const json = doc.toJSON() as TNode;
@@ -540,6 +545,7 @@ function PageEditor({ markdown, content, onSave, onTyping, onWikiClick, onReady,
           </span>
         </div>
       )}
+      {taskIndex != null && <PageTaskMarker editor={editor} markdown={markdown} index={taskIndex}/>}
       <EditorContent editor={editor} className={`prose-set max-w-none pt-2 ${focusMode ? 'editor-focus' : ''}`} />
 
       {/* table context controls */}

@@ -1,5 +1,5 @@
 import { homeAgenda, type AgendaItem } from './homeAgenda';
-import { editionUrl, lessonUrl, practiceUrl, type ProcedureTask, type TaskList } from './learningCalendar';
+import { editionUrl, lessonUrl, pageTaskUrl, practiceUrl, type ProcedureTask, type TaskList } from './learningCalendar';
 
 export type Focus = AgendaItem & {
   source: 'required' | 'practice' | 'started' | 'page' | 'blocked' | 'upcoming' | 'missed';
@@ -37,8 +37,8 @@ export function chooseFocus(space: string, list: TaskList, agenda: Agenda, finis
   const task = list.tasks?.[0];
   if (task) return {
     source: 'page', id: task.pageId + '-' + task.index, kind: 'Page checklist', title: task.text,
-    detail: 'Open the page to see who’s working on this.', action: 'Open ' + (task.pageTitle || 'page'),
-    url: base + '/page/' + encodeURIComponent(task.pageId),
+    detail: 'Shared checklist', action: 'Open ' + (task.pageTitle || 'page'),
+    url: pageTaskUrl(space, task),
   };
 
   const blocked = required.find(t => t.blocked && t.id !== finishedId);

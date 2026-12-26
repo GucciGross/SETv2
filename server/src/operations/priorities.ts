@@ -34,7 +34,16 @@ export async function resolvePriorities(spaceId: string, userId: string, rows: {
     const data = priorityResult.safeParse(row.results).data;
     return data ? [{ id: row.id, ...data }] : [];
   });
-  const top = saved.some(row => row.keys.length) ? topPriorities(await listMyTasks(spaceId, userId)) : [];
-  const live = new Map(top.map(t => [priorityKey(t), t]));
+  // A link needs the current page revision. Keep revisions out of priority
+  // keys so unrelated page edits never trigger a new task notification.
+  const data = saved.some(row => row.keys.length)
+    ? await listMyTasks(spaceId, userId, { forPriorities: true }) : undefined;
+  const live = new Map<string, Target & { revision?: string }>();
+  if (data) {
+    const revisions = new Map(data.tasks.map(t => [t.pageId, t.revision]));
+    for (const t of topPriorities(data)) {
+      live.set(priorityKey(t), t.kind === 'page' ? { ...t, revision: revisions.get(t.id) } : t);
+    }
+  }
   return new Map(saved.map(({ id, tool, keys }) => [id, { tool, priorities: keys.map(k => live.get(k) ?? null) }]));
 }

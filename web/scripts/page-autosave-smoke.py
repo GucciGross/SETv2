@@ -177,9 +177,32 @@ with sync_playwright() as p:
     answer({'markdown': 'Teammate edit. Last edit.', 'revision': 'e' * 32}, revision='f' * 32)
     expect(title).to_have_value(other['title'])
 
+    # A fragment locates one rendered checkbox, including when code samples
+    # or duplicated labels precede it. Opening it must not edit the page.
+    note.update(markdown=('## Opening\n\n' + 'Desk notes\n\n' * 45 +
+        '~~~\n- [ ] Ignore\n~~~\n\n- [ ] Return books\n- [x] Log count\n- [ ] Return books'), revision='6' * 32)
+    target = start + '#task-3-' + note['revision']
+    page.goto(target, wait_until='domcontentloaded')
+    current = body.locator('li[aria-current="true"]')
+    expect(current).to_be_in_viewport()
+    expect(current).to_have_text('Return books')
+    expect(current).to_be_focused()
+    expect(body.locator('li').last).to_have_attribute('aria-current', 'true')
+    expect(current.get_by_role('checkbox')).not_to_be_checked()
+    hit = current.locator('label').bounding_box()
+    assert hit['width'] >= 44 and hit['height'] >= 44
+    assert not pending and not errors
+
     role = 'viewer'
+    page.reload(wait_until='domcontentloaded')
+    expect(current).to_be_in_viewport()
+    expect(current.get_by_role('checkbox')).to_be_disabled()
+    remote('- [ ] Different task', '7' * 32)
+    expect(page.get_by_text('The page changed. Check the latest task list.', exact=False)).to_be_visible()
+    expect(current).to_have_count(0)
+    expect(page.get_by_role('link', name='Open My Tasks')).to_have_attribute('href', f'/app/space/{space}/tasks')
     page.goto(start, wait_until='domcontentloaded')
-    expect(body).to_have_text(note['markdown'])
+    expect(body).to_have_text('Different task')
     expect(title).to_have_count(0)
     expect(body).to_have_attribute('contenteditable', 'false')
     remote('Updated for readers.', '1' * 32)

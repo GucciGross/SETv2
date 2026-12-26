@@ -118,11 +118,12 @@ interface TaskPage {
 }
 
 /** Caller supplies the authorized workspace and user, never model arguments. */
-export async function listMyTasks(spaceId: string, userId: string, { includeRevision = false } = {}) {
+export async function listMyTasks(spaceId: string, userId: string, { includeRevision = false, forPriorities = false } = {}) {
+  const withRevision = includeRevision || forPriorities;
   const [{ paths, started }, pages, practice, editionAssignments] = await Promise.all([
     listLearningWork(spaceId, userId),
     q<TaskPage>(
-      `SELECT id, title, markdown${includeRevision ? ', md5(markdown) AS revision' : ''} FROM pages
+      `SELECT id, title, markdown${withRevision ? ', md5(markdown) AS revision' : ''} FROM pages
        WHERE space_id = $1 AND deleted_at IS NULL AND is_template = false
          AND NOT EXISTS (SELECT 1 FROM guidance_pages g WHERE g.id=pages.id AND (g.superseded OR g.working_copy))
          AND (markdown LIKE '%[ ]%' OR markdown ILIKE '%[x]%')
@@ -144,7 +145,7 @@ export async function listMyTasks(spaceId: string, userId: string, { includeRevi
       }
       tasks.push({
         pageId: page.id, pageTitle: page.title, index, checked, text: text.slice(0, includeRevision ? 140 : 160),
-        ...(includeRevision ? { revision: page.revision } : {}),
+        ...(withRevision ? { revision: page.revision } : {}),
       });
     }
   }

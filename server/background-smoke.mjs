@@ -196,8 +196,11 @@ assert.equal(priorA.result.id, priorB.result.id);
 const ranked = (await completed(priorities)).results;
 assert.deepEqual(ranked, { tool: 'list_my_tasks', priorities: [
   { kind: 'path', id: path.id, title: 'First shift', due: null, pageId: page.id, index: 0, lesson: 'Returns' },
-  { kind: 'page', id: checklist.id, title: 'Load a cart.', due: null, index: 0, page: 'Carts' },
+  { kind: 'page', id: checklist.id, title: 'Load a cart.', due: null, index: 0, page: 'Carts', revision: checklist.revision },
 ] });
+const revisedList = await call(editor, 'PATCH', '/pages/' + checklist.id, { markdown: 'Morning work\n\n- [ ] Load a cart.' });
+assert.notEqual(revisedList.page.revision, checklist.revision);
+assert.deepEqual((await read(priorities)).results.priorities[1], { ...ranked.priorities[1], revision: revisedList.page.revision });
 await restrict('granted', catalog.backgroundTools.filter(t => t !== 'list_my_tasks'));
 assert.equal((await read(priorities)).results, undefined);
 await restrict('granted');

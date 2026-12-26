@@ -28,3 +28,9 @@ it('missing targets and arbitrary addresses never become priority links', () => 
   expect(taskTargets('other/space', [path])).toBeUndefined();
   expect(taskTargets(space, undefined)).toBeUndefined();
 });
+
+it('includes only a verified revision and index in a page task link', () => {
+  const revision = 'b'.repeat(32);
+  expect(taskTargets(space, [{ ...page, revision }])?.[0]?.to).toBe(root + '/page/' + page.id + '#task-1-' + revision);
+  expect(taskTargets(space, [{ ...page, revision: revision + '#extra' }])).toEqual([null]);
+});

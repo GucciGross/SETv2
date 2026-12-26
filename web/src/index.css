@@ -248,8 +248,23 @@ h1, h2, h3, h4 { letter-spacing: -.022em; text-wrap: balance; }
 .prose-set th { @apply text-left border-b border-set-border py-1 pr-3; }
 .prose-set td { @apply border-b border-set-border/50 py-1 pr-3; }
 .prose-set ul[data-type="taskList"] { @apply list-none pl-1; }
-.prose-set ul[data-type="taskList"] li { @apply flex items-start gap-2 my-1; }
-.prose-set ul[data-type="taskList"] label { @apply mt-1; }
+.prose-set ul[data-type="taskList"] > li { @apply my-1 flex min-h-11 items-start; }
+.prose-set ul[data-type="taskList"] > li > div { @apply min-w-0 flex-1; }
+.prose-set ul[data-type="taskList"] > li > label {
+  @apply flex shrink-0 items-center justify-center;
+  width: 44px;
+  height: max(44px, calc(1.72em + 1rem));
+}
+.prose-set ul[data-type="taskList"] > li > label:has(input:enabled) { cursor: pointer; }
+.prose-set ul[data-type="taskList"] > li > label input {
+  @apply m-0 size-[18px] cursor-[inherit] accent-set-accent;
+}
+.prose-set li.set-open-task {
+  @apply rounded-md bg-set-accent/10;
+  outline: 2px solid rgb(var(--set-accent));
+  outline-offset: 3px;
+  scroll-margin-block: 5rem;
+}
 
 /* Wiki links */
 .wikilink {

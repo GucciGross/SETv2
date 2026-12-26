@@ -45,7 +45,7 @@ export const workspaceActions: Action[] = [
   {
     name: 'list_page_tasks', title: 'Read open page tasks with revisions',
     method: 'GET', path: '/spaces/:spaceId/mytasks',
-    description: 'Use the current page revision and task index when marking a checkbox complete.',
+    description: 'Open the exact checkbox at /app/space/{workspaceId}/page/{pageId}#task-{index}-{revision}. Use index and revision for authorized changes only.',
     project: ({ tasks }) => ({ tasks }),
   },
   {

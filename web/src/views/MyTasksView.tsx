@@ -5,7 +5,7 @@ import { api, ApiError } from '../lib/api';
 import PracticeLink from '../components/PracticeLink';
 import { useProcedureSchedule, useScheduleRefresh, localTime } from '../lib/procedureSchedule';
 import { ProcedureTaskList } from '../components/ProcedureTasks';
-import { editionUrl, partitionEditions, type PageTask, type TaskList, type TrainingCycle } from '../lib/learningPaths';
+import { editionUrl, pageTaskUrl, partitionEditions, type PageTask, type TaskList, type TrainingCycle } from '../lib/learningPaths';
 import { useApiResource } from '../lib/useApiResource';
 import AssignmentLink from '../components/AssignmentLink';
 import { EditionAssignments } from '../components/EditionAssignmentLink';
@@ -183,7 +183,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
                     disabled={!!pending || loading} aria-busy={pending === task} onClick={() => void setChecked(task, true)}>
                     {pending === task ? <Loader2 size={17} className="motion-safe:animate-spin" /> : <Square size={17} />}
                   </button>}
-                  <Link className="group min-w-0 flex-1 py-1.5" to={`/app/space/${spaceId}/page/${task.pageId}`}>
+                  <Link className="group min-w-0 flex-1 py-1.5" to={pageTaskUrl(spaceId, task)}>
                     <span className="block break-words text-[0.9375rem] font-medium">{task.text}</span>
                     <span className="mt-1 block break-words text-xs text-set-dim underline-offset-4 group-hover:underline">{task.pageTitle || 'Untitled'}</span>
                   </Link>

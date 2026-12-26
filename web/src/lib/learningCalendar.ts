@@ -99,6 +99,14 @@ export function practiceTime(value: string) {
   });
 }
 
+// Use only a checkbox ordinal and saved revision in the fragment. Task text
+// never enters a URL and old responses still link to the page.
+export function pageTaskUrl(spaceId: string, task: { pageId: string; index: number; revision?: string }) {
+  const path = '/app/space/' + encodeURIComponent(spaceId) + '/page/' + encodeURIComponent(task.pageId);
+  return task.revision && /^[a-f0-9]{32}$/.test(task.revision) && Number.isSafeInteger(task.index) && task.index >= 0
+    ? path + '#task-' + task.index + '-' + task.revision : path;
+}
+
 export function pathUrl(spaceId: string, pathId?: string) {
   return `/app/space/${spaceId}/paths${pathId ? '#' + pathId : ''}`;
 }

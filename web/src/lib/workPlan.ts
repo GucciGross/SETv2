@@ -1,6 +1,6 @@
 import { inboxLearning, groupInbox } from './inbox';
 import { notificationLabel, notificationTarget, type Notification } from './notifications';
-import type { TaskList, ProcedureTask } from './learningCalendar';
+import { pageTaskUrl, type TaskList, type ProcedureTask } from './learningCalendar';
 import type { Space, PageMeta } from '../stores/app';
 
 export const planOptions = {
@@ -70,7 +70,7 @@ export async function runPlan(spaceId: string, sections: Section[], read: Read, 
   if (wants('tasks')) {
     if (!list) failed.push('tasks');
     else add('tasks', list.tasks.map(t => ({ title: t.text, note: t.pageTitle, pageId: t.pageId,
-      link: base + '/page/' + encodeURIComponent(t.pageId) })), '/tasks');
+      link: pageTaskUrl(spaceId, t) })), '/tasks');
   }
   if (wants('recent')) {
     if (pages.status !== 'fulfilled' || !pages.value) failed.push('recent');

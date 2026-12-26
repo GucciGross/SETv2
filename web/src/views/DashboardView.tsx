@@ -5,7 +5,7 @@ import { useNotebookCatalog } from '../lib/notebookCatalog';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
-import { lessonUrl, type TaskList } from '../lib/learningPaths';
+import { lessonUrl, pageTaskUrl, type TaskList } from '../lib/learningPaths';
 import { useProcedureSchedule, useScheduleRefresh } from '../lib/procedureSchedule';
 import { homeAgenda } from '../lib/homeAgenda';
 import HomeAgenda from '../components/HomeAgenda';
@@ -304,7 +304,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
                   </Link>
                 </div>
                 {taskItems.slice(0, 5).map(t => (
-                  <Link key={t.pageId + '-' + t.index} to={base + '/page/' + t.pageId}
+                  <Link key={t.pageId + '-' + t.index} to={pageTaskUrl(spaceId, t)}
                     className="flex min-h-12 items-center gap-3 border-b border-set-border py-3 text-sm hover:underline">
                     <Square size={14} aria-hidden className="shrink-0 text-set-dim" />
                     <span className="min-w-0 flex-1 break-words">{t.text}</span>

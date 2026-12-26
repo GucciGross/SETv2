@@ -5,7 +5,8 @@ import { useRememberVisit } from '../lib/useRecentWork';
 import AskAgent from '../components/AskAgent';
 import { useEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { taskFragment } from '../lib/pageTask';
 import { Link2, ArrowUpRight, Download, MailQuestion, History, RotateCcw, Share2, Copy, Check, ExternalLink, Ban, Rocket, GraduationCap, Flag, Play, Waypoints } from 'lucide-react';
 import Editor from '../components/Editor';
 import { lessonBody } from '../components/TrainingPreview';
@@ -500,6 +501,7 @@ export default function PageView() {
 
 function PageContent() {
   const { spaceId, pageId } = useParams();
+  const task = taskFragment(useLocation().hash);
   const navigate = useNavigate();
   const { pages, createPage, surfaces, spaces } = useApp();
   const space = spaces.find(s => s.id === spaceId);
@@ -586,6 +588,8 @@ function PageContent() {
   </div>;
   if (!page) return <PageSkeleton />;
 
+  const taskMoved = task && (!currentPage || page.revision !== task.revision || !!page.richLesson);
+
   // word count + reading time — prose words (code blocks collapse to one word each)
   const prose = page.markdown.replace(/```[\s\S]*?```/g, ' code ').replace(/[#>*_\-\[\]()`|]/g, ' ');
   const wordCount = prose.trim().split(/\s+/).filter(Boolean).length;
@@ -610,6 +614,10 @@ function PageContent() {
             {notice}{' '}
             {surfaces.paths && page.editionUrl && <Link className="font-medium underline underline-offset-4"
               to={page.editionUrl}>Open approved edition</Link>}
+          </p>}
+          {taskMoved && !notice && <p role="status" className="mb-3 text-sm leading-relaxed">
+            {page.richLesson ? 'Check the task in My Tasks.' : 'The page changed. Check the latest task list.'}{' '}
+            <Link className="inline-flex min-h-11 items-center font-medium text-set-accent underline" to={'/app/space/' + spaceId + '/tasks'}>Open My Tasks</Link>
           </p>}
           {spaceId && pageId === page.id && <PathLessonBar spaceId={spaceId} pageId={page.id} noteGuard={noteGuard}
             progressRevision={progressRevision} lessons={surfaces.paths ? page.lessons : undefined} onProgress={updateLesson} />}
@@ -693,6 +701,7 @@ function PageContent() {
                 {lessonBody(page.markdown, page.content)}
               </div>
             </> : <Editor key={canEdit ? 'editor' : 'reader'} readOnly={!canEdit} markdown={page.markdown}
+              taskIndex={taskMoved ? undefined : task?.index}
               content={page.richLesson && editingText ? undefined : page.content}
               onSave={saveMarkdown} onTyping={onTyping} onWikiClick={openWikiLink} onReady={canEdit ? registerEditor : undefined} />}
           </div>
