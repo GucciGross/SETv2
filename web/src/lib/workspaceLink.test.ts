@@ -38,6 +38,13 @@ it('restores an empty agent draft, a reply or its connection without bringing ba
   expect(workspaceLink(space + '/settings?tab=mcp&connect=api&assigned=' + page)).toBe(space + '/settings?tab=mcp&connect=api');
 });
 
+it('returns to an activity preview without carrying launch parameters or editor actions', () => {
+  const activity = space + '/h5p/' + path;
+  expect(workspaceLink(activity + '?preview=1&publish=1&token=ignored#draft')).toBe(activity + '?preview=1');
+  expect(workspaceLink(activity + '?preview=true&draft=1')).toBe(activity);
+  expect(workspaceLink(space + '/h5p?preview=1')).toBe(space + '/h5p');
+});
+
 it('returns to the chosen agent setup or Inbox filter without starting work', () => {
   const inbox = space + '/inbox?view=agents';
   const mcp = space + '/settings?tab=mcp';

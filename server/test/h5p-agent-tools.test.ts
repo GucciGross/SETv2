@@ -8,6 +8,7 @@ import AdmZip from 'adm-zip';
 import Fastify from 'fastify';
 import { getTool, TOOL_DEFS } from '../src/agents/tools.js';
 import { config } from '../src/config.js';
+import { sourceCardRead } from '../src/h5p/sourceCards.js';
 import { pool } from '../src/db.js';
 import { issueTokenPair } from '../src/mcp/oauth.js';
 import { mcpRoutes } from '../src/mcp/routes.js';
@@ -72,6 +73,20 @@ test('saved source tools distinguish page, notebook and versioned requests befor
   await assert.rejects(callTool(preview, { source }, client), /editor access/i);
   access.role = '';
   assert.equal((await getTool(cards)!.run(input, agent)).ok, false);
+});
+
+test('a pinned publication validates the source type and requires the corresponding read grant', async t => {
+  const source = { kind: 'page', id: pathId }, revision = 'a'.repeat(64);
+  const note = { kind: 'notebook', id: userId, sourceId: pathId };
+  const input = { activityId: crypto.randomUUID(), expectedRevision: 1 };
+  assert.equal(sourceCardRead(publish, input), undefined);
+  assert.equal(sourceCardRead(publish, { ...input, expectedSource: { source, revision } }), 'read_page');
+  assert.equal(sourceCardRead(publish, { ...input, source, expectedSource: { source: note, revision } }), 'get_source');
+  assert.deepEqual(toolList().find(t => t.name === publish)!.inputSchema.properties.expectedSource.required, ['source', 'revision']);
+  fixture(t);
+  for (const expectedSource of [{ source }, { revision }, { source, revision: 'abc' }, { source: { ...note, sourceId: undefined }, revision }]) {
+    await assert.rejects(callTool(publish, { ...input, expectedSource }, client), { name: 'ZodError' });
+  }
 });
 
 test('source discovery is scoped, paginated and never reads draft documents, lesson text or learner records', async t => {

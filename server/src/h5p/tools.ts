@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { one } from '../db.js';
 import type { JwtUser } from '../lib/tokens.js';
-import { automaticCards, cardSourceSchema, previewCards, readCardSource } from './sourceCards.js';
+import { automaticCards, cardSourceSchema, previewCards, readCardSource, reviewedSource } from './sourceCards.js';
 import { findTrainingPaths, trainingSearch } from './trainingPaths.js';
 import { attachmentSchema, libraryRef, saveSchema, StudioError } from './domain.js';
 import { activityFor, attachActivity, createActivity, listActivities, publishActivity, saveActivity, spaceRole } from './service.js';
@@ -184,8 +184,20 @@ export const H5P_TOOLS: H5PTool[] = [
     },
   },
   {
-    name: 'h5p_publish_activity', description: 'Publish the saved H5P draft across its workspace placements. Call only when the user explicitly requests publication after review. Client practice scores never become assessed grades.', write: true,
-    parameters: { type: 'object', properties: { activityId: id, expectedRevision: { type: 'integer', minimum: 1 } }, required: ['activityId', 'expectedRevision'] },
-    async run(args, ctx) { const input = z.object({ activityId: z.string().uuid(), expectedRevision: z.number().int().positive() }).parse(args); return { activity: await publishActivity(input.activityId, await actor(ctx, input.activityId), input.expectedRevision) }; },
+    name: 'h5p_publish_activity', write: true,
+    description: 'Publish the saved draft across its workspace placements only after explicit user approval. For recall cards, pass expectedSource from the reviewed preview to stop if the source changes. Practice scores do not affect grades.',
+    parameters: { type: 'object', required: ['activityId', 'expectedRevision'], properties: {
+      activityId: id, expectedRevision: { type: 'integer', minimum: 1 },
+      expectedSource: { type: 'object', additionalProperties: false, required: ['source', 'revision'],
+        description: sourceAccess, properties: {
+          source: sourceRef, revision: { type: 'string', pattern: '^[0-9a-f]{64}$', description: 'Reviewed origin.revision from h5p_preview_source_cards.' },
+        } },
+    } },
+    async run(args, ctx) {
+      const input = z.object({ activityId: z.string().uuid(), expectedRevision: z.number().int().positive(),
+        expectedSource: reviewedSource.optional() }).parse(args);
+      return { activity: await publishActivity(input.activityId, await actor(ctx, input.activityId),
+        input.expectedRevision, true, input.expectedSource) };
+    },
   },
 ];

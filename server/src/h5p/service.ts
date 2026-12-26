@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { currentDeck } from '../learning/procedureScope.js';
-import { hasGrant } from '../spaces/permissions.js';
+import { spaceRole } from './access.js';
+import { readCardSource, type ReviewedSource } from './sourceCards.js';
 import type { PoolClient } from 'pg';
 import type { IContentMetadata } from '@lumieducation/h5p-server';
 import { z } from 'zod';
 import { one, q, pool } from '../db.js';
-import { getRole, type Role } from '../lib/http.js';
+import type { Role } from '../lib/http.js';
 import { activeSpaceSql } from '../lib/cloud-access.js';
 import type { JwtUser } from '../lib/tokens.js';
 import { recordActivity } from '../team/activity.js';
@@ -21,14 +22,7 @@ export interface ActivityRow {
   role: Role; draft_library?: string; published_library?: string; published_title?: string;
 }
 export interface Revision { revision: number; content_id: string; library: string; title: string; published_at: string | null }
-export async function spaceRole(spaceId: string, userId: string, min: Role = 'viewer'): Promise<Role> {
-  z.string().uuid().parse(spaceId);
-  let role = await getRole(userId, spaceId);
-  if (role === 'viewer' && await hasGrant(spaceId, userId, 'h5p')) role = 'editor';
-  if (!role) throw new StudioError(404, 'Workspace not found.');
-  if ((min === 'editor' && role === 'viewer') || (min === 'owner' && role !== 'owner')) throw new StudioError(403, `Requires ${min} access.`);
-  return role;
-}
+export { spaceRole };
 const authorRole = `CASE WHEN m.role='viewer' AND (m.access_rules->>'h5p')::boolean THEN 'editor' ELSE m.role END`;
 const joinedActivity = `SELECT a.*, ${authorRole} AS role, d.library AS draft_library, p.library AS published_library, p.title AS published_title
   FROM h5p_activities a JOIN memberships m ON m.space_id=a.space_id AND m.user_id=$2
@@ -205,11 +199,22 @@ export async function saveActivity(id: string, user: JwtUser, expected: number, 
   void recordActivity(row.space_id, user.id, 'h5p_saved', { activityId: id, revision: row.draft_revision });
   return summary(row);
 }
-export async function publishActivity(id: string, user: JwtUser, expected: number, publish = true) {
+export async function publishActivity(id: string, user: JwtUser, expected: number, publish = true, checked?: ReviewedSource) {
   await editLocked(id, user, async (row, client) => {
     expectRevision(row, expected);
     if (publish && !row.draft_revision) throw new StudioError(409, 'Save the native H5P editor before publishing.');
     if (publish) await requireCurrentRevision(client, row.space_id, id, row.draft_revision);
+    if (publish && checked) {
+      // Bind the review to this activity before reading anything. The author
+      // may have revised the cards against a newer source than the original.
+      const original = row.card_source, ref = checked.source;
+      if (!original || ref.kind !== original.kind || ref.id !== original.id ||
+          (ref.kind === 'notebook' && ref.sourceId !== original.sourceId))
+        throw new StudioError(409, 'Check the original source for this activity.');
+      const current = await readCardSource(row.space_id, user.id, ref, client);
+      if (current.origin.revision !== checked.revision)
+        throw new StudioError(409, 'The source changed. Review the latest text before publishing.');
+    }
     if (publish) await client.query('UPDATE h5p_revisions SET published_at=COALESCE(published_at,now()) WHERE activity_id=$1 AND revision=$2', [id, row.draft_revision]);
     await client.query('UPDATE h5p_activities SET published_revision=$2,access_epoch=access_epoch+$3,updated_at=now() WHERE id=$1', [id, publish ? row.draft_revision : null, publish ? 0 : 1]);
   });

@@ -13,7 +13,7 @@ import { editorDocument, playerDocument } from './render.js';
 import { createTrainingActivity, trainingActivitySchema, trainingProvenance } from './training.js';
 import { findTrainingPaths, trainingSearch } from './trainingPaths.js';
 import { createFromDeck } from './from-deck.js';
-import { cardSourceSchema, readCardSource, sourceCardsSchema, suggestCards } from './sourceCards.js';
+import { cardSourceSchema, readCardSource, reviewedSource, sourceCardsSchema, suggestCards } from './sourceCards.js';
 import { h5pNativeAssetRoutes } from './native-assets.js';
 import { libraryInventory, requireUsableLibrary } from './libraries.js';
 import { provisionBundledLibraries, readBundleLock } from './bundle.js';
@@ -51,7 +51,8 @@ export async function h5pRoutes(app: FastifyInstance) {
   await app.register(async (studio) => {
     errors(studio);
     studio.addHook('preHandler', async (req, reply) => { await requireUser(req, reply); });
-    studio.get('/spaces/:spaceId/h5p/card-source', async req => {
+    studio.get('/spaces/:spaceId/h5p/card-source', async (req, reply) => {
+      reply.header('Cache-Control', 'no-store');
       const source = await readCardSource(space(req), req.user!.id, cardSourceSchema.parse(req.query));
       return { ...source, cards: suggestCards(source.origin.title, source.excerpt, source.truncated) };
     });
@@ -122,7 +123,10 @@ export async function h5pRoutes(app: FastifyInstance) {
       const result = await exportActivity(id(req), req.user!);
       return reply.type('application/zip').header('Content-Disposition', `attachment; filename="${filename(result.title)}"`).header('Cache-Control', 'no-store').send(result.data);
     });
-    studio.post('/h5p/activities/:id/publish', async (req) => ({ activity: await publishActivity(id(req), req.user!, expectedSchema.parse(req.body).expectedRevision) }));
+    studio.post('/h5p/activities/:id/publish', async (req) => {
+      const body = expectedSchema.extend({ expectedSource: reviewedSource.optional() }).parse(req.body);
+      return { activity: await publishActivity(id(req), req.user!, body.expectedRevision, true, body.expectedSource) };
+    });
     studio.post('/h5p/activities/:id/unpublish', async (req) => ({ activity: await publishActivity(id(req), req.user!, expectedSchema.parse(req.body).expectedRevision, false) }));
     studio.patch('/h5p/activities/:id', async (req) => ({ activity: await archiveActivity(id(req), req.user!, z.object({ archived: z.boolean() }).parse(req.body).archived) }));
     studio.put('/h5p/activities/:id/placements', async (req) => attachActivity(id(req), req.user!, attachmentSchema.parse(req.body)));

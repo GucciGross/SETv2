@@ -5,7 +5,7 @@ import { pool } from '../db.js';
 import { allowEdit, collectionEditDenied } from '../spaces/resource-rules.js';
 import { StudioError } from './domain.js';
 import { key, missingWord, plain, sourceLines } from './lessonLines.js';
-import { spaceRole } from './service.js';
+import { spaceRole } from './access.js';
 
 const id = z.string().uuid();
 export const cardSourceSchema = z.discriminatedUnion('kind', [
@@ -19,6 +19,8 @@ export const sourceCardsSchema = z.object({
   cards: z.array(z.object({ question: text(500), answer: text(1000) }).strict()).min(1).max(12),
 }).strict();
 export type SourceCards = z.infer<typeof sourceCardsSchema>;
+export const reviewedSource = sourceCardsSchema.pick({ source: true, revision: true });
+export type ReviewedSource = z.infer<typeof reviewedSource>;
 
 // A direct build needs only a reference and a retry ID. Keep this distinct
 // from a Studio save, which always carries the editor's reviewed cards.
@@ -31,8 +33,10 @@ export function isSourceCardTool(name: string) {
 }
 
 export function sourceCardRead(name: string, args: unknown) {
-  if (!isSourceCardTool(name)) return;
-  const ref = z.object({ source: cardSourceSchema }).safeParse(args);
+  if (name !== 'h5p_publish_activity' && !isSourceCardTool(name)) return;
+  const input = name === 'h5p_publish_activity'
+    ? z.object({ expectedSource: reviewedSource }).safeParse(args).data?.expectedSource : args;
+  const ref = z.object({ source: cardSourceSchema }).safeParse(input);
   return ref.success ? ref.data.source.kind === 'page' ? 'read_page' : 'get_source' : undefined;
 }
 

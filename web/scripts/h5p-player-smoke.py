@@ -66,6 +66,42 @@ def add_to_path(page, studio, writes):
 course = '20000000-0000-4000-8000-000000000001'
 
 
+def review_cards(page, studio, source, publication):
+    # The original came from an agent. No excerpt from a previous successful
+    # request may stay on screen when access changes on the next one.
+    page.reload(wait_until='domcontentloaded')
+    status = studio.get_by_role('complementary', name='Card source')
+    expect(status).to_contain_text('Source changed')
+    publish = studio.get_by_role('button', name='Publish saved draft')
+    publish.press('Enter')
+    modal = page.get_by_role('dialog', name='Review before publishing')
+    expect(modal).to_contain_text('Use the blue tray.')
+    expect(modal.locator('h2')).to_be_focused()
+    assert modal.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    page.keyboard.press('Escape')
+    expect(publish).to_be_focused()
+    assert not publication
+
+    source['status'] = 403
+    publish.click()
+    expect(modal.get_by_role('alert')).to_contain_text('no longer accessible')
+    expect(modal).not_to_contain_text('blue tray')
+    expect(modal.get_by_role('button', name='Start separate draft')).to_have_count(0)
+    source['status'] = 200
+    modal.get_by_role('button', name='Retry check').press('Enter')
+    modal.get_by_role('button', name='Start separate draft').click()
+    form = page.get_by_role('form', name='Make recall cards')
+    expect(form.get_by_role('textbox', name='Answer 1')).to_have_value('Use the blue tray.')
+    form.get_by_role('button', name='Cancel').click()
+    expect(status).to_contain_text('Source changed')
+    assert not publication
+    publish.press('Enter')
+    modal.get_by_role('button', name='Publish saved cards').press('Enter')
+    expect(studio.get_by_role('button', name='Add to learning path')).to_be_visible()
+    assert publication == [dict(expectedRevision=1, expectedSource=dict(
+        source=dict(kind='page', id=course), revision='b' * 64))]
+
+
 def exercise(browser, mobile, role, library):
     editor = role == 'editor'
     page = browser.new_page(viewport={'width': 320 if mobile else 1280, 'height': 844},
@@ -74,6 +110,8 @@ def exercise(browser, mobile, role, library):
     page.route_web_socket('**/*', lambda socket: None)
     launches, errors, pending = [], [], []
     revisions, scores, writes = [], [], []
+    source, publication = {}, []
+    original = dict(kind='page', id=course, title='Returns', revision='a' * 64, releaseId=None)
     page.on('pageerror', lambda error: errors.append(str(error)))
 
     def transport(route):
@@ -82,8 +120,19 @@ def exercise(browser, mobile, role, library):
             return route.abort()
         if not url.path.startswith('/api/'):
             return route.continue_()
+        if url.path == f'/api/spaces/{space}/h5p/card-source':
+            assert editor and source and req.method == 'GET'
+            assert parse_qs(url.query) == {'kind': ['page'], 'id': [course]}
+            if source['status'] != 200:
+                return route.fulfill(status=source['status'], json={'error': 'Denied'})
+            return route.fulfill(json=dict(origin={**original, 'revision': 'b' * 64}, truncated=False,
+                excerpt='Use the blue tray.', cards=[dict(question='Which tray?', answer='Use the blue tray.')]))
         if url.path == endpoint + '/publish' and req.method == 'POST':
-            assert editor and req.post_data_json == {'expectedRevision': 1}
+            assert editor
+            if source:
+                publication.append(req.post_data_json)
+            else:
+                assert req.post_data_json == {'expectedRevision': 1}
             return route.fulfill(json={'activity': {
                 'id': game, 'spaceId': space, 'title': 'Desk handover', 'library': library, 'canEdit': True,
                 'draftRevision': 1, 'publishedRevision': 1, 'hasUnpublishedChanges': False,
@@ -128,6 +177,7 @@ def exercise(browser, mobile, role, library):
             return route.fulfill(json={'activity': {
                 'id': game, 'spaceId': space, 'title': 'Desk handover', 'library': library, 'canEdit': editor,
                 'draftRevision': 1, 'publishedRevision': None if editor else 1, 'hasUnpublishedChanges': editor,
+                **({'cardSource': original} if source else {}),
                 'sourcePath': {'id': 'original-path', 'changed': True},
                 'builder': {'name': 'Fixture model', 'assisted': False,
                             'review': {'status': 'flagged', 'reason': 'unsupported_rule', 'item': 2}},
@@ -229,6 +279,8 @@ def exercise(browser, mobile, role, library):
     expect(studio.get_by_role('button', name='Add to learning path')).to_have_count(0)
     if editor and library == cards:
         add_to_path(page, studio, writes)
+        source['status'] = 200
+        review_cards(page, studio, source, publication)
     assert not errors, errors
     page.close()
 

@@ -7,14 +7,14 @@ import { RecallDeck, type Card } from './RecallDeck';
 import { studioPath, type H5PActivity, type Placement } from './api';
 
 export interface NotebookSource { id: string; name: string; status: string }
-type Review = { origin: NonNullable<H5PActivity['cardSource']>; excerpt: string; truncated: boolean; cards: Card[] };
+export type Review = { origin: NonNullable<H5PActivity['cardSource']>; excerpt: string; truncated: boolean; cards: Card[] };
 
-type Input = { spaceId: string; onCancel: () => void; leaveWarning: MutableRefObject<string> } & (
+type Input = { spaceId: string; remake?: boolean; onCancel: () => void; leaveWarning: MutableRefObject<string> } & (
   | { placement: Placement; sources?: NotebookSource[]; choices?: never }
   | { choices: CardTarget[]; placement?: never; sources?: never }
 );
 
-export function SourceCards({ spaceId, placement: target, sources = [], choices, onCancel, leaveWarning }: Input) {
+export function SourceCards({ spaceId, remake, placement: target, sources = [], choices, onCancel, leaveWarning }: Input) {
   const navigate = useNavigate();
   const base = '/spaces/' + spaceId + '/h5p';
   const [selected, setSelected] = useState('');
@@ -67,14 +67,14 @@ export function SourceCards({ spaceId, placement: target, sources = [], choices,
       setReview(data);
       setStale(false);
       if (!edited.current) {
-        setTitle((data.origin.title + ' · Recall cards').slice(0, 160));
+        setTitle(remake ? data.origin.title.slice(0, 144) + ' · Updated cards' : (data.origin.title + ' · Recall cards').slice(0, 160));
         setCards(data.cards);
       }
     }).catch(reason => {
       if (!controller.signal.aborted) setError(reason instanceof ApiError ? reason.message : 'Couldn’t load the saved text.');
     }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();
-  }, [base, placement.kind, placement.id, notebook, sourceId, refresh]);
+  }, [base, placement.kind, placement.id, notebook, sourceId, refresh, remake]);
 
   const valid = !!title.trim() && cards.length > 0 && cards.every(c => c.question.trim() && c.answer.trim());
   const save = async () => {
@@ -103,7 +103,7 @@ export function SourceCards({ spaceId, placement: target, sources = [], choices,
     id: String(i), name: (choice.kind === 'page' ? 'Page' : 'Notebook') + ' · ' + choice.title, status: 'ready',
   })) ?? sources;
   return <form ref={form} aria-label="Make recall cards" className="mb-5 space-y-4 text-sm min-w-0" onSubmit={e => { e.preventDefault(); void save(); }}>
-    {(notebook || choices) && <label className="block min-w-0 font-medium">{choices ? 'Source' : 'Notebook source'}
+    {!remake && (notebook || choices) && <label className="block min-w-0 font-medium">{choices ? 'Source' : 'Notebook source'}
       <select className="set-input mt-1 min-h-11 w-full max-w-full !text-base font-normal" disabled={busy || uncertain}
         value={choices ? selected || '0' : sourceId} onChange={e => {
         if (edited.current && !confirm('Discard your edits and start from this source?')) return;

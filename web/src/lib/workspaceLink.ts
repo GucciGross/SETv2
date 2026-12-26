@@ -30,6 +30,7 @@ export function workspaceLink(value: unknown): string | null {
   if (route.startsWith('/page/') && valid('path') && /^\d{1,8}$/.test(q.get('step') ?? ''))
     return base + '?path=' + q.get('path') + '&step=' + q.get('step');
   if (route.startsWith('/page/') && taskFragment(url.hash)) return base + url.hash;
+  if (route.startsWith('/h5p/') && q.get('preview') === '1') return base + '?preview=1';
   if (route === '/h5p' && valid('fromReply')) return base + '?fromReply=' + q.get('fromReply');
   if (route === '/tasks' && valid('release')) return base + '?release=' + q.get('release');
   if (route === '/paths') {

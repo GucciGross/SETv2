@@ -14,13 +14,19 @@ Open **H5P Studio** in either shell mode. SET includes 53 reviewed content types
 
 1. Select **Make recall cards** on a saved page, in a notebook’s **Interactive** tab or in a **Find passages** reply. For a search reply, choose one current page or notebook source. SET reads the saved source. The reply itself stays out of the activity.
 2. Select **Show answer** to turn a card over. Edit either side, add or remove cards and choose **Save and preview cards**. This saves a draft that workspace authors can see.
-3. Turn the cards in the preview. Use **Edit** to change the native Dialog Cards activity, then **Save draft** and **Preview draft**. Studio shows authors the original source and revision. Later source edits leave this activity unchanged.
+3. Turn the cards in the preview. To change an answer, choose **Edit**, **Save draft**, then **Preview draft**. Check **Review source** for the latest text and original revision.
 4. Choose **Publish saved draft** to make the revision available to workspace members. With Learning Paths enabled, select **Add to learning path**, find the path and select **Add**. **Added** opens a path that already uses this activity.
 5. Choose **Open learning path**. To assign the path, a member with assignment permission selects **Assign**, checks the roster and due date, then selects **Save assignment**. Adding practice leaves the roster, editions and completion records unchanged.
 
 SET uses the approved lesson when one is active. It reads up to 20,000 characters and suggests up to twelve cards without calling a model. Written `Q:` and `A:` pairs take priority. For prose, SET hides a word on the front and shows the complete sentence on the back. For short or unsupported text, write the question or answer yourself.
 
 After a lost reply, use **Retry save** without closing the form. If the source changed, refresh the excerpt and compare it with your retained edits. A blank or scanned source needs readable text. If the Dialog Cards library is missing, ask an owner to repair the bundle in Studio. After a failed media upload, retry the file in the open editor before saving.
+
+### When the source changes
+
+**Source changed** means the saved page or notebook text has a different revision. Source edits leave the cards unchanged. Compare the latest text with your answers. Edit the current draft to keep its placements, or choose **Start separate draft** for new suggestions. A separate draft leaves the original and its learners alone.
+
+Studio checks the reviewed source again when you publish. If someone edits it during review, check the latest text and try again. If the source is unavailable, choose **Retry check**. Use **Publish without source check** only after verifying the answers independently.
 
 ### Make recall cards with an agent
 
@@ -40,6 +46,7 @@ For a notebook, set `source` to `{"kind":"notebook","id":"<notebook UUID>","sour
 - The connection needs `read_page` for a page or `get_source` for a notebook source, plus the requested card tool. MCP creation requires both `mcp:read` and `mcp:write`. For the Content API, grant those tool names with `tools:call` and POST `{"arguments": ...}` to `/api/v1/spaces/{spaceId}/tools/{toolName}`.
 - SET generates the cards locally. A preview sends the questions and answers to the caller. Use a client authorized to handle that material.
 - Open the returned `studioUrl` in SET. Workspace authors can edit the draft. Publication and assignment are separate actions.
+- Publish only on explicit approval. For a version check, include `expectedSource` with the original `source` reference and the reviewed `revision` in `h5p_publish_activity`, alongside `activityId` and `expectedRevision`. The same read grant is required. If the source changes, obtain a fresh preview and approval.
 - If the response is lost, repeat the same request with the same ID. A replay returns `reused: true`. If the source changed before the first save, review a fresh preview. If no cards fit, edit the text or write cards in Studio.
 
 ## Training games

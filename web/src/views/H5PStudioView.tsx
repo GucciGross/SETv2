@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Archive, Copy, Download, History, Monitor, Play, Smartphone } from 'lucide-react';
 import { api } from '../lib/api';
@@ -8,6 +8,8 @@ import { useAgentContext } from '@copilotkit/react-core/v2';
 import '../components/h5p/activityTabs.css';
 import H5PFrame from '../components/h5p/H5PFrame';
 import AuthorReview from '../components/h5p/AuthorReview';
+import CardSourceReview, { useCardReview } from '../components/h5p/CardSourceReview';
+import { SourceCards } from '../components/h5p/SourceCards';
 import H5PNativeEditor from '../components/h5p/H5PNativeEditor';
 import ReplyCards from '../components/h5p/ReplyCards';
 import StudioLibrary, { LoadError } from '../components/h5p/StudioLibrary';
@@ -20,7 +22,7 @@ export default function H5PStudioView() {
   const request = params.get('fromReply');
   if (!activityId && spaceId && request !== null)
     return <ReplyCards key={spaceId + request} spaceId={spaceId} request={request}/>;
-  return spaceId ? activityId ? <ActivityWorkspace key={activityId} spaceId={spaceId} id={activityId} /> : <StudioLibrary key={spaceId} spaceId={spaceId} /> : null;
+  return spaceId ? activityId ? <ActivityWorkspace key={spaceId + activityId} spaceId={spaceId} id={activityId} /> : <StudioLibrary key={spaceId} spaceId={spaceId} /> : null;
 }
 function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
   const [params] = useSearchParams();
@@ -36,8 +38,19 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
     tab === 'history' && activity?.canEdit && !activity.archived ? activityApi(id, '/revisions') : null);
   const scores = useApiResource<{ results: Array<{ revision: number; learner: string; score: number; max_score: number; updated_at: string }> }>(
     tab === 'results' && activity && !activity.archived ? activityApi(id, '/results') : null);
-  const blocker = useBlocker(dirty);
-  useEffect(() => { if (blocker.state === 'blocked') { if (confirm('Leave the editor and discard unsaved changes?')) { setDirty(false); blocker.proceed(); } else blocker.reset(); } }, [blocker]);
+  const source = useCardReview(activity?.spaceId === spaceId ? activity : null);
+  const [remake, setRemake] = useState(false);
+  const leaveWarning = useRef('');
+  const remakeTitle = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (remake) remakeTitle.current?.focus(); }, [remake]);
+  const blocker = useBlocker(() => dirty || !!leaveWarning.current);
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return;
+    if (confirm(leaveWarning.current || 'Leave the editor and discard unsaved changes?')) {
+      setDirty(false);
+      blocker.proceed();
+    } else blocker.reset();
+  }, [blocker]);
   useEffect(() => { const warn = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = ''; } }; window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn); }, [dirty]);
   useEffect(() => {
     const loaded = initial.data?.activity;
@@ -49,6 +62,11 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
   const switchTab = (next: typeof tab) => { if (!dirty || confirm('Discard unsaved editor changes?')) { setDirty(false); setError(''); setNotice(''); setTab(next); } };
   const act = async (operation: () => Promise<void>) => { setBusy(true); setError(''); setNotice(''); try { await operation(); } catch (reason: any) { setError(reason.message); } finally { setBusy(false); } };
   if (!activity) return <div className="p-6">{initial.error ? <LoadError label="this activity" retry={initial.reload} /> : <p role="status">Loading activity…</p>}<Link className="set-btn inline-block mt-3" to={studioPath(spaceId)}>Back to Studio</Link></div>;
+  if (remake && source.origin) return <section className="mx-auto max-w-5xl px-4 py-5 md:p-8" aria-labelledby="new-cards">
+    <h1 id="new-cards" className="set-display mb-1 break-words text-3xl" tabIndex={-1} ref={remakeTitle}>New cards from {source.latest?.origin.title ?? source.origin.title}</h1>
+    <p className="mb-5 break-words text-sm text-set-dim">Saving creates a separate draft. “{activity.title}” stays unchanged.</p>
+    <SourceCards spaceId={spaceId} choices={[source.origin]} remake leaveWarning={leaveWarning} onCancel={() => setRemake(false)}/>
+  </section>;
   const canPlace = pathsEnabled && activity.spaceId === spaceId && activity.canEdit && !activity.archived &&
     !!activity.publishedRevision && !activity.hasUnpublishedChanges;
   const reviewPublication = () => {
@@ -59,7 +77,18 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
       setTab(latest.publishedRevision ? 'play' : 'edit');
     });
   };
-  const publish = (value: boolean) => void act(async () => { const result = await api.post(activityApi(id, value ? '/publish' : '/unpublish'), { expectedRevision: activity.draftRevision }); setActivity(result.activity); setNotice(value ? 'Published. Learners can now open this revision.' : 'Unpublished. Previous launches have been revoked.'); });
+  const publish = (value: boolean) => void act(async () => {
+    try {
+      const result = await api.post(activityApi(id, value ? '/publish' : '/unpublish'), {
+        expectedRevision: activity.draftRevision, expectedSource: value ? source.expectedSource : undefined,
+      });
+      setActivity(result.activity);
+      setNotice(value ? 'Published. Learners can now open this revision.' : 'Unpublished. Previous launches have been revoked.');
+    } catch (reason) {
+      if (value && source.origin) source.reload();
+      throw reason;
+    }
+  });
   return <section aria-labelledby="studio-activity" className="h-full overflow-y-auto p-4 md:p-6 min-w-0">
     <div className="max-w-6xl mx-auto">
       <Link className="text-xs text-set-dim inline-flex gap-1 items-center mb-4" to={studioPath(spaceId)}><ArrowLeft size={13} />H5P Studio</Link>
@@ -75,7 +104,14 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
           {canPlace ? <button type="button" className="set-btn-primary min-h-11 text-sm"
             aria-haspopup="dialog" disabled={busy || dirty}
             onClick={e => { e.currentTarget.focus({ preventScroll: true }); setPicking(true); }}>Add to learning path</button>
-            : !activity.archived && <button className="set-btn-primary text-sm" disabled={busy || dirty || !activity.draftRevision || !activity.hasUnpublishedChanges} title={dirty ? 'Save the editor before publishing' : 'Make the saved draft available to learners'} onClick={() => publish(true)}>Publish saved draft</button>}
+            : !activity.archived && <button className="set-btn-primary text-sm"
+              disabled={busy || dirty || !activity.draftRevision || !activity.hasUnpublishedChanges || source.loading}
+              aria-haspopup={source.needsReview ? 'dialog' : undefined}
+              title={dirty ? 'Save the editor before publishing' : 'Make the saved draft available to learners'}
+              onClick={e => {
+                if (source.needsReview) { e.currentTarget.focus(); source.open('publish'); }
+                else publish(true);
+              }}>Publish saved draft</button>}
           {!!activity.publishedRevision && !activity.archived && <button className="set-btn text-sm" disabled={busy || dirty} onClick={() => { if (confirm('Unpublish this activity everywhere in this workspace?')) publish(false); }}>Unpublish</button>}
           {!!activity.draftRevision && <button className="set-btn" aria-label="Export H5P package" title="Export .h5p" disabled={busy || activity.archived} onClick={() => void act(() => downloadActivity(activity))}><Download size={16} /></button>}
           {!!activity.draftRevision && <button className="set-btn" aria-label="Duplicate activity" title="Duplicate" disabled={busy || dirty} onClick={() => void act(async () => { const result = await api.post(activityApi(id, '/duplicate')); navigate(studioPath(spaceId, result.activity.id)); })}><Copy size={16} /></button>}
@@ -83,7 +119,9 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
         </div>}
       </header>
       {canPlace && picking && <PlacementPicker activity={activity} close={() => setPicking(false)} review={reviewPublication}/>}
-      {activity.canEdit && (tab === 'preview' || tab === 'edit') && <AuthorReview activity={activity} />}
+      {source.origin ? <CardSourceReview activity={activity} review={source} busy={busy} dirty={dirty}
+        publish={() => publish(true)} remake={() => setRemake(true)}/>
+        : activity.canEdit && (tab === 'preview' || tab === 'edit') && <AuthorReview activity={activity} />}
       {error && <p role="alert" className="set-card p-3 border-red-500/40 text-sm mb-4">{error}</p>}
       {(notice || busy) && <p role="status" className="text-sm text-set-dim mb-3">{busy ? 'Applying changes…' : notice}</p>}
       {!activity.archived ? <>
@@ -97,7 +135,7 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
           {activity.canEdit && (tab === 'preview' || tab === 'play') && <div className="flex gap-1 items-center mb-1" aria-label="Preview width"><button className="set-btn" aria-pressed={width === 'full'} aria-label="Full-width preview" onClick={() => setWidth('full')}><Monitor size={15} /></button><button className="set-btn" aria-pressed={width === '375'} aria-label="Phone-width preview" onClick={() => setWidth('375')}><Smartphone size={15} /></button></div>}
         </div>
         {(['edit', 'preview', 'play'] as string[]).includes(tab) && <div className="mx-auto min-w-0" style={{ maxWidth: tab === 'edit' || width === 'full' ? '100%' : 375 }}>
-          {tab === 'edit' ? <H5PNativeEditor activity={activity} onDirty={setDirty} onSaved={(saved) => { setActivity(saved); setDirty(false); setNotice('Draft saved.'); }} /> : <H5PFrame activity={activity} mode={tab as 'preview' | 'play'} />}
+          {tab === 'edit' ? <H5PNativeEditor activity={activity} onDirty={setDirty} onSaved={(saved) => { setActivity(saved); setDirty(false); if (source.origin) source.reload(); setNotice('Draft saved.'); }} /> : <H5PFrame activity={activity} mode={tab as 'preview' | 'play'} />}
           <p className="text-xs text-set-dim mt-3">{tab === 'edit' ? 'Editors can see drafts. Learners see only the last published version.' : tab === 'preview' ? 'Preview doesn’t save scores or progress.' : 'Practice scores are separate from your grades and lesson progress.'}</p>
         </div>}
         {tab === 'history' && <section aria-label="Revision history">

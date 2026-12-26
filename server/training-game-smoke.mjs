@@ -479,9 +479,9 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
   const grantCards = toolNames => api(editor, '/v1' + space + '/grants', { scopes: ['tools:call'], toolNames });
   const invokeCards = async (key, name, args, status = 200) =>
     (await api(key, '/v1' + space + '/tools/' + name, { arguments: args }, status)).result;
-  const onlyCards = await grantCards([auto, preview]);
-  const pageKey = await grantCards([auto, preview, 'read_page']);
-  const bookKey = await grantCards([auto, preview, 'get_source']);
+  const onlyCards = await grantCards([auto, preview, publish]);
+  const pageKey = await grantCards([auto, preview, publish, 'read_page']);
+  const bookKey = await grantCards([auto, preview, publish, 'get_source']);
   await tool(read, preview, { source: { kind: 'page', id: sibling.id } }, /unavailable/);
   await tool(read, preview, { source: { kind: 'page', id: empty.id } }, /readable/);
   await tool(write, auto, { source: { ...note, sourceId: randomUUID() }, requestId: randomUUID() }, /unavailable/);
@@ -542,9 +542,27 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
     const url = '/h5p/activities/' + draft.id;
     await api(viewer, url, undefined, 404);
     await api(owner, url + '/placements', { kind: 'path', id: path.id }, 200, 'PUT');
-    await api(owner, url + '/publish', { expectedRevision: 1 });
+    const checked = { expectedRevision: 1, expectedSource: { source, revision: review.origin.revision } };
+    const proposedPublish = { activityId: made.id, ...checked };
+    const publishUrl = '/h5p/activities/' + made.id + '/publish';
+    await api(editor, publishUrl, { ...checked, expectedSource: { source } }, 422);
+    await api(editor, publishUrl, { ...checked, expectedSource: { source: { ...source, id: sibling.id }, revision: review.origin.revision } }, 409);
+    for (const denied of [onlyCards, wrong]) await invokeCards(denied, publish, proposedPublish, 403);
+    await tool(write, publish, { ...proposedPublish, expectedSource: { source, revision: '0'.repeat(64) } }, /source changed/i);
+    await api(viewer, '/h5p/activities/' + made.id, undefined, 404);
+    await api(owner, url + '/publish', checked);
     if (source.kind === 'page') await api(editor, '/pages/' + page.id, { markdown: 'New tray' }, 200, 'PATCH');
     else await api(editor, '/sources/' + source.sourceId, undefined, 200, 'DELETE');
+    await api(editor, publishUrl, checked, source.kind === 'page' ? 409 : 404);
+    await tool(write, publish, proposedPublish, source.kind === 'page' ? /source changed/i : /unavailable/i);
+    await api(viewer, '/h5p/activities/' + made.id, undefined, 404);
+    if (source.kind === 'page') {
+      const latest = await readSource(editor, source);
+      const publishReviewed = { ...proposedPublish, expectedSource: { source, revision: latest.origin.revision } };
+      const result = await invokeCards(key, publish, publishReviewed);
+      assert.equal(result.activity.publishedRevision, 1);
+      assert.deepEqual(result.activity.cardSource, review.origin);
+    }
     assert.equal((await api(editor, cards, body)).activity.id, draft.id);
     const replay = await tool(write, auto, build);
     assert.equal(replay.activity.id, made.id);
@@ -599,6 +617,9 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
   assert.deepEqual(await discovery(), [auto, preview, 'read_page'].sort());
   await tool(write, preview, { source: note }, /requires get_source/i);
   await tool(write, auto, { source: note, requestId: randomUUID() }, /requires get_source/i);
+  await allow([publish, 'read_page']);
+  await tool(write, publish, { activityId: randomUUID(), expectedRevision: 1,
+    expectedSource: { source: note, revision: '0'.repeat(64) } }, /requires get_source/i);
   await allow(null);
   console.log('PASS: Studio, MCP and API cards, reader permissions, attribution, isolation, stale and concurrent saves, publication and replay');
 }
