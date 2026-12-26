@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkedList, listQuestion, readingQuery, reuseSources, sourceShortcut } from './readingList';
+import { checkedList, listKeys, listRefs, savedLists, listQuestion, readingQuery, reuseSources, sourceShortcut } from './readingList';
 import type { QuestionSource } from './sourceQuestion';
 
 const page = { kind: 'page', id: '11111111-1111-4111-8111-111111111111', title: 'Private title' } as const;
@@ -8,6 +8,23 @@ const refs: QuestionSource[] = [page, book];
 const options = { copilot: 'setup', mcp: 'enabled', clients: ['My installation'], sources: [
   { ...page, approved: true }, { ...book, readySources: 2 },
 ] };
+
+describe('Saved lists', () => {
+  const list = { id: page.id, name: 'First shift', refs: listRefs(refs) };
+  it('sends references only and keeps gaps in the original order', () => {
+    expect(list.refs).toEqual([{ kind: 'page', id: page.id }, { kind: 'notebook', id: book.id }]);
+    const { lists } = savedLists.parse({ revision: 3, lists: [{ ...list, refs: [
+      { kind: 'notebook', unavailable: true }, list.refs[0], { kind: 'page', unavailable: true },
+    ] }] });
+    expect(listKeys(lists[0])).toEqual(['unavailable:0', 'page:' + page.id, 'unavailable:2']);
+  });
+
+  it('rejects damaged or expanded selections, prompts and ambiguous identifiers', () => {
+    for (const lists of [[list, list], [{ ...list, refs }], [{ ...list, refs: [] }], [{ ...list, topic: 'private' }],
+      [{ ...list, refs: [list.refs[1], list.refs[1]] }], [{ ...list, refs: [{ kind: 'notebook', id: book.id, unavailable: true }] }]])
+      expect(savedLists.safeParse({ revision: 2, lists }).success).toBe(false);
+  });
+});
 
 describe('Multi-source handoff', () => {
   it('reuses only the installation ID and the complete, ordered selection', () => {

@@ -3,6 +3,7 @@ import {remoteMcp} from '../relay/dispatch.js';
 import {allowed,reviewable,tx} from '../operations/core.js';
 import { isSourceCardTool, sourceCardRead } from '../h5p/sourceCards.js';
 import { human } from './personal.js';
+import { readingListRoutes } from './reading-lists.js';
 import { quickPracticeRoutes, replyRound } from '../study/quickPractice.js';
 import { readableQuotes, resolveQuotes } from '../operations/source-quotes.js';
 import { watchedPageChange } from '../operations/watched-page-change.js';
@@ -648,6 +649,7 @@ export async function mcpRoutes(app: FastifyInstance) {
   });
 
   quickPracticeRoutes(app);
+  readingListRoutes(app);
 
   app.get('/spaces/:spaceId/mcp/reading-list', async (req, reply) => {
     const params = z.object({ spaceId: z.string().uuid() }).safeParse(req.params);

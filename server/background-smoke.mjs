@@ -47,6 +47,44 @@ assert.equal(await learningOptions(viewer), undefined);
 assert.deepEqual(await learningOptions(), { agents: [], canConnect: true });
 const pageOptions = async (who = editor) => call(who, 'GET', space + '/mcp/ask/page/' + page.id);
 assert.deepEqual((await pageOptions()).localSearch, { agents: [], canConnect: true });
+// Personal source lists are independent of any connection and contain no prompts.
+{
+  const url = space + '/mcp/reading-lists';
+  const read = (who = editor) => call(who, 'GET', url);
+  const write = (revision, list, status) => call(editor, 'PUT', url, { revision, list }, status);
+  const added = (await call(editor, 'POST', '/pages', { spaceId, title: 'Only temporarily', markdown: 'Private notes.' })).page;
+  const refs = [{ kind: 'notebook', id: notebook.id }, { kind: 'page', id: added.id }];
+  const list = { id: randomUUID(), name: 'Evening shift', refs };
+  const empty = { revision: 0, lists: [] };
+  assert.deepEqual(await read(), empty);
+  const outside = (await call(owner, 'POST', '/spaces', { name: 'Other collection' })).space.id;
+  const other = (await call(owner, 'POST', '/pages', { spaceId: outside, title: 'Elsewhere' })).page;
+  await call(editor, 'GET', '/spaces/' + outside + '/mcp/reading-lists', null, 404);
+  await write(0, { ...list, refs: [refs[0], { kind: 'page', id: other.id }] }, 404);
+  await write(0, { ...list, name: '   ' }, 400);
+  await write(0, { ...list, refs: [refs[1], refs[1]] }, 400);
+  await write(0, { ...list, refs: [{ ...refs[0], title: 'Do not keep this title' }] }, 400);
+  await write(0, { ...list, instructions: 'Do not keep this question' }, 400);
+  const first = { revision: 1, lists: [list] };
+  for (const result of await Promise.all([write(0, list), write(0, list)])) assert.deepEqual(result, first);
+  assert.deepEqual(await read(owner), empty);
+  assert.deepEqual(await read(viewer), empty);
+  await write(1, { ...list, id: randomUUID(), name: 'EVENING SHIFT' }, 422);
+  const updated = { ...list, name: 'Handover', refs: [...refs].reverse() };
+  assert.deepEqual(await write(1, updated), { revision: 2, lists: [updated] });
+  await write(0, list, 409);
+  await call(editor, 'DELETE', '/pages/' + added.id);
+  assert.deepEqual(await read(), { revision: 2, lists: [
+    { ...updated, refs: [{ kind: 'page', unavailable: true }, refs[0]] },
+  ] });
+  await write(2, updated, 404);
+  const remove = (revision, status) => call(editor, 'PUT', url, { revision, remove: list.id }, status);
+  await remove(1, 409);
+  for (let i = 0; i < 2; i++) assert.deepEqual(await remove(2), { revision: 3, lists: [] });
+  await write(2, { ...list, refs: refs.slice(0, 1) }, 409);
+  assert.deepEqual((await connections()).connections, []);
+  console.log('PASS private source lists, stale edits, duplicate save, deleted page, tenant isolation and removal');
+}
 const [a, b] = await Promise.all([connect(), connect()]);
 assert.equal(a.id, b.id);
 const agentId = a.id;

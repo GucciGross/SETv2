@@ -26,6 +26,8 @@ def exercise(browser, width, fixture):
     errors, writes, requests, previews = [], [], [], []
     agents, sent, pins = [], [], []
     pinned = dict(revision=0, sections=[])
+    saved_lists = dict(revision=0, lists=[])
+    saves = []
     second = '60000000-0000-4000-8000-000000000006'
     page.on('pageerror', lambda error: errors.append(str(error)))
     state = dict(offline=True, ready=0, blocked=False)
@@ -43,6 +45,21 @@ def exercise(browser, width, fixture):
         if not p.startswith('/api/'):
             return route.continue_()
         requests.append(p)
+        if p == api + '/mcp/reading-lists':
+            assert fixture
+            if req.method == 'GET':
+                return route.fulfill(json=saved_lists)
+            assert req.method == 'PUT'
+            data = req.post_data_json
+            saves.append(data)
+            assert data['revision'] == 0 and set(data) == {'revision', 'list'}
+            item = data['list']
+            assert set(item) == {'name', 'id', 'refs'} and item['name'] == 'Kit checks'
+            assert item['refs'] == [dict(kind='page', id=gears), dict(kind='page', id=motor), dict(kind='notebook', id=book)]
+            saved_lists.update(revision=1, lists=[item])
+            if len(saves) == 1:
+                return route.abort()
+            return route.fulfill(json=saved_lists)
         if p == api + '/my-plan':
             if req.method == 'GET':
                 return route.fulfill(json=pinned)
@@ -180,6 +197,25 @@ def exercise(browser, width, fixture):
             'Which checks changed before the next build?')
         expect(main).to_contain_text('3 of 5 selected')
         assert not previews
+        button('Save list').press('Enter')
+        form = page.get_by_role('dialog', name='Save list')
+        form.get_by_role('textbox', name='List name').fill('Kit checks')
+        form.get_by_role('button', name='Save list').click()
+        expect(form).to_contain_text('Couldn’t confirm the change.')
+        form.get_by_role('button', name='Save list').press('Enter')
+        expect(main).to_contain_text('List saved.')
+        assert len(saves) == 2 and saves[0] == saves[1]
+        button('Remove Bench test notes').click()
+        expect(main).to_contain_text('2 of 5 selected')
+        button('Saved lists').press('Enter')
+        shelf = page.get_by_role('dialog', name='Saved lists')
+        expect(shelf).to_contain_text('Bench test notes')
+        shot('saved-lists')
+        shelf.get_by_role('button', name='Use Kit checks').press('Enter')
+        expect(main.get_by_role('heading', name='Your question')).to_be_focused()
+        expect(main).to_contain_text('3 of 5 selected')
+        expect(button('Quiz me')).to_be_in_viewport()
+        assert not previews and not sent and not page.evaluate('controlsFixture.calls.length')
         button('Check sources and access').click()
         expect(main).to_contain_text('no indexed sources')
         expect(button('Copy question')).to_have_count(0)

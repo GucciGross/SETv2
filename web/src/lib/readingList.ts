@@ -6,6 +6,26 @@ const kind = z.enum(['page', 'notebook']);
 const reference = z.object({ kind, id: z.uuid() });
 export const refKey = (ref: Pick<QuestionSource, 'kind' | 'id'>) => ref.kind + ':' + ref.id;
 
+const savedList = z.object({
+  id: z.uuid(), name: z.string().trim().min(1).max(64),
+  refs: z.array(z.union([reference.strict(), z.object({ kind, unavailable: z.literal(true) }).strict()]))
+    .min(1).max(sourceLimit).refine(refs => {
+      const keys = refs.flatMap(ref => 'id' in ref ? [refKey(ref)] : []);
+      return new Set(keys).size === keys.length;
+    }),
+}).strict();
+export const savedLists = z.object({
+  revision: z.int().nonnegative(),
+  lists: z.array(savedList).max(12).refine(items => new Set(items.map(item => item.id)).size === items.length),
+}).strict();
+export type SavedList = z.infer<typeof savedList>;
+export type OpenList = { id: string; name: string; revision: number };
+
+// Missing positions stay in the selection and block any submission until
+// removed. Neither labels nor the list name belong in an agent request.
+export const listKeys = (list: SavedList) => list.refs.map((ref, i) => 'id' in ref ? refKey(ref) : 'unavailable:' + i);
+export const listRefs = (selection: QuestionSource[]) => selection.map(({ kind, id }) => ({ kind, id }));
+
 // Navigation can suggest a destination. Only the server's response to the
 // actual selection determines which installations can receive the question.
 export const sourceShortcut = z.object({

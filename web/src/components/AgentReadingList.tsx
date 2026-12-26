@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { BookOpen, Check, ExternalLink, FileText, Plus, RefreshCw, Search, Send, X } from 'lucide-react';
+import { Bookmark, Library, BookOpen, Check, ExternalLink, FileText, Plus, RefreshCw, Search, Send, X } from 'lucide-react';
 import { useApp } from '../stores/app';
 import { useNotebookCatalog } from '../lib/notebookCatalog';
 import { useApiResource } from '../lib/useApiResource';
 import { ApiError } from '../lib/api';
 import { hasAgentWork } from '../lib/inbox';
 import { maxQuestion, type QuestionSource } from '../lib/sourceQuestion';
-import { checkedList, formats, listQuestion, readingQuery, refKey, sourceLimit, sourceShortcut, type Format } from '../lib/readingList';
+import { checkedList, formats, listQuestion, readingQuery, refKey, sourceLimit, sourceShortcut, type OpenList, type Format } from '../lib/readingList';
 import { useCopilotInteraction } from './copilot/CopilotDock';
 import SourcePractice from './SourcePractice';
+import SourceLists from './SourceLists';
 import WatchSources from './connections/WatchSources';
 import SearchSelection, { SourceMode, type SourceAction } from './connections/SearchSelection';
 import QuestionAssignment from './connections/QuestionAssignment';
@@ -41,6 +42,9 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
   const [choice, setFormat] = useState<Format>();
   const format = choice ?? (keys.length > 1 ? 'compare' : 'summary');
   const [checking, check] = useState(false);
+  const [lists, openLists] = useState<'browse' | 'save'>();
+  const [current, setCurrent] = useState<OpenList>();
+  const [listStatus, announce] = useState('');
   const [limit, show] = useState(10);
   const catalog = useMemo(() => {
     const map = new Map<string, QuestionSource>();
@@ -56,6 +60,7 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
   const ready = selected.length > 0 && !missing && (!books || !!topic.trim());
   function toggle(key: string) {
     check(false);
+    announce('');
     choose(keys.includes(key) ? keys.filter(x => x !== key) : [...keys, key]);
   }
   const Icon = kind === 'page' ? FileText : BookOpen;
@@ -64,12 +69,34 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
       <h2 className="text-xl font-semibold" id="pick-sources">
         Choose up to {sourceLimit} {kinds.length > 1 ? 'sources' : titles[kind].toLowerCase()}
       </h2>
-      {kinds.length > 1 && <div className="mt-4 flex gap-x-5" role="group" aria-label="Source type">
+      {kinds.length > 1 && <div className="mt-3 flex flex-wrap gap-x-4" role="group" aria-label="Source type">
         {kinds.map(type => <button key={type} type="button"
           aria-pressed={type === kind} className={'min-h-11 border-b-2 font-medium ' +
             (type === kind ? 'border-set-accent' : 'border-transparent text-set-dim')}
           onClick={() => { setKind(type); search(''); show(10); }}>{titles[type]}</button>)}
+        {!shortcut && <button type="button" className="ml-auto inline-flex min-h-11 items-center gap-1.5 font-medium hover:underline"
+          aria-haspopup="dialog" onClick={() => openLists('browse')}><Library size={16} aria-hidden/>Saved lists</button>}
       </div>}
+      {!shortcut && active && lists && <SourceLists spaceId={spaceId} mode={lists} catalog={catalog}
+        selected={selected} current={current} close={() => openLists(undefined)}
+        removed={id => {
+          if (id === current?.id) setCurrent(undefined);
+          announce('List removed.');
+        }}
+        accept={(item, selection) => {
+          if (selection) {
+            choose(selection);
+            check(false);
+            requestAnimationFrame(() => {
+              const el = heading.current;
+              el?.focus({ preventScroll: true });
+              if (window.matchMedia('(max-width: 1023px)').matches) el?.scrollIntoView({ block: 'start' });
+            });
+          }
+          setCurrent(item);
+          announce(selection ? '' : 'List saved.');
+          openLists(undefined);
+        }}/>}
       <div className="relative mt-3">
         <Search aria-hidden size={15} className="absolute left-3 top-3.5 text-set-dim"/>
         <input type="search" placeholder={'Find ' + titles[kind].toLowerCase()} aria-label="Search source titles"
@@ -115,6 +142,11 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
           </li>;
         })}
       </ol>
+      {!shortcut && <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <span className="text-set-dim" role="status">{listStatus || current?.name}</span>
+        {!!keys.length && !missing && <button type="button" className={link + ' underline-offset-4'} aria-haspopup="dialog"
+          onClick={() => openLists('save')}><Bookmark size={15} aria-hidden/>{current ? 'Edit list' : 'Save list'}</button>}
+      </div>}
       {!shortcut && <SourceMode mode={mode} change={setMode} search={local || searching} practice/>}
       {mode !== 'ask' ? active && selected.length && !missing
         ? <Review key={keys.join(',')} spaceId={spaceId} selected={selected} format={format} topic={terms}
