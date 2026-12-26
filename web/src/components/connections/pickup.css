@@ -92,3 +92,33 @@
   .set-pickup-task > svg { transition: transform .18s var(--set-ease); }
   .set-pickup-task:not(:disabled):is(:hover,:focus-visible) > svg { transform: translateX(3px); }
 }
+
+.set-task-frequency {
+  display: flex;
+  gap: .25rem;
+  padding: .25rem;
+  background: rgb(var(--set-bg));
+  border-radius: .875rem;
+  width: fit-content;
+  max-width: 100%;
+}
+.set-task-frequency button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .375rem;
+  border-radius: .6875rem;
+  min-height: 2.75rem;
+  padding-inline: clamp(.5rem, 2.5vw, 1rem);
+  color: rgb(var(--set-dim));
+  font-weight: 600;
+}
+.set-task-frequency button[aria-pressed=true] {
+  color: rgb(var(--set-text));
+  background: rgb(var(--set-panel2));
+  box-shadow: inset 0 0 0 1px rgb(var(--set-border));
+}
+.set-task-frequency button[aria-pressed=true] svg { color: rgb(var(--set-accent)); }
+@media (forced-colors: active) {
+  .set-task-frequency button[aria-pressed=true] { outline: 2px solid Highlight; }
+}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { shortcuts } from '../src/operations/background-access.js';
 import { watchChange } from '../src/operations/result-watches.js';
-import { canWatch, replyChanges, sourceInstructions, watchPlan } from '../src/operations/watch-plan.js';
+import { canWatch, replyChanges, requestedWatch, sourceInstructions, watchPlan } from '../src/operations/watch-plan.js';
 
 const search = { instructions: 'cart', searchIn: 'pages' as const,
   results: { tool: 'find_passages', scope: 'pages', hits: [] } };
@@ -27,6 +27,19 @@ test('matching typed local requests only, never a model prompt or external deleg
   for (const override of [{ pickup_id: null }, { pickup_mode: 'client' }, { policy: 'paused' },
     { grants: ['mcp:read', 'mcp:reply'] }, { review_tools: ['list_my_tasks'] }, { allowed_tools: ['list_my_tasks'] }])
     assert.ok(!canWatch({ ...agent, ...override }, plan));
+});
+
+test('early watch consent is limited to the same three local requests as delivery', () => {
+  for (const detail of [task, search]) {
+    const { results: _results, ...request } = detail;
+    assert.equal(requestedWatch(request)?.signature, watchPlan(detail)!.signature);
+  }
+  assert.ok(requestedWatch({ instructions: shortcuts.get_next_learning_step }));
+  for (const instructions of [shortcuts.list_pages, shortcuts.get_agent_permissions, 'Find these with my model.'])
+    assert.equal(requestedWatch({ instructions }), undefined);
+  assert.equal(requestedWatch({ ...search, sourceWatch: true }), undefined);
+  assert.equal(requestedWatch({ ...task, sources: [randomUUID()] }), undefined);
+  assert.equal(requestedWatch({ ...task, questionSources: [{ kind: 'page', id: randomUUID() }] }), undefined);
 });
 
 test('source watches keep the exact selection and compare availability without exposing revision tokens', () => {

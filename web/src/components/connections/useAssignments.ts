@@ -26,7 +26,7 @@ export type Work = {
   searchIn?: SearchIn | null;
   watching?: boolean; watchUpdate?: boolean; sourceWatch?: boolean;
   watch?: { enabled: boolean; generation: string | null; pickupId: string; checkedAt: string | null; latestRequest: string | null; diff?: WatchDiff };
-  draftRequested?: boolean;
+  draftRequested?: boolean; watchSkipped?: boolean;
   checklist?: ReplySteps;
   replyDraft?: { id: string | null; exists: boolean; published: boolean } | null;
   pickup?: 'queued' | 'waiting' | 'picked' | 'background' | 'interrupted' | null;
@@ -69,7 +69,7 @@ export function connectSetAgent(spaceId: string, providerConfirmation?: string, 
 
 export function sendAssignment(spaceId: string, userId: string, agentId: string, request: {
   requestId: string; summary: string; instructions: string; dueAt: string;
-  expectedTask?: TaskRef; questionSources?: Pick<QuestionSource, 'kind' | 'id'>[]; repeatOf?: string; pickupId?: string; searchIn?: SearchIn; privateDraft?: true;
+  expectedTask?: TaskRef; questionSources?: Pick<QuestionSource, 'kind' | 'id'>[]; repeatOf?: string; pickupId?: string; searchIn?: SearchIn; privateDraft?: true; watch?: true;
 }) {
   return api.post<{ result: { id: string; state: string } }>('/v1/spaces/' + spaceId + '/tools/create_handoff', {
     arguments: { ...request, agentId, recipientId: userId, requireMcpReply: true },

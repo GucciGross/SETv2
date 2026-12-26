@@ -1098,3 +1098,51 @@ assert.equal(firstTasks.results.tool, 'list_my_tasks');
 assert.equal(firstTasks.watch.enabled, false);
 assert.equal(calls, 6);
 console.log('First task, one-time watch consent, failed connection rollback, concurrent retry and disconnect passed.');
+
+// Later personal assignments can opt into local updates at send time too.
+// Identical retries never restart a stopped watch or create another baseline.
+{
+  const queue = firstTasks.agentId, generation = firstTasks.watch.pickupId;
+  const follow = text => ({ ...job(generation, text, false), agentId: queue, watch: true });
+  const keyword = term => ({ ...search(generation, term), agentId: queue, watch: true });
+  const rank = follow(priorities.instructions);
+  const lessonWatch = follow(lesson.instructions);
+  const localWatch = { ...keyword('cover'), questionSources: onlyPage, searchIn: 'pages' };
+  await send(follow('Generate an answer with the model.'), 400);
+  await send(follow(find.instructions), 400);
+  await send({ ...rank, pickupId: undefined }, 403);
+  await send({ ...rank, privateDraft: true }, 403);
+  await send({ ...rank, repeatOf: nextTask.requestId }, 403);
+  await send({ ...rank, pickupId: randomUUID() }, 409);
+  await tool('create_handoff', rank, 403, viewer);
+  await tool('create_handoff', { ...rank, recipientId: owner.user.id }, 403, owner);
+  const [left, right] = await Promise.all([send(rank), send(rank)]);
+  assert.equal(left.result.id, right.result.id);
+  const watched = await completed(rank);
+  assert.ok(watched.watch.enabled && !watched.watchSkipped);
+  await send({ ...rank, requestId: randomUUID() }, 409);
+  const once = { ...rank, requestId: randomUUID(), watch: undefined };
+  await send(once);
+  assert.equal((await completed(once)).watch.enabled, false);
+  await send(lessonWatch);
+  assert.equal((await completed(lessonWatch)).watch.enabled, true);
+  await send(localWatch);
+  const onPage = await completed(localWatch);
+  assert.equal(onPage.links[0].id, page.id);
+  assert.ok(onPage.watch.enabled && !onPage.watchSkipped && !onPage.draftRequested);
+  const tasks = [keyword('tray'), keyword('desk'), keyword('counter')];
+  const attempts = await Promise.all(tasks.map(task => send(task, [200,409])));
+  const accepted = tasks.filter((_, index) => attempts[index].result);
+  assert.equal(accepted.length, 2);
+  for (const item of accepted) assert.ok((await completed(item)).watch.enabled);
+  assert.equal((await mailbox()).counts.watching, 5);
+  await send(keyword('language'), 409);
+  await setWatch(onPage, false);
+  assert.equal((await send(localWatch)).result.id, onPage.id);
+  assert.equal((await read(localWatch)).watch.enabled, false);
+  assert.equal((await mailbox()).counts.watching, 4);
+  await call(editor, 'POST', mine + '/' + queue + '/pickup', { enabled: false });
+  assert.equal((await mailbox()).counts.watching, 0);
+  assert.equal(calls, 6);
+  console.log('PASS watch at send, local tasks only, same-source search, retries, capacity, access and stop');
+}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
-import { ArrowRight, ChevronDown, RefreshCw, Search } from 'lucide-react';
+import { ArrowRight, ChevronDown, Radar, RefreshCw, Search } from 'lucide-react';
 import { ApiError } from '../../lib/api';
 import { useApiResource } from '../../lib/useApiResource';
 import { reuseSources } from '../../lib/readingList';
@@ -63,11 +63,23 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
   const paths = useApp(s => s.surfaces.paths);
   const actions = [...shortcuts].reverse();
   if (hosted && paths && agent.canSuggest) actions.splice(2, 0, lesson);
+  const [watchPickup, follow] = useState<string>();
+  const watchable = refine ? [] : actions.filter(a => a.tool === 'list_my_tasks' || a.tool === 'get_next_learning_step');
+  const allowWatch = !!(open && hosted && agent.canAssign && composing && !repeatOf && !instructions && (access || watchable.length));
+  const watching = allowWatch && watchPickup === pickup?.id;
+  const choices = watching ? watchable : actions;
+  useEffect(() => {
+    if (!allowWatch || pickup?.id !== watchPickup) follow(undefined);
+  }, [allowWatch, pickup?.id, watchPickup]);
   const [quick, setQuick] = useState('');
   const [due, schedule] = useState(tomorrow);
   const [busy, lock] = useState(false);
   const [message, report] = useState('');
   const [error, warn] = useState('');
+  const issue = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error && open) issue.current?.scrollIntoView({ block: 'nearest' });
+  }, [error, open]);
   const retry = useRef<{ key: string; requestId: string; pickupId?: string } | undefined>(undefined);
   // The Inbox composer never opens the installation's full history. After
   // an uncertain send, look up only the original request, even on refresh.
@@ -93,6 +105,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
     compose(false);
     setQuick('');
     setManual(false);
+    follow(undefined);
     edit('');
     changeTerms('');
     expand(id);
@@ -111,6 +124,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
   async function assign(event?: FormEvent<HTMLFormElement>, shortcut?: string, searchIn?: SearchIn) {
     event?.preventDefault();
     if (searchIn && (searchIn !== scope || !canSearch)) return;
+    if (watching && !searchIn && !watchable.some(a => a.text === shortcut)) return;
     if (repeatOf && (!current || !prior || searchIn || shortcut || (hosted && !pickup.provider))) return;
     const text = searchIn ? keywords.trim() : shortcut ?? instructions.trim();
     if (!userId || useApp.getState().currentSpaceId !== spaceId || !agent.canAssign || busy || !text) return;
@@ -121,9 +135,9 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
       return;
     }
     setQuick(searchIn ? 'find_passages' : shortcut ?? '');
-    const privateDraft = !!(hosted && event && new FormData(event.currentTarget).has('privateDraft'));
+    const privateDraft = !!(!watching && hosted && event && new FormData(event.currentTarget).has('privateDraft'));
     const questionSources = searchIn || repeatOf ? refs : undefined;
-    const key = JSON.stringify([text, due, searchIn, repeatOf, questionSources, privateDraft]);
+    const key = JSON.stringify([text, due, searchIn, repeatOf, questionSources, privateDraft, watching]);
     if (retry.current?.key !== key)
       retry.current = { key, requestId: uuid(), pickupId: manual && !agent.native ? undefined : pickup?.id };
     const { requestId, pickupId } = retry.current;
@@ -132,7 +146,8 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
     report('');
     try {
       const { result } = await sendAssignment(spaceId, userId, agent.id, {
-        requestId, pickupId, searchIn, repeatOf, ...(privateDraft && { privateDraft: true }), questionSources,
+        requestId, pickupId, searchIn, repeatOf, ...(privateDraft && { privateDraft: true }),
+        ...(watching && { watch: true }), questionSources,
         summary: searchIn ? 'Search for “' + text + '”' : repeatOf && prior && text === prior.instructions
           ? prior.summary : actions.find(idea => idea.text === text)?.label ?? text.replace(/\s+/g, ' ').slice(0, 120),
         instructions: text, dueAt: dueAt.toISOString(),
@@ -140,7 +155,10 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
       received(result.id);
       if (!startAssignment) refresh();
     } catch (e) {
-      if (e instanceof ApiError && e.status === 403) warn('Access changed. Refresh connections before assigning work.');
+      if (watching && e instanceof ApiError && [400, 403, 404, 409].includes(e.status)) {
+        retry.current = undefined;
+        warn(e.message);
+      } else if (e instanceof ApiError && e.status === 403) warn('Access changed. Refresh connections before assigning work.');
       else if (e instanceof ApiError && e.status === 422) warn('Choose a built-in task or turn on workspace AI in Automatic pickup.');
       else if (repeatOf && e instanceof ApiError && [404, 409].includes(e.status)) {
         retry.current = undefined;
@@ -172,12 +190,35 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
         <Link className={action} to={inbox + encodeURIComponent(repeatOf)}>Original assignment</Link>
       </div>
     </div>;
-  const custom = !hosted || !!pickup.provider || !!instructions || !!repeatOf;
+  const custom = !watching && (!hosted || !!pickup.provider || !!instructions || !!repeatOf);
   const showSearch = !repeatOf && agent.canAssign && composing && access && scope && !instructions;
   const ready = !busy && !(uncertain && loading) && !!userId && !!due;
+  const inSearch = showSearch && quick === 'find_passages';
+  const inTasks = watching && !inSearch && !!quick;
+  const failure = error && <p ref={issue} role="alert" className="my-1 text-set-err [overflow-wrap:anywhere]">
+    {error}{watching && <>{' '}
+      <Link className={action} to={'/app/space/' + spaceId + '/inbox?view=agents&filter=watching'}>Open Watching</Link>
+    </>}
+  </p>;
   return <section aria-label="Assigned work" className="py-3">
     {agent.canAssign && !composing && <button type="button" className={action}
       onClick={() => { compose(true); report(''); warn(''); }}>New assignment</button>}
+    {allowWatch && <div className="mb-3">
+      <div role="group" aria-label="Task frequency" className="set-task-frequency">
+        {[false, true].map(updates => <button type="button" key={String(updates)}
+          aria-pressed={watching === updates} disabled={busy}
+          onClick={() => {
+            if (watching === updates) return;
+            resetDraft();
+            follow(updates ? pickup?.id : undefined);
+          }}>
+          {updates && <Radar size={16} aria-hidden/>}{updates ? 'Watch for changes' : 'Run once'}
+        </button>)}
+      </div>
+      {watching && <p className="mt-2 text-sm text-set-dim" role="status">
+        SET checks about once a minute. Changes appear in your Inbox.
+      </p>}
+    </div>}
     {showSearch && refs && <p className="mb-2 text-set-dim [overflow-wrap:anywhere]">
       {prior?.links?.map(s => !s.unavailable && s.title).filter(Boolean).join(' · ')}
     </p>}
@@ -195,11 +236,13 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
               }}/>
           </span>
         </label>
-        {canSearch && <DraftChoice key={pickup?.id} spaceId={spaceId} disabled={busy} onChange={resetDraft}/>}
+        {canSearch && !watching && <DraftChoice key={pickup?.id} spaceId={spaceId} disabled={busy} onChange={resetDraft}/>}
       </div>
       <button className="set-btn-primary min-h-11 whitespace-nowrap" type="submit" disabled={!ready || !canSearch}>
-        {quick === 'find_passages' && busy ? 'Sending…' : quick === 'find_passages' && retry.current ? 'Retry search' : 'Find passages'}
+        {quick === 'find_passages' && busy ? 'Sending…' : quick === 'find_passages' && retry.current
+          ? watching ? 'Retry watch' : 'Retry search' : watching ? 'Watch search' : 'Find passages'}
       </button>
+      {inSearch && failure}
       {!current && (original.loading ? <p role="status" className="text-set-dim">Checking the original search…</p>
         : <div role="alert" className="text-set-err">Check the original sources and search access.{' '}
           <button type="button" className={action} onClick={original.reload}>Retry</button>
@@ -207,20 +250,21 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
       {current && keywords && !canSearch && <p role="status" className="text-set-dim">Enter at least two characters, including a letter or number.</p>}
     </form>}
     {agent.canAssign && composing && (!agent.native || hosted) && <form onSubmit={e => void assign(e)}>
-      {hosted && !instructions && !repeatOf && <>
-        <div role="group" aria-label="Run a task" className="set-pickup-tasks" data-count={actions.length}>
-          {actions.map(idea =>
+      {hosted && !instructions && !repeatOf && choices.length > 0 && <>
+        <div role="group" aria-label={watching ? 'Watch a task' : 'Run a task'} className="set-pickup-tasks" data-count={choices.length}>
+          {choices.map(idea =>
             <button key={idea.tool} type="button" className="set-pickup-task"
               disabled={busy || !!(uncertain && loading) || !userId || !due}
               onClick={() => void assign(undefined, idea.text)}>
               <GuideMark goal={idea.tool === 'list_pages' ? 'read' : idea.tool === 'list_my_tasks' ? 'tasks' : idea === lesson ? 'study' : 'access'}/>
               <span>{quick === idea.text && (busy ? 'Sending… ' : retry.current ? 'Retry · ' : '')}
-                {idea.tool === 'get_agent_permissions' ? 'Check access' : idea.label}</span>
+                {watching ? idea === lesson ? 'Watch next lesson' : 'Watch priorities'
+                  : idea.tool === 'get_agent_permissions' ? 'Check access' : idea.label}</span>
               <ArrowRight aria-hidden size={16}/>
             </button>)}
         </div>
+        {inTasks && failure}
         <span role="status" className="sr-only">{busy && quick ? 'Sending assignment…' : ''}</span>
-
       </>}
       {repeatOf && prior && <div className="[overflow-wrap:anywhere]">
         <Link className={action} to={inbox + encodeURIComponent(repeatOf)}>Original assignment <ArrowRight size={15} aria-hidden/></Link>
@@ -239,7 +283,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
           onChange={e => { resetDraft(); edit(e.target.value); }}/>
       </label>}
       {hosted && pickup.provider && instructions.trim() && <DraftChoice key={pickup.id} spaceId={spaceId} disabled={busy} onChange={resetDraft}/>}
-      {!instructions && !repeatOf && <div className="flex flex-wrap gap-x-4">
+      {!watching && !instructions && !repeatOf && <div className="flex flex-wrap gap-x-4">
         {(startAssignment || hosted) && (!hosted || !!pickup.provider) && <SourceTaskLink spaceId={spaceId} agent={agent}/>}
         {!hosted && shortcuts.map(idea =>
           <button type="button" key={idea.tool} className={action} onClick={() => {
@@ -258,14 +302,14 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
       </p>}
       <div className="mt-2 flex flex-wrap items-end gap-x-5 gap-y-2">
         {custom ? deadline : <details>
-          <summary className="min-h-11 cursor-pointer py-3 text-set-dim">Due {new Date(due).toLocaleDateString()}</summary>
+          <summary className="min-h-11 cursor-pointer py-3 text-set-dim">{watching ? 'First reply due' : 'Due'} {new Date(due).toLocaleDateString()}</summary>
           {deadline}
         </details>}
-        {hosted && !pickup.provider && customize && background && background.canUseAI !== false &&
+        {!watching && hosted && !pickup.provider && customize && background && background.canUseAI !== false &&
           (background.provider ? <button type="button" className={action} onClick={customize}>
             {pickup.review ? 'Review workspace AI' : 'Set up custom replies'}
           </button> : <ProviderLink spaceId={spaceId} agentId={agent.id}/>)}
-        {pickup && !agent.native && <PickupChoice pickup={pickup} manual={manual} disabled={busy}
+        {!watching && pickup && !agent.native && <PickupChoice pickup={pickup} manual={manual} disabled={busy}
           onChange={value => { resetDraft(); setManual(value); }}/>}
         {custom && <button type="submit" disabled={busy || !!(uncertain && loading) || !instructions.trim() || !due || !userId || !!(hosted && !pickup.provider)}
           className="set-btn-primary min-h-11 sm:ml-auto">
@@ -274,7 +318,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
       </div>
     </form>}
     {message && <p role="status" className="sr-only">{message}</p>}
-    {error && <p role="alert" className="mt-3 text-set-err">{error}</p>}
+    {!inSearch && !inTasks && failure}
     {startAssignment && uncertain && <button type="button" className={action} disabled={loading || busy} onClick={refresh}>
       <RefreshCw size={14} aria-hidden/>{loading ? 'Checking delivery…' : 'Check delivery'}
     </button>}

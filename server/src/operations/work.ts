@@ -7,6 +7,7 @@ import { questionSources, questionTools, bindQuestionSources, questionLinks } fr
 import { getRole } from '../lib/http.js';
 import { personalAssignment } from './assignment-mailbox.js';
 import { backgroundAccess } from './background-access.js';
+import { checkWatchRequest } from './result-watches.js';
 import { searchIn } from './passages.js';
 import { requireOpenTask, taskReference } from './task-context.js';
 import { assertEdit } from '../spaces/resource-rules.js';
@@ -88,13 +89,13 @@ async function checkRefs(c: Ctx, refs: z.infer<typeof references>) {
 }
 async function create(
   c: Ctx,
-  a: { requestId: string; summary: string; pickupId?: string; repeatOf?: string; expectedTask?: z.infer<typeof taskReference> },
+  a: { requestId: string; summary: string; pickupId?: string; watch?: true; repeatOf?: string; expectedTask?: z.infer<typeof taskReference> },
   kind: string,
   recipient: string,
   agent: string | null,
   due: string,
   detail: z.infer<typeof target> | {
-    instructions: string; sources: z.infer<typeof references>; searchIn?: z.infer<typeof searchIn>; draftOnPickup?: string;
+    instructions: string; sources: z.infer<typeof references>; searchIn?: z.infer<typeof searchIn>; draftOnPickup?: string; watchOnPickup?: string;
     questionSources?: z.infer<typeof questionSources>; questionVersions?: Record<string, string>;
   },
 ) {
@@ -149,9 +150,14 @@ async function create(
     if (a.pickupId) {
       const { rows: [current] } = await db.query(
         `SELECT policy, allowed_tools, review_tools, pickup_mode, pickup_provider FROM workspace_agents
-         WHERE id=$1 AND space_id=$2 AND user_id=$3 AND pickup_id=$4 AND revoked_at IS NULL FOR SHARE`,
+         WHERE id=$1 AND space_id=$2 AND user_id=$3 AND pickup_id=$4 AND revoked_at IS NULL
+         FOR ${a.watch ? 'NO KEY UPDATE' : 'SHARE'}`,
         [agent, c.spaceId, c.userId, a.pickupId]);
       if (!current) fail('Pickup settings changed. Refresh the connection before assigning.', 409);
+      if ('watchOnPickup' in detail && detail.watchOnPickup) {
+        if (current.pickup_mode !== 'set' || !agent) fail('Choose Run in SET to watch this request.', 403);
+        await checkWatchRequest(db, agent, a.pickupId, work.id, detail);
+      }
       if ('draftOnPickup' in detail && detail.draftOnPickup && current.pickup_mode !== 'set')
         fail('Choose Run in SET to save a private draft.', 403);
       if ('searchIn' in detail && detail.searchIn && current.pickup_mode !== 'set')
@@ -180,7 +186,7 @@ export async function readWork(c: Ctx, workId: string) {
   const work = await one(
     // Clients get typed source IDs, never the internal comparison data.
     `SELECT id,kind,summary,sponsor,creator,recipient,agent,state,version,
-       (CASE WHEN detail ?| ARRAY['searchIn','sourceWatch'] THEN detail-'results' ELSE detail END)-'questionVersions'-'watchDiff'-'draftOnPickup' AS detail,
+       (CASE WHEN detail ?| ARRAY['searchIn','sourceWatch'] THEN detail-'results' ELSE detail END)-'questionVersions'-'watchDiff'-'draftOnPickup'-'watchOnPickup'-'watchSkipped' AS detail,
        due_at,created_at,updated_at,picked_at AS "pickedAt",detail->'questionVersions' AS versions FROM agent_work WHERE ` +
       access +
       ' AND id=$4',
@@ -398,6 +404,7 @@ export const workTools = [
       pickupId: id.optional().describe('Current pickup setting from your own Connections. Omit for manual pickup.'),
       expectedTask: taskReference.optional().describe('Personal session only. Require an open checkbox on this exact revision. Never changes the task.'),
       repeatOf: id.optional().describe('Personal session only. Original request ID on this connection. Source questions require the same instructions, sources and revisions.'),
+      watch: z.literal(true).optional().describe('Personal session only. Watch a local passage search, task priorities or next lesson after the first reply.'),
       privateDraft: z.literal(true).optional().describe('Personal session and Run in SET only. Save a private copy of this reply. Never applies to watch updates.'),
       searchIn: searchIn.optional().describe('Personal Run in SET only. Search locally using the instructions as keywords. Never sends the query to a model.'),
       questionSources: questionSources.optional().describe('Personal source questions only. Require one connected agent with read access to all listed sources and permission to reply.'),
@@ -417,6 +424,8 @@ export const workTools = [
       }
       if (a.repeatOf && (!a.requireMcpReply || a.searchIn || a.sources.length))
         fail('Reuse a personal request without adding attachments or a search.', 403);
+      if (a.watch && (!a.pickupId || !a.requireMcpReply || !c.personal || actor(c) || a.privateDraft || a.repeatOf))
+        fail('Start a watch from a personal Run in SET request without a private draft.', 403);
       if (a.privateDraft && (!a.pickupId || !a.requireMcpReply || !c.personal || actor(c) ||
           !await getRole(c.userId, c.spaceId, 'drafts')))
         fail('Use your own SET session with access to private drafts and background pickup.', 403);
@@ -467,6 +476,7 @@ export const workTools = [
         sources: a.sources,
         ...(a.searchIn && { searchIn: a.searchIn }),
         ...(a.privateDraft && { draftOnPickup: a.pickupId }),
+        ...(a.watch && { watchOnPickup: a.pickupId }),
         ...selected,
       });
     },

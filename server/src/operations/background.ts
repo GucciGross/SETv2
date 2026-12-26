@@ -5,7 +5,7 @@ import { questionLinks } from '../mcp/question-sources.js';
 import { hash, tx } from './core.js';
 import { backgroundAccess, stoppedAssignment, type Detail } from './background-access.js';
 import { evidenceFor, modelReply, NeedsReview, shortcutReply, type Reply } from './background-replies.js';
-import { checkWatch, followFirstReply } from './result-watches.js';
+import { checkWatch, followRequestedReply } from './result-watches.js';
 import { findPassages } from './passages.js';
 import { copyRequestedReply } from './reply-drafts.js';
 import { permitsPickup } from './pickup.js';
@@ -108,8 +108,12 @@ async function answer(job: Job, signal: AbortSignal) {
       // Consent belongs to this installation setting and only this reply.
       if (job.detail.draftOnPickup && job.detail.draftOnPickup === latest.pickup_id)
         await copyRequestedReply(db, job.space, job.sponsor, job.id, job.version + 1);
-      if (job.detail.watchOnPickup)
-        await followFirstReply(db, job.id, latest.pickup_id, { ...job.detail, results: reply.results });
+      if (job.detail.watchOnPickup &&
+          !await followRequestedReply(db, job.id, latest.pickup_id, { ...job.detail, results: reply.results })) {
+        // A member can start a competing watch before this reply arrives.
+        // Keep the one-time result and make the missed opt-in explicit.
+        await db.query(`UPDATE agent_work SET detail=detail||'{"watchSkipped":true}'::jsonb WHERE id=$1`, [job.id]);
+      }
     }
   });
 }

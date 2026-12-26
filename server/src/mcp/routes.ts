@@ -937,6 +937,7 @@ export async function mcpRoutes(app: FastifyInstance) {
               a.pickup_mode, a.pickup_provider, a.pickup_id, w.detail->'sources' AS attachments,
               f.enabled AS followed, f.generation, f.checked_at AS "checkedAt", w.detail->'watchDiff' AS diff,
               w.detail ? 'draftOnPickup' AS "draftRequested", w.detail ? 'sourceWatch' AS "sourceWatch",
+              f.root_id IS NULL AND w.detail ? 'watchSkipped' AS "watchSkipped",
               (SELECT last.request_id FROM agent_work last WHERE f.enabled AND last.id=f.latest_id
                 AND last.space_id=w.space_id AND last.sponsor=w.sponsor AND last.agent=w.agent) AS "latestRequest",
               CASE WHEN w.background_run AND w.state='pending' THEN 'interrupted'

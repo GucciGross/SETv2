@@ -12,7 +12,7 @@ import { selectionPath } from '../../lib/sourceQuestion';
 import GuideMark from '../onboarding/GuideMark';
 import courier from '../scenery/courier.png';
 import { useCopyText } from './useCopyText';
-import { active, type Work } from './useAssignments';
+import { action, active, type Work } from './useAssignments';
 import Snippet from './Snippet';
 import PassageList from './PassageList';
 import WatchResult from './WatchResult';
@@ -99,6 +99,10 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
         <span aria-live="polite">{status === 'copied' ? 'Copied' : 'Copy reply'}</span>
       </button>}
     </div>
+    {item.watchSkipped && <p role="status" className="mb-2 text-set-dim">
+      Reply received. SET couldn’t start a watch.{' '}
+      <Link className={action} to={'/app/space/' + spaceId + '/inbox?view=agents&filter=watching'}>Open Watching</Link>
+    </p>}
     {openCopy && <ReplyDraft spaceId={spaceId} item={item} refresh={refresh}/>}
     {requestedCopy && !item.replyDraft?.id && <p role="status" className="mb-2 text-set-dim">
       {passages && !passages.length ? 'No matches to save.' : 'Reply received. No draft was saved.'}

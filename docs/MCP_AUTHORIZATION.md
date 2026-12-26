@@ -55,7 +55,9 @@ For an existing MCP installation, select it under **Connections → Agents**. Op
 
 ### Watch for changes
 
-In **Inbox → Agent work**, open a reply from **Run in SET**. Choose **Watch search**, **Watch priorities** or **Watch next lesson**. You can watch a search with no matches. A search limited to selected pages or notebooks keeps that selection.
+For a connected agent with **Run in SET**, open **Assign to agent → Watch for changes**. Enter keywords and choose **Watch search**, or choose **Watch priorities** or **Watch next lesson**. You can close the tab after sending. SET starts the watch when it delivers the first reply. **Run once** keeps future updates off.
+
+To follow an earlier result, open the reply in **Inbox → Agent work** and choose the corresponding watch action. You can watch a search with no matches. A search limited to selected pages or notebooks keeps that selection.
 
 SET checks each watch about once a minute while the server is running. A change to the top five matches, top three priorities or next learning step adds an unread reply. Open **Previous reply** to compare results. A match marked **Updated** comes from a changed passage or page. A new deadline or the next lesson in the same course can change a priority. Items can drop out of the list when others move up. Always check **My Tasks** for procedure updates.
 

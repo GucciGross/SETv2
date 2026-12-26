@@ -29,14 +29,22 @@ export function watchPlan(detail: WatchSource) {
     return { shortcut: result.tool, result, refs, signature: sourceSignature(refs),
       tools: ['search_workspace', ...questionTools(refs)] };
   }
+  const plan = requestedWatch(detail);
+  if (!plan || plan.shortcut !== result.tool) return;
+  if (result.tool === 'find_passages' && result.scope !== detail.searchIn) return;
+  return { ...plan, shortcut: result.tool, result };
+}
+
+// Used for admission only. Delivery also checks the actual typed result above.
+export function requestedWatch(detail: WatchSource) {
   if (detail.sourceWatch) return;
   try {
     const plan = backgroundPlan(detail);
-    if (plan.shortcut !== result.tool) return;
-    if (result.tool === 'find_passages' && result.scope !== detail.searchIn) return;
+    const tool = plan.shortcut;
+    if (tool !== 'find_passages' && tool !== 'get_next_learning_step' && tool !== 'list_my_tasks') return;
     const refs = plan.refs.map(s => s.kind + '/' + s.id.toLowerCase()).sort();
-    const signature = hash([result.tool, detail.searchIn, detail.instructions.trim(), refs]);
-    return { ...plan, shortcut: result.tool, result, signature };
+    const signature = hash([tool, detail.searchIn, detail.instructions.trim(), refs]);
+    return { ...plan, shortcut: tool, signature };
   } catch { return; }
 }
 

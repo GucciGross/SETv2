@@ -114,7 +114,11 @@ def test(browser):
             assert agents[0]['canAssign'] and data['requireMcpReply'] and data['recipientId'] == 'tester'
             if agents[0].get('native'):
                 assert data['agentId'] == agents[0]['id'] and data['pickupId'] == generation
-                assert data['summary'] == 'Find pages' and 'top-level pages' in data['instructions']
+                if data.get('watch'):
+                    assert data['watch'] is True and 'privateDraft' not in data and data['instructions'].startswith('List up to three')
+                    state.setdefault('watched', []).append(data['requestId'])
+                    return r.fulfill(status=409, json={'error': 'Already watching this request.'})
+                assert data['summary'] == 'Find pages' and 'top-level pages' in data['instructions'] and 'watch' not in data
                 sent.append(data)
                 assignments.append(dict(data, state='completed', id='server-job', version=3, native=True,
                                         pickup='picked', backgroundRun=True, reply='Returning a book', request=''))
@@ -578,6 +582,21 @@ def test(browser):
     page.set_viewport_size({'width': 360, 'height': 765})
     capture('background-tasks-phone')
     instructions = panel.get_by_role('textbox', name='Instructions for SET agent')
+    expect(button('Run once')).to_have_attribute('aria-pressed', 'true')
+    button('Watch for changes').press('Enter')
+    expect(button('Watch for changes')).to_have_attribute('aria-pressed', 'true')
+    expect(instructions).to_have_count(0)
+    expect(button('Find pages')).to_have_count(0)
+    expect(button('Check access')).to_have_count(0)
+    expect(button('Assign to agent')).to_have_count(0)
+    button('Watch priorities').press('Enter')
+    expect(panel).to_contain_text('Already watching this request.')
+    expect(panel.get_by_role('alert').filter(has_text='Already watching')).to_be_in_viewport()
+    expect(panel.get_by_role('link', name='Open Watching')).to_have_attribute(
+        'href', '/app/space/' + space + '/inbox?view=agents&filter=watching')
+    assert len(state['watched']) == 1 and not assignments
+    button('Run once').press('Enter')
+    expect(panel).not_to_contain_text('Already watching this request.')
     personal = panel.get_by_role('checkbox', name='Save reply as a private draft')
     expect(personal).to_have_count(0)
     instructions.fill('Prepare a desk note')

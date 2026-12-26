@@ -8,7 +8,7 @@ import { bindQuestionSources, historyKey, sourceSnapshot } from '../mcp/question
 import { shortcutReply } from './background-replies.js';
 import { fail, hash, id, tx, version } from './core.js';
 import { findPassages } from './passages.js';
-import { canWatch, replyChanges, watchPlan, type WatchAccess, type WatchSource } from './watch-plan.js';
+import { canWatch, replyChanges, requestedWatch, watchPlan, type WatchAccess, type WatchSource } from './watch-plan.js';
 
 export const watchChange = z.object({
   version, previous: id.nullable(), enabled: z.boolean(), pickupId: id,
@@ -60,13 +60,29 @@ export async function changeWatch(space: string, user: string, work: string, inp
   });
 }
 
-// Only the first, explicitly selected task can carry this instruction.
-// Delivery already holds the installation lock and rechecked the grant.
-export async function followFirstReply(db: PoolClient, work: string, pickup: string, detail: WatchSource) {
-  if (detail.watchOnPickup !== pickup) return;
-  const plan = watchPlan(detail);
-  if (!plan) return;
-  await startResultWatch(db, work, pickup, plan.signature);
+// Serialize on the installation. Count queued watches on this pickup as
+// well as live watches, excluding the just-inserted request and cancelled work.
+export async function checkWatchRequest(db: PoolClient, agent: string, pickup: string, work: string, detail: WatchSource) {
+  const proposed = requestedWatch(detail);
+  if (!proposed) fail('Watch a passage search, your task priorities or your next lesson.', 400);
+  const { rows } = await db.query<{ signature: string | null; detail: WatchSource | null }>(
+    `SELECT signature,NULL::jsonb AS detail FROM agent_result_watches WHERE agent=$1 AND enabled
+     UNION ALL
+     SELECT NULL,detail FROM agent_work WHERE agent=$1 AND pickup_id=$2 AND id<>$3
+       AND state IN ('pending','accepted') AND creator IS NULL AND recipient=sponsor
+       AND detail->>'watchOnPickup'=$2::uuid::text LIMIT 5`, [agent, pickup, work]);
+  if (rows.some(row => row.signature === proposed.signature))
+    fail('Already watching this request.', 409);
+  if (rows.some(row => row.detail && requestedWatch(row.detail)?.signature === proposed.signature))
+    fail('This watch is already queued. Check Agent work.', 409);
+  if (rows.length >= 5) fail('This agent has five watches. Stop one before adding another.', 409);
+}
+
+// The member selected updates for this request and pickup only. Delivery
+// already holds the installation lock and has rechecked the grant.
+export async function followRequestedReply(db: PoolClient, work: string, pickup: string, detail: WatchSource) {
+  const plan = detail.watchOnPickup === pickup && watchPlan(detail);
+  return !!plan && startResultWatch(db, work, pickup, plan.signature);
 }
 
 // The caller holds the installation lock and has checked the live grant.
