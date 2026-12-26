@@ -357,6 +357,7 @@ def test(browser):
     reply_request = page.evaluate('window.copied')
     assert 'mcp:read mcp:reply only' in reply_request and 'canReceiveHandoffs' in reply_request
     assert space in reply_request and 'mcp:write' not in reply_request
+    assert 'assignmentUrl' in reply_request and 'Do not open it' in reply_request
     capture('reply-setup', setup)
     page.set_viewport_size({'width': 360, 'height': 780})
     capture('reply-setup-phone', setup)

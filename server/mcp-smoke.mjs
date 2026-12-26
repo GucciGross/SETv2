@@ -391,6 +391,10 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     ['accept_handoff', 'decline_handoff', 'complete_handoff'].includes(t.name))).map(t => t.name).sort();
   check('read and reply exposes only shared reads and three responses', available.join() === expected.join());
   const permission = (await narrow('get_agent_permissions')).structuredContent;
+  const assignmentLink = new URL(permission.assignmentUrl);
+  check('permission result links to a blank form for this exact installation',
+    assignmentLink.pathname === '/app/space/' + team.id + '/inbox' &&
+    assignmentLink.search === '?view=agents&new=1&connection=' + target && !assignmentLink.hash);
   check('read and reply accepts assignments without a content grant',
     target !== writer.id && permission.id === target && permission.scope === 'mcp:read mcp:reply' &&
     permission.canReceiveHandoffs && (await pageChoices()).some(c => c.id === target));
@@ -455,6 +459,7 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     (await narrow('decline_handoff', no)).isError &&
     (await narrow('get_agent_inbox', pickup)).isError &&
     !(await narrow('get_agent_permissions')).structuredContent.nextAssignment &&
+    !(await narrow('get_agent_permissions')).structuredContent.assignmentUrl &&
     !(await narrowRpc('prompts/list')).prompts.some(task => task.name === 'set/next-assignment') &&
     !(await inbox('?requestId=' + nextRequest)).json.items[0].canAssign &&
     (await inbox('?preview=1')).json.more &&

@@ -202,7 +202,7 @@ Both levels let the agent read other permitted shared content. Neither allows pa
 2. Sign in yourself. Check the app, return address and workspace. Choose the access above. With **Read and reply**, select **Run in SET** if you want server pickup. Leave private drafts off.
 3. Match the installation ID from `get_agent_permissions` to **My access**. Older installations stay active until you disconnect them.
 
-For server pickup, open **Inbox → Assign to agent**. Check for **Runs in SET**, enter keywords and choose **Find passages**. The app can read its assignments. Custom AI replies stay off until you select a provider.
+For server pickup, open the assignment link from the app or **Inbox → Assign to agent**. Check for **Runs in SET**, enter keywords and choose **Find passages**. The app can read its assignments. Custom AI replies stay off until you select a provider.
 
 To work in the app itself, select **Quick task → Copy task request**. Paste the request into the agent and read the answer there.
 

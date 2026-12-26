@@ -107,3 +107,16 @@ it('limits a redirect across a full page reload to this tab and fifteen minutes'
   saveWorkspaceLink(lesson);
   expect(savedWorkspaceLink()).toBeNull();
 });
+
+it('retains just one connection ID on a blank assignment and drops action arguments', () => {
+  const inbox = space + '/inbox?view=agents';
+  const form = inbox + '&new=1';
+  const link = form + '&connection=' + path;
+  expect(workspaceLink(link + '&setup=set&agentId=other&recipientId=' + page +
+    '&instructions=hidden&watch=true&send=true&pickupId=' + page + '#lost')).toBe(link);
+  expect(workspaceLink(link + '&connection=' + path)).toBe(inbox);
+  expect(workspaceLink(link + '&connection=' + page)).toBe(inbox);
+  expect(workspaceLink(form + '&connection=wrong')).toBe(inbox);
+  expect(workspaceLink(inbox + '&connection=' + path)).toBe(inbox);
+  expect(workspaceLink(link + '&requestId=' + page)).toBe(inbox + '&requestId=' + page);
+});

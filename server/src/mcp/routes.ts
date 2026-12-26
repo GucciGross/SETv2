@@ -194,6 +194,10 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
           ...output, workspaceId: auth.spaceId, canReceiveHandoffs: canTakeWork(auth),
           canEditPages: ['append_to_page', 'replace_page_markdown', 'update_document'].some(tool => canRun(auth, tool)),
           ...(canTakeWork(auth) && { nextAssignment: assignmentLookup,
+            // A Relay route may not serve the workspace UI. Never disclose
+            // its private origin to the remote client.
+            ...(!remoteMcp.getStore() && { assignmentUrl: issuerUrl(req) + '/app/space/' + auth.spaceId +
+              '/inbox?view=agents&new=1&connection=' + auth.agentId }),
             ...('pickupMode' in output && output.pickupMode === 'set' ? {} : {
               autoPickup: { tool: 'get_agent_inbox', arguments: { view: 'auto_pickup', installationId: auth.agentId } },
             }),

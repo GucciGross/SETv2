@@ -9,6 +9,8 @@ it('offers replies only when SET advertises them, without broader access', () =>
   const address = checkDiscovery(site, { ...resource, scopes_supported }, { ...issuer, scopes_supported });
   expect(setupRequest(address, 'replies')).toContain('mcp:read mcp:reply only');
   expect(setupRequest(address, 'replies')).toContain('canReceiveHandoffs');
+  expect(setupRequest(address, 'replies')).toContain('assignmentUrl');
+  expect(setupRequest(address, 'check')).not.toContain('assignmentUrl');
   expect(setupRequest(address, 'replies')).not.toMatch(/mcp:write|mcp:drafts/);
   expect(setupRequest(address, 'check')).not.toContain('mcp:reply');
   expect(setupRequest(checkDiscovery(site, resource, { ...issuer, scopes_supported }), 'replies')).toBe('');

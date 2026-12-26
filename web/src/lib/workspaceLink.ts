@@ -7,6 +7,12 @@ const routes = new RegExp('^/(?:page/' + id + '|h5p/' + id + '|notebook/(?:' + i
   '|notebook/' + id + '|tasks|paths|practice|settings|pages|notebooks|activity|h5p|inbox|learning|knowledge-health|workflows)$');
 const uuid = new RegExp('^' + id + '$');
 
+export function assignmentConnection(q: URLSearchParams) {
+  const values = q.getAll('connection');
+  if (!values.length) return null;
+  return values.length === 1 && uuid.test(values[0]) ? values[0] : '';
+}
+
 export function taskFragment(hash: string) {
   const match = /^#task-(0|[1-9]\d{0,8})-([a-f0-9]{32})$/.exec(hash);
   return match ? { index: Number(match[1]), revision: match[2] } : null;
@@ -39,13 +45,17 @@ export function workspaceLink(value: unknown): string | null {
     if (q.has('alignment')) return base + '?alignment';
   }
   if (route === '/inbox' && q.get('view') === 'agents') {
-    // A blank form or one private receipt. Do not carry draft contents,
-    // recipient choices or pickup settings across sign-in.
+    // Keep the named installation on a blank form, but never carry draft
+    // contents, recipient IDs, pickup settings or actions across sign-in.
     const inbox = base + '?view=agents';
     const filter = q.get('filter');
     const view = filter && ['unread', 'watching', 'active', 'attention', 'saved'].includes(filter) ? '&filter=' + filter : '';
     if (q.has('requestId')) return valid('requestId') ? inbox + '&requestId=' + q.get('requestId') + view : inbox;
-    if (q.get('new') === '1') return inbox + '&new=1' + (q.get('setup') === 'set' ? '&setup=set' : '');
+    if (q.get('new') === '1') {
+      const connection = assignmentConnection(q);
+      if (connection !== null) return connection ? inbox + '&new=1&connection=' + connection : inbox;
+      return inbox + '&new=1' + (q.get('setup') === 'set' ? '&setup=set' : '');
+    }
     return inbox + view;
   }
   if (route === '/settings') {

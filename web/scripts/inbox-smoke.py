@@ -78,7 +78,9 @@ def exercise(browser, width, owner):
                 sources=[dict(kind='page', id=notice_id, approved=False), dict(kind='notebook', id=other, readySources=1)]))
         if p == api + '/mcp/mine':
             assert owner and req.method == 'GET'
-            return route.fulfill(json=dict(connections=[agent], mcpEnabled=True))
+            if state.get('link_offline'):
+                return route.fulfill(status=503, json=dict(error='Unavailable'))
+            return route.fulfill(json=dict(connections=state.get('installations', [agent]), mcpEnabled=True))
         if p == '/api/v1/spaces/' + space + '/tools/create_handoff':
             assert owner and req.method == 'POST'
             payload = req.post_data_json['arguments']
@@ -925,11 +927,36 @@ def exercise(browser, width, owner):
         expect(check).to_be_disabled()
         expect(main).to_contain_text('A source changed or is unavailable.')
         expect(main.locator('.set-step-trail')).to_have_count(0)
+
+        # A link from an MCP app names one live installation. A duplicate
+        # label, a failed read or revocation must never redirect the send.
+        count = len(sent)
+        linked = dict(agent, id=lab, canCheck=True)
+        state.update(installations=[agent, linked], link_offline=True)
+        launch = base + root + '/inbox?view=agents&new=1&connection=' + lab
+        page.goto(launch + '&instructions=ignored&send=true', wait_until='domcontentloaded')
+        expect(main).to_contain_text('Couldn’t check this connection.')
+        expect(field).to_have_count(0)
+        state.update(link_offline=False)
+        button('Refresh connections').press('Enter')
+        expect(field).to_have_value('')
+        expect(button('Can you edit pages?')).to_be_visible()
+        expect(main.get_by_label('Check installation')).to_have_count(0)
+        expect(main.get_by_text(lab[:8], exact=True)).to_be_visible()
+        shot('linked')
+        state.update(installations=[agent])
+        button('Refresh connections').press('Enter')
+        expect(main).to_contain_text('This connection can’t receive assignments.')
+        expect(field).to_have_count(0)
+        main.get_by_role('link', name='Choose another agent').press('Enter')
+        expect(field).to_have_value('')
+        expect(button('Can you edit pages?')).to_have_count(0)
+        assert len(sent) == count
     else:
         page.goto(base + root, wait_until='domcontentloaded')
         expect(main.get_by_role('navigation', name='Workspace shortcuts')).to_be_visible(timeout=30000)
         expect(main.get_by_role('region', name='Agent work')).to_have_count(0)
-        page.goto(base + root + '/inbox?view=agents&new=1', wait_until='domcontentloaded')
+        page.goto(base + root + '/inbox?view=agents&new=1&connection=' + lab, wait_until='domcontentloaded')
         expect(main.get_by_role('heading', name='Inbox')).to_be_visible(timeout=30000)
         expect(main.get_by_role('link', name='Assign to agent')).to_have_count(0)
         expect(main.get_by_role('region', name='New agent assignment')).to_have_count(0)

@@ -3,6 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Plus, RefreshCw } from 'lucide-react';
 import { accessLabel, permissionPrompt, taskRequest } from '../../lib/connectionSetup';
 import { useApp } from '../../stores/app';
+import { assignmentConnection } from '../../lib/workspaceLink';
 import AgentSetup from './AgentSetup';
 import AutomaticPickup from './AutomaticPickup';
 import BackgroundSetup from './BackgroundSetup';
@@ -21,12 +22,15 @@ const format = (iso: string) => new Date(iso).toLocaleString(undefined, { dateSt
 export default function AgentWizard(props: Props) {
   const [params] = useSearchParams();
   const setup = params.get('setup');
-  const target = props.startAssignment && setup === 'set' ? 'set'
+  const connection = props.startAssignment ? assignmentConnection(params) : null;
+  const target = connection !== null ? 'connection' : props.startAssignment && setup === 'set' ? 'set'
     : !props.startAssignment && !params.has('assigned') && setup === 'app' ? 'app' : undefined;
-  return <Wizard key={target ?? 'all'} {...props} target={target}/>;
+  return <Wizard key={connection ?? target ?? 'all'} {...props} target={target} connection={connection}/>;
 }
 
-function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, target }: Props & { target?: 'set' | 'app' }) {
+function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, target, connection }: Props & {
+  target?: 'set' | 'app' | 'connection'; connection: string | null;
+}) {
   const { data, error, loading, reload } = list;
   const paths = useApp(s => s.surfaces.paths);
   const [params] = useSearchParams();
@@ -41,7 +45,9 @@ function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, ta
   const [expired, setExpired] = useState(false);
   const unavailable = !!error || (!loading && !data?.connections);
   const installations = data?.connections?.filter(c => c.mcpScope || c.native) ?? [];
-  const agents = target ? installations.filter(c => !!c.native === (target === 'set')) : installations;
+  const linked = target === 'connection';
+  const agents = linked ? installations.filter(c => !c.native && c.id === connection && c.canAssign)
+    : target ? installations.filter(c => !!c.native === (target === 'set')) : installations;
   const [external, useExternal] = useState(target === 'app');
   const background = canEdit ? data?.background : null;
   // Never infer identity from an app name. After “Connect another”, only a
@@ -99,6 +105,18 @@ function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, ta
     <RefreshCw size={15} aria-hidden/>Refresh connections
   </button>;
 
+  // Never silently substitute a different installation, even if it has the
+  // same name or is the only one left after sign-in or an access change.
+  const otherAgents = <Link className={secondary} to={'/app/space/' + spaceId + '/inbox?view=agents&new=1'}>
+    Choose another agent
+  </Link>;
+  if (linked && (!agent || unavailable)) return <div className="text-sm">
+    {loading ? <p role="status">Checking connection…</p> : <>
+      <p role="alert">{unavailable ? 'Couldn’t check this connection.' : 'This connection can’t receive assignments.'}</p>
+      <div className="flex flex-wrap gap-x-5">{refresh}{otherAgents}</div>
+    </>}
+  </div>;
+
   return <>
     {offerSet && background && <BackgroundSetup key={background.provider?.id} spaceId={spaceId} background={background} onExternal={target ? undefined : () => useExternal(true)}
       connected={id => { reset(id); reload(); }}/>}
@@ -133,9 +151,9 @@ function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, ta
             if (pickup && !pickup.mode) follow();
             else { watch(0); reload(); }
           }}
-          refresh={single ? refresh : undefined} showWork={agent.id === assigned} startAssignment={startAssignment}/>}
+          refresh={single ? refresh : undefined} showWork={agent.id === assigned} startAssignment={startAssignment} linked={linked}/>}
       </div>}
-      {target !== 'set' && data && !unavailable && (adding || agents.length > 0) && <div className="mt-2 flex flex-wrap items-center gap-x-6 border-t border-set-border pt-2">
+      {!linked && target !== 'set' && data && !unavailable && (adding || agents.length > 0) && <div className="mt-2 flex flex-wrap items-center gap-x-6 border-t border-set-border pt-2">
         {!target && canEdit && !adding && agent && !agents.some(a => a.native) && agent.policy !== 'paused' && accessLabel(agent.mcpScope) === 'Read only' &&
           !agents.some(a => a.canAssign) && <button type="button" className={secondary}
             onClick={() => reset('', { ids: agents.map(a => a.id), replies: true })}>Set up replies</button>}
@@ -146,15 +164,15 @@ function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, ta
         <Link className={secondary} to={'/app/space/' + spaceId + '/settings?tab=mcp&connect=access'}>My access</Link>
       </div>}
     </section>
-    {target && <Link className={secondary} to={'/app/space/' + spaceId + (target === 'set'
+    {linked ? otherAgents : target && <Link className={secondary} to={'/app/space/' + spaceId + (target === 'set'
       ? '/inbox?view=agents&new=1' : '/settings?tab=mcp')}>All agents</Link>}
   </>;
 }
 
-function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssignment, saved, background }: {
+function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssignment, saved, background, linked }: {
   background?: Background | null;
   saved: (pickup: Pickup | null) => void;
-  showWork: boolean; refresh?: ReactNode; startAssignment: boolean;
+  showWork: boolean; refresh?: ReactNode; startAssignment: boolean; linked: boolean;
   agent: Connection; spaceId: string; paths: boolean; follow: () => void;
 }) {
   const [chosen, choose] = useState('');
@@ -214,7 +232,9 @@ function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssi
     <AgentDesk signal={paused ? 'paused' : listening ? 'listening' : verified ? 'verified' : waiting ? 'waiting' : 'issue'}>
       <h3 className="set-display text-xl sm:text-2xl">{agent.name}</h3>
       <p className="mt-1 text-set-dim">{accessLabel(agent.mcpScope)}
-        {agent.mcpScope?.includes('mcp:drafts') && ' · Includes private drafts and study notes'}</p>
+        {agent.mcpScope?.includes('mcp:drafts') && ' · Includes private drafts and study notes'}
+        {linked && <span className="whitespace-nowrap"> · <span className="sr-only">Installation ID </span>
+          <code title={agent.id} className="select-text text-xs">{agent.id.slice(0, 8)}</code></span>}</p>
       {refresh}
     </AgentDesk>
     <div hidden={hosted} ref={checking} tabIndex={-1} className="mt-3 focus:outline-none">
