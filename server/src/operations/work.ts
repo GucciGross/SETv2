@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { one, q } from '../db.js';
 import { config } from '../config.js';
 import { mcpActor } from '../mcp/actor.js';
-import { acceptsMcpWork, permitsPickup, verifyPickup, watchPickup } from './pickup.js';
+import { acceptsMcpWork, permitsPickup, resultLinks, verifyPickup, watchPickup } from './pickup.js';
 import { questionSources, questionTools, bindQuestionSources, questionLinks } from '../mcp/question-sources.js';
 import { getRole } from '../lib/http.js';
 import { assertEdit } from '../spaces/resource-rules.js';
@@ -204,12 +204,16 @@ export async function transition(
     note: string;
     deliverables?: z.infer<typeof references>;
     automatic?: true;
+    results?: z.infer<typeof resultLinks>;
   },
 ) {
   const work = await readWork(c, a.id);
   if (a.action !== 'complete' && a.deliverables)
     fail('Attach deliverables when completing the handoff.', 400);
   if (work.kind !== 'handoff' || work.version !== a.version) fail('Refresh the handoff before changing it.');
+  if (a.results && (a.action !== 'complete' || !work.pickedAt || work.state !== 'accepted' ||
+      !actor(c)?.tokenId || work.detail.questionSources || work.detail.sources?.length))
+    fail('Only a picked-up shortcut can include result links.', 403);
   const sender = a.action === 'cancel';
   if (
     (sender ? work.sponsor : work.recipient) !== c.userId ||
@@ -248,7 +252,7 @@ export async function transition(
       `UPDATE agent_work SET version=version+1,state=$3,updated_at=now(),detail=detail||$4::jsonb,
  picked_at=CASE WHEN $5 THEN now() ELSE picked_at END
  WHERE id=$1 AND version=$2 RETURNING id,version,state`,
-      [a.id, a.version, next, JSON.stringify({ deliverables: a.deliverables }), !!pickup],
+      [a.id, a.version, next, JSON.stringify({ deliverables: a.deliverables, results: a.results }), !!pickup],
     );
     if (!result) fail('Refresh the handoff.');
     await audit(db, c, next, a.id, a.note);
@@ -411,10 +415,14 @@ export const workTools = [
       action + ' a handoff at its current version',
       'write',
       { id, version, note, deliverables: references.optional(),
+        ...(action === 'complete' && { results: resultLinks.optional().describe('Automatic shortcuts only. Return page IDs from list_pages or link to My Tasks.') }),
         ...((action === 'accept' || action === 'decline') && {
           automatic: z.literal(true).optional().describe('Claim an auto_pickup item or report an interrupted automatic claim.'),
         }) },
-      (a, c) => transition(c, { ...a, action, automatic: a.automatic === true ? true : undefined }),
+      (a, c) => transition(c, {
+        ...a, action, automatic: a.automatic === true ? true : undefined,
+        results: a.results === undefined ? undefined : resultLinks.parse(a.results),
+      }),
     ),
   ),
   operation(

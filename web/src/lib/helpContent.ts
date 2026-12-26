@@ -72,7 +72,7 @@ For automatic replies, open **Automatic pickup** on the connection. Turn it on, 
 
 Clear **Use automatic pickup** for a manual request. Choose **Queue for pickup** on an earlier assignment to start just that one. If the listener stops, restart it or use **Pick up manually → Copy agent prompt**. Turning pickup off keeps queued work manual.
 
-Read replies on Home or in **Inbox → Agent work**. If sending fails, retry the same assignment. Cancelling cannot reverse completed changes.
+Open **Inbox → Agent work** to read a reply or **Cancel assignment**. Cancellation can’t undo work already started. If sending fails, retry the same assignment.
 
 Use **Copy reply** to copy just the answer. **New question** opens a blank draft with the same sources. SET checks which agents can answer. If a page changed or a source is unavailable, choose the sources again.
 

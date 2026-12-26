@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { ArrowRight, ChevronDown, RefreshCw } from 'lucide-react';
-import { api, ApiError } from '../../lib/api';
+import { ApiError } from '../../lib/api';
 import { uuid } from '../../lib/utils';
-import { action, active, sendAssignment, tomorrow, useAssignments, type Work } from './useAssignments';
+import { action, sendAssignment, tomorrow, useAssignments } from './useAssignments';
 import { useApp } from '../../stores/app';
-import { confirmDialog } from '../Confirm';
+import CancelAssignment from './CancelAssignment';
 import type { Connection } from './MyAccess';
 import { PickupChoice } from './AutomaticPickup';
 import WorkState from './WorkState';
@@ -119,22 +119,6 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment }: 
     } finally { lock(false); }
   }
 
-  async function cancel(item: Work) {
-    if (busy || !await confirmDialog({ title: 'Cancel this assignment?', body: item.summary,
-      confirmLabel: 'Cancel assignment', danger: true })) return;
-    lock(true);
-    warn('');
-    report('');
-    try {
-      await api.post('/v1/spaces/' + spaceId + '/tools/cancel_handoff', {
-        arguments: { id: item.id, version: item.version, note: 'Cancelled by the sender.' },
-      });
-      report('Assignment cancelled.');
-    } catch {
-      warn('Couldn’t confirm cancellation. Review the latest status before trying again.');
-    } finally { lock(false); refresh(); }
-  }
-
   if (sent) return <Navigate replace to={inbox + encodeURIComponent(sent)}/>;
   if (!open) return null;
   return <section aria-label="Assigned work" className="py-3">
@@ -198,7 +182,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment }: 
               <AssignmentDetails item={item} canPrompt={!!agent.canAssign} spaceId={spaceId} refresh={refresh}/>
               <div className="flex flex-wrap gap-x-5">
                 <Link className={action} to={inbox + encodeURIComponent(item.requestId)}>View in Inbox</Link>
-                {active(item) && <button type="button" className={action} disabled={busy} onClick={() => void cancel(item)}>Cancel assignment</button>}
+                <CancelAssignment item={item} spaceId={spaceId} refresh={refresh} disabled={busy}/>
               </div>
             </>}
           </li>)}

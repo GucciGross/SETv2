@@ -186,9 +186,12 @@ def exercise(browser, width, fixture):
         assert len(sent) == 3 and sent[1] == sent[2]
         expect(button('Copy agent prompt')).to_be_visible()
         expect(button('Copy question')).to_have_count(0)
+        button('Cancel assignment').click()
+        page.get_by_role('dialog').get_by_role('button', name='Keep assignment').click()
         state['answered'] = True
         button('Refresh reply').click()
         expect(main).to_contain_text('Inspect the bearings first.')
+        expect(button('Cancel assignment')).to_have_count(0)
         expect(main.get_by_role('link', name='View in Inbox')).to_have_attribute(
             'href', root + '/inbox?view=agents&requestId=' + sent[-1]['requestId'])
         shot('answer')

@@ -1,7 +1,8 @@
 import type { PoolClient } from 'pg';
+import { z } from 'zod';
 import { one, q } from '../db.js';
 import { questionSources, questionTools } from '../mcp/question-sources.js';
-import { actor, allowed, fail, tx, type Ctx } from './core.js';
+import { actor, allowed, fail, id, tx, type Ctx } from './core.js';
 
 const inboxReads = ['get_agent_inbox', 'get_handoff_history'];
 export const replyTools = ['accept_handoff', 'decline_handoff', 'complete_handoff'];
@@ -107,7 +108,32 @@ export async function watchPickup(c: Ctx, installationId: string | undefined) {
        AND creator IS NULL AND kind='handoff' AND state='pending'
      ORDER BY due_at NULLS LAST, created_at, id LIMIT 1`,
     [...params, current.pickup_id]);
-  return { ...target, enabled: true, items };
+  return { ...target, enabled: true, resultLinks: true, items };
+}
+
+// The listener may return IDs from a permitted shortcut, never a URL or
+// display label. Arbitrary answers, including model output, stay plain text.
+export const resultLinks = z.discriminatedUnion('tool', [
+  z.object({ tool: z.literal('list_my_tasks') }).strict(),
+  z.object({ tool: z.literal('list_pages'), pageIds: z.array(id).min(1).max(5)
+    .refine(ids => new Set(ids).size === ids.length) }).strict(),
+]);
+
+// One lookup for the open assignment or the visible history. Resolve the
+// approved title and edition again on every read. Omit stale IDs and URLs.
+export async function resolveResults(spaceId: string, rows: { id: string; results?: unknown }[]) {
+  const parsed = rows.map(row => ({ id: row.id, links: resultLinks.safeParse(row.results).data }));
+  const ids = parsed.flatMap(({ links }) => links?.tool === 'list_pages' ? links.pageIds : []);
+  const pages = ids.length ? await q<{ id: string; title: string; edition: string | null }>(
+    `SELECT id, title, edition_url AS edition FROM guidance_pages
+      WHERE space_id=$1 AND id=ANY($2::uuid[]) AND NOT is_template AND NOT superseded
+        AND (release_id IS NULL OR edition_url IS NOT NULL)`, [spaceId, ids]) : [];
+  return new Map(parsed.map(({ id, links }) => [id, links?.tool === 'list_pages'
+    ? { tool: links.tool, pages: links.pageIds.map(pageId => {
+        const page = pages.find(p => p.id === pageId);
+        return page ? { kind: 'page', ...page } : { kind: 'page', unavailable: true };
+      }) }
+    : links]));
 }
 
 // Serialize a claim against a member disabling pickup or an owner changing

@@ -1,19 +1,27 @@
 import { useState } from 'react';
 import { api, ApiError } from '../../lib/api';
 import { useApp } from '../../stores/app';
-import { Check, Copy, Radio } from 'lucide-react';
+import { ArrowRight, Check, Copy, FileText, Radio } from 'lucide-react';
+import { Link, useParams } from 'react-router-dom';
+import { selectionPath } from '../../lib/sourceQuestion';
+import GuideMark from '../onboarding/GuideMark';
 import courier from '../scenery/courier.png';
 import { useCopyText } from './useCopyText';
 import { active, type Work } from './useAssignments';
 import Snippet from './Snippet';
 import SelectedSources from './SelectedSources';
 
-function Delivered({ reply }: { reply: string }) {
-  const { code, status, copy } = useCopyText(reply);
+function Delivered({ reply, results }: { reply: string; results?: Work['results'] }) {
+  const { spaceId } = useParams();
+  const { code, details, status, copy } = useCopyText(reply);
+  const pages = results?.tool === 'list_pages' ? results.pages : undefined;
+  const tasks = results?.tool === 'list_my_tasks';
+  const original = <span ref={code} className="block select-text whitespace-pre-wrap" aria-live="polite">{reply}</span>;
   return <div className="mt-3 rounded-xl bg-set-panel2/70 px-4 pb-4 pt-1 leading-relaxed [overflow-wrap:anywhere]">
     <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2 border-b border-dashed border-set-border pb-1">
       <p className="inline-flex min-h-11 items-center gap-2 font-semibold">
-        <img src={courier} alt="" width={50} height={31} className="w-10 [image-rendering:pixelated]"/>
+        {pages || tasks ? <GuideMark goal={pages ? 'read' : 'tasks'}/> :
+          <img src={courier} alt="" width={50} height={31} className="w-10 [image-rendering:pixelated]"/>}
         Agent reply
       </p>
       <button type="button" className="inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline"
@@ -22,14 +30,36 @@ function Delivered({ reply }: { reply: string }) {
         <span aria-live="polite">{status === 'copied' ? 'Copied' : 'Copy reply'}</span>
       </button>
     </div>
-    <span ref={code} className="block select-text whitespace-pre-wrap" aria-live="polite">{reply}</span>
+    {spaceId && pages?.length ? <>
+      <ul aria-label="Pages found" className="divide-y divide-set-border" aria-live="polite">
+        {pages.map((page, i) => {
+          const path = page.kind === 'page' && selectionPath(spaceId, page);
+          return <li key={i}>{path && !page.unavailable
+            ? <Link to={path} className="group flex min-h-12 items-center gap-3 py-2 font-medium text-set-accent">
+              <FileText size={17} aria-hidden className="shrink-0"/>
+              <span className="group-hover:underline"><span className="sr-only">Page </span>
+                {page.title || 'Untitled'}{page.edition && ' · Current edition'}</span>
+              <ArrowRight size={16} aria-hidden className="ml-auto shrink-0"/>
+            </Link>
+            : <span className="block py-3 text-set-dim">Page unavailable</span>}</li>;
+        })}
+      </ul>
+      <details ref={details}>
+        <summary className="min-h-11 cursor-pointer py-3 text-set-dim">Original reply</summary>
+        {original}
+      </details>
+    </> : original}
+    {spaceId && tasks && <Link to={'/app/space/' + spaceId + '/tasks'}
+      className="mt-1 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
+      Open My Tasks <ArrowRight size={16} aria-hidden/>
+    </Link>}
     {status === 'manual' && <p className="mt-2 text-set-dim" role="status">Copy the selected reply manually.</p>}
   </div>;
 }
 
 export function AgentReply({ item }: { item: Work }) {
   if (!item.reply) return null;
-  if (item.state === 'completed') return <Delivered key={item.id + ':' + item.version} reply={item.reply}/>;
+  if (item.state === 'completed') return <Delivered key={item.id + ':' + item.version} reply={item.reply} results={item.results}/>;
   return <div className="mt-3 rounded-xl bg-set-panel2/70 px-4 py-3 leading-relaxed">
     <p className="font-semibold">{active(item) ? 'Agent update' : 'Agent reply'}</p>
     <p aria-live="polite" className="mt-1 whitespace-pre-wrap">{item.reply}</p>

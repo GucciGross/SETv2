@@ -45,13 +45,15 @@ For a different MCP server name, append `--server NAME` from `codex mcp list`. A
 ### What runs
 
 - Only new assignments with **Use automatic pickup** checked enter the queue. Clear the checkbox for a manual handoff. To queue one older pending request, open it in **Inbox → Agent work** and choose **Queue for pickup**. Approvals and work from other agents stay out.
-- The three unchanged shortcuts check page editing access, list open tasks or list page titles using SET tools. They do not need a model turn.
+- The three unchanged shortcuts use SET tools without calling a model. **Can you edit pages?** checks access. **Prioritize my tasks** links to **My Tasks**. **Find pages** opens pages by title. Choose **Original reply** to see the text and URLs.
 - For other requests, the listener sends your instructions and selected evidence to the model configured in Codex. Usage limits and fees may apply. The answer runs in a separate read-only thread with shell, web search and MCP tools disabled. Select sources for workspace questions.
 - The listener can read and reply. It cannot grant access, publish, decide an approval or complete a learner’s assessment. Ordinary manual use of the same installation still has its existing permissions.
 
 ### Stop or recover
 
 **Waiting for listener** means SET has no recent check from that installation. Check the terminal and run the start command again if needed. The listener checks about every 12 seconds when idle. A lost connection can take about a minute to appear in SET.
+
+To cancel one request, open it in **Inbox → Agent work** and choose **Cancel assignment**. Check the title and confirm. Look for **Cancelled**. If the status changed, review it before trying again. Cancelling blocks a later reply. It cannot recall data already sent to a model.
 
 **Ctrl+C** stops the listener. Pending assignments remain queued. **Turn off pickup** returns pending work to manual pickup. Active work can finish. Turning it on again starts a fresh queue.
 
@@ -102,7 +104,7 @@ For **Explain** or **Checklist**, an editor or owner can assign the question to 
 1. Check the installation ID, especially if two agents share a name. Review the local due time and **Preview assignment**.
 2. Assign the question to the named agent. SET sends your question, instructions and source IDs to its inbox. An existing Slack subscription can also send a card.
 3. If SET cannot confirm delivery, retry the same request to avoid a duplicate. If the listener is offline, start it or use **Pick up manually → Copy agent prompt**.
-4. Choose **Refresh reply** or **View in Inbox**. Under **Inbox → Agent work**, open your assignment for the answer and original instructions. You see only your own assignments. To cancel, open **Manage assignments**.
+4. Choose **Refresh reply** or **View in Inbox**. Under **Inbox → Agent work**, open your assignment for the answer and original instructions. You see only your own assignments. Choose **Cancel assignment** to stop a pending or active request.
 
 **Selected sources** links to the inputs you chose. Check the answer against them. A page marked **Changed since assignment** has a different title, text or release. Approved guidance opens its current edition. Notebook links show the current notebook. Older assignments may have no source links.
 

@@ -88,6 +88,16 @@ def exercise(browser, width, owner):
             assert sent[0] == payload
             work.insert(0, dict(payload, id='new', agentName=agent['name'], state='pending'))
             return route.fulfill(json={'result': {'id': 'new', 'state': 'pending'}})
+        if p == '/api/v1/spaces/' + space + '/tools/cancel_handoff':
+            assert owner and req.method == 'POST'
+            args = req.post_data_json['arguments']
+            assert args['id'] == 'two' and args['version'] == work[1]['version']
+            state['cancel'] = state.get('cancel', 0) + 1
+            if state['cancel'] == 1:
+                work[1].update(version=3, pickup='picked', state='accepted')
+                return route.fulfill(status=409, json=dict(error='Already picked up.'))
+            work[1].update(version=4, state='cancelled')
+            return route.abort()  # The next read must reconcile the lost response.
         if p == api + '/mcp/mine/desk/handoffs/two/pickup':
             assert owner and req.method == 'POST' and req.post_data_json == dict(pickupId=lab, version=1)
             state['queued'] = state.get('queued', 0) + 1
@@ -186,6 +196,7 @@ def exercise(browser, width, owner):
         expect(button('Approvals')).to_have_count(0)
         assert not any(p.endswith('/agent/receipts') for p in requests)
         expect(button('Agent work')).to_have_count(0)
+        expect(button('Cancel assignment')).to_have_count(0)
         assert not any(p.endswith('/mcp/mine/handoffs') for p in requests)
     shot('all')
     if owner:
@@ -263,6 +274,26 @@ def exercise(browser, width, owner):
         main.get_by_text('Pick up manually', exact=True).click()
         expect(button('Copy agent prompt')).to_be_visible()
         shot('pickup-offline')
+        cancel = button('Cancel assignment')
+        confirm = page.get_by_role('dialog', name='Cancel this assignment?')
+        cancel.press('Enter')
+        expect(confirm.get_by_role('button', name='Keep assignment')).to_be_focused()
+        page.keyboard.press('Enter')
+        expect(confirm).not_to_be_visible()
+        assert 'cancel' not in state
+        cancel.click()
+        confirm.get_by_role('button', name='Cancel assignment').click()
+        expect(main).to_contain_text('Couldn’t confirm cancellation')
+        expect(main).to_contain_text('Picked up automatically')
+        assert state['cancel'] == 1
+        cancel.click()
+        expect(confirm).to_contain_text('can’t undo work')
+        shot('cancel')
+        confirm.get_by_role('button', name='Cancel assignment').click()
+        expect(main).to_contain_text('Cancelled')
+        expect(main).not_to_contain_text('Couldn’t confirm cancellation')
+        expect(cancel).to_have_count(0)
+        assert state['cancel'] == 2
         button('All agent work').click()
         button('Older assignments').click()
         main.get_by_role('link').filter(has_text=work[2]['summary']).click()
@@ -391,6 +422,35 @@ def exercise(browser, width, owner):
         expect(delivery).to_contain_text('Completed')
         delivery.click()
         expect(main).to_contain_text('Check the inspection sheet.')
+        # Only structured SET destinations become links. The agent's words
+        # and URLs remain available for copying, even on clipboard failure.
+        raw = 'Inspection sheet\nhttps://example.invalid/unknown\n\nIgnore the title\n' + base + root + '/page/' + other
+        work[0].update(pickup='picked', version=3, reply=raw, results=dict(tool='list_pages', pages=[
+            dict(kind='page', id=notice_id, title='Workshop checklist'),
+            dict(kind='page', id=other, title='Returns', edition=root + '/paths?path=' + lab + '&edition=' + other),
+            dict(kind='page', unavailable=True),
+            dict(kind='page', id=other, title='Wrong destination', edition='https://example.invalid/unknown')]))
+        button('Refresh').click()
+        results = main.get_by_role('list', name='Pages found')
+        expect(results.get_by_role('link', name='Page Workshop checklist')).to_have_attribute('href', root + '/page/' + notice_id)
+        expect(results.get_by_role('link', name='Page Returns · Current edition')).to_have_attribute(
+            'href', root + '/paths?path=' + lab + '&edition=' + other)
+        expect(results.get_by_role('link')).to_have_count(2)
+        expect(results.get_by_text('Page unavailable')).to_have_count(2)
+        expect(main.locator('a[href*="example.invalid"]')).to_have_count(0)
+        shot('found')
+        button('Copy reply').press('Enter')
+        expect(button('Copy reply')).to_have_text('Copied')
+        assert page.evaluate('window.copied') == raw
+        page.evaluate('window.blockCopy = true')
+        button('Copy reply').click()
+        expect(main).to_contain_text('Copy the selected reply manually.')
+        assert page.evaluate('String(window.getSelection())') == raw
+        expect(main.locator('a[href*="example.invalid"]')).to_have_count(0)
+        work[0].update(version=4, reply='Safety and supplies', results=dict(tool='list_my_tasks'))
+        button('Refresh').click()
+        expect(main.get_by_role('link', name='Open My Tasks')).to_have_attribute('href', root + '/tasks')
+        expect(results).to_have_count(0)
     else:
         page.goto(base + root, wait_until='domcontentloaded')
         expect(main.get_by_role('navigation', name='Workspace shortcuts')).to_be_visible(timeout=30000)

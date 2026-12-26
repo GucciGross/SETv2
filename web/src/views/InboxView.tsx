@@ -18,6 +18,7 @@ import { labels, useLiveApproval } from '../components/copilot/ApprovalWatcher';
 import AgentWizard from '../components/connections/AgentWizard';
 import { useConnections } from '../components/connections/MyAccess';
 import AssignmentDetails from '../components/connections/AssignmentDetails';
+import CancelAssignment from '../components/connections/CancelAssignment';
 import WorkState from '../components/connections/WorkState';
 import { AgentDesk } from '../components/scenery/AgentDesk';
 import { active, type Work, type InboxWork } from '../components/connections/useAssignments';
@@ -230,7 +231,10 @@ function Inbox({ space }: { space: Space }) {
       </AgentDesk>
       <h2 className="mt-5 text-xl font-semibold leading-snug tracking-tight">{selected.summary}</h2>
       <AssignmentDetails item={selected} canPrompt={!!selected.canAssign} agent={selected.agentId} spaceId={id} refresh={work.reload}/>
-      {active(selected) && <p className="mt-2 text-sm text-set-dim">Due {time(selected.dueAt)}</p>}
+      <div className="flex flex-wrap items-center gap-x-5">
+        {active(selected) && <p className="text-sm text-set-dim">Due {time(selected.dueAt)}</p>}
+        <CancelAssignment key={selected.id} item={selected} spaceId={id} refresh={work.reload}/>
+      </div>
       <div className="mt-1 flex flex-wrap gap-x-5">
         <button type="button" className={link} onClick={() => switchView('Agent work')}>All agent work</button>
         <Link className={link} to={base + '/settings?tab=mcp&connect=agents&assigned=' + selected.agentId}>

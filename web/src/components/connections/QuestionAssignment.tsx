@@ -8,6 +8,7 @@ import type { Assignee, QuestionSource } from '../../lib/sourceQuestion';
 import { PickupChoice } from './AutomaticPickup';
 import { action, active, sendAssignment, tomorrow, useAssignments } from './useAssignments';
 import { AgentPrompt, AgentReply } from './AssignmentDetails';
+import CancelAssignment from './CancelAssignment';
 import WorkState from './WorkState';
 import SelectedSources from './SelectedSources';
 
@@ -109,6 +110,7 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
           <RefreshCw size={14} aria-hidden /> Refresh reply
         </button>}
         <Link className={action} to={`/app/space/${spaceId}/inbox?view=agents&requestId=${attempt.payload.requestId}`}>View in Inbox</Link>
+        {item && !history.offline && <CancelAssignment key={item.id} item={item} spaceId={spaceId} refresh={history.refresh}/>}
         {item && <button type="button" className="min-h-11 text-set-dim hover:underline" onClick={() => {
           track(undefined); setUncertain(false); schedule(tomorrow());
         }}>New assignment</button>}

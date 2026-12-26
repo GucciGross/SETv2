@@ -11,6 +11,7 @@ export type Work = {
   id: string; requestId: string; summary: string; instructions: string; dueAt: string;
   agentId: string; queueId?: string;
   pickup?: 'queued' | 'waiting' | 'picked' | null;
+  results?: { tool: 'list_pages'; pages: Selection[] } | { tool: 'list_my_tasks' };
   version: number; state: keyof typeof states; reply: string | null; request: string; canAssign?: boolean; links?: Selection[];
 };
 export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId'> & {

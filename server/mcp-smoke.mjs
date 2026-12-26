@@ -384,6 +384,8 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('only the addressed installation can respond, even for the same user',
     (await call('accept_handoff', answer)).isError && (await narrow('cancel_handoff', answer)).isError);
   const picked = (await narrow('accept_handoff', answer)).structuredContent;
+  check('a manual assignment cannot add shortcut links',
+    (await narrow('complete_handoff', { ...answer, version: picked.version, results: { tool: 'list_my_tasks' } })).isError);
   const completed = await narrow('complete_handoff', { ...answer, version: picked.version, note: home.title });
   check('the reply reaches the sponsor and a stale response cannot overwrite it',
     completed.structuredContent.state === 'completed' &&
@@ -490,6 +492,33 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('automatic results use the existing sponsor inbox and audit trail',
     receipt.pickup === 'picked' && receipt.state === 'completed' && receipt.reply === home.title &&
     !(await inbox('?preview=1')).json.items.some(i => 'pickup' in i));
+  const foundPage = (await http('POST', '/pages', { spaceId: team.id, title: 'Shelf locations', markdown: 'Desk A' })).json.page;
+  const elsewhereSpace = (await http('POST', '/spaces', { name: 'Other practice library' })).json.space;
+  const otherPage = (await http('POST', '/pages', { spaceId: elsewhereSpace.id, title: 'Unrelated title', markdown: 'Desk B' })).json.page;
+  const findRequest = { ...direct(enabled.id), questionSources: undefined, instructions: 'Find the library pages.' };
+  await send(findRequest);
+  const linkClaim = (await acceptNext((await watch()).items[0])).structuredContent;
+  const found = { tool: 'list_pages', pageIds: [foundPage.id, otherPage.id] };
+  const finishWith = results => narrow('complete_handoff', {
+    id: linkClaim.id, version: linkClaim.version, note: 'Shelf locations', results,
+  });
+  check('result links require permission to list the pages', signal.resultLinks && (await finishWith(found)).isError);
+  await restrict([...sourceTools, 'list_pages']);
+  check('results reject destinations, duplicate pages, and unauthorized tools',
+    (await finishWith({ ...found, url: 'https://example.invalid/' })).isError &&
+    (await finishWith({ ...found, pageIds: [home.id, home.id] })).isError &&
+    (await finishWith({ tool: 'list_my_tasks' })).isError);
+  await finishWith(found);
+  const resolved = async () => (await byRequest(target, findRequest.requestId))[0].results?.pages;
+  const listed = await resolved();
+  check('current titles come from SET, stay workspace-scoped and remain off the preview',
+    listed?.[0].id === foundPage.id && listed[0].title === foundPage.title && listed[1].unavailable &&
+    !('id' in listed[1]) && !('title' in listed[1]) &&
+    (await history(target)).some(r => r.id === linkClaim.id && r.results.pages.length === 2) &&
+    !(await inbox('?preview=1')).json.items.some(i => 'results' in i));
+  await http('DELETE', '/pages/' + foundPage.id);
+  check('deleted pages lose their result destination', (await resolved()).every(p => p.unavailable && !p.id));
+  await restrict(sourceTools);
   const revoked = direct(enabled.id);
   await send(revoked);
   const offered = (await watch()).items[0];

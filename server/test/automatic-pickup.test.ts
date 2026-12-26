@@ -11,7 +11,7 @@ const grant = {
   id: agentId, workspaceId, canReceiveHandoffs: true, canEditPages: false, pickupEnabled: true,
   autoPickup: { arguments: { view: 'auto_pickup', installationId: agentId } },
 };
-const offer = { installationId: agentId, workspaceId, enabled: true, items: [{ id, version: 1 }] };
+const offer = { installationId: agentId, workspaceId, enabled: true, resultLinks: true, items: [{ id, version: 1 }] };
 const work = {
   id, kind: 'handoff', creator: null, state: 'accepted', sponsor: user, recipient: user, agent: agentId,
   version: 2, summary: 'Compare · What comes first?', pickedAt: new Date().toISOString(), sourcesCurrent: true,
@@ -126,11 +126,28 @@ test('built-in assignments use actual permitted reads without a model, edits tak
     assert.equal(c.inputs.length, 0);
     assert.match(c.replies[0].note, [/can’t edit pages/, /First.*\n.*Later/, /Root\nhttps:\/\/library.example\/app\/space/][i]);
     assert.doesNotMatch(c.replies[0].note, /Done|Child/);
+    assert.deepEqual(c.replies[0].results, [undefined, { tool: 'list_my_tasks' },
+      { tool: 'list_pages', pageIds: [page.id] }][i]);
   }
   const edited = client({ instructions: shortcuts[2] + ' Also draft an outline.', questionSources: [] });
   await runOnce(edited, session);
   assert.equal(edited.inputs.length, 1);
   assert.ok(!edited.calls.includes('list_pages'));
+});
+
+test('only built-in shortcuts can attach results, and only on a compatible server', async () => {
+  const legacy = client({ instructions: shortcuts[2] }, {
+    get_agent_inbox: { ...offer, resultLinks: undefined },
+    list_pages: { pages: [{ id: page.id, title: 'Access' }] },
+  });
+  const empty = client({ instructions: shortcuts[2] }, { list_pages: { pages: [] } });
+  const model = client(question, { answer: { ...answer, results: { tool: 'list_pages', pageIds: [page.id] } } });
+  for (const c of [legacy, empty, model]) {
+    assert.equal(await runOnce(c, session), 'completed');
+    assert.ok(!('results' in c.replies[0]));
+  }
+  assert.match(legacy.replies[0].note, /Access\nhttps:/);
+  assert.match(empty.replies[0].note, /No top-level pages/);
 });
 
 test('cancellation during a read skips work without stopping the listener', async () => {

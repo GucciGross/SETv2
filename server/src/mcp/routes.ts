@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { mcpActor } from './actor.js';
 import { readGuidance } from '../intelligence/guidance.js';
 import { procedureInstructions } from '../agents/procedures.js';
-import { acceptsMcpWork, assignmentTools, permitsPickup, pickupState, queuePickup, replyTools, setPickup } from '../operations/pickup.js';
+import { acceptsMcpWork, assignmentTools, permitsPickup, pickupState, queuePickup, replyTools, resolveResults, setPickup } from '../operations/pickup.js';
 import { refSchema, questionSources, questionTools, resolveQuestionSources, questionLinks, type Ref } from './question-sources.js';
 import { assignmentLookup, promptInfo, starterPrompts, starters, workPrompt, workRequest } from './starters.js';
 import { nextLearningStep, stepPrompt, stepToolName } from '../team/next-learning.js';
@@ -165,6 +165,8 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         if ((poll || (replyTools.includes(name) && args.automatic)) &&
             (!canTakeWork(auth) || !canRun(auth, 'get_agent_permissions')))
           throw new Error('Pickup requires Read and reply access, permission checks and the assignment tools.');
+        if (name === 'complete_handoff' && args.results && !canRun(auth, args.results.tool))
+          throw new Error('This connection cannot return links from that tool.');
         const output = await mcpActor.run({
           tokenId:auth.tokenId,id: auth.agentId, name: auth.agentName, tool: name, userId: auth.userId, spaceId: auth.spaceId,
         }, () => tool.run(args, { userId: auth.userId, spaceId: auth.spaceId, role: auth.role, server: req.server, request: req }));
@@ -721,7 +723,7 @@ export async function mcpRoutes(app: FastifyInstance) {
       `SELECT w.id, w.summary, w.state, w.version, w.due_at AS "dueAt", w.request_id AS "requestId",
               w.updated_at AS "updatedAt", a.id AS "agentId", coalesce(a.label,c.client_name,'MCP client') AS "agentName",
               ${summaryOnly ? 'NULL AS instructions, NULL AS reply, NULL AS grants, NULL AS refs, NULL AS versions' : `
-              w.detail->>'instructions' AS instructions,
+              w.detail->>'instructions' AS instructions, w.detail->'results' AS results,
               CASE WHEN w.picked_at IS NOT NULL THEN 'picked'
                    WHEN w.state='pending' AND w.pickup_id=a.pickup_id THEN
                      CASE WHEN a.pickup_seen_at > now()-interval '45 seconds' THEN 'queued' ELSE 'waiting' END
@@ -745,9 +747,11 @@ export async function mcpRoutes(app: FastifyInstance) {
     // opened question. Older assignments without structured sources keep working.
     const links = requestId && !summaryOnly && rows[0]?.refs
       ? await questionLinks(spaceId, rows[0].refs, rows[0].versions) : undefined;
+    const visible = rows.slice(0, limit);
+    const resolved = visible.some(row => row.results) ? await resolveResults(spaceId, visible) : undefined;
     return {
-      items: rows.slice(0, limit).map(({ grants, policy, allowed_tools, review_tools, instructions, reply, refs, versions,
-        pickup, queueId, ...work }) => {
+      items: visible.map(({ grants, policy, allowed_tools, review_tools, instructions, reply, refs, versions,
+        pickup, queueId, results, ...work }) => {
         if (summaryOnly) return work;
         const agent = { policy, allowed_tools, review_tools };
         const canAssign = !!(config.mcpEnabled && role && grants?.some((scope: string) =>
@@ -755,7 +759,7 @@ export async function mcpRoutes(app: FastifyInstance) {
         const canPickUp = canAssign && grants.some((scope: string) => permitsPickup(agent, scope) &&
           questionTools(refs ?? []).every(name => allowed(agent, name, true)));
         return {
-          ...work, instructions, reply, links, request: workRequest(work.id, work.agentId), canAssign,
+          ...work, instructions, reply, links, results: resolved?.get(work.id), request: workRequest(work.id, work.agentId), canAssign,
           pickup: pickup === 'picked' || canPickUp ? pickup : null,
           ...(queueId && canPickUp && !links?.some(s => 'unavailable' in s || ('changed' in s && s.changed)) && { queueId }),
         };
