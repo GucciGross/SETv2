@@ -12,7 +12,9 @@ SET keeps pages, source documents and training in workspaces. Choose your team�
 | Write a guide | **Pages → New page** |
 | Organize source files | **Notebooks** |
 | Turn a guide into practice | **H5P Studio** or **Learning Paths → Import training** |
-| Connect an agent or script | **Connections → Agents** or **API** |
+| Get a reply in Inbox | **Quick guide → Use the SET agent** |
+| Connect an app | **Quick guide → Connect an MCP app** |
+| Connect a script | **Quick guide → Set up an API key** |
 | Replay onboarding | **Quick guide → Replay tour** |
 
 Use **Ctrl+K** or **⌘ K** to find pages and commands. For optional tools, switch to **Studio**. Workspace permissions determine what you can open.

@@ -33,6 +33,8 @@ If the option is missing, check the workspace role and the scopes at the direct 
 
 ## Automatic pickup
 
+In **Quick guide**, choose **Use the SET agent** for background replies. **Connect an MCP app** opens your client setup. **Set up an API key** opens the Content API. The guide shows only the options available to your workspace role.
+
 Editors and owners with MCP access can get replies while the browser is closed. The SET server must stay online. If you host SET on your laptop, keep that computer awake.
 
 1. Open **Home → Assign to agent**. If you already have an app, choose **Connect another agent**.

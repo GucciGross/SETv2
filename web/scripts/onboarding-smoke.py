@@ -111,7 +111,9 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
                 {'kind': 'lmstudio', 'baseUrl': 'http://localhost:1234', 'models': ['chat-local']},
             ]})
         if path == f'/api/spaces/{space}/mcp/mine':
-            return route.fulfill(json=dict(mcpEnabled=True, connections=[]))
+            # The SET path must not select a read-only MCP app, and vice versa.
+            connected = [dict(id='app', name='External reader', mcpScope='mcp:read')] if flow == 'assign' else []
+            return route.fulfill(json=dict(mcpEnabled=True, connections=connected, background=dict(canUseAI=False)))
         if path == '/api/codex/capabilities':
             return route.fulfill(json={'available': available, 'personalOnly': True, 'deploymentMode': 'self-hosted'})
         if path == '/api/codex/account':
@@ -153,13 +155,14 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
     if flow in ('guide', 'bot', 'manager', 'assign'):
         if flow == 'guide':
             expect(dialog.get_by_text('Write a page', exact=True)).to_be_visible()
-            expect(button('Assign to agent')).to_be_visible()
+            expect(button('Use the SET agent')).to_be_visible()
             dialog.get_by_label('Choose workspace').select_option(space)
-            expect(button('Assign to agent')).to_have_count(0)
+            expect(button('Use the SET agent')).to_have_count(0)
             expect(dialog.get_by_text('Read a page', exact=True)).to_be_visible()
             expect(dialog.get_by_text('Write a page', exact=True)).to_have_count(0)
             expect(dialog.get_by_text('Create training', exact=True)).to_have_count(0)
-            expect(dialog.get_by_text('Connect an agent or script', exact=True)).to_be_in_viewport()
+            expect(button('Connect an MCP app')).to_be_in_viewport()
+            expect(button('Set up an API key')).to_be_in_viewport()
             expect(dialog.get_by_text('My Tasks → Inbox → Home', exact=True)).to_have_count(0)
             if folder := os.environ.get('SET_DESIGN_SCREENSHOTS'):
                 Path(folder).mkdir(parents=True, exist_ok=True)
@@ -203,19 +206,22 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             expect(steps).to_have_count(0)
             assert len(writes) == 2
         elif flow == 'assign':
-            expect(button('Assign to agent')).to_be_in_viewport()
+            expect(button('Use the SET agent')).to_be_in_viewport()
             if folder := os.environ.get('SET_DESIGN_SCREENSHOTS'):
                 Path(folder).mkdir(parents=True, exist_ok=True)
                 page.screenshot(path=str(Path(folder) / 'assign-guide.png'), animations='disabled')
-            choose('Assign to agent')
-            expect(page).to_have_url(f'{base}/app/space/{space}/inbox?view=agents&new=1')
+            choose('Use the SET agent')
+            expect(page).to_have_url(f'{base}/app/space/{space}/inbox?view=agents&new=1&setup=set')
             steps = page.get_by_role('complementary', name='Step-by-step guide')
-            expect(steps).to_contain_text('Read and reply')
-            expect(steps).to_contain_text('Automatic pickup')
-            expect(steps).to_contain_text('Run in SET')
+            expect(steps).to_contain_text('Inbox updates')
             expect(steps.get_by_role('link')).to_have_count(0)
-            expect(page.get_by_role('region', name='Connect an agent')).to_be_visible()
-            expect(page.get_by_role('button', name='Try again', exact=True)).to_be_visible()
+            expect(page.get_by_role('region', name='SET agent', exact=True)).to_be_visible()
+            expect(page.get_by_role('button', name='Connect SET agent', exact=True)).to_be_visible()
+            expect(page.get_by_text('External reader', exact=True)).to_have_count(0)
+            expect(page.get_by_role('button', name='Copy setup request')).to_have_count(0)
+            page.get_by_role('link', name='All agents', exact=True).click()
+            expect(steps).to_have_count(0)
+            expect(page.get_by_text('External reader', exact=True).first).to_be_visible()
             assert writes == [('PUT', welcome, {'welcomed': True})]
         elif flow == 'manager':
             expect(dialog.get_by_text('Write a page', exact=True)).to_have_count(0)
@@ -259,7 +265,8 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
     expect(dialog.get_by_role('heading', name='AI setup')).to_be_focused()
     expect(dialog.get_by_text('Checking ChatGPT availability…')).to_be_hidden()
     expect(button('Continue without AI')).to_be_visible()
-    expect(button('Connect an agent')).to_have_count(int(flow != 'chat-only'))
+    expect(button('Connect an MCP app')).to_have_count(int(flow != 'chat-only'))
+    expect(button('Use the SET agent')).to_have_count(int(role != 'viewer'))
     expect(button('Sign in with ChatGPT')).to_have_count(int(available))
     expect(button('Use a local model')).to_have_count(int(role != 'viewer'))
     expect(dialog.get_by_role('button', name=re.compile(r'SET Cloud|API key|install', re.I))).to_have_count(0)
@@ -269,12 +276,12 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
     assert f'/api/spaces/{space}/intelligence/models' not in reads
 
     if flow == 'agent':
-        expect(button('Connect an agent')).to_have_accessible_description(re.compile('Codex CLI.*MCP'))
+        expect(button('Connect an MCP app')).to_have_accessible_description(re.compile('Codex CLI.*MCP'))
         if folder := os.environ.get('SET_DESIGN_SCREENSHOTS'):
             Path(folder).mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(Path(folder) / 'ai-options-320.png'), animations='disabled')
-        choose('Connect an agent')
-        page.wait_for_url(f'**/app/space/{space}/settings?tab=mcp')
+        choose('Connect an MCP app')
+        page.wait_for_url(f'**/app/space/{space}/settings?tab=mcp&setup=app')
         expect(page.get_by_role('region', name='Connect an agent')).to_be_visible()
         expect(page.get_by_role('complementary', name='Step-by-step guide')).to_have_count(0)
     elif flow == 'cancel':

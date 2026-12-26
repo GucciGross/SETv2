@@ -11,7 +11,7 @@ describe('Quick guide destinations', () => {
     expect(ids()).toEqual(['tasks', 'read', 'study', 'access']);
     expect(ids({ permissions: ['pages', 'contentApi'] }, false)).toEqual(['tasks', 'write', 'notebooks', 'api']);
     expect(ids({ procedureManager: true, permissions: ['mcpUse'] })).toEqual(['tasks', 'manage', 'read', 'agent']);
-    expect(ids({ role: 'owner' }, false)).toEqual(['tasks', 'write', 'enable', 'agent', 'assign']);
+    expect(ids({ role: 'owner' }, false)).toEqual(['tasks', 'write', 'enable', 'assign', 'agent', 'api']);
     expect(ids({ role: 'editor' })).toEqual(['tasks', 'write', 'train', 'access']);
   });
 
@@ -19,14 +19,15 @@ describe('Quick guide destinations', () => {
     const access = { permissions: ['mcpUse'] };
     const goals = guideGoals({ ...member, ...access, role: 'editor' }, true);
     const assign = goals.find(g => g.id === 'assign')!.steps;
-    expect(assign[0].to).toBe('/inbox?view=agents&new=1');
-    expect(assign[0].hint).toContain('Automatic pickup');
-    expect(assign[0].hint).toContain('Run in SET');
+    expect(assign[0].to).toBe('/inbox?view=agents&new=1&setup=set');
+    expect(assign[0].hint).toContain('Inbox updates');
+    expect(goals.find(g => g.id === 'api')).toBeUndefined();
     expect(assign[0].hint).not.toContain('listener');
     expect(goals.find(g => g.id === 'agent')!.steps[2].hint).toContain('Automatic pickup');
     const viewer = guideGoals({ ...member, ...access }, true);
     expect(viewer.find(g => g.id === 'agent')!.steps[2].hint).not.toContain('Automatic pickup');
-    expect(activeGuideStep(assign, '/inbox', '?view=agents&new=1')).toBe(0);
+    expect(activeGuideStep(assign, '/inbox', '?view=agents&new=1&setup=set')).toBe(0);
+    expect(activeGuideStep(assign, '/inbox', '?view=agents&new=1')).toBe(-1);
     expect(activeGuideStep(assign, '/inbox', '?view=agents&requestId=receipt')).toBe(1);
     expect(activeGuideStep(assign, '/inbox', '?view=agents')).toBe(1);
     expect(activeGuideStep(assign, '/inbox', '?view=unread')).toBe(-1);
@@ -35,16 +36,30 @@ describe('Quick guide destinations', () => {
     expect(ids({ role: 'editor', permissions: ['contentApi'] })).not.toContain('assign');
   });
 
+  it('keeps SET, MCP and API setup separate for the same member and workspace', () => {
+    const options = guideGoals({ ...member, permissions: ['mcpUse', 'contentApi'], role: 'editor' }, false);
+    const targets = options.slice(-3).map(goal => goal.steps[0].to);
+    expect(targets).toEqual(['/inbox?view=agents&new=1&setup=set', '/settings?tab=mcp&setup=app', '/settings?tab=mcp&connect=api']);
+    for (const goal of options.slice(-3)) {
+      expect(activeGuideStep(goal.steps, '/settings', '?tab=mcp&connect=access')).toBe(goal.id === 'assign' ? 2 : 1);
+      for (const path of targets) {
+        const [name, query] = path.split('?');
+        expect(activeGuideStep(goal.steps, name, '?' + query)).toBe(path === goal.steps[0].to ? 0 : -1);
+      }
+    }
+  });
+
   it('matches only the intended view and stops on an unrelated route', () => {
     const goals = guideGoals({ ...member, role: 'owner' }, true);
     const connect = goals.find(g => g.id === 'agent')!.steps;
-    expect(activeGuideStep(connect, '/settings', '?tab=mcp')).toBe(0);
+    expect(activeGuideStep(connect, '/settings', '?tab=mcp&setup=app')).toBe(0);
+    expect(activeGuideStep(connect, '/settings', '?tab=mcp')).toBe(-1);
     expect(activeGuideStep(connect, '/settings', '?connect=access&tab=mcp')).toBe(1);
-    expect(activeGuideStep(connect, '/settings', '?connect=agents&tab=mcp')).toBe(2);
+    expect(activeGuideStep(connect, '/settings', '?connect=agents&tab=mcp&setup=app')).toBe(2);
     expect(connect[2].title).toBe('Try a task');
     expect(activeGuideStep(connect, '/settings', '?connect=api&tab=mcp')).toBe(-1);
     const agentOnly = guideGoals({ ...member, permissions: ['mcpUse'] }, true);
-    expect(agentOnly.find(g => g.id === 'agent')?.label).toBe('Connect an agent');
+    expect(agentOnly.find(g => g.id === 'agent')?.label).toBe('Connect an MCP app');
     expect(activeGuideStep(connect, '/settings', '?tab=surfaces')).toBe(-1);
     const training = goals.find(g => g.id === 'train')!.steps;
     expect(activeGuideStep(training, '/paths', '?import')).toBe(0);

@@ -21,9 +21,9 @@ export function guideGoals(space: Space, paths: boolean): GuideGoal[] {
     : 'Open a task to see its page. Check Inbox for updates.' };
   const alignment = { title: 'Team follow-up', to: '/paths?alignment', hint: 'Choose an approved procedure to see who needs follow-up.' };
   const access = { title: 'My access', to: '/settings?tab=mcp&connect=access', hint: 'Match the installation ID in your app. Disconnect apps you no longer use.' };
-  const tryTask = { title: 'Try a task', to: '/settings?tab=mcp&connect=agents', hint: hasAgentWork(space)
-    ? 'Try Find pages. For a connected app, choose Automatic pickup → Run in SET.'
-    : 'Choose a task and paste its request into your agent. Check the result in that app.' };
+  const tryTask = { title: 'Try a task', to: '/settings?tab=mcp&connect=agents&setup=app', hint: hasAgentWork(space)
+    ? 'For a Read and reply app, choose Automatic pickup → Run in SET to get replies in your Inbox.'
+    : 'Choose a task and send its request to your app. Check the result there.' };
   const list: GuideGoal[] = [{ id: 'tasks', label: 'Find my work', steps: [tasks, inbox, home] }];
   if (paths && space.procedureManager) list.push({ id: 'manage', label: 'Team follow-up', steps: [alignment, inbox, home] });
   if (editor || can('pages')) list.push({ id: 'write', label: 'Write a page', steps: [
@@ -47,22 +47,22 @@ export function guideGoals(space: Space, paths: boolean): GuideGoal[] {
       inbox, home,
     ] } : { id: 'notebooks', label: 'Explore notebooks', steps: [books, read, home] });
   }
-  if (canUseMcp(space)) list.push({ id: 'agent', label: !space.permissions || can('contentApi') ? 'Connect an agent or script' : 'Connect an agent', steps: [
-    { title: 'Connections & MCP', to: '/settings?tab=mcp', hint: hasAgentWork(space)
-      ? 'Pick a first task for the SET agent or choose Connect an MCP app for your own client.'
-      : 'Choose your app under Setup method. Check the workspace and sign in yourself.' },
+  if (hasAgentWork(space)) list.push({ id: 'assign', label: 'Use the SET agent', steps: [
+    { title: 'Use the SET agent', to: agentTaskPath + '&setup=set', hint: 'Choose a task. Turn on Inbox updates to follow changes.' },
+    { title: 'Agent work', to: '/inbox?view=agents', hint: 'Open a reply to save it or follow changes.' },
+    { title: 'My access', to: access.to, hint: 'Review what the SET agent can do. You can disconnect it here.' },
+  ] });
+  const app = canUseMcp(space);
+  const script = !space.permissions || can('contentApi');
+  if (app) list.push({ id: 'agent', label: 'Connect an MCP app', steps: [
+    { title: 'Connections & MCP', to: '/settings?tab=mcp&setup=app', hint: 'Choose your app under Setup method. Check the workspace and sign in yourself.' },
     access, tryTask,
   ] });
-  else if (can('contentApi')) list.push({ id: 'api', label: 'Connect a script', steps: [
+  if (script) list.push({ id: 'api', label: 'Set up an API key', steps: [
     { title: 'Content API', to: '/settings?tab=mcp&connect=api', hint: 'Limit the key to one task. Store it privately and test a read first.' },
-    access, home,
+    { title: 'My access', to: access.to, hint: 'Check the key’s tools and expiry. Revoke unused keys.' }, home,
   ] });
-  else list.push({ id: 'access', label: 'Review connected apps', steps: [access, inbox, home] });
-  if (hasAgentWork(space)) list.push({ id: 'assign', label: 'Assign to agent', steps: [
-    { title: 'Assign to agent', to: agentTaskPath, hint: 'Pick a first task and choose Connect and run. For a Read and reply connection, choose Automatic pickup → Run in SET.' },
-    { title: 'Agent work', to: '/inbox?view=agents', hint: 'Open an assignment to read the reply or cancel it.' },
-    access,
-  ] });
+  if (!app && !script) list.push({ id: 'access', label: 'Review connected apps', steps: [access, inbox, home] });
   return list;
 }
 

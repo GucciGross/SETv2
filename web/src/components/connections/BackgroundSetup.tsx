@@ -40,7 +40,7 @@ const starters = {
 } as const;
 
 export default function BackgroundSetup({ spaceId, background, connected, onExternal }: {
-  spaceId: string; background: Background; connected: (id: string) => void; onExternal: () => void;
+  spaceId: string; background: Background; connected: (id: string) => void; onExternal?: () => void;
 }) {
   const paths = useApp(s => s.surfaces.paths);
   const navigate = useNavigate();
@@ -136,9 +136,9 @@ export default function BackgroundSetup({ spaceId, background, connected, onExte
             {busy ? 'Connecting…' : !tool ? 'Connect SET agent' : canWatch && watch ? 'Connect and watch' : 'Connect and run'}
             <ArrowRight size={16} aria-hidden/>
           </button>
-          <button type="button" onClick={onExternal} className="inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
+          {onExternal && <button type="button" onClick={onExternal} className="inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
             <Plug size={16} aria-hidden/>Connect an MCP app
-          </button>
+          </button>}
         </div>
       </fieldset>
     </form>

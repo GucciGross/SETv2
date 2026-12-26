@@ -1,16 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, GraduationCap, HardDrive, MessageCircle, Plug, Users, Wrench } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Brain, Check, ChevronRight, GraduationCap, HardDrive, MessageCircle, Plug, Send, Users, Wrench } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useApiResource } from '../../lib/useApiResource';
 import { useApp, type Space, type User } from '../../stores/app';
-import { canUseMcp } from '../../lib/workspaceNavigation';
 import { startTour } from '../../lib/tour';
 import { toast } from '../Toast';
 import QuickGuide from './QuickGuide';
 import { setGuideGoal } from './GuideSteps';
-import type { GuideGoal } from '../../lib/guideGoals';
+import { guideGoals, type GuideGoal } from '../../lib/guideGoals';
 import CodexSettings from '../copilot/CodexSettings';
 import LocalSetup from './LocalSetup';
 
@@ -106,10 +105,11 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
   const heading = 'set-display text-[1.75rem] sm:text-[2rem] focus:outline-none';
   const choice = 'group flex w-full items-center gap-3 rounded-xl border border-set-border p-3.5 text-left motion-safe:transition-colors hover:border-set-accent/70 hover:bg-set-panel2/60';
   const options = [
-    ...(canUseMcp(space) ? [{
-      icon: Plug, name: 'Connect an agent', detail: 'Codex CLI, Claude Code or another MCP app.',
-      action: () => { goal.current = guided ? 'agent' : undefined; void finish(picked, '/settings?tab=mcp'); },
-    }] : []),
+    ...guideGoals(space, false).filter(g => g.id === 'assign' || g.id === 'agent').map(g => ({
+      icon: g.id === 'assign' ? Send : Plug, name: g.label,
+      detail: g.id === 'assign' ? 'Built-in tasks run without a model.' : 'Codex CLI, Claude Code or another MCP app.',
+      action: () => { goal.current = guided ? g.id : undefined; void finish(picked, g.steps[0].to); },
+    })),
     ...(personal ? [{ icon: MessageCircle, name: 'Sign in with ChatGPT', detail: 'Use Codex in SET Copilot.', action: () => setStep('chatgpt') }] : []),
     ...(canEdit ? [{ icon: HardDrive, name: 'Use a local model', detail: role === 'owner'
       ? 'Search, practice games or workspace chat.'

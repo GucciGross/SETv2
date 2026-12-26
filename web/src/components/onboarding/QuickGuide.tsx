@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Bot, ChevronRight, Compass, Settings2, X } from 'lucide-react';
+import { ArrowRight, BookOpen, Bot, ChevronRight, Compass, KeyRound, Plug, Settings2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, type Space, type User } from '../../stores/app';
@@ -37,6 +37,8 @@ export default function QuickGuide({ user, space, guided, setGuided, onSetup, on
   const personal = space.kind === 'personal';
   const teamAvailable = personal && spaces.some(s => s.kind === 'team');
   const goals = guideGoals(space, paths);
+  const connections = goals.filter(g => g.id === 'agent' || g.id === 'api');
+  const start = (goal: GuideGoal) => onFinish(goal.steps[0].to, guided ? goal.id : undefined);
 
   return <>
     <div className="set-guide-heading">
@@ -87,14 +89,26 @@ export default function QuickGuide({ user, space, guided, setGuided, onSetup, on
       </label>
     </div>
     <div className="divide-y divide-set-border border-y border-set-border">
-      {goals.map(({ id, label, steps }) => (
-        <button key={id} type="button" className="set-guide-choice"
-          onClick={() => onFinish(steps[0].to, guided ? id : undefined)}>
-          <GuideMark goal={id}/>
-          <span className="min-w-0 flex-1 text-sm font-semibold">{label}</span>
+      {goals.filter(g => !connections.includes(g)).map(goal => (
+        <button key={goal.id} type="button" className="set-guide-choice" aria-label={goal.label}
+          aria-describedby={goal.id === 'assign' ? 'set-agent-location' : undefined} onClick={() => start(goal)}>
+          <GuideMark goal={goal.id}/>
+          <span className="min-w-0 flex-1 text-sm font-semibold">{goal.label}
+            {goal.id === 'assign' && <span id="set-agent-location" className="block text-xs font-normal text-set-dim">
+              Get replies with your browser closed
+            </span>}
+          </span>
           <ChevronRight size={16} className="shrink-0 text-set-dim" aria-hidden />
         </button>
       ))}
+      {!!connections.length && <div className="set-guide-connections" role="group" aria-label="Connect an app or script">
+        {connections.map(goal => {
+          const Icon = goal.id === 'agent' ? Plug : KeyRound;
+          return <button key={goal.id} type="button" onClick={() => start(goal)}>
+            <Icon size={17} aria-hidden/>{goal.label}
+          </button>;
+        })}
+      </div>}
     </div>
     <div className="-mb-2 mt-2 flex flex-wrap items-center justify-between gap-x-2 text-[13px] font-medium text-set-dim">
       <button type="button" onClick={customizeBot} aria-haspopup="dialog" className="inline-flex min-h-11 items-center gap-1.5 hover:text-set-text">

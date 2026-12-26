@@ -16,7 +16,17 @@ type Props = { startAssignment?: boolean; canEdit: boolean; spaceId: string; wor
 const secondary = 'inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline';
 const format = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export default function AgentWizard({ canEdit, spaceId, workspace, list, startAssignment = false }: Props) {
+// A guide opens only the kind of connection the member chose. The usual
+// assignment and settings screens still list every eligible installation.
+export default function AgentWizard(props: Props) {
+  const [params] = useSearchParams();
+  const setup = params.get('setup');
+  const target = props.startAssignment && setup === 'set' ? 'set'
+    : !props.startAssignment && !params.has('assigned') && setup === 'app' ? 'app' : undefined;
+  return <Wizard key={target ?? 'all'} {...props} target={target}/>;
+}
+
+function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, target }: Props & { target?: 'set' | 'app' }) {
   const { data, error, loading, reload } = list;
   const paths = useApp(s => s.surfaces.paths);
   const [params] = useSearchParams();
@@ -30,8 +40,9 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list, startAs
   const [watchUntil, watch] = useState(0);
   const [expired, setExpired] = useState(false);
   const unavailable = !!error || (!loading && !data?.connections);
-  const agents = data?.connections?.filter(c => c.mcpScope || c.native) ?? [];
-  const [external, useExternal] = useState(false);
+  const installations = data?.connections?.filter(c => c.mcpScope || c.native) ?? [];
+  const agents = target ? installations.filter(c => !!c.native === (target === 'set')) : installations;
+  const [external, useExternal] = useState(target === 'app');
   const background = canEdit ? data?.background : null;
   // Never infer identity from an app name. After “Connect another”, only a
   // single new installation can become the selection without user input.
@@ -42,18 +53,19 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list, startAs
   const agent = choices.find(a => a.id === id);
   const setup = !!data?.connections && !choices.length;
   const offerSet = setup && !unavailable && !external && background && !agents.some(a => a.native);
+  const noSet = target === 'set' && setup && !background;
   const waiting = watchUntil > 0 && !expired;
 
   // Coming back from workspace AI setup must not send someone who already
   // has a read-only installation back to its desktop connection instructions.
   useEffect(() => {
-    if (!returning.current || !data?.connections) return;
+    if (target || !returning.current || !data?.connections) return;
     returning.current = false;
     const existing = data.connections.filter(c => c.mcpScope || c.native);
     if (existing.length && data.background && !existing.some(a => a.native)) {
       setAdding({ ids: existing.map(a => a.id) });
     }
-  }, [data]);
+  }, [data, target]);
 
   function follow() {
     setExpired(false);
@@ -76,7 +88,7 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list, startAs
 
   function reset(id: string, start?: typeof adding) {
     select(id);
-    useExternal(false);
+    useExternal(target === 'app');
     setAdding(start);
     watch(0);
     setExpired(false);
@@ -88,17 +100,18 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list, startAs
   </button>;
 
   return <>
-    {offerSet && background && <BackgroundSetup key={background.provider?.id} spaceId={spaceId} background={background} onExternal={() => useExternal(true)}
+    {offerSet && background && <BackgroundSetup key={background.provider?.id} spaceId={spaceId} background={background} onExternal={target ? undefined : () => useExternal(true)}
       connected={id => { reset(id); reload(); }}/>}
-    {setup && external && background && !agents.some(a => a.native) && <button type="button" className={secondary}
+    {!target && setup && external && background && !agents.some(a => a.native) && <button type="button" className={secondary}
       onClick={() => useExternal(false)}>Back to SET agent</button>}
-    {setup && !offerSet && <AgentSetup workspace={workspace} spaceId={spaceId} paths={paths} onCopy={follow}
+    {setup && !noSet && !offerSet && <AgentSetup workspace={workspace} spaceId={spaceId} paths={paths} onCopy={follow}
       canEdit={canEdit} replies={adding?.replies} waiting={waiting} startAssignment={startAssignment}/>}
     <section aria-label="Agent check" className={(setup ? 'mt-2' : 'set-card p-4 sm:p-6') +
       ' min-w-0 text-sm leading-relaxed [overflow-wrap:anywhere]'}>
       {(!single || unavailable) && <div className="flex flex-wrap items-center justify-between gap-x-3">
         {unavailable ? <p role="alert" className="text-set-err">Couldn’t confirm your connections.</p>
           : !data ? <p role="status">Checking connections…</p>
+          : noSet ? <p role="status">The SET agent is unavailable in this workspace.</p>
           : offerSet ? null : setup ? <p role="status" className="text-set-dim">{waiting ? 'Waiting for sign-in…'
             : expired ? 'Still waiting? Check your account and workspace, then refresh.'
             : adding ? 'Waiting for another agent.' : 'No agent signed in here yet.'}</p>
@@ -122,8 +135,8 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list, startAs
           }}
           refresh={single ? refresh : undefined} showWork={agent.id === assigned} startAssignment={startAssignment}/>}
       </div>}
-      {data && !unavailable && (adding || agents.length > 0) && <div className="mt-2 flex flex-wrap items-center gap-x-6 border-t border-set-border pt-2">
-        {canEdit && !adding && agent && !agents.some(a => a.native) && agent.policy !== 'paused' && accessLabel(agent.mcpScope) === 'Read only' &&
+      {target !== 'set' && data && !unavailable && (adding || agents.length > 0) && <div className="mt-2 flex flex-wrap items-center gap-x-6 border-t border-set-border pt-2">
+        {!target && canEdit && !adding && agent && !agents.some(a => a.native) && agent.policy !== 'paused' && accessLabel(agent.mcpScope) === 'Read only' &&
           !agents.some(a => a.canAssign) && <button type="button" className={secondary}
             onClick={() => reset('', { ids: agents.map(a => a.id), replies: true })}>Set up replies</button>}
         {adding ? <button className={secondary} type="button" onClick={() => reset(agent?.id ?? '')}>Back to my agents</button>
@@ -133,6 +146,8 @@ export default function AgentWizard({ canEdit, spaceId, workspace, list, startAs
         <Link className={secondary} to={'/app/space/' + spaceId + '/settings?tab=mcp&connect=access'}>My access</Link>
       </div>}
     </section>
+    {target && <Link className={secondary} to={'/app/space/' + spaceId + (target === 'set'
+      ? '/inbox?view=agents&new=1' : '/settings?tab=mcp')}>All agents</Link>}
   </>;
 }
 
