@@ -53,6 +53,14 @@ SET sends the instructions and selected page text or matching notebook passages 
 
 The background agent can read and reply. It cannot change pages, run shell commands, approve actions, publish content or take assessments. Other agents cannot add work to this queue.
 
+### Keep a reply
+
+Open a completed reply in **Inbox → Agent work**. Choose **Create private draft** to edit the text. **Open private draft** resumes the same copy on another device. If saving times out, use the same action again.
+
+**Original reply** opens the assignment. **Assignment sources** links to the current pages or notebooks. These links stay out of the published page. Check the text for private details and verify any changed sources before **Review & share**.
+
+Only the sender can make this copy. You need access to agent work and private drafts. Disconnecting the agent removes the links. Your saved text stays in **My drafts**.
+
 ### Stop or recover server pickup
 
 - **Cancel assignment** blocks a late reply. This cannot recall material already sent to a model.

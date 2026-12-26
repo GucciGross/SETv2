@@ -409,6 +409,14 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     detail.questionSources[0].id === home.id && !('questionVersions' in detail) &&
     !Object.hasOwn(detail.questionSources[0], 'title'));
   check('MCP credentials cannot read the human inbox', [401, 403].includes((await inbox('', t5.access_token)).status));
+  const makeDraft = own + '/handoffs/' + pending.id + '/draft';
+  const copy = { version: mine[0].version, previous: null };
+  check('reply-only credentials cannot create a personal draft',
+    [401, 403].includes((await http('POST', makeDraft, copy, { authorization: 'Bearer ' + t5.access_token })).status));
+  const draftId = (await http('POST', makeDraft, copy)).json.id;
+  const saved = (await http('GET', '/spaces/' + team.id + '/page-drafts/' + draftId)).json.draft;
+  check('a person can keep an external agent reply with links to the selected sources',
+    saved?.text === home.title && saved.replyId === question.requestId && saved.replyLinks[0].id === home.id);
   const nextRequest = crypto.randomUUID();
   const second = (await send({ ...question, requestId: nextRequest })).json.result;
   const no = { id: second.id, version: second.version, note: 'Unavailable.' };

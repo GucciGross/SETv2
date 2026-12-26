@@ -1,0 +1,56 @@
+import { one } from '../db.js';
+import { getRole } from '../lib/http.js';
+import { questionLinks } from '../mcp/question-sources.js';
+import { saveSchema } from '../drafts/content.js';
+import { fail, tx } from './core.js';
+
+// Personal assignments have one sender and one recipient, both the member.
+// A grant to write drafts alone never grants access to a private assignment.
+const personal = `w.space_id=$1 AND w.sponsor=$2 AND w.recipient=$2 AND w.creator IS NULL
+  AND w.kind='handoff' AND a.space_id=w.space_id AND a.user_id=w.sponsor
+  AND a.client_id IS NOT NULL AND a.revoked_at IS NULL`;
+
+export async function replyOrigin(spaceId: string, userId: string, draftId: string) {
+  const origin = await one<{ request_id: string; refs: unknown; versions: Record<string, string> | null }>(
+    `SELECT w.request_id, w.detail->'questionSources' AS refs, w.detail->'questionVersions' AS versions
+     FROM page_drafts d JOIN agent_work w ON w.id=d.reply_work_id
+       JOIN workspace_agents a ON a.id=w.agent
+     WHERE d.space_id=$1 AND d.author_id=$2 AND d.id=$3 AND d.content IS NOT NULL
+       AND w.state='completed' AND ${personal}`, [spaceId, userId, draftId]);
+  if (!origin?.request_id || !await getRole(userId, spaceId, 'mcpUse')) return;
+  return { replyId: origin.request_id,
+    replyLinks: origin.refs ? await questionLinks(spaceId, origin.refs, origin.versions) : undefined };
+}
+
+export function saveReplyDraft(spaceId: string, userId: string, workId: string, version: number, previous: string | null) {
+  return tx(async db => {
+    // Lock the assignment before checking for an existing copy. Two tabs or
+    // a lost response must open the same draft, even if it has since changed.
+    const { rows: [work] } = await db.query(
+      `SELECT w.state,w.version,w.summary,
+          (SELECT e.note FROM agent_events e WHERE e.space_id=w.space_id AND e.work_id=w.id
+             AND e.agent=a.id AND e.action='completed' ORDER BY e.id DESC LIMIT 1) AS reply
+       FROM agent_work w JOIN workspace_agents a ON a.id=w.agent
+       WHERE w.id=$3 AND ${personal} FOR UPDATE OF w FOR SHARE OF a`,
+      [spaceId, userId, workId]);
+    if (!work) fail('Assignment not found.', 404);
+    if (work.state !== 'completed' || work.version !== version || !work.reply?.trim())
+      fail('Open the completed reply before creating a draft.');
+    const { rows: [prior] } = await db.query(
+      `SELECT id, content IS NOT NULL AS active FROM page_drafts
+       WHERE space_id=$1 AND author_id=$2 AND reply_work_id=$3 FOR UPDATE`, [spaceId, userId, workId]);
+    if (prior?.active) return { id: prior.id };
+    if ((prior?.id ?? null) !== previous) fail('Draft discarded. Refresh the assignment to start a new copy.');
+    if (prior) {
+      await db.query(`UPDATE page_drafts SET reply_work_id=NULL
+        WHERE space_id=$1 AND author_id=$2 AND reply_work_id=$3`, [spaceId, userId, workId]);
+    }
+    // Store the original text only. Never follow links or send a reply to a provider.
+    const title = work.summary.trim().slice(0, 160).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+    const content = saveSchema.omit({ version: true }).parse({ title, text: work.reply, sources: [] });
+    const { rows: [draft] } = await db.query<{ id: string }>(
+      `INSERT INTO page_drafts (space_id,author_id,id,reply_work_id,content)
+       VALUES ($1,$2,gen_random_uuid(),$3,$4::jsonb) RETURNING id`, [spaceId, userId, workId, JSON.stringify(content)]);
+    return draft;
+  });
+}

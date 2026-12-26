@@ -200,7 +200,17 @@
   line-height: 1.15;
   letter-spacing: -.03em;
 }
-.draft-title { text-overflow: ellipsis; }
+.draft-title {
+  field-sizing: content;
+  flex: none;
+  min-height: calc(1lh + .5rem);
+  max-height: calc(4lh + .5rem);
+  resize: none;
+  overflow-wrap: anywhere;
+}
+@supports not (field-sizing: content) {
+  .draft-title { height: calc(2lh + .5rem); }
+}
 .draft-body, .draft-reading p { line-height: 1.75; font-size: 1.0625rem; margin-top: 1.125rem; tab-size: 4; }
 .draft-body { flex: 1; resize: none; min-height: 7rem; }
 .draft-room :is(.draft-title,.draft-body):focus-visible {
@@ -293,7 +303,7 @@
 }
 @media (max-width: 767px) {
   /* The global iOS input rule sets 16px. Keep the title above that minimum. */
-  .draft-room input.draft-title { font-size: clamp(1.5rem, 7.5vw, 1.875rem) !important; }
+  .draft-room textarea.draft-title { font-size: clamp(1.5rem, 7.5vw, 1.875rem) !important; }
 }
 @media (max-width: 639px) {
   .draft-proof { display: block; overflow: auto; }

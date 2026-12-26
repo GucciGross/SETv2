@@ -1,4 +1,5 @@
 import { api } from './api';
+import type { Selection } from './sourceQuestion';
 import type { GoogleConfig, GoogleDestination } from './googleWorkspace';
 
 export type Source = {
@@ -10,7 +11,10 @@ export type Source = {
   revision?: string;
 };
 export type DraftContent = { title: string; text: string; sources: Source[] };
-export type Draft = DraftContent & { id: string; version: number; updatedAt: string; publishedPageId: string | null };
+export type Draft = DraftContent & {
+  id: string; version: number; updatedAt: string; publishedPageId: string | null;
+  replyId?: string; replyLinks?: Selection[];
+};
 export type DraftSummary = Pick<Draft, 'id' | 'title' | 'version' | 'updatedAt' | 'publishedPageId'>;
 export type DraftConfig = {
   provider: { id: string; label: string } | null;

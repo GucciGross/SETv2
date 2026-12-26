@@ -96,6 +96,39 @@ assert.equal(first.result.id, second.result.id);
 const result = await completed(find);
 assert.ok(result.backgroundRun && result.version === 3 && result.results.pages.some(p => p.id === page.id));
 assert.equal((await call(owner, 'GET', mine + '/handoffs')).items.length, 0);
+const fromReply = (work, previous = null, status, who = editor) =>
+  call(who, 'POST', mine + '/handoffs/' + work.id + '/draft', { version: work.version, previous }, status);
+const drafts = space + '/page-drafts/';
+const draft = async id => (await call(editor, 'GET', drafts + id)).draft;
+assert.deepEqual(result.replyDraft, { id: null, exists: false, published: false });
+await fromReply(result, null, 404, owner);
+await fromReply(result, null, 403, viewer);
+await fromReply({ ...result, version: 2 }, null, 409);
+const [saved, repeated] = await Promise.all([fromReply(result), fromReply(result)]);
+assert.equal(saved.id, repeated.id);
+const original = await draft(saved.id);
+assert.equal(original.text, result.reply);
+assert.equal(original.title, find.summary);
+assert.equal(original.replyId, find.requestId);
+assert.equal(original.publishedPageId, null);
+assert.deepEqual(original.sources, []);
+await call(owner, 'GET', drafts + saved.id, undefined, 404);
+assert.equal((await read(find)).replyDraft.id, saved.id);
+assert.ok(!('replyDraft' in (await call(editor, 'GET', mine + '/handoffs')).items[0]));
+const edited = { title: 'My notes', text: 'Review with my team.', sources: [], version: original.version };
+const changedDraft = await call(editor, 'PUT', drafts + saved.id, edited);
+assert.equal(changedDraft.draft.replyId, find.requestId);
+assert.equal((await draft((await fromReply(result)).id)).text, edited.text);
+await call(editor, 'DELETE', drafts + saved.id + '?version=' + changedDraft.draft.version);
+await fromReply(result, null, 409);
+const afterDiscard = (await read(find)).replyDraft;
+assert.deepEqual(afterDiscard, { id: saved.id, exists: false, published: false });
+const recreated = await fromReply(result, afterDiscard.id);
+assert.notEqual(recreated.id, saved.id);
+assert.equal((await draft(recreated.id)).text, result.reply);
+await call(editor, 'GET', drafts + saved.id, undefined, 404);
+console.log('Reply drafts, simultaneous saves, retained edits and safe discard passed.');
+
 const lesson = job(initial, 'Find my next lesson or due practice in SET. Include a link and any deadline. Do not record progress or answer for me.', false);
 await send(lesson);
 const next = (await completed(lesson)).results.current.step;
@@ -155,6 +188,7 @@ try {
   respond(false);
   const pending = await stopped(asked);
   assert.ok(!pending.reply.includes('PRIVATE_PROVIDER_DETAIL') && pending.queueId === generation);
+  await fromReply(pending, null, 409);
   const retry = () => call(editor, 'POST', personal + '/handoffs/' + pending.id + '/pickup',
     { pickupId: generation, version: pending.version });
   await Promise.all([retry(), retry()]);
@@ -163,6 +197,11 @@ try {
   const delivered = await completed(asked);
   assert.equal(delivered.reply, 'Check the barcode. (Returns)');
   assert.equal(delivered.links[0].id, page.id);
+  const privateCopy = await fromReply(delivered);
+  const draftWithSources = await draft(privateCopy.id);
+  assert.equal(draftWithSources.text, delivered.reply);
+  assert.deepEqual(draftWithSources.replyLinks, delivered.links);
+  assert.deepEqual(draftWithSources.sources, []);
   assert.equal(calls, 2);
 
   const cancel = job(generation);
@@ -180,6 +219,7 @@ try {
   await call(editor, 'PATCH', '/pages/' + page.id, { markdown: 'Check the cover.' });
   respond();
   const stale = await stopped(changed);
+  assert.ok((await draft(privateCopy.id)).replyLinks[0].changed);
   assert.ok(stale.links[0].changed && !stale.queueId && !stale.reply.includes('barcode'));
 
   const denied = job(generation, 'Suggest a heading for returns.', false);
@@ -196,7 +236,13 @@ try {
   assert.ok(!(await stopped(denied)).queueId);
   assert.deepEqual((await connections()).background, { canUseAI: false, provider: null });
   await send(job(generation), 409);
-  await update(disabled.version, {});
+  const hidden = await update(disabled.version, { drafts: false });
+  await fromReply(result, null, 403);
+  assert.ok(!('replyDraft' in await read(find)));
+  const noInbox = await update(hidden.version, { mcpUse: false });
+  assert.ok(!('replyId' in await draft(privateCopy.id)));
+  await fromReply(result, null, 403);
+  await update(noInbox.version, {});
   await call(owner, 'PATCH', '/providers/' + provider.id, { chatModel: 'changed' });
   await send(job(generation), 409);
   assert.ok((await installation()).pickup.review);
@@ -209,6 +255,9 @@ try {
   assert.equal((await installation()).pickup, null);
   await call(editor, 'POST', personal + '/revoke', {});
   assert.equal(await installation(), undefined);
+  await fromReply(result, null, 404);
+  const retained = await draft(privateCopy.id);
+  assert.ok(!('replyId' in retained) && !('replyLinks' in retained) && retained.text === delivered.reply);
   await send(job(generation), 403);
   console.log('Local model consent, failure recovery, cancellation, source changes and revoked access passed.');
 } finally {

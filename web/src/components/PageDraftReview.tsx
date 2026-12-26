@@ -7,6 +7,7 @@ import SetMark, { SetWordmark } from './SetMark';
 import { DraftSwitch } from './DraftSwitch';
 import { DraftDocument, ReviewedText } from './DraftDocument';
 import { DraftSources } from './DraftSources';
+import SelectedSources from './connections/SelectedSources';
 import { useApp } from '../stores/app';
 import { ApiError } from '../lib/api';
 import { pauseEditorBridge } from '../lib/editorBridge';
@@ -322,6 +323,7 @@ function Workspace({ spaceId, pageId, draftId, guard, disabled, close }: Props &
         <ReviewedText draft={draft} />
         <aside className="draft-rail draft-share" aria-label="Sharing options">
           <h3>Review &amp; share</h3>
+          <SelectedSources sources={draft.replyLinks} label="Assignment sources"/>
           {published ? <div className="space-y-3">
             <p role="status">Published a new page in {workspace}. This draft is now read-only.</p>
             <Link className="set-btn-primary" to={`/app/space/${spaceId}/page/${published}`}
@@ -342,7 +344,7 @@ function Workspace({ spaceId, pageId, draftId, guard, disabled, close }: Props &
       </div> : <>
         <nav aria-label="Draft panels" className="draft-panels">
           <DraftSwitch<Panel> label="Show panel" value={panel} onChange={setPanel} options={[
-            { id: 'Sources', label: 'Sources (' + draft.sources.length + ')' },
+            { id: 'Sources', label: draft.replyLinks?.length ? 'Sources' : 'Sources (' + draft.sources.length + ')' },
             { id: 'Draft', label: 'Draft' }, { id: 'Copilot', label: 'Copilot' },
           ]} />
         </nav>
@@ -372,7 +374,10 @@ function Workspace({ spaceId, pageId, draftId, guard, disabled, close }: Props &
         </div>
       </>}
       <footer className="draft-footer">
-        <span className="flex items-center gap-1.5"><ShieldCheck size={14} />Originals unchanged</span>
+        {draft.replyId ? <Link className="-my-2 inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline"
+          to={'/app/space/' + spaceId + '/inbox?view=agents&requestId=' + encodeURIComponent(draft.replyId)}>
+          <ArrowLeft size={15} aria-hidden/> Original reply
+        </Link> : <span className="flex items-center gap-1.5"><ShieldCheck size={14} />Originals unchanged</span>}
         <span aria-live="polite">{published ? 'Published copy' : dirty ? 'Unsaved changes' : draft.version ? 'Saved privately' : 'Only in this tab'}</span>
       </footer>
     </fieldset>

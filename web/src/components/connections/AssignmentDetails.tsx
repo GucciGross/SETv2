@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api, ApiError } from '../../lib/api';
 import { useApp } from '../../stores/app';
-import { ArrowRight, Check, Copy, FileText, Radio } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { ArrowRight, Check, Copy, FileText, PenLine, Radio } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
 import { selectionPath } from '../../lib/sourceQuestion';
 import GuideMark from '../onboarding/GuideMark';
 import courier from '../scenery/courier.png';
@@ -12,8 +12,46 @@ import Snippet from './Snippet';
 import SelectedSources from './SelectedSources';
 import LearningStepLink from '../LearningStepLink';
 
-function Delivered({ reply, results }: { reply: string; results?: Work['results'] }) {
-  const { spaceId } = useParams();
+function ReplyDraft({ spaceId, item, refresh }: PromptProps) {
+  const navigate = useNavigate();
+  const button = useRef<HTMLButtonElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, warn] = useState('');
+  const draft = item.replyDraft;
+  if (!draft) return null;
+  const path = '/app/space/' + spaceId + '/pages?draft=';
+  const style = 'mt-2 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline';
+  if (draft.exists && draft.id) return <Link className={style} to={path + draft.id}>
+    <PenLine size={16} aria-hidden/>{draft.published ? 'View published draft' : 'Open private draft'}
+  </Link>;
+  async function create() {
+    const { currentSpaceId, user } = useApp.getState();
+    if (saving || currentSpaceId !== spaceId || !user) return;
+    warn('');
+    setSaving(true);
+    try {
+      const { id } = await api.post<{ id: string }>('/spaces/' + spaceId + '/mcp/mine/handoffs/' + item.id + '/draft',
+        { version: item.version, previous: item.replyDraft?.id ?? null });
+      const current = useApp.getState();
+      if (button.current?.isConnected && current.currentSpaceId === spaceId && current.user?.id === user.id)
+        navigate(path + id);
+    } catch (e) {
+      if (e instanceof ApiError && [403, 404, 409].includes(e.status)) {
+        warn(e.status === 409 ? 'The draft or assignment changed. Check the latest reply.' : 'You no longer have access to this draft or assignment.');
+        refresh();
+      } else warn('Couldn’t confirm the save. Try again to open the same draft.');
+    } finally { setSaving(false); }
+  }
+  return <>
+    <button ref={button} className={style} type="button" disabled={saving} onClick={create}>
+      <PenLine size={16} aria-hidden/>{saving ? 'Saving draft…' : 'Create private draft'}
+    </button>
+    {error && <p className="text-set-err" role="alert">{error}</p>}
+  </>;
+}
+
+function Delivered({ item, reply, spaceId, refresh }: PromptProps & { reply: string }) {
+  const { results } = item;
   const { code, details, status, copy } = useCopyText(reply);
   const pages = results?.tool === 'list_pages' ? results.pages : undefined;
   const lesson = results?.tool === 'get_next_learning_step';
@@ -63,13 +101,17 @@ function Delivered({ reply, results }: { reply: string; results?: Work['results'
       className="mt-1 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
       Open My Tasks <ArrowRight size={16} aria-hidden/>
     </Link>}
+    {item.replyDraft && <div className="mt-2 border-t border-dashed border-set-border">
+      <ReplyDraft spaceId={spaceId} item={item} refresh={refresh}/>
+    </div>}
     {status === 'manual' && <p className="mt-2 text-set-dim" role="status">Copy the selected reply manually.</p>}
   </div>;
 }
 
-export function AgentReply({ item }: { item: Work }) {
+export function AgentReply({ item, spaceId, refresh }: PromptProps) {
   if (!item.reply) return null;
-  if (item.state === 'completed') return <Delivered key={item.id + ':' + item.version} reply={item.reply} results={item.results}/>;
+  if (item.state === 'completed') return <Delivered key={item.id + ':' + item.version}
+    item={item} reply={item.reply} spaceId={spaceId} refresh={refresh}/>;
   return <div className="mt-3 rounded-xl bg-set-panel2/70 px-4 py-3 leading-relaxed">
     <p className="font-semibold">{item.pickup === 'interrupted' ? 'Pickup stopped' : active(item) ? 'Agent update' : 'Agent reply'}</p>
     <p aria-live="polite" className="mt-1 whitespace-pre-wrap">{item.reply}</p>
@@ -140,7 +182,7 @@ export function AgentPrompt({ item, spaceId, refresh }: PromptProps) {
 export default function AssignmentDetails({ item, canPrompt, agent, spaceId, refresh }: PromptProps & { canPrompt: boolean; agent?: string }) {
   const instructions = item.instructions !== item.summary && <p className="mt-2 whitespace-pre-wrap">{item.instructions}</p>;
   return <div className="text-sm [overflow-wrap:anywhere]">
-    <AgentReply item={item}/>
+    <AgentReply item={item} spaceId={spaceId} refresh={refresh}/>
     <SelectedSources sources={item.links} agent={canPrompt && item.state === 'completed' ? agent : undefined}/>
     {item.reply || item.links?.length ? instructions && <details>
       <summary className="min-h-11 cursor-pointer py-3 font-medium">Original instructions</summary>

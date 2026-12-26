@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { asInstallation, authorize } from '../api/access.js';
 import { requireSpace } from '../lib/http.js';
+import { human } from '../mcp/personal.js';
+import { replyOrigin } from '../operations/reply-drafts.js';
 import { DocumentError } from '../learning/documents.js';
 import { ContentError } from '../learning/editions.js';
 import { readUpload } from '../learning/import.js';
@@ -63,7 +65,13 @@ export async function pageDraftRoutes(app: FastifyInstance, paths?: Record<strin
             }
           }
           const body = method === 'DELETE' ? discardQuery.parse(req.query) : method === 'GET' ? req.query : req.body;
-          return await asInstallation(access ?? {}, () => action.execute({ spaceId, userId, id }, body));
+          const result = await asInstallation(access ?? {}, () => action.execute({ spaceId, userId, id }, body));
+          // Keep private inbox links out of the Content API and MCP responses.
+          if (!paths && human(req) && (action.name === 'read_page_draft' || action.name === 'save_page_draft')) {
+            const origin = await replyOrigin(spaceId, userId, id);
+            if (origin) return { draft: { ...result.draft, ...origin } };
+          }
+          return result;
         } catch (error) {
           if (error instanceof ContentError) return reply.code(error.status).send({ error: error.message });
           if (error instanceof DraftError || error instanceof DraftAIError) {

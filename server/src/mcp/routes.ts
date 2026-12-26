@@ -1,8 +1,8 @@
 import { ContentError } from '../learning/editions.js';
 import {remoteMcp} from '../relay/dispatch.js';
 import {allowed,reviewable,tx} from '../operations/core.js';
-import { presentedSession } from '../auth/session.js';
-import { delegatedUser, pairedBrowser } from '../lib/delegation.js';
+import { human } from './personal.js';
+import { saveReplyDraft } from '../operations/reply-drafts.js';
 import {opsUri,opsStamp} from '../operations/alerts.js';
 import {subscribeRoutes,subscribe,stamp,knowledgeUri} from './subscriptions.js';
 import { z } from 'zod';
@@ -385,11 +385,6 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
   }
 }
 
-function human(req: FastifyRequest) {
-  return !mcpActor.getStore() && !remoteMcp.getStore() && (pairedBrowser(req)
-    || (!delegatedUser(req) && !!req.user && presentedSession(req)?.userId === req.user.id));
-}
-
 const sourceTools = ['get_agent_permissions', 'read_page', 'search_knowledge', ...assignmentTools];
 const backgroundTools = [...new Set([...sourceTools, ...Object.keys(shortcuts)])];
 
@@ -744,6 +739,25 @@ export async function mcpRoutes(app: FastifyInstance) {
   app.post('/spaces/:spaceId/mcp/mine/:id/pickup', managePickup);
   app.post('/spaces/:spaceId/mcp/mine/:id/handoffs/:workId/pickup', managePickup);
 
+  app.post('/spaces/:spaceId/mcp/mine/handoffs/:workId/draft', async (req, reply) => {
+    const { spaceId, workId } = z.object({ spaceId: z.string().uuid(), workId: z.string().uuid() }).parse(req.params);
+    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
+    reply.header('Cache-Control', 'private, no-store');
+    const userId = req.user!.id;
+    if (!await getRole(userId, spaceId, 'mcpUse') || !await getRole(userId, spaceId, 'drafts'))
+      return reply.code(403).send({ error: 'You need access to agents and private drafts.' });
+    const { version, previous } = z.object({
+      version: z.number().int().positive(), previous: z.string().uuid().nullable(),
+    }).strict().parse(req.body);
+    try {
+      return await saveReplyDraft(spaceId, userId, workId, version, previous);
+    } catch (error) {
+      if (error instanceof ContentError) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+  });
+
   // The inbox and connection history share the same sender boundary. Never
   // merge invitations from other members or work created by another agent.
   async function personalWork(req: FastifyRequest, reply: FastifyReply) {
@@ -761,6 +775,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     // Lists show titles and status. Only fetch private text for the selected
     // assignment or an explicitly opened connection's assignment history.
     const summaryOnly = !!preview || (!id && !requestId);
+    const canDraft = !summaryOnly && role && await getRole(userId, spaceId, 'drafts');
     const limit = preview ? 2 : 10;
     const rows = await q(
       `SELECT w.id, w.summary, w.state, w.version, w.due_at AS "dueAt", w.request_id AS "requestId",
@@ -779,12 +794,17 @@ export async function mcpRoutes(app: FastifyInstance) {
                 AND coalesce(w.detail->'sources', '[]'::jsonb)='[]'::jsonb THEN a.pickup_id END AS "queueId",
               w.detail->'questionSources' AS refs, w.detail->'questionVersions' AS versions,
               (SELECT e.note FROM agent_events e WHERE e.space_id=w.space_id AND e.work_id=w.id
-                AND e.agent=a.id AND e.note IS NOT NULL ORDER BY e.id DESC LIMIT 1) AS reply,
+                AND e.agent=a.id AND e.note IS NOT NULL AND (w.state<>'completed' OR e.action='completed')
+                ORDER BY e.id DESC LIMIT 1) AS reply,
               (SELECT array_agg(t.scope) FROM agent_assignment_grants t WHERE t.agent_id=a.id AND t.user_id=a.user_id
                 AND t.space_id=a.space_id AND (t.expires_at IS NULL OR t.expires_at>now())) AS grants`},
+              ${canDraft ? `CASE WHEN w.state='completed' THEN jsonb_build_object(
+                'id',d.id,'exists',d.content IS NOT NULL,'published',d.published_page_id IS NOT NULL)
+                END AS "replyDraft",` : ''}
               a.policy, a.allowed_tools, a.review_tools
        FROM agent_work w JOIN workspace_agents a ON a.id=w.agent AND a.user_id=w.recipient AND a.space_id=w.space_id
        LEFT JOIN mcp_clients c ON c.client_id=a.client_id
+       ${canDraft ? 'LEFT JOIN page_drafts d ON d.reply_work_id=w.id AND d.space_id=$1 AND d.author_id=$2' : ''}
        WHERE w.space_id=$1 AND w.sponsor=$2 AND w.recipient=$2 AND w.creator IS NULL
          AND ($3::uuid IS NULL AND a.client_id IS NOT NULL OR w.agent=$3) AND w.kind='handoff' AND a.revoked_at IS NULL
          AND ($5::uuid IS NULL OR w.request_id=$5)

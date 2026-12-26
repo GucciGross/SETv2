@@ -10,6 +10,7 @@ export const states = {
 export type Work = {
   id: string; requestId: string; summary: string; instructions: string; dueAt: string;
   agentId: string; queueId?: string;
+  replyDraft?: { id: string | null; exists: boolean; published: boolean } | null;
   pickup?: 'queued' | 'waiting' | 'picked' | 'background' | 'interrupted' | null;
   native?: boolean; backgroundRun?: boolean; queueInSet?: boolean; queueProvider?: string | null;
   results?: { tool: 'list_pages'; pages: Selection[] } | { tool: 'list_my_tasks' }

@@ -14,7 +14,7 @@ For server-run replies, choose **Assign to agent → Connect SET agent**. For a 
 - Check `tasks` or use `prompts/list` and `prompts/get`. Offer only available tasks. A prompt alone runs no tools. Use the indicated tool when the user requests the task.
 - For the next direct assignment, use the `nextAssignment` call from `get_agent_permissions` when offered. It calls `get_agent_inbox` with `{"view":"next_assignment"}`. This returns one summary for this installation, prioritizing work in progress, then the earliest deadline. An empty queue returns `items: []` and `next: null`. The `set/next-assignment` prompt previews the same item. Never accept work on a preview request.
 - For a specific assignment, use its ID even if another item comes first. When asked to work, call `get_handoff_history` with that ID. For the next item, the lookup supplies this call in `next`. Verify the recipient, scope and current version. If offered, `set/work-on-handoff` takes the assignment `id`. Report the result in SET.
-- People can find assignments and replies in **Inbox → Agent work**. Respect the member’s [automatic pickup](#automatic-pickup) choice. For manual work, use **Copy agent prompt** on the assignment.
+- People can find assignments and replies in **Inbox → Agent work**. The sender can choose **Create private draft** there. Reply access grants no draft or publication rights. Respect the member’s [automatic pickup](#automatic-pickup) choice. For manual work, use **Copy agent prompt** on the assignment.
 
 ## Automatic pickup
 

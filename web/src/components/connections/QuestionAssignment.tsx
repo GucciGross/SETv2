@@ -96,7 +96,7 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
     {busy ? <p role="status">Assigning…</p> : <>
       {history.offline ? <p role="alert">Couldn’t load the reply. Refresh to check again.</p>
         : item ? <>
-          <AgentReply item={item}/>
+          <AgentReply item={item} spaceId={spaceId} refresh={history.refresh}/>
           {item.reply && <SelectedSources sources={item.links}/>}
           <AgentPrompt item={item} spaceId={spaceId} refresh={history.refresh}/>
         </> : history.loading ? <p role="status">Checking assignment…</p>

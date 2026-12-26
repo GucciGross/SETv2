@@ -49,7 +49,8 @@ def exercise(browser, width, owner):
     lab = '40000000-0000-4000-8000-000000000001'
     work = [
         dict(id='one', requestId='a', summary='Where do returned tools go?', agentName='Lab assistant',
-             agentId=lab, state='completed', reply='Use the return shelf by the door. See “Workshop checklist”.',
+             agentId=lab, state='completed', version=3, replyDraft=dict(id=None, exists=False, published=False),
+             reply='Use the return shelf by the door. See “Workshop checklist”.',
              instructions='Check the latest workshop checklist. Include a citation.',
              links=[dict(kind='page', id=notice_id, title='Workshop checklist', changed=True),
                     dict(kind='notebook', id=other, title='Weekend shifts')]),
@@ -98,6 +99,11 @@ def exercise(browser, width, owner):
                 return route.fulfill(status=409, json=dict(error='Already picked up.'))
             work[1].update(version=4, state='cancelled')
             return route.abort()  # The next read must reconcile the lost response.
+        if p == api + '/mcp/mine/handoffs/one/draft':
+            assert owner and req.method == 'POST'
+            assert req.post_data_json == {'previous': None, 'version': 3}
+            work[0]['replyDraft'].update(id=notice_id, exists=True)
+            return route.abort()  # The server saved one draft, but the response never arrived.
         if p == api + '/mcp/mine/desk/handoffs/two/pickup':
             assert owner and req.method == 'POST' and req.post_data_json == dict(pickupId=lab, version=1)
             state['queued'] = state.get('queued', 0) + 1
@@ -136,7 +142,7 @@ def exercise(browser, width, owner):
                 held.append((route, rows))
                 return
             if 'requestId' not in args:
-                rows = [{k: v for k, v in r.items() if k not in {'instructions', 'request', 'reply', 'links'}} for r in rows]
+                rows = [{k: v for k, v in r.items() if k not in {'instructions', 'request', 'reply', 'links', 'replyDraft'}} for r in rows]
             if preview:
                 rows = rows[:2]
             elif 'requestId' in args:
@@ -218,6 +224,11 @@ def exercise(browser, width, owner):
         reuse = button('New question with these sources')
         expect(reuse).to_have_count(0)
         shot('reply')
+        button('Create private draft').press('Enter')
+        expect(main).to_contain_text('Couldn’t confirm the save.')
+        button('Refresh').click()
+        expect(main.get_by_role('link', name='Open private draft')).to_have_attribute(
+            'href', root + '/pages?draft=' + notice_id)
         button('Copy reply').click()
         expect(button('Copy reply')).to_have_text('Copied')
         assert page.evaluate('window.copied') == work[0]['reply']

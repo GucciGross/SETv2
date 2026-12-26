@@ -3,14 +3,16 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { reuseSources } from '../../lib/readingList';
 import { selectionPath, type Selection } from '../../lib/sourceQuestion';
 
-export default function SelectedSources({ sources, agent }: { sources?: Selection[]; agent?: string }) {
+export default function SelectedSources({ sources, agent, label = 'Selected sources' }: {
+  sources?: Selection[]; agent?: string; label?: string;
+}) {
   const { spaceId } = useParams();
   const navigate = useNavigate();
   if (!spaceId || !sources?.length) return null;
   const shortcut = reuseSources(agent, sources);
-  return <section aria-label="Selected sources" className="mt-3 text-sm [overflow-wrap:anywhere]">
+  return <section aria-label={label} className="mt-3 text-sm [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center justify-between gap-x-3">
-      <p className="font-medium">Selected sources</p>
+      <p className="font-medium">{label}</p>
       {shortcut && <button type="button" className="min-h-11 font-semibold text-set-accent hover:underline"
         onClick={() => navigate('/app/space/' + spaceId + '/workflows?view=agent', { state: shortcut })}>
         New question<span className="sr-only"> with these sources</span>

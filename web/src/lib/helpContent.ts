@@ -84,7 +84,9 @@ If the listener stops, restart it or use **Pick up manually → Copy agent promp
 
 Open **Inbox → Agent work** to read a reply or **Cancel assignment**. Cancellation can’t undo work already started. If sending fails, retry the same assignment.
 
-Use **Copy reply** to copy just the answer. **New question** opens a blank draft with the same sources. SET checks which agents can answer. If a page changed or a source is unavailable, choose the sources again.
+**Create private draft** opens an editable copy. **Original reply** takes you back to the assignment. Use **Review & share** when you’re ready to publish.
+
+**New question** reuses the selected sources. If a page changed or a source is unavailable, choose the sources again.
 
 To preview one request, choose **Quick task → Find my next assignment**. The agent sees its own work in progress first, then the nearest deadline. The lookup leaves the request unchanged.
 

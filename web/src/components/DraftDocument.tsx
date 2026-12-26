@@ -96,8 +96,11 @@ export function DraftDocument({ draft, review, edit, select, discard, undo, repl
         : <span className="draft-format-hint">{review ? 'Read only' : 'Markdown'}</span>}
     </div>
     <div className="draft-writing">
-      <input className="draft-title set-display" aria-label="Draft title" value={draft.title} readOnly={!!review}
-        placeholder="Untitled" maxLength={160} onChange={e => edit({ title: e.target.value })} />
+      <textarea rows={1} className="draft-title set-display" aria-label="Draft title" value={draft.title} readOnly={!!review}
+        placeholder="Untitled" maxLength={160} onChange={e => edit({ title: e.target.value.replace(/[\r\n]+/g, ' ') })}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); body.current?.focus(); }
+        }} />
       <textarea ref={body} aria-label={proposed ? 'Preview of accepted edits' : 'Draft text'} className="draft-body"
         value={text} readOnly={!!review} placeholder={proposed ? 'Accept a section or choose a conflict answer to preview it here.' : 'Start writing or add a source…'}
         onChange={e => edit({ text: e.target.value })}

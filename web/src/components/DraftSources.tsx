@@ -1,7 +1,8 @@
 import { useRef, type ReactNode } from 'react';
 import { BookOpen, CalendarDays, ClipboardPaste, File, Files, FileSpreadsheet, FileText, Info, Mail, Presentation, Upload } from 'lucide-react';
 import { maxSources, sourceLimit, sourceSize } from '../lib/draftReview';
-import type { DraftConfig, DraftContent, Source } from '../lib/pageDrafts';
+import SelectedSources from './connections/SelectedSources';
+import type { DraftConfig, Draft, Source } from '../lib/pageDrafts';
 import { GoogleSources, type DriveSource } from './DraftGoogle';
 
 const kinds = {
@@ -16,7 +17,7 @@ const kinds = {
 };
 
 type Props = {
-  draft: DraftContent; reviewing: boolean; config: DraftConfig | null;
+  draft: Draft; reviewing: boolean; config: DraftConfig | null;
   inspect: (source: Source) => void; append: (sources: Source[]) => void;
   upload: (files: File[]) => void; pages: () => void; paste: () => void;
   pick: (kind: DriveSource, range?: string) => void; browse: (service: 'gmail' | 'calendar') => void;
@@ -25,13 +26,14 @@ type Props = {
 
 export function DraftSources({ draft, reviewing, config, inspect, append, upload, pages, paste, pick, browse, disconnect }: Props) {
   const file = useRef<HTMLInputElement>(null);
-  const { sources } = draft;
+  const { sources, replyLinks } = draft;
   const full = sources.length >= maxSources;
   const missing = sources.filter(s => s.text.trim() && !draft.text.includes(s.text));
   const size = sourceSize(sources);
   return <>
+    <SelectedSources sources={replyLinks} label="Assignment sources"/>
     <header className="draft-rail-heading">
-      <h3>Sources</h3>
+      <h3>{replyLinks?.length ? 'Added copies' : 'Sources'}</h3>
       <span aria-label={sources.length + ' of ' + maxSources + ' sources'}>{sources.length} / {maxSources}</span>
     </header>
     {sources.length > 0 ? <>
@@ -54,7 +56,7 @@ export function DraftSources({ draft, reviewing, config, inspect, append, upload
         <meter aria-label="Source characters" min={0} max={sourceLimit} value={size} />
         <span>{size.toLocaleString()} / {sourceLimit.toLocaleString()} characters</span>
       </div>
-    </> : <p className="draft-help">Add pages, files or notes to compare them as you write.</p>}
+    </> : null}
     {!reviewing && <>
       {!!missing.length && <button className="set-btn w-full" onClick={() => append(missing)}>
         <Files size={15} aria-hidden />Append {missing.length} {missing.length === 1 ? 'source' : 'sources'}</button>}
