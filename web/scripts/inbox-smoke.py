@@ -194,6 +194,19 @@ def exercise(browser, width, owner):
             return route.abort()  # The server received it. Refresh once without resending.
         if p == api + '/mcp/mine/handoffs/new/watch':
             assert owner
+            if req.method == 'GET':
+                state['history'] = state.get('history', 0) + 1
+                if not state.get('history_online'):
+                    return route.fulfill(status=503)
+                if url.query:
+                    assert parse_qs(url.query) == {'from': [lab]}
+                    return route.fulfill(json=dict(items=[
+                        dict(requestId=lab, deliveredAt=now.isoformat(), unread=False, initial=True)]))
+                return route.fulfill(json=dict(items=[
+                    dict(requestId=work[0]['requestId'], deliveredAt=now.isoformat(), unread=False, initial=False,
+                         changes=dict(kind='passages', added=2, updated=1, gone=1)),
+                    dict(requestId=other, deliveredAt=now.isoformat(), unread=True, initial=False,
+                         changes=dict(kind='passages', added=1, updated=0, gone=0))], next=lab))
             if req.method == 'PUT':
                 if 'pinned' in req.post_data_json:
                     home = work[0]['watch']['home']
@@ -888,6 +901,26 @@ def exercise(browser, width, owner):
         expect(passages.get_by_text('Updated', exact=True)).to_have_count(1)
         expect(passages.get_by_role('link')).to_have_count(2)
         shot('watch-changes')
+        history = main.get_by_role('region', name='Watch history')
+        assert not state.get('history')
+        button('Watch history').press('Enter')
+        expect(history).to_contain_text('Couldn’t load watch history.')
+        state['history_online'] = True
+        button('Retry history').press('Enter')
+        expect(history).to_contain_text('2 new matches · 1 match updated · 1 no longer listed')
+        expect(history.locator('[aria-current=page]')).to_contain_text('Viewing')
+        expect(history.get_by_role('link', name='1 new match')).to_have_attribute(
+            'href', root + '/inbox?view=agents&requestId=' + other)
+        expect(history.get_by_role('link')).to_contain_text('Unread')
+        shot('watch-history')
+        button('Older replies').press('Enter')
+        expect(history).to_contain_text('First reply')
+        expect(history).to_be_focused()
+        button('Newer replies').press('Enter')
+        expect(history).to_contain_text('Viewing')
+        button('Watch history').press('Enter')
+        expect(history).to_have_count(0)
+        assert state['history'] >= 4 and not state.get('earlier')
         catch_up = button('Mark 2 earlier updates as read')
         expect(catch_up).to_be_visible()
         catch_up.press('Enter')

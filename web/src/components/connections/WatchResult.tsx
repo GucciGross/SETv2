@@ -4,6 +4,7 @@ import { ArrowRight, Bell, BellOff, Pin, PinOff, RefreshCw } from 'lucide-react'
 import { api, ApiError } from '../../lib/api';
 import { useApp } from '../../stores/app';
 import { inboxChanged } from '../../lib/notifications';
+import WatchHistory from './WatchHistory';
 import { action, agentWatches, type InboxWork, type Work } from './useAssignments';
 
 type Change = 'check' | 'toggle' | 'home';
@@ -96,6 +97,7 @@ export default function WatchResult(props: Props) {
         {busy === 'toggle' ? enabled ? 'Stopping…' : 'Starting…' : enabled ? 'Stop watching' : name}
       </button>
       {!panel && <>{checkButton}{pinButton}{stamp}</>}
+      {!panel && !item.watchUpdate && newer && <WatchHistory key={item.id} item={props.item} spaceId={spaceId}/>}
     </div>
     {home && <span role="status" className="sr-only">{home.pinned ? 'Pinned to Home.' : ''}</span>}
     {receipt && (!receipt.stamp || !watch.checkedAt || Date.parse(receipt.stamp) >= Date.parse(watch.checkedAt)) &&

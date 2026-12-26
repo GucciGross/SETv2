@@ -16,6 +16,7 @@ import { briefPassages, briefText, permitsBrief, resolvePriorities, taskBriefRea
 import { saveReplyDraft } from '../operations/reply-drafts.js';
 import { changeChecklist, checklistFor, editChecklist, listChecklists, progressFields, progressJoin } from '../operations/reply-checklists.js';
 import { existingSourceWatch, sourceWatchRequest, startSourceWatch } from '../operations/source-watches.js';
+import { watchHistory } from '../operations/watch-history.js';
 import { changeWatch, checkWatch, watchAccessSql, watchChange } from '../operations/result-watches.js';
 import { canWatch, requestedWatch, watchPlan } from '../operations/watch-plan.js';
 import { earlierUnread, filters, listAssignments, mailboxFrom, mailboxWhere, markAssignment, markEarlierUpdates, summaryColumns, watchPin } from '../operations/assignment-mailbox.js';
@@ -990,7 +991,7 @@ export async function mcpRoutes(app: FastifyInstance) {
   });
 
   app.route({
-    method: ['PUT', 'POST'], url: '/spaces/:spaceId/mcp/mine/handoffs/:workId/watch',
+    method: ['GET', 'PUT', 'POST'], url: '/spaces/:spaceId/mcp/mine/handoffs/:workId/watch',
     async handler(req, reply) {
       const params = z.object({ spaceId: z.string().uuid(), workId: z.string().uuid() }).safeParse(req.params);
       if (!params.success) return reply.code(400).send({ error: 'Choose an agent reply.' });
@@ -1002,6 +1003,11 @@ export async function mcpRoutes(app: FastifyInstance) {
       const role = config.mcpEnabled && await getRole(user, spaceId, 'mcpUse');
       if (role !== 'editor' && role !== 'owner') return reply.code(403).send({ error: 'Agent access is unavailable.' });
       try {
+        if (req.method === 'GET') {
+          const page = z.object({ from: z.string().uuid().optional() }).strict().safeParse(req.query);
+          if (!page.success) return reply.code(400).send({ error: 'Choose a page of watch history.' });
+          return await watchHistory(spaceId, user, workId, page.data.from);
+        }
         if (req.method === 'PUT') {
           const input = watchChange.safeParse(req.body);
           if (!input.success) return reply.code(400).send({ error: 'Check the watch settings.' });

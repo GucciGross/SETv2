@@ -88,6 +88,8 @@ In **H5P Studio**, choose **Watch changes** on recall cards made from a page or 
 
 Open **Inbox → Agent work → Watching** for the last check time and a summary of the latest update. **Check now** runs an extra check. If nothing changed, the previous summary stays in place. Open a title to read the reply, or choose **Stop watching** to end updates and keep earlier replies.
 
+In a watch update, choose **Watch history**. Each entry shows when the reply arrived and what changed. Use **Older replies** for earlier deliveries. Browsing the list leaves replies unread. Select an entry to open it.
+
 Select **Pin watch to Home** when you start the watch, in **Watching** or in the latest reply. The pin follows the latest reply. Home and Watching show changes such as new matches or updated references without marking the reply read. **Unpin from Home** keeps the watch active. Stopping the watch removes the pin. Use **Save for later** to keep a specific reply.
 
 For one connection, open **Connections → Agents → Manage watches**. Each agent can watch five requests. The count includes queued requests, even when you narrow the list with a search. Select **Assign to agent** for a blank request to that installation or **All agents** to remove the filter.

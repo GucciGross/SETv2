@@ -621,6 +621,28 @@ assert.deepEqual((await mailbox('watching')).items[0].changes, { ...countsOnly, 
 assert.deepEqual((await read(latest)).results.hits, [{ kind: 'page', unavailable: true }]);
 // Reading one watch's backlog is explicit and bounded by the opened update.
 // A newer delivery, the original request and other watches stay untouched.
+const historyOf = (item, from, status, who = editor) => call(who, 'GET',
+  watchUrl(item) + (from ? '?from=' + from : ''), null, status);
+const beforeHistory = await bell();
+await historyOf(gone, null, 403, viewer);
+await historyOf(gone, null, 404, owner);
+await historyOf(result, null, 404);
+await historyOf(gone, 'bad', 400);
+await historyOf(gone, result.requestId, 404);
+await call(editor, 'GET', watchUrl(gone) + '?mark=true', null, 400);
+const thread = await historyOf(gone);
+assert.deepEqual(thread.items.map(r => r.requestId), [gone, revisedHit, latest, following].map(r => r.requestId));
+assert.deepEqual(thread, await historyOf(following));
+assert.deepEqual(thread.items.slice(1), (await historyOf(latest, revisedHit.requestId)).items);
+assert.deepEqual(thread.items[0].changes, { ...countsOnly, added: 0, gone: 1 });
+assert.deepEqual(thread.items[1].changes, { ...countsOnly, added: 0, updated: 1 });
+assert.deepEqual(thread.items[2].changes, countsOnly);
+assert.ok(thread.items[3].initial && !thread.next && !thread.items[3].changes);
+for (const row of thread.items) {
+  assert.ok(Number.isFinite(Date.parse(row.deliveredAt)));
+  assert.deepEqual(Object.keys(row).sort(), [...(row.initial ? [] : ['changes']), 'deliveredAt', 'initial', 'requestId', 'unread']);
+}
+assert.equal((await bell()).unread, beforeHistory.unread);
 const earlier = { earlierUpdates: true };
 assert.equal(gone.watch.earlierUnread, 2);
 assert.equal(revisedHit.watch.earlierUnread, 1);
@@ -647,6 +669,7 @@ assert.equal((await read(gone)).unread, true);
 assert.equal((await read(following)).unread, following.unread);
 assert.equal((await bell()).unread, beforeRead - 2);
 assert.equal((await mailbox('watching')).items[0].id, gone.id);
+assert.deepEqual((await historyOf(gone)).items.map(r => r.unread), [true, false, false, following.unread]);
 console.log('PASS watch catch-up, concurrent saves, version checks and later delivery isolation');
 assert.equal((await previewSearch(previewEmpty)).latestRequest, gone.requestId);
 await Promise.all([setWatch(following, false), setWatch(gone, false)]);
@@ -703,6 +726,8 @@ assert.ok(!(await read(newTop)).watch?.diff);
 assert.equal((await read(newTop)).watch?.home, undefined);
 assert.equal((await mailbox('watching')).items.find(item => item.id === newTop.id)?.changes, undefined);
 assert.deepEqual((await homePreview()).pins.map(p => p.id), [newLesson.id]);
+await historyOf(newTop, null, 403);
+assert.deepEqual((await historyOf(newLesson)).items[0].changes, { kind: 'lesson', step: 'none' });
 await pinWatch(newTop, true, 403);
 await pinWatch(await read(newLesson), false);
 assert.equal((await checkWatch(priorityUpdate)).enabled, false);
@@ -865,12 +890,22 @@ const lostSources = await reviewCards(restored, 1);
 assert.equal(lostSources.items.length, 2);
 assert.ok(lostSources.items.every(row => row.unavailable));
 assert.equal((await watchSources(group)).requestId, restored.requestId);
+const updates = await historyOf(restored);
+assert.deepEqual(updates.items.map(row => row.requestId), [restored, missing, corrected, revised].map(r => r.requestId));
+assert.equal(updates.next, group.requestId);
+assert.deepEqual(updates.items[0].changes, { kind: 'sources', changed: 1 });
+const originalPage = await historyOf(revised, updates.next);
+assert.deepEqual(originalPage.items.map(row => row.requestId), [group.requestId]);
+assert.ok(originalPage.items[0].initial && !originalPage.next);
+await historyOf(gone, updates.next, 404);
+console.log('PASS watch history, private counts, read isolation and threaded pagination');
 await call(owner, 'PATCH', '/pages/' + arrival.id, { markdown: 'Later edit outside this update.' });
 assert.deepEqual(await compare(revised, 0), compared);
 await compare(corrected, 0, 404);
 await compare(corrected, 1, 404);
 await restrict('granted', catalog.backgroundTools.filter(t => t !== 'search_knowledge'));
 await watchSources(group, 403);
+await historyOf(restored, null, 403);
 await compare(revised, 0, 403);
 await reviewCards(corrected, 1, 403);
 assert.equal((await checkWatch(restored)).enabled, false);
