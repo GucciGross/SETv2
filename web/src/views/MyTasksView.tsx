@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowUpRight, Bot, CheckSquare, GraduationCap, Loader2, RotateCcw, Search, Square } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
+import StarterTaskLink from '../components/onboarding/StarterTaskLink';
 import PracticeLink from '../components/PracticeLink';
 import SavedPractice from '../components/SavedPractice';
 import { useProcedureSchedule, useScheduleRefresh, localTime } from '../lib/procedureSchedule';
@@ -183,6 +184,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
                 {!term && <CheckSquare size={17} className="shrink-0" aria-hidden />}
                 {term ? 'No tasks match this filter.' : 'No open page tasks in this workspace.'}
               </p>
+              {!term && !undo && !loading && <StarterTaskLink spaceId={spaceId}/>}
               {term && <button type="button" className="min-h-11 font-medium text-set-accent underline"
                 onClick={() => { setQuery(''); filter.current?.focus(); }}>Clear filter</button>}
             </div> : <ul className="mt-2 divide-y divide-set-border">

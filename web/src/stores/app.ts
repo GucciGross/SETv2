@@ -68,7 +68,7 @@ interface AppState {
   pageListError: 'network' | 'access' | null;
   currentSpaceId: string | null;
   /** Keep the guide open while switching workspaces remounts the Copilot provider. */
-  guideOpenFor: string | null;
+  guideOpenFor: { userId: string; tasksIn?: string } | null;
   /** Session-scoped Codex voice choice, keyed by user id: in-memory only, never persisted. */
   codexVoiceChoice: { userId: string; voice: string | null };
   setCodexVoiceChoice: (userId: string, voice: string | null) => void;

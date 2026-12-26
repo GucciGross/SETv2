@@ -50,7 +50,9 @@ This setup is for a trusted local machine. Read [Operating SET](#operating-set) 
 
 Open **Quick guide** from Home or the sidebar. Pick a workspace and a goal, then follow three steps on the actual screens. You can collapse the hints, stop at any time or turn off **Show steps as I go**. Return to **Quick guide** to repeat a goal or choose **Replay tour**.
 
-To try a sample, open **Quick guide → Starter pages**. Browse the three pages and expand the notebook or database to see what’s included. **Add set and open this page** adds the whole set to the selected workspace. Everyone there can see it. You can add one set per workspace if you have permission to set up learning content.
+Open **Quick guide → Starter pages** to preview three linked pages and a notebook or database. **Add set and open this page** adds all of them to the workspace. Everyone there can see the set. Members with permission to set up learning content can add one set per workspace.
+
+To try a task brief, choose **Include 2 sample tasks** before adding the set. This also requires permission to update tasks. The checkboxes appear on the first page and in everyone’s **My Tasks**. If your page task list is empty, **Preview starter tasks** opens the same examples directly. No agent connects or runs when you add a set.
 
 Select your bot to customize its look, celebrations and reply style. Changes apply across your account by default. To keep a separate bot for one workspace, check **Only in** followed by the workspace name, then **Save bot**. You get a private copy of your saved looks and settings that follows you across devices. Choose **Use my default → Use account bot** to remove that copy and return to your account settings.
 

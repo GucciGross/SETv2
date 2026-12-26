@@ -40,7 +40,7 @@ Check **Home** for your next step or **My Tasks** for the full schedule. Search 
 
 If you have editing access, open **Pages → New page**. Type \`[[\` to link another page or \`/\` to insert a block.
 
-To try an example, open **Quick guide → Starter pages**. Preview a set before adding it. Everyone in the workspace can see the pages and the included notebook or database.
+Open **Quick guide → Starter pages** to preview a set. The pages and notebook or database are shared. **Include 2 sample tasks** also adds checkboxes to everyone’s **My Tasks**. This option requires permission to update tasks.
 
 ### Find a command
 

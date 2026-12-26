@@ -276,7 +276,7 @@ export function AppShellInner() {
   const [newSpaceName, setNewSpaceName] = useState('');
   const [creatingSpace, setCreatingSpace] = useState(false);
   const [createError, setCreateError] = useState('');
-  const welcomeOpen = useApp(s => s.guideOpenFor === s.user?.id);
+  const guide = useApp(s => s.guideOpenFor);
   const [botOpen, setBotOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
@@ -933,9 +933,9 @@ export function AppShellInner() {
         space={currentSpace?.id === currentSpaceId ? currentSpace : undefined} close={() => setBotOpen(false)} />}
 
       {/* First-run welcome */}
-      {welcomeOpen && user && currentSpaceId && currentSpaceId === searchSpaceId && currentSpace && (
+      {user && guide?.userId === user.id && currentSpaceId && currentSpaceId === searchSpaceId && currentSpace && (
         <WelcomeModal key={`${user.id}:${currentSpaceId}:${role}`} user={user} space={currentSpace}
-          onDone={() => useApp.setState({ guideOpenFor: null })} />
+          fromTasks={guide.tasksIn === currentSpaceId} onDone={() => useApp.setState({ guideOpenFor: null })} />
       )}
     </div>
     </ApprovalProvider>

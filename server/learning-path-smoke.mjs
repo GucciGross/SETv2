@@ -859,3 +859,36 @@ console.log('PASS: synthetic assignments, calendar links, roles, progress, step 
   await call(manager, 'GET', url + '?days=1', null, 400);
   console.log('PASS: current wiki targets, duplicate titles, scoped knowledge review and rescan');
 }
+
+// A starter normally has no open checkboxes. Opting in to shared work
+// requires both grants, and replay must not change the first choice.
+{
+  const base = '/spaces/' + (await call(manager, 'POST', '/spaces', { name: 'Starter task samples' })).space.id;
+  await call(manager, 'POST', base + '/invite', { email: learner.user.email, role: 'viewer' });
+  const grant = async tasks => {
+    const { version, policy } = await call(manager, 'GET', base + '/access');
+    await call(manager, 'PUT', base + '/access', {
+      version, policy, assignments: [{ id: learner.user.id, roles: [], overrides: { onboarding: true, tasks } }],
+    });
+  };
+  const save = (sampleTasks, status = 200) => call(learner, 'POST', base + '/onboarding/seed',
+    { persona: 'team', openPage: 0, sampleTasks }, status);
+  const tasks = async who => (await call(who, 'GET', base + '/mytasks')).tasks;
+  await grant(false);
+  const { taskSamples } = await call(learner, 'GET', base + '/onboarding/starters');
+  await save(true, 403);
+  await save(['Custom task'], 400);
+  assert.deepEqual(await tasks(manager), []);
+  await grant(true);
+  const [one, two] = await Promise.all([save(true), save(true)]);
+  assert.ok(one.pageId && one.pageId === two.pageId && one.seeded !== two.seeded);
+  assert.deepEqual(await save(false), { alreadySeeded: true, seeded: false });
+  for (const who of [manager, learner]) {
+    const rows = await tasks(who);
+    assert.deepEqual(rows.map(t => t.text), taskSamples.team);
+    assert.ok(rows.every(t => t.pageId === one.pageId));
+  }
+  await grant(false);
+  await save(true, 403);
+  console.log('PASS: shared sample tasks, separate grants, concurrent retry and changed preference');
+}

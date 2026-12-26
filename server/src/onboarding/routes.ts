@@ -6,7 +6,7 @@ import { requireUser, requireSpace } from '../lib/http.js';
 import { ingestSource } from '../rag/search.js';
 import { syncLinks } from '../pages/routes.js';
 import { mdToDoc } from '../lib/markdown.js';
-import { personas, starters, type Persona } from './starters.js';
+import { personas, starterPages, starters, taskSamples, type Persona } from './starters.js';
 
 /**
  * First-run onboarding: persona capture, an activation checklist whose
@@ -23,7 +23,7 @@ export type OnboardingState = {
 };
 
 type StoredState = OnboardingState & {
-  starterPages?: Record<string, { persona: Persona; ids: string[] }>;
+  starterPages?: Record<string, { persona: Persona; ids: string[]; sampleTasks?: true }>;
 };
 
 const patchSchema = z.object({
@@ -89,7 +89,7 @@ export async function onboardingRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { spaceId: string } }>('/spaces/:spaceId/onboarding/starters', async (req, reply) => {
     if (!(await requireSpace(req, reply, req.params.spaceId, 'editor', 'onboarding'))) return;
-    return { starters };
+    return { starters, taskSamples };
   });
 
   /** Seed persona-shaped starter content into a space. Idempotent per user. */
@@ -100,9 +100,11 @@ export async function onboardingRoutes(app: FastifyInstance) {
     const choice = z.object({
       persona: z.enum(personas),
       openPage: z.number().int().min(0).max(2).optional(),
+      sampleTasks: z.boolean().optional(),
     }).safeParse(req.body);
     if (!choice.success) return reply.code(400).send({ error: 'Choose a starter set and a page from its preview.' });
-    const { persona, openPage } = choice.data;
+    const { persona, openPage, sampleTasks = false } = choice.data;
+    if (sampleTasks && !(await requireSpace(req, reply, spaceId, 'editor', 'tasks'))) return;
 
     // Serialize a retry with the first request. The content and receipt either
     // commit together or both roll back before a second attempt can proceed.
@@ -119,7 +121,8 @@ export async function onboardingRoutes(app: FastifyInstance) {
         // Only return an existing page in the requested kit. Old receipts,
         // deleted pages and a different choice in another tab have no target.
         const prior = row.onboarding?.starterPages?.[spaceId];
-        const id = prior?.persona === persona && openPage !== undefined ? prior.ids[openPage] : undefined;
+        const id = prior?.persona === persona && !!prior.sampleTasks === sampleTasks && openPage !== undefined
+          ? prior.ids[openPage] : undefined;
         const [page] = id ? await query<{ id: string }>(
           'SELECT id FROM pages WHERE space_id = $1 AND id = $2 AND deleted_at IS NULL AND NOT is_template',
           [spaceId, id]
@@ -127,10 +130,10 @@ export async function onboardingRoutes(app: FastifyInstance) {
         await client.query('COMMIT');
         return { seeded: false, alreadySeeded: true, pageId: page?.id };
       }
-      result = await writeStarter(spaceId, userId, persona, query);
+      result = await writeStarter(spaceId, userId, persona, sampleTasks, query);
       await patchState(userId, {
         persona, seededSpaces: [...seeded, spaceId],
-        starterPages: { ...row.onboarding?.starterPages, [spaceId]: { persona, ids: result.ids } },
+        starterPages: { ...row.onboarding?.starterPages, [spaceId]: { persona, ids: result.ids, ...(sampleTasks && { sampleTasks: true }) } },
       }, query);
       await client.query('COMMIT');
     } catch (error) {
@@ -145,8 +148,9 @@ export async function onboardingRoutes(app: FastifyInstance) {
     return { seeded: true, pageId: openPage === undefined ? undefined : result.ids[openPage] };
   });
 
-  async function writeStarter(spaceId: string, userId: string, persona: Persona, query: typeof q) {
-    const { pages, table, notebook } = starters[persona];
+  async function writeStarter(spaceId: string, userId: string, persona: Persona, sampleTasks: boolean, query: typeof q) {
+    const { table, notebook } = starters[persona];
+    const pages = starterPages(persona, sampleTasks);
     const ids: string[] = [];
     for (const { title, markdown } of pages) {
       const [page] = await query<{ id: string }>(

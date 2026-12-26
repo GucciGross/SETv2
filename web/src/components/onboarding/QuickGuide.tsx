@@ -8,7 +8,7 @@ import GuideMark from './GuideMark';
 import { BotButton, customizeBot } from '../BotCustomizer';
 
 export function openGuide() {
-  useApp.setState(s => ({ guideOpenFor: s.user?.id ?? null }));
+  useApp.setState(s => ({ guideOpenFor: s.user ? { userId: s.user.id } : null }));
 }
 
 interface Props {

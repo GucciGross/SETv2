@@ -10,6 +10,7 @@ import ReplyChecklist from './ReplyChecklist';
 import { cardTargets } from '../../lib/cardTargets';
 import { selectionPath } from '../../lib/sourceQuestion';
 import TaskBriefMark from './TaskBriefMark';
+import StarterTaskLink from '../onboarding/StarterTaskLink';
 import GuideMark from '../onboarding/GuideMark';
 import courier from '../scenery/courier.png';
 import { useCopyText } from './useCopyText';
@@ -152,10 +153,13 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
         </details>
       </> : <p className="pt-2 text-set-dim">No matching quote. Check the selected sources.</p>}
     </div>}
-    {spaceId && tasks && !priorities?.length && <Link to={'/app/space/' + spaceId + '/tasks'}
-      className="mt-1 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
-      Open My Tasks <ArrowRight size={16} aria-hidden/>
-    </Link>}
+    {spaceId && tasks && !priorities?.length && <div className="mt-1 flex flex-wrap items-center gap-x-5">
+      <Link to={'/app/space/' + spaceId + '/tasks'}
+        className="inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
+        Open My Tasks <ArrowRight size={16} aria-hidden/>
+      </Link>
+      {Array.isArray(ranked?.priorities) && !ranked.priorities.length && <StarterTaskLink spaceId={spaceId}/>}
+    </div>}
     {(practice || cards || item.replyDraft && !openCopy || item.searchIn && item.canAssign) && <div className="mt-2 flex flex-wrap items-center gap-x-5 border-t border-dashed border-set-border">
       {practice && <SourcePractice passages spaceId={spaceId} cards={practice.practice}
         workId={item.id} version={item.version} roundKey={practice.practiceKey}

@@ -102,7 +102,10 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
                 return route.fulfill(status=503, json={'error': 'Preview unavailable'})
             def sample(title):
                 return dict(title=title, markdown='The proof belongs in the blue folder.')
-            return route.fulfill(json={'starters': {
+            return route.fulfill(json={'taskSamples': {
+                'team': ['Review the first copy', 'Check the issue date'],
+                'study': ['Review the recall process', 'Find the reservation slip'],
+            }, 'starters': {
                 'team': {'pages': [sample('Team Home'), sample('Onboarding Path'), sample('Team handbook')],
                          'table': {'name': 'Team Tasks', 'columns': [{'name': 'Name'}], 'rows': [{'Name': 'Print newsletter'}]}},
                 'study': {'pages': [sample('Study Home'), sample('How I Study'), sample('Learning Log')],
@@ -274,7 +277,18 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             choose('Retry preview')
         expect(dialog.get_by_role('heading', name='Team Home')).to_be_visible()
         expect(dialog).to_contain_text('Everyone in Library')
+        sample = dialog.get_by_role('checkbox', name='Include 2 sample tasks')
+        if flow == 'team':
+            expect(sample).not_to_be_checked()
+            sample.check()
+            expect(dialog.get_by_role('list', name='Sample tasks')).to_contain_text('Check the issue date')
+            expect(dialog).to_contain_text('everyone’s My Tasks')
+        else:
+            expect(sample).to_have_count(0)
         choose('Study & research')
+        if flow == 'team':
+            expect(sample).not_to_be_checked()
+            expect(dialog.get_by_role('list', name='Sample tasks')).to_have_count(0)
         expect(dialog.get_by_role('heading', name='Study Home')).to_be_visible()
         dialog.locator('summary').click()
         expect(dialog.get_by_text('Sort the returns by call number.')).to_be_visible()

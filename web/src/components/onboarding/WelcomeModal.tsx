@@ -15,14 +15,14 @@ import LocalSetup from './LocalSetup';
 import StarterShelf, { type StarterChoice } from './StarterShelf';
 
 type Step = 'guide' | 'starter' | 'choose' | 'chatgpt' | 'local';
-interface Props { user: User; space: Space; onDone: () => void }
+interface Props { user: User; space: Space; fromTasks?: boolean; onDone: () => void }
 
-export default function WelcomeModal({ user, space, onDone }: Props) {
+export default function WelcomeModal({ user, space, fromTasks = false, onDone }: Props) {
   const { id: spaceId, role } = space;
   const navigate = useNavigate();
   const canEdit = role === 'owner' || role === 'editor';
   const offerStarter = (canEdit || space.permissions?.includes('onboarding')) && !user.onboarding?.seededSpaces?.includes(spaceId);
-  const [step, setStep] = useState<Step>('guide');
+  const [step, setStep] = useState<Step>(fromTasks && offerStarter ? 'starter' : 'guide');
   const [guided, setGuided] = useState(true);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<'starter' | 'welcome'>();
@@ -51,7 +51,7 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
   }, [failed]);
 
   function leave(destination?: string) {
-    if (destination) setGuideGoal(user.id, spaceId, goal.current);
+    if (destination && !fromTasks) setGuideGoal(user.id, spaceId, goal.current);
     if (destination === 'tour') {
       // Close the native dialog before the spotlight takes keyboard focus.
       flushSync(onDone);
@@ -75,14 +75,23 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
         const { pageId, seeded } = await api.post<{ pageId?: string; seeded: boolean }>(
           `/spaces/${spaceId}/onboarding/seed`, starter);
         if (!current()) return;
-        destination = pageId ? '/page/' + pageId : '/pages';
+        destination = !pageId ? '/pages' : fromTasks ? '/tasks' : '/page/' + pageId;
         // A failed preference save must not retry the content write.
         pending.current = { destination };
         if (!pageId) toast('Starter pages were added earlier. Open them from Pages.');
         const app = useApp.getState();
-        if (seeded || pageId) app.setShellMode(['study', 'personal'].includes(starter.persona) ? 'simple' : 'studio');
+        if (!fromTasks && (seeded || pageId)) app.setShellMode(['study', 'personal'].includes(starter.persona) ? 'simple' : 'studio');
         void app.loadPages(spaceId).catch(() => {});
         window.dispatchEvent(new Event('set:space-meta-changed'));
+        if (user.onboarding?.welcomed) {
+          // A replay already has a saved welcome choice. Keep this a single write.
+          useApp.setState(s => {
+            const state = s.user!.onboarding;
+            const seededSpaces = [...new Set([...(state?.seededSpaces ?? []), spaceId])];
+            return { user: { ...s.user!, onboarding: { ...state, ...(seeded && { persona: starter.persona }), seededSpaces } } };
+          });
+          return leave(destination);
+        }
       }
       const result = await api.put<{ onboarding: User['onboarding'] }>('/users/onboarding', { welcomed: true });
       if (!current()) return;
@@ -95,7 +104,7 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
     }
   }
 
-  const back = () => setStep(step === 'starter' || step === 'choose' ? 'guide' : 'choose');
+  const back = () => fromTasks && step === 'starter' ? onDone() : setStep(step === 'starter' || step === 'choose' ? 'guide' : 'choose');
   const heading = 'set-display text-[1.75rem] sm:text-[2rem] focus:outline-none';
   const choice = 'group flex w-full items-center gap-3 rounded-xl border border-set-border p-3.5 text-left motion-safe:transition-colors hover:border-set-accent/70 hover:bg-set-panel2/60';
   const options = [
@@ -131,7 +140,7 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
             <ArrowLeft size={16} /> Back
           </button>
         )}
-        {step === 'starter' && <StarterShelf space={space} onAdd={choice => void finish(undefined, choice)} />}
+        {step === 'starter' && <StarterShelf space={space} fromTasks={fromTasks} onAdd={choice => void finish(undefined, choice)} />}
         {step === 'choose' && <>
           <h2 id="welcome-heading" tabIndex={-1} className={heading}>AI setup</h2>
           <div className="mt-4 space-y-2.5">
@@ -161,7 +170,7 @@ export default function WelcomeModal({ user, space, onDone }: Props) {
         <div className="flex flex-wrap gap-2">
           <button ref={retry} type="button" className="set-btn-primary min-h-11" onClick={() => void finish(pending.current.destination, pending.current.starter)}>Try again</button>
           {failed === 'welcome' && <button type="button" className="set-btn min-h-11" onClick={() => leave(pending.current.destination)}>Continue for now</button>}
-          {failed === 'starter' && <button type="button" className="set-btn min-h-11" onClick={() => { setFailed(undefined); back(); }}>Back to guide</button>}
+          {failed === 'starter' && <button type="button" className="set-btn min-h-11" onClick={() => { setFailed(undefined); back(); }}>{fromTasks ? 'Close' : 'Back to guide'}</button>}
         </div>
       </div>}
     </div>

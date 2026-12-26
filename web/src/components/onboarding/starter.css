@@ -19,6 +19,10 @@
   border-color: rgb(var(--set-accent));
   background: color-mix(in srgb, var(--cover) 11%, transparent);
 }
+.set-starter-tasks {
+  background: color-mix(in srgb, var(--cover) 10%, transparent);
+  border-inline-start: 3px solid var(--cover);
+}
 .set-starter-book {
   position: relative;
   flex: none;

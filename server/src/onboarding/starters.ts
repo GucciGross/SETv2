@@ -152,3 +152,19 @@ The tradeoff is a short wait for the thumbnail. We show a placeholder while the 
     },
   },
 };
+
+// Each task has a matching passage on another page or in the study notebook.
+export const taskSamples: Record<Persona, [string, string]> = {
+  personal: ['Find the former ferry route', 'Check the foldout map'],
+  team: ['Review the first copy', 'Check the issue date'],
+  study: ['Review the recall process', 'Find the reservation slip'],
+  builder: ['Find the preview queue', 'Check the placeholder'],
+};
+
+export function starterPages(persona: Persona, sampleTasks = false): Page[] {
+  const pages = starters[persona].pages;
+  if (!sampleTasks) return pages;
+  const [first, ...others] = pages;
+  const list = taskSamples[persona].map(label => '- [ ] ' + label).join('\n');
+  return [{ ...first, markdown: first.markdown + '\n\n## Practice tasks\n\n' + list }, ...others];
+}
