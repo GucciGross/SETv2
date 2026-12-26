@@ -10,6 +10,7 @@ import { maxQuestion, type QuestionSource } from '../lib/sourceQuestion';
 import { checkedList, formats, listQuestion, readingQuery, refKey, sourceLimit, sourceShortcut, type Format } from '../lib/readingList';
 import { useCopilotInteraction } from './copilot/CopilotDock';
 import SourcePractice from './SourcePractice';
+import WatchSources from './connections/WatchSources';
 import SearchSelection, { SourceMode, type SourceAction } from './connections/SearchSelection';
 import QuestionAssignment from './connections/QuestionAssignment';
 import { SourcePrompt } from './SourceQuestion';
@@ -97,7 +98,7 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
 
     <section className="min-w-0 [overflow-wrap:anywhere]" aria-labelledby="agent-request">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-set-border pb-3">
-        <h2 id="agent-request" className="scroll-mt-20 text-xl font-semibold" ref={heading} tabIndex={-1}>{searching ? 'Search sources' : mode === 'quiz' ? 'Quick practice' : 'Your question'}</h2>
+        <h2 id="agent-request" className="scroll-mt-20 text-xl font-semibold" ref={heading} tabIndex={-1}>{searching ? 'Search sources' : mode === 'watch' ? 'Watch changes' : mode === 'quiz' ? 'Quick practice' : 'Your question'}</h2>
         <span role="status" className="tabular-nums text-set-dim">{keys.length} of {sourceLimit} selected</span>
       </div>
       <ol className="divide-y divide-set-border">
@@ -117,7 +118,7 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
       {!shortcut && <SourceMode mode={mode} change={setMode} search={local || searching} practice/>}
       {mode !== 'ask' ? active && selected.length && !missing
         ? <Review key={keys.join(',')} spaceId={spaceId} selected={selected} format={format} topic={terms}
-          searching={searching} practice={mode === 'quiz' ? writeTerms : undefined}/>
+          searching={searching} watching={mode === 'watch'} practice={mode === 'quiz' ? writeTerms : undefined}/>
         : <p className="my-4 text-set-dim" role="status">{missing ? 'Remove unavailable sources to continue.' : 'Choose a page or notebook.'}</p>
       : <>
       <label className="mt-4 block">
@@ -146,9 +147,9 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
   </div>;
 }
 
-function Review({ spaceId, selected, format, topic, preferred, searching, practice }: {
+function Review({ spaceId, selected, format, topic, preferred, searching, watching, practice }: {
   practice?: (topic: string) => void;
-  spaceId: string; selected: QuestionSource[]; format: Format; topic: string; preferred?: string; searching?: boolean;
+  spaceId: string; selected: QuestionSource[]; format: Format; topic: string; preferred?: string; searching?: boolean; watching?: boolean;
 }) {
   const { data, loading, error, reload } = useApiResource<unknown>(readingQuery(spaceId, selected));
   const copilot = useCopilotInteraction();
@@ -177,6 +178,8 @@ function Review({ spaceId, selected, format, topic, preferred, searching, practi
     </label>
     <SourcePractice spaceId={spaceId} sources={selected} topic={topic} loading={loading}/>
   </> : <p role="status" className="mt-3 text-set-dim">Quick practice is unavailable on this server.</p>;
+  if (watching) return <WatchSources spaceId={spaceId} selected={selected}
+    options={list.mcp === 'enabled' ? list.localSearch : undefined} loading={loading} reload={reload}/>;
   if (searching) return <SearchSelection spaceId={spaceId} selected={selected}
     options={list.mcp === 'enabled' ? list.localSearch : undefined} loading={loading} reload={reload}/>;
   const question = listQuestion(list, format, topic);

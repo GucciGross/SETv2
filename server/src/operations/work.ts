@@ -135,7 +135,7 @@ async function create(
       const prior = await db.query(
         `SELECT 1 FROM agent_work w JOIN workspace_agents a ON a.id=w.agent
          WHERE ${personalAssignment} AND w.request_id=$3 AND w.agent=$4 AND w.state='completed'
-           AND a.client_id IS NOT NULL AND NOT w.detail ? 'searchIn'
+           AND a.client_id IS NOT NULL AND NOT (w.detail ?| ARRAY['searchIn','sourceWatch'])
            AND coalesce(w.detail->'sources','[]'::jsonb)='[]'::jsonb
            AND (w.detail->'questionSources') IS NOT DISTINCT FROM $5::jsonb
            AND (w.detail->'questionVersions') IS NOT DISTINCT FROM $6::jsonb
@@ -178,7 +178,7 @@ export async function readWork(c: Ctx, workId: string) {
   const work = await one(
     // Clients get typed source IDs, never the internal comparison data.
     `SELECT id,kind,summary,sponsor,creator,recipient,agent,state,version,
-       (CASE WHEN detail ? 'searchIn' THEN detail-'results' ELSE detail END)-'questionVersions'-'watchDiff'-'draftOnPickup' AS detail,
+       (CASE WHEN detail ?| ARRAY['searchIn','sourceWatch'] THEN detail-'results' ELSE detail END)-'questionVersions'-'watchDiff'-'draftOnPickup' AS detail,
        due_at,created_at,updated_at,picked_at AS "pickedAt",detail->'questionVersions' AS versions FROM agent_work WHERE ` +
       access +
       ' AND id=$4',

@@ -13,6 +13,7 @@ export type Assignee = z.infer<typeof assignees>[number];
 // generic source-question installation or client listener as a fallback.
 export const localSearch = z.object({
   canConnect: z.boolean(),
+  watch: z.object({ requestId: z.uuid(), agentId: z.uuid() }).optional(),
   agents: z.array(z.object({
     id: z.uuid(), name: z.string(), native: z.boolean().optional(),
     pickup: z.object({ id: z.uuid(), mode: z.literal('set'), listening: z.literal(false) }),

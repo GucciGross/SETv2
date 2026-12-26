@@ -9,7 +9,9 @@ export const states = {
 };
 export type SearchIn = 'workspace' | 'pages' | 'notebooks';
 export type Passage = Selection & { source?: string; locator?: string; excerpt?: string };
+export type SourceChange = 'updated' | 'unavailable' | 'available' | null;
 export type WatchDiff = { previousRequest: string } & (
+  | { kind: 'sources'; changes: SourceChange[] }
   | { kind: 'passages'; changes: ('new' | 'updated' | null)[]; gone: number }
   | { kind: 'priorities'; changes: ('different' | null)[]; fewer: number }
   | { kind: 'lesson'; step: 'next' | 'details' | 'none' }
@@ -19,7 +21,7 @@ export type Work = {
   agentId: string; queueId?: string;
   unread?: boolean; saved?: boolean; attention?: boolean; overdue?: boolean;
   searchIn?: SearchIn | null;
-  watching?: boolean; watchUpdate?: boolean;
+  watching?: boolean; watchUpdate?: boolean; sourceWatch?: boolean;
   watch?: { enabled: boolean; generation: string | null; pickupId: string; checkedAt: string | null; latestRequest: string | null; diff?: WatchDiff };
   draftRequested?: boolean;
   replyDraft?: { id: string | null; exists: boolean; published: boolean } | null;

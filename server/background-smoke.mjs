@@ -365,6 +365,76 @@ await restrict('granted');
 assert.equal((await mailbox()).counts.watching, 1);
 console.log('Watched search, lessons and priorities, new and missing hits, isolation, stale actions and unchanged checks passed.');
 
+const watchSources = (body, status, who = editor) => call(who, 'POST', mine + '/source-watch', body, status);
+const sourceWatch = { agentId, pickupId: initial, requestId: randomUUID(), sources: onlyPage };
+await watchSources(sourceWatch, 403, viewer);
+await watchSources(sourceWatch, 403, owner);
+await watchSources({ ...sourceWatch, pickupId: randomUUID() }, 409);
+await watchSources({ ...sourceWatch, instructions: 'Write to the page.' }, 400);
+await watchSources({ ...sourceWatch, sources: [] }, 400);
+await watchSources({ ...sourceWatch, sources: [...onlyPage, ...onlyPage] }, 400);
+await watchSources({ ...sourceWatch, sources: [{ kind: 'page', id: randomUUID() }] }, 409);
+await watchSources({ ...sourceWatch, requestId: find.requestId }, 409);
+const beforeSources = (await mailbox()).counts;
+const [started, replay] = await Promise.all([watchSources(sourceWatch), watchSources(sourceWatch)]);
+assert.deepEqual(replay, started);
+assert.deepEqual(await watchSources({ ...sourceWatch, requestId: randomUUID() }), started);
+assert.deepEqual(started, { enabled: true, requestId: sourceWatch.requestId });
+assert.equal((await mailbox()).counts.all, beforeSources.all + 1);
+assert.equal((await mailbox()).counts.unread, beforeSources.unread);
+assert.deepEqual((await pageOptions()).localSearch.watch, { agentId, requestId: sourceWatch.requestId });
+assert.equal((await pageOptions(owner)).localSearch.watch, undefined);
+assert.equal((await pageOptions(viewer)).localSearch, undefined);
+const baseline = await read(started);
+assert.ok(baseline.sourceWatch && baseline.watch.enabled && !baseline.unread && !baseline.replyDraft && !baseline.canRepeat);
+assert.ok(!baseline.results && !baseline.request && !JSON.stringify(baseline).includes('revision'));
+assert.equal((await checkWatch(baseline)).changed, false);
+await setWatch(baseline, false);
+assert.deepEqual(await watchSources(sourceWatch), { enabled: false, requestId: sourceWatch.requestId });
+assert.equal((await pageOptions()).localSearch.watch, undefined);
+
+const { notebook: tracked } = await call(editor, 'POST', space + '/notebooks', { title: 'Shift notes' });
+const index = async text => {
+  const saved = await call(editor, 'POST', '/notebooks/' + tracked.id + '/sources', { name: 'Labels', text });
+  for (let i = 0; i < 80; i++) {
+    const list = (await call(editor, 'GET', '/sources/' + saved.sources[0].id + '/chunks')).chunks;
+    if (list.length && (await call(editor, 'GET', space + '/mcp/ask/notebook/' + tracked.id)).source.readySources)
+      return { source: saved.sources[0].id, chunk: list[0].id };
+    await wait(150);
+  }
+  throw Error('The local notebook did not finish indexing.');
+};
+const selection = [{ kind: 'page', id: arrival.id }, { kind: 'notebook', id: tracked.id }];
+const group = { ...sourceWatch, requestId: randomUUID(), sources: selection };
+await watchSources(group, 409);
+const part = await index('Keep the stack of blank labels by the printer.');
+const groupWatch = await read(await watchSources(group));
+assert.equal((await watchSources({ ...group, requestId: randomUUID(), sources: [...selection].reverse() })).requestId, group.requestId);
+await watchSources({ ...group, sources: onlyPage }, 409);
+await call(owner, 'PATCH', '/pages/' + arrival.id, { markdown: 'Check the lobby before closing.' });
+const revised = await read(await checkWatch(groupWatch));
+assert.deepEqual(revised.watch.diff, { kind: 'sources', changes: ['updated', null], previousRequest: group.requestId });
+assert.ok(revised.unread && revised.watchUpdate && !JSON.stringify(revised).includes('Check the lobby'));
+await call(owner, 'PATCH', '/chunks/' + part.chunk, { content: 'Leave the label printer on the counter.' });
+const corrected = await read(await checkWatch(revised));
+assert.deepEqual(corrected.watch.diff.changes, [null, 'updated']);
+assert.equal((await checkWatch(corrected)).changed, false);
+await call(owner, 'DELETE', '/sources/' + part.source);
+const missing = await read(await checkWatch(corrected));
+assert.deepEqual(missing.watch.diff.changes, [null, 'unavailable']);
+assert.deepEqual(missing.links[1], { kind: 'notebook', unavailable: true });
+await index('Use the top drawer for supplies.');
+const restored = await read(await checkWatch(missing));
+assert.deepEqual(restored.watch.diff.changes, [null, 'available']);
+assert.equal((await watchSources(group)).requestId, restored.requestId);
+await restrict('granted', catalog.backgroundTools.filter(t => t !== 'search_knowledge'));
+await watchSources(group, 403);
+assert.equal((await checkWatch(restored)).enabled, false);
+assert.ok(!(await read(restored)).watch?.diff);
+await restrict('granted');
+assert.equal((await mailbox()).counts.watching, beforeSources.watching);
+console.log('Source watches, personal access, one baseline, reordering, edits, disappearance and restored indexing passed.');
+
 let calls = 0;
 let respond;
 let last;

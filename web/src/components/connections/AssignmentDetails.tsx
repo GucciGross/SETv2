@@ -69,6 +69,13 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
     results.practice.length ? results : undefined;
   const cards = cardTargets(spaceId, item).length > 0;
   const diff = item.watchUpdate && item.backgroundRun ? item.watch?.diff : undefined;
+  if (item.sourceWatch && item.backgroundRun) return <div className="mt-3 rounded-xl bg-set-panel2/70 p-3">
+    {diff?.kind === 'sources' && <WatchChanges spaceId={spaceId} diff={diff}/>}
+    <SelectedSources sources={item.links} label={item.watchUpdate ? 'Sources in this update' : 'Selected sources'}
+      changes={diff?.kind === 'sources' ? diff.changes : undefined}/>
+    {item.watch ? <WatchResult item={item} spaceId={spaceId} refresh={refresh}/>
+      : <p className="mt-2 text-set-dim">Watch unavailable. Check agent access.</p>}
+  </div>;
   const requestedCopy = item.backgroundRun && item.draftRequested;
   const openCopy = requestedCopy && item.replyDraft?.exists;
   const hasText = !item.searchIn || passages?.some(hit => !hit.unavailable);
@@ -233,6 +240,7 @@ export function AgentPrompt({ item, spaceId, refresh }: PromptProps) {
 }
 
 export default function AssignmentDetails({ item, canPrompt, agent, spaceId, refresh }: PromptProps & { canPrompt: boolean; agent?: string }) {
+  if (item.sourceWatch && item.backgroundRun) return <AgentReply item={item} spaceId={spaceId} refresh={refresh}/>;
   const instructions = !item.searchIn && item.instructions !== item.summary && <p className="mt-2 whitespace-pre-wrap">{item.instructions}</p>;
   return <div className="text-sm [overflow-wrap:anywhere]">
     <AgentReply item={item} spaceId={spaceId} refresh={refresh}/>

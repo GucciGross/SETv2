@@ -10,6 +10,7 @@ import Snippet from './connections/Snippet';
 import { ApiError } from '../lib/api';
 import QuestionAssignment from './connections/QuestionAssignment';
 import SourcePractice from './SourcePractice';
+import WatchSources from './connections/WatchSources';
 import SearchSelection, { ConnectForTask, SourceMode, type SourceAction } from './connections/SearchSelection';
 import { assignees, localSearch, questionSource, sourceQuestion, type Answer, type QuestionSource } from '../lib/sourceQuestion';
 import { SourcePrompt, SourceQuestion } from './SourceQuestion';
@@ -133,9 +134,10 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
         <button type="button" onClick={reload} className="set-btn min-h-11">Retry</button>
       </div> : data && (empty ? <p className="mt-4" role="status">No searchable sources yet. Check the sources in this notebook and try again once one is ready.</p> : <>
         {source && (practice || canSearch || searching) && !tracking &&
-          <SourceMode mode={searching ? 'search' : quiz ? 'quiz' : 'ask'} change={chooseMode}
-            search={canSearch || searching} practice={practice}/>}
-        {source && searching ? <SearchSelection spaceId={spaceId} selected={[source]} options={local}
+          <SourceMode mode={searching ? 'search' : quiz ? 'quiz' : mode === 'watch' ? 'watch' : 'ask'} change={chooseMode}
+            search={canSearch || searching || mode === 'watch'} practice={practice}/>}
+        {source && mode === 'watch' ? <WatchSources key={source.kind + source.id} spaceId={spaceId} selected={[source]}
+          options={local} loading={loading} reload={reload}/> : source && searching ? <SearchSelection spaceId={spaceId} selected={[source]} options={local}
           loading={loading} reload={reload} onTracking={setTracking}/> : <>
         {source ? canAssign ? <QuestionAssignment spaceId={spaceId} agents={agents} sources={[source]}
           instructions={sourceQuestion(meta, answer, topic, true)} loading={loading} reload={reload} onTracking={setTracking}

@@ -1,19 +1,35 @@
 import { z } from 'zod';
 import { backgroundPlan, type Detail } from './background-access.js';
+import { questionSources, questionTools, type Ref } from '../mcp/question-sources.js';
 import { allowed, hash } from './core.js';
 import { passageResult } from './passages.js';
 import { learningResult, permitsPickup } from './pickup.js';
 import { priorityResult } from './priorities.js';
 
-const supported = z.union([passageResult, priorityResult, learningResult]);
+export const sourceInstructions = 'Check the selected sources for changes.';
+export function sourceSignature(refs: Ref[]) {
+  return hash(['watch_sources', refs.map(r => r.kind + '/' + r.id.toLowerCase()).sort()]);
+}
+const sourceResult = z.object({
+  tool: z.literal('watch_sources'), revisions: z.array(z.string().min(1).max(100).nullable()).min(1).max(5),
+}).strict();
+const supported = z.union([passageResult, priorityResult, learningResult, sourceResult]);
 
-export type WatchSource = Detail & { results?: unknown };
+export type WatchSource = Detail & { results?: unknown; sourceWatch?: boolean };
 
 // Never infer consent from the title, an agent's reply, or a model's choice
 // of tools. The original request AND its SET-produced result must match.
 export function watchPlan(detail: WatchSource) {
   const result = supported.safeParse(detail.results).data;
   if (!result) return;
+  if (result.tool === 'watch_sources') {
+    if (detail.sourceWatch !== true || detail.instructions !== sourceInstructions || detail.searchIn || detail.sources?.length) return;
+    const refs = questionSources.safeParse(detail.questionSources).data;
+    if (!refs || result.revisions.length !== refs.length) return;
+    return { shortcut: result.tool, result, refs, signature: sourceSignature(refs),
+      tools: ['search_workspace', ...questionTools(refs)] };
+  }
+  if (detail.sourceWatch) return;
   try {
     const plan = backgroundPlan(detail);
     if (plan.shortcut !== result.tool) return;
@@ -45,6 +61,13 @@ export function replyChanges(plan: WatchPlan, previous: string, reply: { note: s
   if (JSON.stringify(before) === JSON.stringify(next) &&
       (next.tool !== 'get_next_learning_step' || previous === reply.note)) return null;
 
+  if (next.tool === 'watch_sources' && before.tool === next.tool) {
+    if (next.revisions.length !== before.revisions.length) throw new Error('Unexpected source selection.');
+    return { kind: 'sources', changes: next.revisions.map((value, i) => {
+      const old = before.revisions[i];
+      return value === old ? null : !value ? 'unavailable' : !old ? 'available' : 'updated';
+    }) };
+  }
   if (next.tool === 'find_passages' && before.tool === next.tool) {
     const key = (hit: typeof next.hits[number]) => hit.kind + '/' + hit.id;
     const prior = new Map(before.hits.map(hit => [key(hit), hit]));

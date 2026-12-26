@@ -698,7 +698,19 @@ def exercise(browser, width, owner):
         work[0].update(reply='No lesson due.', results=dict(tool='get_next_learning_step', current=None))
         button('Refresh').click()
         expect(main).to_contain_text('No next step in this update')
-        work[0].update(watchUpdate=False)
+        work[0]['watch']['diff'] = dict(kind='sources', changes=[None, 'updated'], previousRequest=other)
+        work[0].update(sourceWatch=True, results=None, reply='Selected sources changed.', links=[
+            dict(kind='page', id=notice_id, title='Workshop checklist'),
+            dict(kind='notebook', id=other, title='Weekend shifts')])
+        button('Refresh').click()
+        expect(main).to_contain_text('1 source changed')
+        watched = main.get_by_role('region', name='Sources in this update')
+        expect(watched.get_by_role('listitem').first).not_to_contain_text('Updated')
+        expect(watched.get_by_role('listitem').last).to_contain_text('Updated')
+        expect(button('Watch changes')).to_be_visible()
+        expect(button('Copy reply')).to_have_count(0)
+        expect(button('Create private draft')).to_have_count(0)
+        work[0].update(watchUpdate=False, sourceWatch=False, links=[])
         # Quotes are a server-only branch. Plain reply text or external
         # result metadata can never create a quote link or a watch.
         work[0].update(version=7, searchIn=None, watch=None, backgroundRun=False, instructions='Where do supplies go?',

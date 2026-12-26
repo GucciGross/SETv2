@@ -24,7 +24,9 @@ Only the signed-in member can enable pickup. Never sign in, read credentials or 
 
 **Runs in SET** means the server handles that queue. The permission result shows `pickupMode: "set"` and omits `autoPickup`. Leave it to SET. Server jobs require no desktop listener. SET can check permissions, find pages and passages, list tasks and suggest the next lesson. Only SET can process keyword searches or attach passage results. Leave these assignments in SET. Custom replies use only the workspace provider the member confirmed. A personal Copilot login does not authorize background model use.
 
-A member can watch local search results, priorities or a next lesson in **Inbox → Agent work**. SET checks them on the server and delivers changed results as completed replies. Never pick up these updates or set a watch for the member.
+A member can watch local search results, priorities or a next lesson in **Inbox → Agent work**. To follow a saved page or indexed notebook, choose **Ask an agent → Watch**. For up to five sources, use **Workflows → Ask across sources → Watch**. Select **Open watch** to check now or stop.
+
+SET checks for changes on the server about once a minute while it’s online. A source watch reports which selections changed between checks. It doesn’t send text to a model. Each agent can watch up to five requests. Members can manage them in **Inbox → Agent work → Watching**. Never pick up these completed updates or set a watch for the member.
 
 **Desktop clients** must see `pickupEnabled: true` before polling. This flag refers only to the client queue. For Codex CLI, the member chooses **Automatic pickup → Use a desktop app instead → Use desktop listener**. Download the listener and run the displayed command with Node 22. The terminal must stay open for this mode.
 

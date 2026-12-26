@@ -54,15 +54,22 @@ export async function resolveQuestionSources(spaceId: string, refs: Ref[]) {
 type Page = { version: string; release: string | null };
 const pageVersion = (page: Page) => (page.release ?? '') + '/' + page.version;
 
-export async function bindQuestionSources(spaceId: string, refs: Ref[]) {
+// Keep one position per selection, including sources no longer available.
+// A missing source cannot turn a watch into an unrestricted workspace read.
+export async function sourceSnapshot(spaceId: string, refs: Ref[]) {
   const sources = await lookup(spaceId, refs);
-  const versions: Record<string, string> = {};
-  for (const source of sources) {
-    if (!source || (source.kind === 'notebook' && !source.readySources)) return null;
-    if (source.kind === 'page') versions[source.id] = pageVersion(source);
-    else versions[notebookKey(source.id)] = source.version;
-  }
-  return { questionSources: refs, questionVersions: versions };
+  const questionVersions: Record<string, string> = {};
+  const revisions = sources.map(s => {
+    if (!s || (s.kind === 'notebook' ? !s.readySources : s.release && !s.edition)) return null;
+    if (s.kind === 'page') return questionVersions[s.id] = pageVersion(s);
+    return questionVersions[notebookKey(s.id)] = s.version;
+  });
+  return { bindings: { questionSources: refs, questionVersions }, revisions, first: sources[0]?.title };
+}
+
+export async function bindQuestionSources(spaceId: string, refs: Ref[]) {
+  const { bindings, revisions } = await sourceSnapshot(spaceId, refs);
+  return revisions.every(Boolean) ? bindings : null;
 }
 
 export async function questionLinks(spaceId: string, refs: unknown, versions: Record<string, string> | null) {

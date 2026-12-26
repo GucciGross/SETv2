@@ -1,10 +1,11 @@
 import { BookOpen, FileText } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import type { SourceChange } from './useAssignments';
 import { reuseSources } from '../../lib/readingList';
 import { selectionPath, type Selection } from '../../lib/sourceQuestion';
 
-export default function SelectedSources({ sources, agent, label = 'Selected sources' }: {
-  sources?: Selection[]; agent?: string; label?: string;
+export default function SelectedSources({ sources, agent, changes, label = 'Selected sources' }: {
+  sources?: Selection[]; agent?: string; label?: string; changes?: SourceChange[];
 }) {
   const { spaceId } = useParams();
   const navigate = useNavigate();
@@ -20,6 +21,7 @@ export default function SelectedSources({ sources, agent, label = 'Selected sour
     </div>
     <ul>
       {sources.map((source, i) => {
+        const change = changes?.[i];
         const path = selectionPath(spaceId, source);
         const Icon = source.kind === 'page' ? FileText : BookOpen;
         const kind = source.kind === 'page' ? 'Page' : 'Notebook';
@@ -29,7 +31,9 @@ export default function SelectedSources({ sources, agent, label = 'Selected sour
               <Icon size={15} aria-hidden className="shrink-0"/>
               <span><span className="sr-only">{kind} </span>{source.title || kind}{source.edition && ' · Current edition'}</span>
             </Link>
-            {source.changed && <span className="text-set-dim">Changed since assignment</span>}
+            {source.changed ? <span className="text-set-dim">{changes ? 'Changed since this update' : 'Changed since assignment'}</span>
+              : change && <span className="font-medium text-set-accent">{change === 'updated' ? 'Updated'
+                : change === 'available' ? 'Available again' : 'Unavailable at last check'}</span>}
           </> : <span className="py-2 text-set-dim">{kind} unavailable</span>}
         </li>;
       })}

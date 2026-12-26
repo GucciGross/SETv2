@@ -3,6 +3,10 @@ import { Link } from 'react-router-dom';
 import type { WatchDiff } from './useAssignments';
 
 function summary(diff: WatchDiff) {
+  if (diff.kind === 'sources') {
+    const count = diff.changes.filter(Boolean).length;
+    return count === 1 ? '1 source changed' : count + ' sources changed';
+  }
   if (diff.kind === 'lesson') return {
     next: 'Next step changed', details: 'Learning details changed', none: 'No next step in this update',
   }[diff.step];

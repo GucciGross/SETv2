@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ArrowRight, BookOpenCheck, MessageCircle, Search } from 'lucide-react';
+import { ArrowRight, Bell, BookOpenCheck, MessageCircle, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../stores/app';
 import { type LocalSearch, type QuestionSource } from '../../lib/sourceQuestion';
@@ -7,21 +7,24 @@ import { connectSetAgent } from './useAssignments';
 import QuestionAssignment from './QuestionAssignment';
 import GuideMark from '../onboarding/GuideMark';
 
-export type SourceAction = 'ask' | 'search' | 'quiz';
+export type SourceAction = 'ask' | 'search' | 'quiz' | 'watch';
 export function SourceMode({ mode, change, search, practice }: {
   mode: SourceAction; change: (value: SourceAction) => void; search: boolean; practice: boolean;
 }) {
-  const style = 'inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg px-1 font-medium text-set-dim ' +
+  const style = 'inline-flex min-h-11 min-w-0 flex-1 flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-1 font-medium text-set-dim ' +
     'hover:text-set-text aria-pressed:bg-set-panel aria-pressed:text-set-accent aria-pressed:shadow-sm';
   return <div role="group" aria-label="Source action" className="mt-4 flex rounded-xl border border-set-border bg-set-bg p-1">
-    {search && <button type="button" className={style} aria-pressed={mode === 'search'} onClick={() => change('search')}>
-      <Search size={15} aria-hidden/>Search text
+    {search && <button type="button" aria-label="Search text" className={style} aria-pressed={mode === 'search'} onClick={() => change('search')}>
+      <Search size={15} aria-hidden/>Search
     </button>}
     <button type="button" aria-label="Ask a question" className={style} aria-pressed={mode === 'ask'} onClick={() => change('ask')}>
       <MessageCircle size={15} aria-hidden/>{search && practice ? 'Ask' : 'Ask a question'}
     </button>
     {practice && <button type="button" className={style} aria-pressed={mode === 'quiz'} onClick={() => change('quiz')}>
       <BookOpenCheck size={15} aria-hidden/>Quiz me
+    </button>}
+    {search && <button type="button" aria-label="Watch changes" className={style} aria-pressed={mode === 'watch'} onClick={() => change('watch')}>
+      <Bell size={15} aria-hidden/>Watch
     </button>}
   </div>;
 }

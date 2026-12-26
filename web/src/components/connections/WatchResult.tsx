@@ -20,7 +20,7 @@ export default function WatchResult({ item, spaceId, refresh }: Props) {
   if (!watch) return null;
   const enabled = watch.enabled;
   const newer = enabled && watch.latestRequest && watch.latestRequest !== item.requestId ? watch.latestRequest : null;
-  const name = item.searchIn ? 'Watch search' : item.results?.tool === 'list_my_tasks' ? 'Watch priorities' : 'Watch next lesson';
+  const name = item.sourceWatch ? 'Watch changes' : item.searchIn ? 'Watch search' : item.results?.tool === 'list_my_tasks' ? 'Watch priorities' : 'Watch next lesson';
   const root = '/app/space/' + spaceId + '/inbox?view=agents';
   async function save(method: 'toggle' | 'check') {
     if (!watch || lock.current || useApp.getState().currentSpaceId !== spaceId) return;

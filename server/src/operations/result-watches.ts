@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { config } from '../config.js';
 import { one } from '../db.js';
 import { getRole } from '../lib/http.js';
-import { bindQuestionSources } from '../mcp/question-sources.js';
+import { bindQuestionSources, sourceSnapshot } from '../mcp/question-sources.js';
 import { shortcutReply } from './background-replies.js';
 import { fail, hash, id, tx, version } from './core.js';
 import { findPassages } from './passages.js';
@@ -14,7 +14,7 @@ export const watchChange = z.object({
   version, previous: id.nullable(), enabled: z.boolean(), pickupId: id,
 }).strict();
 
-const access = `a.pickup_id,a.pickup_mode,a.policy,a.allowed_tools,a.review_tools,
+export const watchAccessSql = `a.pickup_id,a.pickup_mode,a.policy,a.allowed_tools,a.review_tools,
   ARRAY(SELECT g.scope FROM agent_assignment_grants g WHERE g.agent_id=a.id
     AND g.space_id=a.space_id AND g.user_id=a.user_id AND (g.expires_at IS NULL OR g.expires_at>now())) AS grants`;
 const personal = `w.agent=a.id AND w.space_id=a.space_id AND w.sponsor=a.user_id AND w.recipient=w.sponsor
@@ -28,7 +28,7 @@ export async function changeWatch(space: string, user: string, work: string, inp
     // started from different replies. Never accept a query from the caller.
     const { rows: [row] } = await db.query<WatchAccess & {
       root: string; agent: string; version: number; detail: WatchSource;
-    }>(`SELECT ${access}, w.agent, coalesce(w.watch_root,w.id) AS root, w.version, w.detail
+    }>(`SELECT ${watchAccessSql}, w.agent, coalesce(w.watch_root,w.id) AS root, w.version, w.detail
        FROM workspace_agents a JOIN agent_work w ON ${personal}
        WHERE a.space_id=$1 AND a.user_id=$2 AND w.id=$3 FOR UPDATE OF a`, [space, user, work]);
     if (!row) fail('Reply unavailable.', 404);
@@ -66,15 +66,21 @@ export async function followFirstReply(db: PoolClient, work: string, pickup: str
   if (detail.watchOnPickup !== pickup) return;
   const plan = watchPlan(detail);
   if (!plan) return;
+  await startResultWatch(db, work, pickup, plan.signature);
+}
+
+// The caller holds the installation lock and has checked the live grant.
+export async function startResultWatch(db: PoolClient, work: string, pickup: string, signature: string) {
   const inserted = await db.query(`INSERT INTO agent_result_watches(
        root_id,latest_id,space_id,user_id,agent,pickup_id,signature,checked_at,next_check)
      SELECT id,id,space_id,sponsor,agent,pickup_id,$3,now(),now()+interval '1 minute' FROM agent_work w
      WHERE w.id=$1 AND w.pickup_id=$2 AND w.background_run AND w.state='completed' AND w.creator IS NULL
        AND (SELECT count(*) FROM agent_result_watches WHERE agent=w.agent AND enabled)<5
-     ON CONFLICT DO NOTHING RETURNING space_id,user_id`, [work,pickup,plan.signature]);
+     ON CONFLICT DO NOTHING RETURNING space_id,user_id`, [work,pickup,signature]);
   if (inserted.rowCount) await db.query(
     `INSERT INTO agent_events(space_id,user_id,work_id,action) VALUES($1,$2,$3,'watch_started')`,
     [inserted.rows[0].space_id, inserted.rows[0].user_id, work]);
+  return !!inserted.rowCount;
 }
 
 async function stop(db: PoolClient, root: string) {
@@ -105,7 +111,7 @@ async function claim(request?: Check) {
 }
 
 async function current(lease: Lease, db?: PoolClient) {
-  const sql = `SELECT ${access}, f.space_id AS space,f.user_id AS "user",f.signature,f.agent,w.summary,w.detail,
+  const sql = `SELECT ${watchAccessSql}, f.space_id AS space,f.user_id AS "user",f.signature,f.agent,w.summary,w.detail,
     w.request_id AS "requestId",(SELECT e.note FROM agent_events e WHERE e.work_id=w.id AND e.action='completed'
       AND e.agent=a.id ORDER BY e.id DESC LIMIT 1) AS note
     FROM agent_result_watches f JOIN workspace_agents a ON a.id=f.agent AND a.space_id=f.space_id
@@ -135,12 +141,15 @@ export async function checkWatch(request?: Check) {
     return { enabled: false };
   }
   // No model fallback, no copied excerpts, no agent-chosen instructions.
-  const reply = plan.shortcut === 'find_passages'
+  const snapshot = plan.shortcut === 'watch_sources' ? await sourceSnapshot(job.space, plan.refs) : undefined;
+  const reply = plan.shortcut === 'watch_sources'
+    ? { note: 'Selected sources changed.', results: { tool: plan.shortcut, revisions: snapshot!.revisions } }
+    : plan.shortcut === 'find_passages'
     ? await findPassages(job.space, job.detail.searchIn!, job.detail.instructions, plan.refs)
     : await shortcutReply(plan.shortcut, job.space, job.user, { ...job, scope: 'mcp:read' });
   const changes = replyChanges(plan, job.note, reply);
   const changed = !!changes;
-  const sources = changed && plan.refs.length ? await bindQuestionSources(job.space, plan.refs) : null;
+  const sources = changed && plan.refs.length ? snapshot?.bindings ?? await bindQuestionSources(job.space, plan.refs) : null;
   return tx(async db => {
     const live = await current(lease, db);
     if (!live) return request ? stale() : null;

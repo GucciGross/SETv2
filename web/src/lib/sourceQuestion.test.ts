@@ -12,6 +12,8 @@ describe('Ask about a source', () => {
     const pickup = { id, mode: 'set', listening: false };
     const options = { canConnect: false, agents: [{ id, name: 'Desk', pickup }] };
     expect(localSearch.safeParse(options).success).toBe(true);
+    expect(localSearch.parse({ ...options, watch: { agentId: id, requestId: other } }).watch?.requestId).toBe(other);
+    expect(localSearch.safeParse({ ...options, watch: { agentId: id, requestId: '/outside' } }).success).toBe(false);
     expect(localSearch.safeParse({ ...options, agents: [{ id, name: 'App' }] }).success).toBe(false);
     expect(localSearch.safeParse({ ...options, agents: [{ id, name: 'App', pickup: { id, listening: true } }] }).success).toBe(false);
     expect(['a ', '?!', 'a'.repeat(121), 'abc\ndef'].some(canFind)).toBe(false);

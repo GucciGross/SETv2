@@ -9,6 +9,7 @@ import { passageContext } from '../operations/passage-context.js';
 import { keywords, passageText, practiceSelection, readablePassages, resolvePassages, searchScope } from '../operations/passages.js';
 import { resolvePriorities } from '../operations/priorities.js';
 import { saveReplyDraft } from '../operations/reply-drafts.js';
+import { existingSourceWatch, sourceWatchRequest, startSourceWatch } from '../operations/source-watches.js';
 import { changeWatch, checkWatch, watchChange } from '../operations/result-watches.js';
 import { canWatch, watchPlan } from '../operations/watch-plan.js';
 import { filters, listAssignments, mailboxFrom, mailboxWhere, markAssignment, summaryColumns } from '../operations/assignment-mailbox.js';
@@ -604,11 +605,9 @@ export async function mcpRoutes(app: FastifyInstance) {
         await one("SELECT 1 FROM providers WHERE space_id=$1 AND nullif(chat_model,'') IS NOT NULL LIMIT 1", [spaceId])
           ? 'workspace' : 'setup';
     }
-    return { mcp, clients: [...new Set(names)], copilot,
-      ...(offerLocal && { [learning ? 'priorities' : 'localSearch']: {
-        agents: [...local.values()], canConnect: !clients.some(c => c.native),
-      } }),
-      ...(!learning ? { assignees: [...assignees.values()] } : {}) };
+    const options = offerLocal ? { agents: [...local.values()], canConnect: !clients.some(c => c.native) } : undefined;
+    return { mcp, clients: [...new Set(names)], copilot, priorities: learning ? options : undefined,
+      localSearch: learning ? undefined : options, assignees: learning ? undefined : [...assignees.values()] };
   }
 
   // Preview the limited tool result before the person decides whether to ask.
@@ -636,7 +635,9 @@ export async function mcpRoutes(app: FastifyInstance) {
     if (sources.some(source => !source)) {
       return reply.code(404).send({ error: 'A source is unavailable. Reopen it and check its status.' });
     }
-    return single ? { ...options, source: sources[0], practice: true } : { ...options, sources, practice: true };
+    const watch = await existingSourceWatch(spaceId, req.user!.id, refs, options.localSearch?.agents.map(a => a.id) ?? []);
+    const result = watch ? { ...options, localSearch: { ...options.localSearch, watch } } : options;
+    return single ? { ...result, source: sources[0], practice: true } : { ...result, sources, practice: true };
   }
 
   app.get('/spaces/:spaceId/mcp/ask/:kind/:id', async (req, reply) => {
@@ -827,6 +828,24 @@ export async function mcpRoutes(app: FastifyInstance) {
     }
   });
 
+  app.post('/spaces/:spaceId/mcp/mine/source-watch', async (req, reply) => {
+    const { spaceId } = z.object({ spaceId: z.string().uuid() }).parse(req.params);
+    reply.header('Cache-Control', 'private, no-store');
+    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
+    const user = req.user!.id;
+    const role = config.mcpEnabled && await getRole(user, spaceId, 'mcpUse');
+    if (role !== 'owner' && role !== 'editor') return reply.code(403).send({ error: 'Agent access is unavailable.' });
+    const input = sourceWatchRequest.safeParse(req.body);
+    if (!input.success) return reply.code(400).send({ error: 'Choose one to five pages or notebooks and a SET connection.' });
+    try {
+      return await startSourceWatch(spaceId, user, input.data);
+    } catch (error) {
+      if (error instanceof ContentError) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+  });
+
   app.route({
     method: ['PUT', 'POST'], url: '/spaces/:spaceId/mcp/mine/handoffs/:workId/watch',
     async handler(req, reply) {
@@ -897,7 +916,7 @@ export async function mcpRoutes(app: FastifyInstance) {
               w.detail->>'instructions' AS instructions, w.detail->'results' AS results, w.detail->>'searchIn' AS "searchIn",
               a.pickup_mode, a.pickup_provider, a.pickup_id, w.detail->'sources' AS attachments,
               f.enabled AS followed, f.generation, f.checked_at AS "checkedAt", w.detail->'watchDiff' AS diff,
-              w.detail ? 'draftOnPickup' AS "draftRequested",
+              w.detail ? 'draftOnPickup' AS "draftRequested", w.detail ? 'sourceWatch' AS "sourceWatch",
               (SELECT last.request_id FROM agent_work last WHERE f.enabled AND last.id=f.latest_id
                 AND last.space_id=w.space_id AND last.sponsor=w.sponsor AND last.agent=w.agent) AS "latestRequest",
               CASE WHEN w.background_run AND w.state='pending' THEN 'interrupted'
@@ -957,12 +976,12 @@ export async function mcpRoutes(app: FastifyInstance) {
         const supported = !plan || (plan.tools.every(tool => allowed(agent, tool, true)) &&
           (plan.shortcut || provider?.id === pickup_provider));
         const watch = canPickUp && work.backgroundRun && work.state === 'completed'
-          ? watchPlan({ instructions, sources: attachments, questionSources: refs, searchIn: work.searchIn ?? undefined, results })
+          ? watchPlan({ instructions, sourceWatch: work.sourceWatch, sources: attachments, questionSources: refs, searchIn: work.searchIn ?? undefined, results })
           : undefined;
         const canCompare = watch && canWatch({ ...agent, grants, pickup_mode, pickup_id }, watch);
         const found = passages.get(work.id);
         const showReply = !(work.state === 'pending' && !work.backgroundRun || work.state === 'cancelled' && work.backgroundRun);
-        const canRepeat = requestId && canAssign && work.state === 'completed' && !work.searchIn &&
+        const canRepeat = requestId && canAssign && work.state === 'completed' && !work.searchIn && !work.sourceWatch &&
           !attachments?.length && (refs
             ? refs.every((ref: Ref) => ref.kind !== 'notebook' || versions?.[notebookKey(ref.id)]) &&
               links?.length === refs.length && !links?.some(s => 'unavailable' in s || ('changed' in s && s.changed)) &&
@@ -978,10 +997,10 @@ export async function mcpRoutes(app: FastifyInstance) {
           results: found
             ? { ...found, practice: sourceRound(found.hits) }
             : quotes.get(work.id) ?? priorities.get(work.id) ?? resolved?.get(work.id),
-          replyDraft: canCopy ? work.replyDraft : undefined,
+          replyDraft: canCopy && !work.sourceWatch ? work.replyDraft : undefined,
           reply: showReply ? found?.hits.length ? passageText(found) : work.searchIn && results && !found
             ? 'Search results unavailable. Check agent access.' : reply : null,
-          request: work.native || work.searchIn ? '' : workRequest(work.id, work.agentId), canAssign,
+          request: work.native || work.searchIn || work.sourceWatch ? '' : workRequest(work.id, work.agentId), canAssign,
           pickup: pickup === 'picked' || pickup === 'interrupted' || canPickUp ? pickup : null,
           ...(queueId && canPickUp && supported && (!work.searchIn || pickup_mode === 'set') && !links?.some(s => 'unavailable' in s || ('changed' in s && s.changed)) && {
             queueId, ...(plan && { queueInSet: true, queueProvider: plan.shortcut ? null : provider?.label }),

@@ -36,7 +36,7 @@ def exercise(browser, width):
     question = dict(copilot='denied', mcp='enabled', clients=['Library agent'],
                     source=dict(kind='notebook', id=book, readySources=1))
     faults = {'save', 'source', 'edit', 'embed'}
-    assigned = []
+    assigned, watches = [], []
     practice = []
     card = dict(before='Check the ', word='return', after=' tray.', source=dict(kind='notebook',
                 id=book, sourceId=source, title='Visitor desk', source='Desk notes', locator='p. 1'))
@@ -68,6 +68,17 @@ def exercise(browser, width):
                 return route.fulfill(json=dict(cards=[]))
             return route.fulfill(json=dict(cards=[card]))
         mine = '/spaces/' + space + '/mcp/mine'
+        if p == mine + '/source-watch':
+            body = request.post_data_json
+            assert method == 'POST' and workspace['role'] == 'editor' and not url.query
+            assert body == dict(agentId=item, pickupId=other, requestId=body['requestId'],
+                                sources=[dict(kind='notebook', id=book)])
+            watches.append(body)
+            if len(watches) == 1:
+                return route.fulfill(status=503)
+            assert watches[1] == watches[0]
+            question['localSearch']['watch'] = dict(requestId=body['requestId'], agentId=item)
+            return route.abort()  # The original watch should reappear, never be submitted again.
         if p == mine + '/background':
             assert method == 'POST' and request.post_data_json == {} and workspace['role'] == 'editor'
             question.update(localSearch=dict(canConnect=False, agents=[dict(id=item, name='SET agent', native=True,
@@ -306,6 +317,7 @@ def exercise(browser, width):
     button('Retry').click()
     expect(ask).to_contain_text('Library agent')
     expect(button('Search text')).to_have_count(0)
+    expect(button('Watch changes')).to_have_count(0)
     expect(button('Send to Copilot')).to_have_count(0)
     expect(button('Copy question')).to_be_disabled()
     ask.get_by_role('textbox').fill('Which tray for holds?')
@@ -375,6 +387,19 @@ def exercise(browser, width):
     button('Refine search').click()
     expect(field).to_be_focused()
     expect(field).to_have_value('tray')
+    button('Watch changes').press('Enter')
+    expect(ask).to_contain_text('No AI needed.')
+    expect(button('Watch notebook')).to_be_enabled()
+    assert not watches
+    button('Watch notebook').press('Enter')
+    expect(ask).to_contain_text('Couldn’t confirm this watch')
+    button('Watch notebook').press('Enter')
+    expect(ask).to_contain_text('Watching with SET agent')
+    assert len(watches) == 2 and len(assigned) == 1
+    expect(ask.get_by_role('link', name='Open watch')).to_have_attribute(
+        'href', '/app/space/' + space + '/inbox?view=agents&requestId=' + watches[0]['requestId'] + '&filter=watching')
+    expect(button('Watch notebook')).to_have_count(0)
+    assert_size()
     button('Ask a question').click()
     button('Quiz me').click()
     keywords = ask.get_by_role('searchbox', name='Keywords')

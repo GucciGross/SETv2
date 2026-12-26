@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { shortcuts } from '../src/operations/background-access.js';
 import { watchChange } from '../src/operations/result-watches.js';
-import { canWatch, replyChanges, watchPlan } from '../src/operations/watch-plan.js';
+import { canWatch, replyChanges, sourceInstructions, watchPlan } from '../src/operations/watch-plan.js';
 
 const search = { instructions: 'cart', searchIn: 'pages' as const,
   results: { tool: 'find_passages', scope: 'pages', hits: [] } };
@@ -27,6 +27,27 @@ test('matching typed local requests only, never a model prompt or external deleg
   for (const override of [{ pickup_id: null }, { pickup_mode: 'client' }, { policy: 'paused' },
     { grants: ['mcp:read', 'mcp:reply'] }, { review_tools: ['list_my_tasks'] }, { allowed_tools: ['list_my_tasks'] }])
     assert.ok(!canWatch({ ...agent, ...override }, plan));
+});
+
+test('source watches keep the exact selection and compare availability without exposing revision tokens', () => {
+  const refs = [{ kind: 'page', id: randomUUID() }, { kind: 'notebook', id: randomUUID() }];
+  const result = (...revisions: (string | null)[]) => ({ tool: 'watch_sources', revisions });
+  const detail = { instructions: sourceInstructions, questionSources: refs, sourceWatch: true,
+    results: result('version', null) };
+  const plan = watchPlan(detail)!;
+  assert.ok(canWatch(agent, plan));
+  assert.equal(plan.signature, watchPlan({ ...detail, questionSources: [...refs].reverse() })!.signature);
+  assert.ok(!canWatch({ ...agent, review_tools: ['search_knowledge'] }, plan));
+  assert.ok(!canWatch({ ...agent, pickup_mode: 'client' }, plan));
+  assert.equal(watchPlan({ ...detail, results: result(null) }), undefined);
+  assert.equal(watchPlan({ ...detail, sourceWatch: false }), undefined);
+  assert.equal(watchPlan({ ...detail, instructions: 'Do something else.' }), undefined);
+  assert.equal(watchPlan({ ...detail, searchIn: 'workspace' }), undefined);
+  assert.equal(watchPlan({ ...task, sourceWatch: true }), undefined);
+  const diff = (...values: (string | null)[]) => replyChanges(plan, '', { note: '', results: result(...values) });
+  assert.equal(diff('version', null), null);
+  assert.deepEqual(diff('newer', null), { kind: 'sources', changes: ['updated', null] });
+  assert.deepEqual(diff(null, 'ready'), { kind: 'sources', changes: ['unavailable', 'available'] });
 });
 
 test('the same selection is one watch, changed sources and new priorities produce updates', () => {
