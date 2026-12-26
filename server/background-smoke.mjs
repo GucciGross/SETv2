@@ -1327,7 +1327,9 @@ console.log('First task, one-time watch consent, failed connection rollback, con
   const watched = await completed(rank);
   assert.ok(watched.watch.enabled && !watched.watchSkipped);
   await send({ ...rank, requestId: randomUUID() }, 409);
-  const briefLink = async () => (await call(editor, 'GET', mine)).connections.find(c => c.id === queue).briefWatch;
+  const ownConnection = async () => (await call(editor, 'GET', mine)).connections.find(c => c.id === queue);
+  const briefLink = async () => (await ownConnection()).briefWatch;
+  assert.equal((await ownConnection()).priorityWatch, rank.requestId);
   assert.equal(await briefLink(), undefined, 'plain priority watches are separate');
   const bundle = follow(brief.instructions);
   await send(bundle);
@@ -1342,6 +1344,7 @@ console.log('First task, one-time watch consent, failed connection rollback, con
   assert.equal((await completed(once)).watch.enabled, false);
   await send(lessonWatch);
   assert.equal((await completed(lessonWatch)).watch.enabled, true);
+  assert.equal((await ownConnection()).lessonWatch, lessonWatch.requestId);
   await send(localWatch);
   const onPage = await completed(localWatch);
   assert.equal(onPage.links[0].id, page.id);
@@ -1378,6 +1381,8 @@ console.log('First task, one-time watch consent, failed connection rollback, con
   assert.deepEqual((await homePreview()).pins, []);
   assert.equal((await mailbox()).counts.watching, 0);
   assert.equal((await call(editor, 'GET', watchedList)).agent.usage, null);
+  assert.equal((await ownConnection()).priorityWatch, undefined);
+  assert.equal((await ownConnection()).lessonWatch, undefined);
   assert.equal(calls, 6);
   console.log('PASS single-agent watches, capacity across filters, summary privacy and role checks');
   console.log('PASS watch at send, local tasks only, same-source search, retries, capacity, access and stop');

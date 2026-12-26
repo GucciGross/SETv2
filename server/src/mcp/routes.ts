@@ -7,7 +7,7 @@ import { agentPortraitInput } from '../auth/mascot.js';
 import { readingListRoutes } from './reading-lists.js';
 import { quickPracticeRoutes, replyRound } from '../study/quickPractice.js';
 import { readableQuotes, resolveQuotes } from '../operations/source-quotes.js';
-import { watchUsage } from '../operations/watch-usage.js';
+import { taskWatchRequests, watchUsage } from '../operations/watch-usage.js';
 import { watchedPageChange } from '../operations/watched-page-change.js';
 import { watchedCards } from '../operations/watched-cards.js';
 import { passageContext } from '../operations/passage-context.js';
@@ -121,8 +121,8 @@ async function assignmentHints(req: FastifyRequest, auth: Connection, output: ob
   const hosted = 'pickupMode' in output && output.pickupMode === 'set';
   // A Relay route may not serve the workspace UI. Keep its private origin
   // out of tool results, including all the task-specific links.
-  const url = remoteMcp.getStore() ? null : issuerUrl(req) + '/app/space/' + auth.spaceId +
-    '/inbox?view=agents&new=1&connection=' + auth.agentId;
+  const inbox = remoteMcp.getStore() ? null : issuerUrl(req) + '/app/space/' + auth.spaceId + '/inbox?view=agents';
+  const url = inbox && inbox + '&new=1&connection=' + auth.agentId;
   const hints = { nextAssignment: assignmentLookup, ...(url && { assignmentUrl: url }) };
   if (!hosted) return { ...hints,
     autoPickup: { tool: 'get_agent_inbox', arguments: { view: 'auto_pickup', installationId: auth.agentId } } };
@@ -133,9 +133,15 @@ async function assignmentHints(req: FastifyRequest, auth: Connection, output: ob
   };
   const paths = canRun(auth, stepToolName) && (await getSurfaces(auth.spaceId)).paths;
   const scope = searchScope(auth);
-  const offered = (id: string, title: string, watchable: boolean) => ({
-    id, title, watchable, ...(url && { reviewUrl: url + '&setTask=' + id }),
-  });
+  const current = await one<{ requests: Record<string, string> | null }>(
+    `SELECT ${taskWatchRequests} AS requests FROM workspace_agents a
+       WHERE a.id=$1 AND a.user_id=$2 AND a.space_id=$3 AND a.revoked_at IS NULL AND a.pickup_mode='set'`,
+    [auth.agentId, auth.userId, auth.spaceId]);
+  const offered = (id: string, title: string, watchable: boolean) => {
+    const request = current?.requests?.[id];
+    return { id, title, watchable, ...(url && { reviewUrl: url + '&setTask=' + id }),
+      ...(request && { watching: true, ...(inbox && { latestReplyUrl: inbox + '&requestId=' + request }) }) };
+  };
   const tasks = (Object.keys(titles) as (keyof typeof shortcuts)[])
     .filter(id => id === stepToolName ? paths : canRun(auth, id))
     .map(id => offered(id, titles[id], id === 'prepare_my_tasks' || id === 'list_my_tasks' || id === stepToolName));
@@ -715,11 +721,7 @@ export async function mcpRoutes(app: FastifyInstance) {
               (SELECT jsonb_build_object('look',p.appearance,'revision',p.revision)
                  FROM agent_portraits p WHERE p.agent_id=a.id AND p.space_id=a.space_id AND p.user_id=a.user_id) AS portrait,
               CASE WHEN a.pickup_mode='set' AND a.pickup_id IS NOT NULL THEN ${watchUsage} END AS usage,
-              (SELECT w.request_id FROM agent_result_watches f JOIN agent_work w ON w.id=f.latest_id
-                 WHERE f.agent=a.id AND f.enabled AND f.user_id=a.user_id AND f.space_id=a.space_id AND f.pickup_id=a.pickup_id
-                   AND w.space_id=a.space_id AND w.sponsor=a.user_id AND w.recipient=a.user_id AND w.creator IS NULL
-                   AND w.agent=a.id AND w.detail#>>'{results,tool}'='prepare_my_tasks'
-                 ORDER BY w.updated_at DESC, w.id DESC LIMIT 1) AS brief_watch,
+              ${taskWatchRequests} AS task_watches,
               a.pickup_id, a.pickup_seen_at, a.pickup_mode, a.pickup_provider,
               EXISTS (SELECT 1 FROM agent_work w WHERE w.space_id=a.space_id AND w.sponsor=a.user_id
                 AND w.recipient=a.user_id AND w.agent=a.id AND w.creator IS NULL AND w.kind='handoff') AS "hasAssignments",
@@ -749,7 +751,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     const background = settings ? { provider: settings.target?.info ?? null, canUseAI: settings.canUseAI } : null;
     const connections = rows.map(row => {
       const { allowed_tools, review_tools, grants, lastTask, pickup_id, pickup_seen_at,
-        pickup_mode, pickup_provider, usage, brief_watch, ...connection } = row;
+        pickup_mode, pickup_provider, usage, task_watches, ...connection } = row;
       const pickup = pickupState({ pickup_id, pickup_seen_at, pickup_mode, pickup_provider }, background?.provider);
       // One token must have all required scopes. Never combine separate grants.
       const permitted = (tool: string) => !!role && !!grants?.some((scope: string) =>
@@ -757,7 +759,8 @@ export async function mcpRoutes(app: FastifyInstance) {
       const assignments: string[] = role && grants ? grants.filter((scope: string) =>
         canTakeWork({ role, scope, policy: row.policy, allowed_tools, review_tools })) : [];
       const canPickUp = assignments.some(scope => permitsPickup(row, scope));
-      const canBrief = pickup?.mode === 'set' && canPickUp && permitsBrief(row);
+      const hosted = pickup?.mode === 'set' && canPickUp;
+      const canBrief = hosted && permitsBrief(row);
       const tasks = starterPrompts(permitted, !!assignments.length).filter(task =>
         !row.native || task.tool === 'list_pages' || task.tool === 'list_my_tasks');
       const questionKinds = (['page', 'notebook'] as const).filter(kind =>
@@ -766,11 +769,13 @@ export async function mcpRoutes(app: FastifyInstance) {
         ...connection, ...(settings && usage && { usage }), tasks, canAssign: !!assignments.length && (!row.native || !!pickup),
         questionKinds: row.native && !pickup?.provider ? [] : questionKinds,
         canPickUp, pickup, canBrief,
-        ...(canBrief && brief_watch && { briefWatch: brief_watch }),
+        ...(canBrief && task_watches?.prepare_my_tasks && { briefWatch: task_watches.prepare_my_tasks }),
+        ...(hosted && permitted('list_my_tasks') && task_watches?.list_my_tasks && { priorityWatch: task_watches.list_my_tasks }),
+        ...(hosted && permitted(stepToolName) && task_watches?.[stepToolName] && { lessonWatch: task_watches[stepToolName] }),
         lastTask: tasks.some(t => t.tool === lastTask?.tool) ? lastTask : null,
         canCheck: permitted('get_agent_permissions'),
         canSuggest: permitted(stepToolName),
-        searchIn: pickup?.mode === 'set' && canPickUp ? searchScope(row) : undefined,
+        searchIn: hosted ? searchScope(row) : undefined,
       };
     });
     return { connections, mcpEnabled: config.mcpEnabled, background };

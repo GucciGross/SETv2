@@ -1055,7 +1055,20 @@ def exercise(browser, width, owner):
         expect(button('Find passages')).to_have_count(0)
         expect(field).to_have_count(0)
         expect(button('Run once')).to_have_attribute('aria-pressed', 'true')
+        linked.update(briefWatch=notice_id)
+        button('Refresh connections').press('Enter')
+        latest = main.get_by_role('link', name='Already watching · Open latest reply')
+        expect(latest).to_have_attribute('href', root + '/inbox?view=agents&requestId=' + notice_id)
+        expect(main.get_by_role('button', name='Prepare my tasks')).to_be_enabled()
         button('Watch for changes').press('Enter')
+        expect(main.get_by_role('link', name='Task brief Open latest reply')).to_have_attribute(
+            'href', root + '/inbox?view=agents&requestId=' + notice_id)
+        expect(main.get_by_role('button', name='Watch task brief')).to_have_count(0)
+        expect(main).not_to_contain_text('First reply due')
+        expect(main).not_to_contain_text('Slack gets a card')
+        assert not state['reviewing']
+        linked.pop('briefWatch')
+        button('Refresh connections').press('Enter')
         expect(main.get_by_role('button', name='Watch task brief')).to_be_visible()
         shot('review-task')
         assert not state['reviewing']

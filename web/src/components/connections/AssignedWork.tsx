@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
-import { ArrowRight, ChevronDown, RefreshCw, Search } from 'lucide-react';
+import { ArrowRight, ChevronDown, Radar, RefreshCw, Search } from 'lucide-react';
 import { ApiError } from '../../lib/api';
 import { useApiResource } from '../../lib/useApiResource';
 import { reuseSources } from '../../lib/readingList';
@@ -30,6 +30,12 @@ export function SourceTaskLink({ spaceId, agent, className = '' }: { spaceId: st
     className={action + ' ' + className}>
     Ask about sources <ArrowRight size={16} aria-hidden/>
   </Link>;
+}
+
+function currentWatch(agent: Connection, tool: string) {
+  if (tool === 'prepare_my_tasks') return agent.briefWatch;
+  if (tool === 'list_my_tasks') return agent.priorityWatch;
+  if (tool === 'get_next_learning_step') return agent.lessonWatch;
 }
 
 export default function AssignedWork({ spaceId, agent, open, startAssignment, background, customize, review }: {
@@ -73,6 +79,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
   const allowWatch = !!(open && hosted && agent.canAssign && composing && !repeatOf && !instructions && (access || watchable.length));
   const { watching, change: follow } = useTaskFrequency(allowWatch ? pickup?.id : undefined);
   const choices = watching ? watchable : offered;
+  const reviewedWatch = review && watchable.length > 0 && currentWatch(agent, review);
   const [quick, setQuick] = useState('');
   const [due, schedule] = useState(tomorrow);
   const [busy, lock] = useState(false);
@@ -203,6 +210,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
   const custom = !review && !watching && (!hosted || !!pickup.provider || !!instructions || !!repeatOf);
   const showSearch = !repeatOf && agent.canAssign && composing && access && scope && !instructions;
   const ready = !busy && !(uncertain && loading) && !!userId && !!due;
+  const linksOnly = watching && !showSearch && choices.length > 0 && choices.every(idea => currentWatch(agent, idea.tool));
   const inSearch = showSearch && quick === 'find_passages';
   const inTasks = watching && !inSearch && !!quick;
   const failure = error && <p ref={issue} role="alert" className="my-1 text-set-err [overflow-wrap:anywhere]">
@@ -214,6 +222,9 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
     {agent.canAssign && !composing && <button type="button" className={action}
       onClick={() => { compose(true); report(''); warn(''); }}>New assignment</button>}
     {allowWatch && <div className="mb-3">
+      {!watching && !!reviewedWatch && <Link to={inbox + encodeURIComponent(reviewedWatch)} className={action}>
+        <Radar size={16} aria-hidden/>Already watching · Open latest reply <ArrowRight size={15} aria-hidden/>
+      </Link>}
       <TaskFrequency watching={watching} disabled={busy} change={updates => { resetDraft(); follow(updates); }}/>
       {watching && agent.usage && !error && <Link to={agentWatches(spaceId, agent.id)} className={action}>
         <WatchGauge usage={agent.usage}/><ArrowRight size={14} aria-hidden/>
@@ -252,8 +263,17 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
     {agent.canAssign && composing && (!agent.native || hosted) && <form onSubmit={e => void assign(e)}>
       {hosted && !instructions && !repeatOf && choices.length > 0 && <>
         <div role="group" aria-label={watching ? 'Watch a task' : 'Run a task'} className="set-pickup-tasks" data-count={choices.length}>
-          {choices.map(idea =>
-            <button key={idea.tool} type="button" className={idea === brief ? 'set-pickup-task set-brief-action' : 'set-pickup-task'}
+          {choices.map(idea => {
+            const request = watching && currentWatch(agent, idea.tool);
+            const style = idea === brief ? 'set-pickup-task set-brief-action' : 'set-pickup-task';
+            if (request) return <Link key={idea.tool} className={style} to={inbox + encodeURIComponent(request)}>
+              {idea === brief ? <TaskBriefMark/> : <GuideMark goal={idea === lesson ? 'study' : 'tasks'}/>}
+              <span>{idea === brief ? 'Task brief' : idea === lesson ? 'Next lesson' : 'Task priorities'}
+                <span className="block text-xs font-medium text-set-accent">Open latest reply</span>
+              </span>
+              <ArrowRight aria-hidden size={16}/>
+            </Link>;
+            return <button key={idea.tool} type="button" className={style}
               disabled={busy || !!(uncertain && loading) || !userId || !due}
               onClick={() => void assign(undefined, idea.text)}>
               {idea === brief ? <TaskBriefMark/> :
@@ -264,7 +284,8 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
                 {idea === brief && <span className="block text-xs font-normal text-set-dim">With references from pages and notebooks</span>}
               </span>
               <ArrowRight aria-hidden size={16}/>
-            </button>)}
+            </button>;
+          })}
         </div>
         {inTasks && failure}
         <span role="status" className="sr-only">{busy && quick ? 'Sending assignment…' : ''}</span>
@@ -297,17 +318,17 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
       {hosted && pickup.provider && instructions && <p className="mt-2 text-set-dim">
         {repeatOf && refs ? 'This question and selected source text go to ' : 'Custom requests go to '}{pickup.provider}. Charges may apply.
       </p>}
-      {!agent.native && <p className="mt-2 text-set-dim">
+      {!linksOnly && !agent.native && <p className="mt-2 text-set-dim">
         {repeatOf && refs && (!hosted && (pickup && !manual
           ? 'Your agent can send the question and source text to its model. '
           : 'Sends the question and source IDs to the agent’s SET inbox. '))}
         {(!pickup || manual) && 'Your agent must check its SET inbox. '}Slack gets a card if you subscribed to handoffs.
       </p>}
       <div className="mt-2 flex flex-wrap items-end gap-x-5 gap-y-2">
-        {custom ? deadline : <details>
+        {!linksOnly && (custom ? deadline : <details>
           <summary className="min-h-11 cursor-pointer py-3 text-set-dim">{watching ? 'First reply due' : 'Due'} {new Date(due).toLocaleDateString()}</summary>
           {deadline}
-        </details>}
+        </details>)}
         {!review && !watching && hosted && !pickup.provider && customize && background && background.canUseAI !== false &&
           (background.provider ? <button type="button" className={action} onClick={customize}>
             {pickup.review ? 'Review workspace AI' : 'Set up custom replies'}
