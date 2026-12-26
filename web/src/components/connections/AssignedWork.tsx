@@ -5,7 +5,7 @@ import { ApiError } from '../../lib/api';
 import { useApiResource } from '../../lib/useApiResource';
 import { reuseSources } from '../../lib/readingList';
 import { canFind } from '../../lib/sourceQuestion';
-import { ideas, lesson } from '../../lib/agentShortcuts';
+import { brief, ideas, lesson } from '../../lib/agentShortcuts';
 import { uuid } from '../../lib/utils';
 import WatchGauge from './WatchGauge';
 import { action, agentWatches, sendAssignment, tomorrow, useAssignments, type SearchIn, type Work } from './useAssignments';
@@ -17,6 +17,7 @@ import { PickupChoice } from './AutomaticPickup';
 import { DraftChoice } from './DraftChoice';
 import TaskFrequency, { useTaskFrequency } from './TaskFrequency';
 import WorkState from './WorkState';
+import TaskBriefMark from './TaskBriefMark';
 import GuideMark from '../onboarding/GuideMark';
 import AssignmentDetails from './AssignmentDetails';
 import SelectedSources from './SelectedSources';
@@ -65,7 +66,8 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
   const paths = useApp(s => s.surfaces.paths);
   const actions = [...shortcuts].reverse();
   if (hosted && paths && agent.canSuggest) actions.splice(2, 0, lesson);
-  const watchable = refine ? [] : actions.filter(a => a.tool === 'list_my_tasks' || a.tool === 'get_next_learning_step');
+  if (hosted && agent.canBrief) actions.unshift(brief);
+  const watchable = refine ? [] : actions.filter(a => a.tool === 'list_my_tasks' || a === lesson || a === brief);
   const allowWatch = !!(open && hosted && agent.canAssign && composing && !repeatOf && !instructions && (access || watchable.length));
   const { watching, change: follow } = useTaskFrequency(allowWatch ? pickup?.id : undefined);
   const choices = watching ? watchable : actions;
@@ -241,13 +243,16 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
       {hosted && !instructions && !repeatOf && choices.length > 0 && <>
         <div role="group" aria-label={watching ? 'Watch a task' : 'Run a task'} className="set-pickup-tasks" data-count={choices.length}>
           {choices.map(idea =>
-            <button key={idea.tool} type="button" className="set-pickup-task"
+            <button key={idea.tool} type="button" className={idea === brief ? 'set-pickup-task set-brief-action' : 'set-pickup-task'}
               disabled={busy || !!(uncertain && loading) || !userId || !due}
               onClick={() => void assign(undefined, idea.text)}>
-              <GuideMark goal={idea.tool === 'list_pages' ? 'read' : idea.tool === 'list_my_tasks' ? 'tasks' : idea === lesson ? 'study' : 'access'}/>
+              {idea === brief ? <TaskBriefMark/> :
+                <GuideMark goal={idea.tool === 'list_pages' ? 'read' : idea.tool === 'list_my_tasks' ? 'tasks' : idea === lesson ? 'study' : 'access'}/>}
               <span>{quick === idea.text && (busy ? 'Sending… ' : retry.current ? 'Retry · ' : '')}
-                {watching ? idea === lesson ? 'Watch next lesson' : 'Watch priorities'
-                  : idea.tool === 'get_agent_permissions' ? 'Check access' : idea.label}</span>
+                {watching ? idea === brief ? 'Watch task brief' : idea === lesson ? 'Watch next lesson' : 'Watch priorities'
+                  : idea.tool === 'get_agent_permissions' ? 'Check access' : idea.label}
+                {idea === brief && <span className="block text-xs font-normal text-set-dim">With references from pages and notebooks</span>}
+              </span>
               <ArrowRight aria-hidden size={16}/>
             </button>)}
         </div>

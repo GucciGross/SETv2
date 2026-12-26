@@ -2,6 +2,7 @@ import { one } from '../db.js';
 import { personalAssignment } from './assignment-mailbox.js';
 import { fail } from './core.js';
 import { readContext, readablePassages } from './passages.js';
+import { briefResult, permitsBrief, resolvePriorities } from './priorities.js';
 import { readableQuotes } from './source-quotes.js';
 import { permitsPickup } from './pickup.js';
 
@@ -25,10 +26,14 @@ export async function currentReply(space: string, user: string, work: string, ve
 
 export async function passageContext(space: string, user: string, work: string, version: number, index: number) {
   const assignment = await currentReply(space, user, work, version);
+  const brief = briefResult.safeParse(assignment.results).data;
   const result = readablePassages(assignment) ?? readableQuotes(assignment);
-  if (!result)
-    fail('Check the agent’s access to these sources.', 403);
-  const ref = result.hits[index];
+  if (brief) {
+    if (!permitsBrief(assignment)) fail('Check the agent’s access to these sources.', 403);
+    const current = (await resolvePriorities(space, user, [{ id: work, results: brief }])).get(work);
+    if (!current?.priorities[index]) fail('Your priorities changed. Request a new brief.', 409);
+  } else if (!result) fail('Check the agent’s access to these sources.', 403);
+  const ref = brief ? brief.references[index] : result?.hits[index];
   if (!ref) fail('Passage unavailable.', 404);
   const context = await readContext(space, ref);
   if (!context) fail('The source changed or is unavailable. Run the search again.', 409);

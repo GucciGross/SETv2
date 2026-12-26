@@ -35,10 +35,10 @@ export function WatchChanges({ diff, item, spaceId, refresh }: {
   </div>;
 }
 
-export function ChangeMark({ value }: { value?: 'new' | 'updated' | 'different' | null }) {
+export function ChangeMark({ value }: { value?: 'new' | 'updated' | 'different' | 'reference' | null }) {
   if (!value) return null;
   const Icon = value === 'new' ? Plus : RefreshCw;
   return <span className="inline-flex items-center gap-1 text-xs font-semibold text-set-accent">
-    <Icon size={13} aria-hidden/>{value === 'new' ? 'New match' : value === 'updated' ? 'Updated' : 'New or updated'}
+    <Icon size={13} aria-hidden/>{value === 'reference' ? 'Reference changed' : value === 'new' ? 'New match' : value === 'updated' ? 'Updated' : 'New or updated'}
   </span>;
 }

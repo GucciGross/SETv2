@@ -27,6 +27,7 @@ export default function WatchResult(props: Props) {
   const enabled = watch.enabled;
   const newer = enabled && watch.latestRequest && watch.latestRequest !== item.requestId ? watch.latestRequest : null;
   const name = panel ? '' : props.item.sourceWatch ? 'Watch changes' : props.item.searchIn ? 'Watch search'
+    : props.item.results?.tool === 'prepare_my_tasks' ? 'Watch task brief'
     : props.item.results?.tool === 'list_my_tasks' ? 'Watch priorities' : 'Watch next lesson';
   const root = '/app/space/' + spaceId + '/inbox?view=agents';
   async function save(method: 'toggle' | 'check') {

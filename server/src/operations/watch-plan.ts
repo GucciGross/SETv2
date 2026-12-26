@@ -41,7 +41,7 @@ export function requestedWatch(detail: WatchSource) {
   try {
     const plan = backgroundPlan(detail);
     const tool = plan.shortcut;
-    if (tool !== 'find_passages' && tool !== 'get_next_learning_step' && tool !== 'list_my_tasks') return;
+    if (tool !== 'find_passages' && tool !== 'get_next_learning_step' && tool !== 'list_my_tasks' && tool !== 'prepare_my_tasks') return;
     const refs = plan.refs.map(s => s.kind + '/' + s.id.toLowerCase()).sort();
     const signature = hash([tool, detail.searchIn, detail.instructions.trim(), refs]);
     return { ...plan, shortcut: tool, signature };
@@ -87,10 +87,16 @@ export function replyChanges(plan: WatchPlan, previous: string, reply: { note: s
     const gone = before.hits.filter(old => !next.hits.some(hit => key(hit) === key(old))).length;
     return { kind: 'passages', changes, gone };
   }
-  if (next.tool === 'list_my_tasks' && before.tool === next.tool) {
+  if ((next.tool === 'list_my_tasks' || next.tool === 'prepare_my_tasks') && before.tool === next.tool) {
     // A task key includes the due date and next step. Never infer completion
     // or removal just because something fell out of the top three.
-    return { kind: 'priorities', changes: next.keys.map(k => before.keys.includes(k) ? null : 'different'),
+    return { kind: 'priorities', changes: next.keys.map((key, i) => {
+      const pos = before.keys.indexOf(key);
+      if (pos < 0) return 'different';
+      if (next.tool === 'prepare_my_tasks' && before.tool === next.tool &&
+          JSON.stringify(before.references[pos]) !== JSON.stringify(next.references[i])) return 'reference';
+      return null;
+    }),
       fewer: Math.max(0, before.keys.length - next.keys.length) };
   }
   if (next.tool === 'get_next_learning_step' && before.tool === next.tool) {

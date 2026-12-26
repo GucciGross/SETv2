@@ -9,6 +9,7 @@ import TaskPriorities from './TaskPriorities';
 import ReplyChecklist from './ReplyChecklist';
 import { cardTargets } from '../../lib/cardTargets';
 import { selectionPath } from '../../lib/sourceQuestion';
+import TaskBriefMark from './TaskBriefMark';
 import GuideMark from '../onboarding/GuideMark';
 import courier from '../scenery/courier.png';
 import { useCopyText } from './useCopyText';
@@ -83,15 +84,17 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
   const hasText = !item.searchIn || passages?.some(hit => !hit.unavailable);
   const lesson = results?.tool === 'get_next_learning_step';
   const current = lesson && results.current;
-  const priorities = item.backgroundRun && results?.tool === 'list_my_tasks' ? taskTargets(spaceId, results.priorities) : undefined;
-  const tasks = results?.tool === 'list_my_tasks' || (lesson && !current);
+  const brief = item.backgroundRun && results?.tool === 'prepare_my_tasks' ? results : undefined;
+  const ranked = item.backgroundRun && results?.tool === 'list_my_tasks' ? results : brief;
+  const priorities = ranked ? taskTargets(spaceId, ranked.priorities) : undefined;
+  const tasks = results?.tool === 'list_my_tasks' || !!brief || (lesson && !current);
   const original = <span ref={code} className="block select-text whitespace-pre-wrap" aria-live="polite">{reply}</span>;
   return <div className="mt-3 rounded-xl bg-set-panel2/70 px-4 pb-4 pt-1 leading-relaxed [overflow-wrap:anywhere]">
     <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2 border-b border-dashed border-set-border pb-1">
       <p className="inline-flex min-h-11 items-center gap-2 font-semibold">
-        {lesson ? <GuideMark goal="study"/> : pages || passages || tasks ? <GuideMark goal={pages || passages ? 'read' : 'tasks'}/> :
+        {brief ? <TaskBriefMark/> : lesson ? <GuideMark goal="study"/> : pages || passages || tasks ? <GuideMark goal={pages || passages ? 'read' : 'tasks'}/> :
           <img src={courier} alt="" width={50} height={31} className="w-10 [image-rendering:pixelated]"/>}
-        {priorities?.length ? 'Your priorities' : passages?.length ? 'Passages' : 'Agent reply'}
+        {brief ? 'Task brief' : priorities?.length ? 'Your priorities' : passages?.length ? 'Passages' : 'Agent reply'}
       </p>
       {hasText && <button type="button" className="inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline"
         onClick={copy} aria-label="Copy reply">
@@ -109,7 +112,8 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
     </p>}
     {diff && <WatchChanges spaceId={spaceId} diff={diff} item={item} refresh={refresh}/>}
     {spaceId && (current || pages?.length || passages?.length || priorities?.length) ? <>
-      {!!priorities?.length && <TaskPriorities tasks={priorities} changes={diff?.kind === 'priorities' ? diff.changes : undefined}/>}
+      {!!priorities?.length && <TaskPriorities tasks={priorities} spaceId={spaceId} workId={item.id} version={item.version}
+        references={brief?.references} refresh={refresh} changes={diff?.kind === 'priorities' ? diff.changes : undefined}/>}
       {!!passages?.length && <PassageList hits={passages} spaceId={spaceId} query={item.instructions}
         changes={diff?.kind === 'passages' ? diff.changes : undefined}
         workId={item.id} version={item.version} refresh={refresh}/>}
@@ -133,7 +137,7 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
             : <span className="block py-3 text-set-dim">Page unavailable</span>}</li>;
         })}
       </ul>}
-      <details ref={details} hidden={!!passages && status !== 'manual'}>
+      <details ref={details} hidden={!!(passages || brief) && status !== 'manual'}>
         <summary className="min-h-11 cursor-pointer py-3 text-set-dim">Original reply</summary>
         {original}
       </details>

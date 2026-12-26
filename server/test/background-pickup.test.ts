@@ -7,17 +7,18 @@ import { firstTask, starterDetail } from '../src/operations/first-task.js';
 import { backgroundPlan, shortcuts, stoppedAssignment } from '../src/operations/background-access.js';
 import { modelReply, NeedsReview, shortcutReply } from '../src/operations/background-replies.js';
 import { passageExcerpt, readablePassages, searchScope, splitContext } from '../src/operations/passages.js';
-import { priorityKey, priorityResult, topPriorities } from '../src/operations/priorities.js';
+import { prepareMyTasks, taskKeywords, priorityKey, priorityResult, topPriorities } from '../src/operations/priorities.js';
 import { resultLinks, backgroundOptions, pickupOptions, pickupState } from '../src/operations/pickup.js';
 
-test('only the four exact task prompts run as fixed reads, including the server-only lesson link', () => {
+test('only the exact task prompts run as fixed reads, including the server-only lesson link', () => {
   const ui = readFileSync(new URL('../../web/src/lib/agentShortcuts.ts', import.meta.url), 'utf8');
   const buttons = Object.fromEntries([...ui.matchAll(/tool: '([^']+)', label: '[^']+',\s+text: '([^']+)'/g)]
     .map(([, name, text]) => [name, text]));
   assert.deepEqual(buttons, shortcuts);
   const questionSources = [{ kind: 'notebook', id: randomUUID() }, { kind: 'page', id: randomUUID() }];
   for (const [tool, instructions] of Object.entries(shortcuts)) {
-    assert.deepEqual(backgroundPlan({ instructions }), { shortcut: tool, tools: [tool], refs: [] });
+    assert.deepEqual(backgroundPlan({ instructions }), { shortcut: tool,
+      tools: tool === 'prepare_my_tasks' ? [tool, 'list_my_tasks', 'search_workspace', 'read_page', 'search_knowledge'] : [tool], refs: [] });
     assert.equal(backgroundPlan({ instructions: instructions + ' Add a note.' }).shortcut, undefined);
     const custom = backgroundPlan({ instructions, questionSources });
     assert.equal(custom.shortcut, undefined);
@@ -175,6 +176,14 @@ test('priorities retain distinct steps and editions for this member without acce
   assert.ok(!priorityResult.safeParse({ ...stored, keys: [...stored.keys, stored.keys[0]] }).success);
 });
 
+test('task reference labels are data and cannot select another member or target', async () => {
+  assert.equal(taskKeywords('Review the [blue tray](https://example.test/here) for holds.'), 'blue tray holds');
+  assert.equal(taskKeywords('Read https://example.test'), 'Read');
+  assert.equal(taskKeywords('Check the München 台帳'), 'München 台帳');
+  for (const args of [null, [], { userId: randomUUID() }, { target: 'web' }])
+    await assert.rejects(prepareMyTasks(args, { spaceId: randomUUID(), userId: randomUUID() }));
+});
+
 test('only selected local reads can start with a new SET connection', () => {
   const requestId = randomUUID(), pickup = randomUUID();
   for (const [tool, expected] of Object.entries(shortcuts)) {
@@ -185,7 +194,7 @@ test('only selected local reads can start with a new SET connection', () => {
     assert.equal(backgroundPlan(detail).shortcut, tool);
     assert.ok(!detail.watchOnPickup);
     assert.equal(firstTask.safeParse({ ...first, watch: true }).success,
-      ['get_next_learning_step', 'list_my_tasks'].includes(tool));
+      ['get_next_learning_step', 'list_my_tasks', 'prepare_my_tasks'].includes(tool));
     assert.ok(!pickupOptions.safeParse({ mode: 'set', previous: null, enabled: true, first }).success);
   }
   const search = { tool: 'find_passages', keywords: '  brown box ', requestId, watch: true };

@@ -6,7 +6,7 @@ import { nextLearningStep } from '../team/next-learning.js';
 import { listMyTasks } from '../team/tasks.js';
 import { allowed } from './core.js';
 import type { shortcuts, Detail } from './background-access.js';
-import { priorityKey, topPriorities, type priorityResult } from './priorities.js';
+import { prepareBrief, priorityKey, topPriorities, type priorityResult } from './priorities.js';
 import { bookVersion, type passageResult } from './passages.js';
 import { matchQuotes, prepareEvidence, type Evidence, type sourceQuotes } from './source-quotes.js';
 import type { resultLinks, learningResult } from './pickup.js';
@@ -45,6 +45,12 @@ export async function shortcutReply(name: keyof typeof shortcuts, spaceId: strin
       results: { tool: 'get_next_learning_step', stepUrl: step?.url ?? null } };
   }
   const top = topPriorities(await listMyTasks(spaceId, userId));
+  if (name === 'prepare_my_tasks') {
+    // History can be read through other tools. Keep task labels and reference
+    // text out of the event. Resolve them only in the member's live brief.
+    return { note: top.length ? 'Task brief ready in SET.' : 'No open tasks or courses found.',
+      results: await prepareBrief(spaceId, top) };
+  }
   const lines = top.map(t => '• ' + label(t.title) + (t.due ? ' · Due ' + t.due : ''));
   return { note: (lines.join('\n') || 'No open tasks or courses found.') + '\n\nCheck My Tasks for procedure updates.',
     results: { tool: 'list_my_tasks', keys: top.map(priorityKey) } };

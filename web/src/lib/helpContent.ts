@@ -57,13 +57,13 @@ Editors and owners with MCP access can open **Assign to agent** on Home or in In
 
 **Next lesson** appears when Learning Paths is on. Check **My Tasks** for procedure updates.
 
-In **My Tasks → Ask an agent**, open your next lesson or choose **Prioritize my tasks** for up to three links. SET checks each link against your current list when you reopen the reply.
+In **My Tasks → Ask an agent**, open your next lesson or choose **Prioritize my tasks** for up to three links. Select **Include references from pages and notebooks** for lesson previews and suggested reading. SET checks the tasks and sources again when you open the brief.
 
 Choose **Find passages** to search by keyword. Use **Read in context** for surrounding text or open the title for the full source. **Refine search** keeps your keywords for the next search.
 
 For a custom reply, open **Source quotes** to compare the answer with the selected text. If a quote is missing or a source changed, check the source before using the reply.
 
-Choose **Watch search**, **Watch priorities** or **Watch next lesson** in a reply to get updates when the result changes. Open **Inbox → Agent work → Watching** to check now or stop watching.
+Choose **Watch search**, **Watch priorities**, **Watch task brief** or **Watch next lesson** in a reply to get updates when the result changes. Open **Inbox → Agent work → Watching** to check now or stop watching.
 
 These tasks run without a listener, terminal or AI provider. You can close your browser while the SET server stays online.
 
@@ -596,6 +596,7 @@ For a protected change, use \`request_approval\` and wait for a human decision. 
 - **search_knowledge** *(query: string, notebookId?: string, limit?: number)* — search indexed notebook sources by meaning and keyword. Returns excerpts with source names, page labels and scores.
 - **list_study_decks** *()* / **get_deck** *(deckId: string)* — generated flashcards, quizzes, guides, audio scripts.
 - **get_next_learning_step** *()* — one available lesson or practice session. Always check My Tasks for procedure updates and recurring training.
+- **prepare_my_tasks** *()* — up to three priorities with lesson previews and related passages. Requires list_my_tasks, search_workspace, read_page and search_knowledge on the same connection.
 - **list_my_tasks** *()* — assigned paths, due dates, courses you started on your own, progress, next lessons and open checkbox tasks. Includes personal practice counts and the next review time when available. Read-only.
 - **list_activity** *(limit?: number)* — the workspace activity feed.
 - **list_notifications** *()* — the user's assignments, due-soon, @mentions, comments.

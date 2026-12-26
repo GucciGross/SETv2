@@ -11,7 +11,7 @@ import { watchedPageChange } from '../operations/watched-page-change.js';
 import { watchedCards } from '../operations/watched-cards.js';
 import { passageContext } from '../operations/passage-context.js';
 import { passageText, readablePassages, resolvePassages, searchScope } from '../operations/passages.js';
-import { resolvePriorities } from '../operations/priorities.js';
+import { briefText, permitsBrief, resolvePriorities, taskBriefReads } from '../operations/priorities.js';
 import { saveReplyDraft } from '../operations/reply-drafts.js';
 import { changeChecklist, checklistFor, editChecklist, listChecklists, progressFields, progressJoin } from '../operations/reply-checklists.js';
 import { existingSourceWatch, sourceWatchRequest, startSourceWatch } from '../operations/source-watches.js';
@@ -89,6 +89,8 @@ function toolDenied(auth: ToolAccess, tool: typeof TOOLS[number]): string | unde
   } else if (!scopeIncludes(auth.scope, tool.scope)) {
     return `Tool requires the ${tool.scope} scope (granted: ${auth.scope})`;
   }
+  if (tool.name === 'prepare_my_tasks' && !taskBriefReads.every(name => canRun(auth, name)))
+    return 'Task briefs require list_my_tasks, search_workspace, read_page and search_knowledge on this connection.';
   if (isSourceCardTool(tool.name) && !canRun(auth, 'read_page') && !canRun(auth, 'get_source'))
     return 'Recall cards require read_page or get_source on this connection.';
   if (!allowed(auth, tool.name, read && tool.annotations?.readOnlyHint !== false)) {
@@ -599,7 +601,7 @@ export async function mcpRoutes(app: FastifyInstance) {
         const identity = { id: c.id, name: c.name, ...(c.nickname && { nickname: c.nickname }), ...(c.native && { native: true }) };
         if (c.pickup_mode === 'set' && c.pickup_id && permitsPickup(c, c.scope) &&
             permitsRead(c, c.scope, learning ? 'list_my_tasks' : 'search_workspace')) {
-          local.set(c.id, { ...identity,
+          local.set(c.id, { ...identity, ...(learning && permitsBrief(c) && { canBrief: true }),
             pickup: { id: c.pickup_id, mode: 'set', listening: false, provider: null, review: false } });
         }
         if (learning) continue;
@@ -737,6 +739,7 @@ export async function mcpRoutes(app: FastifyInstance) {
         lastTask: tasks.some(t => t.tool === lastTask?.tool) ? lastTask : null,
         canCheck: permitted('get_agent_permissions'),
         canSuggest: permitted(stepToolName),
+        canBrief: pickup?.mode === 'set' && assignments.some(s => permitsPickup(row, s)) && permitsBrief(row),
         searchIn: pickup?.mode === 'set' && assignments.some(s => permitsPickup(row, s)) ? searchScope(row) : undefined,
       };
     });
@@ -1035,7 +1038,8 @@ export async function mcpRoutes(app: FastifyInstance) {
       return results ? [{ id: row.id, results }] : [];
     }) : []);
     const priorities = await resolvePriorities(spaceId, userId, role && config.mcpEnabled ? visible.filter(row =>
-      row.backgroundRun && row.state === 'completed' && row.results?.tool === 'list_my_tasks' &&
+      row.backgroundRun && row.state === 'completed' &&
+      (row.results?.tool === 'list_my_tasks' || (row.results?.tool === 'prepare_my_tasks' && permitsBrief(row))) &&
       row.grants?.some((scope: string) => permitsPickup(row, scope) && permitsRead(row, scope, 'list_my_tasks'))
     ).map(({ id, results }) => ({ id, results })) : []);
     const resolved = visible.some(row => row.results) ? await resolveResults(spaceId, userId, visible) : undefined;
@@ -1066,6 +1070,7 @@ export async function mcpRoutes(app: FastifyInstance) {
               links?.length === refs.length && !links?.some(s => 'unavailable' in s || ('changed' in s && s.changed)) &&
               questionTools(refs).every(tool => allowed(agent, tool, true))
             : !Object.values(shortcuts).includes(instructions));
+        const brief = results?.tool === 'prepare_my_tasks' && work.backgroundRun;
         const canCopy = !work.searchIn || work.replyDraft?.exists || found?.hits.some(hit => !('unavailable' in hit));
         return {
           ...work, instructions, links, ...(canRepeat && { canRepeat: true }),
@@ -1080,8 +1085,8 @@ export async function mcpRoutes(app: FastifyInstance) {
           results: found
             ? { ...found, ...replyRound(work.id, work.version, found.hits) }
             : quotes.get(work.id) ?? priorities.get(work.id) ?? resolved?.get(work.id),
-          replyDraft: canCopy && !work.sourceWatch ? work.replyDraft : undefined,
-          reply: showReply ? found?.hits.length ? passageText(found) : work.searchIn && results && !found
+          replyDraft: canCopy && !work.sourceWatch && !brief ? work.replyDraft : undefined,
+          reply: showReply ? brief ? briefText(priorities.get(work.id)) : found?.hits.length ? passageText(found) : work.searchIn && results && !found
             ? 'Search results unavailable. Check agent access.' : reply : null,
           request: work.native || work.searchIn || work.sourceWatch ? '' : workRequest(work.id, work.agentId), canAssign,
           pickup: pickup === 'picked' || pickup === 'interrupted' || canPickUp ? pickup : null,

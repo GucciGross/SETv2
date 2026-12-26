@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { ListOrdered, RefreshCw, Search, Send } from 'lucide-react';
 import { useApp } from '../../stores/app';
 import { ApiError } from '../../lib/api';
-import { priorities } from '../../lib/agentShortcuts';
+import BriefChoice from './BriefChoice';
+import { brief, priorities } from '../../lib/agentShortcuts';
 import { uuid } from '../../lib/utils';
 import { canFind, type Assignee, type QuestionSource } from '../../lib/sourceQuestion';
 import { PickupChoice } from './AutomaticPickup';
@@ -39,12 +40,15 @@ type Attempt = {
 // can occur after the handoff commits. Never retarget or rewrite that retry.
 export default function QuestionAssignment(props: Props) {
   const { spaceId, agents, preferred, searchIn, loading, reload, children, onTracking, onRefine, priority, task } = props;
-  const instructions = priority ? priorities.text : props.instructions;
-  const summary = priority ? priorities.label : props.summary;
   const local = priority || !!searchIn;
   const userId = useApp(s => s.user?.id);
   const [selected, select] = useState(() => preferred ?? (agents.length === 1 ? agents[0].id : ''));
   const agent = agents.find(a => a.id === selected);
+  const [references, include] = useState<string>();
+  const withRefs = !!(priority && agent?.canBrief && agent.pickup?.id && references === agent.pickup.id);
+  const actionTask = withRefs ? brief : priorities;
+  const instructions = priority ? actionTask.text : props.instructions;
+  const summary = priority ? actionTask.label : props.summary;
   const [manual, setManual] = useState(false);
   const [due, schedule] = useState(tomorrow);
   const [busy, setBusy] = useState(false);
@@ -157,13 +161,15 @@ export default function QuestionAssignment(props: Props) {
     {selected && !agent && <p role="status" className="mb-2 text-set-dim">{priority ? 'This agent can’t read your tasks. Choose another agent.' : 'This agent can’t answer from all selected sources. Choose another agent.'}</p>}
     {(agents.length > 1 || !agent) && <label className="mb-2 block font-medium">Agent
       <select required className="set-input mt-1 min-h-11 w-full text-base" value={agent?.id ?? ''}
-        onChange={e => { select(e.target.value); setManual(false); warn(''); }}>
+        onChange={e => { select(e.target.value); include(undefined); setManual(false); warn(''); }}>
         <option disabled value="">Choose an agent</option>
         {agents.map(a => <option key={a.id} value={a.id}>{a.name} · {a.id.slice(0, 8)}{a.nickname && ' · ' + a.nickname}</option>)}
       </select>
     </label>}
     {local ? <>
       {children}
+      {priority && agent?.canBrief && watchPickup && <BriefChoice enabled={withRefs} disabled={loading}
+        change={value => { include(value ? watchPickup : undefined); warn(''); }}/>}
       {watchPickup && <div className="mt-3">
         <TaskFrequency watching={watching} matches={!!searchIn} disabled={loading} change={updates => { warn(''); change(updates); }}/>
       </div>}
@@ -171,7 +177,7 @@ export default function QuestionAssignment(props: Props) {
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <span className="text-set-dim">{priority ? 'Up to 3 tasks · Earliest due first' : 'Runs in SET without AI'}</span>
         <button type="submit" className="set-btn-primary inline-flex min-h-11 items-center gap-2" disabled={!ready}>
-          {priority ? <><ListOrdered size={16} aria-hidden/> {watching ? 'Watch priorities' : priorities.label}</>
+          {priority ? <><ListOrdered size={16} aria-hidden/> {watching ? withRefs ? 'Watch task brief' : 'Watch priorities' : actionTask.label}</>
             : <><Search size={16} aria-hidden/> {watching ? 'Watch search' : 'Find passages'}</>}
         </button>
       </div>

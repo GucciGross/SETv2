@@ -1,10 +1,11 @@
-import { useRef, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Bell, BookOpenCheck, MessageCircle, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { canFind, type LocalSearch, type QuestionSource } from '../../lib/sourceQuestion';
 import { listRefs } from '../../lib/readingList';
 import type { Starter } from './useAssignments';
 import { useFirstTask } from './useFirstTask';
+import BriefChoice from './BriefChoice';
 import TaskFrequency, { useTaskFrequency } from './TaskFrequency';
 import QuestionAssignment from './QuestionAssignment';
 import GuideMark from '../onboarding/GuideMark';
@@ -47,6 +48,8 @@ export function ConnectForTask({ spaceId, loading, reload, task, children }: Pic
   task: Starter; children?: ReactNode;
 }) {
   const { start, panel, busy, error, warn } = useFirstTask(spaceId, reload, reload);
+  const [references, include] = useState(false);
+  const prepare = task.tool === 'list_my_tasks' && references;
   const find = task.tool === 'find_passages';
   const ready = !loading && !busy && (!find || canFind(task.keywords));
   const offer = task.tool === 'list_my_tasks' || (find && !!task.keywords && !!task.questionSources?.length);
@@ -56,6 +59,7 @@ export function ConnectForTask({ spaceId, loading, reload, task, children }: Pic
     <form onSubmit={e => {
       e.preventDefault();
       if (!ready) return;
+      if (prepare) return void start(undefined, { tool: 'prepare_my_tasks', ...(watching && { watch: true }) });
       void start(undefined, watching && (find || task.tool === 'list_my_tasks') ? { ...task, watch: true } : task);
     }}
       onChange={() => warn('')}>
@@ -63,13 +67,14 @@ export function ConnectForTask({ spaceId, loading, reload, task, children }: Pic
         {children}
         {find && task.keywords && !canFind(task.keywords) &&
           <p role="status" className="mt-1 text-set-dim">Use at least two characters, including a letter or number.</p>}
+        {task.tool === 'list_my_tasks' && <BriefChoice enabled={references} change={include} disabled={loading}/>}
         {offer && <div className="mt-3">
           <TaskFrequency watching={watching} disabled={loading} matches={find} change={updates => { warn(''); change(updates); }}/>
         </div>}
         <p className="my-3 text-set-dim">The SET agent can read and reply in this workspace. It can’t edit pages or approve requests.</p>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
           <button type="submit" disabled={!ready} className="set-btn-primary inline-flex min-h-11 items-center gap-2">
-            {busy ? 'Connecting…' : watching || task.tool === 'watch_sources' ? 'Connect and watch' : find ? 'Connect and find' : 'Connect and prioritize'}
+            {busy ? 'Connecting…' : watching || task.tool === 'watch_sources' ? 'Connect and watch' : find ? 'Connect and find' : prepare ? 'Connect and prepare' : 'Connect and prioritize'}
             <ArrowRight size={16} aria-hidden/>
           </button>
           <button type="button" className="min-h-11 font-medium underline underline-offset-4"

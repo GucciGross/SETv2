@@ -88,6 +88,46 @@ export async function findPassages(spaceId: string, scope: SearchIn, query: stri
   };
 }
 
+// One bounded batch for the three priorities. A course can only preview its
+// actual next page. A checkbox can suggest a different page or ready chunk,
+// never the checklist itself or a procedure in place of its assigned edition.
+export async function taskReferences(spaceId: string, tasks: {
+  page?: string | null; skip?: string; query?: string;
+}[]) {
+  const input = tasks.flatMap(({ page, skip, query }, pos) => page || query
+    ? [{ pos, page, skip, query, terms: query && terms(query) }] : []);
+  if (!input.length) return tasks.map(() => null);
+  const hits = await q<Ref & { pos: number }>(
+    `WITH requests AS (
+       SELECT *, plainto_tsquery('english',query) AS search FROM jsonb_to_recordset($2::jsonb)
+         r(pos integer, page uuid, skip uuid, query text, terms text[])
+     ), candidates AS (
+       SELECT r.pos, 'page' AS kind,g.id,${pageVersion} AS revision,1 AS start,1 AS score
+       FROM requests r JOIN guidance_pages g ON g.id=r.page
+       WHERE ${pageFilter} AND g.release_id IS NULL AND btrim(g.markdown)<>''
+       UNION ALL
+       SELECT r.pos,d.kind,d.id,d.revision,
+         greatest(1,coalesce(nullif(strpos(lower(d.body),lower(r.query)),0),
+           (SELECT min(nullif(strpos(lower(d.body),term),0)) FROM unnest(r.terms) term),1)-85),
+         (CASE WHEN strpos(lower(d.body),lower(r.query))>0 THEN 2 ELSE 0 END
+          + CASE WHEN strpos(lower(d.title),lower(r.query))>0 THEN 1 ELSE 0 END
+          + coalesce(ts_rank_cd(d.words,r.search),0))
+       FROM (
+         SELECT 'page' AS kind,g.id,${pageVersion} AS revision,g.markdown AS body,g.title,
+           to_tsvector('english',left(g.title||' '||g.markdown,100000)) AS words
+         FROM guidance_pages g WHERE ${pageFilter} AND g.release_id IS NULL AND btrim(g.markdown)<>''
+           AND strpos(g.markdown,'[ ]')=0
+         UNION ALL
+         SELECT 'notebook',c.id,${bookVersion},c.content,coalesce(c.heading,''),c.tsv
+         FROM chunks c ${bookJoin} WHERE ${bookFilter} AND btrim(c.content)<>''
+       ) d JOIN requests r ON r.query IS NOT NULL AND (d.kind<>'page' OR d.id<>r.skip)
+         AND (d.words @@ r.search OR strpos(lower(d.body),lower(r.query))>0 OR strpos(lower(d.title),lower(r.query))>0)
+     ) SELECT DISTINCT ON (pos) pos,kind,id,revision,start FROM candidates ORDER BY pos,score DESC,kind,id`,
+    [spaceId, JSON.stringify(input)]);
+  const positions = new Map(hits.map(({ pos, ...hit }) => [pos, passagePosition.parse(hit)]));
+  return tasks.map((_, i) => positions.get(i) ?? null);
+}
+
 // The stored character offset leaves up to 85 characters before the match.
 // Prefer a nearby sentence or section break. Never interpret source markup.
 export function passageExcerpt(window: string, start: number, locator?: string) {

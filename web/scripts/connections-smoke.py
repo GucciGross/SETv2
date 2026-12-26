@@ -105,7 +105,7 @@ def test(browser):
             if not agents:
                 agents.append(dict(agent(7), name='SET agent', native=True, mcpScope=None, permissionCheck=None,
                                    usage=dict(limit=5, watching=2, queued=1),
-                                   canAssign=True, canPickUp=True, questionKinds=['page'],
+                                   canAssign=True, canPickUp=True, canBrief=True, questionKinds=['page'],
                                    pickup=dict(mode='set', listening=False, id=generation, provider='model.example')))
                 return r.abort()  # Connection was saved. No second installation should be created.
             return r.fulfill(json=dict(id=agents[0]['id']))
@@ -619,6 +619,12 @@ def test(browser):
     expect(watch).to_have_count(0)
     button('Prioritize my tasks').press('Enter')
     expect(watch).not_to_be_checked()
+    include = page.get_by_role('region', name='SET agent').get_by_role('checkbox', name='Include references from pages and notebooks')
+    expect(include).not_to_be_checked()
+    include.press('Space')
+    button('Prioritize my tasks').press('Enter')
+    button('Prioritize my tasks').press('Enter')
+    expect(include).not_to_be_checked()
     button('Prioritize my tasks').press('Enter')
     expect(connect_set).to_be_enabled()
     expect(button('Find passages')).to_be_visible()
@@ -630,6 +636,7 @@ def test(browser):
     expect(panel).to_contain_text('Runs in SET')
     expect(button('Copy test prompt')).to_have_count(0)
     expect(panel.get_by_role('link', name='Download listener')).to_have_count(0)
+    expect(panel.locator('.set-brief-action')).to_contain_text('Prepare my tasks')
     capture('background-tasks')
     page.set_viewport_size({'width': 360, 'height': 765})
     capture('background-tasks-phone')
@@ -644,6 +651,7 @@ def test(browser):
     watches = '/app/space/' + space + '/inbox?view=agents&filter=watching&forAgent=' + agents[0]['id']
     expect(panel.get_by_role('link', name='3 of 5 watches · 1 queued')).to_have_attribute('href', watches)
     expect(panel.get_by_role('link', name='Manage watches')).to_have_attribute('href', watches)
+    expect(panel.locator('.set-brief-action')).to_contain_text('Watch task brief')
     button('Watch priorities').press('Enter')
     expect(panel).to_contain_text('Already watching this request.')
     expect(panel.get_by_role('alert').filter(has_text='Already watching')).to_be_in_viewport()

@@ -4,6 +4,7 @@ import { ArrowRight, Check, Plug } from 'lucide-react';
 import { useApp } from '../../stores/app';
 import { AgentDesk } from '../scenery/AgentDesk';
 import { canFind } from '../../lib/sourceQuestion';
+import BriefChoice from './BriefChoice';
 import { useFirstTask } from './useFirstTask';
 import type { Background } from './MyAccess';
 import GuideMark from '../onboarding/GuideMark';
@@ -44,6 +45,7 @@ export default function BackgroundSetup({ spaceId, background, connected, onExte
   const { start, panel, busy, error, warn } = useFirstTask(spaceId, connected);
   const [choice, choose] = useState<string>();
   const [task, select] = useState<keyof typeof starters>();
+  const [references, include] = useState(false);
   const [watch, follow] = useState(false);
   const [search, setSearch] = useState('');
   const changed = !!choice && choice !== background.provider?.id;
@@ -56,7 +58,8 @@ export default function BackgroundSetup({ spaceId, background, connected, onExte
     if (changed || !ready) return;
     const updates = canWatch && watch ? { watch: true as const } : {};
     return start(choice, !tool ? undefined : tool === 'find_passages'
-      ? { tool, keywords: search.trim(), ...updates } : { tool, ...updates });
+      ? { tool, keywords: search.trim(), ...updates }
+      : { tool: tool === 'list_my_tasks' && references ? 'prepare_my_tasks' : tool, ...updates });
   }
 
   return <section aria-label="SET agent" ref={panel} className="set-card min-w-0 p-4 text-sm leading-relaxed sm:p-6 [overflow-wrap:anywhere]">
@@ -71,6 +74,7 @@ export default function BackgroundSetup({ spaceId, background, connected, onExte
           {options.map(key => <button key={key} type="button" className="set-pickup-task"
             aria-pressed={tool === key} onClick={() => {
               select(tool === key ? undefined : key);
+              include(false);
               follow(false);
               warn('');
             }}>
@@ -84,6 +88,7 @@ export default function BackgroundSetup({ spaceId, background, connected, onExte
             onChange={e => { setSearch(e.target.value); warn(''); }}/>
           {search.trim() && !ready && <span className="font-normal text-set-warn" role="status">Use at least two characters, including a letter or number.</span>}
         </label>}
+        {tool === 'list_my_tasks' && <BriefChoice enabled={references} change={checked => { include(checked); warn(''); }}/>}
         {canWatch && <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-2 font-medium">
           <input type="checkbox" className="size-4 shrink-0 accent-set-accent" checked={watch}
             onChange={e => follow(e.target.checked)}/>Send Inbox updates when the result changes

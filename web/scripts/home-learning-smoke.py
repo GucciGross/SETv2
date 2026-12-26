@@ -67,11 +67,22 @@ def exercise(browser, width):
             assignment = req.post_data_json['arguments']
             assert assignment['requireMcpReply'] and assignment['agentId'] == path_id and assignment['pickupId'] == page_id
             assert 'questionSources' not in assignment and 'searchIn' not in assignment
-            assert assignment['instructions'].startswith('List up to three of my open SET tasks')
+            assert assignment['instructions'].startswith('Prepare my top three open tasks' if install.get('canBrief')
+                                                         else 'List up to three of my open SET tasks')
             assert assignment['watch'] is True and 'privateDraft' not in assignment
             sends.append(assignment)
             return route.abort()
         if url.path.endswith('/handoffs') and state['priorities']:
+            if install.get('canBrief') and sends:
+                return route.fulfill(json=dict(more=False, items=[dict(
+                    **sends[-1], id=page_id, version=3, state='completed', backgroundRun=True, native=True,
+                    reply='Current brief', results=dict(tool='prepare_my_tasks', priorities=[
+                        dict(kind='path', title='First week', lesson='Shift handover', due=None, id=path_id,
+                             pageId=page_id, index=1), None,
+                        dict(kind='page', title='Check the log', page='Desk', due=None, id=page_id, index=0)],
+                        references=[dict(kind='page', title='Shift handover', id=page_id, excerpt='Start at the desk.'),
+                                    None, dict(kind='notebook', unavailable=True)])
+                )]))
             return route.fulfill(json=dict(more=False, items=[dict(
                 **sends[0], id=page_id, version=3, state='completed', backgroundRun=True, native=True,
                 reply='First week', results=dict(tool='list_my_tasks', priorities=[
@@ -245,10 +256,16 @@ def exercise(browser, width):
     page.goto(fixture.replace('&viewer=1', ''), wait_until='domcontentloaded')
     button('Ask about learning').click()
     expect(dialog.get_by_role('link', name='Shift handover')).to_have_attribute('href', lesson)
+    references = dialog.get_by_role('checkbox', name='Include references from pages and notebooks')
+    expect(references).not_to_be_checked()
+    references.press('Space')
+    expect(button('Connect and prepare')).to_be_enabled()
+    references.press('Space')
     expect(button('Connect and prioritize')).to_be_enabled()
     button('Connect only').press('Enter')
     expect(button('Prioritize my tasks')).to_be_enabled()
     assert not sends
+    expect(references).to_have_count(0)
     expect(button('Run once')).to_have_attribute('aria-pressed', 'true')
     button('Watch for changes').press('Enter')
     assert not sends
@@ -261,6 +278,19 @@ def exercise(browser, width):
     assert dialog.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
     results.get_by_role('link', name='First week').press('Enter')
     expect(dialog).to_have_count(0)
+    install['canBrief'] = True
+    page.goto(fixture.replace('&viewer=1', ''), wait_until='domcontentloaded')
+    button('Ask about learning').press('Enter')
+    expect(references).not_to_be_checked()
+    references.press('Space')
+    expect(button('Prepare my tasks')).to_be_enabled()
+    button('Watch for changes').press('Enter')
+    button('Watch task brief').press('Enter')
+    expect(results).to_contain_text('Lesson preview')
+    expect(results).to_contain_text('Start at the desk.')
+    expect(results).to_contain_text('Source changed or unavailable.')
+    expect(results.get_by_role('button')).to_have_count(1)
+    assert len(sends) == 2 and dialog.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
     page.close()
 
 

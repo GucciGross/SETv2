@@ -14,7 +14,7 @@ export type SourceChange = 'updated' | 'unavailable' | 'available' | null;
 export type WatchDiff = { previousRequest: string } & (
   | { kind: 'sources'; changes: SourceChange[]; compare?: number[] }
   | { kind: 'passages'; changes: ('new' | 'updated' | null)[]; gone: number }
-  | { kind: 'priorities'; changes: ('different' | null)[]; fewer: number }
+  | { kind: 'priorities'; changes: ('different' | 'reference' | null)[]; fewer: number }
   | { kind: 'lesson'; step: 'next' | 'details' | 'none' }
 );
 export type ReplySteps = {
@@ -33,6 +33,7 @@ export type Work = {
   pickup?: 'queued' | 'waiting' | 'picked' | 'background' | 'interrupted' | null;
   native?: boolean; backgroundRun?: boolean; queueInSet?: boolean; queueProvider?: string | null;
   results?: { tool: 'list_pages'; pages: Selection[] } | { tool: 'list_my_tasks'; priorities?: unknown }
+    | { tool: 'prepare_my_tasks'; priorities: unknown; references: (Passage | null)[] }
     | { tool: 'get_next_learning_step'; current: unknown } | { tool: 'find_passages'; hits: Passage[]; practice?: unknown; practiceKey?: string }
     | { tool: 'source_quotes'; hits: Passage[]; unmatched: boolean };
   version: number; state: keyof typeof states; reply: string | null; request: string; canAssign?: boolean; canRepeat?: boolean; links?: Selection[];
@@ -40,7 +41,7 @@ export type Work = {
 export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId' | 'version' | 'backgroundRun'
   | 'unread' | 'saved' | 'attention' | 'overdue' | 'watching' | 'watchStopped' | 'watchUpdate'> & {
   agentId: string; agentName: string; agentLook?: BotLook | null; updatedAt: string;
-  watchControl?: { kind: 'sources' | 'search' | 'lesson' | 'priorities' | null;
+  watchControl?: { kind: 'sources' | 'search' | 'lesson' | 'priorities' | 'brief' | null;
     checkedAt: string | null; pickupId: string; generation: string };
 };
 export type AssignmentFilter = 'all' | 'unread' | 'attention' | 'active' | 'saved' | 'watching' | 'stopped';
@@ -61,7 +62,7 @@ export type TaskRef = { pageId: string; index: number; revision: string };
 export type Starter = (
   | { tool: 'find_passages'; keywords: string; expectedTask?: TaskRef; questionSources?: Pick<QuestionSource, 'id' | 'kind'>[]; watch?: true }
   | { tool: 'watch_sources'; sources: Pick<QuestionSource, 'id' | 'kind'>[] }
-  | { tool: 'list_my_tasks' | 'get_next_learning_step'; watch?: true }
+  | { tool: 'list_my_tasks' | 'prepare_my_tasks' | 'get_next_learning_step'; watch?: true }
   | { tool: 'list_pages' | 'get_agent_permissions' }
 );
 

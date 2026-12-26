@@ -76,6 +76,8 @@ async function writeDraft(db: PoolClient, spaceId: string, userId: string, workI
     await db.query(`UPDATE page_drafts SET reply_work_id=NULL
       WHERE space_id=$1 AND author_id=$2 AND reply_work_id=$3`, [spaceId, userId, workId]);
   }
+  if (work.backgroundRun && work.results?.tool === 'prepare_my_tasks')
+    fail('Open your current task brief in the Inbox.', 400);
   let text = work.reply;
   if (work.searchIn) {
     const results = readablePassages(work);

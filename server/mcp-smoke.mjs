@@ -845,6 +845,20 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     failed?.tool === 'get_agent_inbox' && Object.keys(failed).sort().join() === 'at,ok,tool');
   const restrict = allowedTools => http('PATCH', url + '/mcp/agents/' + fresh.installation_id,
     { label: '', policy: 'observe', allowedTools });
+  const briefTools = ['prepare_my_tasks', 'list_my_tasks', 'search_workspace', 'read_page', 'search_knowledge'];
+  const offered = async () => (await asMember('tools/list', {})).result.tools.some(t => t.name === 'prepare_my_tasks');
+  const getBrief = () => asMember('tools/call', { name: 'prepare_my_tasks', arguments: {} });
+  await restrict(briefTools);
+  const liveBrief = await getBrief();
+  check('a single read grant can prepare the member’s task brief',
+    await offered() && liveBrief.result.structuredContent?.myTasksUrl === '/app/space/' + spaceId + '/tasks' &&
+    (await asMember('prompts/get', { name: 'set/task-brief' })).result.messages[0].content.text.includes('prepare_my_tasks'));
+  for (const tool of briefTools.slice(1)) {
+    await restrict(briefTools.filter(name => name !== tool));
+    check('task brief discovery and invocation require ' + tool,
+      !await offered() && (await getBrief()).result.isError &&
+      (await asMember('prompts/get', { name: 'set/task-brief' })).error.code === -32002);
+  }
   await restrict(['read_page']);
   check('page-only access hides unrelated prompts, resources and subscriptions',
     !(await asMember('resources/list', {})).result.resources.length &&

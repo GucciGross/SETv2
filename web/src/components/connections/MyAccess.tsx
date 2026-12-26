@@ -23,7 +23,7 @@ export type Connection = {
   usage?: import('./useAssignments').WatchUsage;
   canAssign?: boolean; hasAssignments?: boolean; questionKinds?: ('page' | 'notebook')[];
   tasks?: AgentTask[]; lastTask?: { tool: string; at: string; ok: boolean } | null;
-  canCheck: boolean; canSuggest: boolean;
+  canCheck: boolean; canSuggest: boolean; canBrief?: boolean;
   apiScopes: string[] | null; apiTools: string[] | null; apiExpiresAt: string | null;
 };
 type List = { connections: Connection[]; mcpEnabled: boolean; background?: Background | null };

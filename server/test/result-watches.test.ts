@@ -29,7 +29,7 @@ test('matching typed local requests only, never a model prompt or external deleg
     assert.ok(!canWatch({ ...agent, ...override }, plan));
 });
 
-test('early watch consent is limited to the same three local requests as delivery', () => {
+test('early watch consent is limited to the same local requests as delivery', () => {
   for (const detail of [task, search]) {
     const { results: _results, ...request } = detail;
     assert.equal(requestedWatch(request)?.signature, watchPlan(detail)!.signature);
@@ -40,6 +40,29 @@ test('early watch consent is limited to the same three local requests as deliver
   assert.equal(requestedWatch({ ...search, sourceWatch: true }), undefined);
   assert.equal(requestedWatch({ ...task, sources: [randomUUID()] }), undefined);
   assert.equal(requestedWatch({ ...task, questionSources: [{ kind: 'page', id: randomUUID() }] }), undefined);
+});
+
+test('a task brief needs every read and compares each reference against its own task', () => {
+  const ref = { kind: 'page', id: randomUUID(), revision: '/a', start: 1 };
+  const keys = ['a'.repeat(64), 'b'.repeat(64)];
+  const result = { tool: 'prepare_my_tasks', keys, references: [ref, null] };
+  const data = { instructions: shortcuts.prepare_my_tasks, results: result };
+  const plan = watchPlan(data)!;
+  assert.ok(plan && canWatch(agent, plan));
+  assert.notEqual(plan.signature, watchPlan(task)!.signature);
+  for (const tool of ['list_my_tasks', 'read_page', 'search_knowledge', 'search_workspace', 'prepare_my_tasks'])
+    assert.ok(!canWatch({ ...agent, review_tools: [tool] }, plan));
+  assert.ok(!watchPlan({ ...data, instructions: task.instructions }));
+  assert.ok(!watchPlan({ ...data, results: { ...result, references: [ref] } }));
+  assert.ok(!watchPlan({ ...data, results: { ...result, references: [{ ...ref, excerpt: 'private' }, null] } }));
+  const diff = (results: unknown) => replyChanges(plan, '', { note: 'ready', results });
+  assert.equal(diff(result), null);
+  const basic = { kind: 'priorities', fewer: 0 };
+  assert.deepEqual(diff({ ...result, keys: [...keys].reverse(), references: [null, ref] }),
+    { ...basic, changes: [null, null] });
+  assert.deepEqual(diff({ ...result, references: [{ ...ref, revision: '/b' }, null] }),
+    { ...basic, changes: ['reference', null] });
+  assert.deepEqual(diff({ ...result, references: [null, ref] }), { ...basic, changes: ['reference', 'reference'] });
 });
 
 test('source watches keep the exact selection and compare availability without exposing revision tokens', () => {

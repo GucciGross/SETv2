@@ -52,7 +52,7 @@ const watchControls = `, CASE WHEN f.enabled AND f.latest_id=w.id AND a.pickup_i
   THEN jsonb_build_object('generation',f.generation,'pickupId',f.pickup_id,'checkedAt',f.checked_at,
     'kind',CASE w.detail#>>'{results,tool}'
       WHEN 'watch_sources' THEN 'sources' WHEN 'find_passages' THEN 'search'
-      WHEN 'list_my_tasks' THEN 'priorities' WHEN 'get_next_learning_step' THEN 'lesson'
+      WHEN 'prepare_my_tasks' THEN 'brief' WHEN 'list_my_tasks' THEN 'priorities' WHEN 'get_next_learning_step' THEN 'lesson'
     END) END AS "watchControl"`;
 
 // Scope the list to the member's connection even when it has no matches.

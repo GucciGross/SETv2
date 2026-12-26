@@ -186,7 +186,8 @@ export async function readWork(c: Ctx, workId: string) {
   const work = await one(
     // Clients get typed source IDs, never the internal comparison data.
     `SELECT id,kind,summary,sponsor,creator,recipient,agent,state,version,
-       (CASE WHEN detail ?| ARRAY['searchIn','sourceWatch'] THEN detail-'results' ELSE detail END)-'questionVersions'-'watchDiff'-'draftOnPickup'-'watchOnPickup'-'watchSkipped' AS detail,
+       (CASE WHEN detail ?| ARRAY['searchIn','sourceWatch'] OR detail#>>'{results,tool}'='prepare_my_tasks'
+         THEN detail-'results' ELSE detail END)-'questionVersions'-'watchDiff'-'draftOnPickup'-'watchOnPickup'-'watchSkipped' AS detail,
        due_at,created_at,updated_at,picked_at AS "pickedAt",detail->'questionVersions' AS versions FROM agent_work WHERE ` +
       access +
       ' AND id=$4',

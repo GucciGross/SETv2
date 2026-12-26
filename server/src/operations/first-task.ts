@@ -12,7 +12,7 @@ export const firstTask = z.union([
   z.object({ ...saved, tool: z.literal('find_passages'), keywords,
     expectedTask: taskReference.optional(), questionSources: questionSources.optional() }).strict()
     .refine(task => !task.expectedTask || !task.questionSources),
-  z.object({ ...saved, tool: z.enum(['list_my_tasks', 'get_next_learning_step']) }).strict(),
+  z.object({ ...saved, tool: z.enum(['prepare_my_tasks', 'list_my_tasks', 'get_next_learning_step']) }).strict(),
   z.object({ requestId: id, tool: z.enum(['list_pages', 'get_agent_permissions']) }).strict(),
 ]);
 export const firstRequest = z.union([
@@ -22,7 +22,7 @@ export const firstRequest = z.union([
 export type FirstTask = z.infer<typeof firstRequest>;
 
 const labels = {
-  get_next_learning_step: 'Next lesson', list_my_tasks: 'Prioritize my tasks',
+  get_next_learning_step: 'Next lesson', list_my_tasks: 'Prioritize my tasks', prepare_my_tasks: 'Prepare my tasks',
   list_pages: 'Find pages', get_agent_permissions: 'Check access',
 };
 
