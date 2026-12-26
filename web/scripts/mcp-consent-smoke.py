@@ -324,6 +324,9 @@ def run(p):
     switch.select_option(active["id"])
     assert not active_installation()["pickup"]
     brief.get_by_role("button", name="Run in SET", exact=True).press("Enter")
+    confirmation = brief.get_by_role("status").filter(has_text="Background replies are on.")
+    expect(confirmation).to_be_in_viewport()
+    assert confirmation.evaluate("el => !el.contains(document.activeElement) && getComputedStyle(el).pointerEvents === 'none'")
     expect(brief.get_by_role("button", name="Watch task brief")).to_be_enabled()
     assert active_installation()["pickup"]["mode"] == "set" and not original_installation()["pickup"]
     assert [w["id"] for w in api(mine + "/handoffs", headers=session)["items"]] == [w["id"] for w in before]
