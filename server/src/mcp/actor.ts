@@ -7,3 +7,12 @@ export function pageActor(spaceId: string, userId?: string) {
   const actor = mcpActor.getStore();
   return actor && actor.spaceId === spaceId && actor.userId === userId ? actor : undefined;
 }
+
+// This context exists only during an internally injected MCP request.
+export const remoteMcp = new AsyncLocalStorage<{
+  sub: string;
+  space: string;
+  client_id: string;
+  scope: string;
+  slack: boolean;
+}>();

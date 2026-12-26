@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
+import type { PoolClient } from 'pg';
 import jwt from 'jsonwebtoken';
 import { one, q } from '../db.js';
 import { config } from '../config.js';
@@ -41,7 +42,8 @@ export function verifyMcpToken(token: string): McpTokenClaims | null {
   }
 }
 
-export async function issueTokenPair(userId: string, spaceId: string, clientId: string, scope: string, previous?: string) {
+export async function issueTokenPair(userId: string, spaceId: string, clientId: string, scope: string,
+  previous?: string, installationDb?: PoolClient) {
   const access = jwt.sign({ sub: userId, space: spaceId, scope, client_id: clientId, typ: 'access' }, config.jwtSecret, {
     expiresIn: '12h',
     jwtid: crypto.randomUUID(),
@@ -51,6 +53,8 @@ export async function issueTokenPair(userId: string, spaceId: string, clientId: 
     jwtid: crypto.randomUUID(),
   });
   const args = [userId, spaceId, clientId, scope, sha(access), sha(refresh)];
+  const insert = `INSERT INTO mcp_tokens (user_id, space_id, client_id, scope, token_hash, refresh_hash)
+    VALUES ($1, $2, $3, $4, $5, $6) RETURNING agent_id`;
   const saved = previous
     ? await one(`WITH installation AS (
         SELECT a.id FROM workspace_agents a JOIN mcp_tokens t ON t.agent_id=a.id
@@ -62,8 +66,7 @@ export async function issueTokenPair(userId: string, spaceId: string, clientId: 
         RETURNING agent_id
       ) INSERT INTO mcp_tokens(user_id,space_id,client_id,scope,token_hash,refresh_hash,agent_id)
         SELECT $1,$2,$3,$4,$5,$6,agent_id FROM used RETURNING agent_id`, [...args,sha(previous)])
-    : await one(`INSERT INTO mcp_tokens (user_id, space_id, client_id, scope, token_hash, refresh_hash)
-        VALUES ($1, $2, $3, $4, $5, $6) RETURNING agent_id`, args);
+    : installationDb ? (await installationDb.query<{ agent_id: string }>(insert, args)).rows[0] : await one(insert, args);
   if (!saved) throw Object.assign(new Error('Inactive refresh token'), { code: 'invalid_grant' });
   return { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: 12 * 3600, scope, installation_id: saved.agent_id };
 }
@@ -113,10 +116,10 @@ export function pendingGrants<T>() {
     },
   };
 }
-const codes = pendingGrants<{ userId: string; spaceId: string; clientId: string; scope: string; challenge: string; redirectUri: string }>();
+const codes = pendingGrants<{ userId: string; spaceId: string; clientId: string; scope: string; challenge: string; redirectUri: string; runInSet?: true }>();
 
-export function storeCode(userId: string, spaceId: string, clientId: string, scope: string, challenge: string, redirectUri: string) {
-  return codes.store({ userId, spaceId, clientId, scope, challenge, redirectUri });
+export function storeCode(userId: string, spaceId: string, clientId: string, scope: string, challenge: string, redirectUri: string, runInSet?: true) {
+  return codes.store({ userId, spaceId, clientId, scope, challenge, redirectUri, runInSet });
 }
 
 export function takeCode(code: string) {

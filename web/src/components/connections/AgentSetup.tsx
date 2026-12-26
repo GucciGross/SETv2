@@ -116,7 +116,7 @@ export default function AgentSetup({ workspace, spaceId, onCopy, paths = true, c
           </label>}
         </div>
         {ask && <p className="mt-3 text-set-dim">{task === 'replies'
-          ? 'Your agent can answer assignments without editing pages. You may need to sign in again.'
+          ? 'For background tasks, select Run in SET when you approve access.'
           : (replies || startAssignment) && !offerReplies ? 'This address doesn’t offer reply access. You can still check read access.'
           : 'If your agent can’t add MCP servers, select your app above.'}</p>}
         {manual && <ClientInstructions key={client + task} address={address} client={client as Client}

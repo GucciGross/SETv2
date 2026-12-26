@@ -99,7 +99,12 @@ def run(p):
     expect(read).to_be_checked()
     read.press("ArrowDown")
     expect(page.get_by_role("radio", name="Read and write")).to_be_checked()
+    run_in_set = page.get_by_role("checkbox", name="Run in SET", exact=True)
+    expect(run_in_set).not_to_be_checked()
+    run_in_set.press("Space")
+    expect(run_in_set).to_be_checked()
     workspace.select_option(personal)
+    expect(run_in_set).to_have_count(0)
     expect(read).to_be_checked()
     page.evaluate("localStorage.setItem('set_theme', 'light')")
     for width, height in ((1280, 850), (768, 960), (320, 640)):
@@ -154,10 +159,18 @@ def run(p):
     expect(page.get_by_role("checkbox")).to_have_count(0)
     read.press("ArrowDown")
     expect(respond).to_be_checked()
+    expect(run_in_set).not_to_be_checked()
+    run_in_set.check()
+    read.check()
+    expect(run_in_set).to_have_count(0)
+    respond.check()
+    expect(run_in_set).not_to_be_checked()
+    run_in_set.check()
     workspace.select_option(personal)
     expect(read).to_be_checked()
     workspace.select_option(space)
     respond.check()
+    expect(run_in_set).not_to_be_checked()
     for width in (320, 1280):
         page.set_viewport_size({"width": width, "height": 850})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -170,7 +183,7 @@ def run(p):
     # A synthetic owner selects the question tools. Only the human session
     # may change the policy. The client uses its separate OAuth grant below.
     rights = tool("get_agent_permissions", {})
-    assert rights["canReceiveHandoffs"] and rights["workspaceId"] == space
+    assert rights["canReceiveHandoffs"] and rights["workspaceId"] == space and not rights["pickupMode"]
     controls = f"/spaces/{space}/mcp/agents"
     selected = api(controls, headers=session)["sourceTools"]
     api(controls + "/" + rights["id"], method="PATCH", headers=session,
@@ -213,12 +226,56 @@ def run(p):
     print("PASS OAuth, restricted tools, assignment, page read, reply and Inbox after reload")
     api("/oauth/revoke", form={"token": tokens["access_token"]})
 
+    # The choice belongs to the member. Only a completed exchange gets a new
+    # installation and it can never opt a previous connection back in.
+    state = authorize("mcp:read mcp:reply")
+    workspace.select_option(space)
+    respond.check()
+    run_in_set.check()
+    if screenshots:
+        for width in (390, 1280):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.screenshot(path=Path(screenshots) / f"consent-background-{width}.png", full_page=True)
+        page.set_viewport_size({"width": 360, "height": 800})
+    result = decision("Approve access", state)
+    assert "runInSet" not in result
+    mine = f"/spaces/{space}/mcp/mine"
+    before = api(mine, headers=session)["connections"]
+    assert not any(c.get("pickup") for c in before)
+    hosted = api("/oauth/token", form={**form, "code": result["code"][0]})
+    assert hosted["scope"] == "mcp:read mcp:reply" and hosted["installation_id"] != rights["id"]
+    bearer = {"authorization": "Bearer " + hosted["access_token"]}
+    permissions = tool("get_agent_permissions", {})
+    assert permissions["pickupMode"] == "set" and "autoPickup" not in permissions and not permissions["canEditPages"]
+    def active_installation():
+        return next(c for c in api(mine, headers=session)["connections"] if c["id"] == hosted["installation_id"])
+    active = active_installation()
+    pickup = active["pickup"]
+    assert pickup["mode"] == "set" and not pickup["provider"] and not active["hasAssignments"]
+    assert not api(f"/spaces/{personal}/mcp/mine", headers=session)["connections"]
+    page.goto(origin + root + "/inbox?view=agents&new=1")
+    expect(main).to_contain_text("Runs in SET")
+    main.get_by_role("searchbox", name="Search pages and notebooks").fill("waterproof")
+    main.get_by_role("button", name="Find passages", exact=True).click()
+    expect(main.get_by_role("link", name="Field kit")).to_be_visible(timeout=35000)
+    expect(main.get_by_role("button", name="Watch search", exact=True)).to_be_visible()
+    if screenshots:
+        page.screenshot(path=Path(screenshots) / "consent-result-360.png", full_page=True)
+    api(mine + "/" + active["id"] + "/pickup", headers=session,
+        data={"enabled": False, "mode": "client", "previous": pickup["id"]})
+    updated = api("/oauth/token", form={"grant_type": "refresh_token", "refresh_token": hosted["refresh_token"],
+                                       "client_id": client_id, "runInSet": "true"})
+    assert updated["installation_id"] == active["id"] and active_installation()["pickup"] is None
+    api("/oauth/revoke", form={"token": updated["access_token"]})
+    print("PASS personal Run in SET consent, background search, no provider and no reactivation after refresh")
+
     # A different account signed in while the original approval tab was open.
     state = authorize("mcp:read mcp:write mcp:drafts")
     workspace.select_option(space)
     page.get_by_role("radio", name="Read and write").check()
     drafts = page.get_by_role("checkbox", name="Include my private drafts")
     drafts.check()
+    run_in_set.check()
     other_email = "sky." + secrets.token_hex(4) + "@example.test"
     other = api("/auth/register", data={"email": other_email, "name": "Sky", "password": secrets.token_urlsafe(24)})
     page.evaluate("token => localStorage.setItem('set_token', token)", other["token"])
@@ -231,6 +288,7 @@ def run(p):
     expect(page.get_by_text(other_email, exact=True)).to_be_visible()
     expect(read).to_be_checked()
     expect(drafts).not_to_be_checked()
+    expect(run_in_set).to_have_count(0)
     expect(workspace).not_to_have_value(space)
     assert decision("Deny", state)["error"] == ["access_denied"]
     browser.close()

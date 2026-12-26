@@ -21,9 +21,11 @@ Both levels let the agent read other permitted shared content. Neither allows pa
 
 ## Receive answers in SET
 
-If your agent already has reply access, [assign a task](#run-a-task). If it has read access only, select **Set up replies** when available. To add a separate connection, select **Connect another agent**, then **Connect an MCP app** if offered. Set **First task** to **Set up replies in SET**.
+If your agent already has reply access, [use the existing connection](#automatic-pickup). If it has read access only, select **Set up replies** when available. To add a separate connection, select **Connect another agent**, then **Connect an MCP app** if offered. Set **First task** to **Set up replies in SET**.
 
-Choose **Read and reply** at sign-in. Each sign-in creates another installation. Review older grants in **My access**.
+At sign-in, choose **Read and reply**. For background tasks, check **Run in SET** and select **Approve access**. Return to **Inbox → Assign to agent** and look for **Runs in SET**. Try **Find passages** with a phrase from a saved page.
+
+SET runs these tasks on the server. The connected app can read its assignments, even when SET answers them. This choice leaves custom AI replies off. Each sign-in creates another installation. Review older grants in **My access**.
 
 For manual setup, choose the app under **Setup method** and select **Access → Read and reply**. In Codex, use `codex mcp list` to check the SET address. For an existing connection named `set`, run `codex mcp login set --scopes "mcp:read,mcp:reply"`.
 

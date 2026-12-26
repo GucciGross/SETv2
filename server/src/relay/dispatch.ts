@@ -1,6 +1,6 @@
 import { consentRequest, oauth } from './oauth.js';
 import type { FastifyInstance } from 'fastify';
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { remoteMcp } from '../mcp/actor.js';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { getRole } from '../lib/http.js';
@@ -48,14 +48,6 @@ const packet = z
     body: z.unknown(),
   })
   .strict();
-// This context exists only during an internally injected MCP request.
-export const remoteMcp = new AsyncLocalStorage<{
-  sub: string;
-  space: string;
-  client_id: string;
-  scope: string;
-  slack: boolean;
-}>();
 export async function dispatch(
   app: FastifyInstance,
   space: string,

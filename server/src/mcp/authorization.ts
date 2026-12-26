@@ -6,6 +6,9 @@ import { config } from '../config.js';
 import { one, q } from '../db.js';
 import { getRole, requireUser } from '../lib/http.js';
 import { isCloud } from '../lib/cloud-access.js';
+import { tx } from '../operations/core.js';
+import { setPickup } from '../operations/pickup.js';
+import { human } from './personal.js';
 import {
   issuerUrl, storeCode, takeCode, pendingGrants, pkceMatches, issueTokenPair, sha,
   MCP_SCOPES, normalizeMcpScope, scopeIncludes,
@@ -56,7 +59,7 @@ const directApproval = approval.extend({
 const decision = z.object({ request: requestId, userId: z.string().uuid() });
 const browserDecision = z.discriminatedUnion('action', [
   decision.extend({ action: z.literal('deny') }),
-  decision.merge(approval).extend({ action: z.literal('approve') }),
+  decision.merge(approval).extend({ action: z.literal('approve'), runInSet: z.literal(true).optional() }),
 ]);
 export const authorization = z.object({
   client_id: z.string().min(1), redirect_uri: callback, response_type: z.literal('code').default('code'),
@@ -68,8 +71,9 @@ function registeredClient(clientId: string, uri: string) {
   return one<{ client_name: string }>(
     'SELECT client_name FROM mcp_clients WHERE client_id = $1 AND redirect_uris ? $2', [clientId, uri]);
 }
-async function canIssue(userId: string, spaceId: string, scope: string) {
-  const needsAuthor = scopeIncludes(scope, 'mcp:drafts') || scopeIncludes(scope, 'mcp:reply');
+const assignmentScope = (scope: string) => scopeIncludes(scope, 'mcp:reply') || scopeIncludes(scope, 'mcp:write');
+async function canIssue(userId: string, spaceId: string, scope: string, runInSet?: true) {
+  const needsAuthor = runInSet || scopeIncludes(scope, 'mcp:drafts') || scopeIncludes(scope, 'mcp:reply');
   if (!needsAuthor && !isCloud()) return true;
   const role = await getRole(userId, spaceId, 'mcpUse');
   return !!role && (!needsAuthor || role === 'editor' || role === 'owner');
@@ -153,6 +157,7 @@ export async function authorizationRoutes(app: FastifyInstance) {
     return {
       clientName, redirectUri, userId: user.id, email: user.email,
       canReply: scopeIncludes(scope, 'mcp:reply'),
+      ...(assignmentScope(scope) && human(req) && { canRunInSet: true }),
       canWrite: scopeIncludes(scope, 'mcp:write'), canDrafts: scopeIncludes(scope, 'mcp:drafts'),
     };
   });
@@ -161,6 +166,7 @@ export async function authorizationRoutes(app: FastifyInstance) {
     const user = await requireUser(req, reply);
     if (!user) return;
     let grant: z.infer<typeof directApproval>;
+    let runInSet: true | undefined;
     if (req.body && typeof req.body === 'object' && 'request' in req.body) {
       const parsed = browserDecision.safeParse(req.body);
       if (!parsed.success) return invalid(reply, 'Invalid decision');
@@ -172,14 +178,19 @@ export async function authorizationRoutes(app: FastifyInstance) {
         requests.take(body.request);
         return redirectTo(request.redirectUri, request.state);
       }
-      if (!scopeIncludes(request.scope, body.scope)) return reply.code(400).send({ error: 'invalid_scope' });
+      if (!scopeIncludes(request.scope, body.scope) || (body.runInSet && !assignmentScope(body.scope)))
+        return reply.code(400).send({ error: 'invalid_scope' });
+      if (body.runInSet && !human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
       const role = await getRole(user.id, body.spaceId, 'mcpUse');
       if (!role || (role === 'viewer' && body.scope !== 'mcp:read')) return reply.code(403).send({ error: 'Insufficient workspace access' });
       // Consume only after validation, checking again after the async role lookup.
       if (!requests.take(body.request)) return invalid(reply, 'Unknown or expired authorization request');
+      runInSet = body.runInSet;
       grant = { ...request, ...body };
     } else {
       // Existing authenticated API callers submit a complete grant directly.
+      if (req.body && typeof req.body === 'object' && 'runInSet' in req.body)
+        return invalid(reply, 'Choose Run in SET on the access screen.');
       const parsed = directApproval.safeParse(req.body);
       if (!parsed.success) return invalid(reply, 'Invalid consent request');
       grant = parsed.data;
@@ -189,7 +200,7 @@ export async function authorizationRoutes(app: FastifyInstance) {
       }
       if (!(await registeredClient(grant.clientId, grant.redirectUri))) return invalid(reply, 'Unknown client or redirect_uri');
     }
-    const code = storeCode(user.id, grant.spaceId, grant.clientId, grant.scope, grant.codeChallenge, grant.redirectUri);
+    const code = storeCode(user.id, grant.spaceId, grant.clientId, grant.scope, grant.codeChallenge, grant.redirectUri, runInSet);
     if (!code) return reply.code(503).send({ error: 'temporarily_unavailable' });
     return redirectTo(grant.redirectUri, grant.state, code);
   });
@@ -225,7 +236,15 @@ async function tokenRoutes(app: FastifyInstance) {
       if (!pkceMatches(rec.challenge, String(b.code_verifier ?? ''))) {
         return reply.code(400).send({ error: 'invalid_grant', error_description: 'PKCE verification failed' });
       }
-      if (!await canIssue(rec.userId, rec.spaceId, rec.scope)) return reply.code(400).send({ error: 'invalid_grant' });
+      if (!await canIssue(rec.userId, rec.spaceId, rec.scope, rec.runInSet)) return reply.code(400).send({ error: 'invalid_grant' });
+      // Only the member's browser choice travels with this single-use code.
+      // A client cannot request pickup, attach a provider or turn it back on
+      // during refresh. A failed exchange leaves no background installation.
+      if (rec.runInSet) return tx(async db => {
+        const pair = await issueTokenPair(rec.userId, rec.spaceId, rec.clientId, rec.scope, undefined, db);
+        await setPickup(rec.spaceId, rec.userId, pair.installation_id, { enabled: true, mode: 'set', previous: null }, db);
+        return pair;
+      });
       return issueTokenPair(rec.userId, rec.spaceId, rec.clientId, rec.scope);
     }
     if (b?.grant_type === 'refresh_token') {

@@ -28,7 +28,7 @@ For a shared checkbox, use `list_page_tasks`. Link to `/app/space/{workspaceId}/
 
 ## Automatic pickup
 
-Only the signed-in member can enable pickup. Never sign in, read credentials or turn on pickup on someone’s behalf.
+Only the signed-in member can enable pickup. On a direct SET connection, the member can select **Run in SET** when approving reply access. Never sign in, read credentials or turn on pickup on someone’s behalf. Check `get_agent_permissions` after connecting.
 
 **Runs in SET** means the server handles that queue. The permission result shows `pickupMode: "set"` and omits `autoPickup`. Leave it to SET. Server jobs require no desktop listener. SET can check permissions, find pages and passages, list tasks and suggest the next lesson. Only SET can process keyword searches or attach passage results. Leave these assignments in SET. Custom replies use only the workspace provider the member confirmed. A personal Copilot login does not authorize background model use.
 

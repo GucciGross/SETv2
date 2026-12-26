@@ -79,12 +79,13 @@ export async function connectBackground(spaceId: string, userId: string, provide
   });
 }
 
-export async function setPickup(spaceId: string, userId: string, installation: string, options: z.infer<typeof pickupOptions>) {
+export async function setPickup(spaceId: string, userId: string, installation: string, options: z.infer<typeof pickupOptions>,
+  installationDb?: PoolClient) {
   const { enabled } = options;
   const mode = 'mode' in options ? options.mode : 'client';
   const provider = 'providerConfirmation' in options && options.providerConfirmation
     ? (await checkDestination(spaceId, userId, options.providerConfirmation)).info : null;
-  return tx(async db => {
+  const save = async (db: PoolClient) => {
     const { rows: [agent] } = await db.query(
       `SELECT policy, client_id, allowed_tools, review_tools, pickup_id, pickup_seen_at, pickup_mode, pickup_provider
        FROM workspace_agents WHERE space_id=$1 AND user_id=$2 AND id=$3 AND revoked_at IS NULL FOR UPDATE`,
@@ -111,7 +112,8 @@ export async function setPickup(spaceId: string, userId: string, installation: s
     await db.query('INSERT INTO agent_events(space_id,user_id,agent,action) VALUES($1,$2,$3,$4)',
       [spaceId, userId, installation, action]);
     return pickupState(saved, provider);
-  });
+  };
+  return installationDb ? save(installationDb) : tx(save);
 }
 
 // An explicit member action can queue one pending handoff. Keep its original

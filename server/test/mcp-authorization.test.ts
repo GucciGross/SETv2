@@ -232,3 +232,77 @@ test('unused authorization state expires even without an exchange', t => {
   t.mock.method(Date, 'now', () => now + 10 * 60_000);
   assert.equal(pending.take(key), undefined);
 });
+
+test('Run in SET is an independent browser choice and requires reply access at exchange', async t => {
+  const { app, begin, exchange, consent, access } = await fixture(t);
+  const scope = 'mcp:read mcp:write';
+  const request = await begin(scope);
+  const form = { action: 'approve', userId, spaceId, request, scope, runInSet: true };
+  const info = await app.inject({ url: '/api/oauth/consent?request=' + request, headers: session });
+  assert.equal(info.json().canRunInSet, true);
+  assert.equal((await consent({ ...form, scope: 'mcp:read' })).json().error, 'invalid_scope');
+  assert.equal((await consent({ ...form, runInSet: 'true' })).statusCode, 400);
+  assert.equal((await consent({ ...form, spaceId: viewer })).statusCode, 403);
+  const direct = { spaceId, clientId, redirectUri: callback, codeChallenge: challenge, scope };
+  assert.equal((await consent({ ...direct, runInSet: true })).statusCode, 400);
+
+  // Extra client parameters never opt in. Only a new installation from a
+  // confirmed browser decision should even enter the pickup transaction.
+  const normal = codeOf(await consent({ ...direct }));
+  assert.equal((await exchange(normal, { runInSet: 'true' })).statusCode, 200);
+  const code = codeOf(await consent(form));
+  access.role = 'viewer';
+  assert.equal((await exchange(code)).json().error, 'invalid_grant');
+  access.role = 'owner';
+  assert.equal((await exchange(code)).statusCode, 400);
+});
+
+test('a new MCP grant and its optional server pickup commit together or roll back', async t => {
+  const { begin, consent, exchange } = await fixture(t);
+  const scope = 'mcp:read mcp:reply';
+  const agent = randomUUID();
+  const events: string[] = [];
+  let available = true;
+  t.mock.method(pool, 'connect', async () => ({
+    release: () => events.push('release'),
+    query: async (sql: string, values: unknown[]) => {
+      const rows = (value: object) => ({ rows: [value] });
+      if (['BEGIN','COMMIT','ROLLBACK'].includes(sql)) return events.push(sql);
+      if (sql.includes('INSERT INTO mcp_tokens')) {
+        assert.deepEqual(values.slice(0, 4), [userId, spaceId, clientId, scope]);
+        events.push('grant');
+        return rows({ agent_id: agent });
+      }
+      if (sql.includes('FROM workspace_agents')) {
+        assert.deepEqual(values, [spaceId, userId, agent]);
+        return rows({ policy: 'granted', client_id: clientId, pickup_id: null, pickup_provider: null, pickup_mode: 'client' });
+      }
+      if (sql.includes('FROM agent_assignment_grants')) return rows({ scope });
+      if (sql.includes('UPDATE workspace_agents')) {
+        assert.deepEqual(values, [agent, true, 'set', undefined]);
+        events.push('pickup');
+        return rows({ pickup_id: randomUUID(), pickup_mode: 'set', pickup_provider: null });
+      }
+      if (sql.includes('INSERT INTO agent_events')) {
+        if (!available) throw new Error('Audit unavailable');
+        assert.deepEqual(values, [spaceId, userId, agent, 'background_enabled']);
+        return events.push('audit');
+      }
+      throw new Error('Unexpected installation query');
+    },
+  }));
+  const prepare = async () => codeOf(await consent({
+    request: await begin(scope), action: 'approve', userId, spaceId, scope, runInSet: true,
+  }));
+  const code = await prepare();
+  assert.deepEqual(events, []);
+  const granted = await exchange(code);
+  assert.equal(granted.json().installation_id, agent);
+  assert.equal(granted.json().scope, scope);
+  assert.deepEqual(events.splice(0), ['BEGIN','grant','pickup','audit','COMMIT','release']);
+  available = false;
+  const other = await prepare();
+  assert.equal((await exchange(other)).statusCode, 500);
+  assert.deepEqual(events, ['BEGIN','grant','pickup','ROLLBACK','release']);
+  assert.equal((await exchange(other)).statusCode, 400);
+});

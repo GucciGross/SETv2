@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { consentAccess } from './Consent';
+import { consentAccess, offerBackground } from './Consent';
 
 const all = { canReply: true, canWrite: true, canDrafts: true };
 
@@ -25,4 +25,16 @@ it('grants replies only when requested by the app and chosen by an author', () =
   expect(consentAccess({ ...all, canWrite: false }, 'owner', 'reply').scope).toBe('mcp:read mcp:reply');
   expect(consentAccess({ ...all, canReply: false }, 'owner', 'reply').scope).toBe('mcp:read');
   expect(consentAccess(all, 'viewer', 'reply', true).scope).toBe('mcp:read');
+});
+
+it('offers Run in SET for the chosen reply or write grant only on supporting servers', () => {
+  for (const role of ['editor', 'owner']) {
+    expect(offerBackground(true, consentAccess(all, role, 'reply').scope)).toBe(true);
+    expect(offerBackground(true, consentAccess(all, role, 'write', true).scope)).toBe(true);
+    expect(offerBackground(true, consentAccess(all, role, 'read', true).scope)).toBe(false);
+    expect(offerBackground(false, consentAccess(all, role, 'write').scope)).toBe(false);
+    expect(offerBackground(undefined, consentAccess(all, role, 'reply').scope)).toBe(false);
+  }
+  expect(offerBackground(true, consentAccess(all, 'viewer', 'reply').scope)).toBe(false);
+  expect(offerBackground(true, consentAccess({ ...all, canReply: false }, 'editor', 'reply').scope)).toBe(false);
 });

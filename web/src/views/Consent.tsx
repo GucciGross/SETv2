@@ -9,6 +9,7 @@ interface RequestDetails {
   clientName: string;
   redirectUri: string;
   canReply?: boolean;
+  canRunInSet?: boolean;
   canWrite: boolean;
   canDrafts: boolean;
   email: string;
@@ -28,6 +29,10 @@ export function consentAccess(request: Pick<RequestDetails, 'canReply' | 'canWri
   if (allowDrafts && drafts) scopes.push('mcp:drafts');
   if (allowReply && access === 'reply') scopes.push('mcp:reply');
   return { allowReply, allowWrite, allowDrafts, scope: scopes.join(' ') };
+}
+
+export function offerBackground(canRunInSet: boolean | undefined, scope: string) {
+  return !!canRunInSet && scope.split(' ').some(s => s === 'mcp:reply' || s === 'mcp:write');
 }
 
 export default function Consent() {
@@ -52,6 +57,7 @@ function Review({ request }: { request: string }) {
   const [spaceId, setSpaceId] = useState('');
   const [access, setAccess] = useState<Access>('read');
   const [drafts, setDrafts] = useState(false);
+  const [background, setBackground] = useState(false);
   const [busy, setBusy] = useState<'approve' | 'deny'>();
   const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState('');
@@ -88,7 +94,8 @@ function Review({ request }: { request: string }) {
 
   const current = spaces.find(space => space.id === spaceId);
   const { allowReply, allowWrite, allowDrafts, scope } = consentAccess(details, current?.role, access, drafts);
-  const changeAccess = (value: Access) => { setAccess(value); setDrafts(false); };
+  const canRun = offerBackground(details.canRunInSet, scope);
+  const changeAccess = (value: Access) => { setAccess(value); setDrafts(false); setBackground(false); };
   const decide = async (action: 'approve' | 'deny') => {
     if (busy || (action === 'approve' && (stale || !current))) return;
     setBusy(action);
@@ -96,7 +103,7 @@ function Review({ request }: { request: string }) {
     try {
       const result = await api.post<{ redirect_to: string }>('/oauth/consent', {
         request, action, userId: details.userId,
-        ...(action === 'approve' && { spaceId, scope }),
+        ...(action === 'approve' && { spaceId, scope, ...(canRun && background && { runInSet: true }) }),
       });
       window.location.replace(result.redirect_to);
     } catch (err) {
@@ -140,6 +147,16 @@ function Review({ request }: { request: string }) {
           {allowWrite && <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
             <input type="radio" name="access" className="mt-1 size-4 shrink-0 accent-set-accent" checked={access === 'write'} onChange={() => changeAccess('write')} />
             <span>Read and write<span className="block text-sm text-set-dim">Also reply to assignments, edit or delete content, publish activities, create share links and use configured providers within your permissions.</span></span>
+          </label>}
+          {canRun && <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-set-border bg-set-panel2/60 p-3">
+            <input type="checkbox" className="mt-1 size-4 shrink-0 accent-set-accent" checked={background}
+              aria-labelledby="consent-run" aria-describedby="consent-run-detail" onChange={e => setBackground(e.target.checked)}/>
+            <span>
+              <span id="consent-run" className="font-medium">Run in SET</span>
+              <span id="consent-run-detail" className="mt-0.5 block text-sm text-set-dim">
+                SET handles searches and learning tasks while this app is closed. The app can still read its assignments. Custom AI replies stay off.
+              </span>
+            </span>
           </label>}
           {allowDrafts && <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-3 border-t border-set-border pt-3">
             <input type="checkbox" className="mt-1 size-4 shrink-0 accent-set-accent" checked={drafts}

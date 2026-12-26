@@ -1,5 +1,4 @@
 import { ContentError } from '../learning/editions.js';
-import {remoteMcp} from '../relay/dispatch.js';
 import {allowed,reviewable,tx} from '../operations/core.js';
 import { isSourceCardTool, sourceCardReads } from '../h5p/sourceCards.js';
 import { human } from './personal.js';
@@ -20,7 +19,7 @@ import { earlierUnread, filters, listAssignments, mailboxFrom, mailboxWhere, mar
 import {opsUri,opsStamp} from '../operations/alerts.js';
 import {subscribeRoutes,subscribe,stamp,knowledgeUri} from './subscriptions.js';
 import { z } from 'zod';
-import { mcpActor } from './actor.js';
+import { mcpActor, remoteMcp } from './actor.js';
 import { readGuidance } from '../intelligence/guidance.js';
 import { procedureInstructions } from '../agents/procedures.js';
 import { acceptsMcpWork, assignmentTools, backgroundOptions, connectBackground, permitsPickup, pickupOptions,

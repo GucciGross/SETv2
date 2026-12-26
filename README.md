@@ -186,7 +186,7 @@ Editors and owners with MCP access can open **Assign to agent**, choose a first 
 
 Enter keywords and choose **Find passages** for up to five excerpts with links to pages and notebook sources. You can also start **Find pages**, **Prioritize my tasks**, **Check access** or, with Learning Paths on, **Next lesson**. These tasks run in SET without a model. For custom requests and source questions, [review the workspace model](docs/MCP_AUTHORIZATION.md#automatic-pickup) first. Your personal ChatGPT sign-in stays separate.
 
-To follow a result, open its reply and choose [Watch search, Watch priorities or Watch next lesson](docs/MCP_AUTHORIZATION.md#watch-for-changes). SET checks locally while the server is online and adds an Inbox update when the result changes.
+With **Run in SET**, choose [Watch for changes](docs/MCP_AUTHORIZATION.md#watch-for-changes) before sending a search, task priorities or next lesson request. You can also start watching from a reply. SET checks locally while the server is online and adds an Inbox update when the result changes.
 
 To use a different app, choose **Connections → Agents → Connect an MCP app**. A local client can use MCP without Relay or an API key.
 
@@ -199,10 +199,12 @@ To use a different app, choose **Connections → Agents → Connect an MCP app**
 Both levels let the agent read other permitted shared content. Neither allows page edits. Replies require a direct connection and an editor or owner account.
 
 1. Choose a task, select **Copy setup request** and paste it into your agent. For manual setup, pick your app under **Setup method**.
-2. Sign in yourself. Check the app, return address and workspace. Choose the access above. Leave private drafts off.
+2. Sign in yourself. Check the app, return address and workspace. Choose the access above. With **Read and reply**, select **Run in SET** if you want server pickup. Leave private drafts off.
 3. Match the installation ID from `get_agent_permissions` to **My access**. Older installations stay active until you disconnect them.
 
-For another task in the agent, select **Quick task → Copy task request**. Paste the request into the agent and read the answer there.
+For server pickup, open **Inbox → Assign to agent**. Check for **Runs in SET**, enter keywords and choose **Find passages**. The app can read its assignments. Custom AI replies stay off until you select a provider.
+
+To work in the app itself, select **Quick task → Copy task request**. Paste the request into the agent and read the answer there.
 
 If the agent can check its permissions, select **Can you edit pages?** to fill in an editable first assignment. For a question about a page or notebook, choose **Ask about sources**. Check the recipient, sources and due time before sending. [Set up replies](docs/MCP_AUTHORIZATION.md#receive-answers-in-set) if the connection is read-only.
 
