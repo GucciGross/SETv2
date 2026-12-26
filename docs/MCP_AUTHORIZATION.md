@@ -93,6 +93,16 @@ Checks run locally without a model or desktop listener. You cannot watch a custo
 
 Watches survive server restarts. Pausing the agent, changing pickup settings or disconnecting stops them. If the agent loses required access, SET stops the affected watch when it checks. Open **Inbox → Agent work → Stopped watches** for the last reply from each stopped watch. Pick a reply to restart its watch. If the watch button is missing, choose **Review pickup and access**. Restore **Run in SET**, then return to the reply. Disconnected agents disappear from this list.
 
+### Check watches from an MCP app
+
+For a summary, use the `runInSet.watchUpdates` call from `get_agent_permissions`. Verify the workspace and installation first. The call uses `get_agent_inbox` with `view: "watch_updates"` and that `installationId`. Omit `offset`. Use it on request. The SET server already checks the watches.
+
+- `items` contains the latest delivery for each active watch this connection can still read. Each entry gives the task type, `deliveredAt`, and `checkedAt` when checked. `changes` describes the last update, even if a later check found nothing. The first reply has no change counts.
+- `latestReplyUrl` opens one reply. `manageWatchesUrl` opens **Watching** for that installation. Keep links private. Relay omits workspace links.
+- An empty list means no visible watches on this connection. If `enabled` is false, check **Run in SET**. The lookup leaves replies unread and doesn’t claim work.
+
+Search terms, assignment titles, source text, pins and read status stay out of this summary.
+
 ### Custom replies and source questions
 
 1. Choose **Set up custom replies** if the workspace has no chat provider. Enter a model approved for the data you plan to send. **Test and save** sets the first chat model as the workspace default. Your provider may charge for the test.

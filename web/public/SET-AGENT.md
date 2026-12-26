@@ -13,6 +13,7 @@ For server-run replies, open **Assign to agent**, pick a first task and choose *
 - Match `workspaceId` and `id` to the intended workspace and installation. If either differs, stop and ask the person to select the correct connection.
 - Check `tasks` or use `prompts/list` and `prompts/get`. Offer only available tasks. A prompt alone runs no tools. Use the indicated tool when the user requests the task.
 - For the next direct assignment, use the `nextAssignment` call from `get_agent_permissions` when offered. It calls `get_agent_inbox` with `{"view":"next_assignment"}`. This returns one summary for this installation, prioritizing work in progress, then the earliest deadline. An empty queue returns `items: []` and `next: null`. The `set/next-assignment` prompt previews the same item. Never accept work on a preview request.
+- For a summary of this installation’s watches, call `runInSet.watchUpdates` from `get_agent_permissions` once on request. Match the workspace and installation. Report the last delivery and its change counts, even if a later check found no changes. Offer `manageWatchesUrl` or `latestReplyUrl` privately if supplied. Do not poll, fetch a reply or mark it read for the member.
 - For a specific assignment, use its ID even if another item comes first. When asked to work, call `get_handoff_history` with that ID. For the next item, the lookup supplies this call in `next`. Verify the recipient, scope and current version. If offered, `set/work-on-handoff` takes the assignment `id`. Report the result in SET.
 - The notification bell opens one unread agent update or the unread list for this workspace. Opening a reply marks that version read. Clearing regular notices leaves agent updates unread.
 - In **Inbox → Agent work**, choose **Reuse instructions** to edit a completed custom request. **Ask again** repeats a question with the same sources and revisions. Check the destination, cost and due date before assigning. If a source changed, start a new question. Only the personal app sends `repeatOf`.
@@ -637,7 +638,7 @@ This snapshot covers all 223 names in the self-hosted registry. Cloud editions, 
 | `complete_handoff` | Reply | Complete a handoff at its current version | `id`, `version`, `note` |
 | `decline_handoff` | Reply | Decline a handoff at its current version | `id`, `version`, `note` |
 | `cancel_handoff` | W | Cancel a handoff at its current version | `id`, `version`, `note` |
-| `get_agent_inbox` | R | Pending approvals, sent work and received handoffs | — |
+| `get_agent_inbox` | R | Pending work, direct assignments or current watch summaries | `view`, `installationId` for pickup and watch updates |
 | `get_handoff_history` | R | Inspect a work item and chronological decisions | `id` |
 | `request_approval` | W | Submit a revision-bound change for your sponsor to decide | `requestId`, `summary`, `action` |
 | `decide_approval` | W | Decide in a personal session. Agents must request a human decision. | `id`, `version`, `decision` |

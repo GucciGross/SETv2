@@ -656,6 +656,27 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     delivered.reply.includes('can’t edit') && (await send(hosted)).json.result.id === hostedJob.id);
   const offers = async () => (await narrow('get_agent_permissions')).structuredContent.runInSet;
   const accessOnly = serverAccess.runInSet;
+  const statusCall = accessOnly.watchUpdates;
+  const updates = async () => (await narrow(statusCall.tool, statusCall.arguments)).structuredContent;
+  const emptyWatches = await updates();
+  const watchScope = '&filter=watching&forAgent=' + target;
+  const hostedInbox = new URL('/app/space/' + team.id + '/inbox?view=agents', permission.assignmentUrl).href;
+  check('the server offers a read-only watch summary for this connection only',
+    statusCall.tool === 'get_agent_inbox' && statusCall.arguments.view === 'watch_updates' &&
+    statusCall.arguments.installationId === target && emptyWatches.enabled &&
+    emptyWatches.installationId === target && emptyWatches.workspaceId === team.id &&
+    emptyWatches.items.length === 0 && emptyWatches.manageWatchesUrl === hostedInbox + watchScope &&
+    (await narrow(statusCall.tool, { ...statusCall.arguments, installationId: writer.id })).isError &&
+    (await narrow(statusCall.tool, { view: 'watch_updates' })).isError &&
+    (await narrow(statusCall.tool, { ...statusCall.arguments, offset: 1 })).isError &&
+    (await call(statusCall.tool, statusCall.arguments)).isError);
+  const readerWatches = await http('POST', '/mcp', rpc(163, 'tools/call', {
+    name: statusCall.tool, arguments: { view: 'watch_updates', installationId: reader.id },
+  }), { authorization: 'Bearer ' + READ_TOKEN });
+  check('read-only installations cannot request watch summaries', readerWatches.json.result.isError);
+  check('personal tool calls cannot impersonate the MCP installation',
+    (await http('POST', '/v1/spaces/' + team.id + '/tools/get_agent_inbox',
+      { arguments: statusCall.arguments })).status === 403);
   check('server task links respect the current tool policy without running a task',
     accessOnly?.requiresMemberAction && accessOnly.tasks.length === 1 &&
     accessOnly.tasks[0].id === 'get_agent_permissions' && !accessOnly.tasks[0].watchable);
@@ -687,14 +708,47 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     !JSON.stringify(updated).includes(followed.instructions) && !JSON.stringify(updated).includes(onServer.id));
   check('another connection never receives a link to that watch',
     !JSON.stringify((await call('get_agent_permissions')).structuredContent).includes(followed.requestId));
+  const initialWatches = await updates();
+  check('a watched task brief has a delivery time and a scoped link without private names, content or read state',
+    initialWatches.items.length === 1 && initialWatches.items[0].tool === 'prepare_my_tasks' &&
+    Number.isFinite(Date.parse(initialWatches.items[0].deliveredAt)) &&
+    initialWatches.items[0].latestReplyUrl === review.latestReplyUrl + watchScope &&
+    Object.keys(initialWatches.items[0]).sort().join() === 'checkedAt,deliveredAt,latestReplyUrl,tool' &&
+    !JSON.stringify(initialWatches).includes(appearance.name) && (await byRequest(target, followed.requestId))[0].unread);
+  const watchTerm = 'orchid shelf';
+  const watchInput = { ...hosted, requestId: crypto.randomUUID(), watch: true, summary: 'Private search',
+    instructions: watchTerm, searchIn: 'workspace' };
+  await send(watchInput);
+  let searchReply;
+  for (let i = 0; i < 80; i++) {
+    searchReply = (await byRequest(target, watchInput.requestId))[0];
+    if (searchReply?.watch?.enabled) break;
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  const orchid = (await http('POST', '/pages', { spaceId: team.id, title: 'Sorting help',
+    markdown: 'Return this item to the orchid shelf.' })).json.page;
+  const refreshed = (await http('POST', own + '/handoffs/' + searchReply.id + '/watch',
+    { generation: searchReply.watch.generation })).json;
+  const summary = await updates();
+  const updatedSearch = summary.items.find(item => item.tool === 'find_passages');
+  check('watch summaries include only latest change counts and do not acknowledge or poll',
+    summary.items.length === 2 && updatedSearch.latestReplyUrl === hostedInbox + '&requestId=' + refreshed.requestId + watchScope &&
+    updatedSearch.changes.kind === 'passages' && updatedSearch.changes.added === 1 && updatedSearch.changes.updated === 0 && updatedSearch.changes.gone === 0 &&
+    Number.isFinite(Date.parse(updatedSearch.checkedAt)) && (await byRequest(target, refreshed.requestId))[0].unread &&
+    ['Private search', watchTerm, appearance.name, orchid.id, orchid.title, searchReply.id,
+     watchInput.requestId, onServer.id, searchReply.watch.generation, 'previousRequest', 'unread', 'pinned']
+      .every(text => !JSON.stringify(summary).includes(text)));
   await restrict(allReads.filter(t => t !== 'search_knowledge'));
+  check('narrowing the installation hides change counts before the next check', !(await updates()).items.length);
   const pageOffers = (await offers()).tasks;
   check('a missing notebook grant hides the task brief and limits searches to pages',
     !pageOffers.some(t => t.id === 'prepare_my_tasks') && !JSON.stringify(pageOffers).includes(followed.requestId) &&
     pageOffers.find(t => t.id === 'find_passages')?.searchIn === 'pages');
   await restrict(sourceTools);
   await changePickup(target, false);
-  check('disabling server pickup removes all server task links', !(await offers()));
+  const disabledUpdates = await updates();
+  check('disabling server pickup removes all server task links', !(await offers()) && !disabledUpdates.enabled &&
+    !disabledUpdates.items.length && !disabledUpdates.manageWatchesUrl);
   const temp = (await http('POST', '/pages', { spaceId: team.id, title: 'Equipment return', markdown: 'Check in each item.' })).json.page;
   const ref = { ...question, requestId: crypto.randomUUID(), questionSources: [{ kind: 'page', id: temp.id }] };
   const assignedPage = (await send(ref)).json.result;

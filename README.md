@@ -196,7 +196,7 @@ Enter keywords and choose **Find passages** for up to five excerpts with links t
 
 With **Run in SET**, choose [Watch for changes](docs/MCP_AUTHORIZATION.md#watch-for-changes) before sending a search, task priorities or next lesson request. You can also start watching from a reply. SET checks locally while the server is online and adds an Inbox update when the result changes.
 
-To use a different app, choose **Connections → Agents → Connect an MCP app**. A local client can use MCP without Relay or an API key.
+To use a different app, choose **Connections → Agents → Connect an MCP app**. A local client can use MCP without Relay or an API key. With **Run in SET**, it can [check its active watches](docs/MCP_AUTHORIZATION.md#check-watches-from-an-mcp-app) without marking replies read.
 
 | Goal | First task | Access at sign-in |
 | --- | --- | --- |

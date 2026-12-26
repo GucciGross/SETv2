@@ -52,6 +52,7 @@ const SERVER_INFO = { name: 'set', version: '2.2.0-rc.1' };
 const instructions = [
   'Start with get_agent_permissions when available. Match the workspace and installation before acting. Use prompts/list for ready-to-run tasks. Never sign in, grant access or make a decision on someone’s behalf.',
   'For a task that should run in SET, offer the matching runInSet.tasks reviewUrl. Only the member can send it or choose updates. A link does not start work.',
+  'For a watch summary, use runInSet.watchUpdates when offered. Report only returned changes. Do not poll or mark anything read.',
   'Use only tools available to this connection. Use search_intelligence for ranked evidence, cite titles and locators, and check for conflicts.',
   procedureInstructions,
   'Use review_workspace_action for a link only. Choose procedure_update or alignment for editors and owners, procedure_review or procedure_repair for owners, and procedure_tasks for learners.',
@@ -145,7 +146,8 @@ async function assignmentHints(req: FastifyRequest, auth: Connection, output: ob
   const tasks = (Object.keys(titles) as (keyof typeof shortcuts)[])
     .filter(id => id === stepToolName ? paths : canRun(auth, id))
     .map(id => offered(id, titles[id], id === 'prepare_my_tasks' || id === 'list_my_tasks' || id === stepToolName));
-  return { ...hints, runInSet: { requiresMemberAction: true, tasks: [
+  const watchUpdates = { tool: 'get_agent_inbox', arguments: { view: 'watch_updates', installationId: auth.agentId } };
+  return { ...hints, runInSet: { requiresMemberAction: true, watchUpdates, tasks: [
     ...tasks, ...(scope ? [{ ...offered('find_passages', 'Find passages', true), searchIn: scope }] : []),
   ] } };
 }
@@ -224,7 +226,8 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         if (name === assignmentLookup.tool && args.view === assignmentLookup.arguments.view && !canTakeWork(auth))
           throw new Error('Finding the next assignment requires Read and reply access and the assignment tools.');
         const poll = name === 'get_agent_inbox' && args.view === 'auto_pickup';
-        if ((poll || (replyTools.includes(name) && args.automatic)) &&
+        const updates = name === 'get_agent_inbox' && args.view === 'watch_updates';
+        if ((poll || updates || (replyTools.includes(name) && args.automatic)) &&
             (!canTakeWork(auth) || !canRun(auth, 'get_agent_permissions')))
           throw new Error('Pickup requires Read and reply access, permission checks and the assignment tools.');
         if (name === 'complete_handoff' && args.results && !canRun(auth, args.results.tool))
