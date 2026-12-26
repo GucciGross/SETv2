@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { one } from '../db.js';
 import { watchUsage } from './watch-usage.js';
+import { watchAccessSql } from './result-watches.js';
+import { canWatch, watchPlan, type WatchSource, type WatchAccess } from './watch-plan.js';
 
 export const filters = z.enum(['all', 'unread', 'attention', 'active', 'saved', 'watching', 'stopped']);
 
@@ -43,13 +45,40 @@ export async function unreadAgentUpdates(spaceId: string, userId: string) {
 
 type ListOptions = {
   id?: string; requestId?: string; forAgent?: string; offset: number; limit: number;
-  filter: z.infer<typeof filters>; query?: string; preview?: boolean;
+  filter: z.infer<typeof filters>; query?: string; preview?: boolean; home?: boolean;
 };
+
+// Fetch only active pins alongside the recent rows in the same snapshot.
+// Recheck the live grant before projecting a summary, even between checks.
+type HomePin = WatchAccess & {
+  detail: WatchSource; signature: string; id: string; requestId: string;
+  summary: string; agentName: string; agentLook: unknown; updatedAt: string; unread: boolean;
+};
+const homePins = `(SELECT jsonb_agg(p ORDER BY p.home_pinned_at DESC,p.id)
+  FROM (
+    SELECT ${watchAccessSql},f.signature,f.home_pinned_at,w.detail,w.id,w.request_id AS "requestId",
+      w.summary,${agentName} AS "agentName",ap.appearance AS "agentLook",w.updated_at AS "updatedAt",${unread} AS unread
+    ${mailboxFrom} WHERE ${personalAssignment} AND a.client_id IS NOT NULL
+      AND w.background_run AND w.state='completed' AND f.home_pinned_at IS NOT NULL
+      AND f.enabled AND f.latest_id=w.id AND f.pickup_id=a.pickup_id
+  ) p) AS pins,`;
+
+function visiblePins(pins: HomePin[]) {
+  return pins.flatMap(row => {
+    const plan = watchPlan(row.detail);
+    if (!plan || plan.signature !== row.signature || !canWatch(row, plan)) return [];
+    const { id, requestId, summary, agentName, agentLook, updatedAt, unread } = row;
+    return [{ id, requestId, summary, agentName, agentLook, updatedAt, unread, tool: plan.shortcut }];
+  });
+}
+
+export const watchPin = `CASE WHEN f.enabled AND f.latest_id=w.id AND a.pickup_id=f.pickup_id
+  THEN jsonb_build_object('version',f.home_revision,'pinned',f.home_pinned_at IS NOT NULL) END`;
 
 // Only the dedicated Watching list needs these fields. Never return a
 // signature, a search term, a source ID or the watch's private results.
 const watchControls = `, CASE WHEN f.enabled AND f.latest_id=w.id AND a.pickup_id=f.pickup_id
-  THEN jsonb_build_object('generation',f.generation,'pickupId',f.pickup_id,'checkedAt',f.checked_at,
+  THEN jsonb_build_object('generation',f.generation,'pickupId',f.pickup_id,'checkedAt',f.checked_at,'home',${watchPin},
     'kind',CASE w.detail#>>'{results,tool}'
       WHEN 'watch_sources' THEN 'sources' WHEN 'find_passages' THEN 'search'
       WHEN 'prepare_my_tasks' THEN 'brief' WHEN 'list_my_tasks' THEN 'priorities' WHEN 'get_next_learning_step' THEN 'lesson'
@@ -69,7 +98,8 @@ const selectedAgent = `(SELECT jsonb_build_object('id',a.id,'name',${agentName},
 export async function listAssignments(spaceId: string, userId: string, options: ListOptions) {
   const { id, requestId, forAgent, offset, limit, filter, query } = options;
   const controls = filter === 'watching' && !options.preview && !requestId && !id ? watchControls : '';
-  const result = await one<{ items: unknown[]; counts: Record<string, number>; agent?: object | null }>(
+  const includePins = options.home && options.preview && !id && !forAgent && !offset && !query && !requestId && filter === 'all';
+  const result = await one<{ items: unknown[]; counts: Record<string, number>; agent?: object | null; pins?: HomePin[] }>(
     `WITH mailbox AS (
        SELECT ${summaryColumns}${controls}, (${live} AND NOT ${attention}) AS active, w.created_at
        ${mailboxFrom} WHERE ${mailboxWhere}
@@ -82,7 +112,7 @@ export async function listAssignments(spaceId: string, userId: string, options: 
          OR ($8='stopped' AND "watchStopped")
        ORDER BY ${id ? 'created_at' : '"updatedAt"'} DESC, id DESC LIMIT $6 OFFSET $4
      )
-     SELECT ${forAgent ? selectedAgent + ' AS agent,' : ''}
+     SELECT ${includePins ? homePins : ''} ${forAgent ? selectedAgent + ' AS agent,' : ''}
        json_build_object('all',count(*),'unread',count(*) FILTER (WHERE unread),
          'attention',count(*) FILTER (WHERE attention),'active',count(*) FILTER (WHERE active),
          'saved',count(*) FILTER (WHERE saved),
@@ -93,7 +123,8 @@ export async function listAssignments(spaceId: string, userId: string, options: 
      FROM mailbox`,
     [spaceId, userId, id ?? null, offset, requestId ?? null, limit + 1, query ?? null, filter, forAgent ?? null]);
   const { counts, items, agent } = result!;
-  return { counts, items: items.slice(0, limit), more: items.length > limit, ...(forAgent && { agent }) };
+  return { counts, items: items.slice(0, limit), more: items.length > limit, ...(forAgent && { agent }),
+    ...(includePins && { pins: visiblePins(result!.pins ?? []) }) };
 }
 
 // A delayed receipt acknowledges only the version the member opened. The

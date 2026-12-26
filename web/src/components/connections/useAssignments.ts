@@ -20,13 +20,14 @@ export type WatchDiff = { previousRequest: string } & (
 export type ReplySteps = {
   listed: boolean; steps: string[]; revision: number; checked: number[]; blocked?: 'access' | 'source';
 };
+type WatchHome = { pinned: boolean; version: number };
 export type Work = {
   id: string; requestId: string; summary: string; instructions: string; dueAt: string;
   agentId: string; queueId?: string;
   unread?: boolean; saved?: boolean; attention?: boolean; overdue?: boolean;
   searchIn?: SearchIn | null;
   watching?: boolean; watchStopped?: boolean; watchUpdate?: boolean; sourceWatch?: boolean;
-  watch?: { enabled: boolean; generation: string | null; pickupId: string; checkedAt: string | null; latestRequest: string | null; earlierUnread?: number; diff?: WatchDiff };
+  watch?: { enabled: boolean; generation: string | null; pickupId: string; checkedAt: string | null; latestRequest: string | null; home?: WatchHome; earlierUnread?: number; diff?: WatchDiff };
   draftRequested?: boolean; watchSkipped?: boolean;
   checklist?: ReplySteps;
   replyDraft?: { id: string | null; exists: boolean; published: boolean } | null;
@@ -42,12 +43,15 @@ export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId' | 'v
   | 'unread' | 'saved' | 'attention' | 'overdue' | 'watching' | 'watchStopped' | 'watchUpdate'> & {
   agentId: string; agentName: string; agentLook?: BotLook | null; updatedAt: string;
   watchControl?: { kind: 'sources' | 'search' | 'lesson' | 'priorities' | 'brief' | null;
-    checkedAt: string | null; pickupId: string; generation: string };
+    checkedAt: string | null; pickupId: string; generation: string; home?: WatchHome };
 };
 export type AssignmentFilter = 'all' | 'unread' | 'attention' | 'active' | 'saved' | 'watching' | 'stopped';
 export type WatchUsage = { limit: number; watching: number; queued: number };
 export type InboxAgent = { id: string; name: string; native: boolean; look: BotLook | null; usage: WatchUsage | null };
-export type WorkList = { agent?: InboxAgent; items: (InboxWork | InboxWork & Work)[]; more: boolean; counts?: Record<AssignmentFilter, number> };
+export type PinnedWatch = Pick<InboxWork, 'id' | 'agentName' | 'agentLook' | 'summary' | 'requestId' | 'updatedAt' | 'unread'> & {
+  tool: 'find_passages' | 'watch_sources' | 'prepare_my_tasks' | 'list_my_tasks' | 'get_next_learning_step';
+};
+export type WorkList = { pins?: PinnedWatch[]; agent?: InboxAgent; items: (InboxWork | InboxWork & Work)[]; more: boolean; counts?: Record<AssignmentFilter, number> };
 export const runningInSet = (item: Work) => item.pickup === 'background' || (item.backgroundRun && item.state === 'accepted');
 export const active = (item: Pick<Work, 'state'>) => ['pending', 'accepted', 'running'].includes(item.state);
 export const action = 'inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline';

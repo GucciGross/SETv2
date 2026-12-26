@@ -17,7 +17,7 @@ import { changeChecklist, checklistFor, editChecklist, listChecklists, progressF
 import { existingSourceWatch, sourceWatchRequest, startSourceWatch } from '../operations/source-watches.js';
 import { changeWatch, checkWatch, watchChange } from '../operations/result-watches.js';
 import { canWatch, watchPlan } from '../operations/watch-plan.js';
-import { earlierUnread, filters, listAssignments, mailboxFrom, mailboxWhere, markAssignment, markEarlierUpdates, summaryColumns } from '../operations/assignment-mailbox.js';
+import { earlierUnread, filters, listAssignments, mailboxFrom, mailboxWhere, markAssignment, markEarlierUpdates, summaryColumns, watchPin } from '../operations/assignment-mailbox.js';
 import {opsUri,opsStamp} from '../operations/alerts.js';
 import {subscribeRoutes,subscribe,stamp,knowledgeUri} from './subscriptions.js';
 import { z } from 'zod';
@@ -968,7 +968,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     const options = z.object({
       forAgent: z.string().uuid().optional(),
       offset: z.coerce.number().int().min(0).max(1000000).default(0), requestId: z.string().uuid().optional(),
-      preview: z.literal('1').optional(), filter: filters.default('all'),
+      preview: z.literal('1').optional(), home: z.literal('1').optional(), filter: filters.default('all'),
     }).safeParse(req.query);
     if (!options.success) return reply.code(400).send({ error: 'Check the assignment link or return to Agent work.' });
     const { offset, requestId, preview, filter, forAgent } = options.data;
@@ -985,7 +985,8 @@ export async function mcpRoutes(app: FastifyInstance) {
     if (req.method === 'POST' || preview || (!id && !requestId)) {
       const query = req.method === 'POST'
         ? z.object({ query: z.string().trim().min(1).max(120).regex(/^[^\u0000]+$/) }).strict().parse(req.body).query : undefined;
-      const list = await listAssignments(spaceId, userId, { id, requestId, forAgent, offset, limit, filter, query, preview: !!preview });
+      const list = await listAssignments(spaceId, userId, { id, requestId, forAgent, offset, limit, filter, query, preview: !!preview,
+        home: !!options.data.home && config.mcpEnabled && req.method === 'GET' && (role === 'owner' || role === 'editor') });
       if (forAgent && !list.agent) return reply.code(404).send({ error: 'Connection unavailable.' });
       return list;
     }
@@ -995,7 +996,7 @@ export async function mcpRoutes(app: FastifyInstance) {
               ${requestId && !id ? earlierUnread : 'NULL'} AS "older",
               w.detail->>'instructions' AS instructions, w.detail->'results' AS results, w.detail->>'searchIn' AS "searchIn",
               a.pickup_mode, a.pickup_provider, a.pickup_id, w.detail->'sources' AS attachments,
-              f.enabled AS followed, f.generation, f.checked_at AS "checkedAt", w.detail->'watchDiff' AS diff,
+              f.enabled AS followed, f.generation, f.checked_at AS "checkedAt", ${watchPin} AS home, w.detail->'watchDiff' AS diff,
               w.detail ? 'draftOnPickup' AS "draftRequested", w.detail ? 'sourceWatch' AS "sourceWatch",
               f.root_id IS NULL AND w.detail ? 'watchSkipped' AS "watchSkipped",
               (SELECT last.request_id FROM agent_work last WHERE f.enabled AND last.id=f.latest_id
@@ -1048,7 +1049,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     return {
       items: visible.map(({ grants, policy, allowed_tools, review_tools, instructions, reply, refs, versions,
         pickup, queueId, results, pickup_mode, pickup_provider, pickup_id, attachments,
-        followed, generation, checkedAt, latestRequest, diff, older, installed, progress, ...work }) => {
+        followed, generation, checkedAt, latestRequest, home, diff, older, installed, progress, ...work }) => {
         const agent = { policy, allowed_tools, review_tools };
         const canAssign = !!(config.mcpEnabled && role && grants?.some((scope: string) =>
           canTakeWork({ role, scope, ...agent })));
@@ -1079,7 +1080,7 @@ export async function mcpRoutes(app: FastifyInstance) {
             state: work.state, sourceWatch: work.sourceWatch, searchIn: work.searchIn,
           }, links) : undefined,
           ...(role && pickup_id && (followed || canCompare) && {
-            watch: { enabled: !!followed, generation, pickupId: pickup_id, checkedAt, latestRequest,
+            watch: { enabled: !!followed, generation, pickupId: pickup_id, checkedAt, latestRequest, ...(home && canCompare && { home }),
               ...(work.watchUpdate && canCompare && diff && { diff, ...(older != null && { earlierUnread: older }) }) },
           }),
           results: found

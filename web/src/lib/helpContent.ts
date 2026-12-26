@@ -63,7 +63,7 @@ Choose **Find passages** to search by keyword. Use **Read in context** for surro
 
 For a custom reply, open **Source quotes** to compare the answer with the selected text. If a quote is missing or a source changed, check the source before using the reply.
 
-Choose **Watch search**, **Watch priorities**, **Watch task brief** or **Watch next lesson** in a reply to get updates when the result changes. Open **Inbox → Agent work → Watching** to check now or stop watching.
+Choose **Watch search**, **Watch priorities**, **Watch task brief** or **Watch next lesson** in a reply to get updates when the result changes. In **Inbox → Agent work → Watching**, choose **Pin watch to Home** to keep the latest reply handy. **Unpin from Home** keeps updates on. **Stop watching** ends updates and removes the pin.
 
 These tasks run without a listener, terminal or AI provider. You can close your browser while the SET server stays online.
 

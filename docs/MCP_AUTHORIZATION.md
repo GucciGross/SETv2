@@ -75,6 +75,8 @@ In **H5P Studio**, choose **Watch changes** on recall cards made from a page or 
 
 Open **Inbox → Agent work → Watching** to see when SET last checked each request. Choose **Check now** to refresh early. Checking the list leaves updates unread. Open a title to read the latest reply, or choose **Stop watching** to end updates and keep earlier replies.
 
+Select **Pin watch to Home** on the list or in the latest reply. The pin follows new replies and leaves them unread until you open them. **Unpin from Home** keeps the watch active. Stopping the watch removes the pin. Use **Save for later** to keep a specific reply.
+
 For one connection, open **Connections → Agents → Manage watches**. Each agent can watch five requests. The count includes queued requests, even when you narrow the list with a search. Select **Assign to agent** for a blank request to that installation or **All agents** to remove the filter.
 
 Checks run locally without a model or desktop listener. You cannot watch a custom AI request.

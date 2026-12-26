@@ -188,10 +188,20 @@ def exercise(browser, width, owner):
         if p == api + '/mcp/mine/handoffs/new/watch':
             assert owner
             if req.method == 'PUT':
+                if 'pinned' in req.post_data_json:
+                    home = work[0]['watch']['home']
+                    assert req.post_data_json == dict(homeVersion=home['version'], generation=other, pinned=not home['pinned'])
+                    if state.pop('pin_offline', False):
+                        return route.fulfill(status=503)
+                    home.update(pinned=not home['pinned'], version=home['version'] + 1)
+                    if home['pinned']:
+                        return route.abort()  # A lost pin response is settled by reloading the reply.
+                    return route.fulfill(json=home)
                 enabled = not work[0]['watch']['enabled']
                 assert req.post_data_json == dict(previous=None if enabled else other, version=6, pickupId=lab, enabled=enabled)
                 work[0].update(watching=enabled, watchStopped=not enabled, watch=dict(enabled=enabled, generation=other if enabled else notice_id,
-                    checkedAt=None, latestRequest=work[0]['requestId'] if enabled else None, pickupId=lab))
+                    checkedAt=None, latestRequest=work[0]['requestId'] if enabled else None, pickupId=lab,
+                    home=dict(pinned=False, version=1) if enabled else None))
                 if enabled:
                     return route.abort()  # The new watch survives a dropped acknowledgement.
                 return route.fulfill(json=dict(enabled=False))
@@ -274,8 +284,13 @@ def exercise(browser, width, owner):
                 for row in rows:
                     active = row.pop('watch')
                     row['watchControl'] = dict(kind='search', generation=active['generation'],
-                        checkedAt=active['checkedAt'], pickupId=active['pickupId'])
+                        checkedAt=active['checkedAt'], pickupId=active['pickupId'], home=active['home'])
             if preview:
+                if 'home' in args:
+                    assert args == {'preview': ['1'], 'home': ['1']} and req.method == 'GET'
+                    scoped['pins'] = [dict(id=f'pin-{n}', requestId=f'pin-{n}', summary=f'Watch {n}',
+                        updatedAt=now.isoformat(), agentName='Lab assistant', unread=True, tool='find_passages')
+                        for n in range(1, 4)] if state.get('pins') else []
                 rows = rows[:2]
             elif 'requestId' in args:
                 rows = [r for r in rows if r['requestId'] == args['requestId'][0]]
@@ -595,16 +610,32 @@ def exercise(browser, width, owner):
         expect(mailbox).not_to_contain_text(work[0]['reply'])
         expect(mailbox).not_to_contain_text(work[2]['summary'])
         shot('mailbox')
+        pinned = main.get_by_role('region', name='Pinned watches')
+        expect(pinned).to_have_count(0)
+        state['pins'] = True
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(pinned.get_by_role('listitem')).to_have_count(2)
+        expect(pinned.get_by_role('link', name='All watches')).to_have_attribute('href', root + '/inbox?view=agents&filter=watching')
+        expect(pinned.get_by_role('link').filter(has_text='Watch 1')).to_have_attribute(
+            'href', root + '/inbox?view=agents&requestId=pin-1&filter=watching')
+        pinned.locator('summary').press('Enter')
+        expect(pinned.get_by_role('listitem')).to_have_count(3)
+        expect(pinned).not_to_contain_text(work[0]['reply'])
+        shot('pinned-watches')
         state['agent_error'] = 503
         page.evaluate("window.dispatchEvent(new Event('focus'))")
         expect(mailbox.get_by_role('alert')).to_contain_text('Couldn’t refresh')
+        expect(pinned).to_have_count(0)
         expect(recent).to_have_count(0)
         state['agent_error'] = 0
         mailbox.get_by_role('button', name='Retry').click()
         expect(recent).to_be_visible()
+        expect(pinned).to_be_visible()
         state['agent_error'] = 403
         page.evaluate("window.dispatchEvent(new Event('focus'))")
         expect(mailbox).to_have_count(0)
+        expect(pinned).to_have_count(0)
+        state['pins'] = False
         state['agent_error'] = 0
         main.get_by_role('link', name='Assign to agent').click()
         field = main.get_by_role('textbox', name='Instructions for Safety desk')
@@ -791,6 +822,12 @@ def exercise(browser, width, owner):
         button('Check now').click()
         expect(main).to_contain_text('No changes.')
         expect(main).not_to_contain_text('Couldn’t check for changes')
+        state['pin_offline'] = True
+        button('Pin watch to Home').press('Enter')
+        expect(main).to_contain_text('Couldn’t confirm the pin')
+        button('Pin watch to Home').press('Enter')
+        expect(button('Unpin from Home')).to_be_visible()
+        expect(main).not_to_contain_text('Couldn’t confirm the pin')
         shot('watch')
         button('All agent work').click()
         filters.get_by_role('button', name='Watching assignments').click()
@@ -802,11 +839,15 @@ def exercise(browser, width, owner):
         watched.get_by_role('button', name='Check now').press('Enter')
         expect(watched).to_contain_text('No changes.')
         expect(watched.get_by_role('button', name='Stop watching')).to_be_enabled()
+        watched.get_by_role('button', name='Unpin from Home').press('Enter')
+        expect(watched.get_by_role('button', name='Pin watch to Home')).to_be_enabled()
+        assert work[0]['watch']['home'] == dict(version=3, pinned=False) and work[0]['watch']['enabled']
         shot('watching')
         main.get_by_role('link').filter(has_text=work[0]['summary']).click()
         button('Stop watching').press('Enter')
         expect(button('Watch search')).to_be_visible()
         expect(main).to_contain_text('Watch stopped')
+        expect(button('Pin watch to Home')).to_have_count(0)
         button('Back to results').click()
         filters.get_by_role('button', name='Stopped watches').press('Enter')
         expect(main.get_by_role('heading', name='1 stopped watch', exact=True)).to_be_visible()

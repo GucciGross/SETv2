@@ -11,9 +11,9 @@ import { fail, hash, id, tx, version } from './core.js';
 import { findPassages } from './passages.js';
 import { canWatch, replyChanges, requestedWatch, watchPlan, type WatchAccess, type WatchSource } from './watch-plan.js';
 
-export const watchChange = z.object({
-  version, previous: id.nullable(), enabled: z.boolean(), pickupId: id,
-}).strict();
+const toggle = z.object({ version, previous: id.nullable(), enabled: z.boolean(), pickupId: id }).strict();
+const home = z.object({ generation: id, homeVersion: version, pinned: z.boolean() }).strict();
+export const watchChange = z.union([toggle, home]);
 
 export const watchAccessSql = `a.pickup_id,a.pickup_mode,a.policy,a.allowed_tools,a.review_tools,
   ARRAY(SELECT g.scope FROM agent_assignment_grants g WHERE g.agent_id=a.id
@@ -33,6 +33,26 @@ export async function changeWatch(space: string, user: string, work: string, inp
        FROM workspace_agents a JOIN agent_work w ON ${personal}
        WHERE a.space_id=$1 AND a.user_id=$2 AND w.id=$3 FOR UPDATE OF a`, [space, user, work]);
     if (!row) fail('Reply unavailable.', 404);
+    if ('pinned' in input) {
+      // Changing a pin must never start, stop or acknowledge a watch. A
+      // delayed retry can confirm its own write, never reverse a newer one.
+      const { rows: [pin] } = await db.query<{
+        generation: string; revision: number; pinned: boolean; signature: string;
+      }>(`SELECT generation,home_revision AS revision,home_pinned_at IS NOT NULL AS pinned,signature
+         FROM agent_result_watches WHERE root_id=$1 AND latest_id=$2 AND space_id=$3 AND user_id=$4
+           AND agent=$5 AND pickup_id=$6 AND enabled FOR UPDATE`,
+        [row.root, work, space, user, row.agent, row.pickup_id]);
+      if (!pin || pin.generation !== input.generation) stale();
+      const plan = watchPlan(row.detail);
+      if (!config.mcpEnabled || !plan || pin.signature !== plan.signature || !canWatch(row, plan))
+        fail('This watch is unavailable. Check agent access.', 403);
+      if (pin.pinned === input.pinned && pin.revision === input.homeVersion + 1)
+        return { pinned: pin.pinned, version: pin.revision };
+      if (pin.revision !== input.homeVersion || pin.pinned === input.pinned) stale();
+      await db.query(`UPDATE agent_result_watches SET home_pinned_at=CASE WHEN $2 THEN now() END,
+        home_revision=home_revision+1 WHERE root_id=$1`, [row.root, input.pinned]);
+      return { pinned: input.pinned, version: pin.revision + 1 };
+    }
     if (row.version !== input.version || input.pickupId !== row.pickup_id) stale();
     const { rows: [current] } = await db.query<{ generation: string; enabled: boolean }>(
       'SELECT generation,enabled FROM agent_result_watches WHERE root_id=$1 AND agent=$2 FOR UPDATE', [row.root, row.agent]);

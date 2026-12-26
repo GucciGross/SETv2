@@ -14,6 +14,7 @@ import AssignmentLink from '../components/AssignmentLink';
 import { useApp } from '../stores/app';
 import { agentTaskPath, hasAgentWork } from '../lib/inbox';
 import { rememberWorkspace } from '../lib/workspaceNavigation';
+import PinnedWatches from '../components/connections/PinnedWatches';
 import AgentMailbox, { useAgentPreview } from '../components/AgentMailbox';
 import HomeGreeting from '../components/HomeGreeting';
 import RecentWork from '../components/RecentWork';
@@ -298,6 +299,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
                 View all paths in progress <ArrowRight size={15} aria-hidden />
               </Link>}
             </section>}
+            <PinnedWatches pins={agentPreview.pins} base={base} artwork={scenery.scene !== 'off'} ago={ago}/>
             {!!taskItems.length && (
               <section className="mt-7">
                 <div className="flex items-center justify-between gap-2 border-b border-set-border">
