@@ -37,9 +37,12 @@ export default function AgentMailbox({ preview, base, artwork, ago }: {
       {artwork && <img alt="" className="h-auto w-20 shrink-0 [image-rendering:pixelated]"
         src={answered ? delivered : mailbox} width={80} height={52}/>}
     </header>
-    {counts && (!!counts.unread || !!counts.attention) && <div className="flex flex-wrap gap-x-4 text-sm font-medium">
+    {counts && (!!counts.unread || !!counts.attention || !!counts.watching) && <div className="flex flex-wrap gap-x-4 text-sm font-medium">
       {!!counts.unread && <Link to={url + '&filter=unread'} className="inline-flex min-h-11 items-center text-set-accent hover:underline">
         {counts.unread} unread
+      </Link>}
+      {!!counts.watching && <Link to={url + '&filter=watching'} className="inline-flex min-h-11 items-center text-set-accent hover:underline">
+        Watching {counts.watching}
       </Link>}
       {!!counts.attention && <Link to={url + '&filter=attention'} className="inline-flex min-h-11 items-center text-set-warn hover:underline">
         {counts.attention} {counts.attention === 1 ? 'needs' : 'need'} attention
@@ -57,7 +60,7 @@ export default function AgentMailbox({ preview, base, artwork, ago }: {
           </span>
           <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-set-dim">
             <span className="truncate">{item.agentName}</span>
-            <WorkState state={item.state} backgroundRun={item.backgroundRun} overdue={item.overdue}/>
+            <WorkState state={item.state} backgroundRun={item.backgroundRun} overdue={item.overdue} watching={item.watching} watchUpdate={item.watchUpdate}/>
             <time className="ml-auto text-xs" dateTime={item.updatedAt}>{ago(item.updatedAt)}</time>
           </span>
         </Link>

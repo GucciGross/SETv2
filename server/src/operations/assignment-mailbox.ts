@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { one } from '../db.js';
 
-export const filters = z.enum(['all', 'unread', 'attention', 'active', 'saved']);
+export const filters = z.enum(['all', 'unread', 'attention', 'active', 'saved', 'watching']);
 
 // Only the sponsoring member's own assignments. The named connection history
 // can also include installations without an OAuth client.
@@ -11,7 +11,9 @@ export const mailboxWhere = `${personalAssignment} AND ($3::uuid IS NULL AND a.c
   AND ($5::uuid IS NULL OR w.request_id=$5)`;
 export const mailboxFrom = `FROM agent_work w JOIN workspace_agents a ON a.id=w.agent
   LEFT JOIN mcp_clients c ON c.client_id=a.client_id
-  LEFT JOIN agent_work_marks m ON m.work_id=w.id`;
+  LEFT JOIN agent_work_marks m ON m.work_id=w.id
+  LEFT JOIN agent_result_watches f ON f.root_id=coalesce(w.watch_root,w.id)
+    AND f.space_id=w.space_id AND f.agent=a.id AND f.user_id=w.sponsor`;
 const stopped = "(w.background_run AND w.state='pending')";
 const reply = `(w.state IN ('completed','declined') OR ${stopped})`;
 const live = "w.state IN ('pending','accepted','running')";
@@ -21,6 +23,7 @@ const agentName = "coalesce(a.label,c.client_name,'SET agent')";
 export const summaryColumns = `w.id, w.summary, w.state, w.version, w.due_at AS "dueAt", w.request_id AS "requestId",
   w.updated_at AS "updatedAt", a.id AS "agentId", ${agentName} AS "agentName",
   a.client_id='set-background' AS native, w.background_run AS "backgroundRun",
+  coalesce(f.enabled AND f.latest_id=w.id,false) AS watching, w.watch_root IS NOT NULL AS "watchUpdate",
   coalesce(m.saved,false) AS saved, (${reply} AND w.version>coalesce(m.seen_version,0)) AS unread,
   ${overdue} AS overdue, ${attention} AS attention`;
 
@@ -40,12 +43,13 @@ export async function listAssignments(spaceId: string, userId: string, options: 
          AND ($7::text IS NULL OR strpos(lower(w.summary),lower($7))>0 OR strpos(lower(${agentName}),lower($7))>0)
      ), page AS (
        SELECT * FROM mailbox WHERE $8='all' OR ($8='unread' AND unread) OR ($8='attention' AND attention)
-         OR ($8='active' AND active) OR ($8='saved' AND saved)
+         OR ($8='active' AND active) OR ($8='saved' AND saved) OR ($8='watching' AND watching)
        ORDER BY ${id ? 'created_at' : '"updatedAt"'} DESC, id DESC LIMIT $6 OFFSET $4
      )
      SELECT json_build_object('all',count(*),'unread',count(*) FILTER (WHERE unread),
          'attention',count(*) FILTER (WHERE attention),'active',count(*) FILTER (WHERE active),
-         'saved',count(*) FILTER (WHERE saved)) AS counts,
+         'saved',count(*) FILTER (WHERE saved),
+         'watching',count(*) FILTER (WHERE watching)) AS counts,
        (SELECT coalesce(jsonb_agg(to_jsonb(p)-'active'-'created_at'
          ORDER BY ${id ? 'created_at' : '"updatedAt"'} DESC, id DESC),'[]') FROM page p) AS items
      FROM mailbox`,

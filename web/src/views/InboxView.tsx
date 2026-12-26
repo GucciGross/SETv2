@@ -265,11 +265,12 @@ function Inbox({ space }: { space: Space }) {
       ? <p role="alert" className="mt-4 text-sm">Agent work is unavailable. Check your workspace access.</p>
       : <Retry label="agent work" reload={work.reload}/>)}
     {selected && 'instructions' in selected && <article className="mt-6 max-w-prose [overflow-wrap:anywhere]">
-      <AgentDesk signal={selected.attention || selected.pickup === 'interrupted' ? 'issue' : selected.state}>
+      <AgentDesk signal={selected.attention || selected.pickup === 'interrupted' ? 'issue' : selected.watching ? 'watching' : selected.state}>
         <p className="text-base font-semibold">{selected.agentName}</p>
         <p role="status" className="mt-1 text-sm">
-          <WorkState state={selected.state} pickup={selected.pickup} backgroundRun={selected.backgroundRun} overdue={selected.overdue}/>
-          {selected.pickup === 'picked' && <span className="block text-set-dim">
+          <WorkState state={selected.state} pickup={selected.pickup} backgroundRun={selected.backgroundRun} overdue={selected.overdue}
+            watching={selected.watching} watchUpdate={selected.watchUpdate}/>
+          {selected.pickup === 'picked' && !selected.watchUpdate && !selected.watching && <span className="block text-set-dim">
             {selected.backgroundRun ? 'Picked up by SET' : 'Picked up automatically'}
           </span>}
           <time dateTime={selected.updatedAt} className="mt-1 block text-set-dim">{time(selected.updatedAt)}</time>
@@ -305,7 +306,8 @@ function Inbox({ space }: { space: Space }) {
         {assignments.map(item => <Row key={item.id} title={item.summary} unread={item.unread}
           detail={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>{item.agentName}</span>
-            <WorkState state={item.state} backgroundRun={item.backgroundRun} overdue={item.overdue}/>
+            <WorkState state={item.state} backgroundRun={item.backgroundRun} overdue={item.overdue}
+              watching={item.watching} watchUpdate={item.watchUpdate}/>
             <AssignmentTime value={item.updatedAt}/>
           </span>} icon={Bot}
           url={base + '/inbox?view=agents&requestId=' + item.requestId + workQuery + (offset ? '&offset=' + offset : '')}

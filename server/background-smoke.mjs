@@ -108,7 +108,7 @@ const mailbox = (filter = 'all', query, who = editor) => call(who, query ? 'POST
 const mark = (work, body, status, who = editor) =>
   call(who, 'PUT', mine + '/handoffs/' + work.id + '/marks', { ...body, version: work.version }, status);
 const unread = await mailbox('unread');
-assert.deepEqual(unread.counts, { all: 1, unread: 1, attention: 0, active: 0, saved: 0 });
+assert.deepEqual(unread.counts, { all: 1, unread: 1, attention: 0, active: 0, saved: 0, watching: 0 });
 assert.equal(unread.items[0].id, result.id);
 assert.equal((await read(find)).unread, true); // Fetching or preloading is not a receipt.
 assert.equal((await mailbox('all', 'ReTuRns')).items.length, 1);
@@ -241,6 +241,72 @@ assert.deepEqual(emptyResult.results.hits, []);
 assert.ok(!emptyResult.replyDraft);
 console.log('Local passage search, permissions, concurrent sends, links and empty results passed.');
 
+
+// Watches are explicit, local to one installation and read-only. A scheduler
+// tick can deliver while the member has no open app, browser or client.
+const watchUrl = item => mine + '/handoffs/' + item.id + '/watch';
+const watchForm = (item, enabled = true) => ({
+  version: item.version, previous: item.watch.generation, pickupId: item.watch.pickupId, enabled,
+});
+const setWatch = (item, enabled, status, who = editor) =>
+  call(who, 'PUT', watchUrl(item), watchForm(item, enabled), status);
+const checkWatch = (item, status, who = editor) =>
+  call(who, 'POST', watchUrl(item), { generation: item.watch.generation }, status);
+assert.ok(!result.watch && !emptyResult.watch.enabled && !emptyResult.watch.generation);
+await setWatch(emptyResult, true, 403, viewer);
+await setWatch(emptyResult, true, 404, owner);
+await call(editor, 'PUT', watchUrl(emptyResult), { ...watchForm(emptyResult), instructions: 'find other records' }, 400);
+await call(editor, 'PUT', watchUrl(emptyResult), { ...watchForm(emptyResult), pickupId: randomUUID() }, 409);
+await call(editor, 'PUT', watchUrl(result), { ...watchForm(emptyResult), version: result.version }, 403);
+const arrival = (await call(editor, 'POST', '/pages', { spaceId, title: 'Cart list',
+  markdown: 'Check the unmatchedword label before shelving.' })).page;
+const firstCount = (await mailbox()).counts;
+await Promise.all([setWatch(emptyResult, true), setWatch(emptyResult, true)]);
+const following = await until(emptySearch, w => w.watch?.enabled && w.watch.latestRequest !== emptySearch.requestId);
+assert.ok(following.watch.checkedAt);
+assert.deepEqual(following.results.hits, []);
+const latest = await read({ requestId: following.watch.latestRequest });
+assert.equal(latest.results.hits[0].id, arrival.id);
+assert.ok(latest.watching && latest.watchUpdate && latest.unread && !latest.saved && !latest.attention);
+const watchList = await mailbox('watching');
+assert.equal(watchList.counts.all, firstCount.all + 1);
+assert.equal(watchList.counts.unread, firstCount.unread + 1);
+assert.equal(watchList.counts.watching, 1);
+assert.equal(watchList.items.length, 1);
+assert.equal(watchList.items[0].id, latest.id);
+assert.ok(!JSON.stringify(watchList).includes('before shelving'));
+assert.equal((await mailbox('watching', '', owner)).counts.watching, 0);
+await checkWatch(latest, 409, owner);
+await checkWatch(latest, 403, viewer);
+assert.equal((await checkWatch(latest)).changed, false);
+assert.equal((await mailbox()).counts.all, firstCount.all + 1);
+const duplicateSearch = search(initial, emptySearch.instructions);
+await send(duplicateSearch);
+await setWatch(await completed(duplicateSearch), true, 409);
+await call(editor, 'PATCH', '/pages/' + arrival.id, { markdown: 'Close the lobby before shelving.' });
+const changedSearch = await checkWatch(latest);
+assert.ok(changedSearch.changed);
+const gone = await read(changedSearch);
+assert.deepEqual(gone.results.hits, []);
+assert.equal((await mailbox('watching')).items[0].id, gone.id);
+assert.deepEqual((await read(latest)).results.hits, [{ kind: 'page', unavailable: true }]);
+await Promise.all([setWatch(following, false), setWatch(gone, false)]);
+await setWatch(emptyResult, true, 409);
+await checkWatch(gone, 409);
+assert.equal((await mailbox()).counts.watching, 0);
+const oldPriorities = await read(priorities);
+await setWatch(oldPriorities, true);
+const priorityUpdate = await until(priorities, w => w.watch?.enabled && w.watch.latestRequest !== priorities.requestId);
+assert.equal((await read({ requestId: priorityUpdate.watch.latestRequest })).results.tool, 'list_my_tasks');
+await setWatch(await read(lesson), true);
+const lessonUpdate = await until(lesson, w => w.watch?.enabled && w.watch.latestRequest !== lesson.requestId);
+assert.equal((await read({ requestId: lessonUpdate.watch.latestRequest })).results.current, null);
+await restrict('granted', catalog.backgroundTools.filter(t => t !== 'list_my_tasks'));
+assert.equal((await checkWatch(priorityUpdate)).enabled, false);
+await restrict('granted');
+assert.equal((await mailbox()).counts.watching, 1);
+console.log('Watched search, lessons and priorities, new and missing hits, isolation, stale actions and unchanged checks passed.');
+
 let calls = 0;
 let respond;
 let last;
@@ -268,6 +334,8 @@ try {
   await pickup(options(initial, '0'.repeat(64)), 409);
   const generation = (await pickup(options(initial, destination.id))).pickup.id;
   assert.notEqual(generation, initial);
+  assert.equal((await mailbox()).counts.watching, 0);
+  await checkWatch(lessonUpdate, 409);
   assert.equal((await pickup(options(initial, destination.id))).pickup.id, generation);
   await send(job(initial), 409);
   assert.equal((await send(find)).result.id, result.id);
@@ -303,6 +371,19 @@ try {
   assert.ok(bookFound.results.practice.length && bookFound.results.practice[0].source.sourceId === hit.sourceId);
   const practice = (data, status, who = editor) => call(who, 'POST', space + '/mcp/practice', data, status);
   const reading = { sources: [{ kind: 'page', id: outside.id }, { kind: 'notebook', id: notebook.id }] };
+  // Even with a provider selected, the watcher stays local. Keep the
+  // original page selection when other pages and notebooks contain matches.
+  await setWatch(missed, true);
+  const scopedWatch = await until(isolated, w => w.watch?.checkedAt);
+  assert.equal(scopedWatch.watch.latestRequest, missed.requestId);
+  assert.equal((await checkWatch(scopedWatch)).changed, false);
+  assert.ok(!JSON.stringify(await read(isolated)).includes(outside.id));
+  await setWatch(scopedWatch, false);
+  await setWatch(bookFound, true);
+  const bookWatch = await until(bookSearch, w => w.watch?.checkedAt);
+  assert.equal(bookWatch.watch.latestRequest, bookFound.requestId);
+  await setWatch(bookWatch, false);
+  assert.equal(calls, 0);
   const snapshot = (await mailbox()).counts;
   const previewDeck = await practice(reading, 200, viewer);
   assert.deepEqual(previewDeck.cards.map(c => c.source.id), [outside.id, notebook.id, notebook.id]);
@@ -345,6 +426,9 @@ try {
   assert.equal((await mailbox('active')).items[0].id, pending.id);
   respond();
   const delivered = await completed(asked);
+  assert.ok(!delivered.watch);
+  await call(editor, 'PUT', watchUrl(delivered), { version: delivered.version, enabled: true,
+    previous: null, pickupId: generation }, 403);
   await mark(pending, { seen: true }, 409);
   assert.ok(delivered.unread && delivered.saved && !delivered.attention);
   assert.equal((await mailbox('saved')).items[0].id, delivered.id);

@@ -5,6 +5,7 @@ import { questionLinks } from '../mcp/question-sources.js';
 import { hash, tx } from './core.js';
 import { backgroundAccess, stoppedAssignment, type Detail } from './background-access.js';
 import { evidenceFor, modelReply, NeedsReview, shortcutReply, type Reply } from './background-replies.js';
+import { checkWatch } from './result-watches.js';
 import { findPassages } from './passages.js';
 import { permitsPickup } from './pickup.js';
 
@@ -122,12 +123,21 @@ export function startBackgroundPickup() {
   const shutdown = new AbortController();
   const running = new Set<Promise<void>>();
   let recoveryDue = 0;
+  let checking = false;
   const tick = () => {
     if (!config.mcpEnabled || shutdown.signal.aborted || running.size >= 2) return;
     const run = async () => {
       if (Date.now() >= recoveryDue) {
         recoveryDue = Date.now() + 30_000;
         await recover();
+      }
+      // Give direct assignments the other lane. Check one saved result per
+      // tick so a busy watch list cannot starve new questions.
+      if (!checking) {
+        checking = true;
+        try { await checkWatch(); }
+        catch { console.warn('[SET] Could not refresh a watched result. Retrying later.'); }
+        finally { checking = false; }
       }
       while (!shutdown.signal.aborted && await runBackgroundJob(shutdown.signal)) { /* drain this lane */ }
     };

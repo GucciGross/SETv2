@@ -130,7 +130,7 @@ export default function AutomaticPickup({ agent, spaceId, background, saved, ope
       </>}
       {pickup && <>
         <p className="my-2 text-set-dim">{hosted
-          ? 'Changing pickup stops queued work and discards unfinished replies. Sent requests may still be billed.'
+          ? 'Changing pickup stops watches and queued work. SET discards unfinished replies. Sent requests may still be billed.'
           : 'Changing pickup leaves queued work for manual pickup. Work in progress can finish.'}</p>
         <button type="button" onClick={() => change('off')} className="set-btn inline-flex min-h-11 items-center gap-2">
           {busy ? 'Saving…' : 'Turn off pickup'}

@@ -253,7 +253,8 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
             <button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 text-left"
               aria-expanded={expanded === item.id} onClick={() => expand(expanded === item.id ? '' : item.id)}>
               <span className="min-w-0"><span className="block font-medium">{item.summary}</span>
-                <span className="text-set-dim" aria-live="polite"><WorkState state={item.state} pickup={item.pickup} backgroundRun={item.backgroundRun}/> · Due {new Date(item.dueAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                <span className="text-set-dim" aria-live="polite"><WorkState state={item.state} pickup={item.pickup} backgroundRun={item.backgroundRun} watchUpdate={item.watchUpdate} watching={item.watching}/>
+                  {item.dueAt && <> · Due {new Date(item.dueAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</>}</span>
               </span>
               <ChevronDown size={16} aria-hidden className={'shrink-0 ' + (expanded === item.id ? 'rotate-180' : '')}/>
             </button>

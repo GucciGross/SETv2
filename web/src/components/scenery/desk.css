@@ -37,6 +37,7 @@ html.light .set-desk { --sky: #fff2db; }
   container-type: size;
   mask: url('./edge.png') center / 100% 100% no-repeat;
 }
+.set-desk-view[data-signal="watching"] { --signal: #86fcad; }
 .set-desk-view:is([data-signal="waiting"], [data-signal="pending"]) { --signal: #ffd75f; }
 .set-desk-view:is([data-signal="verified"], [data-signal="completed"], [data-signal="listening"]) { --signal: #5affe2; }
 .set-desk-view:is([data-signal="issue"], [data-signal="declined"]) { --signal: #ffab97; }
@@ -73,10 +74,14 @@ html.light .set-desk-print { background-image: url('./desk-day.png'); }
   background: var(--signal);
 }
 @media (prefers-reduced-motion: no-preference) {
+  [data-motion="true"][data-signal="watching"] .lucide-radar {
+    animation: set-desk-sweep 1.2s steps(18) 1;
+  }
   [data-motion="true"] .set-desk-screen {
     animation: set-signal-in 440ms var(--set-ease);
   }
 }
+@keyframes set-desk-sweep { to { transform: rotate(1turn); } }
 @keyframes set-signal-in {
   0% { transform: scale(.88,.12); opacity: .4; }
   28% { transform: scale(1.04,1.06); opacity: 1; }

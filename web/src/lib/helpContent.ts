@@ -55,6 +55,8 @@ In **My Tasks → Ask an agent**, open your next lesson or choose **Prioritize m
 
 To search by keyword, choose **Find passages**. Open a result to read the source. **Refine search** lets you edit the keywords before sending a new search.
 
+Choose **Watch search**, **Watch priorities** or **Watch next lesson** in a reply to get updates when the result changes. Open **Inbox → Agent work → Watching** to check now or stop watching.
+
 These tasks run without a listener, terminal or AI provider. You can close your browser while the SET server stays online.
 
 For custom replies, choose the workspace model when connecting or under **Automatic pickup**. Instructions and selected sources go to that provider. Charges may apply. Your personal Copilot sign-in is separate.
@@ -80,7 +82,7 @@ Choose **Assign to agent** on Home or in Inbox. Use **Ask about sources** for a 
 
 On a connected app, choose **Automatic pickup → Run in SET** to use the server. SET uses that connection’s permissions. Clear **Run in SET** for a manual request. You can queue an older assignment from its Inbox entry.
 
-If a job stops, read the reason under **Needs attention**. Review the sources and any provider charges before selecting **Retry in SET**. Changing pickup settings stops queued work and discards unfinished server replies.
+If a job stops, read the reason under **Needs attention**. Review the sources and any provider charges before selecting **Retry in SET**. Changing pickup settings stops watches and queued work. SET discards unfinished server replies.
 
 To run work in Codex CLI instead, select **Use a desktop app instead → Use desktop listener**. Download the listener and run the command with Node 22 on the computer where Codex connects to SET. Keep the terminal open. Wait for **Listening**. The desktop model may receive instructions and selected sources. Usage limits and fees may apply.
 

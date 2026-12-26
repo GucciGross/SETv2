@@ -1,4 +1,4 @@
-import { Activity, Ban, CircleAlert, CircleCheck, CircleX, Clock3, MailOpen } from 'lucide-react';
+import { Activity, Ban, CircleAlert, CircleCheck, CircleX, Clock3, MailOpen, Radar } from 'lucide-react';
 import { states, type Work } from './useAssignments';
 
 const styles = {
@@ -10,7 +10,11 @@ const styles = {
   cancelled: [Ban, 'text-set-dim'],
 } as const;
 
-export default function WorkState({ state, pickup, backgroundRun, overdue }: Pick<Work, 'state' | 'pickup' | 'backgroundRun' | 'overdue'>) {
+export default function WorkState({ state, pickup, backgroundRun, overdue, watching, watchUpdate }:
+  Pick<Work, 'state' | 'pickup' | 'backgroundRun' | 'overdue' | 'watching' | 'watchUpdate'>) {
+  if (state === 'completed' && (watching || watchUpdate)) return <span className="inline-flex items-center gap-1.5 align-middle font-semibold text-set-accent">
+    <Radar size={16} aria-hidden/>{watchUpdate ? 'Watch update' : 'Watching'}
+  </span>;
   const stopped = pickup === 'interrupted' || (backgroundRun && state === 'pending');
   const [Icon, color] = stopped || overdue ? [CircleAlert, 'text-set-warn'] as const : styles[state];
   const title = stopped ? 'Needs attention' : overdue ? 'Overdue' : pickup === 'background' ? 'Queued' :

@@ -181,6 +181,8 @@ For replies in your Inbox, choose **Assign to agent → Connect SET agent**. Edi
 
 Enter keywords and choose **Find passages** for up to five excerpts with links to pages and notebook sources. You can also start **Find pages**, **Prioritize my tasks**, **Check access** or, with Learning Paths on, **Next lesson**. These tasks run in SET without a model. For custom requests and source questions, [review the workspace model](docs/MCP_AUTHORIZATION.md#automatic-pickup) first. Your personal ChatGPT sign-in stays separate.
 
+To follow a result, open its reply and choose [Watch search, Watch priorities or Watch next lesson](docs/MCP_AUTHORIZATION.md#watch-for-changes). SET checks locally while the server is online and adds an Inbox update when the result changes.
+
 To use a different app, choose **Connections → Agents → Connect an MCP app**. A local client can use MCP without Relay or an API key.
 
 | Goal | First task | Access at sign-in |

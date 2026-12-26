@@ -1,0 +1,155 @@
+import { randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
+import { z } from 'zod';
+import { config } from '../config.js';
+import { one } from '../db.js';
+import { getRole } from '../lib/http.js';
+import { bindQuestionSources } from '../mcp/question-sources.js';
+import { shortcutReply } from './background-replies.js';
+import { fail, hash, id, tx, version } from './core.js';
+import { findPassages } from './passages.js';
+import { canWatch, changedReply, watchPlan, type WatchAccess, type WatchSource } from './watch-plan.js';
+
+export const watchChange = z.object({
+  version, previous: id.nullable(), enabled: z.boolean(), pickupId: id,
+}).strict();
+
+const access = `a.pickup_id,a.pickup_mode,a.policy,a.allowed_tools,a.review_tools,
+  ARRAY(SELECT g.scope FROM agent_assignment_grants g WHERE g.agent_id=a.id
+    AND g.space_id=a.space_id AND g.user_id=a.user_id AND (g.expires_at IS NULL OR g.expires_at>now())) AS grants`;
+const personal = `w.agent=a.id AND w.space_id=a.space_id AND w.sponsor=a.user_id AND w.recipient=w.sponsor
+  AND w.creator IS NULL AND w.kind='handoff' AND w.background_run AND w.state='completed' AND a.revoked_at IS NULL`;
+
+function stale(): never { return fail('Watch settings changed. Refresh this reply.', 409); }
+
+export async function changeWatch(space: string, user: string, work: string, input: z.infer<typeof watchChange>) {
+  return tx(async db => {
+    // Serialize opt-ins for this installation, including duplicate searches
+    // started from different replies. Never accept a query from the caller.
+    const { rows: [row] } = await db.query<WatchAccess & {
+      root: string; agent: string; version: number; detail: WatchSource;
+    }>(`SELECT ${access}, w.agent, coalesce(w.watch_root,w.id) AS root, w.version, w.detail
+       FROM workspace_agents a JOIN agent_work w ON ${personal}
+       WHERE a.space_id=$1 AND a.user_id=$2 AND w.id=$3 FOR UPDATE OF a`, [space, user, work]);
+    if (!row) fail('Reply unavailable.', 404);
+    if (row.version !== input.version || input.pickupId !== row.pickup_id) stale();
+    const { rows: [current] } = await db.query<{ generation: string; enabled: boolean }>(
+      'SELECT generation,enabled FROM agent_result_watches WHERE root_id=$1 AND agent=$2 FOR UPDATE', [row.root, row.agent]);
+    if (current?.enabled === input.enabled) return { enabled: current.enabled };
+    if ((current?.generation ?? null) !== input.previous) stale();
+    if (!input.enabled) {
+      if (!current) stale();
+      await stop(db, row.root);
+    } else {
+      const plan = watchPlan(row.detail);
+      if (!config.mcpEnabled || !plan || !canWatch(row, plan)) fail('This reply can’t be watched. Check agent access.', 403);
+      const { rows } = await db.query<{ signature: string }>(
+        'SELECT signature FROM agent_result_watches WHERE agent=$1 AND enabled', [row.agent]);
+      if (rows.some(w => w.signature === plan.signature))
+        fail('Already watching this request. Open Watching in Agent work.', 409);
+      if (rows.length >= 5) fail('This agent is watching five requests. Stop one in Agent work first.', 409);
+      await db.query(`INSERT INTO agent_result_watches(root_id,latest_id,space_id,user_id,agent,pickup_id,signature)
+        VALUES($1,$2,$3,$4,$5,$6,$7)
+        ON CONFLICT(root_id) DO UPDATE SET enabled=true,generation=gen_random_uuid(),check_id=NULL,
+          pickup_id=excluded.pickup_id,latest_id=excluded.latest_id,next_check=now(),checked_at=NULL`,
+        [row.root, work, space, user, row.agent, input.pickupId, plan.signature]);
+    }
+    await db.query(`INSERT INTO agent_events(space_id,user_id,work_id,action) VALUES($1,$2,$3,$4)`,
+      [space, user, work, input.enabled ? 'watch_started' : 'watch_stopped']);
+    return { enabled: input.enabled };
+  });
+}
+
+async function stop(db: PoolClient, root: string) {
+  await db.query(`UPDATE agent_result_watches SET enabled=false, generation=gen_random_uuid(),check_id=NULL
+    WHERE root_id=$1`, [root]);
+}
+
+type Lease = { root_id: string; check_id: string };
+type Check = { space: string; user: string; work: string; generation: string };
+type Job = WatchAccess & {
+  space: string; user: string; agent: string; summary: string; detail: WatchSource;
+  note: string; signature: string; requestId: string;
+};
+
+// A short claim, then local reads without database locks. Expired workers
+// cannot deliver over a newer check, a stopped watch or another connection.
+async function claim(request?: Check) {
+  return one<Lease>(`WITH due AS (
+    SELECT f.root_id FROM agent_result_watches f
+    WHERE f.enabled AND ${request ? `f.space_id=$1 AND f.user_id=$2 AND f.generation=$3 AND EXISTS (
+      SELECT 1 FROM agent_work w WHERE w.id=$4 AND coalesce(w.watch_root,w.id)=f.root_id AND w.agent=f.agent)`
+      : 'f.next_check<=now()'}
+    ORDER BY f.next_check,f.root_id LIMIT 1 FOR UPDATE SKIP LOCKED
+  )
+  UPDATE agent_result_watches f SET check_id=gen_random_uuid(), next_check=now()+interval '1 minute'
+    FROM due WHERE f.root_id=due.root_id RETURNING f.root_id,f.check_id`,
+    request ? [request.space, request.user, request.generation, request.work] : []);
+}
+
+async function current(lease: Lease, db?: PoolClient) {
+  const sql = `SELECT ${access}, f.space_id AS space,f.user_id AS "user",f.signature,f.agent,w.summary,w.detail,
+    w.request_id AS "requestId",(SELECT e.note FROM agent_events e WHERE e.work_id=w.id AND e.action='completed'
+      AND e.agent=a.id ORDER BY e.id DESC LIMIT 1) AS note
+    FROM agent_result_watches f JOIN workspace_agents a ON a.id=f.agent AND a.space_id=f.space_id
+      AND a.user_id=f.user_id AND a.pickup_id=f.pickup_id
+    JOIN agent_work w ON w.id=f.latest_id AND ${personal}
+    WHERE f.root_id=$1 AND f.check_id=$2 AND f.enabled` + (db ? ' FOR UPDATE OF a,f' : '');
+  const params = [lease.root_id, lease.check_id];
+  return db ? (await db.query<Job>(sql, params)).rows[0] : one<Job>(sql, params);
+}
+
+async function permitted(job: Job) {
+  if (!config.mcpEnabled) return;
+  const plan = watchPlan(job.detail);
+  if (!plan || plan.signature !== job.signature || !canWatch(job, plan)) return;
+  const role = await getRole(job.user, job.space, 'mcpUse');
+  if (role === 'owner' || role === 'editor') return plan;
+}
+
+export async function checkWatch(request?: Check) {
+  const lease = await claim(request);
+  if (!lease) return request ? stale() : null;
+  const job = await current(lease);
+  if (!job) return request ? stale() : null;
+  const plan = await permitted(job);
+  if (!plan) {
+    await tx(async db => { if (await current(lease, db)) await stop(db, lease.root_id); });
+    return { enabled: false };
+  }
+  // No model fallback, no copied excerpts, no agent-chosen instructions.
+  const reply = plan.shortcut === 'find_passages'
+    ? await findPassages(job.space, job.detail.searchIn!, job.detail.instructions, plan.refs)
+    : await shortcutReply(plan.shortcut, job.space, job.user, { ...job, scope: 'mcp:read' });
+  const changed = changedReply(plan, job.note, reply);
+  const sources = changed && plan.refs.length ? await bindQuestionSources(job.space, plan.refs) : null;
+  return tx(async db => {
+    const live = await current(lease, db);
+    if (!live) return request ? stale() : null;
+    if (!await permitted(live)) {
+      await stop(db, lease.root_id);
+      return { enabled: false };
+    }
+    let latest: string | null = null;
+    const requestId = changed ? randomUUID() : live.requestId;
+    if (changed) {
+      // New delivery, never a new assignment waiting for another agent.
+      // Retain selected IDs even when a source went away. An empty selection
+      // must never become an unrestricted workspace search.
+      const detail = { ...job.detail, ...sources, results: reply.results };
+      const { rows: [result] } = await db.query<{ id: string }>(
+        `INSERT INTO agent_work(space_id,sponsor,recipient,kind,agent,summary,detail,state,request_id,fingerprint,
+           pickup_id,picked_at,background_run,watch_root)
+         VALUES($1,$2,$2,'handoff',$3,$4,$5,'completed',$6,$7,$8,now(),true,$9) RETURNING id`,
+        [job.space, job.user, job.agent, job.summary, JSON.stringify(detail), requestId,
+          hash(['watch', lease.root_id, requestId]), live.pickup_id, lease.root_id]);
+      latest = result.id;
+      await db.query(`INSERT INTO agent_events(space_id,user_id,agent,action,work_id,note)
+        VALUES($1,$2,$3,'completed',$4,$5)`, [job.space, job.user, job.agent, latest, reply.note]);
+    }
+    const { rows: [done] } = await db.query<{ checkedAt: Date }>(
+      `UPDATE agent_result_watches SET checked_at=now(), check_id=NULL, next_check=now()+interval '1 minute',
+        latest_id=coalesce($2,latest_id) WHERE root_id=$1 RETURNING checked_at AS "checkedAt"`, [lease.root_id, latest]);
+    return { enabled: true, changed, requestId, checkedAt: done.checkedAt };
+  });
+}

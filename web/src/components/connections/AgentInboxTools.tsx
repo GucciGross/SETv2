@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Bookmark, CircleAlert, Clock3, Inbox, Mail, Search, X } from 'lucide-react';
+import { Bookmark, CircleAlert, Clock3, Inbox, Mail, Radar, Search, X } from 'lucide-react';
 import { useApp } from '../../stores/app';
 import { activeBot } from '../../lib/botLooks';
 import { useHomeScene } from '../scenery/Landscape';
@@ -15,6 +15,7 @@ const options = {
   attention: ['Needs attention', CircleAlert, 'No assignments need attention'],
   active: ['Active', Clock3, 'No active assignments'],
   saved: ['Saved', Bookmark, 'No saved assignments'],
+  watching: ['Watching', Radar, 'No watched replies'],
 } as const;
 
 export function assignmentFilter(value: string | null): AssignmentFilter {
@@ -69,6 +70,7 @@ export default function AgentInboxTools({ filter, choose, text, search, counts }
     </div>
     <div role="group" aria-label="Filter assignments" className="mt-3 flex flex-wrap gap-1 border-b border-set-border pb-3">
       {(Object.keys(options) as AssignmentFilter[]).map(key => {
+        if (key === 'watching' && filter !== key && !counts?.watching) return null;
         const [label, Icon] = options[key];
         const current = key === filter;
         return <button type="button" key={key} className={'set-mail-filter ' + (current
@@ -77,7 +79,7 @@ export default function AgentInboxTools({ filter, choose, text, search, counts }
           <Icon size={16} aria-hidden className={current ? 'text-set-accent' : ''}/>
           {label}<span className="sr-only"> assignments</span>
           {counts && <span className={'tabular-nums ' + (counts[key] && key === 'attention' ? 'text-set-warn'
-            : counts[key] && key === 'unread' ? 'text-set-accent' : '')}>{counts[key].toLocaleString()}</span>}
+            : counts[key] && key === 'unread' ? 'text-set-accent' : '')}>{(counts[key] ?? 0).toLocaleString()}</span>}
         </button>;
       })}
     </div>

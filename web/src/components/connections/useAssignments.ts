@@ -14,6 +14,8 @@ export type Work = {
   agentId: string; queueId?: string;
   unread?: boolean; saved?: boolean; attention?: boolean; overdue?: boolean;
   searchIn?: SearchIn | null;
+  watching?: boolean; watchUpdate?: boolean;
+  watch?: { enabled: boolean; generation: string | null; pickupId: string; checkedAt: string | null; latestRequest: string | null };
   replyDraft?: { id: string | null; exists: boolean; published: boolean } | null;
   pickup?: 'queued' | 'waiting' | 'picked' | 'background' | 'interrupted' | null;
   native?: boolean; backgroundRun?: boolean; queueInSet?: boolean; queueProvider?: string | null;
@@ -22,10 +24,10 @@ export type Work = {
   version: number; state: keyof typeof states; reply: string | null; request: string; canAssign?: boolean; links?: Selection[];
 };
 export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId' | 'version' | 'backgroundRun'
-  | 'unread' | 'saved' | 'attention' | 'overdue'> & {
+  | 'unread' | 'saved' | 'attention' | 'overdue' | 'watching' | 'watchUpdate'> & {
   agentId: string; agentName: string; updatedAt: string;
 };
-export type AssignmentFilter = 'all' | 'unread' | 'attention' | 'active' | 'saved';
+export type AssignmentFilter = 'all' | 'unread' | 'attention' | 'active' | 'saved' | 'watching';
 export type WorkList = { items: (InboxWork | InboxWork & Work)[]; more: boolean; counts?: Record<AssignmentFilter, number> };
 export const runningInSet = (item: Work) => item.pickup === 'background' || (item.backgroundRun && item.state === 'accepted');
 export const active = (item: Pick<Work, 'state'>) => ['pending', 'accepted', 'running'].includes(item.state);

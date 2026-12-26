@@ -47,6 +47,16 @@ The keywords stay in the assignment. SET runs this search locally even when you�
 
 For an existing MCP installation, select it under **Connections → Agents**. Open **Automatic pickup** and choose **Run in SET**. The connection needs Read and reply access, permission checks and the five assignment tools. SET handles new assignments within those permissions. It cannot launch a closed desktop app. Clear **Run in SET** on an assignment to leave it for your own app.
 
+### Watch for changes
+
+In **Inbox → Agent work**, open a reply from **Run in SET**. Choose **Watch search**, **Watch priorities** or **Watch next lesson**. You can watch a search with no matches. A search limited to selected pages or notebooks keeps that selection.
+
+SET checks each watch about once a minute while the server is running. A change to the top five matches, top three priorities or next learning step adds an unread reply. Older replies stay in place. A change outside the results may leave the list unchanged. Always check **My Tasks** for procedure updates.
+
+Open **Watching** to see the latest reply for each watch. Use **Check now** to refresh early or **Stop watching** to end updates. Each agent can watch up to five requests. These checks run locally without a model or desktop listener. You cannot watch a custom AI request.
+
+Watches survive server restarts. Pausing the agent, changing pickup settings or disconnecting stops them. If the agent loses required access, SET stops the affected watch when it checks. After restoring access, choose what to watch again.
+
 ### Custom replies and source questions
 
 1. Choose **Set up custom replies** if the workspace has no chat provider. Enter a model approved for the data you plan to send. **Test and save** sets the first chat model as the workspace default. Your provider may charge for the test.

@@ -114,6 +114,22 @@ def exercise(browser, width, owner):
                     return route.fulfill(status=503)
                 work[0]['saved'] = mark['saved']
             return route.fulfill(json=dict(saved=work[0]['saved'], seen=not work[0]['unread']))
+        if p == api + '/mcp/mine/handoffs/new/watch':
+            assert owner
+            if req.method == 'PUT':
+                enabled = not work[0]['watch']['enabled']
+                assert req.post_data_json == dict(previous=None if enabled else other, version=6, pickupId=lab, enabled=enabled)
+                work[0].update(watching=enabled, watch=dict(enabled=enabled, generation=other if enabled else notice_id,
+                    checkedAt=None, latestRequest=work[0]['requestId'] if enabled else None, pickupId=lab))
+                if enabled:
+                    return route.abort()  # The new watch survives a dropped acknowledgement.
+                return route.fulfill(json=dict(enabled=False))
+            assert req.method == 'POST' and req.post_data_json == dict(generation=other)
+            state['checks'] = state.get('checks', 0) + 1
+            if state['checks'] == 1:
+                return route.fulfill(status=503)
+            work[0]['watch'].update(checkedAt=now.isoformat())
+            return route.fulfill(json=dict(enabled=True, changed=False, checkedAt=now.isoformat(), requestId=work[0]['requestId']))
         if p == api + '/mcp/mine/handoffs/one/draft':
             assert owner and req.method == 'POST'
             assert req.post_data_json == {'previous': None, 'version': 3}
@@ -166,6 +182,7 @@ def exercise(browser, width, owner):
             counts = dict(all=len(rows), unread=sum(r.get('unread', False) for r in rows),
                           attention=sum(r['state'] == 'declined' for r in rows),
                           saved=sum(r.get('saved', False) for r in rows),
+                          watching=sum(r.get('watching', False) for r in rows),
                           active=sum(r['state'] == 'pending' for r in rows))
             active_filter = args.get('filter', ['all'])[0]
             if active_filter != 'all':
@@ -530,12 +547,31 @@ def exercise(browser, width, owner):
         button('Copy reply').click()
         expect(main).to_contain_text('Copy the selected reply manually.')
         assert page.evaluate('String(window.getSelection())') == literal
-        work[0].update(version=6, reply='No matching passages.', results=dict(tool='find_passages', hits=[]))
+        expect(button('Watch search')).to_have_count(0)
+        work[0].update(version=6, reply='No matching passages.', results=dict(tool='find_passages', hits=[]), backgroundRun=True,
+                       watch=dict(enabled=False, generation=None, pickupId=lab, checkedAt=None, latestRequest=None))
         button('Refresh').click()
         expect(main).to_contain_text('No matching passages.')
         expect(passages).to_have_count(0)
         expect(button('Copy reply')).to_have_count(0)
         expect(button('Create private draft')).to_have_count(0)
+        button('Watch search').press('Enter')
+        expect(button('Stop watching')).to_be_visible()
+        expect(main).not_to_contain_text('Couldn’t confirm this change')
+        expect(main.locator('.set-desk-view')).to_have_attribute('data-signal', 'watching')
+        button('Check now').click()
+        expect(main).to_contain_text('Couldn’t check for changes')
+        button('Check now').click()
+        expect(main).to_contain_text('No changes.')
+        expect(main).not_to_contain_text('Couldn’t check for changes')
+        shot('watch')
+        button('All agent work').click()
+        filters.get_by_role('button', name='Watching assignments').click()
+        expect(main.get_by_role('region', name='Recent assignments').get_by_role('link')).to_have_count(1)
+        main.get_by_role('link').filter(has_text=work[0]['summary']).click()
+        button('Stop watching').press('Enter')
+        expect(button('Watch search')).to_be_visible()
+        assert state['checks'] == 2
     else:
         page.goto(base + root, wait_until='domcontentloaded')
         expect(main.get_by_role('navigation', name='Workspace shortcuts')).to_be_visible(timeout=30000)

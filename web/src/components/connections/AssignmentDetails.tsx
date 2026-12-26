@@ -14,6 +14,7 @@ import { useCopyText } from './useCopyText';
 import { active, type Work } from './useAssignments';
 import Snippet from './Snippet';
 import PassageList from './PassageList';
+import WatchResult from './WatchResult';
 import { VisibleReply } from './WorkMarks';
 import SelectedSources from './SelectedSources';
 import LearningStepLink from '../LearningStepLink';
@@ -133,6 +134,7 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
       </Link>)}
     </div>}
     {status === 'manual' && <p className="mt-2 text-set-dim" role="status">Copy the selected reply manually.</p>}
+    {item.watch && <WatchResult item={item} spaceId={spaceId} refresh={refresh}/>}
   </div>;
 }
 

@@ -7,6 +7,8 @@ import { sourceRound } from '../study/sourceRound.js';
 import { keywords, passageText, practiceSelection, readablePassages, resolvePassages, searchScope } from '../operations/passages.js';
 import { resolvePriorities } from '../operations/priorities.js';
 import { saveReplyDraft } from '../operations/reply-drafts.js';
+import { changeWatch, checkWatch, watchChange } from '../operations/result-watches.js';
+import { canWatch, watchPlan } from '../operations/watch-plan.js';
 import { filters, listAssignments, mailboxFrom, mailboxWhere, markAssignment, summaryColumns } from '../operations/assignment-mailbox.js';
 import {opsUri,opsStamp} from '../operations/alerts.js';
 import {subscribeRoutes,subscribe,stamp,knowledgeUri} from './subscriptions.js';
@@ -803,6 +805,34 @@ export async function mcpRoutes(app: FastifyInstance) {
     }
   });
 
+  app.route({
+    method: ['PUT', 'POST'], url: '/spaces/:spaceId/mcp/mine/handoffs/:workId/watch',
+    async handler(req, reply) {
+      const params = z.object({ spaceId: z.string().uuid(), workId: z.string().uuid() }).safeParse(req.params);
+      if (!params.success) return reply.code(400).send({ error: 'Choose an agent reply.' });
+      const { spaceId, workId } = params.data;
+      if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+      if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
+      reply.header('Cache-Control', 'private, no-store');
+      const user = req.user!.id;
+      const role = config.mcpEnabled && await getRole(user, spaceId, 'mcpUse');
+      if (role !== 'editor' && role !== 'owner') return reply.code(403).send({ error: 'Agent access is unavailable.' });
+      try {
+        if (req.method === 'PUT') {
+          const input = watchChange.safeParse(req.body);
+          if (!input.success) return reply.code(400).send({ error: 'Check the watch settings.' });
+          return await changeWatch(spaceId, user, workId, input.data);
+        }
+        const check = z.object({ generation: z.string().uuid() }).strict().safeParse(req.body);
+        if (!check.success) return reply.code(400).send({ error: 'Select an active watch.' });
+        return await checkWatch({ space: spaceId, user, work: workId, generation: check.data.generation });
+      } catch (error) {
+        if (error instanceof ContentError) return reply.code(error.status).send({ error: error.message });
+        throw error;
+      }
+    },
+  });
+
   app.put('/spaces/:spaceId/mcp/mine/handoffs/:workId/marks', async (req, reply) => {
     const { spaceId, workId } = z.object({ spaceId: z.string().uuid(), workId: z.string().uuid() }).parse(req.params);
     if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
@@ -843,7 +873,10 @@ export async function mcpRoutes(app: FastifyInstance) {
     const rows = await q(
       `SELECT ${summaryColumns},
               w.detail->>'instructions' AS instructions, w.detail->'results' AS results, w.detail->>'searchIn' AS "searchIn",
-              a.pickup_mode, a.pickup_provider,
+              a.pickup_mode, a.pickup_provider, a.pickup_id, w.detail->'sources' AS attachments,
+              f.enabled AS followed, f.generation, f.checked_at AS "checkedAt",
+              (SELECT last.request_id FROM agent_work last WHERE f.enabled AND last.id=f.latest_id
+                AND last.space_id=w.space_id AND last.sponsor=w.sponsor AND last.agent=w.agent) AS "latestRequest",
               CASE WHEN w.background_run AND w.state='pending' THEN 'interrupted'
                    WHEN w.picked_at IS NOT NULL THEN 'picked'
                    WHEN w.state='pending' AND w.pickup_id=a.pickup_id THEN
@@ -885,7 +918,8 @@ export async function mcpRoutes(app: FastifyInstance) {
       ? (await backgroundDestination(spaceId, userId))?.info : null;
     return {
       items: visible.map(({ grants, policy, allowed_tools, review_tools, instructions, reply, refs, versions,
-        pickup, queueId, results, pickup_mode, pickup_provider, ...work }) => {
+        pickup, queueId, results, pickup_mode, pickup_provider, pickup_id, attachments,
+        followed, generation, checkedAt, latestRequest, ...work }) => {
         const agent = { policy, allowed_tools, review_tools };
         const canAssign = !!(config.mcpEnabled && role && grants?.some((scope: string) =>
           canTakeWork({ role, scope, ...agent })));
@@ -895,11 +929,18 @@ export async function mcpRoutes(app: FastifyInstance) {
           ? backgroundPlan({ instructions, questionSources: refs, searchIn: work.searchIn ?? undefined }) : null;
         const supported = !plan || (plan.tools.every(tool => allowed(agent, tool, true)) &&
           (plan.shortcut || provider?.id === pickup_provider));
+        const watch = canPickUp && work.backgroundRun && work.state === 'completed'
+          ? watchPlan({ instructions, sources: attachments, questionSources: refs, searchIn: work.searchIn ?? undefined, results })
+          : undefined;
         const found = passages.get(work.id);
         const showReply = !(work.state === 'pending' && !work.backgroundRun || work.state === 'cancelled' && work.backgroundRun);
         const canCopy = !work.searchIn || work.replyDraft?.exists || found?.hits.some(hit => !('unavailable' in hit));
         return {
-          ...work, instructions, links, results: found
+          ...work, instructions, links,
+          ...(role && pickup_id && (followed || watch && canWatch({ ...agent, grants, pickup_mode, pickup_id }, watch)) && {
+            watch: { enabled: !!followed, generation, pickupId: pickup_id, checkedAt, latestRequest },
+          }),
+          results: found
             ? { ...found, practice: sourceRound(found.hits) }
             : priorities.get(work.id) ?? resolved?.get(work.id),
           replyDraft: canCopy ? work.replyDraft : undefined,

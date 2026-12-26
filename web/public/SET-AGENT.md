@@ -22,6 +22,8 @@ Only the signed-in member can enable pickup. Never sign in, read credentials or 
 
 **Runs in SET** means the server handles that queue. The permission result shows `pickupMode: "set"` and omits `autoPickup`. Leave it to SET. Server jobs require no desktop listener. SET can check permissions, find pages and passages, list tasks and suggest the next lesson. Only SET can process keyword searches or attach passage results. Leave these assignments in SET. Custom replies use only the workspace provider the member confirmed. A personal Copilot login does not authorize background model use.
 
+A member can watch local search results, priorities or a next lesson in **Inbox → Agent work**. SET checks them on the server and delivers changed results as completed replies. Never pick up these updates or set a watch for the member.
+
 **Desktop clients** must see `pickupEnabled: true` before polling. This flag refers only to the client queue. For Codex CLI, the member chooses **Automatic pickup → Use a desktop app instead → Use desktop listener**. Download the listener and run the displayed command with Node 22. The terminal must stay open for this mode.
 
 For another MCP client, use its existing authenticated connection. The [Node listener](set-pickup.mjs) exports `identify(call, installationId)` and `runOnce({ call, answer, origin }, session)` for adapters. The `call(name, arguments)` function must reject tool errors and return structured content. The `answer({ instructions, evidence })` function must have no action tools. Return `{ outcome: "answered", reply }` or `{ outcome: "needs_person", reply: "" }`. Use the trusted SET origin for links.
