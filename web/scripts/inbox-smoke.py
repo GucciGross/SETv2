@@ -83,6 +83,12 @@ def exercise(browser, width, owner):
             assert owner and req.method == 'POST'
             payload = req.post_data_json['arguments']
             assert payload['agentId'] == 'desk' and payload['recipientId'] == 'reader' and payload['requireMcpReply']
+            if payload.get('repeatOf'):
+                assert payload['repeatOf'] == sent[0]['requestId'] and payload['repeatOf'] != payload['requestId']
+                assert payload['instructions'] == 'Check my next shift.' and 'questionSources' not in payload
+                assert not payload.get('privateDraft') and not payload.get('pickupId')
+                state['repeated'] = payload
+                return route.fulfill(status=409, json={'error': 'Refresh'})
             sent.append(payload)
             if len(sent) == 1:
                 return route.abort()
@@ -156,6 +162,10 @@ def exercise(browser, width, owner):
         if p == api + '/mcp/mine/desk/handoffs':
             assert sent and req.method == 'GET'
             assert parse_qs(url.query) == {'requestId': [sent[0]['requestId']]}
+            if state.get('repeat'):
+                if state['repeat'] == 'fail':
+                    return route.fulfill(status=503)
+                return route.fulfill(json=dict(items=work[:1], more=False))
             delivery_checks.append(sent[0]['requestId'])
             return route.fulfill(json=dict(items=[], more=False))
         if req.method == 'PUT':
@@ -530,6 +540,29 @@ def exercise(browser, width, owner):
         expect(main).to_contain_text('Check the inspection sheet.')
         expect(button('Copy agent prompt')).to_have_count(0)
         shot('complete')
+        use_again = main.get_by_role('link', name='Reuse instructions')
+        expect(use_again).to_have_count(0)
+        work[0].update(canRepeat=True)
+        button('Refresh').click()
+        state['repeat'] = 'fail'
+        use_again.press('Enter')
+        expect(main).to_contain_text('Couldn’t check this assignment')
+        expect(field).to_have_count(0)
+        state['repeat'] = 'ready'
+        button('Retry').click()
+        expect(field).to_have_value(sent[0]['instructions'])
+        expect(field).to_be_focused()
+        assert len(sent) == 2 and not state.get('repeated')
+        assert 'next shift' not in page.evaluate('JSON.stringify(history.state) + location.href')
+        field.fill('Check my next shift.')
+        button('Assign to agent').press('Enter')
+        expect(main).to_contain_text('The request, sources or pickup settings changed.')
+        expect(field).to_have_value('Check my next shift.')
+        assert state['repeated'] and work[0]['instructions'] == sent[0]['instructions']
+        work[0].pop('canRepeat')
+        main.get_by_role('link', name='Original assignment').click()
+        expect(main).to_contain_text('Check the inspection sheet.')
+        state.pop('repeat')
         page.goto(base + root, wait_until='domcontentloaded')
         delivery = mailbox.get_by_role('link').filter(has_text=sent[0]['summary'])
         expect(delivery).to_contain_text('Completed')

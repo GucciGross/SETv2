@@ -13,6 +13,10 @@ export function questionTools(refs: Ref[]) {
   return tools;
 }
 
+export const notebookVersion = `md5(jsonb_build_array(n.title,
+  coalesce((SELECT tick FROM notebook_source_clocks WHERE notebook_id=n.id),0))::text)`;
+export const notebookKey = (id: string) => 'notebook:' + id.toLowerCase();
+
 // The same eligibility rules govern preview, assignment and the source links
 // beside a reply. Never derive a destination from a prompt or generated text.
 async function lookup(spaceId: string, refs: Ref[]) {
@@ -23,8 +27,8 @@ async function lookup(spaceId: string, refs: Ref[]) {
       `SELECT id, title, revision AS version, release_id AS release, edition_url AS edition FROM guidance_pages
         WHERE space_id=$1 AND id=ANY($2::uuid[]) AND NOT superseded AND NOT working_copy AND NOT is_template`,
       [spaceId, pages]) : [],
-    books.length ? q<{ id: string; title: string; readySources: number }>(
-      `SELECT n.id, n.title, (SELECT count(*)::int FROM sources s
+    books.length ? q<{ id: string; title: string; readySources: number; version: string }>(
+      `SELECT n.id, n.title, ${notebookVersion} AS version, (SELECT count(*)::int FROM sources s
           WHERE s.notebook_id=n.id AND s.status='ready' AND EXISTS (
             SELECT 1 FROM chunks c WHERE c.notebook_id=n.id AND c.source_id=s.id)) AS "readySources"
         FROM notebooks n WHERE n.space_id=$1 AND n.id=ANY($2::uuid[]) AND n.description IS DISTINCT FROM 'Deep research run'`,
@@ -56,6 +60,7 @@ export async function bindQuestionSources(spaceId: string, refs: Ref[]) {
   for (const source of sources) {
     if (!source || (source.kind === 'notebook' && !source.readySources)) return null;
     if (source.kind === 'page') versions[source.id] = pageVersion(source);
+    else versions[notebookKey(source.id)] = source.version;
   }
   return { questionSources: refs, questionVersions: versions };
 }
@@ -67,7 +72,11 @@ export async function questionLinks(spaceId: string, refs: unknown, versions: Re
   return sources.map((s, index) => {
     const unavailable = { kind: selected.data[index].kind, unavailable: true };
     if (!s) return unavailable;
-    if (s.kind === 'notebook') return s.readySources ? { kind: s.kind, id: s.id, title: s.title } : unavailable;
+    if (s.kind === 'notebook') {
+      const version = versions?.[notebookKey(s.id)];
+      return s.readySources ? { kind: s.kind, id: s.id, title: s.title,
+        ...(version && { changed: version !== s.version }) } : unavailable;
+    }
     // Approved guidance opens its current edition, never an editable draft.
     if (s.release && !s.edition) return unavailable;
     return { kind: s.kind, id: s.id, title: s.title, edition: s.edition,

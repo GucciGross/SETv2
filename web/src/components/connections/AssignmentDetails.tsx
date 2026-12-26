@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { api, ApiError } from '../../lib/api';
 import { useApp } from '../../stores/app';
-import { ArrowRight, Check, Copy, FileText, Layers, PenLine, Radio } from 'lucide-react';
+import { ArrowRight, Check, Copy, FileText, Layers, PenLine, Radio, RotateCw } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { taskTargets } from '../../lib/taskTargets';
 import SourcePractice from '../SourcePractice';
@@ -236,6 +236,12 @@ export default function AssignmentDetails({ item, canPrompt, agent, spaceId, ref
   const instructions = !item.searchIn && item.instructions !== item.summary && <p className="mt-2 whitespace-pre-wrap">{item.instructions}</p>;
   return <div className="text-sm [overflow-wrap:anywhere]">
     <AgentReply item={item} spaceId={spaceId} refresh={refresh}/>
+    {agent && canPrompt && item.canRepeat && <Link
+      to={'/app/space/' + spaceId + '/inbox?view=agents&new=1'}
+      state={{ refine: { spaceId, agentId: agent, requestId: item.requestId, repeat: true } }}
+      className="inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline">
+      <RotateCw size={15} aria-hidden/>{item.links?.length ? 'Ask again' : 'Reuse instructions'}
+    </Link>}
     <SelectedSources sources={item.links} agent={canPrompt && item.state === 'completed' ? agent : undefined}/>
     {item.reply || item.links?.length ? instructions && <details>
       <summary className="min-h-11 cursor-pointer py-3 font-medium">Original instructions</summary>

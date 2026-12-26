@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { chatCompletion, type Provider } from '../llm/router.js';
-import type { Ref } from '../mcp/question-sources.js';
+import { notebookKey, notebookVersion, type Ref } from '../mcp/question-sources.js';
 import { nextLearningStep } from '../team/next-learning.js';
 import { listMyTasks } from '../team/tasks.js';
 import { allowed } from './core.js';
@@ -78,8 +78,9 @@ export async function evidenceFor(spaceId: string, refs: Ref[], summary: string,
          JOIN chunks c ON c.notebook_id=n.id AND c.source_id=s.id
          CROSS JOIN websearch_to_tsquery('english',$3) search
          WHERE n.space_id=$1 AND n.id=$2 AND n.description IS DISTINCT FROM 'Deep research run'
+           AND ($4::text IS NULL OR ${notebookVersion}=$4)
            AND c.tsv @@ search ORDER BY ts_rank_cd(c.tsv,search) DESC, c.id LIMIT 4`,
-        [spaceId, ref.id, text]);
+        [spaceId, ref.id, text, detail.questionVersions?.[notebookKey(ref.id)]]);
       let passages = await search(query);
       // Natural questions often contain verbs missing from short notes.
       // Keep explicit phrases and exclusions exact, and prefer full matches.

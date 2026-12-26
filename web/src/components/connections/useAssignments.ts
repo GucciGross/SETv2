@@ -28,7 +28,7 @@ export type Work = {
   results?: { tool: 'list_pages'; pages: Selection[] } | { tool: 'list_my_tasks'; priorities?: unknown }
     | { tool: 'get_next_learning_step'; current: unknown } | { tool: 'find_passages'; hits: Passage[]; practice?: unknown }
     | { tool: 'source_quotes'; hits: Passage[]; unmatched: boolean };
-  version: number; state: keyof typeof states; reply: string | null; request: string; canAssign?: boolean; links?: Selection[];
+  version: number; state: keyof typeof states; reply: string | null; request: string; canAssign?: boolean; canRepeat?: boolean; links?: Selection[];
 };
 export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId' | 'version' | 'backgroundRun'
   | 'unread' | 'saved' | 'attention' | 'overdue' | 'watching' | 'watchUpdate'> & {
@@ -58,7 +58,7 @@ export function connectSetAgent(spaceId: string, providerConfirmation?: string, 
 
 export function sendAssignment(spaceId: string, userId: string, agentId: string, request: {
   requestId: string; summary: string; instructions: string; dueAt: string;
-  questionSources?: Pick<QuestionSource, 'kind' | 'id'>[]; pickupId?: string; searchIn?: SearchIn; privateDraft?: true;
+  questionSources?: Pick<QuestionSource, 'kind' | 'id'>[]; repeatOf?: string; pickupId?: string; searchIn?: SearchIn; privateDraft?: true;
 }) {
   return api.post<{ result: { id: string; state: string } }>('/v1/spaces/' + spaceId + '/tools/create_handoff', {
     arguments: { ...request, agentId, recipientId: userId, requireMcpReply: true },

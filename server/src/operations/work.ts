@@ -5,6 +5,7 @@ import { mcpActor } from '../mcp/actor.js';
 import { acceptsMcpWork, permitsPickup, resultLinks, verifyPickup, watchPickup } from './pickup.js';
 import { questionSources, questionTools, bindQuestionSources, questionLinks } from '../mcp/question-sources.js';
 import { getRole } from '../lib/http.js';
+import { personalAssignment } from './assignment-mailbox.js';
 import { backgroundAccess } from './background-access.js';
 import { searchIn } from './passages.js';
 import { assertEdit } from '../spaces/resource-rules.js';
@@ -86,7 +87,7 @@ async function checkRefs(c: Ctx, refs: z.infer<typeof references>) {
 }
 async function create(
   c: Ctx,
-  a: { requestId: string; summary: string; pickupId?: string },
+  a: { requestId: string; summary: string; pickupId?: string; repeatOf?: string },
   kind: string,
   recipient: string,
   agent: string | null,
@@ -126,6 +127,22 @@ async function create(
         [c.spaceId, c.userId, a.requestId, fingerprint],
       );
       return old ?? fail('Request ID already used.');
+    }
+    // Reuse only a completed personal request on the same installation. A
+    // changed selection must never become a wider, ungrounded assignment.
+    // Check after deduplication so a late retry still finds an accepted run.
+    if (a.repeatOf && 'instructions' in detail) {
+      const prior = await db.query(
+        `SELECT 1 FROM agent_work w JOIN workspace_agents a ON a.id=w.agent
+         WHERE ${personalAssignment} AND w.request_id=$3 AND w.agent=$4 AND w.state='completed'
+           AND a.client_id IS NOT NULL AND NOT w.detail ? 'searchIn'
+           AND coalesce(w.detail->'sources','[]'::jsonb)='[]'::jsonb
+           AND (w.detail->'questionSources') IS NOT DISTINCT FROM $5::jsonb
+           AND (w.detail->'questionVersions') IS NOT DISTINCT FROM $6::jsonb
+           AND ($5::jsonb IS NULL OR w.detail->>'instructions'=$7)`,
+        [c.spaceId, c.userId, a.repeatOf, agent, JSON.stringify(detail.questionSources) ?? null,
+          JSON.stringify(detail.questionVersions) ?? null, detail.instructions]);
+      if (!prior.rowCount) fail('The original request or its sources changed. Start a new assignment.', 409);
     }
     if (a.pickupId) {
       const { rows: [current] } = await db.query(
@@ -377,6 +394,7 @@ export const workTools = [
       recipientId: id,
       agentId: id.optional(),
       pickupId: id.optional().describe('Current pickup setting from your own Connections. Omit for manual pickup.'),
+      repeatOf: id.optional().describe('Personal session only. Original request ID on this connection. Source questions require the same instructions, sources and revisions.'),
       privateDraft: z.literal(true).optional().describe('Personal session and Run in SET only. Save a private copy of this reply. Never applies to watch updates.'),
       searchIn: searchIn.optional().describe('Personal Run in SET only. Search locally using the instructions as keywords. Never sends the query to a model.'),
       questionSources: questionSources.optional().describe('Personal source questions only. Require one connected agent with read access to all listed sources and permission to reply.'),
@@ -387,6 +405,8 @@ export const workTools = [
     },
     async (a, c) => {
       let selected = null;
+      if (a.repeatOf && (!a.requireMcpReply || a.searchIn || a.sources.length))
+        fail('Reuse a personal request without adding attachments or a search.', 403);
       if (a.privateDraft && (!a.pickupId || !a.requireMcpReply || !c.personal || actor(c) ||
           !await getRole(c.userId, c.spaceId, 'drafts')))
         fail('Use your own SET session with access to private drafts and background pickup.', 403);

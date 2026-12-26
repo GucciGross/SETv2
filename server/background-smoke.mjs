@@ -532,15 +532,49 @@ try {
   assert.deepEqual(draftWithSources.sources, []);
   assert.equal(calls, 2);
 
+  assert.equal(delivered.canRepeat, true);
+  assert.equal(result.canRepeat, undefined);
+  const repeat = { ...asked, repeatOf: asked.requestId, requestId: randomUUID(), privateDraft: undefined };
+  await send({ ...repeat, requireMcpReply: undefined }, 403);
+  await send({ ...repeat, repeatOf: randomUUID() }, 409);
+  await send({ ...repeat, questionSources: undefined }, 409);
+  await send({ ...repeat, questionSources: onlyPage }, 409);
+  await send({ ...repeat, questionSources: [...repeat.questionSources].reverse() }, 409);
+  await send({ ...repeat, instructions: 'New instructions' }, 409);
+  await tool('create_handoff', repeat, 403, owner);
+  await tool('create_handoff', repeat, 403, viewer);
+  const [again, parallel] = await Promise.all([send(repeat), send(repeat)]);
+  assert.equal(again.result.id, parallel.result.id);
+  assert.notEqual(again.result.id, delivered.id);
+  await waitForModel(3);
+  assert.ok(!JSON.stringify(last).includes(repeat.repeatOf));
+  respond();
+  const copy = await completed(repeat);
+  assert.deepEqual(copy.links, delivered.links);
+  assert.ok(copy.canRepeat && !copy.saved && !copy.draftRequested && !copy.replyDraft.exists);
+
+  // A corrected passage changes the notebook even with the same ready count.
+  const chunks = (await call(editor, 'GET', '/sources/' + hit.sourceId + '/chunks')).chunks;
+  await call(editor, 'PATCH', '/chunks/' + chunks[0].id, { content: chunks[0].content });
+  assert.ok((await read(asked)).canRepeat);
+  await call(editor, 'PATCH', '/chunks/' + chunks[0].id, { content: chunks[0].content + ' Close the register.' });
+  const afterCorrection = await read(asked);
+  assert.ok(!afterCorrection.canRepeat && afterCorrection.links[1].changed && !afterCorrection.links[0].changed);
+  await send({ ...repeat, requestId: randomUUID() }, 409);
+  assert.equal((await send(repeat)).result.id, again.result.id);
+  assert.equal(calls, 3);
+  await call(editor, 'PATCH', '/chunks/' + chunks[0].id, { content: chunks[0].content });
+  assert.ok((await read(asked)).links[1].changed);
+
   const cancel = { ...job(generation), privateDraft: true };
   await send(cancel);
-  await waitForModel(3);
+  await waitForModel(4);
   const running = await read(cancel);
   await tool('cancel_handoff', { id: running.id, version: running.version, note: 'Cancelled.' });
   respond();
   const changed = { ...job(generation), privateDraft: true };
   await send(changed);
-  await waitForModel(4);
+  await waitForModel(5);
   const cancelled = await read(cancel);
   assert.equal(cancelled.state, 'cancelled');
   assert.equal(cancelled.reply, null);
@@ -550,6 +584,10 @@ try {
   assert.ok(!cancelled.replyDraft && !stale.replyDraft);
   console.log('Private copy on delivery, retries, lost replies, no draft for empty, watched, cancelled or stale results passed.');
   assert.ok((await draft(privateCopy.id)).replyLinks[0].changed);
+  assert.equal((await read(asked)).canRepeat, undefined);
+  await send({ ...repeat, requestId: randomUUID() }, 409);
+  assert.equal((await send(repeat)).result.id, again.result.id);
+  console.log('Same-agent reuse, source revision checks, no inherited drafts and concurrent repeat passed.');
   const afterEdit = (await read(asked)).results.hits;
   assert.equal(afterEdit[0].excerpt, 'Use the blue tray for holds.');
   assert.deepEqual(afterEdit[1], { kind: 'page', unavailable: true });
@@ -566,7 +604,7 @@ try {
 
   const denied = job(generation, 'Suggest a heading for returns.', false);
   await send(denied);
-  await waitForModel(5);
+  await waitForModel(6);
   const access = await call(owner, 'GET', space + '/access');
   const update = (version, overrides) => call(owner, 'PUT', space + '/access', {
     version, policy: { defaults: {}, roles: [] }, assignments: [
@@ -597,7 +635,7 @@ try {
   await call(owner, 'PATCH', '/providers/' + provider.id, { chatModel: 'changed' });
   await send(job(generation), 409);
   assert.ok((await installation()).pickup.review);
-  assert.equal(calls, 5);
+  assert.equal(calls, 6);
   await restrict('paused');
   assert.equal((await connect()).id, agentId);
   assert.equal((await installation()).canPickUp, false);
@@ -654,5 +692,5 @@ await start(nextTask);
 const firstTasks = await completed(nextTask);
 assert.equal(firstTasks.results.tool, 'list_my_tasks');
 assert.equal(firstTasks.watch.enabled, false);
-assert.equal(calls, 5);
+assert.equal(calls, 6);
 console.log('First task, one-time watch consent, failed connection rollback, concurrent retry and disconnect passed.');

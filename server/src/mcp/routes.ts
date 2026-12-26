@@ -21,7 +21,7 @@ import { procedureInstructions } from '../agents/procedures.js';
 import { acceptsMcpWork, assignmentTools, backgroundOptions, connectBackground, permitsPickup, pickupOptions,
   pickupState, queuePickup, replyTools, resolveResults, setPickup } from '../operations/pickup.js';
 import { backgroundDestination, backgroundPlan, backgroundSettings, shortcuts } from '../operations/background-access.js';
-import { refSchema, questionSources, questionTools, resolveQuestionSources, questionLinks, type Ref } from './question-sources.js';
+import { notebookKey, refSchema, questionSources, questionTools, resolveQuestionSources, questionLinks, type Ref } from './question-sources.js';
 import { assignmentLookup, promptInfo, starterPrompts, starters, workPrompt, workRequest } from './starters.js';
 import { nextLearningStep, stepPrompt, stepToolName } from '../team/next-learning.js';
 import { codexSessions } from '../codex/service.js';
@@ -962,9 +962,15 @@ export async function mcpRoutes(app: FastifyInstance) {
         const canCompare = watch && canWatch({ ...agent, grants, pickup_mode, pickup_id }, watch);
         const found = passages.get(work.id);
         const showReply = !(work.state === 'pending' && !work.backgroundRun || work.state === 'cancelled' && work.backgroundRun);
+        const canRepeat = requestId && canAssign && work.state === 'completed' && !work.searchIn &&
+          !attachments?.length && (refs
+            ? refs.every((ref: Ref) => ref.kind !== 'notebook' || versions?.[notebookKey(ref.id)]) &&
+              links?.length === refs.length && !links?.some(s => 'unavailable' in s || ('changed' in s && s.changed)) &&
+              questionTools(refs).every(tool => allowed(agent, tool, true))
+            : !Object.values(shortcuts).includes(instructions));
         const canCopy = !work.searchIn || work.replyDraft?.exists || found?.hits.some(hit => !('unavailable' in hit));
         return {
-          ...work, instructions, links,
+          ...work, instructions, links, ...(canRepeat && { canRepeat: true }),
           ...(role && pickup_id && (followed || canCompare) && {
             watch: { enabled: !!followed, generation, pickupId: pickup_id, checkedAt, latestRequest,
               ...(work.watchUpdate && canCompare && diff && { diff }) },
