@@ -59,6 +59,8 @@ In **Inbox → Agent work**, open a reply from **Run in SET**. Choose **Watch se
 
 SET checks each watch about once a minute while the server is running. A change to the top five matches, top three priorities or next learning step adds an unread reply. Open **Previous reply** to compare results. A match marked **Updated** comes from a changed passage or page. A new deadline or the next lesson in the same course can change a priority. Items can drop out of the list when others move up. Always check **My Tasks** for procedure updates.
 
+In **H5P Studio**, choose **Watch changes** on recall cards made from a page or notebook. SET watches the page or the entire notebook. On a source update, **Cards to review** checks each linked activity against its own page, file or indexed passage. Only the member who opens the update gets these links. The agent gets no Studio access. Watching leaves drafts, published versions and assignments unchanged.
+
 Open **Watching** to see the latest reply for each watch. Use **Check now** to refresh early or **Stop watching** to end updates. Each agent can watch up to five requests. These checks run locally without a model or desktop listener. You cannot watch a custom AI request.
 
 Watches survive server restarts. Pausing the agent, changing pickup settings or disconnecting stops them. If the agent loses required access, SET stops the affected watch when it checks. After restoring access, choose what to watch again.

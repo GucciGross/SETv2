@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { SourceChange } from './useAssignments';
 import { ChangeMark } from './WatchChanges';
 import WatchComparison from './WatchComparison';
+import WatchedCards from './WatchedCards';
 import { reuseSources } from '../../lib/readingList';
 import { selectionPath, type Selection } from '../../lib/sourceQuestion';
 
@@ -40,6 +41,9 @@ export default function SelectedSources({ sources, agent, changes, comparison, l
             {change === 'updated' && source.kind === 'page' && !source.edition && comparison?.indices.includes(i) &&
               <WatchComparison key={comparison.workId} spaceId={spaceId} index={i} workId={comparison.workId}
                 version={comparison.version} title={source.title}/>}
+            {comparison && (change === 'updated' || change === 'available') &&
+              <WatchedCards key={comparison.workId + ':' + comparison.version} spaceId={spaceId} index={i}
+                workId={comparison.workId} version={comparison.version}/>}
           </> : <span className="py-2 text-set-dim">{kind} unavailable</span>}
         </li>;
       })}

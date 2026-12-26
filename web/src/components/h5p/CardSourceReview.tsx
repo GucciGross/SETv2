@@ -1,12 +1,17 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { BookOpen, Check, FileWarning, RefreshCw, X } from 'lucide-react';
+import { Bell, BookOpen, Check, FileWarning, RefreshCw, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ApiError } from '../../lib/api';
+import { hasAgentWork } from '../../lib/inbox';
+import { checkedList, readingQuery } from '../../lib/readingList';
+import { useApp } from '../../stores/app';
+import WatchSources from '../connections/WatchSources';
 import { useApiResource } from '../../lib/useApiResource';
 import GuideMark from '../onboarding/GuideMark';
 import type { H5PActivity } from './api';
 import type { Review } from './SourceCards';
 
+type ReviewMode = 'review' | 'publish' | 'watch';
 type Origin = NonNullable<H5PActivity['cardSource']>;
 function reference({ kind, id, sourceId, chunkId }: Origin): Record<string, string> {
   if (kind === 'page' || !sourceId) return { kind, id };
@@ -23,8 +28,8 @@ export function useCardReview(activity: H5PActivity | null) {
   // Hide a previous read immediately if the next one fails, including lost access.
   const latest = origin && !loading && !error ? data : undefined;
   const changed = !!latest && latest.origin.revision !== origin?.revision;
-  const [dialog, show] = useState<'review' | 'publish'>();
-  const open = (name: 'review' | 'publish') => { show(name); reload(); };
+  const [dialog, show] = useState<ReviewMode>();
+  const open = (name: ReviewMode) => { show(name); reload(); };
   const needsReview = !!origin && !loading && (!latest || changed);
   const expectedSource = latest && { source: reference(latest.origin), revision: latest.origin.revision };
   return { origin, latest, changed, loading, error, reload, needsReview, expectedSource, dialog, open, close: () => show(undefined) };
@@ -37,6 +42,7 @@ type Props = {
 
 export default function CardSourceReview(props: Props) {
   const { activity, review: r, busy } = props;
+  const canWatch = useApp(s => s.currentSpaceId === activity.spaceId && hasAgentWork(s.spaces.find(w => w.id === activity.spaceId)));
   if (!r.origin) return null;
   const Icon = r.loading ? RefreshCw : r.needsReview ? FileWarning : Check;
   const label = r.loading ? 'Checking source…' : !r.latest ? 'Source check failed' : r.changed ? 'Source changed' : 'Source unchanged';
@@ -52,13 +58,19 @@ export default function CardSourceReview(props: Props) {
       aria-haspopup="dialog" disabled={busy} onClick={e => { e.currentTarget.focus(); r.open('review'); }}>
       <BookOpen size={16} aria-hidden/>Review source
     </button>
-    {r.dialog && <ReviewDialog {...props} original={r.origin}/>}
+    {canWatch && <button type="button" className="inline-flex min-h-11 items-center gap-1.5 font-medium hover:underline disabled:opacity-50"
+      aria-haspopup="dialog" disabled={busy || props.dirty} title={props.dirty ? 'Save your draft first' : undefined}
+      onClick={e => { e.currentTarget.focus(); r.open('watch'); }}>
+      <Bell size={16} aria-hidden/>Watch changes
+    </button>}
+    {r.dialog && (canWatch || r.dialog !== 'watch') && <ReviewDialog {...props} original={r.origin}/>}
   </aside>;
 }
 
 function ReviewDialog({ activity, original, review: r, busy, dirty, publish, remake }: Props & { original: Origin }) {
   const ref = useRef<HTMLDialogElement>(null);
   const confirming = r.dialog === 'publish';
+  const watching = r.dialog === 'watch';
   const current = r.latest;
   const denied = r.error instanceof ApiError && [403, 404, 422].includes(r.error.status);
   useLayoutEffect(() => {
@@ -72,10 +84,10 @@ function ReviewDialog({ activity, original, review: r, busy, dirty, publish, rem
     className="set-card m-auto max-h-[calc(100dvh-1.5rem)] w-[min(38rem,calc(100%-1.5rem))] max-w-none overflow-y-auto overscroll-contain p-0 text-left text-set-text backdrop:bg-black/60">
     <div className="space-y-4 p-4 text-sm [overflow-wrap:anywhere] sm:p-6">
       <header className="flex items-start gap-3">
-        <GuideMark goal="read"/>
+        <GuideMark goal={watching ? "agent" : "read"}/>
         <div className="min-w-0 flex-1">
           <h2 id="review-cards" tabIndex={-1} className="set-display text-2xl focus:outline-none">
-            {confirming ? 'Review before publishing' : 'Card source'}
+            {confirming ? 'Review before publishing' : watching ? original.kind === 'page' ? 'Page updates' : 'Notebook updates' : 'Card source'}
           </h2>
           <p className="mt-1 text-set-dim">{activity.title} · Revision {activity.draftRevision}</p>
         </div>
@@ -84,9 +96,9 @@ function ReviewDialog({ activity, original, review: r, busy, dirty, publish, rem
       </header>
       {r.loading ? <p role="status">Checking source…</p> : !current ? <div className="space-y-2">
         <p role="alert">{denied ? 'The source is missing, unreadable or no longer accessible.' : 'Couldn’t check the source.'}
-          {' '}Check the saved answers before sharing them with learners.</p>
+          {!watching && ' Check the saved answers before sharing them with learners.'}</p>
         <button type="button" className="set-btn-primary min-h-11" onClick={r.reload}>Retry check</button>
-      </div> : <>
+      </div> : watching ? <CardWatch current={current} spaceId={activity.spaceId}/> : <>
         {r.changed && <p role="status" className="flex items-start gap-2 font-medium">
           <FileWarning className="mt-0.5 shrink-0 text-set-warn" size={17} aria-hidden/>
           The source changed. Your cards still use the saved answers.
@@ -103,12 +115,12 @@ function ReviewDialog({ activity, original, review: r, busy, dirty, publish, rem
           <blockquote tabIndex={0} className="mt-2 max-h-[min(32dvh,18rem)] overflow-auto whitespace-pre-wrap leading-relaxed">{current.excerpt}</blockquote>
         </div>
       </>}
-      <details className="text-set-dim">
+      {!watching && <details className="text-set-dim">
         <summary className="cursor-pointer py-2">Source revision</summary>
         <p>{original.title} · Original</p>
         <code className="select-all text-xs">{original.revision}</code>
         {current && r.changed && <><p className="mt-2">Latest</p><code className="select-all text-xs">{current.origin.revision}</code></>}
-      </details>
+      </details>}
       {confirming && <p>Learners will see this draft everywhere the activity appears.</p>}
       <div className="flex flex-wrap gap-2">
         {confirming && !r.loading && <button className={(current ? 'set-btn-primary' : 'set-btn') + ' min-h-11'}
@@ -116,9 +128,25 @@ function ReviewDialog({ activity, original, review: r, busy, dirty, publish, rem
           {current ? 'Publish saved cards' : 'Publish without source check'}
         </button>}
         <button className="set-btn min-h-11" onClick={r.close}>Back to activity</button>
-        {current && !dirty && <button className="set-btn min-h-11" disabled={busy}
+        {current && !dirty && !watching && <button className="set-btn min-h-11" disabled={busy}
           onClick={() => { r.close(); remake(); }}>Start separate draft</button>}
       </div>
     </div>
   </dialog>;
+}
+
+function CardWatch({ current, spaceId }: { current: Review; spaceId: string }) {
+  const { kind, id, title } = current.origin;
+  const selected = [{ kind, id, title: kind === 'page' ? title : current.notebook || 'Notebook' }];
+  const { data, loading, error, reload } = useApiResource<unknown>(readingQuery(spaceId, selected));
+  if (loading && !data) return <p role="status">Checking access…</p>;
+  const options = checkedList(selected, data);
+  if (!options || error) return <p role="alert">Couldn’t check agent access.{' '}
+    <button className="set-btn min-h-11" onClick={reload}>Retry</button>
+  </p>;
+  return <>
+    <WatchSources selected={selected} spaceId={spaceId} loading={loading} reload={reload}
+      options={options.mcp === 'enabled' ? options.localSearch : undefined}/>
+    {kind === 'notebook' && <p className="text-set-dim">This watch covers the entire notebook.</p>}
+  </>;
 }

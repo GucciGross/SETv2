@@ -7,7 +7,7 @@ import { RecallDeck, type Card } from './RecallDeck';
 import { studioPath, type H5PActivity, type Placement } from './api';
 
 export interface NotebookSource { id: string; name: string; status: string }
-export type Review = { origin: NonNullable<H5PActivity['cardSource']>; excerpt: string; truncated: boolean; cards: Card[] };
+export type Review = { notebook?: string; origin: NonNullable<H5PActivity['cardSource']>; excerpt: string; truncated: boolean; cards: Card[] };
 
 type Input = { spaceId: string; mode?: 'remake' | 'passage'; onCancel: () => void; leaveWarning: MutableRefObject<string> } & (
   | { placement: Placement; sources?: NotebookSource[]; choices?: never }

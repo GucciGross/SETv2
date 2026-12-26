@@ -74,7 +74,7 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
     {diff?.kind === 'sources' && <WatchChanges spaceId={spaceId} diff={diff}/>}
     <SelectedSources sources={item.links} label={item.watchUpdate ? 'Sources in this update' : 'Selected sources'}
       changes={diff?.kind === 'sources' ? diff.changes : undefined}
-      comparison={diff?.kind === 'sources' && diff.compare ? { workId: item.id, version: item.version, indices: diff.compare } : undefined}/>
+      comparison={diff?.kind === 'sources' ? { workId: item.id, version: item.version, indices: diff.compare ?? [] } : undefined}/>
     {item.watch ? <WatchResult item={item} spaceId={spaceId} refresh={refresh}/>
       : <p className="mt-2 text-set-dim">Watch unavailable. Check agent access.</p>}
   </div>;

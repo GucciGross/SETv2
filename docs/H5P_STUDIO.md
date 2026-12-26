@@ -26,6 +26,10 @@ In **Notebooks → Chunks**, select **Make recall cards** below a passage to use
 
 ### When the source changes
 
+For alerts, choose **Watch changes** in Studio. Choose **Connect and watch** the first time. With an existing SET agent, choose **Watch page** or **Watch notebook**. A notebook watch covers the whole notebook, even for cards from one passage.
+
+Open an update in **Inbox → Agent work**. **Cards to review** links to activities whose own source has changed or become unavailable. Check **Review source** before editing. **Stop watching** ends the alerts.
+
 **Source changed** means the saved page or notebook text has a different revision. Source edits leave the cards unchanged. Compare the latest text with your answers. Edit the current draft to keep its placements, or choose **Start separate draft** for new suggestions. A separate draft leaves the original and its learners alone.
 
 Studio checks the reviewed source again when you publish. If someone edits it during review, check the latest text and try again. If the source is unavailable, choose **Retry check**. Use **Publish without source check** only after verifying the answers independently.

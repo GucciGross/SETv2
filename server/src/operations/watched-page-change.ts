@@ -13,7 +13,7 @@ type PageText = { title: string; markdown: string };
 
 // Both ends come from one member's watch history. The client cannot submit
 // arbitrary pages, revisions, before text, or approved procedure snapshots.
-export async function watchedPageChange(space: string, user: string, work: string, version: number, index: number) {
+export async function watchedSource(space: string, user: string, work: string, version: number, index: number) {
   const row = await one<Change>(
     `SELECT ${watchAccessSql}, w.version, w.detail AS after, old.detail AS before,
          w.created_at AS "updatedAt", old.created_at AS "previousAt"
@@ -34,8 +34,15 @@ export async function watchedPageChange(space: string, user: string, work: strin
   const ref = plan.refs[index];
   const key = ref?.id.toLowerCase();
   const revisions = [previous.result.revisions[index], plan.result.revisions[index]];
-  if (ref?.kind !== 'page' || previous.refs[index]?.id.toLowerCase() !== key ||
-      !revisions.every(r => r?.startsWith('/')) || revisions[0] === revisions[1]) fail('Page change unavailable.', 404);
+  if (!ref || previous.refs[index]?.id.toLowerCase() !== key || previous.refs[index].kind !== ref.kind ||
+      revisions[0] === revisions[1]) fail('Source change unavailable.', 404);
+  return { row, ref, revisions };
+}
+
+export async function watchedPageChange(space: string, user: string, work: string, version: number, index: number) {
+  const { row, ref, revisions } = await watchedSource(space, user, work, version, index);
+  if (ref.kind !== 'page' || !revisions.every(r => r?.startsWith('/'))) fail('Page change unavailable.', 404);
+  const key = ref.id.toLowerCase();
   const ids = [row.before, row.after].map(d => d.questionVersions?.[historyKey(key)]);
   if (!ids.every(Boolean)) fail('These versions are unavailable. Check page history.', 409);
 

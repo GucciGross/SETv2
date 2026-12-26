@@ -476,6 +476,21 @@ const group = { ...sourceWatch, requestId: randomUUID(), sources: selection };
 await watchSources(group, 409);
 const part = await index('Keep the stack of blank labels by the printer.');
 const groupWatch = await read(await watchSources(group));
+const reviewCards = (item, index, status, who = editor, suffix = '') => call(who, 'GET',
+  mine + '/handoffs/' + item.id + '/cards/' + index + '?version=' + item.version + suffix, null, status);
+const makeCards = async (source, title) => {
+  const { origin, cards } = await call(editor, 'GET', space + '/h5p/card-source?' + new URLSearchParams(source));
+  const draft = await call(editor, 'POST', space + '/h5p/from-source', {
+    requestId: randomUUID(), source, revision: origin.revision, title, cards,
+  });
+  return draft.activity.id;
+};
+const lobbyCards = await makeCards(selection[0], 'Lobby cards');
+const trackedFile = { ...selection[1], sourceId: part.source };
+await makeCards(trackedFile, 'Unchanged import');
+const labels = await makeCards({ ...trackedFile, chunkId: part.chunk }, 'Labels');
+await call(editor, 'POST', '/h5p/activities/' + labels + '/publish', { expectedRevision: 1 });
+await reviewCards(groupWatch, 0, 404);
 assert.equal((await watchSources({ ...group, requestId: randomUUID(), sources: [...selection].reverse() })).requestId, group.requestId);
 await watchSources({ ...group, sources: onlyPage }, 409);
 const compare = (item, index, status, who = editor, suffix = '') => call(who, 'GET',
@@ -485,6 +500,15 @@ await call(owner, 'PATCH', '/pages/' + arrival.id, { markdown: 'Intermediate not
 await call(owner, 'PATCH', '/pages/' + arrival.id, { title: 'Closing time', markdown: 'Check the lobby before closing.' });
 const revised = await read(await checkWatch(groupWatch));
 assert.deepEqual(revised.watch.diff, { kind: 'sources', changes: ['updated', null], compare: [0], previousRequest: group.requestId });
+await makeCards(selection[0], 'Already up to date');
+const lobbyResult = { items: [{ id: lobbyCards, title: 'Lobby cards', published: false, unavailable: false }], more: false };
+assert.deepEqual(await reviewCards(revised, 0), lobbyResult);
+assert.deepEqual(await reviewCards(revised, 0, 200, editor, '&offset=6'), { items: [], more: false });
+await reviewCards(revised, 0, 404, owner);
+await reviewCards(revised, 0, 403, viewer);
+await reviewCards(revised, 1, 404);
+await reviewCards(revised, 0, 400, editor, '&id=' + tracked.id);
+await reviewCards({ ...revised, version: revised.version + 1 }, 0, 409);
 const compared = await compare(revised, 0);
 assert.equal(compared.before.title, 'Cart list');
 assert.equal(compared.before.markdown, 'Close the lobby before shelving.');
@@ -503,14 +527,23 @@ assert.ok(revised.unread && revised.watchUpdate && !JSON.stringify(revised).incl
 await call(owner, 'PATCH', '/chunks/' + part.chunk, { content: 'Leave the label printer on the counter.' });
 const corrected = await read(await checkWatch(revised));
 assert.deepEqual(corrected.watch.diff.changes, [null, 'updated']);
+const labelCards = { id: labels, title: 'Labels', published: true, unavailable: false };
+assert.deepEqual(await reviewCards(corrected, 1), { items: [labelCards], more: false });
+await call(editor, 'PATCH', '/h5p/activities/' + lobbyCards, { archived: true });
+assert.deepEqual(await reviewCards(revised, 0), { items: [], more: false });
 assert.equal((await checkWatch(corrected)).changed, false);
 await call(owner, 'DELETE', '/sources/' + part.source);
 const missing = await read(await checkWatch(corrected));
 assert.deepEqual(missing.watch.diff.changes, [null, 'unavailable']);
 assert.deepEqual(missing.links[1], { kind: 'notebook', unavailable: true });
+await reviewCards(missing, 1, 404);
+await reviewCards(corrected, 1, 409);
 await index('Use the top drawer for supplies.');
 const restored = await read(await checkWatch(missing));
 assert.deepEqual(restored.watch.diff.changes, [null, 'available']);
+const lostSources = await reviewCards(restored, 1);
+assert.equal(lostSources.items.length, 2);
+assert.ok(lostSources.items.every(row => row.unavailable));
 assert.equal((await watchSources(group)).requestId, restored.requestId);
 await call(owner, 'PATCH', '/pages/' + arrival.id, { markdown: 'Later edit outside this update.' });
 assert.deepEqual(await compare(revised, 0), compared);
@@ -519,12 +552,14 @@ await compare(corrected, 1, 404);
 await restrict('granted', catalog.backgroundTools.filter(t => t !== 'search_knowledge'));
 await watchSources(group, 403);
 await compare(revised, 0, 403);
+await reviewCards(corrected, 1, 403);
 assert.equal((await checkWatch(restored)).enabled, false);
 assert.ok(!(await read(restored)).watch?.diff);
 await restrict('granted');
 assert.equal((await mailbox()).counts.watching, beforeSources.watching);
 await call(owner, 'DELETE', '/pages/' + arrival.id);
 await compare(revised, 0, 409);
+console.log('Card links on watch changes, draft and published revisions, archived, deleted and unchanged sources, roles and revocation passed.');
 console.log('Watched page comparison, exact endpoints, later edits, removal, access and role checks passed.');
 console.log('Source watches, personal access, one baseline, reordering, edits, disappearance and restored indexing passed.');
 

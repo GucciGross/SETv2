@@ -57,14 +57,14 @@ export async function readCardSource(space: string, user: string, source: Source
         'WHERE p.space_id=$1 AND p.id=$2 AND NOT g.is_template AND NOT g.superseded' +
         (client ? ' FOR SHARE OF p,m' : ''), [space, source.id, user])
     : source.chunkId
-    ? await db.query(`SELECT s.name AS title, c.content AS body, s.status,
+    ? await db.query(`SELECT n.title AS notebook, s.name AS title, c.content AS body, s.status,
         jsonb_build_array(s.created_at::text,c.idx,c.heading,c.page_label)::text AS stamp,
         concat_ws(' · ',nullif(c.heading,''),c.page_label) AS locator
         FROM notebooks n JOIN sources s ON s.notebook_id=n.id
         JOIN chunks c ON c.notebook_id=n.id AND c.source_id=s.id` + member +
         "WHERE n.space_id=$1 AND n.id=$2 AND s.id=$4 AND c.id=$5 AND n.description IS DISTINCT FROM 'Deep research run'" +
         (client ? ' FOR SHARE OF n,s,c,m' : ''), [space, source.id, user, source.sourceId, source.chunkId])
-    : await db.query(`SELECT s.name AS title, s.text_content AS body, s.status, s.created_at::text AS stamp
+    : await db.query(`SELECT n.title AS notebook, s.name AS title, s.text_content AS body, s.status, s.created_at::text AS stamp
         FROM notebooks n JOIN sources s ON s.notebook_id=n.id` + member +
         'WHERE n.space_id=$1 AND n.id=$2 AND s.id=$4' + (client ? ' FOR SHARE OF n,s,m' : ''),
         [space, source.id, user, source.sourceId]);
@@ -79,7 +79,7 @@ export async function readCardSource(space: string, user: string, source: Source
   const revision = createHash('sha256').update(JSON.stringify([source, row.title, row.stamp, row.release_id, body])).digest('hex');
   const origin = { ...source, title: String(row.title).slice(0, 160), revision, releaseId: row.release_id ?? null,
     ...(row.locator && { locator: String(row.locator).slice(0, 160) }) };
-  return { origin, excerpt, truncated: body.length > 20000 };
+  return { origin, excerpt, truncated: body.length > 20000, ...(source.kind === 'notebook' && { notebook: String(row.notebook) }) };
 }
 
 const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });

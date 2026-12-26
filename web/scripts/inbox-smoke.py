@@ -137,6 +137,20 @@ def exercise(browser, width, owner):
                     return route.fulfill(status=503)
                 work[0]['saved'] = mark['saved']
             return route.fulfill(json=dict(saved=work[0]['saved'], seen=not work[0]['unread']))
+        if p.startswith(api + '/mcp/mine/handoffs/new/cards/'):
+            assert owner and req.method == 'GET'
+            query = parse_qs(url.query)
+            assert query['version'] == ['6']
+            if p.endswith('/1'):
+                return route.fulfill(json=dict(items=[], more=False))
+            assert p.endswith('/0')
+            if not state.get('cards_online'):
+                return route.fulfill(status=503)
+            if query['offset'] == ['6']:
+                return route.fulfill(json=dict(items=[], more=False))
+            assert query['offset'] == ['0']
+            return route.fulfill(json=dict(items=[dict(id=lab, published=True, unavailable=False,
+                title='Return <i>labels</i>')], more=True))
         if p == api + '/mcp/mine/handoffs/new/changes/0':
             assert req.method == 'GET' and parse_qs(url.query) == {'version': ['6']}
             if not state.get('compare_online'):
@@ -764,6 +778,17 @@ def exercise(browser, width, owner):
         expect(compare).to_have_count(0)
         work[0]['watch']['diff'].update(changes=['updated', None], compare=[0])
         button('Refresh').click()
+        expect(watched).to_contain_text('Couldn’t check linked cards.')
+        state['cards_online'] = True
+        watched.get_by_role('button', name='Retry check').press('Enter')
+        links = watched.get_by_role('group', name='Cards to review')
+        expect(links).to_contain_text('Published · Source changed')
+        expect(links.locator('i')).to_have_count(0)
+        expect(links.get_by_role('link', name='Return <i>labels</i>')).to_have_attribute('href', root + '/h5p/' + lab + '?preview=1')
+        links.get_by_role('button', name='Older activities').click()
+        expect(links).to_contain_text('No changes on this page.')
+        links.get_by_role('button', name='Newer activities').click()
+        expect(links).to_contain_text('Published · Source changed')
         compare.press('Enter')
         versions = page.get_by_role('dialog', name='Page changes')
         expect(versions).to_contain_text('Couldn’t load both versions.')

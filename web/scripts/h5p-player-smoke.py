@@ -72,6 +72,17 @@ def review_cards(page, studio, source, publication):
     page.reload(wait_until='domcontentloaded')
     status = studio.get_by_role('complementary', name='Card source')
     expect(status).to_contain_text('Source changed')
+    updates = status.get_by_role('button', name='Watch changes')
+    updates.press('Enter')
+    watch = page.get_by_role('dialog', name='Page updates')
+    expect(watch).to_contain_text('Couldn’t check agent access.')
+    source['ready'] = True
+    watch.get_by_role('button', name='Retry', exact=True).click()
+    expect(watch.get_by_role('button', name='Connect and watch')).to_be_enabled()
+    expect(watch).to_contain_text('can’t edit pages or approve requests')
+    assert watch.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    page.keyboard.press('Escape')
+    expect(updates).to_be_focused()
     publish = studio.get_by_role('button', name='Publish saved draft')
     publish.press('Enter')
     modal = page.get_by_role('dialog', name='Review before publishing')
@@ -120,6 +131,13 @@ def exercise(browser, mobile, role, library):
             return route.abort()
         if not url.path.startswith('/api/'):
             return route.continue_()
+        if url.path == f'/api/spaces/{space}/mcp/reading-list':
+            assert editor and source and req.method == 'GET'
+            assert parse_qs(url.query) == {'refs': ['page:' + course]}
+            if not source.get('ready'):
+                return route.fulfill(status=503)
+            return route.fulfill(json=dict(copilot='setup', mcp='enabled', clients=[],
+                sources=[dict(kind='page', id=course, approved=False)], localSearch=dict(agents=[], canConnect=True)))
         if url.path == f'/api/spaces/{space}/h5p/card-source':
             assert editor and source and req.method == 'GET'
             assert parse_qs(url.query) == {'kind': ['page'], 'id': [course]}
