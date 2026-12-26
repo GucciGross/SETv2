@@ -4,6 +4,7 @@ import { ArrowRight, ChevronDown, RefreshCw, Search } from 'lucide-react';
 import { ApiError } from '../../lib/api';
 import { useApiResource } from '../../lib/useApiResource';
 import { reuseSources } from '../../lib/readingList';
+import type { SetTask } from '../../lib/workspaceLink';
 import { canFind } from '../../lib/sourceQuestion';
 import { brief, ideas, lesson } from '../../lib/agentShortcuts';
 import { uuid } from '../../lib/utils';
@@ -31,8 +32,8 @@ export function SourceTaskLink({ spaceId, agent, className = '' }: { spaceId: st
   </Link>;
 }
 
-export default function AssignedWork({ spaceId, agent, open, startAssignment, background, customize }: {
-  background?: Background | null; customize?: () => void;
+export default function AssignedWork({ spaceId, agent, open, startAssignment, background, customize, review }: {
+  background?: Background | null; customize?: () => void; review?: SetTask;
   spaceId: string; agent: Connection; open: boolean; startAssignment?: boolean;
 }) {
   const userId = useApp(s => s.user?.id);
@@ -45,10 +46,10 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
   const pickup = agent.canPickUp ? agent.pickup : null;
   const hosted = pickup?.mode === 'set' && (!manual || agent.native);
   const { state } = useLocation();
-  const refine = startAssignment && state?.refine?.spaceId === spaceId && state.refine.agentId === agent.id &&
+  const refine = !review && startAssignment && state?.refine?.spaceId === spaceId && state.refine.agentId === agent.id &&
     typeof state.refine.requestId === 'string' ? state.refine.requestId : undefined;
   const repeatOf = state?.refine?.repeat === true ? refine : undefined;
-  const access = hosted && agent.searchIn || undefined;
+  const access = hosted && (!review || review === 'find_passages') && agent.searchIn || undefined;
   const original = useApiResource<{ items: Work[] }>(open && (access || repeatOf) && refine
     ? '/spaces/' + spaceId + '/mcp/mine/' + agent.id + '/handoffs?requestId=' + encodeURIComponent(refine) : null);
   const prior = original.data?.items.find(item => item.requestId === refine && item.agentId === agent.id &&
@@ -67,10 +68,11 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
   const actions = [...shortcuts].reverse();
   if (hosted && paths && agent.canSuggest) actions.splice(2, 0, lesson);
   if (hosted && agent.canBrief) actions.unshift(brief);
-  const watchable = refine ? [] : actions.filter(a => a.tool === 'list_my_tasks' || a === lesson || a === brief);
+  const offered = review ? actions.filter(a => a.tool === review) : actions;
+  const watchable = refine ? [] : offered.filter(a => a.tool === 'list_my_tasks' || a === lesson || a === brief);
   const allowWatch = !!(open && hosted && agent.canAssign && composing && !repeatOf && !instructions && (access || watchable.length));
   const { watching, change: follow } = useTaskFrequency(allowWatch ? pickup?.id : undefined);
-  const choices = watching ? watchable : actions;
+  const choices = watching ? watchable : offered;
   const [quick, setQuick] = useState('');
   const [due, schedule] = useState(tomorrow);
   const [busy, lock] = useState(false);
@@ -123,6 +125,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
 
   async function assign(event?: FormEvent<HTMLFormElement>, shortcut?: string, searchIn?: SearchIn) {
     event?.preventDefault();
+    if (review && (!hosted || !(searchIn ? review === 'find_passages' : offered.some(a => a.text === shortcut)))) return;
     if (searchIn && (searchIn !== scope || !canSearch)) return;
     if (watching && !searchIn && !watchable.some(a => a.text === shortcut)) return;
     if (repeatOf && (!current || !prior || searchIn || shortcut || (hosted && !pickup.provider))) return;
@@ -175,6 +178,13 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
   }
 
   if (sent) return <Navigate replace to={inbox + encodeURIComponent(sent)}/>;
+  const allTasks = review && <Link className={action} to={'/app/space/' + spaceId + '/inbox?view=agents&new=1&connection=' + agent.id}>
+    All tasks for this agent <ArrowRight size={15} aria-hidden/>
+  </Link>;
+  if (review && (!open || !hosted || (!offered.length && !access))) return <div className="mt-3">
+    <p role="alert">This agent can’t run the linked task in SET.</p>
+    {allTasks}
+  </div>;
   if (!open) return null;
   const deadline = <label className="block min-w-0 max-w-full font-medium">Due (your time)
     <input type="datetime-local" className="set-input mt-1 block min-h-11 min-w-0 max-w-full text-base font-normal"
@@ -190,7 +200,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
         <Link className={action} to={inbox + encodeURIComponent(repeatOf)}>Original assignment</Link>
       </div>
     </div>;
-  const custom = !watching && (!hosted || !!pickup.provider || !!instructions || !!repeatOf);
+  const custom = !review && !watching && (!hosted || !!pickup.provider || !!instructions || !!repeatOf);
   const showSearch = !repeatOf && agent.canAssign && composing && access && scope && !instructions;
   const ready = !busy && !(uncertain && loading) && !!userId && !!due;
   const inSearch = showSearch && quick === 'find_passages';
@@ -276,7 +286,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
           onChange={e => { resetDraft(); edit(e.target.value); }}/>
       </label>}
       {hosted && pickup.provider && instructions.trim() && <DraftChoice key={pickup.id} spaceId={spaceId} disabled={busy} onChange={resetDraft}/>}
-      {!watching && !instructions && !repeatOf && <div className="flex flex-wrap gap-x-4">
+      {!review && !watching && !instructions && !repeatOf && <div className="flex flex-wrap gap-x-4">
         {(startAssignment || hosted) && (!hosted || !!pickup.provider) && <SourceTaskLink spaceId={spaceId} agent={agent}/>}
         {!hosted && shortcuts.map(idea =>
           <button type="button" key={idea.tool} className={action} onClick={() => {
@@ -298,11 +308,12 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
           <summary className="min-h-11 cursor-pointer py-3 text-set-dim">{watching ? 'First reply due' : 'Due'} {new Date(due).toLocaleDateString()}</summary>
           {deadline}
         </details>}
-        {!watching && hosted && !pickup.provider && customize && background && background.canUseAI !== false &&
+        {!review && !watching && hosted && !pickup.provider && customize && background && background.canUseAI !== false &&
           (background.provider ? <button type="button" className={action} onClick={customize}>
             {pickup.review ? 'Review workspace AI' : 'Set up custom replies'}
           </button> : <ProviderLink spaceId={spaceId} agentId={agent.id}/>)}
-        {!watching && pickup && !agent.native && <PickupChoice pickup={pickup} manual={manual} disabled={busy}
+        {allTasks}
+        {!review && !watching && pickup && !agent.native && <PickupChoice pickup={pickup} manual={manual} disabled={busy}
           onChange={value => { resetDraft(); setManual(value); }}/>}
         {custom && <button type="submit" disabled={busy || !!(uncertain && loading) || !instructions.trim() || !due || !userId || !!(hosted && !pickup.provider)}
           className="set-btn-primary min-h-11 sm:ml-auto">

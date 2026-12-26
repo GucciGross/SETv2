@@ -132,3 +132,17 @@ it('keeps one personal Inbox filter without copying a search, watch action or as
   expect(workspaceLink(inbox + '&forAgent=wrong')).toBe(inbox);
   expect(workspaceLink(list + '&new=1')).toBe(inbox + '&new=1');
 });
+
+it('keeps a fixed task on the right connection through login, without any action arguments', () => {
+  const form = space + '/inbox?view=agents&new=1';
+  const link = form + '&connection=' + path;
+  for (const task of ['list_my_tasks', 'get_next_learning_step', 'get_agent_permissions', 'list_pages', 'prepare_my_tasks', 'find_passages']) {
+    const review = link + '&setTask=' + task;
+    expect(workspaceLink(review + '&keywords=secret&instructions=change&watch=1&send=1&pickupId=' + page)).toBe(review);
+    expect(workspaceLink(review + '&setTask=' + task)).toBe(link);
+    expect(workspaceLink(form + '&setTask=' + task)).toBe(form);
+  }
+  for (const task of ['__proto__', 'constructor', 'toString', 'create_page', 'list_pages%20', 'find_passages%26send=1']) {
+    expect(workspaceLink(link + '&setTask=' + task)).toBe(link);
+  }
+});

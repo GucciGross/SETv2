@@ -1,3 +1,4 @@
+import { getSurfaces } from '../surfaces.js';
 import { ContentError } from '../learning/editions.js';
 import {allowed,reviewable,tx} from '../operations/core.js';
 import { isSourceCardTool, sourceCardReads } from '../h5p/sourceCards.js';
@@ -50,6 +51,7 @@ const PROTOCOL_VERSION = '2025-11-25';
 const SERVER_INFO = { name: 'set', version: '2.2.0-rc.1' };
 const instructions = [
   'Start with get_agent_permissions when available. Match the workspace and installation before acting. Use prompts/list for ready-to-run tasks. Never sign in, grant access or make a decision on someone’s behalf.',
+  'For a task that should run in SET, offer the matching runInSet.tasks reviewUrl. Only the member can send it or choose updates. A link does not start work.',
   'Use only tools available to this connection. Use search_intelligence for ranked evidence, cite titles and locators, and check for conflicts.',
   procedureInstructions,
   'Use review_workspace_action for a link only. Choose procedure_update or alignment for editors and owners, procedure_review or procedure_repair for owners, and procedure_tasks for learners.',
@@ -110,6 +112,36 @@ function canTakeWork(auth: ToolAccess) {
 
 function availableStarters(auth: ToolAccess) {
   return starterPrompts(name => canRun(auth, name), canTakeWork(auth));
+}
+
+// A review link selects one built-in action for this installation. Never
+// include task text, pickup IDs, provider details or authority to submit.
+async function assignmentHints(req: FastifyRequest, auth: Connection, output: object) {
+  if (!canTakeWork(auth)) return {};
+  const hosted = 'pickupMode' in output && output.pickupMode === 'set';
+  // A Relay route may not serve the workspace UI. Keep its private origin
+  // out of tool results, including all the task-specific links.
+  const url = remoteMcp.getStore() ? null : issuerUrl(req) + '/app/space/' + auth.spaceId +
+    '/inbox?view=agents&new=1&connection=' + auth.agentId;
+  const hints = { nextAssignment: assignmentLookup, ...(url && { assignmentUrl: url }) };
+  if (!hosted) return { ...hints,
+    autoPickup: { tool: 'get_agent_inbox', arguments: { view: 'auto_pickup', installationId: auth.agentId } } };
+  if (!permitsPickup(auth, auth.scope)) return hints;
+  const titles: Record<keyof typeof shortcuts, string> = {
+    get_agent_permissions: 'Check access', prepare_my_tasks: 'Prepare my tasks', list_my_tasks: 'Prioritize my tasks',
+    get_next_learning_step: 'Next lesson', list_pages: 'Find pages',
+  };
+  const paths = canRun(auth, stepToolName) && (await getSurfaces(auth.spaceId)).paths;
+  const scope = searchScope(auth);
+  const offered = (id: string, title: string, watchable: boolean) => ({
+    id, title, watchable, ...(url && { reviewUrl: url + '&setTask=' + id }),
+  });
+  const tasks = (Object.keys(titles) as (keyof typeof shortcuts)[])
+    .filter(id => id === stepToolName ? paths : canRun(auth, id))
+    .map(id => offered(id, titles[id], id === 'prepare_my_tasks' || id === 'list_my_tasks' || id === stepToolName));
+  return { ...hints, runInSet: { requiresMemberAction: true, tasks: [
+    ...tasks, ...(scope ? [{ ...offered('find_passages', 'Find passages', true), searchIn: scope }] : []),
+  ] } };
 }
 
 // These tools are read-only. The same installation can have a narrower
@@ -197,15 +229,7 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         const result = name === 'get_agent_permissions' && output && typeof output === 'object' ? {
           ...output, workspaceId: auth.spaceId, canReceiveHandoffs: canTakeWork(auth),
           canEditPages: ['append_to_page', 'replace_page_markdown', 'update_document'].some(tool => canRun(auth, tool)),
-          ...(canTakeWork(auth) && { nextAssignment: assignmentLookup,
-            // A Relay route may not serve the workspace UI. Never disclose
-            // its private origin to the remote client.
-            ...(!remoteMcp.getStore() && { assignmentUrl: issuerUrl(req) + '/app/space/' + auth.spaceId +
-              '/inbox?view=agents&new=1&connection=' + auth.agentId }),
-            ...('pickupMode' in output && output.pickupMode === 'set' ? {} : {
-              autoPickup: { tool: 'get_agent_inbox', arguments: { view: 'auto_pickup', installationId: auth.agentId } },
-            }),
-          }),
+          ...await assignmentHints(req, auth, output),
           tasks: availableStarters(auth).map(({ name, tool, title }) => ({ name, tool, title })),
         } : output;
         const duration = Date.now() - started;

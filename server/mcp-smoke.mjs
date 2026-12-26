@@ -394,7 +394,7 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const assignmentLink = new URL(permission.assignmentUrl);
   check('permission result links to a blank form for this exact installation',
     assignmentLink.pathname === '/app/space/' + team.id + '/inbox' &&
-    assignmentLink.search === '?view=agents&new=1&connection=' + target && !assignmentLink.hash);
+    assignmentLink.search === '?view=agents&new=1&connection=' + target && !assignmentLink.hash && !permission.runInSet);
   check('read and reply accepts assignments without a content grant',
     target !== writer.id && permission.id === target && permission.scope === 'mcp:read mcp:reply' &&
     permission.canReceiveHandoffs && (await pageChoices()).some(c => c.id === target));
@@ -654,7 +654,28 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('SET answers within the reply-only scope without a running MCP client',
     delivered.state === 'completed' && delivered.backgroundRun && delivered.version === 3 &&
     delivered.reply.includes('can’t edit') && (await send(hosted)).json.result.id === hostedJob.id);
+  const offers = async () => (await narrow('get_agent_permissions')).structuredContent.runInSet;
+  const accessOnly = serverAccess.runInSet;
+  check('server task links respect the current tool policy without running a task',
+    accessOnly?.requiresMemberAction && accessOnly.tasks.length === 1 &&
+    accessOnly.tasks[0].id === 'get_agent_permissions' && !accessOnly.tasks[0].watchable);
+  const allReads = [...sourceTools, 'search_workspace', 'prepare_my_tasks', 'list_my_tasks', 'list_pages'];
+  await restrict(allReads);
+  const allOffers = (await offers()).tasks;
+  check('SET task review links target this installation and accept no instructions or pickup credentials',
+    allOffers.map(t => t.id).sort().join() === 'find_passages,get_agent_permissions,list_my_tasks,list_pages,prepare_my_tasks' &&
+    allOffers.every(t => t.reviewUrl === permission.assignmentUrl + '&setTask=' + t.id &&
+      t.watchable === ['prepare_my_tasks', 'list_my_tasks', 'find_passages'].includes(t.id)) &&
+    allOffers.find(t => t.id === 'find_passages').searchIn === 'workspace' &&
+    !JSON.stringify(allOffers).includes(onServer.id));
+  await restrict(allReads.filter(t => t !== 'search_knowledge'));
+  const pageOffers = (await offers()).tasks;
+  check('a missing notebook grant hides the task brief and limits searches to pages',
+    !pageOffers.some(t => t.id === 'prepare_my_tasks') &&
+    pageOffers.find(t => t.id === 'find_passages')?.searchIn === 'pages');
+  await restrict(sourceTools);
   await changePickup(target, false);
+  check('disabling server pickup removes all server task links', !(await offers()));
   const temp = (await http('POST', '/pages', { spaceId: team.id, title: 'Equipment return', markdown: 'Check in each item.' })).json.page;
   const ref = { ...question, requestId: crypto.randomUUID(), questionSources: [{ kind: 'page', id: temp.id }] };
   const assignedPage = (await send(ref)).json.result;

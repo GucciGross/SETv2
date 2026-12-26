@@ -16,6 +16,15 @@ function installation(q: URLSearchParams, key: string) {
 export const assignmentConnection = (q: URLSearchParams) => installation(q, 'connection');
 export const inboxAgent = (q: URLSearchParams) => installation(q, 'forAgent');
 
+// A review link can select one fixed SET action. It cannot supply keywords,
+// instructions, recipients, pickup settings or consent to future updates.
+const setTasks = ['prepare_my_tasks', 'list_my_tasks', 'get_next_learning_step', 'get_agent_permissions', 'list_pages', 'find_passages'] as const;
+export type SetTask = typeof setTasks[number];
+export function assignmentTask(q: URLSearchParams) {
+  const values = q.getAll('setTask');
+  return values.length === 1 && assignmentConnection(q) ? setTasks.find(id => id === values[0]) : undefined;
+}
+
 export function taskFragment(hash: string) {
   const match = /^#task-(0|[1-9]\d{0,8})-([a-f0-9]{32})$/.exec(hash);
   return match ? { index: Number(match[1]), revision: match[2] } : null;
@@ -58,7 +67,10 @@ export function workspaceLink(value: unknown): string | null {
     if (q.has('requestId')) return valid('requestId') && agent !== '' ? inbox + '&requestId=' + q.get('requestId') + view + scope : inbox;
     if (q.get('new') === '1') {
       const connection = assignmentConnection(q);
-      if (connection !== null) return connection ? inbox + '&new=1&connection=' + connection : inbox;
+      if (connection !== null) {
+        const task = assignmentTask(q);
+        return connection ? inbox + '&new=1&connection=' + connection + (task ? '&setTask=' + task : '') : inbox;
+      }
       return inbox + '&new=1' + (q.get('setup') === 'set' ? '&setup=set' : '');
     }
     return inbox + view + scope;

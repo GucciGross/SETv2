@@ -3,7 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Plus, RefreshCw } from 'lucide-react';
 import { accessLabel, permissionPrompt, taskRequest } from '../../lib/connectionSetup';
 import { useApp } from '../../stores/app';
-import { assignmentConnection } from '../../lib/workspaceLink';
+import { assignmentConnection, assignmentTask, type SetTask } from '../../lib/workspaceLink';
 import AgentSetup from './AgentSetup';
 import AgentPortrait from './AgentPortrait';
 import { agentLabel } from './AgentMark';
@@ -27,11 +27,12 @@ export default function AgentWizard(props: Props) {
   const connection = props.startAssignment ? assignmentConnection(params) : null;
   const target = connection !== null ? 'connection' : props.startAssignment && setup === 'set' ? 'set'
     : !props.startAssignment && !params.has('assigned') && setup === 'app' ? 'app' : undefined;
-  return <Wizard key={connection ?? target ?? 'all'} {...props} target={target} connection={connection}/>;
+  const review = connection ? assignmentTask(params) : undefined;
+  return <Wizard key={(connection ?? target ?? 'all') + (review ?? '')} {...props} target={target} connection={connection} review={review}/>;
 }
 
-function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, target, connection }: Props & {
-  target?: 'set' | 'app' | 'connection'; connection: string | null;
+function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, target, connection, review }: Props & {
+  target?: 'set' | 'app' | 'connection'; connection: string | null; review?: SetTask;
 }) {
   const { data, error, loading, reload } = list;
   const paths = useApp(s => s.surfaces.paths);
@@ -154,7 +155,7 @@ function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, ta
             else { watch(0); reload(); }
           }}
           portrait={<AgentPortrait agent={agent} spaceId={spaceId} list={list}/>}
-          refresh={single ? refresh : undefined} showWork={agent.id === assigned} startAssignment={startAssignment} linked={linked}/>}
+          refresh={single ? refresh : undefined} showWork={agent.id === assigned} startAssignment={startAssignment} linked={linked} review={review}/>}
       </div>}
       {!linked && target !== 'set' && data && !unavailable && (adding || agents.length > 0) && <div className="mt-2 flex flex-wrap items-center gap-x-6 border-t border-set-border pt-2">
         {!target && canEdit && !adding && agent && !agents.some(a => a.native) && agent.policy !== 'paused' && accessLabel(agent.mcpScope) === 'Read only' &&
@@ -172,10 +173,10 @@ function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, ta
   </>;
 }
 
-function Connected({ agent, spaceId, paths, follow, showWork, refresh, portrait, startAssignment, saved, background, linked }: {
+function Connected({ agent, spaceId, paths, follow, showWork, refresh, portrait, startAssignment, saved, background, linked, review }: {
   background?: Background | null;
   saved: (pickup: Pickup | null) => void;
-  showWork: boolean; refresh?: ReactNode; portrait: ReactNode; startAssignment: boolean; linked: boolean;
+  showWork: boolean; refresh?: ReactNode; portrait: ReactNode; startAssignment: boolean; linked: boolean; review?: SetTask;
   agent: Connection; spaceId: string; paths: boolean; follow: () => void;
 }) {
   const [chosen, choose] = useState('');
@@ -229,7 +230,7 @@ function Connected({ agent, spaceId, paths, follow, showWork, refresh, portrait,
     </AgentDesk>
     {paused ? <p role="status">Paused. Ask a workspace owner to resume this agent.</p> : control}
     {!paused && !agent.canPickUp && !agent.pickup && <p role="status">Check agent access with a workspace owner.</p>}
-    {hasWork && <AssignedWork spaceId={spaceId} agent={agent} background={background} customize={open ? undefined : customize} open startAssignment={startAssignment}/>}
+    {hasWork && <AssignedWork spaceId={spaceId} agent={agent} background={background} review={review} customize={open ? undefined : customize} open startAssignment={startAssignment}/>}
   </>;
 
   return <>
@@ -267,12 +268,12 @@ function Connected({ agent, spaceId, paths, follow, showWork, refresh, portrait,
         {work ? agent.hasAssignments ? 'Assigned work' : 'Assign work' : 'Quick task'}
       </button>)}
     </div>}
-    {showTask && !workOpen && <SourceTaskLink spaceId={spaceId} agent={agent} className="mt-2 sm:ml-4"/>}
+    {!review && showTask && !workOpen && <SourceTaskLink spaceId={spaceId} agent={agent} className="mt-2 sm:ml-4"/>}
     {startAssignment && !agent.canAssign && !paused && <p className="mt-3 font-medium">
       {accessLabel(agent.mcpScope) === 'Read only' ? 'Assignments need reply access. Choose an agent with Read and reply or set up replies.'
         : 'This installation can’t receive assignments. Check its access or choose another agent.'}
     </p>}
-    {hasWork && <AssignedWork spaceId={spaceId} agent={agent} background={background} customize={open ? undefined : customize} open={workOpen} startAssignment={startAssignment}/>}
+    {hasWork && <AssignedWork spaceId={spaceId} agent={agent} background={background} review={review} customize={open ? undefined : customize} open={workOpen} startAssignment={startAssignment}/>}
     {!startAssignment && !workOpen && showTask && tasks.length > 0 && <div className="mt-4">
       <label className="block font-semibold">Agent task
         <select className="set-input mt-1 block min-h-11 w-full text-base font-normal" value={task?.name ?? ''}

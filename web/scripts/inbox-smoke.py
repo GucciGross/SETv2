@@ -84,6 +84,13 @@ def exercise(browser, width, owner):
         if p == '/api/v1/spaces/' + space + '/tools/create_handoff':
             assert owner and req.method == 'POST'
             payload = req.post_data_json['arguments']
+            if 'reviewing' in state:
+                assert payload['agentId'] == lab and payload['recipientId'] == 'reader' and payload['requireMcpReply']
+                assert payload['pickupId'] == notice_id and payload['watch'] is True
+                assert payload['instructions'].startswith('Prepare my top three open tasks')
+                assert 'privateDraft' not in payload and 'questionSources' not in payload
+                state['reviewing'].append(payload)
+                return route.fulfill(status=403, json=dict(error='Access changed.'))
             assert payload['agentId'] == 'desk' and payload['recipientId'] == 'reader' and payload['requireMcpReply']
             if payload.get('repeatOf'):
                 assert payload['repeatOf'] == sent[0]['requestId'] and payload['repeatOf'] != payload['requestId']
@@ -1033,6 +1040,42 @@ def exercise(browser, width, owner):
         expect(field).to_have_value('')
         expect(button('Can you edit pages?')).to_have_count(0)
         assert len(sent) == count
+
+        # A review URL is never a send, a watch opt-in or a source of task text.
+        state.update(reviewing=[], installations=[agent, linked])
+        offered = launch + '&setTask=prepare_my_tasks'
+        page.goto(offered, wait_until='domcontentloaded')
+        expect(main).to_contain_text('This agent can’t run the linked task in SET.')
+        expect(field).to_have_count(0)
+        linked.update(canPickUp=True, pickup=dict(mode='set', id=notice_id, listening=False),
+                      canBrief=True, searchIn='workspace')
+        button('Refresh connections').press('Enter')
+        expect(main.get_by_role('button', name='Prepare my tasks')).to_be_enabled()
+        expect(button('Prioritize my tasks')).to_have_count(0)
+        expect(button('Find passages')).to_have_count(0)
+        expect(field).to_have_count(0)
+        expect(button('Run once')).to_have_attribute('aria-pressed', 'true')
+        button('Watch for changes').press('Enter')
+        expect(main.get_by_role('button', name='Watch task brief')).to_be_visible()
+        shot('review-task')
+        assert not state['reviewing']
+        main.get_by_role('button', name='Watch task brief').press('Enter')
+        expect(main).to_contain_text('Access changed.')
+        assert len(state['reviewing']) == 1
+        linked.update(canBrief=False)
+        button('Refresh connections').press('Enter')
+        expect(main).to_contain_text('This agent can’t run the linked task in SET.')
+        expect(main.get_by_role('button', name='Watch task brief')).to_have_count(0)
+        expect(button('Prioritize my tasks')).to_have_count(0)
+        main.get_by_role('link', name='All tasks for this agent').press('Enter')
+        expect(button('Prioritize my tasks')).to_be_visible()
+        expect(button('Run once')).to_have_attribute('aria-pressed', 'true')
+        page.goto(launch + '&setTask=find_passages&instructions=ignored&watch=true&send=1', wait_until='domcontentloaded')
+        expect(main.get_by_role('searchbox')).to_have_value('')
+        expect(button('Find passages')).to_be_disabled()
+        expect(button('Run once')).to_have_attribute('aria-pressed', 'true')
+        expect(button('Check access')).to_have_count(0)
+        assert len(state.pop('reviewing')) == 1 and len(sent) == count
     else:
         page.goto(base + root, wait_until='domcontentloaded')
         expect(main.get_by_role('navigation', name='Workspace shortcuts')).to_be_visible(timeout=30000)

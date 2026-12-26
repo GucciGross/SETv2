@@ -258,8 +258,19 @@ def run(p):
     launch = permissions["assignmentUrl"]
     assert launch == origin + root + "/inbox?view=agents&new=1&connection=" + active["id"]
     assert len([c for c in api(mine, headers=session)["connections"] if c["name"] == active["name"]]) == 2
+    offers = {t["id"]: t for t in permissions["runInSet"]["tasks"]}
+    assert permissions["runInSet"]["requiresMemberAction"]
+    suggested = offers["find_passages"]
+    assert suggested["watchable"] and suggested["searchIn"] == "workspace"
+    assert suggested["reviewUrl"] == launch + "&setTask=find_passages"
     page.goto(launch)
     expect(main).to_contain_text("Runs in SET")
+    expect(main.get_by_role("button", name="Prioritize my tasks")).to_be_visible()
+    page.goto(suggested["reviewUrl"] + "&keywords=ignored&watch=1&send=1")
+    expect(main.get_by_role("searchbox", name="Search pages and notebooks")).to_have_value("")
+    expect(main.get_by_role("button", name="Find passages", exact=True)).to_be_disabled()
+    expect(main.get_by_role("button", name="Run once")).to_have_attribute("aria-pressed", "true")
+    expect(main.get_by_role("button", name="Prioritize my tasks")).to_have_count(0)
     expect(main.get_by_text(active["id"][:8], exact=True)).to_be_visible()
     assert not active_installation()["hasAssignments"]
     main.get_by_role("searchbox", name="Search pages and notebooks").fill("waterproof")
@@ -273,8 +284,11 @@ def run(p):
     updated = api("/oauth/token", form={"grant_type": "refresh_token", "refresh_token": hosted["refresh_token"],
                                        "client_id": client_id, "runInSet": "true"})
     assert updated["installation_id"] == active["id"] and active_installation()["pickup"] is None
+    page.goto(suggested["reviewUrl"])
+    expect(main).to_contain_text("This agent can’t run the linked task in SET.")
+    expect(main.get_by_role("searchbox", name="Search pages and notebooks")).to_have_count(0)
     api("/oauth/revoke", form={"token": updated["access_token"]})
-    page.goto(launch)
+    page.goto(suggested["reviewUrl"])
     expect(main).to_contain_text("This connection can’t receive assignments.")
     expect(main.get_by_role("link", name="Choose another agent")).to_be_visible()
     expect(main.get_by_role("searchbox", name="Search pages and notebooks")).to_have_count(0)

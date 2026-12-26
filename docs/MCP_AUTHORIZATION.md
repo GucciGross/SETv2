@@ -37,6 +37,10 @@ For manual setup, choose the app under **Setup method** and select **Access → 
 
 For eligible direct connections, `get_agent_permissions` returns `assignmentUrl`. It opens a blank form for that installation, even if two apps have the same name. Sign in with the account you used to connect it. If access changed, choose another agent.
 
+With **Run in SET**, the app can offer a specific task. Look in `get_agent_permissions` under `runInSet.tasks`. Each entry has an `id`, a `title` and a `watchable` flag. A passage search also lists its `searchIn` scope. Use the supplied `reviewUrl` when available. Keep it in the signed-in member’s private session. Relay omits local links.
+
+The link opens the task for review. It carries no instructions, keywords or permission to send. Enter any search terms in SET. Select **Watch for changes** if you want updates, then select the task. If it’s unavailable, use **All tasks for this agent** or refresh the connection.
+
 The client can request `mcp:read mcp:reply` or omit the scope. Check the actual grant and `canReceiveHandoffs` in `get_agent_permissions`. A reply grant adds only `accept_handoff`, `decline_handoff` and `complete_handoff` for this installation. It cannot create or cancel assignments.
 
 If the option is missing, check the workspace role and the scopes at the direct SET address. Relay supports read or write access. Use the direct address for replies without general writes.
