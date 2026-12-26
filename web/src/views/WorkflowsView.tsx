@@ -19,7 +19,10 @@ export default function WorkflowsView() {
   if (!space || !user) return null;
   const agent = canAskAcrossSources(space);
   const allowed = sectionsFor(space, paths);
-  return <Workflows key={[user, spaceId, ...allowed, agent].join(':')} user={user} space={space.id} allowed={allowed} agent={agent}/>;
+  // Learning Paths can finish loading after a member starts a question.
+  // Only the plan depends on those options. Reset both on an access change.
+  const session = [user, spaceId, space.role, agent, ...(space.permissions ?? [])].join(':');
+  return <Workflows key={session} user={user} space={space.id} allowed={allowed} agent={agent}/>;
 }
 
 function Workflows({ user, space, allowed, agent }: { user: string; space: string; allowed: Section[]; agent: boolean }) {
@@ -46,7 +49,7 @@ function Workflows({ user, space, allowed, agent }: { user: string; space: strin
         onClick={() => { if (!handoff) ask(pages ?? []); }}><Bot size={17} aria-hidden/>Ask across sources</button>
     </div>}
     <div hidden={handoff} className="mt-5">
-      <PlanBuilder user={user} active={!handoff} space={space} storageKey={'set-plan:' + user + ':' + space} allowed={allowed} ask={agent ? ask : undefined}/>
+      <PlanBuilder key={allowed.join(':')} user={user} active={!handoff} space={space} storageKey={'set-plan:' + user + ':' + space} allowed={allowed} ask={agent ? ask : undefined}/>
     </div>
     {agent && (pages || handoff) && <div hidden={!handoff}>
       <AgentReadingList key={pages?.join(',') ?? ''} active={handoff} spaceId={space} initialPages={pages ?? []}/>

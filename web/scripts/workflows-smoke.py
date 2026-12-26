@@ -46,7 +46,7 @@ def exercise(browser, width, fixture):
             return route.continue_()
         requests.append(p)
         if p == api + '/mcp/reading-lists':
-            assert fixture
+            assert fixture or state.get('authorized')
             if req.method == 'GET':
                 return route.fulfill(json=saved_lists)
             assert req.method == 'PUT'
@@ -138,7 +138,7 @@ def exercise(browser, width, fixture):
             return route.fulfill(json=dict(copilot='workspace', clients=['Lab assistant'], assignees=agents, mcp='enabled', sources=checked, practice=True))
         return route.fulfill(json=dict(user=dict(id='member', name='Casey', email='member@example.invalid',
             onboarding=dict(welcomed=True)), spaces=[dict(id=space, name='Robotics lab', role='viewer', kind='team',
-            permissions=[])], settings=dict(surfaces=dict(paths=True)), pages=pages,
+            permissions=['mcpUse'] if state.get('authorized') else [])], settings=dict(surfaces=dict(paths=True)), pages=pages,
             notebooks=[dict(id=book, title='Bench test notes', source_count=2, chunk_count=1)],
             tasks=[], paths=[], subjects=[], activities=[], notifications=[], databases=[], providers=[], presets=[],
             available=False, agents=dict(set_guide={})))
@@ -311,6 +311,29 @@ def exercise(browser, width, fixture):
         expect(main).not_to_contain_text('Build a rover')
         assert len(pins) == 3
         shot('pinned-plan')
+
+        # A late workspace setting changes plan options while the member
+        # is already editing a source question. Preserve the independent form.
+        state['authorized'] = True
+        waiting = []
+        page.route('**' + api + '/settings', lambda route: waiting.append(route))
+        page.goto(base + root + '/workflows?view=agent', wait_until='domcontentloaded')
+        button('Drive train assembly').click()
+        topic = main.get_by_role('textbox', name='What should the agent look for?', exact=False)
+        topic.fill('Check the axle length')
+        button('Saved lists').press('Enter')
+        shelf = page.get_by_role('dialog', name='Saved lists')
+        expect(shelf).to_contain_text('No saved lists')
+        assert waiting
+        page.unroute('**' + api + '/settings')
+        for route in waiting:
+            route.fulfill(json=dict(settings=dict(surfaces=dict(paths=True))))
+        expect(page.locator('a[href="' + root + '/paths"]').first).to_be_attached()
+        expect(shelf).to_be_visible()
+        page.keyboard.press('Escape')
+        expect(topic).to_have_value('Check the axle length')
+        expect(main).to_contain_text('1 of 5 selected')
+        assert not previews and not sent
     assert not errors, errors
     assert not writes, writes
     page.close()
