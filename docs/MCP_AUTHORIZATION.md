@@ -55,7 +55,7 @@ For an existing MCP installation, select it under **Connections → Agents**. Op
 
 In **Inbox → Agent work**, open a reply from **Run in SET**. Choose **Watch search**, **Watch priorities** or **Watch next lesson**. You can watch a search with no matches. A search limited to selected pages or notebooks keeps that selection.
 
-SET checks each watch about once a minute while the server is running. A change to the top five matches, top three priorities or next learning step adds an unread reply. Older replies stay in place. A change outside the results may leave the list unchanged. Always check **My Tasks** for procedure updates.
+SET checks each watch about once a minute while the server is running. A change to the top five matches, top three priorities or next learning step adds an unread reply. Open **Previous reply** to compare results. A match marked **Updated** comes from a changed passage or page. A new deadline or the next lesson in the same course can change a priority. Items can drop out of the list when others move up. Always check **My Tasks** for procedure updates.
 
 Open **Watching** to see the latest reply for each watch. Use **Check now** to refresh early or **Stop watching** to end updates. Each agent can watch up to five requests. These checks run locally without a model or desktop listener. You cannot watch a custom AI request.
 

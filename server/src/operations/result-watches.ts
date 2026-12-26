@@ -8,7 +8,7 @@ import { bindQuestionSources } from '../mcp/question-sources.js';
 import { shortcutReply } from './background-replies.js';
 import { fail, hash, id, tx, version } from './core.js';
 import { findPassages } from './passages.js';
-import { canWatch, changedReply, watchPlan, type WatchAccess, type WatchSource } from './watch-plan.js';
+import { canWatch, replyChanges, watchPlan, type WatchAccess, type WatchSource } from './watch-plan.js';
 
 export const watchChange = z.object({
   version, previous: id.nullable(), enabled: z.boolean(), pickupId: id,
@@ -138,7 +138,8 @@ export async function checkWatch(request?: Check) {
   const reply = plan.shortcut === 'find_passages'
     ? await findPassages(job.space, job.detail.searchIn!, job.detail.instructions, plan.refs)
     : await shortcutReply(plan.shortcut, job.space, job.user, { ...job, scope: 'mcp:read' });
-  const changed = changedReply(plan, job.note, reply);
+  const changes = replyChanges(plan, job.note, reply);
+  const changed = !!changes;
   const sources = changed && plan.refs.length ? await bindQuestionSources(job.space, plan.refs) : null;
   return tx(async db => {
     const live = await current(lease, db);
@@ -153,7 +154,8 @@ export async function checkWatch(request?: Check) {
       // New delivery, never a new assignment waiting for another agent.
       // Retain selected IDs even when a source went away. An empty selection
       // must never become an unrestricted workspace search.
-      const detail = { ...job.detail, ...sources, results: reply.results };
+      const detail = { ...job.detail, ...sources, results: reply.results,
+        watchDiff: { ...changes, previousRequest: job.requestId } };
       const { rows: [result] } = await db.query<{ id: string }>(
         `INSERT INTO agent_work(space_id,sponsor,recipient,kind,agent,summary,detail,state,request_id,fingerprint,
            pickup_id,picked_at,background_run,watch_root)

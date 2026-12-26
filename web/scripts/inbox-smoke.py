@@ -609,6 +609,32 @@ def exercise(browser, width, owner):
         button('Stop watching').press('Enter')
         expect(button('Watch search')).to_be_visible()
         assert state['checks'] == 2
+        previous_link = main.get_by_role('link', name='Previous reply')
+        expect(previous_link).to_have_count(0)
+        work[0]['watch']['diff'] = dict(kind='passages', changes=['new', 'updated', 'new'],
+                                       gone=1, previousRequest=other)
+        work[0].update(watchUpdate=True, reply='Found three passages.', results=dict(tool='find_passages', hits=[
+            dict(kind='page', id=notice_id, title='Intake', excerpt='Keep supplies dry.'),
+            dict(kind='notebook', id=other, title='Lab notes', sourceId=lab, source='Desk', excerpt='Store supplies.'),
+            dict(kind='page', unavailable=True)]))
+        button('Refresh').click()
+        expect(previous_link).to_have_attribute('href', root + '/inbox?view=agents&requestId=' + other)
+        expect(main).to_contain_text('2 new · 1 updated · 1 no longer listed')
+        expect(passages.get_by_text('New match', exact=True)).to_have_count(1)
+        expect(passages.get_by_text('Updated', exact=True)).to_have_count(1)
+        expect(passages.get_by_role('link')).to_have_count(2)
+        shot('watch-changes')
+        work[0]['watch']['diff'] = dict(kind='priorities', changes=[None, 'different'], fewer=1, previousRequest=other)
+        work[0].update(searchIn=None, reply='Review your priorities.', results=dict(tool='list_my_tasks',
+            priorities=[None, dict(kind='page', id=lab, title='Count the books', page='Shift', index=2, due=None)]))
+        button('Refresh').click()
+        expect(main).to_contain_text('1 new or updated · 1 fewer')
+        expect(main.get_by_role('list', name='Task priorities')).to_contain_text('New or updated')
+        work[0]['watch']['diff'] = dict(kind='lesson', step='none', previousRequest=other)
+        work[0].update(reply='No lesson due.', results=dict(tool='get_next_learning_step', current=None))
+        button('Refresh').click()
+        expect(main).to_contain_text('No next step in this update')
+        work[0].update(watchUpdate=False)
         # Quotes are a server-only branch. Plain reply text or external
         # result metadata can never create a quote link or a watch.
         work[0].update(version=7, searchIn=None, watch=None, backgroundRun=False, instructions='Where do supplies go?',

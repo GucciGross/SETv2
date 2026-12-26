@@ -9,13 +9,18 @@ export const states = {
 };
 export type SearchIn = 'workspace' | 'pages' | 'notebooks';
 export type Passage = Selection & { source?: string; locator?: string; excerpt?: string };
+export type WatchDiff = { previousRequest: string } & (
+  | { kind: 'passages'; changes: ('new' | 'updated' | null)[]; gone: number }
+  | { kind: 'priorities'; changes: ('different' | null)[]; fewer: number }
+  | { kind: 'lesson'; step: 'next' | 'details' | 'none' }
+);
 export type Work = {
   id: string; requestId: string; summary: string; instructions: string; dueAt: string;
   agentId: string; queueId?: string;
   unread?: boolean; saved?: boolean; attention?: boolean; overdue?: boolean;
   searchIn?: SearchIn | null;
   watching?: boolean; watchUpdate?: boolean;
-  watch?: { enabled: boolean; generation: string | null; pickupId: string; checkedAt: string | null; latestRequest: string | null };
+  watch?: { enabled: boolean; generation: string | null; pickupId: string; checkedAt: string | null; latestRequest: string | null; diff?: WatchDiff };
   replyDraft?: { id: string | null; exists: boolean; published: boolean } | null;
   pickup?: 'queued' | 'waiting' | 'picked' | 'background' | 'interrupted' | null;
   native?: boolean; backgroundRun?: boolean; queueInSet?: boolean; queueProvider?: string | null;

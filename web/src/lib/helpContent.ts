@@ -102,6 +102,8 @@ In **Inbox → Agent work**, search by title or agent. **Needs attention** shows
 
 **Create private draft** opens an editable copy. **Original reply** takes you back to the assignment. Use **Review & share** when you’re ready to publish.
 
+Watch updates flag new or changed matches. **Previous reply** opens the earlier results. SET hides passages that have changed or are no longer available.
+
 **New question** reuses the selected sources. If a page changed or a source is unavailable, choose the sources again.
 
 To preview one request, choose **Quick task → Find my next assignment**. The agent sees its own work in progress first, then the nearest deadline. The lookup leaves the request unchanged.

@@ -896,7 +896,7 @@ export async function mcpRoutes(app: FastifyInstance) {
       `SELECT ${summaryColumns},
               w.detail->>'instructions' AS instructions, w.detail->'results' AS results, w.detail->>'searchIn' AS "searchIn",
               a.pickup_mode, a.pickup_provider, a.pickup_id, w.detail->'sources' AS attachments,
-              f.enabled AS followed, f.generation, f.checked_at AS "checkedAt",
+              f.enabled AS followed, f.generation, f.checked_at AS "checkedAt", w.detail->'watchDiff' AS diff,
               (SELECT last.request_id FROM agent_work last WHERE f.enabled AND last.id=f.latest_id
                 AND last.space_id=w.space_id AND last.sponsor=w.sponsor AND last.agent=w.agent) AS "latestRequest",
               CASE WHEN w.background_run AND w.state='pending' THEN 'interrupted'
@@ -945,7 +945,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     return {
       items: visible.map(({ grants, policy, allowed_tools, review_tools, instructions, reply, refs, versions,
         pickup, queueId, results, pickup_mode, pickup_provider, pickup_id, attachments,
-        followed, generation, checkedAt, latestRequest, ...work }) => {
+        followed, generation, checkedAt, latestRequest, diff, ...work }) => {
         const agent = { policy, allowed_tools, review_tools };
         const canAssign = !!(config.mcpEnabled && role && grants?.some((scope: string) =>
           canTakeWork({ role, scope, ...agent })));
@@ -958,13 +958,15 @@ export async function mcpRoutes(app: FastifyInstance) {
         const watch = canPickUp && work.backgroundRun && work.state === 'completed'
           ? watchPlan({ instructions, sources: attachments, questionSources: refs, searchIn: work.searchIn ?? undefined, results })
           : undefined;
+        const canCompare = watch && canWatch({ ...agent, grants, pickup_mode, pickup_id }, watch);
         const found = passages.get(work.id);
         const showReply = !(work.state === 'pending' && !work.backgroundRun || work.state === 'cancelled' && work.backgroundRun);
         const canCopy = !work.searchIn || work.replyDraft?.exists || found?.hits.some(hit => !('unavailable' in hit));
         return {
           ...work, instructions, links,
-          ...(role && pickup_id && (followed || watch && canWatch({ ...agent, grants, pickup_mode, pickup_id }, watch)) && {
-            watch: { enabled: !!followed, generation, pickupId: pickup_id, checkedAt, latestRequest },
+          ...(role && pickup_id && (followed || canCompare) && {
+            watch: { enabled: !!followed, generation, pickupId: pickup_id, checkedAt, latestRequest,
+              ...(work.watchUpdate && canCompare && diff && { diff }) },
           }),
           results: found
             ? { ...found, practice: sourceRound(found.hits) }

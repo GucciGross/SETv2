@@ -2,13 +2,18 @@ import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { dueInfo } from '../../lib/learningCalendar';
 import type { taskTargets } from '../../lib/taskTargets';
+import type { WatchDiff } from './useAssignments';
+import { ChangeMark } from './WatchChanges';
 
 type Tasks = NonNullable<ReturnType<typeof taskTargets>>;
 
-export default function TaskPriorities({ tasks }: { tasks: Tasks }) {
+export default function TaskPriorities({ tasks, changes }: {
+  tasks: Tasks; changes?: Extract<WatchDiff, { kind: 'priorities' }>['changes'];
+}) {
   return <>
     <ol aria-label="Task priorities" className="divide-y divide-set-border" aria-live="polite">
-      {tasks.filter(item => item !== null).map((item, index) => {
+      {tasks.map((item, index) => {
+        if (!item) return null;
         const date = item.due ? dueInfo(item.due, true) : undefined;
         const detail = item.kind === 'page' ? item.page :
           [item.kind === 'edition' && 'Edition ' + item.number, item.lesson || 'Learning path'].filter(Boolean).join(' · ');
@@ -18,6 +23,7 @@ export default function TaskPriorities({ tasks }: { tasks: Tasks }) {
               {index + 1}
             </span>
             <span className="min-w-0 flex-1">
+              <ChangeMark value={changes?.[index]}/>
               <span className="block font-semibold underline-offset-4 group-hover:underline">{item.title || 'Untitled'}</span>
               <span className="text-set-dim">{detail}</span>
               {date && <time className={date.overdue ? 'block text-set-err' : 'block text-set-dim'}

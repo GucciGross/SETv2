@@ -35,11 +35,35 @@ export function canWatch(agent: WatchAccess, plan: WatchPlan) {
     plan.tools.every(tool => allowed(agent, tool, true));
 }
 
-// Compare ordered, structured references. PostgreSQL jsonb can reorder
-// object keys. Only a lesson's label and deadline aren't in the references.
-export function changedReply(plan: WatchPlan, previous: string, reply: { note: string; results?: unknown }) {
+// Only save positions and counts, never an earlier title, excerpt, URL or
+// task key. The previous reply goes through normal access checks when opened.
+export function replyChanges(plan: WatchPlan, previous: string, reply: { note: string; results?: unknown }) {
+  const before = plan.result;
   const next = supported.parse(reply.results);
-  if (next.tool !== plan.shortcut) throw new Error('Unexpected watch result.');
-  return JSON.stringify(plan.result) !== JSON.stringify(next) ||
-    (next.tool === 'get_next_learning_step' && previous !== reply.note);
+  if (next.tool !== before.tool) throw new Error('Unexpected watch result.');
+  // Comparing parsed values avoids differences in JSONB property order.
+  if (JSON.stringify(before) === JSON.stringify(next) &&
+      (next.tool !== 'get_next_learning_step' || previous === reply.note)) return null;
+
+  if (next.tool === 'find_passages' && before.tool === next.tool) {
+    const key = (hit: typeof next.hits[number]) => hit.kind + '/' + hit.id;
+    const prior = new Map(before.hits.map(hit => [key(hit), hit]));
+    const changes = next.hits.map(hit => {
+      const old = prior.get(key(hit));
+      if (!old) return 'new';
+      return old.revision === hit.revision && old.start === hit.start ? null : 'updated';
+    });
+    const gone = before.hits.filter(old => !next.hits.some(hit => key(hit) === key(old))).length;
+    return { kind: 'passages', changes, gone };
+  }
+  if (next.tool === 'list_my_tasks' && before.tool === next.tool) {
+    // A task key includes the due date and next step. Never infer completion
+    // or removal just because something fell out of the top three.
+    return { kind: 'priorities', changes: next.keys.map(k => before.keys.includes(k) ? null : 'different'),
+      fewer: Math.max(0, before.keys.length - next.keys.length) };
+  }
+  if (next.tool === 'get_next_learning_step' && before.tool === next.tool) {
+    return { kind: 'lesson', step: before.stepUrl === next.stepUrl ? 'details' : next.stepUrl ? 'next' : 'none' };
+  }
+  throw new Error('Unexpected watch result.');
 }

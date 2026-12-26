@@ -3,9 +3,11 @@ import { ArrowRight, BookOpen, FileText, ScanText } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { selectionPath } from '../../lib/sourceQuestion';
 import PassageReader, { HighlightTerms } from './PassageReader';
-import type { Passage } from './useAssignments';
+import type { Passage, WatchDiff } from './useAssignments';
+import { ChangeMark } from './WatchChanges';
 
-export default function PassageList({ hits, spaceId, query, workId, version, refresh }: {
+export default function PassageList({ hits, spaceId, query, workId, version, refresh, changes }: {
+  changes?: Extract<WatchDiff, { kind: 'passages' }>['changes'];
   hits: Passage[]; spaceId: string; query?: string; workId: string; version: number; refresh: () => void;
 }) {
   const [selected, select] = useState<number>();
@@ -20,6 +22,7 @@ export default function PassageList({ hits, spaceId, query, workId, version, ref
       if (hit.unavailable || !path) return <li key={i} className="py-3 text-set-dim">Source changed or unavailable.</li>;
       const Icon = hit.kind === 'page' ? FileText : BookOpen;
       return <li key={i} className="pt-1">
+        <ChangeMark value={changes?.[i]}/>
         <Link to={path} className="group flex min-h-11 items-center gap-2 py-1 font-semibold text-set-accent">
           <Icon size={17} className="shrink-0" aria-hidden/>
           <span className="group-hover:underline">

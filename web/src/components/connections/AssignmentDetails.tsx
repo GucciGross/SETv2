@@ -15,6 +15,7 @@ import { active, type Work } from './useAssignments';
 import Snippet from './Snippet';
 import PassageList from './PassageList';
 import WatchResult from './WatchResult';
+import { WatchChanges } from './WatchChanges';
 import { VisibleReply } from './WorkMarks';
 import SelectedSources from './SelectedSources';
 import LearningStepLink from '../LearningStepLink';
@@ -66,6 +67,7 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
   const practice = item.backgroundRun && results?.tool === 'find_passages' && Array.isArray(results.practice) &&
     results.practice.length ? results : undefined;
   const cards = cardTargets(spaceId, item).length > 0;
+  const diff = item.watchUpdate && item.backgroundRun ? item.watch?.diff : undefined;
   const hasText = !item.searchIn || passages?.some(hit => !hit.unavailable);
   const lesson = results?.tool === 'get_next_learning_step';
   const current = lesson && results.current;
@@ -85,9 +87,11 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
         <span aria-live="polite">{status === 'copied' ? 'Copied' : 'Copy reply'}</span>
       </button>}
     </div>
+    {diff && <WatchChanges spaceId={spaceId} diff={diff}/>}
     {spaceId && (current || pages?.length || passages?.length || priorities?.length) ? <>
-      {!!priorities?.length && <TaskPriorities tasks={priorities}/>}
+      {!!priorities?.length && <TaskPriorities tasks={priorities} changes={diff?.kind === 'priorities' ? diff.changes : undefined}/>}
       {!!passages?.length && <PassageList hits={passages} spaceId={spaceId} query={item.instructions}
+        changes={diff?.kind === 'passages' ? diff.changes : undefined}
         workId={item.id} version={item.version} refresh={refresh}/>}
       {current && <LearningStepLink spaceId={spaceId} result={current}/>}
       {(current || !!priorities?.length) && <>

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { shortcuts } from '../src/operations/background-access.js';
 import { watchChange } from '../src/operations/result-watches.js';
-import { canWatch, changedReply, watchPlan } from '../src/operations/watch-plan.js';
+import { canWatch, replyChanges, watchPlan } from '../src/operations/watch-plan.js';
 
 const search = { instructions: 'cart', searchIn: 'pages' as const,
   results: { tool: 'find_passages', scope: 'pages', hits: [] } };
@@ -38,11 +38,36 @@ test('the same selection is one watch, changed sources and new priorities produc
   const hit = { start: 3, kind: 'page', id: refs[0].id, revision: '1' };
   const hits = (v: string) => ({ tool: 'find_passages', scope: 'pages', hits: [{ ...hit, revision: v }] });
   const first = watchPlan({ ...search, results: hits('1') })!;
-  assert.ok(!changedReply(first, 'One', { note: 'One match', results: hits('1') }));
-  assert.ok(changedReply(first, 'One', { note: 'One', results: hits('2') }));
-  assert.ok(changedReply(first, 'One', { note: 'None', results: search.results }));
-  assert.ok(changedReply(watchPlan(task)!, '', { note: 'One', results: { tool: 'list_my_tasks', keys: ['a'.repeat(64)] } }));
+  assert.ok(!replyChanges(first, 'One', { note: 'One match', results: hits('1') }));
+  assert.ok(replyChanges(first, 'One', { note: 'One', results: hits('2') }));
+  assert.ok(replyChanges(first, 'One', { note: 'None', results: search.results }));
+  assert.ok(replyChanges(watchPlan(task)!, '', { note: 'One', results: { tool: 'list_my_tasks', keys: ['a'.repeat(64)] } }));
   const lesson = { instructions: shortcuts.get_next_learning_step, results: { tool: 'get_next_learning_step', stepUrl: null } };
-  assert.ok(changedReply(watchPlan(lesson)!, 'No lesson', { note: '2 reviews', results: lesson.results }));
-  assert.throws(() => changedReply(first, 'One', { note: 'No lesson', results: lesson.results }));
+  assert.ok(replyChanges(watchPlan(lesson)!, 'No lesson', { note: '2 reviews', results: lesson.results }));
+  assert.throws(() => replyChanges(first, 'One', { note: 'No lesson', results: lesson.results }));
+});
+
+test('watch comparisons identify changed positions without copying prior content or claiming a deletion', () => {
+  const hit = { kind: 'page', id: randomUUID(), start: 1, revision: 'older' };
+  const second = { ...hit, id: randomUUID() };
+  const result = (hits: unknown[]) => ({ tool: 'find_passages', scope: 'pages', hits });
+  const plan = watchPlan({ ...search, results: result([hit, second]) })!;
+  const compare = (hits: unknown[]) => replyChanges(plan, 'Private note', { note: 'Updated', results: result(hits) });
+  assert.deepEqual(compare([second, hit]), { kind: 'passages', changes: [null, null], gone: 0 });
+  assert.deepEqual(compare([{ ...hit, revision: 'different' }, { ...second, id: randomUUID() }]),
+    { kind: 'passages', changes: ['updated', 'new'], gone: 1 });
+  assert.deepEqual(compare([]), { kind: 'passages', changes: [], gone: 2 });
+  assert.deepEqual(compare([{ ...second, start: 52 }]), { kind: 'passages', changes: ['updated'], gone: 1 });
+
+  const priority = (...keys: string[]) => ({ tool: 'list_my_tasks', keys: keys.map(k => k.repeat(64)) });
+  const list = watchPlan({ ...task, results: priority('a', 'b', 'c') })!;
+  assert.deepEqual(replyChanges(list, '', { note: '', results: priority('a', 'c') }),
+    { kind: 'priorities', changes: [null, null], fewer: 1 });
+  assert.deepEqual(replyChanges(list, '', { note: '', results: priority('b', 'a', 'd') }),
+    { kind: 'priorities', changes: [null, null, 'different'], fewer: 0 });
+  const lesson = (stepUrl: string | null) => ({ tool: 'get_next_learning_step', stepUrl });
+  const course = watchPlan({ instructions: shortcuts.get_next_learning_step, results: lesson('/private') })!;
+  for (const [target, step] of [['/private', 'details'], ['/another', 'next'], [null, 'none']]) {
+    assert.deepEqual(replyChanges(course, 'Lesson', { note: 'Changed', results: lesson(target) }), { kind: 'lesson', step });
+  }
 });
