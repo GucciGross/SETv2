@@ -144,6 +144,33 @@ with sync_playwright() as p:
     expect(terms).to_have_value('supplies')
     editor.keyboard.press('Escape')
     expect(ask).to_be_focused()
+
+    brief_path = f'**/api/v1/spaces/{space}/tools/prepare_my_tasks'
+    def preview_brief(route):
+        assert route.request.post_data_json == {'arguments': {}}
+        if 'brief' not in pending:
+            pending['brief'] = route
+            return
+        route.fulfill(json={'result': {'myTasksUrl': workspace + '/tasks', 'priorities': [
+            dict(kind='page', title=task['text'], page=task['pageTitle'], due=None, reference=None,
+                 url=f'{workspace}/page/{page_id}#task-1-' + task['revision'])]}})
+    editor.route(brief_path, preview_brief)
+    show_brief = editor.get_by_role('button', name='Task brief', exact=True)
+    with editor.expect_request(brief_path):
+        show_brief.press('Enter')
+    brief = editor.get_by_role('dialog', name='Task brief')
+    expect(brief).to_contain_text('Finding your next tasks')
+    pending['brief'].fulfill(status=503)
+    expect(brief.get_by_role('alert')).to_contain_text('Couldn’t load your task brief.')
+    expect(brief.get_by_role('button', name='Watch task brief')).to_have_count(0)
+    brief.get_by_role('button', name='Retry brief').press('Enter')
+    expect(brief.get_by_role('link', name='Check supplies')).to_have_attribute(
+        'href', f'{workspace}/page/{page_id}#task-1-' + task['revision'])
+    expect(brief.get_by_role('link', name='Check agent access')).to_be_visible()
+    expect(brief.get_by_role('button', name='Connect and watch')).to_have_count(0)
+    editor.keyboard.press('Escape')
+    expect(show_brief).to_be_focused()
+    assert not writes and len(plans) == 1
     complete = tasks.get_by_role('button', name='Complete Check supplies on Lab notes')
     undo = tasks.get_by_role('button', name='Undo')
     with editor.expect_request('**/mytasks/toggle'):

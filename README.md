@@ -186,6 +186,8 @@ Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/
 
 ### Connect agents with MCP
 
+For a quick start, open **My Tasks → Task brief**. Anyone in the workspace can see their own priorities and suggested passages without connecting an agent. Editors and owners with MCP access can choose **Connect and watch** or **Watch task brief** for updates in Inbox. **Open latest reply** returns to an existing watch. Check **My Tasks** separately for procedure updates and recurring training.
+
 Editors and owners with MCP access can open **Assign to agent**, choose a first task and select **Connect and run**. For updates, check the Inbox option and select **Connect and watch**. To connect without sending a task, choose **Connect SET agent**. You can close your browser. Keep the machine hosting SET online. Built-in tasks need no download, terminal or API key.
 
 Enter keywords and choose **Find passages** for up to five excerpts with links to pages and notebook sources. You can also start **Find pages**, **Prioritize my tasks**, **Check access** or, with Learning Paths on, **Next lesson**. These tasks run in SET without a model. For custom requests and source questions, [review the workspace model](docs/MCP_AUTHORIZATION.md#automatic-pickup) first. Your personal ChatGPT sign-in stays separate.

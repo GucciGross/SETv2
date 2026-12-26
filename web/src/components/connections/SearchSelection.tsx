@@ -74,7 +74,7 @@ export function ConnectForTask({ spaceId, loading, reload, task, children }: Pic
         <p className="my-3 text-set-dim">The SET agent can read and reply in this workspace. It can’t edit pages or approve requests.</p>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
           <button type="submit" disabled={!ready} className="set-btn-primary inline-flex min-h-11 items-center gap-2">
-            {busy ? 'Connecting…' : watching || task.tool === 'watch_sources' ? 'Connect and watch' : find ? 'Connect and find' : prepare ? 'Connect and prepare' : 'Connect and prioritize'}
+            {busy ? 'Connecting…' : watching || task.tool === 'watch_sources' || task.tool === 'prepare_my_tasks' && task.watch ? 'Connect and watch' : find ? 'Connect and find' : prepare ? 'Connect and prepare' : 'Connect and prioritize'}
             <ArrowRight size={16} aria-hidden/>
           </button>
           <button type="button" className="min-h-11 font-medium underline underline-offset-4"

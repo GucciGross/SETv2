@@ -28,7 +28,7 @@ type Props = {
   onRefine?: () => void;
   task?: { expected: TaskRef; refresh: () => void };
 } & (
-  | { priority: true; sources?: never; instructions?: never; summary?: never; searchIn?: never }
+  | { priority: true; watchBrief?: boolean; sources?: never; instructions?: never; summary?: never; searchIn?: never }
   | { priority?: false; sources: QuestionSource[]; instructions: string; summary: string; searchIn?: SearchIn }
 );
 type Attempt = {
@@ -45,7 +45,8 @@ export default function QuestionAssignment(props: Props) {
   const [selected, select] = useState(() => preferred ?? (agents.length === 1 ? agents[0].id : ''));
   const agent = agents.find(a => a.id === selected);
   const [references, include] = useState<string>();
-  const withRefs = !!(priority && agent?.canBrief && agent.pickup?.id && references === agent.pickup.id);
+  const watchBrief = priority && props.watchBrief;
+  const withRefs = !!(priority && agent?.canBrief && agent.pickup?.id && (watchBrief || references === agent.pickup.id));
   const actionTask = withRefs ? brief : priorities;
   const instructions = priority ? actionTask.text : props.instructions;
   const summary = priority ? actionTask.label : props.summary;
@@ -63,8 +64,9 @@ export default function QuestionAssignment(props: Props) {
   const tracking = !!attempt;
   const watchPickup = agent?.pickup?.mode === 'set' && !task &&
     (priority || searchIn && instructions && props.sources.length) ? agent.pickup.id : undefined;
-  const { watching, change } = useTaskFrequency(watchPickup
+  const { watching: requested, change } = useTaskFrequency(!watchBrief && watchPickup
     ? JSON.stringify([spaceId, watchPickup, searchIn, !priority && listRefs(props.sources)]) : undefined);
+  const watching = watchBrief || requested;
   useLayoutEffect(() => {
     if (!tracking) return;
     onTracking?.(true);
@@ -84,7 +86,10 @@ export default function QuestionAssignment(props: Props) {
       if (error instanceof ApiError && [400, 403, 404, 409, 422].includes(error.status)) {
         track(undefined);
         if (task && [404, 409].includes(error.status)) return setStale(true);
-        if (next.payload.watch && error.status === 409) return warn(error.message);
+        if (next.payload.watch && error.status === 409) {
+          if (watchBrief) reload();
+          return warn(error.message);
+        }
         warn(priority || error.status === 403 ? 'Agent access changed. Check access before assigning again.'
           : 'Check the sources and agent access before trying again.');
       } else {
@@ -96,7 +101,7 @@ export default function QuestionAssignment(props: Props) {
   }
 
   const ready = agent && !stale && !loading && !busy && instructions && instructions.length <= 2000 && due && userId &&
-    (!local || agent.pickup?.mode === 'set') && (!searchIn || (canFind(instructions) && (!!task || !!props.sources.length)));
+    (!watchBrief || (withRefs && watchPickup)) && (!local || agent.pickup?.mode === 'set') && (!searchIn || (canFind(instructions) && (!!task || !!props.sources.length)));
   const offerDraft = !watching && !priority && agent?.pickup?.mode === 'set' && (local || !manual);
   function assign(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -168,20 +173,20 @@ export default function QuestionAssignment(props: Props) {
     </label>}
     {local ? <>
       {children}
-      {priority && agent?.canBrief && watchPickup && <BriefChoice enabled={withRefs} disabled={loading}
+      {!watchBrief && priority && agent?.canBrief && watchPickup && <BriefChoice enabled={withRefs} disabled={loading}
         change={value => { include(value ? watchPickup : undefined); warn(''); }}/>}
-      {watchPickup && <div className="mt-3">
+      {!watchBrief && watchPickup && <div className="mt-3">
         <TaskFrequency watching={watching} matches={!!searchIn} disabled={loading} change={updates => { warn(''); change(updates); }}/>
       </div>}
       {offerDraft && !!instructions && <DraftChoice key={agent.pickup?.id} spaceId={spaceId} disabled={loading}/>}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-set-dim">{priority ? 'Up to 3 tasks · Earliest due first' : 'Runs in SET without AI'}</span>
+        <span className="text-set-dim">{watchBrief ? agent?.name : priority ? 'Up to 3 tasks · Earliest due first' : 'Runs in SET without AI'}</span>
         <button type="submit" className="set-btn-primary inline-flex min-h-11 items-center gap-2" disabled={!ready}>
           {priority ? <><ListOrdered size={16} aria-hidden/> {watching ? withRefs ? 'Watch task brief' : 'Watch priorities' : actionTask.label}</>
             : <><Search size={16} aria-hidden/> {watching ? 'Watch search' : 'Find passages'}</>}
         </button>
       </div>
-      {priority && agent && <p className="mt-1 text-set-dim">{agent.native ? 'No AI needed.' : agent.name + ' runs in SET without AI.'} Also saved in Inbox.</p>}
+      {priority && !watchBrief && agent && <p className="mt-1 text-set-dim">{agent.native ? 'No AI needed.' : agent.name + ' runs in SET without AI.'} Also saved in Inbox.</p>}
       {agent && !agent.native && <p className="mt-1 text-set-dim">Slack gets a card if you subscribed to handoffs.</p>}
     </> : <>
     {agent?.pickup && !agent.native && <PickupChoice pickup={agent.pickup} manual={manual} onChange={setManual} disabled={loading}/>}

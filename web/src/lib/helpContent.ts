@@ -57,7 +57,7 @@ Editors and owners with MCP access can open **Assign to agent** on Home or in In
 
 **Next lesson** appears when Learning Paths is on. Check **My Tasks** for procedure updates.
 
-In **My Tasks → Ask an agent**, open your next lesson or choose **Prioritize my tasks** for up to three links. Select **Include references from pages and notebooks** for lesson previews and suggested reading. SET checks the tasks and sources again when you open the brief.
+**My Tasks → Task brief** shows up to three priorities with lesson previews or suggested reading. No agent is needed to view it. For updates in Inbox, choose **Connect and watch** or **Watch task brief**. Open the latest reply to pin the watch to Home or stop it.
 
 Choose **Find passages** to search by keyword. Use **Read in context** for surrounding text or open the title for the full source. **Refine search** keeps your keywords for the next search.
 

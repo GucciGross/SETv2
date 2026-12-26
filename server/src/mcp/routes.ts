@@ -715,6 +715,11 @@ export async function mcpRoutes(app: FastifyInstance) {
               (SELECT jsonb_build_object('look',p.appearance,'revision',p.revision)
                  FROM agent_portraits p WHERE p.agent_id=a.id AND p.space_id=a.space_id AND p.user_id=a.user_id) AS portrait,
               CASE WHEN a.pickup_mode='set' AND a.pickup_id IS NOT NULL THEN ${watchUsage} END AS usage,
+              (SELECT w.request_id FROM agent_result_watches f JOIN agent_work w ON w.id=f.latest_id
+                 WHERE f.agent=a.id AND f.enabled AND f.user_id=a.user_id AND f.space_id=a.space_id AND f.pickup_id=a.pickup_id
+                   AND w.space_id=a.space_id AND w.sponsor=a.user_id AND w.recipient=a.user_id AND w.creator IS NULL
+                   AND w.agent=a.id AND w.detail#>>'{results,tool}'='prepare_my_tasks'
+                 ORDER BY w.updated_at DESC, w.id DESC LIMIT 1) AS brief_watch,
               a.pickup_id, a.pickup_seen_at, a.pickup_mode, a.pickup_provider,
               EXISTS (SELECT 1 FROM agent_work w WHERE w.space_id=a.space_id AND w.sponsor=a.user_id
                 AND w.recipient=a.user_id AND w.agent=a.id AND w.creator IS NULL AND w.kind='handoff') AS "hasAssignments",
@@ -744,13 +749,15 @@ export async function mcpRoutes(app: FastifyInstance) {
     const background = settings ? { provider: settings.target?.info ?? null, canUseAI: settings.canUseAI } : null;
     const connections = rows.map(row => {
       const { allowed_tools, review_tools, grants, lastTask, pickup_id, pickup_seen_at,
-        pickup_mode, pickup_provider, usage, ...connection } = row;
+        pickup_mode, pickup_provider, usage, brief_watch, ...connection } = row;
       const pickup = pickupState({ pickup_id, pickup_seen_at, pickup_mode, pickup_provider }, background?.provider);
       // One token must have all required scopes. Never combine separate grants.
       const permitted = (tool: string) => !!role && !!grants?.some((scope: string) =>
         canRun({ scope, role, policy: row.policy, allowed_tools, review_tools }, tool));
       const assignments: string[] = role && grants ? grants.filter((scope: string) =>
         canTakeWork({ role, scope, policy: row.policy, allowed_tools, review_tools })) : [];
+      const canPickUp = assignments.some(scope => permitsPickup(row, scope));
+      const canBrief = pickup?.mode === 'set' && canPickUp && permitsBrief(row);
       const tasks = starterPrompts(permitted, !!assignments.length).filter(task =>
         !row.native || task.tool === 'list_pages' || task.tool === 'list_my_tasks');
       const questionKinds = (['page', 'notebook'] as const).filter(kind =>
@@ -758,13 +765,12 @@ export async function mcpRoutes(app: FastifyInstance) {
       return {
         ...connection, ...(settings && usage && { usage }), tasks, canAssign: !!assignments.length && (!row.native || !!pickup),
         questionKinds: row.native && !pickup?.provider ? [] : questionKinds,
-        canPickUp: assignments.some(scope => permitsPickup(row, scope)),
-        pickup,
+        canPickUp, pickup, canBrief,
+        ...(canBrief && brief_watch && { briefWatch: brief_watch }),
         lastTask: tasks.some(t => t.tool === lastTask?.tool) ? lastTask : null,
         canCheck: permitted('get_agent_permissions'),
         canSuggest: permitted(stepToolName),
-        canBrief: pickup?.mode === 'set' && assignments.some(s => permitsPickup(row, s)) && permitsBrief(row),
-        searchIn: pickup?.mode === 'set' && assignments.some(s => permitsPickup(row, s)) ? searchScope(row) : undefined,
+        searchIn: pickup?.mode === 'set' && canPickUp ? searchScope(row) : undefined,
       };
     });
     return { connections, mcpEnabled: config.mcpEnabled, background };

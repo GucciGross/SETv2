@@ -1327,6 +1327,16 @@ console.log('First task, one-time watch consent, failed connection rollback, con
   const watched = await completed(rank);
   assert.ok(watched.watch.enabled && !watched.watchSkipped);
   await send({ ...rank, requestId: randomUUID() }, 409);
+  const briefLink = async () => (await call(editor, 'GET', mine)).connections.find(c => c.id === queue).briefWatch;
+  assert.equal(await briefLink(), undefined, 'plain priority watches are separate');
+  const bundle = follow(brief.instructions);
+  await send(bundle);
+  const watchingBrief = await completed(bundle);
+  assert.equal(await briefLink(), bundle.requestId);
+  assert.ok(!JSON.stringify(await call(owner, 'GET', mine)).includes(bundle.requestId));
+  await send({ ...bundle, requestId: randomUUID() }, 409);
+  await setWatch(watchingBrief, false);
+  assert.equal(await briefLink(), undefined);
   const once = { ...rank, requestId: randomUUID(), watch: undefined };
   await send(once);
   assert.equal((await completed(once)).watch.enabled, false);
