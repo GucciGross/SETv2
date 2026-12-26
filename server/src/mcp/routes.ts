@@ -3,6 +3,7 @@ import {remoteMcp} from '../relay/dispatch.js';
 import {allowed,reviewable,tx} from '../operations/core.js';
 import { human } from './personal.js';
 import { saveReplyDraft } from '../operations/reply-drafts.js';
+import { filters, listAssignments, mailboxFrom, mailboxWhere, markAssignment, summaryColumns } from '../operations/assignment-mailbox.js';
 import {opsUri,opsStamp} from '../operations/alerts.js';
 import {subscribeRoutes,subscribe,stamp,knowledgeUri} from './subscriptions.js';
 import { z } from 'zod';
@@ -758,13 +759,27 @@ export async function mcpRoutes(app: FastifyInstance) {
     }
   });
 
+  app.put('/spaces/:spaceId/mcp/mine/handoffs/:workId/marks', async (req, reply) => {
+    const { spaceId, workId } = z.object({ spaceId: z.string().uuid(), workId: z.string().uuid() }).parse(req.params);
+    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
+    reply.header('Cache-Control', 'private, no-store');
+    const userId = req.user!.id;
+    if (!await getRole(userId, spaceId, 'mcpUse')) return reply.code(403).send({ error: 'Agent access is unavailable.' });
+    const version = z.number().int().positive().max(2147483647);
+    const mark = z.union([z.object({ version, seen: z.literal(true) }).strict(), z.object({ version, saved: z.boolean() }).strict()]).parse(req.body);
+    const result = await markAssignment(spaceId, userId, workId, mark.version, 'saved' in mark ? mark.saved : undefined);
+    if (!result) return reply.code(409).send({ error: 'Assignment changed or unavailable. Refresh your inbox.' });
+    return result;
+  });
+
   // The inbox and connection history share the same sender boundary. Never
   // merge invitations from other members or work created by another agent.
   async function personalWork(req: FastifyRequest, reply: FastifyReply) {
     const { spaceId, id } = z.object({ spaceId: z.string().uuid(), id: z.string().uuid().optional() }).parse(req.params);
-    const { offset, requestId, preview } = z.object({
+    const { offset, requestId, preview, filter } = z.object({
       offset: z.coerce.number().int().min(0).max(1000000).default(0), requestId: z.string().uuid().optional(),
-      preview: z.literal('1').optional(),
+      preview: z.literal('1').optional(), filter: filters.default('all'),
     }).parse(req.query);
     if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
     if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
@@ -774,14 +789,15 @@ export async function mcpRoutes(app: FastifyInstance) {
     if (!id && !role) return reply.code(403).send({ error: 'Agent access is unavailable.' });
     // Lists show titles and status. Only fetch private text for the selected
     // assignment or an explicitly opened connection's assignment history.
-    const summaryOnly = !!preview || (!id && !requestId);
-    const canDraft = !summaryOnly && role && await getRole(userId, spaceId, 'drafts');
     const limit = preview ? 2 : 10;
+    if (req.method === 'POST' || preview || (!id && !requestId)) {
+      const query = req.method === 'POST'
+        ? z.object({ query: z.string().trim().min(1).max(120).regex(/^[^\u0000]+$/) }).strict().parse(req.body).query : undefined;
+      return listAssignments(spaceId, userId, { id, requestId, offset, limit, filter, query });
+    }
+    const canDraft = role && await getRole(userId, spaceId, 'drafts');
     const rows = await q(
-      `SELECT w.id, w.summary, w.state, w.version, w.due_at AS "dueAt", w.request_id AS "requestId",
-              w.updated_at AS "updatedAt", a.id AS "agentId", coalesce(a.label,c.client_name,'SET agent') AS "agentName",
-              a.client_id='set-background' AS native, w.background_run AS "backgroundRun",
-              ${summaryOnly ? 'NULL AS instructions, NULL AS reply, NULL AS grants, NULL AS refs, NULL AS versions' : `
+      `SELECT ${summaryColumns},
               w.detail->>'instructions' AS instructions, w.detail->'results' AS results,
               a.pickup_mode, a.pickup_provider,
               CASE WHEN w.background_run AND w.state='pending' THEN 'interrupted'
@@ -797,22 +813,19 @@ export async function mcpRoutes(app: FastifyInstance) {
                 AND e.agent=a.id AND e.note IS NOT NULL AND (w.state<>'completed' OR e.action='completed')
                 ORDER BY e.id DESC LIMIT 1) AS reply,
               (SELECT array_agg(t.scope) FROM agent_assignment_grants t WHERE t.agent_id=a.id AND t.user_id=a.user_id
-                AND t.space_id=a.space_id AND (t.expires_at IS NULL OR t.expires_at>now())) AS grants`},
+                AND t.space_id=a.space_id AND (t.expires_at IS NULL OR t.expires_at>now())) AS grants,
               ${canDraft ? `CASE WHEN w.state='completed' THEN jsonb_build_object(
                 'id',d.id,'exists',d.content IS NOT NULL,'published',d.published_page_id IS NOT NULL)
                 END AS "replyDraft",` : ''}
               a.policy, a.allowed_tools, a.review_tools
-       FROM agent_work w JOIN workspace_agents a ON a.id=w.agent AND a.user_id=w.recipient AND a.space_id=w.space_id
-       LEFT JOIN mcp_clients c ON c.client_id=a.client_id
+       ${mailboxFrom}
        ${canDraft ? 'LEFT JOIN page_drafts d ON d.reply_work_id=w.id AND d.space_id=$1 AND d.author_id=$2' : ''}
-       WHERE w.space_id=$1 AND w.sponsor=$2 AND w.recipient=$2 AND w.creator IS NULL
-         AND ($3::uuid IS NULL AND a.client_id IS NOT NULL OR w.agent=$3) AND w.kind='handoff' AND a.revoked_at IS NULL
-         AND ($5::uuid IS NULL OR w.request_id=$5)
+       WHERE ${mailboxWhere}
        ORDER BY ${id ? 'w.created_at' : 'w.updated_at'} DESC, w.id DESC LIMIT $6 OFFSET $4`,
       [spaceId, userId, id ?? null, offset, requestId ?? null, limit + 1]);
     // A request ID is unique for this workspace and sender. Resolve only the
     // opened question. Older assignments without structured sources keep working.
-    const links = requestId && !summaryOnly && rows[0]?.refs
+    const links = requestId && rows[0]?.refs
       ? await questionLinks(spaceId, rows[0].refs, rows[0].versions) : undefined;
     const visible = rows.slice(0, limit);
     const resolved = visible.some(row => row.results) ? await resolveResults(spaceId, userId, visible) : undefined;
@@ -821,7 +834,6 @@ export async function mcpRoutes(app: FastifyInstance) {
     return {
       items: visible.map(({ grants, policy, allowed_tools, review_tools, instructions, reply, refs, versions,
         pickup, queueId, results, pickup_mode, pickup_provider, ...work }) => {
-        if (summaryOnly) return work;
         const agent = { policy, allowed_tools, review_tools };
         const canAssign = !!(config.mcpEnabled && role && grants?.some((scope: string) =>
           canTakeWork({ role, scope, ...agent })));
@@ -845,6 +857,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     };
   }
   app.get('/spaces/:spaceId/mcp/mine/handoffs', personalWork);
+  app.post('/spaces/:spaceId/mcp/mine/handoffs/search', personalWork);
   app.get('/spaces/:spaceId/mcp/mine/:id/handoffs', personalWork);
 
   async function revoke(req: FastifyRequest, reply: FastifyReply, personal: boolean) {

@@ -21,15 +21,24 @@ import AssignmentDetails from '../components/connections/AssignmentDetails';
 import CancelAssignment from '../components/connections/CancelAssignment';
 import WorkState from '../components/connections/WorkState';
 import { AgentDesk } from '../components/scenery/AgentDesk';
-import { active, runningInSet, type Work, type InboxWork } from '../components/connections/useAssignments';
+import { active, runningInSet, type AssignmentFilter, type WorkList } from '../components/connections/useAssignments';
+import AgentInboxTools, { assignmentFilter, noAssignments } from '../components/connections/AgentInboxTools';
+import { SaveAssignment } from '../components/connections/WorkMarks';
 
-type WorkList = { items: (InboxWork | InboxWork & Work)[]; more: boolean };
 type Feed = { notifications: Notification[]; next: string | null };
 type Filter = 'All' | 'Unread' | 'Learning' | 'Approvals' | 'Agent work';
 const button = 'set-btn-ghost inline-flex min-h-11 items-center justify-center gap-2 text-sm';
 const link = 'inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-set-accent hover:underline';
 const icons: Record<string, LucideIcon> = { mention: AtSign, comment: MessageSquare, assigned: BookOpen, procedure_review: ShieldQuestion };
 const time = (value: string | number) => new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+function AssignmentTime({ value }: { value: string }) {
+  const date = new Date(value);
+  const label = date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return <time dateTime={value} title={time(value)} className="whitespace-nowrap text-xs" aria-label={time(value)}>{label}</time>;
+}
 
 function Retry({ label, reload }: { label: string; reload: () => void }) {
   return <p role="alert" className="flex flex-wrap items-center gap-x-3 text-sm">
@@ -69,12 +78,12 @@ function ReadButton({ notice }: { notice: Notification }) {
   </div>;
 }
 
-function Row({ icon: Icon, title, detail, url, notice, children }: {
+function Row({ icon: Icon, title, detail, url, notice, children, unread = notice && !notice.read, action }: {
   icon: LucideIcon; title: string; detail: ReactNode; url?: string; notice?: Notification; children?: ReactNode;
+  unread?: boolean; action?: ReactNode;
 }) {
-  const unread = notice && !notice.read;
   const content = <>
-    <span className={'mt-1 shrink-0 ' + (unread ? 'text-set-accent' : 'text-set-dim')}><Icon size={18} aria-hidden/></span>
+    <span className={'mt-1 shrink-0 ' + (Icon === Bot ? 'hidden sm:block ' : '') + (unread ? 'text-set-accent' : 'text-set-dim')}><Icon size={18} aria-hidden/></span>
     <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
       <span className={'block ' + (unread ? 'font-semibold' : 'font-medium') + (url ? ' group-hover:underline underline-offset-4' : '')}>
         {unread && <span className="mr-2 inline-block size-2 rounded-full bg-set-accent align-middle"><span className="sr-only">Unread </span></span>}
@@ -88,6 +97,7 @@ function Row({ icon: Icon, title, detail, url, notice, children }: {
   return <li className="flex items-center gap-1 sm:gap-3">
     {url ? <Link to={url} className={row + ' group'}>{content}</Link> : <div className={row}>{content}</div>}
     {notice && <ReadButton notice={notice}/>}
+    {action}
   </li>;
 }
 
@@ -128,7 +138,31 @@ function Inbox({ space }: { space: Space }) {
   const requestId = agentTab ? params.get('requestId') : null;
   const composing = agentTab && !requestId && params.get('new') === '1';
   const mine = useConnections(composing ? id : null);
-  const offset = agentTab && !requestId && /^\d{1,6}$/.test(params.get('offset') ?? '') ? Number(params.get('offset')) : 0;
+  const listing = agentTab && !requestId && !composing;
+  const workFilter = assignmentFilter(agentTab ? params.get('filter') : filter === 'Unread' ? 'unread' : null);
+  const offset = agentTab && /^\d{1,6}$/.test(params.get('offset') ?? '') ? Number(params.get('offset')) : 0;
+  const [text, setText] = useState('');
+  const [term, setTerm] = useState('');
+  useEffect(() => {
+    if (!agentTab || composing) { setText(''); setTerm(''); return; }
+    if (text.trim() === term) return;
+    const timer = window.setTimeout(() => setTerm(text.trim()), 240);
+    return () => window.clearTimeout(timer);
+  }, [text, term, agentTab, composing]);
+  const searching = listing && text.trim() !== term;
+  const query = listing ? term : '';
+  function showList(value: AssignmentFilter, start = 0, replace = false) {
+    const next = new URLSearchParams({ view: 'agents' });
+    if (value !== 'all') next.set('filter', value);
+    if (start) next.set('offset', String(start));
+    navigate(next, { replace });
+    if (!replace) document.querySelector('[data-scroll-root]')?.scrollTo({ top: 0 });
+  }
+  function search(value: string) {
+    setText(value);
+    if (!value.trim()) setTerm('');
+    if (offset) showList(workFilter, 0, true);
+  }
   const page = new URLSearchParams();
   if (filter === 'Unread') page.set('unread', '1');
   if (before) page.set('before', before);
@@ -139,12 +173,17 @@ function Inbox({ space }: { space: Space }) {
   const tasks = useApiResource<TaskList>(showLearning ? root + '/mytasks' : null);
   const checks = useProcedureSchedule(showLearning ? id : null);
   const actions = useApiResource<{ receipts: ActionReceipt[] }>(showActions ? root + '/agent/receipts' : null);
-  const workUrl = root + '/mcp/mine/handoffs?';
-  const work = useApiResource<WorkList>(agentTab && !composing ? workUrl + (requestId ? 'requestId=' + encodeURIComponent(requestId) : 'offset=' + offset)
-    : agents && filter === 'All' && !before ? workUrl + 'preview=1' : null);
-  const assignments = work.error ? [] : work.data?.items ?? [];
+  const workUrl = root + '/mcp/mine/handoffs';
+  const workQuery = workFilter === 'all' ? '' : '&filter=' + workFilter;
+  const work = useApiResource<WorkList>(listing ? workUrl + (query ? '/search' : '') + '?offset=' + offset + workQuery
+    : requestId ? workUrl + '?requestId=' + encodeURIComponent(requestId)
+    : agents && showFeed && !before ? workUrl + '?preview=1' + workQuery : null, query ? { query } : undefined);
+  const assignments = work.error || searching ? [] : work.data?.items ?? [];
+  const counts = work.error || searching ? undefined : work.data?.counts;
+  const showTools = listing && !(work.error instanceof ApiError && [401, 403, 404].includes(work.error.status)) &&
+    (!!text || workFilter !== 'all' || !!offset || !!counts?.all || !!assignments.length || !!work.error || !work.data && work.loading);
   const selected = requestId && assignments.find(a => a.requestId === requestId);
-  const awaiting = agentTab && assignments.some(active);
+  const awaiting = agentTab && (counts?.active ?? assignments.some(a => active(a) && !a.attention));
   const live = useLiveApproval(id);
   const receipts = actions.error ? [] : actions.data?.receipts ?? [];
   const pending = receipts.some(r => r.status === 'pending');
@@ -158,16 +197,17 @@ function Inbox({ space }: { space: Space }) {
     return () => { window.clearInterval(timer); window.removeEventListener(inboxChanged, feed.reload); };
   }, [feed.reload, tasks.reload]);
   useInboxRefresh(showActions, pending ? 4000 : 30000, actions.reload);
-  useInboxRefresh(!composing && (agentTab || !!assignments.length), selected && 'instructions' in selected && runningInSet(selected) ? 1800 : awaiting ? 8000 : 30000, work.reload);
+  useInboxRefresh(!composing && (agentTab || (agents && showFeed && !before)), selected && 'instructions' in selected && runningInSet(selected) ? 1800 : awaiting ? 8000 : 30000, work.reload);
 
   const parts = [feed, tasks, checks, actions, work];
-  const loading = parts.some(r => r.loading);
+  const loading = searching || parts.some(r => r.loading);
   const learning = inboxLearning(id, tasks.error ? undefined : tasks.data, checks.error ? undefined : checks.data?.tasks);
   const { linked, updates } = groupInbox(learning.current, feed.error ? [] : feed.data?.notifications ?? [], tasks.data);
   const schedule = filter === 'Learning' ? [...learning.upcoming, ...learning.missed] : [];
   const empty = !composing && !loading && !parts.some(r => r.error) && !decisions.length && !assignments.length && !learning.current.length && !updates.length && !schedule.length;
   function switchView(value: Filter, cursor?: string) {
     const query = new URLSearchParams();
+    if (value === 'Agent work') { setText(''); setTerm(''); }
     if (value !== 'All') query.set('view', value === 'Agent work' ? 'agents' : value.toLowerCase());
     if (cursor) query.set(value === 'Agent work' ? 'offset' : 'before', cursor);
     navigate(query);
@@ -188,13 +228,17 @@ function Inbox({ space }: { space: Space }) {
         <RefreshCw className={loading ? 'motion-safe:animate-spin' : ''} size={15} aria-hidden/>Refresh
       </button>}
     </header>
-    <div role="group" aria-label="Filter inbox" className="flex flex-wrap gap-x-5 border-b border-set-border text-sm">
+    <div role="group" aria-label="Filter inbox" className="flex flex-wrap gap-x-3 border-b border-set-border text-sm sm:gap-x-5">
       {tabs.map(t => <button key={t} type="button" className={'-mb-px min-h-11 border-b-2 font-medium ' +
         (filter === t ? 'border-set-accent text-set-accent' : 'border-transparent text-set-dim hover:text-set-text')}
-        aria-pressed={filter === t} onClick={() => switchView(t)}>{t}</button>)}
+        aria-pressed={filter === t} onClick={() => switchView(t)}
+        aria-description={t === 'Agent work' && counts?.unread && !text ? counts.unread + ' unread' : undefined}>{t}
+        {t === 'Agent work' && !!counts?.unread && !text && <span className="ml-1.5 tabular-nums text-set-accent" aria-hidden>{counts.unread}</span>}
+      </button>)}
     </div>
+    {showTools && <AgentInboxTools filter={workFilter} choose={showList} text={text} search={search} counts={counts}/>}
     {before && <button type="button" className={link} onClick={() => switchView(filter)}>Back to latest updates</button>}
-    {loading && !parts.some(r => r.data) && <p role="status" className="mt-6 text-sm text-set-dim">Checking your inbox…</p>}
+    {loading && (searching || !parts.some(r => r.data)) && <p role="status" className="mt-6 text-sm text-set-dim">{searching || query ? 'Searching assignments…' : 'Checking your inbox…'}</p>}
     {actions.error && <Retry label="Copilot actions" reload={actions.reload}/>}
     {decisions.length > 0 && <Group title={filter === 'Approvals' ? 'Recent Copilot actions' : 'Needs attention'}>
       {decisions.map(r => <Row key={r.runId + r.callId} icon={ShieldQuestion} title={labels[r.tool] ?? r.tool.replaceAll('_', ' ')}
@@ -221,40 +265,56 @@ function Inbox({ space }: { space: Space }) {
       ? <p role="alert" className="mt-4 text-sm">Agent work is unavailable. Check your workspace access.</p>
       : <Retry label="agent work" reload={work.reload}/>)}
     {selected && 'instructions' in selected && <article className="mt-6 max-w-prose [overflow-wrap:anywhere]">
-      <AgentDesk signal={selected.pickup === 'interrupted' ? 'issue' : selected.state}>
+      <AgentDesk signal={selected.attention || selected.pickup === 'interrupted' ? 'issue' : selected.state}>
         <p className="text-base font-semibold">{selected.agentName}</p>
         <p role="status" className="mt-1 text-sm">
-          <WorkState state={selected.state} pickup={selected.pickup} backgroundRun={selected.backgroundRun}/>
+          <WorkState state={selected.state} pickup={selected.pickup} backgroundRun={selected.backgroundRun} overdue={selected.overdue}/>
           {selected.pickup === 'picked' && <span className="block text-set-dim">
             {selected.backgroundRun ? 'Picked up by SET' : 'Picked up automatically'}
           </span>}
           <time dateTime={selected.updatedAt} className="mt-1 block text-set-dim">{time(selected.updatedAt)}</time>
         </p>
       </AgentDesk>
-      <h2 className="mt-5 text-xl font-semibold leading-snug tracking-tight">{selected.summary}</h2>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4">
+        <h2 className="min-w-0 flex-1 text-xl font-semibold leading-snug tracking-tight">{selected.summary}</h2>
+        <SaveAssignment key={selected.id} spaceId={id} item={selected} refresh={work.reload}/>
+      </div>
       <AssignmentDetails item={selected} canPrompt={!!selected.canAssign} agent={selected.agentId} spaceId={id} refresh={work.reload}/>
       <div className="flex flex-wrap items-center gap-x-5">
         {active(selected) && <p className="text-sm text-set-dim">Due {time(selected.dueAt)}</p>}
         <CancelAssignment key={selected.id} item={selected} spaceId={id} refresh={work.reload}/>
       </div>
       <div className="mt-1 flex flex-wrap gap-x-5">
-        <button type="button" className={link} onClick={() => switchView('Agent work')}>All agent work</button>
+        <button type="button" className={link} onClick={() => showList(workFilter, offset)}>
+          {text || workFilter !== 'all' ? 'Back to results' : 'All agent work'}
+        </button>
         <Link className={link} to={base + '/settings?tab=mcp&connect=agents&assigned=' + selected.agentId}>
           {selected.canAssign ? 'Manage assignments' : 'Review access'} <ArrowRight size={15} aria-hidden/>
         </Link>
       </div>
     </article>}
-    {assignments.length > 0 && !requestId && <Group title={agentTab ? 'Recent assignments' : 'Agent work'}
-      more={!agentTab && <button className={link} type="button" onClick={() => switchView('Agent work')}>
-        All agent work <ArrowRight size={15} aria-hidden/>
-      </button>}>
-      {assignments.map(item => <Row key={item.id} title={item.summary}
-        detail={<>{item.agentName} · <WorkState state={item.state} backgroundRun={item.backgroundRun}/> · {time(item.updatedAt)}</>} icon={Bot}
-        url={base + '/inbox?view=agents&requestId=' + item.requestId}/>)}
-    </Group>}
-    {agentTab && !composing && !work.error && !requestId && <div className="flex flex-wrap gap-x-4">
-      {offset > 0 && <button type="button" className={link} onClick={() => switchView('Agent work', String(Math.max(0, offset - 10)))}>Newer assignments</button>}
-      {work.data?.more && <button type="button" className={link} onClick={() => switchView('Agent work', String(offset + 10))}>Older assignments</button>}
+    {assignments.length > 0 && !requestId && <section aria-label={agentTab ? 'Recent assignments' : 'Agent work'}
+      className={agentTab ? '' : 'mt-6'}>
+      {!agentTab && <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 border-b border-set-border">
+        <h2 className="text-lg font-semibold">Agent work</h2>
+        <button className={link} type="button" onClick={() => showList(workFilter)}>
+          {workFilter === 'unread' ? 'Unread assignments' : 'All agent work'} <ArrowRight size={15} aria-hidden/>
+        </button>
+      </div>}
+      <ul className="divide-y divide-set-border">
+        {assignments.map(item => <Row key={item.id} title={item.summary} unread={item.unread}
+          detail={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>{item.agentName}</span>
+            <WorkState state={item.state} backgroundRun={item.backgroundRun} overdue={item.overdue}/>
+            <AssignmentTime value={item.updatedAt}/>
+          </span>} icon={Bot}
+          url={base + '/inbox?view=agents&requestId=' + item.requestId + workQuery + (offset ? '&offset=' + offset : '')}
+          action={agentTab && <SaveAssignment compact spaceId={id} item={item} refresh={work.reload}/>}/>)}
+      </ul>
+    </section>}
+    {listing && !work.error && <div className="flex flex-wrap gap-x-4">
+      {offset > 0 && <button type="button" className={link} onClick={() => showList(workFilter, Math.max(0, offset - 10))}>Newer assignments</button>}
+      {work.data?.more && <button type="button" className={link} onClick={() => showList(workFilter, offset + 10)}>Older assignments</button>}
     </div>}
     {feed.error && <Retry label="updates" reload={feed.reload}/>}
     {updates.length > 0 && <Group title={filter === 'Unread' ? 'Unread updates' : 'Updates'}>
@@ -265,10 +325,11 @@ function Inbox({ space }: { space: Space }) {
       onClick={() => switchView(filter, feed.data?.next ?? undefined)}>Older updates <ArrowRight size={15}/></button>}
     {empty && <div role="status" className="mt-12 flex flex-col items-center gap-3 text-center">
       <CheckCheck size={26} className="text-set-accent" aria-hidden/>
-      <p className="text-lg font-semibold">{agentTab ? (requestId ? 'Assignment unavailable' : offset ? 'No older assignments' : 'No agent assignments yet')
+      <p className="text-lg font-semibold">{agentTab ? (requestId ? 'Assignment unavailable' : offset ? 'No older assignments' : noAssignments(workFilter, query))
         : before ? 'No older updates' : filter === 'Unread' ? 'No unread updates'
         : filter === 'Approvals' ? 'No recent Copilot actions' : filter === 'Learning' ? 'No assignments or checks' : 'You’re caught up'}</p>
       {agentTab ? requestId ? <button className={link} type="button" onClick={() => switchView('Agent work')}>All agent work</button>
+        : workFilter !== 'all' || query || offset ? <button type="button" className={link} onClick={() => switchView('Agent work')}>All agent work</button>
         : <Link className={link} to={base + '/settings?tab=mcp&connect=agents'}>Agent connections <ArrowRight size={15}/></Link>
         : <Link className={link} to={base + '/tasks'}>View My Tasks <ArrowRight size={15}/></Link>}
     </div>}

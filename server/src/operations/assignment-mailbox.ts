@@ -1,0 +1,71 @@
+import { z } from 'zod';
+import { one } from '../db.js';
+
+export const filters = z.enum(['all', 'unread', 'attention', 'active', 'saved']);
+
+// Only the sponsoring member's own assignments. The named connection history
+// can also include installations without an OAuth client.
+export const personalAssignment = `w.space_id=$1 AND w.sponsor=$2 AND w.recipient=$2 AND w.creator IS NULL
+  AND w.kind='handoff' AND a.space_id=w.space_id AND a.user_id=w.sponsor AND a.revoked_at IS NULL`;
+export const mailboxWhere = `${personalAssignment} AND ($3::uuid IS NULL AND a.client_id IS NOT NULL OR w.agent=$3)
+  AND ($5::uuid IS NULL OR w.request_id=$5)`;
+export const mailboxFrom = `FROM agent_work w JOIN workspace_agents a ON a.id=w.agent
+  LEFT JOIN mcp_clients c ON c.client_id=a.client_id
+  LEFT JOIN agent_work_marks m ON m.work_id=w.id`;
+const stopped = "(w.background_run AND w.state='pending')";
+const reply = `(w.state IN ('completed','declined') OR ${stopped})`;
+const live = "w.state IN ('pending','accepted','running')";
+const overdue = `(${live} AND w.due_at IS NOT NULL AND w.due_at<now())`;
+const attention = `(w.state='declined' OR ${stopped} OR ${overdue})`;
+const agentName = "coalesce(a.label,c.client_name,'SET agent')";
+export const summaryColumns = `w.id, w.summary, w.state, w.version, w.due_at AS "dueAt", w.request_id AS "requestId",
+  w.updated_at AS "updatedAt", a.id AS "agentId", ${agentName} AS "agentName",
+  a.client_id='set-background' AS native, w.background_run AS "backgroundRun",
+  coalesce(m.saved,false) AS saved, (${reply} AND w.version>coalesce(m.seen_version,0)) AS unread,
+  ${overdue} AS overdue, ${attention} AS attention`;
+
+type ListOptions = {
+  id?: string; requestId?: string; offset: number; limit: number;
+  filter: z.infer<typeof filters>; query?: string;
+};
+
+// Only summaries and counts cross this boundary. Even search cannot match
+// private instructions, replies or source text. Counts share the same snapshot.
+export async function listAssignments(spaceId: string, userId: string, options: ListOptions) {
+  const { id, requestId, offset, limit, filter, query } = options;
+  const result = await one<{ items: unknown[]; counts: Record<string, number> }>(
+    `WITH mailbox AS (
+       SELECT ${summaryColumns}, (${live} AND NOT ${attention}) AS active, w.created_at
+       ${mailboxFrom} WHERE ${mailboxWhere}
+         AND ($7::text IS NULL OR strpos(lower(w.summary),lower($7))>0 OR strpos(lower(${agentName}),lower($7))>0)
+     ), page AS (
+       SELECT * FROM mailbox WHERE $8='all' OR ($8='unread' AND unread) OR ($8='attention' AND attention)
+         OR ($8='active' AND active) OR ($8='saved' AND saved)
+       ORDER BY ${id ? 'created_at' : '"updatedAt"'} DESC, id DESC LIMIT $6 OFFSET $4
+     )
+     SELECT json_build_object('all',count(*),'unread',count(*) FILTER (WHERE unread),
+         'attention',count(*) FILTER (WHERE attention),'active',count(*) FILTER (WHERE active),
+         'saved',count(*) FILTER (WHERE saved)) AS counts,
+       (SELECT coalesce(jsonb_agg(to_jsonb(p)-'active'-'created_at'
+         ORDER BY ${id ? 'created_at' : '"updatedAt"'} DESC, id DESC),'[]') FROM page p) AS items
+     FROM mailbox`,
+    [spaceId, userId, id ?? null, offset, requestId ?? null, limit + 1, query ?? null, filter]);
+  const { counts, items } = result!;
+  return { counts, items: items.slice(0, limit), more: items.length > limit };
+}
+
+// A delayed receipt acknowledges only the version the member opened. The
+// independent upserts preserve a save in another tab and never claim a job.
+export async function markAssignment(spaceId: string, userId: string, workId: string, version: number, saved?: boolean) {
+  const row = await one<{ saved: boolean; seen_version: number }>(
+    `INSERT INTO agent_work_marks (work_id,seen_version,saved)
+     SELECT w.id,CASE WHEN $5::boolean IS NULL THEN w.version ELSE 0 END,coalesce($5,false)
+     FROM agent_work w JOIN workspace_agents a ON a.id=w.agent
+     WHERE ${personalAssignment} AND a.client_id IS NOT NULL AND w.id=$3 AND w.version=$4
+       AND ($5 IS NOT NULL OR ${reply})
+     ON CONFLICT (work_id) DO UPDATE SET
+       seen_version=greatest(agent_work_marks.seen_version,excluded.seen_version),
+       saved=coalesce($5,agent_work_marks.saved)
+     RETURNING saved,seen_version`, [spaceId, userId, workId, version, saved ?? null]);
+  return row && { saved: row.saved, seen: row.seen_version === version };
+}

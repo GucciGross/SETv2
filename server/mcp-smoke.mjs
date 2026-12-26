@@ -413,6 +413,10 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const copy = { version: mine[0].version, previous: null };
   check('reply-only credentials cannot create a personal draft',
     [401, 403].includes((await http('POST', makeDraft, copy, { authorization: 'Bearer ' + t5.access_token })).status));
+  const mark = own + '/handoffs/' + pending.id + '/marks';
+  check('MCP credentials cannot dismiss the sender’s new reply',
+    [401, 403].includes((await http('PUT', mark, { version: mine[0].version, seen: true },
+      { authorization: 'Bearer ' + t5.access_token })).status) && mine[0].unread);
   const draftId = (await http('POST', makeDraft, copy)).json.id;
   const saved = (await http('GET', '/spaces/' + team.id + '/page-drafts/' + draftId)).json.draft;
   check('a person can keep an external agent reply with links to the selected sources',

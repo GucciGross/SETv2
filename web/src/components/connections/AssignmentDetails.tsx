@@ -9,6 +9,7 @@ import courier from '../scenery/courier.png';
 import { useCopyText } from './useCopyText';
 import { active, type Work } from './useAssignments';
 import Snippet from './Snippet';
+import { VisibleReply } from './WorkMarks';
 import SelectedSources from './SelectedSources';
 import LearningStepLink from '../LearningStepLink';
 
@@ -110,12 +111,13 @@ function Delivered({ item, reply, spaceId, refresh }: PromptProps & { reply: str
 
 export function AgentReply({ item, spaceId, refresh }: PromptProps) {
   if (!item.reply) return null;
-  if (item.state === 'completed') return <Delivered key={item.id + ':' + item.version}
-    item={item} reply={item.reply} spaceId={spaceId} refresh={refresh}/>;
-  return <div className="mt-3 rounded-xl bg-set-panel2/70 px-4 py-3 leading-relaxed">
-    <p className="font-semibold">{item.pickup === 'interrupted' ? 'Pickup stopped' : active(item) ? 'Agent update' : 'Agent reply'}</p>
-    <p aria-live="polite" className="mt-1 whitespace-pre-wrap">{item.reply}</p>
-  </div>;
+  return <VisibleReply key={item.id + ':' + item.version} item={item} spaceId={spaceId} refresh={refresh}>
+    {item.state === 'completed' ? <Delivered item={item} reply={item.reply} spaceId={spaceId} refresh={refresh}/>
+      : <div className="mt-3 rounded-xl bg-set-panel2/70 px-4 py-3 leading-relaxed">
+        <p className="font-semibold">{item.pickup === 'interrupted' ? 'Pickup stopped' : active(item) ? 'Agent update' : 'Agent reply'}</p>
+        <p aria-live="polite" className="mt-1 whitespace-pre-wrap">{item.reply}</p>
+      </div>}
+  </VisibleReply>;
 }
 
 type PromptProps = { item: Work; spaceId: string; refresh: () => void };

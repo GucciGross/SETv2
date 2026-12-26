@@ -49,7 +49,7 @@ def exercise(browser, width, owner):
     lab = '40000000-0000-4000-8000-000000000001'
     work = [
         dict(id='one', requestId='a', summary='Where do returned tools go?', agentName='Lab assistant',
-             agentId=lab, state='completed', version=3, replyDraft=dict(id=None, exists=False, published=False),
+             agentId=lab, state='completed', version=3, unread=True, saved=False, replyDraft=dict(id=None, exists=False, published=False),
              reply='Use the return shelf by the door. See “Workshop checklist”.',
              instructions='Check the latest workshop checklist. Include a citation.',
              links=[dict(kind='page', id=notice_id, title='Workshop checklist', changed=True),
@@ -99,6 +99,21 @@ def exercise(browser, width, owner):
                 return route.fulfill(status=409, json=dict(error='Already picked up.'))
             work[1].update(version=4, state='cancelled')
             return route.abort()  # The next read must reconcile the lost response.
+        if p == api + '/mcp/mine/handoffs/one/marks':
+            assert owner and req.method == 'PUT'
+            mark = req.post_data_json
+            assert mark['version'] == work[0]['version']
+            if 'seen' in mark:
+                assert mark == dict(seen=True, version=3)
+                state['reads'] = state.get('reads', 0) + 1
+                work[0]['unread'] = False
+            else:
+                assert mark == dict(saved=True, version=3)
+                state['saves'] = state.get('saves', 0) + 1
+                if state['saves'] == 1:
+                    return route.fulfill(status=503)
+                work[0]['saved'] = mark['saved']
+            return route.fulfill(json=dict(saved=work[0]['saved'], seen=not work[0]['unread']))
         if p == api + '/mcp/mine/handoffs/one/draft':
             assert owner and req.method == 'POST'
             assert req.post_data_json == {'previous': None, 'version': 3}
@@ -123,14 +138,15 @@ def exercise(browser, width, owner):
                 return route.fulfill(status=503, json=dict(error='Try again'))
             notices[0]['read'] = req.post_data_json['read']
             return route.fulfill(json=dict(read=notices[0]['read']))
-        if req.method != 'GET':
+        if req.method != 'GET' and p != api + '/mcp/mine/handoffs/search':
             writes.append((req.method, p))
         if p == api + '/mytasks':
             if not state['tasks']:
                 return route.fulfill(status=503)
             return route.fulfill(json=dict(tasks=[], paths=[] if state['empty'] else [path], completedToday=0))
-        if p == api + '/mcp/mine/handoffs':
-            assert owner and req.method == 'GET'
+        if p in (api + '/mcp/mine/handoffs', api + '/mcp/mine/handoffs/search'):
+            search = p.endswith('/search')
+            assert owner and req.method == ('POST' if search else 'GET')
             if state['agent_error']:
                 return route.fulfill(status=state['agent_error'], json=dict(error='Unavailable'))
             args = parse_qs(url.query)
@@ -143,6 +159,17 @@ def exercise(browser, width, owner):
                 return
             if 'requestId' not in args:
                 rows = [{k: v for k, v in r.items() if k not in {'instructions', 'request', 'reply', 'links', 'replyDraft'}} for r in rows]
+            if search:
+                assert 'query' not in args
+                term = req.post_data_json['query'].lower()
+                rows = [r for r in rows if term in r['summary'].lower() or term in r['agentName'].lower()]
+            counts = dict(all=len(rows), unread=sum(r.get('unread', False) for r in rows),
+                          attention=sum(r['state'] == 'declined' for r in rows),
+                          saved=sum(r.get('saved', False) for r in rows),
+                          active=sum(r['state'] == 'pending' for r in rows))
+            active_filter = args.get('filter', ['all'])[0]
+            if active_filter != 'all':
+                rows = [r for r in rows if r.get(active_filter)]
             if preview:
                 rows = rows[:2]
             elif 'requestId' in args:
@@ -150,8 +177,8 @@ def exercise(browser, width, owner):
             elif args.get('offset') == ['10']:
                 rows = rows[2:]
             else:
-                return route.fulfill(json=dict(items=rows[:2], more=bool(rows)))
-            return route.fulfill(json=dict(items=rows, more=False))
+                return route.fulfill(json=dict(items=rows[:2], more=len(rows) > 2, counts=counts))
+            return route.fulfill(json=dict(items=rows, more=False, counts=counts))
         if p == api + '/agent/receipts':
             assert owner
             action = dict(callId='a', runId='run', tool='create_notebook', status='pending', execution='waiting',
@@ -207,6 +234,7 @@ def exercise(browser, width, owner):
     shot('all')
     if owner:
         expect(main).not_to_contain_text(work[0]['reply'])
+        assert 'reads' not in state
         state['hold'] = True
         main.get_by_role('link').filter(has_text=work[0]['summary']).click()
         expect(main).to_contain_text('Checking your inbox')
@@ -224,6 +252,11 @@ def exercise(browser, width, owner):
         reuse = button('New question with these sources')
         expect(reuse).to_have_count(0)
         shot('reply')
+        button('Save for later').click()
+        expect(main).to_contain_text('Update failed. Try again.')
+        button('Save for later').click()
+        expect(button('Saved · Remove from saved')).to_have_attribute('aria-pressed', 'true')
+        assert state['reads'] == 1 and state['saves'] == 2
         button('Create private draft').press('Enter')
         expect(main).to_contain_text('Couldn’t confirm the save.')
         button('Refresh').click()
@@ -306,6 +339,20 @@ def exercise(browser, width, owner):
         expect(cancel).to_have_count(0)
         assert state['cancel'] == 2
         button('All agent work').click()
+        filters = main.get_by_role('group', name='Filter assignments')
+        results = main.get_by_role('region', name='Recent assignments')
+        filters.get_by_role('button', name='Saved assignments').click()
+        expect(results.get_by_role('listitem')).to_have_count(1)
+        search = main.get_by_role('searchbox', name='Search assignments by title or agent')
+        search.fill('not-in-a-summary')
+        expect(main).to_contain_text('No matching assignments')
+        assert 'not-in-a-summary' not in page.url
+        search.fill('Lab assistant')
+        expect(results).to_contain_text(work[0]['summary'])
+        shot('saved')
+        search.press('Escape')
+        expect(search).to_have_value('')
+        filters.get_by_role('button', name='All assignments').click()
         button('Older assignments').click()
         main.get_by_role('link').filter(has_text=work[2]['summary']).click()
         expect(main.get_by_text('<b>Access changed</b>')).to_be_visible()

@@ -82,7 +82,9 @@ To run work in Codex CLI instead, select **Use a desktop app instead → Use des
 
 If the listener stops, restart it or use **Pick up manually → Copy agent prompt**. Review older installations in **My access**.
 
-Open **Inbox → Agent work** to read a reply or **Cancel assignment**. Cancellation can’t undo work already started. If sending fails, retry the same assignment.
+In **Inbox → Agent work**, search by title or agent. **Needs attention** shows stopped, declined and overdue work. **Save for later** keeps an assignment under **Saved** across devices.
+
+**Cancel assignment** can’t undo work already started. If sending fails, retry the same assignment.
 
 **Create private draft** opens an editable copy. **Original reply** takes you back to the assignment. Use **Review & share** when you’re ready to publish.
 

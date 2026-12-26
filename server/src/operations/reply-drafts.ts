@@ -3,12 +3,11 @@ import { getRole } from '../lib/http.js';
 import { questionLinks } from '../mcp/question-sources.js';
 import { saveSchema } from '../drafts/content.js';
 import { fail, tx } from './core.js';
+import { personalAssignment } from './assignment-mailbox.js';
 
 // Personal assignments have one sender and one recipient, both the member.
 // A grant to write drafts alone never grants access to a private assignment.
-const personal = `w.space_id=$1 AND w.sponsor=$2 AND w.recipient=$2 AND w.creator IS NULL
-  AND w.kind='handoff' AND a.space_id=w.space_id AND a.user_id=w.sponsor
-  AND a.client_id IS NOT NULL AND a.revoked_at IS NULL`;
+const personal = `${personalAssignment} AND a.client_id IS NOT NULL`;
 
 export async function replyOrigin(spaceId: string, userId: string, draftId: string) {
   const origin = await one<{ request_id: string; refs: unknown; versions: Record<string, string> | null }>(

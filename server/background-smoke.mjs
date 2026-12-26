@@ -96,6 +96,35 @@ assert.equal(first.result.id, second.result.id);
 const result = await completed(find);
 assert.ok(result.backgroundRun && result.version === 3 && result.results.pages.some(p => p.id === page.id));
 assert.equal((await call(owner, 'GET', mine + '/handoffs')).items.length, 0);
+const mailbox = (filter = 'all', query, who = editor) => call(who, query ? 'POST' : 'GET',
+  mine + '/handoffs' + (query ? '/search' : '') + '?filter=' + filter, query ? { query } : undefined);
+const mark = (work, body, status, who = editor) =>
+  call(who, 'PUT', mine + '/handoffs/' + work.id + '/marks', { ...body, version: work.version }, status);
+const unread = await mailbox('unread');
+assert.deepEqual(unread.counts, { all: 1, unread: 1, attention: 0, active: 0, saved: 0 });
+assert.equal(unread.items[0].id, result.id);
+assert.equal((await read(find)).unread, true); // Fetching or preloading is not a receipt.
+assert.equal((await mailbox('all', 'ReTuRns')).items.length, 1);
+assert.equal((await mailbox('all', 'Library desk')).items.length, 1);
+assert.equal((await mailbox('all', 'top-level pages')).items.length, 0);
+assert.equal((await mailbox('all', '%')).counts.all, 0);
+assert.equal((await mailbox('all', 'returns', owner)).counts.all, 0);
+await mark(result, { seen: true }, 409, owner);
+await mark(result, { saved: true }, 403, viewer);
+await mark({ ...result, version: 2 }, { seen: true }, 409);
+await Promise.all([mark(result, { seen: true }), mark(result, { saved: true })]);
+await mark(result, { seen: true });
+assert.deepEqual((await mailbox('unread')).items, []);
+const afterMark = await read(find);
+assert.ok(afterMark.saved && !afterMark.unread && afterMark.version === result.version &&
+  afterMark.updatedAt === result.updatedAt);
+const bookmarked = await mailbox('saved');
+assert.equal(bookmarked.items[0].id, result.id);
+assert.ok(!('reply' in bookmarked.items[0]) && !('instructions' in bookmarked.items[0]));
+await mark(result, { saved: false });
+assert.equal((await mailbox('saved')).counts.saved, 0);
+console.log('Private inbox search, receipts, independent saves and stale version checks passed.');
+
 const fromReply = (work, previous = null, status, who = editor) =>
   call(who, 'POST', mine + '/handoffs/' + work.id + '/draft', { version: work.version, previous }, status);
 const drafts = space + '/page-drafts/';
@@ -187,14 +216,23 @@ try {
   assert.match(evidence[1].passages[0].text, /blue tray/);
   respond(false);
   const pending = await stopped(asked);
+  assert.ok(pending.attention && pending.unread);
+  assert.equal((await mailbox('attention')).items[0].id, pending.id);
+  assert.equal((await mailbox('active')).counts.active, 0);
+  await mark(pending, { seen: true });
+  await mark(pending, { saved: true });
   assert.ok(!pending.reply.includes('PRIVATE_PROVIDER_DETAIL') && pending.queueId === generation);
   await fromReply(pending, null, 409);
   const retry = () => call(editor, 'POST', personal + '/handoffs/' + pending.id + '/pickup',
     { pickupId: generation, version: pending.version });
   await Promise.all([retry(), retry()]);
   await waitForModel(2);
+  assert.equal((await mailbox('active')).items[0].id, pending.id);
   respond();
   const delivered = await completed(asked);
+  await mark(pending, { seen: true }, 409);
+  assert.ok(delivered.unread && delivered.saved && !delivered.attention);
+  assert.equal((await mailbox('saved')).items[0].id, delivered.id);
   assert.equal(delivered.reply, 'Check the barcode. (Returns)');
   assert.equal(delivered.links[0].id, page.id);
   const privateCopy = await fromReply(delivered);
@@ -240,6 +278,7 @@ try {
   await fromReply(result, null, 403);
   assert.ok(!('replyDraft' in await read(find)));
   const noInbox = await update(hidden.version, { mcpUse: false });
+  await mark(delivered, { seen: true }, 403);
   assert.ok(!('replyId' in await draft(privateCopy.id)));
   await fromReply(result, null, 403);
   await update(noInbox.version, {});
@@ -256,6 +295,8 @@ try {
   await call(editor, 'POST', personal + '/revoke', {});
   assert.equal(await installation(), undefined);
   await fromReply(result, null, 404);
+  assert.equal((await mailbox()).counts.all, 0);
+  await mark(result, { saved: true }, 409);
   const retained = await draft(privateCopy.id);
   assert.ok(!('replyId' in retained) && !('replyLinks' in retained) && retained.text === delivered.reply);
   await send(job(generation), 403);

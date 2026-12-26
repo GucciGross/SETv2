@@ -86,7 +86,7 @@ async function directUpload<T>(path: string, file: File, signal?: AbortSignal) {
 
 export const api = {
   get: <T = any>(path: string, signal?: AbortSignal) => request<T>('GET', path, undefined, signal),
-  post: <T = any>(path: string, body?: any) => request<T>('POST', path, body),
+  post: <T = any>(path: string, body?: any, signal?: AbortSignal) => request<T>('POST', path, body, signal),
   patch: <T = any>(path: string, body?: any) => request<T>('PATCH', path, body),
   put: <T = any>(path: string, body?: any) => request<T>('PUT', path, body),
   del: <T = any>(path: string) => request<T>('DELETE', path),

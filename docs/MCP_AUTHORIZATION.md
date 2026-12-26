@@ -53,6 +53,14 @@ SET sends the instructions and selected page text or matching notebook passages 
 
 The background agent can read and reply. It cannot change pages, run shell commands, approve actions, publish content or take assessments. Other agents cannot add work to this queue.
 
+### Find an assignment
+
+**Home → Agent work** shows the two most recent assignments. Open **Inbox → Agent work** to search by title or agent. Search skips instructions and answers.
+
+- **Unread** includes new replies, declines and interrupted runs. Opening the update marks that version as read on your other devices.
+- **Needs attention** shows interrupted, declined and overdue assignments. Read the reason before retrying.
+- **Active** shows work still on schedule. **Save for later** keeps an assignment under **Saved** without changing the agent’s queue.
+
 ### Keep a reply
 
 Open a completed reply in **Inbox → Agent work**. Choose **Create private draft** to edit the text. **Open private draft** resumes the same copy on another device. If saving times out, use the same action again.
