@@ -154,7 +154,8 @@ export async function checkWatch(request?: Check) {
       // New delivery, never a new assignment waiting for another agent.
       // Retain selected IDs even when a source went away. An empty selection
       // must never become an unrestricted workspace search.
-      const detail = { ...job.detail, ...sources, results: reply.results,
+      const { draftOnPickup: _once, ...original } = job.detail;
+      const detail = { ...original, ...sources, results: reply.results,
         watchDiff: { ...changes, previousRequest: job.requestId } };
       const { rows: [result] } = await db.query<{ id: string }>(
         `INSERT INTO agent_work(space_id,sponsor,recipient,kind,agent,summary,detail,state,request_id,fingerprint,

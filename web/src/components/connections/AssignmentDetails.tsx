@@ -29,7 +29,8 @@ function ReplyDraft({ spaceId, item, refresh }: PromptProps) {
   if (!draft) return null;
   const path = '/app/space/' + spaceId + '/pages?draft=';
   const style = 'mt-2 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline';
-  if (draft.exists && draft.id) return <Link className={style} to={path + draft.id}>
+  if (draft.exists && draft.id) return <Link className={item.draftRequested && !draft.published
+    ? 'set-btn-primary mb-3 inline-flex min-h-11 items-center gap-2' : style} to={path + draft.id}>
     <PenLine size={16} aria-hidden/>{draft.published ? 'View published draft' : 'Open private draft'}
   </Link>;
   async function create() {
@@ -68,6 +69,8 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
     results.practice.length ? results : undefined;
   const cards = cardTargets(spaceId, item).length > 0;
   const diff = item.watchUpdate && item.backgroundRun ? item.watch?.diff : undefined;
+  const requestedCopy = item.backgroundRun && item.draftRequested;
+  const openCopy = requestedCopy && item.replyDraft?.exists;
   const hasText = !item.searchIn || passages?.some(hit => !hit.unavailable);
   const lesson = results?.tool === 'get_next_learning_step';
   const current = lesson && results.current;
@@ -87,6 +90,10 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
         <span aria-live="polite">{status === 'copied' ? 'Copied' : 'Copy reply'}</span>
       </button>}
     </div>
+    {openCopy && <ReplyDraft spaceId={spaceId} item={item} refresh={refresh}/>}
+    {requestedCopy && !item.replyDraft?.id && <p role="status" className="mb-2 text-set-dim">
+      {passages && !passages.length ? 'No matches to save.' : 'Reply received. No draft was saved.'}
+    </p>}
     {diff && <WatchChanges spaceId={spaceId} diff={diff}/>}
     {spaceId && (current || pages?.length || passages?.length || priorities?.length) ? <>
       {!!priorities?.length && <TaskPriorities tasks={priorities} changes={diff?.kind === 'priorities' ? diff.changes : undefined}/>}
@@ -131,14 +138,14 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
       className="mt-1 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
       Open My Tasks <ArrowRight size={16} aria-hidden/>
     </Link>}
-    {(practice || cards || item.replyDraft || item.searchIn && item.canAssign) && <div className="mt-2 flex flex-wrap items-center gap-x-5 border-t border-dashed border-set-border">
+    {(practice || cards || item.replyDraft && !openCopy || item.searchIn && item.canAssign) && <div className="mt-2 flex flex-wrap items-center gap-x-5 border-t border-dashed border-set-border">
       {practice && <SourcePractice passages spaceId={spaceId} cards={practice.practice}
         sources={practice.hits.flatMap(hit => hit.unavailable ? [] : [hit])}/>}
       {cards && <Link className="mt-2 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline"
         to={'/app/space/' + spaceId + '/h5p?fromReply=' + item.requestId}>
         <Layers size={16} aria-hidden/>Make recall cards
       </Link>}
-      <ReplyDraft spaceId={spaceId} item={item} refresh={refresh}/>
+      {!openCopy && <ReplyDraft spaceId={spaceId} item={item} refresh={refresh}/>}
       {item.searchIn && item.canAssign && (onRefine
         ? <button type="button" className="mt-2 inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline"
           onClick={onRefine}>Refine search <ArrowRight size={16} aria-hidden/></button>

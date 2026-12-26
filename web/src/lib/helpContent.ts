@@ -100,7 +100,7 @@ In **Inbox → Agent work**, search by title or agent. **Needs attention** shows
 
 **Cancel assignment** can’t undo work already started. If sending fails, retry the same assignment.
 
-**Create private draft** opens an editable copy. **Original reply** takes you back to the assignment. Use **Review & share** when you’re ready to publish.
+To save a search or custom reply in the background, select **Save reply as a private draft** before sending with **Run in SET**. Watch updates stay in Inbox. **Create private draft** saves a copy after delivery. **Original reply** takes you back to the assignment. Use **Review & share** when you’re ready to publish.
 
 Watch updates flag new or changed matches. **Previous reply** opens the earlier results. SET hides passages that have changed or are no longer available.
 

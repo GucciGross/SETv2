@@ -83,7 +83,9 @@ The background agent can read and reply. It cannot change pages, run shell comma
 
 ### Keep a reply
 
-Open a completed reply in **Inbox → Agent work**. Choose **Create private draft** to edit the text. **Open private draft** resumes the same copy on another device. If saving times out, use the same action again.
+To save a copy while you’re away, check **Save reply as a private draft** before sending a passage search or custom request with **Run in SET**. SET saves just that reply in **Pages → My drafts**. Copies stay private until you publish them. They can outlast the original source. Empty searches and later watch updates don’t create drafts.
+
+Open a completed reply in **Inbox → Agent work**. If you didn’t request a copy or the save failed, choose **Create private draft**. You can save the reply without running the agent again. **Open private draft** resumes the same copy on another device. If saving times out, use the same action again.
 
 **Original reply** opens the assignment. **Assignment sources** links to the current pages or notebooks. These links stay out of the published page. Check the text for private details and verify any changed sources before **Review & share**.
 

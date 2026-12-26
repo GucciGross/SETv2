@@ -7,6 +7,7 @@ import { priorities } from '../../lib/agentShortcuts';
 import { uuid } from '../../lib/utils';
 import { canFind, type Assignee, type QuestionSource } from '../../lib/sourceQuestion';
 import { PickupChoice } from './AutomaticPickup';
+import { DraftChoice } from './DraftChoice';
 import { action, active, sendAssignment, tomorrow, useAssignments, type SearchIn } from './useAssignments';
 import { AgentPrompt, AgentReply } from './AssignmentDetails';
 import CancelAssignment from './CancelAssignment';
@@ -82,7 +83,8 @@ export default function QuestionAssignment(props: Props) {
 
   const ready = agent && !loading && !busy && instructions && instructions.length <= 2000 && due && userId &&
     (!local || agent.pickup?.mode === 'set') && (!searchIn || (canFind(instructions) && !!props.sources.length));
-  function assign(e: FormEvent) {
+  const offerDraft = !priority && agent?.pickup?.mode === 'set' && (local || !manual);
+  function assign(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!ready || !agent) return;
     const date = new Date(local ? tomorrow() : due);
@@ -90,6 +92,7 @@ export default function QuestionAssignment(props: Props) {
     void send({ agent, payload: {
       requestId: uuid(), instructions, summary: summary.replace(/\s+/g, ' ').slice(0, 120), dueAt: date.toISOString(),
       pickupId: !local && manual ? undefined : agent.pickup?.id,
+      ...(offerDraft && new FormData(e.currentTarget).has('privateDraft') && { privateDraft: true }),
       ...(!priority && { searchIn, questionSources: props.sources.map(({ kind, id }) => ({ kind, id })) }),
     } });
   }
@@ -146,6 +149,7 @@ export default function QuestionAssignment(props: Props) {
     </label>}
     {local ? <>
       {children}
+      {offerDraft && !!instructions && <DraftChoice key={agent.pickup?.id} spaceId={spaceId} disabled={loading}/>}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <span className="text-set-dim">{priority ? 'Up to 3 tasks · Earliest due first' : 'Runs in SET without AI'}</span>
         <button type="submit" className="set-btn-primary inline-flex min-h-11 items-center gap-2" disabled={!ready}>
@@ -156,6 +160,7 @@ export default function QuestionAssignment(props: Props) {
       {agent && !agent.native && <p className="mt-1 text-set-dim">Slack gets a card if you subscribed to handoffs.</p>}
     </> : <>
     {agent?.pickup && !agent.native && <PickupChoice pickup={agent.pickup} manual={manual} onChange={setManual} disabled={loading}/>}
+    {offerDraft && !!instructions && <DraftChoice key={agent.pickup?.id} spaceId={spaceId} disabled={loading}/>}
     <div className="flex flex-wrap items-end justify-between gap-2">
       <label className="block min-w-0 max-w-full text-set-dim">Due (your time)
         <input type="datetime-local" className="set-input mt-1 block min-h-11 min-w-0 max-w-full text-base"

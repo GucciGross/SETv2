@@ -206,7 +206,9 @@ If the agent can check its permissions, select **Can you edit pages?** to fill i
 
 For an existing reply connection, choose **Automatic pickup → Run in SET**. SET uses that connection’s permissions and handles the reply on the server. It cannot wake a closed desktop app. To run work inside your own client, use the [optional desktop listener](docs/MCP_AUTHORIZATION.md#desktop-listener) or [MCP pickup protocol](web/public/SET-AGENT.md#automatic-pickup).
 
-Open a reply from Home or **Inbox → Agent work**. **Create private draft** saves an editable copy with a link back to the assignment. **New question** reuses the selected sources. For manual pickup, use **Copy agent prompt** on the assignment. To preview work without accepting it, choose **Quick task → Find my next assignment**.
+For a search or custom request that runs in SET, check **Save reply as a private draft** before sending. SET keeps one editable copy with a link to the assignment. Watch updates stay in Inbox.
+
+Open a reply from Home or **Inbox → Agent work**. Choose **Open private draft** to edit your copy or **Create private draft** to save it now. **New question** reuses the selected sources. For manual pickup, use **Copy agent prompt** on the assignment. To preview work without accepting it, choose **Quick task → Find my next assignment**.
 
 [Agent guide](web/public/SET-AGENT.md) · [Tool index](web/public/SET-AGENT.md#tool-index) · [Connection checks](docs/MCP_AUTHORIZATION.md) · [Hermes on Slack](docs/HERMES_SLACK.md)
 

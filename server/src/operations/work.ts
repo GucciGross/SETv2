@@ -92,7 +92,7 @@ async function create(
   agent: string | null,
   due: string,
   detail: z.infer<typeof target> | {
-    instructions: string; sources: z.infer<typeof references>; searchIn?: z.infer<typeof searchIn>;
+    instructions: string; sources: z.infer<typeof references>; searchIn?: z.infer<typeof searchIn>; draftOnPickup?: string;
     questionSources?: z.infer<typeof questionSources>; questionVersions?: Record<string, string>;
   },
 ) {
@@ -133,6 +133,8 @@ async function create(
          WHERE id=$1 AND space_id=$2 AND user_id=$3 AND pickup_id=$4 AND revoked_at IS NULL FOR SHARE`,
         [agent, c.spaceId, c.userId, a.pickupId]);
       if (!current) fail('Pickup settings changed. Refresh the connection before assigning.', 409);
+      if ('draftOnPickup' in detail && detail.draftOnPickup && current.pickup_mode !== 'set')
+        fail('Choose Run in SET to save a private draft.', 403);
       if ('searchIn' in detail && detail.searchIn && current.pickup_mode !== 'set')
         fail('Choose Run in SET to find passages.', 403);
       if (current.pickup_mode === 'set' && 'instructions' in detail)
@@ -159,7 +161,7 @@ export async function readWork(c: Ctx, workId: string) {
   const work = await one(
     // Clients get typed source IDs, never the internal comparison data.
     `SELECT id,kind,summary,sponsor,creator,recipient,agent,state,version,
-       (CASE WHEN detail ? 'searchIn' THEN detail-'results' ELSE detail END)-'questionVersions'-'watchDiff' AS detail,
+       (CASE WHEN detail ? 'searchIn' THEN detail-'results' ELSE detail END)-'questionVersions'-'watchDiff'-'draftOnPickup' AS detail,
        due_at,created_at,updated_at,picked_at AS "pickedAt",detail->'questionVersions' AS versions FROM agent_work WHERE ` +
       access +
       ' AND id=$4',
@@ -375,6 +377,7 @@ export const workTools = [
       recipientId: id,
       agentId: id.optional(),
       pickupId: id.optional().describe('Current pickup setting from your own Connections. Omit for manual pickup.'),
+      privateDraft: z.literal(true).optional().describe('Personal session and Run in SET only. Save a private copy of this reply. Never applies to watch updates.'),
       searchIn: searchIn.optional().describe('Personal Run in SET only. Search locally using the instructions as keywords. Never sends the query to a model.'),
       questionSources: questionSources.optional().describe('Personal source questions only. Require one connected agent with read access to all listed sources and permission to reply.'),
       requireMcpReply: z.literal(true).optional().describe('For a personal handoff to your own connected MCP agent. Verify it can read and answer the assignment.'),
@@ -384,6 +387,9 @@ export const workTools = [
     },
     async (a, c) => {
       let selected = null;
+      if (a.privateDraft && (!a.pickupId || !a.requireMcpReply || !c.personal || actor(c) ||
+          !await getRole(c.userId, c.spaceId, 'drafts')))
+        fail('Use your own SET session with access to private drafts and background pickup.', 403);
       if (a.searchIn && (!a.pickupId || !a.requireMcpReply || a.sources.length))
         fail('Choose a personal SET queue to search pages and notebooks.', 403);
       if (a.pickupId && (!a.requireMcpReply || a.sources.length))
@@ -428,6 +434,7 @@ export const workTools = [
         instructions: a.instructions,
         sources: a.sources,
         ...(a.searchIn && { searchIn: a.searchIn }),
+        ...(a.privateDraft && { draftOnPickup: a.pickupId }),
         ...selected,
       });
     },

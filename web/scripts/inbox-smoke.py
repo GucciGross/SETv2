@@ -586,9 +586,12 @@ def exercise(browser, width, owner):
         assert page.evaluate('String(window.getSelection())') == literal
         expect(button('Watch search')).to_have_count(0)
         work[0].update(version=6, reply='No matching passages.', results=dict(tool='find_passages', hits=[]), backgroundRun=True,
+                       draftRequested=True,
                        watch=dict(enabled=False, generation=None, pickupId=lab, checkedAt=None, latestRequest=None))
         button('Refresh').click()
         expect(main).to_contain_text('No matching passages.')
+        expect(main).to_contain_text('No matches to save.')
+        work[0].update(draftRequested=False)
         expect(passages).to_have_count(0)
         expect(button('Copy reply')).to_have_count(0)
         expect(button('Create private draft')).to_have_count(0)

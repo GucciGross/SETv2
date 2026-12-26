@@ -7,6 +7,7 @@ import { backgroundAccess, stoppedAssignment, type Detail } from './background-a
 import { evidenceFor, modelReply, NeedsReview, shortcutReply, type Reply } from './background-replies.js';
 import { checkWatch, followFirstReply } from './result-watches.js';
 import { findPassages } from './passages.js';
+import { copyRequestedReply } from './reply-drafts.js';
 import { permitsPickup } from './pickup.js';
 
 type Job = { id: string; agent: string; space: string; sponsor: string; version: number; summary: string; detail: Detail };
@@ -104,6 +105,9 @@ async function answer(job: Job, signal: AbortSignal) {
       [job.id, job.version, JSON.stringify({ results: reply.results })]);
     if (result.rowCount) {
       await event(db, job, 'completed', reply.note);
+      // Consent belongs to this installation setting and only this reply.
+      if (job.detail.draftOnPickup && job.detail.draftOnPickup === latest.pickup_id)
+        await copyRequestedReply(db, job.space, job.sponsor, job.id, job.version + 1);
       if (job.detail.watchOnPickup)
         await followFirstReply(db, job.id, latest.pickup_id, { ...job.detail, results: reply.results });
     }

@@ -51,10 +51,15 @@
   display: flex;
   flex-wrap: wrap;
   gap: .5rem;
-  align-items: end;
+  align-items: start;
+  container-type: inline-size;
 }
-.set-passage-search label { flex: 2 0 min(12rem, 100%); min-width: 0; }
-.set-passage-search button { flex: 1 0 auto; }
+.set-passage-input { flex: 2 0 100%; min-width: 0; }
+.set-passage-search > button { flex: 1 0 auto; }
+@container (min-width: 24rem) {
+  .set-passage-input { flex-basis: 12rem; }
+  .set-passage-search > button { margin-top: calc(1lh + .375rem); }
+}
 .set-passage-search p { flex-basis: 100%; }
 .set-pickup-tasks {
   display: grid;

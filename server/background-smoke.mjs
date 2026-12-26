@@ -92,6 +92,9 @@ async function until(request, test) {
 const stopped = async request => until(request, item => item.pickup === 'interrupted');
 const completed = async request => until(request, item => item.state === 'completed');
 await send(job(undefined), 403);
+await send({ ...job(undefined), privateDraft: true }, 403);
+await send({ ...job(initial), privateDraft: true, requireMcpReply: undefined }, 403);
+await tool('create_handoff', { ...job(initial), privateDraft: true }, 403, viewer);
 await send(job(initial), 422);
 await send({ ...job(initial), requireMcpReply: undefined }, 403);
 await tool('create_handoff', { ...job(initial), recipientId: owner.user.id }, 403, owner);
@@ -218,6 +221,18 @@ await restrict('granted');
 const [localA, localB] = await Promise.all([send(local), send(local)]);
 assert.equal(localA.result.id, localB.result.id);
 const found = await completed(local);
+assert.ok(!found.draftRequested && !found.replyDraft.exists);
+await send({ ...local, privateDraft: true }, 409);
+const collect = { ...search(initial, 'barcode', 'pages'), questionSources: onlyPage, privateDraft: true };
+const [firstCopy, sameCopy] = await Promise.all([send(collect), send(collect)]);
+assert.equal(firstCopy.result.id, sameCopy.result.id);
+const automatic = await completed(collect);
+assert.ok(automatic.draftRequested && automatic.replyDraft.exists);
+assert.equal((await draft(automatic.replyDraft.id)).text, automatic.reply);
+assert.equal((await fromReply(automatic)).id, automatic.replyDraft.id);
+await call(owner, 'GET', drafts + automatic.replyDraft.id, undefined, 404);
+assert.equal((await send(collect)).result.id, automatic.id);
+assert.ok(!(await read(local)).replyDraft.exists);
 assert.equal(found.results.tool, 'find_passages');
 assert.equal(found.results.hits.length, 1);
 assert.equal(found.results.hits[0].excerpt, 'Check the barcode.');
@@ -247,11 +262,11 @@ await restrict('granted');
 const kept = await draft((await fromReply(found)).id);
 assert.equal(kept.text, found.reply);
 assert.equal(kept.replyLinks[0].id, page.id);
-const emptySearch = search(initial, 'unmatchedword');
+const emptySearch = { ...search(initial, 'unmatchedword'), privateDraft: true };
 await send(emptySearch);
 const emptyResult = await completed(emptySearch);
 assert.deepEqual(emptyResult.results.hits, []);
-assert.ok(!emptyResult.replyDraft);
+assert.ok(emptyResult.draftRequested && !emptyResult.replyDraft);
 console.log('Local passage search, permissions, concurrent sends, links and empty results passed.');
 
 
@@ -281,6 +296,7 @@ assert.deepEqual(following.results.hits, []);
 const latest = await read({ requestId: following.watch.latestRequest });
 assert.equal(latest.results.hits[0].id, arrival.id);
 assert.ok(latest.watching && latest.watchUpdate && latest.unread && !latest.saved && !latest.attention);
+assert.ok(!latest.draftRequested && !latest.replyDraft.exists);
 assert.ok(!following.watch.diff);
 assert.deepEqual(latest.watch.diff, { kind: 'passages', changes: ['new'], gone: 0, previousRequest: emptySearch.requestId });
 const watchList = await mailbox('watching');
@@ -368,7 +384,7 @@ try {
   assert.equal((await pickup(options(initial, destination.id))).pickup.id, generation);
   await send(job(initial), 409);
   assert.equal((await send(find)).result.id, result.id);
-  const asked = { ...job(generation, 'Where do I put books on hold?'), summary: 'Compare · Where do I put books on hold?',
+  const asked = { ...job(generation, 'Where do I put books on hold?'), privateDraft: true, summary: 'Compare · Where do I put books on hold?',
     questionSources: [{ kind: 'page', id: page.id }, { kind: 'notebook', id: notebook.id }] };
   const waitForModel = async count => {
     for (let i = 0; i < 100 && calls < count; i++) await wait(150);
@@ -451,7 +467,7 @@ try {
   assert.match(evidence[1].passages[0].text, /blue tray/);
   respond(false);
   const pending = await stopped(asked);
-  assert.ok(pending.attention && pending.unread);
+  assert.ok(pending.attention && pending.unread && pending.draftRequested && !pending.replyDraft);
   assert.equal((await mailbox('attention')).items[0].id, pending.id);
   assert.equal((await mailbox('active')).counts.active, 0);
   await mark(pending, { seen: true });
@@ -494,20 +510,22 @@ try {
   assert.equal((await mailbox('saved')).items[0].id, delivered.id);
   assert.equal(delivered.reply, 'Check the barcode. (Returns)');
   assert.equal(delivered.links[0].id, page.id);
+  assert.ok(delivered.draftRequested && delivered.replyDraft.exists);
   const privateCopy = await fromReply(delivered);
+  assert.equal(privateCopy.id, delivered.replyDraft.id);
   const draftWithSources = await draft(privateCopy.id);
   assert.equal(draftWithSources.text, delivered.reply);
   assert.deepEqual(draftWithSources.replyLinks, delivered.links);
   assert.deepEqual(draftWithSources.sources, []);
   assert.equal(calls, 2);
 
-  const cancel = job(generation);
+  const cancel = { ...job(generation), privateDraft: true };
   await send(cancel);
   await waitForModel(3);
   const running = await read(cancel);
   await tool('cancel_handoff', { id: running.id, version: running.version, note: 'Cancelled.' });
   respond();
-  const changed = job(generation);
+  const changed = { ...job(generation), privateDraft: true };
   await send(changed);
   await waitForModel(4);
   const cancelled = await read(cancel);
@@ -516,6 +534,8 @@ try {
   await call(editor, 'PATCH', '/pages/' + page.id, { markdown: 'Check the cover.' });
   respond();
   const stale = await stopped(changed);
+  assert.ok(!cancelled.replyDraft && !stale.replyDraft);
+  console.log('Private copy on delivery, retries, lost replies, no draft for empty, watched, cancelled or stale results passed.');
   assert.ok((await draft(privateCopy.id)).replyLinks[0].changed);
   const afterEdit = (await read(asked)).results.hits;
   assert.equal(afterEdit[0].excerpt, 'Use the blue tray for holds.');

@@ -13,6 +13,7 @@ import CancelAssignment from './CancelAssignment';
 import type { Background, Connection } from './MyAccess';
 import { ProviderLink } from './BackgroundSetup';
 import { PickupChoice } from './AutomaticPickup';
+import { DraftChoice } from './DraftChoice';
 import WorkState from './WorkState';
 import GuideMark from '../onboarding/GuideMark';
 import AssignmentDetails from './AssignmentDetails';
@@ -103,7 +104,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
     if (match) received(match.id);
   }, [busy, data, offline]);
 
-  async function assign(event?: FormEvent, shortcut?: string, searchIn?: SearchIn) {
+  async function assign(event?: FormEvent<HTMLFormElement>, shortcut?: string, searchIn?: SearchIn) {
     event?.preventDefault();
     if (searchIn && (searchIn !== scope || !canSearch)) return;
     const text = searchIn ? keywords.trim() : shortcut ?? instructions.trim();
@@ -115,7 +116,8 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
       return;
     }
     setQuick(searchIn ? 'find_passages' : shortcut ?? '');
-    const key = JSON.stringify([text, due, searchIn, searchIn && refs]);
+    const privateDraft = !!(hosted && event && new FormData(event.currentTarget).has('privateDraft'));
+    const key = JSON.stringify([text, due, searchIn, searchIn && refs, privateDraft]);
     if (retry.current?.key !== key)
       retry.current = { key, requestId: uuid(), pickupId: manual && !agent.native ? undefined : pickup?.id };
     const { requestId, pickupId } = retry.current;
@@ -124,7 +126,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
     report('');
     try {
       const { result } = await sendAssignment(spaceId, userId, agent.id, {
-        requestId, pickupId, searchIn, questionSources: searchIn ? refs : undefined,
+        requestId, pickupId, searchIn, ...(privateDraft && { privateDraft: true }), questionSources: searchIn ? refs : undefined,
         summary: searchIn ? 'Search for “' + text + '”' : actions.find(idea => idea.text === text)?.label ?? text.replace(/\s+/g, ' ').slice(0, 120),
         instructions: text, dueAt: dueAt.toISOString(),
       });
@@ -161,17 +163,20 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
     </p>}
     {showSearch && <form role="search" aria-label="Find passages in SET" className="set-passage-search mb-3 min-w-0"
       onSubmit={e => void assign(e, undefined, scope)}>
-      <label className="block font-medium">
-        {refs ? 'Search selected sources' : scope === 'pages' ? 'Search pages' : scope === 'notebooks' ? 'Search notebooks' : 'Search pages and notebooks'}
-        <span className="relative mt-1.5 block">
-          <Search size={17} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-set-dim"/>
-          <input type="search" className="set-input min-h-11 w-full text-base font-normal" style={{ paddingLeft: '2.4rem' }}
-            placeholder="Enter keywords" autoComplete="off" required maxLength={120} minLength={2}
-            autoFocus={!!refine} disabled={busy || !current} value={keywords} onChange={e => {
-              resetDraft(); changeTerms(e.currentTarget.value);
-            }}/>
-        </span>
-      </label>
+      <div className="set-passage-input">
+        <label className="block font-medium">
+          {refs ? 'Search selected sources' : scope === 'pages' ? 'Search pages' : scope === 'notebooks' ? 'Search notebooks' : 'Search pages and notebooks'}
+          <span className="relative mt-1.5 block">
+            <Search size={17} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-set-dim"/>
+            <input type="search" className="set-input min-h-11 w-full text-base font-normal" style={{ paddingLeft: '2.4rem' }}
+              placeholder="Enter keywords" autoComplete="off" required maxLength={120} minLength={2}
+              autoFocus={!!refine} disabled={busy || !current} value={keywords} onChange={e => {
+                resetDraft(); changeTerms(e.currentTarget.value);
+              }}/>
+          </span>
+        </label>
+        {canSearch && <DraftChoice key={pickup?.id} spaceId={spaceId} disabled={busy} onChange={resetDraft}/>}
+      </div>
       <button className="set-btn-primary min-h-11 whitespace-nowrap" type="submit" disabled={!ready || !canSearch}>
         {quick === 'find_passages' && busy ? 'Sending…' : quick === 'find_passages' && retry.current ? 'Retry search' : 'Find passages'}
       </button>
@@ -202,6 +207,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
           required disabled={busy} value={instructions} placeholder="What should the agent return?"
           onChange={e => { resetDraft(); edit(e.target.value); }}/>
       </label>}
+      {hosted && pickup.provider && instructions.trim() && <DraftChoice key={pickup.id} spaceId={spaceId} disabled={busy} onChange={resetDraft}/>}
       {!instructions && <div className="flex flex-wrap gap-x-4">
         {(startAssignment || hosted) && (!hosted || !!pickup.provider) && <SourceTaskLink spaceId={spaceId} agent={agent}/>}
         {!hosted && shortcuts.map(idea =>

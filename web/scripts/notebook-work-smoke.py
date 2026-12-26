@@ -78,11 +78,13 @@ def exercise(browser, width):
             assert method == 'POST' and args['instructions'] == 'tray' and args['searchIn'] == 'notebooks'
             assert args['questionSources'] == [dict(kind='notebook', id=book)]
             assert args['agentId'] == item and args['pickupId'] == other and args['requireMcpReply']
+            assert args['privateDraft'] is True
             assigned.append(args)
             return route.abort()  # The server committed the request before the connection dropped.
         if p == mine + '/' + item + '/handoffs':
             assert method == 'GET' and url.query == 'requestId=' + assigned[0]['requestId']
             work = dict(assigned[0], id='demo', canAssign=True, version=3, request='', native=True, backgroundRun=True,
+                        draftRequested=True, replyDraft=dict(exists=True, id=source, published=False),
                         state='completed', reply='Check the return tray.', results=dict(tool='find_passages', practice=[card], hits=[
                             dict(kind='notebook', id=book, title='Visitor desk', sourceId=source, source='Desk notes',
                                  excerpt='Check the return tray.')]))
@@ -339,7 +341,7 @@ def exercise(browser, width):
     assert_size()
 
     # Connecting from a notebook preserves the selection and never sends on its own.
-    workspace.update(role='editor', permissions=['mcpUse'])
+    workspace.update(role='editor', permissions=['mcpUse', 'drafts'])
     question.update(practice=True, clients=[], localSearch=dict(canConnect=True, agents=[]))
     question['source']['readySources'] = 1
     open_url(path)
@@ -349,11 +351,17 @@ def exercise(browser, width):
     button('Connect SET agent').click()
     expect(button('Find passages')).to_be_enabled()
     expect(field).to_have_value('tray')
+    save = ask.get_by_role('checkbox', name='Save reply as a private draft')
+    expect(save).not_to_be_checked()
+    save.press('Space')
+    expect(ask).to_contain_text('Nothing is published.')
     assert not assigned
     field.press('Enter')
     match = ask.get_by_role('link', name='Notebook source Desk notes')
     expect(match).to_have_attribute('href', '/app/space/' + space + '/notebook/' + book + '?source=' + source)
     assert len(assigned) == 1
+    expect(ask.get_by_role('link', name='Open private draft')).to_have_attribute('href', '/app/space/' + space + '/pages?draft=' + source)
+    expect(button('Create private draft')).to_have_count(0)
     button('Practice these passages').click()
     game = tab.get_by_role('dialog', name='Quick practice')
     expect(game.get_by_role('textbox', name='Missing word')).to_be_visible()
