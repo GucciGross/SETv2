@@ -396,8 +396,8 @@ This snapshot covers all 222 names in the self-hosted registry. Cloud editions, 
 | `update_page_properties` | W | Update page properties | `ref` |
 | `create_comment` | W | Comment on page | `ref`, `body` |
 | `create_page_template` | W | Create page template | `title` |
-| `create_share_link` | W | Create public share link | `ref` |
-| `list_share_links` | R | List share links | `ref` |
+| `create_share_link` | W | Create public share link. Reuse the optional `requestId` UUID on retry | `ref` |
+| `list_share_links` | R | List public links for a page you can edit | `ref` |
 | `revoke_share_link` | W | Revoke share link | `linkId` |
 | `get_page_details` | R | Read page content and revision | `id` |
 | `replace_page_markdown` | W | Replace page Markdown | `id`, `body` |

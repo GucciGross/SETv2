@@ -34,6 +34,9 @@ function Collection({ spaceId, placement, sources, leaveWarning }: CollectionPro
     if (offset) setOffset(0);
     else list.reload();
   }
+  // A page is already the destination. Keep the empty state in the
+  // notebook's Interactive tab and in the path's activity slot.
+  if (placement.kind === 'page' && !offset && data?.total === 0 && !data.canEdit && !error && !list.loading) return null;
   const act = async (operation: () => Promise<void>) => { setBusy(true); setError(''); try { await operation(); } catch (reason: any) { setError(reason.message); } finally { setBusy(false); } };
   return <section aria-labelledby={heading} className="mt-6 border-t border-set-border pt-4 min-w-0">
     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -80,7 +83,7 @@ function Collection({ spaceId, placement, sources, leaveWarning }: CollectionPro
         </> : <p role="status" className="text-sm">{search ? 'No matching activities.' : 'No activities in this workspace yet.'}</p>}
     </form>}
     {list.loading && <p role="status" className="text-sm text-set-dim">Loading activities…</p>}
-    {data && !building && !picker && data.total === 0 && !list.loading && <p className="text-sm text-set-dim">
+    {placement.kind !== 'page' && data && !building && !picker && data.total === 0 && !list.loading && <p className="text-sm text-set-dim">
       {data.canEdit ? 'No activities attached.' : 'No published activities here yet.'}
     </p>}
     <div className="space-y-3">{data?.activities.map((activity) => <article key={activity.id} className="set-card p-3 min-w-0">

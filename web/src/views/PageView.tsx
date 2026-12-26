@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { taskFragment } from '../lib/pageTask';
-import { Link2, ArrowUpRight, Download, MailQuestion, History, RotateCcw, Share2, Copy, Check, ExternalLink, Ban, Rocket, GraduationCap, Flag, Play, Waypoints } from 'lucide-react';
+import { Link2, ArrowUpRight, MailQuestion, History, RotateCcw, Rocket, GraduationCap, Flag, Play, Waypoints } from 'lucide-react';
 import Editor from '../components/Editor';
 import { lessonBody } from '../components/TrainingPreview';
 import { uuid } from '../lib/utils';
@@ -23,6 +23,7 @@ import { useApp } from '../stores/app';
 import RevisionComparison from '../components/RevisionComparison';
 import { toast } from '../components/Toast';
 import PageActionMenu from '../components/PageActionMenu';
+import ShareMenu, { DownloadPage } from '../components/ShareMenu';
 import PageDraftReview from '../components/PageDraftReview';
 import ReadingPreferences from '../components/ReadingPreferences';
 import { PageSkeleton } from '../components/Skeleton';
@@ -271,9 +272,9 @@ function BuildMenu({ spaceId, pageId, pageTitle, onStarted }: { spaceId: string;
 
   return (
     <PageActionMenu title="Build an app" width="w-80" open={open} setOpen={setOpen}
-      trigger={<><Rocket size={12} aria-hidden /> build</>}>
+      trigger={<><Rocket size={15} aria-hidden /> Build</>}>
       <div className="text-xs text-set-dim mb-2">
-        Describe what to build — WandGx generates the app and the repo + live links land in this page's Build log.
+        WandGx sends the app and repository links to this page’s Build log.
       </div>
       <textarea
         aria-label="Build description"
@@ -318,11 +319,15 @@ function BuildMenu({ spaceId, pageId, pageTitle, onStarted }: { spaceId: string;
 }
 
 /** Generate a page-scoped quiz (feeds the mastery map) and jump straight into it. */
-function QuizButton({ pageId, onDeck }: { pageId: string; onDeck: (deckId: string) => void }) {
+function QuizButton({ pageId, disabled, onDeck }: { pageId: string; disabled: boolean; onDeck: (deckId: string) => void }) {
   const [busy, setBusy] = useState(false);
 
   const generate = async () => {
-    if (busy) return;
+    if (busy || disabled || !(await confirmDialog({
+      title: 'Generate an AI quiz?',
+      body: 'SET sends the saved page text to your workspace AI provider. Charges may apply. Quiz results update your mastery map.',
+      confirmLabel: 'Generate quiz',
+    }))) return;
     setBusy(true);
     try {
       const r = await api.post(`/pages/${pageId}/generate`, { kind: 'quiz' });
@@ -335,8 +340,10 @@ function QuizButton({ pageId, onDeck }: { pageId: string; onDeck: (deckId: strin
   };
 
   return (
-    <button className="set-btn-ghost inline-flex items-center gap-1" onClick={generate} disabled={busy} title="Send the saved page text to your workspace AI provider. Quiz results update the mastery map.">
-      <GraduationCap size={12} /> {busy ? 'Generating quiz…' : 'Generate AI quiz'}
+    <button type="button" className="set-btn-ghost inline-flex items-center gap-1.5" onClick={generate}
+      disabled={busy || disabled} title={disabled ? 'Save your edits first.' : 'Generate AI quiz'}>
+      <GraduationCap size={15} aria-hidden/>
+      {busy ? 'Generating quiz…' : <span><span className="max-sm:sr-only">Generate </span>AI quiz</span>}
     </button>
   );
 }
@@ -424,73 +431,6 @@ function CheckpointsPanel({ pageId, onPassed }: { pageId: string; onPassed: () =
       })}
       {finished && spaceId && <LearningMilestone kind="quiz" spaceId={spaceId} message="You passed every checkpoint on this page!"/>}
     </div>
-  );
-}
-
-function ShareMenu({ pageId }: { pageId: string }) {
-  const [open, setOpen] = useState(false);
-  const [shares, setShares] = useState<any[]>([]);
-  const [copied, setCopied] = useState<string | null>(null);
-
-  const load = () => api.get(`/pages/${pageId}/shares`).then((r) => setShares(r.shares)).catch(() => {});
-  useEffect(() => {
-    if (open) load();
-  }, [open, pageId]);
-
-  const create = async () => {
-    await api.post(`/pages/${pageId}/share`);
-    load();
-  };
-
-  const revoke = async (id: string, control: HTMLButtonElement) => {
-    control.focus({ preventScroll: true });
-    if (!(await confirmDialog({ title: 'Revoke this link?', body: 'Anyone opening it will get a "no longer available" page.', confirmLabel: 'Revoke', danger: true }))) return;
-    await api.del(`/share-links/${id}`);
-    load();
-  };
-
-  const copy = async (token: string) => {
-    await navigator.clipboard.writeText(`${window.location.origin}/share/${token}`);
-    setCopied(token);
-    setTimeout(() => setCopied(null), 1500);
-  };
-
-  const active = shares.filter((s) => !s.revoked_at);
-
-  return (
-    <PageActionMenu title="Share page" width="w-72" open={open} setOpen={setOpen}
-      trigger={<><Share2 size={12} aria-hidden /> share {active.length > 0 && <span className="text-green-400">{active.length}</span>}</>}>
-      <div className="text-xs text-set-dim mb-2">
-        Publish this page to a read-only link anyone can open — no account needed.
-      </div>
-      <button className="set-btn-primary text-xs w-full mb-2 max-md:min-h-11" onClick={create}>
-        {active.length > 0 ? 'New link' : 'Create public link'}
-      </button>
-      <div className="space-y-1 max-h-52 overflow-auto overscroll-contain">
-        {shares.map((s) => (
-          <div key={s.id} className={`flex items-center gap-1.5 text-xs px-1.5 py-1 rounded ${s.revoked_at ? 'opacity-50' : 'hover:bg-set-panel2'}`}>
-            <button className="flex-1 text-left truncate font-mono max-md:min-h-11" disabled={!!s.revoked_at} onClick={() => copy(s.token)} title={s.revoked_at ? 'revoked' : 'click to copy'}>
-              /share/{s.token.slice(0, 10)}…
-            </button>
-            <span className="text-set-dim whitespace-nowrap" title="views">
-              {s.view_count}
-              <ExternalLink size={10} className="inline ml-0.5 -mt-0.5" />
-            </span>
-            {!s.revoked_at && <>
-              <button type="button" aria-label={`Copy link ${s.token.slice(0, 10)}`} onClick={() => copy(s.token)}
-                className="grid place-items-center text-set-dim hover:text-set-text max-md:size-11">
-                {copied === s.token ? <Check size={14} className="text-set-ok" aria-hidden /> : <Copy size={14} aria-hidden />}
-              </button>
-              <button type="button" aria-label={`Revoke link ${s.token.slice(0, 10)}`} onClick={e => revoke(s.id, e.currentTarget)}
-                className="grid place-items-center text-set-dim hover:text-set-err max-md:size-11">
-                <Ban size={14} aria-hidden />
-              </button>
-            </>}
-          </div>
-        ))}
-        {shares.length === 0 && <div className="text-xs text-set-dim px-1.5 py-1">No links yet.</div>}
-      </div>
-    </PageActionMenu>
   );
 }
 
@@ -639,8 +579,8 @@ function PageContent() {
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-set-dim">
                 {page.is_daily && <span className="font-medium text-set-warn">daily note</span>}
                 {status === 'idle' ? <>
-                  <span className="hidden sm:inline">updated {new Date(page.updated_at).toLocaleString()}</span>
-                  <span className="sm:hidden">updated {new Date(page.updated_at).toLocaleDateString()}</span>
+                  <span className="hidden sm:inline">Updated {new Date(page.updated_at).toLocaleString()}</span>
+                  <span className="sm:hidden">Updated {new Date(page.updated_at).toLocaleDateString()}</span>
                 </> : <span className="min-w-20 font-medium text-set-text" role="status">
                   {status === 'saved' ? 'Saved' : status === 'saving' ? 'Saving…' : 'Unsaved'}
                 </span>}
@@ -650,32 +590,21 @@ function PageContent() {
                   </span>
                 )}
               </div>
-              <div className="-mx-2 flex min-w-0 flex-wrap items-center text-sm [&>button]:min-h-11">
-                <ReadingPreferences />
-                {currentPage && spaceId && (status === 'idle' || status === 'saved') &&
-                  <AskAgent key={page.id} spaceId={spaceId} source={{ kind: 'page', id: page.id, title: page.title }} />}
-                {currentPage && spaceId && !page.richLesson && !page.activeReleaseId && (status === 'idle' || status === 'saved') &&
-                  <PageStepsButton key={page.history_id} spaceId={spaceId} pageId={page.id} markdown={page.markdown} history={page.history_id}/>}
+              <div role="group" aria-label="Page actions"
+                className="-mx-2 flex min-w-0 flex-wrap items-center text-sm [&>button]:min-h-11 max-sm:[&>button]:px-2">
+                <div className="contents max-sm:flex max-sm:w-full max-sm:flex-wrap max-sm:items-center">
+                  <ReadingPreferences />
+                  {currentPage && spaceId && (status === 'idle' || status === 'saved') &&
+                    <AskAgent key={page.id} spaceId={spaceId} source={{ kind: 'page', id: page.id, title: page.title }} />}
+                  {currentPage && spaceId && !page.richLesson && !page.activeReleaseId && (status === 'idle' || status === 'saved') &&
+                    <PageStepsButton key={page.history_id} spaceId={spaceId} pageId={page.id} markdown={page.markdown} history={page.history_id}/>}
+                  {(space?.role === 'owner' || !space?.permissions || space.permissions.includes('export')) &&
+                    <DownloadPage id={page.id} title={page.title}/>}
+                </div>
                 {(editor || space?.permissions?.includes('drafts')) && page.revision !== null && spaceId && <PageDraftReview spaceId={spaceId} pageId={page.id}
                   guard={noteGuard} disabled={status !== 'idle' && status !== 'saved'} />}
-                <button
-                  className="set-btn-ghost inline-flex items-center gap-1.5"
-                  onClick={async () => {
-                    // JS download keeps iOS standalone in-app (direct links can kick to Safari)
-                    const res = await api.raw(`/pages/${page.id}/export.md`);
-                    const blob = await res.blob();
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = `${page.title || 'page'}.md`;
-                    a.click();
-                    URL.revokeObjectURL(url);
-                  }}
-                >
-                  <Download size={14} aria-hidden /> export .md
-                </button>
                 {(editor || space?.permissions?.includes('share')) && <ShareMenu pageId={page.id} />}
-                {(editor || space?.permissions?.includes('generate')) && <QuizButton pageId={page.id} onDeck={(deckId) => spaceId && navigate(`/app/space/${spaceId}/notebook/none/deck/${deckId}`)} />}
+                {(editor || space?.permissions?.includes('generate')) && <QuizButton pageId={page.id} disabled={!currentPage || (status !== 'idle' && status !== 'saved')} onDeck={(deckId) => spaceId && navigate(`/app/space/${spaceId}/notebook/none/deck/${deckId}`)} />}
                 {builds && surfaces.wandgx && spaceId && (
                   <BuildMenu spaceId={spaceId} pageId={page.id} pageTitle={page.title} onStarted={load} />
                 )}

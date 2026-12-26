@@ -14,6 +14,9 @@ interface Props {
 /** One copy of the controls, anchored on desktop or modal on a phone. */
 export default function PageActionMenu({ title, trigger, width, open, setOpen, children }: Props) {
   const id = useId();
+  const container = useRef<HTMLSpanElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const [desktop, setDesktop] = useState(() => matchMedia('(min-width: 768px)').matches);
   useEffect(() => {
     const media = matchMedia('(min-width: 768px)');
@@ -22,9 +25,45 @@ export default function PageActionMenu({ title, trigger, width, open, setOpen, c
     return () => media.removeEventListener('change', sync);
   }, []);
 
-  return <span className="relative inline-block">
-    <button type="button" aria-haspopup="dialog" aria-controls={open ? id : undefined} aria-expanded={open}
-      className="set-btn-ghost inline-flex items-center gap-1 py-1.5"
+  useLayoutEffect(() => {
+    const panel = content.current;
+    if (!desktop || !open || !panel) return;
+    function position() {
+      const frame = container.current?.closest('[data-reading-page]')?.getBoundingClientRect();
+      const button = triggerRef.current?.getBoundingClientRect();
+      if (!frame || !button || !panel) return;
+      const left = Math.max(frame.left + 8, Math.min(button.left, frame.right - panel.offsetWidth - 8));
+      panel.style.left = left - button.left + 'px';
+    }
+    position();
+    const observer = new ResizeObserver(position);
+    const frame = panel.closest('[data-reading-page]');
+    if (frame) observer.observe(frame);
+    observer.observe(panel);
+    window.addEventListener('resize', position);
+    return () => { observer.disconnect(); window.removeEventListener('resize', position); };
+  }, [desktop, open]);
+
+  useEffect(() => {
+    if (!desktop || !open) return;
+    function outside(event: PointerEvent) {
+      if (event.target instanceof Node && !container.current?.contains(event.target) && !document.querySelector('dialog[open]'))
+        setOpen(false);
+    }
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [desktop, open, setOpen]);
+
+  return <span ref={container} className="relative inline-block" onKeyDown={event => {
+    if (open && desktop && event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+      event.stopPropagation();
+      event.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus({ preventScroll: true });
+    }
+  }}>
+    <button ref={triggerRef} type="button" aria-haspopup="dialog" aria-controls={open ? id : undefined} aria-expanded={open}
+      className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5 py-1.5"
       onClick={event => {
         // Some touch browsers do not focus a tapped button before showModal().
         if (!desktop) event.currentTarget.focus({ preventScroll: true });
@@ -33,7 +72,7 @@ export default function PageActionMenu({ title, trigger, width, open, setOpen, c
       {trigger}
     </button>
     {open && (desktop
-      ? <div id={id} role="dialog" aria-label={title} className={`absolute z-30 mt-1 left-0 ${width} set-card p-2.5 shadow-xl`}>{children}</div>
+      ? <div ref={content} id={id} role="dialog" aria-label={title} className={`absolute z-30 mt-1 left-0 ${width} set-card p-2.5 shadow-xl`}>{children}</div>
       : <MobileSheet id={id} title={title} close={() => setOpen(false)}>{children}</MobileSheet>)}
   </span>;
 }

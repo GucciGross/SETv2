@@ -3,7 +3,8 @@ import { livePath } from '../learning/procedureScope.js';
 import { hasRichLesson } from '../learning/trainingSchema.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import crypto from 'node:crypto';
+import { createPageLink, linkRequest, pageLinks } from './sharing.js';
+import { ContentError } from '../learning/editions.js';
 import { mergeRoutes } from './merges.js';
 import { editPage, pageHistory, pageChange, prepareWrite, writeTransaction, conflict } from './history.js';
 import { pageActor } from '../mcp/actor.js';
@@ -356,27 +357,23 @@ export async function pageRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor', 'share');
     if (!ctx) return;
-    const token = crypto.randomBytes(18).toString('base64url'); // 24 URL-safe chars
-    const link = await one<any>(
-      `INSERT INTO share_links (space_id, page_id, token, created_by) VALUES ($1, $2, $3, $4)
-       RETURNING id, token, created_at`,
-      [ctx.spaceId, id, token, req.user!.id]
-    );
-    const page = await one<{ title: string }>(`SELECT title FROM pages WHERE id = $1`, [id]);
-    void recordActivity(ctx.spaceId, req.user!.id, 'share_created', { pageId: id, title: page?.title ?? '' });
-    return { share: link };
+    reply.header('Cache-Control', 'private, no-store');
+    const input = linkRequest.safeParse(req.body ?? {});
+    if (!input.success) return reply.code(400).send({ error: 'Invalid sharing request.' });
+    try {
+      return { share: await createPageLink(ctx.spaceId, req.user!.id, id, input.data.requestId) };
+    } catch (e) {
+      if (e instanceof ContentError) return reply.code(e.status).send({ error: e.message });
+      throw e;
+    }
   });
 
   app.get('/pages/:id/shares', async (req, reply) => {
     const id = rid((req.params as any).id);
-    const ctx = await requireResourceSpace(req, reply, 'pages', id);
+    reply.header('Cache-Control', 'private, no-store');
+    const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor', 'share');
     if (!ctx) return;
-    const rows = await q(
-      `SELECT id, token, created_at, revoked_at, view_count, last_viewed_at
-       FROM share_links WHERE page_id = $1 ORDER BY created_at DESC`,
-      [id]
-    );
-    return { shares: rows };
+    return { shares: await pageLinks(ctx.spaceId, id) };
   });
 
   app.delete('/share-links/:id', async (req, reply) => {
@@ -396,6 +393,7 @@ export async function pageRoutes(app: FastifyInstance) {
 
   /** Unauthenticated reader for a published page — title + markdown only. */
   app.get('/share/:token', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const token = String((req.params as any).token ?? '');
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return reply.code(404).send({ error: 'Not found' });
     const page = await one<any>(

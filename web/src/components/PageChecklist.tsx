@@ -25,9 +25,10 @@ export function PageStepsButton({ markdown, history, source, ...target }: Target
   const eligible = data?.steps?.length && (source ? data.source === source : data.version === history);
   if (!eligible && !open) return null;
   return <>
-    <button type="button" aria-haspopup="dialog" onClick={() => show(true)}
+    <button type="button" aria-haspopup="dialog" aria-label="Private checklist" onClick={() => show(true)}
       className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5">
-      <ListChecks size={16} aria-hidden/>Private checklist
+      <ListChecks size={16} aria-hidden/><span className="sm:hidden">Checklist</span>
+      <span className="hidden sm:inline">Private checklist</span>
     </button>
     {open && <PageChecklist {...target} expected={data?.version} close={() => { show(false); reload(); }}/>}
   </>;

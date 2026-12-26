@@ -219,6 +219,17 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('invalid collection resource returns 400', invalid.status === 400);
   const resource = await post('/resources', { kind: 'pages', id, protect: true });
   check('owner can protect a document', resource.status === 200);
+  const linkRequest = { requestId: crypto.randomUUID() };
+  const sharing = '/pages/' + id + '/share';
+  const direct = await http('POST', sharing, linkRequest);
+  const linkId = direct.json?.share?.id;
+  const shareArgs = { ref: id, ...linkRequest };
+  const publicLink = await call('create_share_link', shareArgs);
+  const linkList = await call('list_share_links', { ref: id });
+  const revoke = await call('revoke_share_link', { linkId });
+  check('collection protects share creation, existing URLs and revocation before the agent receives a grant',
+    !!linkId && [publicLink, linkList, revoke].every(result => result.isError) &&
+    (await http('GET', sharing + 's')).json.shares.filter(s => !s.revoked_at).length === 1);
   const edit = { documentId: id, body: { revision, markdown: 'Second draft' } };
   const denied = await call('update_document', edit);
   check('missing agent collection grant explains the denial',
@@ -227,6 +238,19 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   await post('/grants', { kind: 'agent', principal: agent.id, roleId: role.id });
   const saved = await call('update_document', edit);
   check('grant permits the same edit', saved.structuredContent?.markdown === 'Second draft');
+  const replay = async () => call('create_share_link', shareArgs);
+  const [sent, repeated] = await Promise.all([replay(),replay()]);
+  const list = await call('list_share_links', { ref: id });
+  check('the same public link survives concurrent app and MCP retries after a grant',
+    sent.structuredContent?.linkId === linkId && repeated.structuredContent?.linkId === linkId &&
+    list.structuredContent?.links?.length === 1 && list.structuredContent.links[0].id === linkId);
+  const afterRevoke = await call('revoke_share_link', { linkId });
+  check('a revoked share cannot be republished by delayed delivery',
+    afterRevoke.structuredContent?.revoked && (await replay()).isError &&
+    (await http('POST', sharing, linkRequest)).status === 409 && (await http('GET', sharing + 's')).json.shares.length === 1);
+  const duplicate = 'Ambiguous title ' + crypto.randomUUID();
+  for (const markdown of ['Older','Newer']) await call('create_page', { title: duplicate, markdown });
+  check('an ambiguous page title cannot select a public share', (await call('create_share_link', { ref: duplicate })).isError);
 
   const request = {
     requestId: crypto.randomUUID(), summary: 'Review project notes ' + id,
@@ -654,6 +678,10 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const grant = (await http('POST', '/oauth/token',
     { grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: verifier })).json;
   const run = () => http('POST', '/mcp', rpc(43, 'tools/list', {}), { authorization: 'Bearer ' + grant.access_token });
+  const restrictedPage = (await http('POST', '/pages', { spaceId, title: 'Public desk hours', markdown: 'Open at noon.' })).json.page.id;
+  const readerLinks = await http('POST', '/mcp', rpc(44, 'tools/call', { name: 'list_share_links', arguments: { ref: restrictedPage } }),
+    { authorization: 'Bearer ' + grant.access_token });
+  check('viewer tokens cannot list public link credentials', readerLinks.json?.result?.isError === true);
   const access = (await http('GET', url + '/access')).json;
   const role = { id: crypto.randomUUID(), color: '#442277', name: 'Offline', rules: { mcpUse: false } };
   const update = (version, overrides) => http('PUT', url + '/access', {

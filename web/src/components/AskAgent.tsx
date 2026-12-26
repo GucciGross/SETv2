@@ -41,7 +41,8 @@ export default function AskAgent({ spaceId, source, label = 'Ask an agent' }: Pr
     <button type="button" ref={trigger} onClick={() => setOpen(true)} aria-haspopup="dialog"
       className={source ? 'set-btn-ghost inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap' :
         'inline-flex min-h-11 items-center gap-2 text-sm font-medium hover:underline underline-offset-4'}>
-      <Bot size={source ? 15 : 18} aria-hidden/>{label}
+      <Bot size={source ? 15 : 18} aria-hidden/>{source?.kind === 'page' && label === 'Ask an agent'
+        ? <span>Ask<span className="max-sm:sr-only"> an agent</span></span> : label}
     </button>
     {open && <Question key={spaceId + '/' + (source?.id ?? '')} spaceId={spaceId} source={source} workspace={space.name}
       trigger={trigger.current} onClose={() => setOpen(false)} />}

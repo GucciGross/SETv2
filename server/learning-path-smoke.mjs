@@ -85,6 +85,44 @@ await call(learner, 'GET', space + '/ai/detect-local', null, 403);
 }
 const newPage = async (title, markdown) => (await call(manager, 'POST', '/pages', { spaceId, title, markdown })).page.id;
 // Manual publication convention, NOT an immutable approval record.
+// Keep publication explicit. Unauthenticated reads use synthetic text on
+// this disposable loopback instance, and both links are revoked below.
+{
+  const id = await newPage('Tour schedule', 'Saturday morning');
+  const share = '/pages/' + id + '/share';
+  const request = { requestId: randomUUID() };
+  const create = () => call(manager, 'POST', share, request);
+  const list = async () => (await call(manager, 'GET', share + 's')).shares;
+  await call(learner, 'GET', share + 's', null, 403);
+  await call(learner, 'POST', share, request, 403);
+  await call(manager, 'POST', share, { requestId: 'invalid' }, 400);
+  const [first, repeated] = await Promise.all([create(), create()]);
+  assert.ok(first.share.id && first.share.id === repeated.share.id);
+  assert.equal((await list()).length, 1);
+  const read = async status => {
+    const r = await fetch(base + '/share/' + first.share.token, { redirect: 'error' });
+    assert.equal(r.status, status);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    if (status === 200) assert.equal((await r.json()).page.markdown, 'Saturday morning');
+  };
+  await read(200);
+  const other = await newPage('Different tour schedule', 'Sunday afternoon');
+  await call(manager, 'POST', '/pages/' + other + '/share', request, 409);
+  const link = '/share-links/' + first.share.id;
+  await call(learner, 'DELETE', link, null, 403);
+  await call(manager, 'DELETE', link);
+  await call(manager, 'DELETE', link);
+  await read(404);
+  await call(manager, 'POST', share, request, 409);
+  assert.equal((await list()).length, 1);
+  const next = await call(manager, 'POST', share);
+  assert.notEqual(next.share.id, first.share.id);
+  await call(manager, 'DELETE', '/share-links/' + next.share.id);
+  await call(manager, 'DELETE', '/pages/' + id);
+  await call(manager, 'POST', share, { requestId: randomUUID() }, 404);
+  await call(manager, 'DELETE', '/pages/' + other);
+  console.log('PASS share retries, permission checks, public reads and revocation');
+}
 const pageId = await newPage('Color cards v1', 'Label each card.');
 const v2 = await newPage('Color cards v2', 'Label and date each card.');
 const path = (await call(manager, 'POST', space + '/paths', { title: 'Onboarding v1', items: [{ pageId }] })).path;

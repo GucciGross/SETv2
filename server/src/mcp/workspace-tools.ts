@@ -2,7 +2,7 @@ import { assertEdit } from '../spaces/resource-rules.js';
 import { mergeTool } from '../pages/merges.js';
 import { H5P_TOOLS } from '../h5p/tools.js';
 import { q, one } from '../db.js';
-import crypto from 'node:crypto';
+import { createPageLink, linkRequest, pageLinks } from '../pages/sharing.js';
 import { z } from 'zod';
 import { mdToDoc } from '../lib/markdown.js';
 import { bus } from '../lib/events.js';
@@ -75,14 +75,29 @@ const pageByRef = async (ctx: ToolCtx, ref: string) =>
 const canWrite = (ctx: ToolCtx) => ctx.role !== 'viewer';
 const isOwner = (ctx: ToolCtx) => ctx.role === 'owner';
 
-// An MCP batch may span a role change. Recheck before returning assessment
-// keys or other learners' results on both transports.
-async function studyAccess(ctx: ToolCtx, editor = false) {
+// A batch may span a role change. Recheck before sharing or returning
+// assessment keys and other learners’ results on either transport.
+async function currentRole(ctx: ToolCtx, editor = false) {
   const role = await getRole(ctx.userId, ctx.spaceId);
   if (!role || role !== ctx.role || (editor && role !== 'editor' && role !== 'owner')) {
     throw new ContentError(403, editor ? 'Requires editor access.' : 'Check current workspace access.');
   }
   return role;
+}
+
+// Publishing by title must resolve to a single live page. Never choose
+// between identically named documents on the caller's behalf.
+async function sharePage(ctx: ToolCtx, ref: unknown) {
+  await currentRole(ctx, true);
+  if (typeof ref !== 'string' || !ref.trim()) throw new ContentError(400, 'Choose a page.');
+  const found = await q<{ id: string }>(
+    `SELECT id FROM pages WHERE space_id=$1 AND deleted_at IS NULL
+       AND (id::text=$2 OR lower(title)=lower($2)) ORDER BY (id::text=$2) DESC LIMIT 2`, [ctx.spaceId, ref]);
+  if (!found.length) throw new ContentError(404, 'Page unavailable.');
+  const page = found[0].id;
+  if (found.length > 1 && page !== ref) throw new ContentError(409, 'Several pages have that title. Use the page ID.');
+  await assertEdit(ctx.spaceId, ctx.userId, 'pages', page);
+  return page;
 }
 
 /** Resolve a quiz deck by id or title within the space. */
@@ -293,7 +308,7 @@ export const TOOLS: ToolDef[] = [
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(args, ctx) {
-      const role = await studyAccess(ctx);
+      const role = await currentRole(ctx);
       const deck = await one<any>(
         `SELECT * FROM decks WHERE id = $1 AND space_id = $2 AND ${currentDeck()}`,
         [args.deckId, ctx.spaceId]);
@@ -716,37 +731,30 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'create_share_link',
     title: 'Create public share link',
-    description: 'Publish a page to a public read-only URL anyone can open without an account. Returns the shareable link.',
-    inputSchema: { type: 'object', properties: { ref: { type: 'string', description: 'Page id or exact title' } }, required: ['ref'] },
+    description: 'Publish the saved page at a public read-only URL. Anyone with the link can read it without signing in. Use only with permission to share. Repeat requestId to recover a lost response.',
+    inputSchema: { type: 'object', properties: {
+      ref: { type: 'string', description: 'Page ID or unique exact title' },
+      requestId: { type: 'string', format: 'uuid', description: 'One UUID per intended public link. Reuse on retry.' },
+    }, required: ['ref'] },
     scope: 'mcp:write',
     async run(args, ctx) {
-      if (!canWrite(ctx)) throw new Error('Viewer role cannot write');
-      const page = await pageByRef(ctx, args.ref);
-      if (!page) throw new Error(`Page not found: ${args.ref}`);
-      const token = crypto.randomBytes(18).toString('base64url');
-      const link = await one<any>(
-        `INSERT INTO share_links (space_id, page_id, token, created_by) VALUES ($1, $2, $3, $4) RETURNING id, token`,
-        [ctx.spaceId, page.id, token, ctx.userId]
-      );
-      void recordActivity(ctx.spaceId, ctx.userId, 'share_created', { pageId: page.id, title: page.title, via: 'mcp' });
-      return { linkId: link!.id, url: `${config.appUrl.replace(/\/+$/, '')}/share/${link!.token}` };
+      const page = await sharePage(ctx, args.ref);
+      const { requestId } = linkRequest.parse({ requestId: args.requestId });
+      const link = await createPageLink(ctx.spaceId, ctx.userId, page, requestId, 'mcp');
+      return { linkId: link.id, url: `${config.appUrl.replace(/\/+$/, '')}/share/${link.token}` };
     },
   },
   {
     name: 'list_share_links',
     title: 'List share links',
-    description: 'List public share links for a page with view counts and revocation state.',
-    inputSchema: { type: 'object', properties: { ref: { type: 'string', description: 'Page id or exact title' } }, required: ['ref'] },
+    description: 'List public URLs, view counts and revocation status. Requires editor access to this page.',
+    inputSchema: { type: 'object', properties: { ref: { type: 'string', description: 'Page ID or unique exact title' } }, required: ['ref'] },
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(args, ctx) {
-      const page = await pageByRef(ctx, args.ref);
-      if (!page) throw new Error(`Page not found: ${args.ref}`);
-      const links = await q(
-        `SELECT id, token, created_at, revoked_at, view_count, last_viewed_at FROM share_links WHERE page_id = $1 ORDER BY created_at DESC`,
-        [page.id]
-      );
-      return { links: links.map((l: any) => ({ ...l, url: `${config.appUrl.replace(/\/+$/, '')}/share/${l.token}` })) };
+      const page = await sharePage(ctx, args.ref);
+      const links = await pageLinks(ctx.spaceId, page);
+      return { links: links.map(l => ({ ...l, url: `${config.appUrl.replace(/\/+$/, '')}/share/${l.token}` })) };
     },
   },
   {
@@ -757,8 +765,12 @@ export const TOOLS: ToolDef[] = [
     annotations: { destructiveHint: true, idempotentHint: true },
     scope: 'mcp:write',
     async run(args, ctx) {
-      if (!canWrite(ctx)) throw new Error('Viewer role cannot write');
-      const link = await one<any>(`UPDATE share_links SET revoked_at = now() WHERE id::text = $2 AND space_id = $1 AND revoked_at IS NULL RETURNING page_id`, [ctx.spaceId, args.linkId]);
+      await currentRole(ctx, true);
+      const { linkId } = z.object({ linkId: z.string().uuid() }).parse(args);
+      const row = await one<{ page_id: string }>('SELECT page_id FROM share_links WHERE space_id=$1 AND id=$2', [ctx.spaceId, linkId]);
+      if (!row) return { revoked: false };
+      await assertEdit(ctx.spaceId, ctx.userId, 'pages', row.page_id);
+      const link = await one(`UPDATE share_links SET revoked_at = now() WHERE id = $2 AND space_id = $1 AND revoked_at IS NULL RETURNING page_id`, [ctx.spaceId, linkId]);
       if (link) void recordActivity(ctx.spaceId, ctx.userId, 'share_revoked', { pageId: link.page_id, via: 'mcp' });
       return { revoked: !!link };
     },
@@ -828,7 +840,7 @@ export const TOOLS: ToolDef[] = [
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(args, ctx) {
-      await studyAccess(ctx, true);
+      await currentRole(ctx, true);
       const deck = await deckByRef(ctx, args.deckRef);
       if (!deck) throw new Error(`Quiz deck not found: ${args.deckRef}`);
       const attempts = await q(
@@ -884,7 +896,7 @@ export const TOOLS: ToolDef[] = [
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(_a, ctx) {
-      await studyAccess(ctx, true);
+      await currentRole(ctx, true);
       const { csv, memberCount, deckCount, pathCount } = await buildGradebookCsv(ctx.spaceId);
       void recordActivity(ctx.spaceId, ctx.userId, 'gradebook_exported', { members: memberCount, decks: deckCount, paths: pathCount, via: 'mcp' });
       return { csv };
