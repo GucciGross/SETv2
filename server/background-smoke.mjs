@@ -503,7 +503,7 @@ const model = createServer(async (req, res) => {
   if (input.messages?.length === 1) return reply('OK');
   calls++;
   last = input;
-  respond = (ok = true, citations) => ok ? reply(JSON.stringify({ outcome: 'answered', reply: 'Check the barcode. (Returns)', citations }))
+  respond = (ok = true, citations, text = 'Check the barcode. (Returns)') => ok ? reply(JSON.stringify({ outcome: 'answered', reply: text, citations }))
     : res.writeHead(502).end('PRIVATE_PROVIDER_DETAIL');
 });
 await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
@@ -673,16 +673,73 @@ try {
   assert.notEqual(again.result.id, delivered.id);
   await waitForModel(3);
   assert.ok(!JSON.stringify(last).includes(repeat.repeatOf));
-  respond();
+  const steps = ['Read the barcode.', 'Check for a hold.', 'Sort the book.'];
+  respond(true, undefined, steps.map((text, i) => (i + 1) + '. ' + text).join('\n'));
   const copy = await completed(repeat);
   assert.deepEqual(copy.links, delivered.links);
   assert.ok(copy.canRepeat && !copy.saved && !copy.draftRequested && !copy.replyDraft.exists);
+
+  const lists = (who = editor, status) => call(who, 'GET', mine + '/checklists', undefined, status);
+  const updateSteps = (revision, data, status, who = editor, item = copy) =>
+    call(who, 'PUT', mine + '/handoffs/' + item.id + '/checklist', { version: item.version, revision, ...data }, status);
+  assert.deepEqual(copy.checklist, { listed: false, revision: 0, checked: [], steps });
+  assert.equal(delivered.checklist, undefined);
+  assert.deepEqual(await lists(), { items: [], more: false });
+  await lists(viewer, 403);
+  await call(editor, 'GET', mine + '/checklists?offset=-1', undefined, 400);
+  await call(editor, 'PUT', mine + '/handoffs/invalid/checklist', { listed: true }, 400);
+  await updateSteps(0, { listed: true }, 409, owner);
+  await updateSteps(0, { listed: true }, 403, viewer);
+  await updateSteps(0, { listed: true, version: copy.version + 1 }, 409);
+  await updateSteps(0, { listed: true }, 409, editor, delivered);
+  await updateSteps(0, { listed: true }, 409, editor, found);
+  await updateSteps(0, { checked: true, index: 0 }, 409);
+  await updateSteps(0, { steps, listed: true }, 400);
+  const [left, right] = await Promise.all([updateSteps(0, { listed: true }), updateSteps(0, { listed: true })]);
+  assert.deepEqual(left, { ...copy.checklist, listed: true, revision: 1 });
+  assert.deepEqual(right, left);
+  assert.deepEqual((await lists(owner)).items, []);
+  assert.deepEqual(await lists(), { items: [{ requestId: repeat.requestId, summary: repeat.summary, total: 3, done: 0 }], more: false });
+  await updateSteps(1, { checked: true, index: 3 }, 409);
+  const firstMark = { index: 0, checked: true };
+  const [checkedA, checkedB] = await Promise.all([updateSteps(1, firstMark), updateSteps(1, firstMark)]);
+  assert.deepEqual(checkedB, checkedA);
+  assert.deepEqual(checkedA, { ...left, checked: [0], revision: 2 });
+  await updateSteps(1, { checked: true, index: 1 }, 409);
+  assert.deepEqual((await read(repeat)).checklist, checkedA);
+  assert.equal((await lists()).items[0].done, 1);
+  assert.deepEqual((await updateSteps(2, { index: 0, checked: false })).checked, []);
+  await updateSteps(1, firstMark, 409);
+  const hiddenList = await updateSteps(3, { listed: false });
+  assert.equal(hiddenList.listed, false);
+  assert.deepEqual((await lists()).items, []);
+  await updateSteps(0, { listed: true }, 409);
+  await updateSteps(4, { listed: true });
+  await updateSteps(5, firstMark);
+  await updateSteps(6, { index: 1, checked: true });
+  const allDone = await updateSteps(7, { index: 2, checked: true });
+  assert.equal((await lists()).items[0].done, 3);
+  assert.deepEqual((await read(repeat)).checklist, allDone);
+  assert.equal((await read(repeat)).version, copy.version);
+  assert.equal((await read(repeat)).unread, copy.unread);
+  assert.ok(!('checklist' in (await mailbox()).items.find(h => h.id === copy.id)));
+  await restrict('granted', catalog.backgroundTools.filter(t => t !== 'read_page'));
+  assert.equal((await read(repeat)).checklist.blocked, 'access');
+  await updateSteps(8, { index: 0, checked: false }, 409);
+  await restrict('granted');
+  assert.deepEqual((await read(repeat)).checklist, allDone);
 
   // A corrected passage changes the notebook even with the same ready count.
   const chunks = (await call(editor, 'GET', '/sources/' + hit.sourceId + '/chunks')).chunks;
   await call(editor, 'PATCH', '/chunks/' + chunks[0].id, { content: chunks[0].content });
   assert.ok((await read(asked)).canRepeat);
   await call(editor, 'PATCH', '/chunks/' + chunks[0].id, { content: chunks[0].content + ' Close the register.' });
+  assert.equal((await read(repeat)).checklist.blocked, 'source');
+  await updateSteps(8, { index: 0, checked: false }, 409);
+  await updateSteps(8, { listed: false });
+  assert.equal((await read(repeat)).checklist, undefined);
+  assert.deepEqual((await lists()).items, []);
+  console.log('Private checklists, concurrent progress, original state, access loss and changed sources passed.');
   const afterCorrection = await read(asked);
   assert.ok(!afterCorrection.canRepeat && afterCorrection.links[1].changed && !afterCorrection.links[0].changed);
   await send({ ...repeat, requestId: randomUUID() }, 409);
@@ -752,6 +809,8 @@ try {
   await fromReply(result, null, 403);
   assert.ok(!('replyDraft' in await read(find)));
   const noInbox = await update(hidden.version, { mcpUse: false });
+  await lists(editor, 403);
+  await updateSteps(9, { listed: false }, 403);
   await mark(delivered, { seen: true }, 403);
   assert.equal(await bell(), undefined);
   assert.ok(!('replyId' in await draft(privateCopy.id)));

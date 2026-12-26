@@ -6,6 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { taskTargets } from '../../lib/taskTargets';
 import SourcePractice from '../SourcePractice';
 import TaskPriorities from './TaskPriorities';
+import ReplyChecklist from './ReplyChecklist';
 import { cardTargets } from '../../lib/cardTargets';
 import { selectionPath } from '../../lib/sourceQuestion';
 import GuideMark from '../onboarding/GuideMark';
@@ -132,7 +133,8 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
         <summary className="min-h-11 cursor-pointer py-3 text-set-dim">Original reply</summary>
         {original}
       </details>
-    </> : original}
+    </> : item.checklist ? <ReplyChecklist item={item} spaceId={spaceId} progress={item.checklist}
+      refresh={refresh} details={details}>{original}</ReplyChecklist> : original}
     {quotes && <div className="mt-3 border-t border-dashed border-set-border">
       {quotes.hits.length ? <>
         {quotes.unmatched && <p className="pt-2 text-set-dim">Some quotes didn’t match the selected sources.</p>}

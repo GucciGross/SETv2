@@ -38,6 +38,14 @@ with sync_playwright() as p:
                 route.fulfill(json={'ok': True, 'revision': task['revision']})
             else:
                 route.fulfill(status=409, json={'error': 'Page changed'})
+        elif path == f'/api/spaces/{space}/mcp/mine/checklists':
+            assert route.request.method == 'GET'
+            if 'checklists' not in pending:
+                pending['checklists'] = True
+                return route.fulfill(status=503)
+            if 'offset=5' in route.request.url:
+                return route.fulfill(json=dict(items=[dict(requestId='older', summary='Pack kits', total=2, done=2)], more=False))
+            route.fulfill(json=dict(items=[dict(requestId='first', summary='Order supplies', total=4, done=2)], more=True))
         elif path.endswith('/paths'):
             route.fulfill(json={'paths': [{**assignment, 'space_id': space, 'items': [{'pageId': 'intro'}, {'pageId': page_id}],
                                           'assignees': ['tester'], 'done_indices': [0], 'can_edit_steps': False}]})
@@ -63,6 +71,15 @@ with sync_playwright() as p:
     expect(editor.get_by_role('alert')).to_contain_text('Could not load tasks')
     editor.get_by_role('button', name='Retry', exact=True).click()
     tasks = editor.get_by_role('region', name='Page tasks')
+    private = editor.get_by_role('region', name='Private checklists')
+    expect(private).to_contain_text('Couldn’t load checklists.')
+    private.get_by_role('button', name='Retry').press('Enter')
+    expect(private.get_by_role('link', name='Order supplies 2 of 4 done')).to_have_attribute(
+        'href', workspace + '/inbox?view=agents&requestId=first')
+    private.get_by_role('button', name='More checklists').press('Enter')
+    expect(private.get_by_role('link')).to_contain_text('Pack kits')
+    private.get_by_role('button', name='Previous checklists').press('Enter')
+    expect(private.get_by_role('link')).to_contain_text('Order supplies')
     search = tasks.get_by_role('searchbox', name='Filter by task or page')
     search.fill('nothing matches')
     expect(tasks.get_by_text('No tasks match this filter.')).to_be_visible()
@@ -174,6 +191,7 @@ with sync_playwright() as p:
     expect(readonly.get_by_role('link', name='Restock supplies')).to_have_attribute(
         'href', f'{workspace}/page/{page_id}#task-1-' + task['revision'])
     expect(readonly.get_by_role('button')).to_have_count(0)
+    expect(viewer.get_by_role('region', name='Private checklists')).to_have_count(0)
     assigned = viewer.get_by_role('region', name='Assignments')
     expect(assigned.locator('time')).to_have_attribute('datetime', '2026-01-12')
     expect(assigned.get_by_role('link', name='Report writing')).to_have_count(0)

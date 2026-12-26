@@ -12,6 +12,7 @@ import { EditionAssignments } from '../components/EditionAssignmentLink';
 import { StudyNotes } from '../components/StudyNotes';
 import AskAgent from '../components/AskAgent';
 import TaskHelp from '../components/connections/TaskHelp';
+import { PrivateChecklists } from '../components/connections/ReplyChecklist';
 import { hasAgentWork } from '../lib/inbox';
 import { useApp } from '../stores/app';
 
@@ -152,7 +153,9 @@ function Tasks({ spaceId }: { spaceId: string }) {
             ))}
             <EditionAssignments spaceId={spaceId} assignments={editions.completed} completed />
           </div>}
-          <section className="min-w-0" aria-labelledby="open-tasks">
+          <div className="min-w-0">
+            {canAsk && <PrivateChecklists key={spaceId} spaceId={spaceId}/>}
+            <section aria-labelledby="open-tasks">
             <div className="flex flex-wrap items-baseline justify-between gap-1 border-b border-set-border pb-3">
               <h2 className="text-lg font-semibold" id="open-tasks">Page tasks</h2>
               <span className="text-xs text-set-dim tabular-nums" role="status">{data.tasks.length} open · {data.completedToday} completed</span>
@@ -200,7 +203,8 @@ function Tasks({ spaceId }: { spaceId: string }) {
                 </li>
               ))}
             </ul>}
-          </section>
+            </section>
+          </div>
         </div>
       </>}
       {help && canAsk && <TaskHelp spaceId={spaceId} task={help} close={() => ask(undefined)}

@@ -16,6 +16,9 @@ export type WatchDiff = { previousRequest: string } & (
   | { kind: 'priorities'; changes: ('different' | null)[]; fewer: number }
   | { kind: 'lesson'; step: 'next' | 'details' | 'none' }
 );
+export type ReplySteps = {
+  listed: boolean; steps: string[]; revision: number; checked: number[]; blocked?: 'access' | 'source';
+};
 export type Work = {
   id: string; requestId: string; summary: string; instructions: string; dueAt: string;
   agentId: string; queueId?: string;
@@ -24,6 +27,7 @@ export type Work = {
   watching?: boolean; watchUpdate?: boolean; sourceWatch?: boolean;
   watch?: { enabled: boolean; generation: string | null; pickupId: string; checkedAt: string | null; latestRequest: string | null; diff?: WatchDiff };
   draftRequested?: boolean;
+  checklist?: ReplySteps;
   replyDraft?: { id: string | null; exists: boolean; published: boolean } | null;
   pickup?: 'queued' | 'waiting' | 'picked' | 'background' | 'interrupted' | null;
   native?: boolean; backgroundRun?: boolean; queueInSet?: boolean; queueProvider?: string | null;

@@ -10,6 +10,7 @@ import { passageContext } from '../operations/passage-context.js';
 import { keywords, passageText, practiceSelection, readablePassages, resolvePassages, searchScope } from '../operations/passages.js';
 import { resolvePriorities } from '../operations/priorities.js';
 import { saveReplyDraft } from '../operations/reply-drafts.js';
+import { changeChecklist, checklistFor, editChecklist, listChecklists, progressFields, progressJoin } from '../operations/reply-checklists.js';
 import { existingSourceWatch, sourceWatchRequest, startSourceWatch } from '../operations/source-watches.js';
 import { changeWatch, checkWatch, watchChange } from '../operations/result-watches.js';
 import { canWatch, watchPlan } from '../operations/watch-plan.js';
@@ -877,6 +878,33 @@ export async function mcpRoutes(app: FastifyInstance) {
     },
   });
 
+  async function personalChecklist(req: FastifyRequest, reply: FastifyReply) {
+    const path = z.object({ spaceId: z.string().uuid(), workId: z.string().uuid().optional() }).safeParse(req.params);
+    if (!path.success) return reply.code(400).send({ error: 'Invalid workspace or reply.' });
+    const { spaceId, workId } = path.data;
+    reply.header('Cache-Control', 'private, no-store');
+    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
+    const user = req.user!.id;
+    if (!config.mcpEnabled || !await getRole(user, spaceId, 'mcpUse'))
+      return reply.code(403).send({ error: 'Agent access is unavailable.' });
+    if (!workId) {
+      const query = z.object({ offset: z.coerce.number().int().min(0).max(1000000).default(0) }).strict().safeParse(req.query);
+      if (!query.success) return reply.code(400).send({ error: 'Invalid checklist offset.' });
+      return listChecklists(spaceId, user, query.data.offset);
+    }
+    const edit = editChecklist.safeParse(req.body);
+    if (!edit.success) return reply.code(400).send({ error: 'Check the step and checklist version.' });
+    try {
+      return await changeChecklist(spaceId, user, workId, edit.data);
+    } catch (error) {
+      if (error instanceof ContentError) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
+  }
+  app.get('/spaces/:spaceId/mcp/mine/checklists', personalChecklist);
+  app.put('/spaces/:spaceId/mcp/mine/handoffs/:workId/checklist', personalChecklist);
+
   app.put('/spaces/:spaceId/mcp/mine/handoffs/:workId/marks', async (req, reply) => {
     const { spaceId, workId } = z.object({ spaceId: z.string().uuid(), workId: z.string().uuid() }).parse(req.params);
     if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
@@ -939,8 +967,9 @@ export async function mcpRoutes(app: FastifyInstance) {
               ${canDraft ? `CASE WHEN w.state='completed' THEN jsonb_build_object(
                 'id',d.id,'exists',d.content IS NOT NULL,'published',d.published_page_id IS NOT NULL)
                 END AS "replyDraft",` : ''}
-              a.policy, a.allowed_tools, a.review_tools
+              a.policy, a.allowed_tools, a.review_tools, a.client_id IS NOT NULL AS installed, ${progressFields}
        ${mailboxFrom}
+       ${progressJoin}
        ${canDraft ? 'LEFT JOIN page_drafts d ON d.reply_work_id=w.id AND d.space_id=$1 AND d.author_id=$2' : ''}
        WHERE ${mailboxWhere}
        ORDER BY ${id ? 'w.created_at' : 'w.updated_at'} DESC, w.id DESC LIMIT $6 OFFSET $4`,
@@ -968,7 +997,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     return {
       items: visible.map(({ grants, policy, allowed_tools, review_tools, instructions, reply, refs, versions,
         pickup, queueId, results, pickup_mode, pickup_provider, pickup_id, attachments,
-        followed, generation, checkedAt, latestRequest, diff, ...work }) => {
+        followed, generation, checkedAt, latestRequest, diff, installed, progress, ...work }) => {
         const agent = { policy, allowed_tools, review_tools };
         const canAssign = !!(config.mcpEnabled && role && grants?.some((scope: string) =>
           canTakeWork({ role, scope, ...agent })));
@@ -993,6 +1022,10 @@ export async function mcpRoutes(app: FastifyInstance) {
         const canCopy = !work.searchIn || work.replyDraft?.exists || found?.hits.some(hit => !('unavailable' in hit));
         return {
           ...work, instructions, links, ...(canRepeat && { canRepeat: true }),
+          checklist: requestId && installed && role && config.mcpEnabled ? checklistFor({
+            ...agent, grants, refs, versions, progress, instructions, reply, results,
+            state: work.state, sourceWatch: work.sourceWatch, searchIn: work.searchIn,
+          }, links) : undefined,
           ...(role && pickup_id && (followed || canCompare) && {
             watch: { enabled: !!followed, generation, pickupId: pickup_id, checkedAt, latestRequest,
               ...(work.watchUpdate && canCompare && diff && { diff }) },

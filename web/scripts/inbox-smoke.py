@@ -105,6 +105,23 @@ def exercise(browser, width, owner):
                 return route.fulfill(status=409, json=dict(error='Already picked up.'))
             work[1].update(version=4, state='cancelled')
             return route.abort()  # The next read must reconcile the lost response.
+        if p == api + '/mcp/mine/handoffs/new/checklist':
+            payload = req.post_data_json
+            progress = work[0]['checklist']
+            change = state.pop('list_change')
+            assert req.method == 'PUT' and payload == dict(version=10, revision=progress['revision'], **change)
+            if state.pop('list_conflict', False):
+                progress.update(checked=[], revision=progress['revision']+1)
+                return route.fulfill(status=409, json=dict(error='Stale'))
+            if state.pop('list_offline', False):
+                return route.fulfill(status=503, json=dict(error='Unavailable'))
+            progress.update(revision=progress['revision']+1)
+            if 'listed' in change:
+                progress.update(listed=change['listed'])
+            else:
+                assert change['checked']
+                progress['checked'].append(change['index'])
+            return route.fulfill(json=progress)
         if p == api + '/mcp/mine/handoffs/one/marks':
             assert owner and req.method == 'PUT'
             mark = req.post_data_json
@@ -778,6 +795,41 @@ def exercise(browser, width, owner):
         button('Refresh').click()
         expect(main).to_contain_text('No matching quote.')
         expect(quotes).to_have_count(0)
+        expect(button('Use as checklist')).to_have_count(0)
+        steps = ['Charge the scanner.', 'Scan <b>one</b> book.']
+        work[0].update(version=10, results=None, reply='1. ' + steps[0] + '\n2. ' + steps[1],
+                       checklist=dict(steps=steps, checked=[], listed=False, revision=0))
+        button('Refresh').press('Enter')
+        state.update(list_change=dict(listed=True), list_offline=True)
+        button('Use as checklist').press('Enter')
+        expect(main).to_contain_text('Couldn’t confirm the save.')
+        listing = main.get_by_role('list', name='Private checklist')
+        expect(listing).to_have_count(0)
+        state.update(list_change=dict(listed=True))
+        main.get_by_role('alert').get_by_role('button', name='Retry').press('Enter')
+        check = listing.get_by_role('checkbox', name=steps[0])
+        expect(check).to_be_focused()
+        expect(listing.locator('b')).to_have_count(0)
+        state.update(list_change=dict(index=0, checked=True))
+        check.press('Space')
+        expect(main).to_contain_text('1 of 2 done')
+        expect(check).to_be_checked()
+        state.update(list_change=dict(index=1, checked=True))
+        listing.get_by_role('checkbox', name=steps[1]).press('Space')
+        expect(main).to_contain_text('All steps done')
+        state.update(list_change=dict(listed=False), list_conflict=True)
+        button('Remove from My Tasks').press('Enter')
+        expect(main).to_contain_text('The checklist changed.')
+        expect(check).not_to_be_checked()
+        state.update(list_change=dict(listed=False))
+        button('Remove from My Tasks').press('Enter')
+        expect(button('Resume checklist')).to_be_focused()
+        expect(listing).to_have_count(0)
+        work[0]['checklist'].update(blocked='source', listed=True, revision=6)
+        button('Refresh').press('Enter')
+        expect(check).to_be_disabled()
+        expect(main).to_contain_text('A source changed or is unavailable.')
+        expect(main.locator('.set-step-trail')).to_have_count(0)
     else:
         page.goto(base + root, wait_until='domcontentloaded')
         expect(main.get_by_role('navigation', name='Workspace shortcuts')).to_be_visible(timeout=30000)
