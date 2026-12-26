@@ -32,6 +32,8 @@ test('draft tools require explicit consent, a current author role and the matchi
   assert.ok(reads.length > 0 && reads.length < all.length);
   const catalog = (await app.inject('/mcp/docs.json')).json();
   assert.ok(catalog.auth.scopes.includes('mcp:drafts'));
+  assert.deepEqual(catalog.tools.find((t: { name: string }) => t.name === 'h5p_create_from_source').requiredScopes,
+    ['mcp:read', 'mcp:write']);
   const replies = ['accept_handoff', 'complete_handoff', 'decline_handoff'];
   assert.deepEqual(catalog.tools.filter((tool: { scopeOptions?: unknown }) => tool.scopeOptions)
     .map((tool: { name: string }) => tool.name).sort(), replies);
@@ -57,6 +59,7 @@ test('draft tools require explicit consent, a current author role and the matchi
     assert.deepEqual(names.filter(isDraftTool), expected);
     const shared = TOOLS.filter(tool => {
       if (isDraftTool(tool.name)) return false;
+      if (tool.name === 'h5p_create_from_source' && !scope.split(' ').includes('mcp:read')) return false;
       if (replies.includes(tool.name)) return role !== 'viewer' && /mcp:(reply|write)/.test(scope);
       return scope.split(' ').includes(tool.scope);
     });

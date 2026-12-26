@@ -22,6 +22,26 @@ SET uses the approved lesson when one is active. It reads up to 20,000 character
 
 After a lost reply, use **Retry save** without closing the form. If the source changed, refresh the excerpt and compare it with your retained edits. A blank or scanned source needs readable text. If the Dialog Cards library is missing, ask an owner to repair the bundle in Studio. After a failed media upload, retry the file in the open editor before saving.
 
+### Make recall cards with an agent
+
+Ask a connected agent to “Make recall cards from **Checking in a return** and send me the Studio preview.” Identify one saved page or one ready notebook source. If several match, choose the source before creating the draft.
+
+An author can call `h5p_create_from_source` directly over MCP. Replace both UUIDs with the page ID and a fresh request ID.
+
+```json
+{
+  "source": { "kind": "page", "id": "1f0b0073-6431-4991-96cf-b7b24302288e" },
+  "requestId": "a605539f-3eb7-4d48-83ec-689efadacd3e"
+}
+```
+
+For a notebook, set `source` to `{"kind":"notebook","id":"<notebook UUID>","sourceId":"<source UUID>"}`. To check the questions before writing, call `h5p_preview_source_cards` with only `source`. Include the returned `origin.revision` as `revision` in the create request to reject changes since the preview.
+
+- The connection needs `read_page` for a page or `get_source` for a notebook source, plus the requested card tool. MCP creation requires both `mcp:read` and `mcp:write`. For the Content API, grant those tool names with `tools:call` and POST `{"arguments": ...}` to `/api/v1/spaces/{spaceId}/tools/{toolName}`.
+- SET generates the cards locally. A preview sends the questions and answers to the caller. Use a client authorized to handle that material.
+- Open the returned `studioUrl` in SET. Workspace authors can edit the draft. Publication and assignment are separate actions.
+- If the response is lost, repeat the same request with the same ID. A replay returns `reused: true`. If the source changed before the first save, review a fresh preview. If no cards fit, edit the text or write cards in Studio.
+
 ## Training games
 
 1. Open **Learning Paths → Import training** and upload your documents. Check the extracted lessons and any prepared recall questions. Complete numbered procedures, checklists, labeled facts and explicit question-and-answer pairs can supply recall prompts. Edit or remove any you don't want.

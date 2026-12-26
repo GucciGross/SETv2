@@ -354,12 +354,13 @@ export function SetToolRenderers() {
       <div className="p-3 min-w-0">
         <div className="text-[11px] text-set-dim">H5P Studio · {published ? 'Published' : ready ? 'Draft saved' : 'Draft created'}</div>
         <div className="mt-1 text-sm font-medium break-words">{activity?.title ?? 'Learning activity'}</div>
-        <p className="mt-1 text-xs text-set-dim">{published ? 'The published version is available in its workspace placements.' : ready ? 'Ready to preview and review before publishing.' : 'This is an empty draft, not a playable activity yet. Add and save content in Studio.'}</p>
+        {!published && <p className="mt-1 text-xs text-set-dim">{ready ? 'Visible to workspace editors.' : 'Empty draft. Add content in Studio.'}</p>}
         {canOpen && <button className="set-btn mt-2 min-h-[44px] text-xs inline-flex items-center gap-2"
-          onClick={() => navigate(`/app/space/${spaceId}/h5p/${activity.id}${ready && !published && res?.pathId ? '?preview=1' : ''}`)}>Open in H5P Studio <ArrowRight size={14} aria-hidden /></button>}
+          onClick={() => navigate(`/app/space/${spaceId}/h5p/${activity.id}${ready && !published && (res?.pathId || activity.cardSource) ? '?preview=1' : ''}`)}>Open in H5P Studio <ArrowRight size={14} aria-hidden /></button>}
       </div>
     </RunState>;
   };
+  useRenderTool({ name: 'h5p_create_from_source', parameters: z.record(z.string(), z.unknown()), render: h5pRender });
   useRenderTool({ name: 'h5p_create_from_training', parameters: z.record(z.string(), z.unknown()), render: h5pRender });
   useRenderTool({ name: 'h5p_create_draft', parameters: z.record(z.string(), z.unknown()), render: h5pRender });
   useRenderTool({ name: 'h5p_save_draft', parameters: z.record(z.string(), z.unknown()), render: h5pRender });

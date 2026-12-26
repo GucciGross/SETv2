@@ -7,7 +7,7 @@ import { gameModels, gameOllama } from '../llm/gameOllama.js';
 import type { JwtUser } from '../lib/tokens.js';
 import { recordActivity } from '../team/activity.js';
 import { placementTargets, StudioError } from './domain.js';
-import { readCardSource, type SourceCards } from './sourceCards.js';
+import { previewCards, readCardSource, type AutomaticCards, type SourceCards } from './sourceCards.js';
 import { deckParameters } from './from-deck.js';
 import { requireUsableLibrary } from './libraries.js';
 import { forkContent, removeContent, runtime } from './runtime.js';
@@ -108,7 +108,7 @@ async function suggest(key: string[], input: z.infer<typeof trainingActivitySche
 
 // A lost response can be retried by the import form, Copilot or MCP. Never
 // republish, overwrite a subsequent edit, or reattach a detached game on replay.
-export async function createTrainingActivity(spaceId: string, user: JwtUser, input: z.infer<typeof trainingActivitySchema> | SourceCards) {
+export async function createTrainingActivity(spaceId: string, user: JwtUser, input: z.infer<typeof trainingActivitySchema> | SourceCards | AutomaticCards) {
   const role = await spaceRole(spaceId, user.id, 'editor');
   const placement = 'source' in input ? input.source : { kind: 'path' as const, id: input.pathId };
   const pathId = placement.kind === 'path' ? placement.id : undefined;
@@ -142,12 +142,15 @@ export async function createTrainingActivity(spaceId: string, user: JwtUser, inp
       let content, origin, sourceHash: string;
       if ('source' in input) {
         const library = await requireUsableLibrary(rt.libraryStorage, { machineName: 'H5P.Dialogcards', majorVersion: 1, minorVersion: 9 });
-        origin = (await readCardSource(spaceId, user.id, input.source, client)).origin;
-        if (origin.revision !== input.revision) throw new StudioError(409, 'The source changed. Refresh the excerpt and check your cards before saving.');
+        const material = await readCardSource(spaceId, user.id, input.source, client);
+        origin = material.origin;
+        if (input.revision && origin.revision !== input.revision)
+          throw new StudioError(409, 'The source changed. Refresh the excerpt and check your cards before saving.');
+        const deck = 'cards' in input ? input : previewCards(material);
         type = 'cards';
         sourceHash = origin.revision;
-        content = deckParameters({ kind: 'flashcards', title: input.title,
-          items: { cards: input.cards.map(({ question, answer }) => ({ front: question, back: answer })) } }, [library]);
+        content = deckParameters({ kind: 'flashcards', title: input.title ?? deck.title,
+          items: { cards: deck.cards.map(({ question, answer }) => ({ front: question, back: answer })) } }, [library]);
       } else {
         const { rows } = await client.query<Source>(sourceSql + ' FOR SHARE OF m,lp,p', [spaceId, pathId, user.id]);
         if (!rows.length) throw new StudioError(422, 'Check the path and restore any missing or withheld lessons before building a game.');

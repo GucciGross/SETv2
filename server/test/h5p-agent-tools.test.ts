@@ -16,6 +16,7 @@ import { callTool, toolList, TOOLS } from '../src/mcp/tools.js';
 const spaceId = crypto.randomUUID(), userId = crypto.randomUUID(), pathId = crypto.randomUUID();
 const request = { pathId, requestId: crypto.randomUUID(), type: 'branching' };
 const agent = { spaceId, userId, provider: null }, client = { spaceId, userId, role: 'editor' };
+const cards = 'h5p_create_from_source', preview = 'h5p_preview_source_cards';
 const find = 'h5p_list_training_paths', create = 'h5p_create_from_training', publish = 'h5p_publish_activity';
 
 function fixture(t: TestContext, query: (sql: string, args: unknown[]) => unknown[] = sql => assert.fail(sql)) {
@@ -41,10 +42,10 @@ function fixture(t: TestContext, query: (sql: string, args: unknown[]) => unknow
 }
 
 test('Copilot and MCP expose the same source and draft tools with separate publication', () => {
-  for (const name of [find, create, 'h5p_create_draft', 'h5p_save_draft', publish]) {
+  for (const name of [find, create, preview, cards, 'h5p_create_draft', 'h5p_save_draft', publish]) {
     const tool = toolList().find(t => t.name === name)!;
-    assert.equal(getTool(name)!.write, name !== find);
-    assert.equal(tool.annotations.readOnlyHint, name === find);
+    assert.equal(getTool(name)!.write, ![find, preview].includes(name));
+    assert.equal(tool.annotations.readOnlyHint, [find, preview].includes(name));
     assert.deepEqual(TOOL_DEFS.find(t => t.function.name === name)!.function.parameters, tool.inputSchema);
   }
   const draft = toolList().find(t => t.name === create)!;
@@ -52,6 +53,25 @@ test('Copilot and MCP expose the same source and draft tools with separate publi
   assert.deepEqual(draft.inputSchema.required, ['pathId', 'requestId', 'type']);
   assert.deepEqual(draft.inputSchema.properties.type.enum, ['auto', 'branching', 'sequence', 'cards', 'blanks', 'quiz', 'roleplay', 'mistake']);
   assert.equal(draft.inputSchema.additionalProperties, false);
+});
+
+test('saved source tools distinguish page, notebook and versioned requests before opening any source', async t => {
+  const draft = toolList().find(t => t.name === cards)!;
+  assert.equal(draft.annotations.idempotentHint, true);
+  assert.deepEqual(draft.inputSchema.required, ['source', 'requestId']);
+  assert.deepEqual(toolList().find(t => t.name === preview)!.inputSchema.required, ['source']);
+  const source = { kind: 'page', id: pathId };
+  const input = { source, requestId: request.requestId };
+  const access = fixture(t);
+  for (const extra of [{ revision: '1' }, { publish: true }, { cards: [] }, { assignment: userId },
+    { source: { ...source, sourceId: userId } }, { source: { kind: 'notebook', id: pathId } }]) {
+    await assert.rejects(callTool(cards, { ...input, ...extra }, client), { name: 'ZodError' });
+  }
+  access.role = 'viewer';
+  await assert.rejects(callTool(cards, input, client), /editor access/i);
+  await assert.rejects(callTool(preview, { source }, client), /editor access/i);
+  access.role = '';
+  assert.equal((await getTool(cards)!.run(input, agent)).ok, false);
 });
 
 test('source discovery is scoped, paginated and never reads draft documents, lesson text or learner records', async t => {
@@ -203,4 +223,35 @@ test('large native Branching Scenario semantics can be explored without truncati
   const nested = await callTool(types.name, { library, field: field + '.type' }, client);
   assert.equal(nested.result.semantics[0].type, 'library');
   await assert.rejects(callTool(types.name, { library, field: '__proto__' }, client), /Unknown field/);
+});
+
+test('the source reader must be available on the same MCP grant as the card operation', async t => {
+  const allowed = [preview, cards, 'read_page'];
+  fixture(t, sql => sql.includes('SELECT t.status, a.policy') ?
+    [{ status: 'active', policy: 'granted', allowed_tools: allowed }] : []);
+  const app = Fastify(), enabled = config.mcpEnabled;
+  config.mcpEnabled = true;
+  t.after(async () => { config.mcpEnabled = enabled; await app.close(); });
+  await mcpRoutes(app);
+  const calls: string[] = [];
+  for (const name of [preview, cards]) {
+    t.mock.method(TOOLS.find(tool => tool.name === name)!, 'run', async () => { calls.push(name); return {}; });
+  }
+  const send = async (kind: 'notebook' | 'page') => {
+    const source = { kind, id: pathId, ...(kind === 'notebook' && { sourceId: userId }) };
+    const { access_token } = await issueTokenPair(userId, spaceId, 'fixture', 'mcp:read mcp:write');
+    const payload = [preview, cards].map((name, id) => ({
+      id, jsonrpc: '2.0', method: 'tools/call', params: { name, arguments: { source, ...(id && { requestId: request.requestId }) } },
+    }));
+    const response = await app.inject({ method: 'POST', url: '/mcp', headers: { authorization: 'Bearer ' + access_token }, payload });
+    return response.json();
+  };
+  for (const { result } of await send('notebook')) assert.match(result.content[0].text, /get_source/);
+  assert.deepEqual(calls, []);
+  await send('page');
+  assert.deepEqual(calls, [preview, cards]);
+  allowed[2] = 'get_source';
+  for (const { result } of await send('page')) assert.match(result.content[0].text, /read_page/);
+  await send('notebook');
+  assert.deepEqual(calls, [preview, cards, preview, cards]);
 });

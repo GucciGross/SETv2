@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { ShieldQuestion, Check, X, Loader2 } from 'lucide-react';
 import { CopilotChatToolCallsView, type CopilotChatToolCallsViewProps, useAgent } from '@copilotkit/react-core/v2';
+import CardApproval from './CardApproval';
 import { api, ApiError } from '../../lib/api';
 import { receiptText, type ActionReceipt } from '../../lib/inbox';
 import { GUIDE_AGENT } from '../../lib/copilot';
@@ -155,7 +156,8 @@ export function useLiveApproval(spaceId: string) {
 }
 
 export const labels: Record<string, string> = {
-  h5p_create_from_training: 'Create a private practice game and attach it to the learning path',
+  h5p_create_from_training: 'Attach an unpublished practice game to the learning path',
+  h5p_create_from_source: 'Save recall cards as a draft for workspace authors',
   h5p_create_draft: 'Create an H5P draft', h5p_save_draft: 'Save the H5P draft',
   h5p_publish_activity: 'Publish this learning activity', h5p_attach_activity: 'Attach this learning activity',
   generate_study_material: 'Generate study material', create_page: 'Create a page',
@@ -233,6 +235,7 @@ export function ApprovalCard({ approval: a, onDecision }: { approval: Approval; 
     </div>
     <p className="mt-2 text-sm font-medium break-words">{labels[a.tool] ?? a.tool.replace(/_/g, ' ')}</p>
     {summary && <p className="mt-1 text-xs break-words">{summary}</p>}
+    {a.tool === 'h5p_create_from_source' && a.status === 'pending' && <CardApproval spaceId={a.spaceId} args={args}/>}
     <p className="mt-1 text-xs text-set-dim" role="status">{statusText}</p>
     <button type="button" className="mt-1 min-h-[44px] text-xs text-set-dim underline underline-offset-2"
       aria-expanded={details} onClick={() => setDetails(!details)}>Action details</button>

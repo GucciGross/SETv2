@@ -1,6 +1,7 @@
 import { ContentError } from '../learning/editions.js';
 import {remoteMcp} from '../relay/dispatch.js';
 import {allowed,reviewable,tx} from '../operations/core.js';
+import { isSourceCardTool, sourceCardRead } from '../h5p/sourceCards.js';
 import { human } from './personal.js';
 import { sourceRound } from '../study/sourceRound.js';
 import { keywords, passageText, practiceSelection, readablePassages, resolvePassages, searchScope } from '../operations/passages.js';
@@ -66,7 +67,7 @@ type Connection = {
 // Use the registered scope for both discovery and execution. A tool's UI
 // annotations cannot grant access. Resource-specific checks still run on call.
 type ToolAccess = Pick<Connection, 'role' | 'scope' | 'policy' | 'allowed_tools' | 'review_tools'>;
-function toolDenied(auth: ToolAccess, tool: typeof TOOLS[number]) {
+function toolDenied(auth: ToolAccess, tool: typeof TOOLS[number]): string | undefined {
   const read = tool.scope === 'mcp:read';
   if (isDraftTool(tool.name)) {
     const denied = draftDenied(auth, read);
@@ -78,6 +79,8 @@ function toolDenied(auth: ToolAccess, tool: typeof TOOLS[number]) {
   } else if (!scopeIncludes(auth.scope, tool.scope)) {
     return `Tool requires the ${tool.scope} scope (granted: ${auth.scope})`;
   }
+  if (isSourceCardTool(tool.name) && !canRun(auth, 'read_page') && !canRun(auth, 'get_source'))
+    return 'Recall cards require read_page or get_source on this connection.';
   if (!allowed(auth, tool.name, read && tool.annotations?.readOnlyHint !== false)) {
     if (auth.review_tools?.includes(tool.name)) return 'Request human approval with request_approval.';
     return auth.policy === 'observe' ? 'This agent has read-only access.' : 'Agent policy does not allow this tool.';
@@ -165,6 +168,9 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         if (!tool) throw new Error(`Unknown tool: ${name}`);
         const denied = toolDenied(auth, tool);
         if (denied) throw new Error(denied);
+        const sourceRead = sourceCardRead(name, args);
+        if (sourceRead && !canRun(auth, sourceRead))
+          throw new Error('This activity requires ' + sourceRead + ' on the same connection.');
         if (name === assignmentLookup.tool && args.view === assignmentLookup.arguments.view && !canTakeWork(auth))
           throw new Error('Finding the next assignment requires Read and reply access and the assignment tools.');
         const poll = name === 'get_agent_inbox' && args.view === 'auto_pickup';
@@ -956,9 +962,11 @@ export async function mcpRoutes(app: FastifyInstance) {
     },
     tools: toolList().map(tool => isDraftTool(tool.name)
       ? { ...tool, requiredScopes: draftScopes(tool.annotations.readOnlyHint) }
-      : replyTools.includes(tool.name)
-        ? { ...tool, scopeOptions: [['mcp:read', 'mcp:reply'], ['mcp:read', 'mcp:write']] }
-        : tool),
+      : tool.name === 'h5p_create_from_source'
+        ? { ...tool, requiredScopes: ['mcp:read', 'mcp:write'] }
+        : replyTools.includes(tool.name)
+          ? { ...tool, scopeOptions: [['mcp:read', 'mcp:reply'], ['mcp:read', 'mcp:write']] }
+          : tool),
     prompts: [...starters.map(task => task.name), workPrompt.name, 'set/daily-brief', 'set/research-brief', 'set/page-outline'],
     resources: [opsUri,knowledgeUri, 'set://pages', 'set://pages/{id}', 'set://mytasks'],
   }));

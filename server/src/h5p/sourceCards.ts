@@ -20,6 +20,22 @@ export const sourceCardsSchema = z.object({
 }).strict();
 export type SourceCards = z.infer<typeof sourceCardsSchema>;
 
+// A direct build needs only a reference and a retry ID. Keep this distinct
+// from a Studio save, which always carries the editor's reviewed cards.
+export const automaticCards = sourceCardsSchema.pick({ source: true, requestId: true, revision: true, title: true })
+  .partial({ revision: true, title: true });
+export type AutomaticCards = z.infer<typeof automaticCards>;
+
+export function isSourceCardTool(name: string) {
+  return name === 'h5p_preview_source_cards' || name === 'h5p_create_from_source';
+}
+
+export function sourceCardRead(name: string, args: unknown) {
+  if (!isSourceCardTool(name)) return;
+  const ref = z.object({ source: cardSourceSchema }).safeParse(args);
+  return ref.success ? ref.data.source.kind === 'page' ? 'read_page' : 'get_source' : undefined;
+}
+
 // Use the same approved page projection as path generation. The revision covers
 // the complete saved text, including edits outside the bounded review excerpt.
 export async function readCardSource(space: string, user: string, source: SourceCards['source'], client?: PoolClient) {
@@ -52,6 +68,14 @@ export async function readCardSource(space: string, user: string, source: Source
 
 const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
 type Card = SourceCards['cards'][number];
+
+export function previewCards(data: Awaited<ReturnType<typeof readCardSource>>) {
+  const { origin, excerpt, truncated } = data;
+  const cards = sourceCardsSchema.shape.cards.safeParse(suggestCards(origin.title, excerpt, truncated));
+  if (!cards.success) throw new StudioError(422, 'No complete cards found. Add sentences or Q: and A: lines, or write the cards in Studio.');
+  return { origin, title: (origin.title.replace(/\s+/g, ' ').trim() + ' · Recall cards').slice(0, 160),
+    cards: cards.data, truncated };
+}
 
 // Exclude a trailing fragment from a bounded read, including partial Q&A
 // lines. The source revision still covers the complete saved document.

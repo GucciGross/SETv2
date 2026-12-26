@@ -18,6 +18,8 @@ artifacts.mkdir(parents=True, exist_ok=True)
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path=os.environ.get('SET_BROWSER_EXECUTABLE'))
     for name, viewport, outcome in [
+        ("cards-mobile", {"width": 390, "height": 844}, "approve"),
+        ("cards-desktop", {"width": 1440, "height": 1000}, "reject"),
         ("mobile-approve", {"width": 390, "height": 844}, "approve"),
         ("desktop-deny", {"width": 1440, "height": 1000}, "reject"),
         ("mobile-retry", {"width": 390, "height": 844}, "retry"),
@@ -28,6 +30,9 @@ with sync_playwright() as playwright:
         ("voice-desktop-deny", {"width": 1440, "height": 1000}, "reject"),
         ("voice-mobile-stop", {"width": 390, "height": 844}, "cancelled"),
     ]:
+        cards = name.startswith("cards-")
+        previews = []
+        preview_offline = name == "cards-desktop"
         reduced_motion = name.startswith("voice-")
         page = browser.new_page(viewport=viewport, reduced_motion="reduce" if reduced_motion else "no-preference")
         errors = []
@@ -38,7 +43,18 @@ with sync_playwright() as playwright:
         def transport(route):
             request = route.request
             path = urlparse(request.url).path
-            if request.method == "POST" and path.endswith("/approve"):
+            if cards and request.method == "GET" and path.endswith("/h5p/card-source"):
+                assert urlparse(request.url).query == "kind=page&id=10000000-0000-4000-8000-000000000003"
+                previews.append(request.url)
+                if preview_offline:
+                    route.fulfill(status=503, json={"error": "Source check offline"})
+                else:
+                    route.fulfill(json={
+                        "origin": {"kind": "page", "id": "10000000-0000-4000-8000-000000000003", "title": "Checking in a return"},
+                        "cards": [{"question": "Scan the _____ on the book.", "answer": "Scan the barcode on the book."},
+                                  {"question": "Put holds in the _____ tray.", "answer": "Put holds in the blue tray."}],
+                    })
+            elif request.method == "POST" and path.endswith("/approve"):
                 data = request.post_data_json
                 assert data.get("callId") and data.get("decision") in {"approve", "reject"}, data
                 decisions.append({"path": path, **data})
@@ -72,7 +88,9 @@ with sync_playwright() as playwright:
                 page.evaluate("window.approvalFixture.timeoutMs = 1500")
             prompt = popup.locator("textarea").last
             expect(prompt).to_be_visible()
-            prompt.fill("Create an interactive H5P lesson")
+            if cards:
+                page.evaluate("window.approvalFixture.cards = true")
+            prompt.fill("Make recall cards from Checking in a return" if cards else "Create an interactive H5P lesson")
             prompt.press("Enter")
             card = popup.locator("[data-set-approval]").last
             expect(card).to_be_visible(timeout=20000)
@@ -85,7 +103,19 @@ with sync_playwright() as playwright:
                 expect(popup.get_by_role('region', name='Voice action approvals')).to_be_visible()
                 expect(card).to_have_attribute('data-status', 'pending')
             assert page.locator("[data-set-approval]").count() == 1, "Duplicate/outside approval card"
-            expect(card.get_by_text("Create an H5P draft", exact=True)).to_be_visible()
+            if cards:
+                expect(card.get_by_text("Save recall cards as a draft for workspace authors", exact=True)).to_be_visible()
+                if name == "cards-desktop":
+                    retry_preview = card.get_by_role("button", name="Retry preview")
+                    expect(retry_preview).to_be_visible()
+                    preview_offline = False
+                    retry_preview.click()
+                expect(card.get_by_text("Page · Checking in a return", exact=True)).to_be_visible()
+                card.get_by_text("Preview 2 cards", exact=True).press("Enter")
+                expect(card.get_by_role("list", name="Proposed recall cards")).to_contain_text("Scan the barcode on the book.")
+                assert previews and not decisions
+            else:
+                expect(card.get_by_text("Create an H5P draft", exact=True)).to_be_visible()
             buttons = {label: card.get_by_role("button", name=label, exact=True) for label in ["Approve", "Deny"]}
             widths = {}
             for label, button in buttons.items():
@@ -175,7 +205,11 @@ with sync_playwright() as playwright:
                 page.evaluate("status => window.approvalFixture.finish(status)", status)
                 if status == "approved":
                     expect(popup.get_by_role("button", name="Open in H5P Studio")).to_be_visible()
-                    expect(popup.get_by_text("not a playable activity yet", exact=False)).to_be_visible()
+                    if cards:
+                        expect(popup.get_by_text("Visible to workspace editors.", exact=True)).to_be_visible()
+                        expect(popup.get_by_text("Checking in a return · Recall cards", exact=True)).to_be_visible()
+                    else:
+                        expect(popup.get_by_text("Empty draft. Add content in Studio.", exact=True)).to_be_visible()
                 else:
                     expect(card.get_by_text("Rejected. This action was not run.", exact=True)).to_be_visible()
                     expect(popup.get_by_role("button", name="Open in H5P Studio")).to_have_count(0)

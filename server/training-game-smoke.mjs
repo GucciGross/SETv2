@@ -475,6 +475,16 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
   const foreign = (await api(owner, '/spaces', { name: 'Other library' })).space;
   const sibling = (await api(owner, '/pages', { spaceId: foreign.id, title: 'Private', markdown: 'Other branch' })).page;
   await readSource(owner, { kind: 'page', id: sibling.id }, 404);
+  const auto = 'h5p_create_from_source', preview = 'h5p_preview_source_cards';
+  const grantCards = toolNames => api(editor, '/v1' + space + '/grants', { scopes: ['tools:call'], toolNames });
+  const invokeCards = async (key, name, args, status = 200) =>
+    (await api(key, '/v1' + space + '/tools/' + name, { arguments: args }, status)).result;
+  const onlyCards = await grantCards([auto, preview]);
+  const pageKey = await grantCards([auto, preview, 'read_page']);
+  const bookKey = await grantCards([auto, preview, 'get_source']);
+  await tool(read, preview, { source: { kind: 'page', id: sibling.id } }, /unavailable/);
+  await tool(read, preview, { source: { kind: 'page', id: empty.id } }, /readable/);
+  await tool(write, auto, { source: { ...note, sourceId: randomUUID() }, requestId: randomUUID() }, /unavailable/);
   for (const source of [{ kind: 'page', id: page.id }, note]) {
     await readSource(viewer, source, 403);
     const review = await readSource(editor, source);
@@ -484,6 +494,39 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
       assert.equal(review.cards[1].question, 'Scan the _____ on the book.');
       assert.equal(review.cards[1].answer, 'Scan the barcode on the book.');
     }
+    const proposed = await tool(read, preview, { source });
+    assert.deepEqual(proposed.cards, review.cards);
+    assert.deepEqual(proposed.origin, review.origin);
+    assert.ok(!('excerpt' in proposed));
+    await tool(view, preview, { source }, /editor access/i);
+    const build = { requestId: randomUUID(), source };
+    await tool(write, auto, { ...build, publish: true }, /publish/i);
+    await tool(view, auto, build, /editor access/i);
+    await tool(read, auto, build, /mcp:write/);
+    await tool(write, auto, { ...build, revision: '0'.repeat(64) }, /source changed/i);
+    const [key, wrong] = source.kind === 'page' ? [pageKey, bookKey] : [bookKey, pageKey];
+    for (const denied of [onlyCards, wrong]) {
+      await invokeCards(denied, auto, build, 403);
+      await invokeCards(denied, preview, { source }, 403);
+    }
+    assert.deepEqual(await invokeCards(key, preview, { source }), proposed);
+    const direct = await Promise.all([tool(write, auto, build), invokeCards(key, auto, build)]);
+    assert.equal(direct[0].activity.id, direct[1].activity.id);
+    assert.equal(direct.filter(d => d.reused).length, 1);
+    const made = direct[0].activity;
+    assert.equal(made.title, proposed.title);
+    assert.equal(made.publishedRevision, null);
+    assert.equal(made.draftRevision, 1);
+    assert.equal(made.library, 'H5P.Dialogcards 1.9');
+    assert.deepEqual(made.cardSource, review.origin);
+    assert.equal(direct[0].studioUrl, '/app/space/' + spaceId + '/h5p/' + made.id + '?preview=1');
+    await api(viewer, '/h5p/activities/' + made.id, undefined, 404);
+    const livePreview = await api(editor, '/h5p/activities/' + made.id + '/launch', { mode: 'preview' });
+    assert.equal(livePreview.recallCards, true);
+    await invokeCards(key, auto, { ...build, title: 'Replaced' }, 409);
+    const pinned = { requestId: randomUUID(), source, revision: proposed.origin.revision, title: 'Reviewed practice' };
+    assert.equal((await tool(write, auto, pinned)).activity.title, pinned.title);
+
     const body = { requestId: randomUUID(), source, revision: review.origin.revision,
       title: 'Desk practice', cards: [{ question: 'Which tray?', answer: 'Green & blue.' }] };
     await api(viewer, cards, body, 403);
@@ -503,6 +546,10 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
     if (source.kind === 'page') await api(editor, '/pages/' + page.id, { markdown: 'New tray' }, 200, 'PATCH');
     else await api(editor, '/sources/' + source.sourceId, undefined, 200, 'DELETE');
     assert.equal((await api(editor, cards, body)).activity.id, draft.id);
+    const replay = await tool(write, auto, build);
+    assert.equal(replay.activity.id, made.id);
+    assert.equal(replay.reused, true);
+    await invokeCards(key, auto, { ...pinned, requestId: randomUUID() }, source.kind === 'page' ? 409 : 404);
     if (source.kind === 'page') {
       // A live placement changes neither the audience nor a frozen edition.
       const search = space + url + '/paths?search=Packing';
@@ -541,6 +588,18 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
     assert.ok(!JSON.stringify(launch).includes(review.origin.revision));
     assert.deepEqual((await api(owner, url)).activity.cardSource, review.origin);
   }
-  console.log('PASS: reviewed page and notebook cards, attribution, isolation, stale and concurrent saves, publication and replay');
+  const installation = (await tool(write, 'get_agent_permissions', {})).id;
+  const allow = allowedTools => api(owner, space + '/mcp/agents/' + installation,
+    { policy: 'granted', label: '', allowedTools }, 200, 'PATCH');
+  const discovery = async () => (await rpc(write, 'tools/list', {})).tools.map(t => t.name).sort();
+  await allow([auto, preview]);
+  assert.deepEqual(await discovery(), []);
+  await tool(write, preview, { source: note }, /read_page or get_source/i);
+  await allow([auto, preview, 'read_page']);
+  assert.deepEqual(await discovery(), [auto, preview, 'read_page'].sort());
+  await tool(write, preview, { source: note }, /requires get_source/i);
+  await tool(write, auto, { source: note, requestId: randomUUID() }, /requires get_source/i);
+  await allow(null);
+  console.log('PASS: Studio, MCP and API cards, reader permissions, attribution, isolation, stale and concurrent saves, publication and replay');
 }
 console.log('Training game smoke passed. Verified all seven formats over MCP, privacy, grants, source changes, concurrent retries, recovery, publication and H5P player documents.');
