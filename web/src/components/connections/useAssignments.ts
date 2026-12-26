@@ -39,8 +39,14 @@ export function tomorrow() {
   return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-export function connectSetAgent(spaceId: string, providerConfirmation?: string) {
-  return api.post<{ id: string }>('/spaces/' + spaceId + '/mcp/mine/background', { providerConfirmation });
+export type FirstTask = { requestId: string } & (
+  | { tool: 'find_passages'; keywords: string; watch?: true }
+  | { tool: 'list_my_tasks' | 'get_next_learning_step'; watch?: true }
+  | { tool: 'list_pages' | 'get_agent_permissions' }
+);
+
+export function connectSetAgent(spaceId: string, providerConfirmation?: string, first?: FirstTask) {
+  return api.post<{ id: string; requestId?: string }>('/spaces/' + spaceId + '/mcp/mine/background', { providerConfirmation, first });
 }
 
 export function sendAssignment(spaceId: string, userId: string, agentId: string, request: {

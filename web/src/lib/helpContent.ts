@@ -49,7 +49,9 @@ Press **Ctrl+K** or **⌘ K**, or use the search icon. Search for **onboarding**
     md: `
 ### Run in the background
 
-Choose **Assign to agent → Connect SET agent** on Home or in Inbox. Editors and owners with MCP access can start **Find pages**, **Prioritize my tasks** or **Check access** in one click. **Next lesson** appears when Learning Paths is on. Check **My Tasks** for procedure updates.
+Editors and owners with MCP access can open **Assign to agent** on Home or in Inbox. Pick a first task and choose **Connect and run**. For updates, check the Inbox option and choose **Connect and watch**. Leave the task blank to **Connect SET agent** without starting work.
+
+**Next lesson** appears when Learning Paths is on. Check **My Tasks** for procedure updates.
 
 In **My Tasks → Ask an agent**, open your next lesson or choose **Prioritize my tasks** for up to three links. SET checks each link against your current list when you reopen the reply.
 

@@ -62,6 +62,7 @@ html.light .set-desk-print { background-image: url('./desk-day.png'); }
   color: var(--signal);
 }
 .set-desk-screen svg { width: auto; height: 92%; }
+.set-desk-screen .set-guide-mark { width: auto; height: 72%; aspect-ratio: 1; }
 .set-desk-screen svg.lucide { width: 55%; height: 74%; }
 .set-desk-screen svg + svg.lucide { width: 30%; height: 50%; margin-left: -4%; }
 .set-desk-print::after {

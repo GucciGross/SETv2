@@ -516,3 +516,41 @@ try {
   model.close();
   model.closeAllConnections();
 }
+
+// A first task and connection are committed together. A retry is a lookup,
+// not permission to change an existing installation or start another task.
+const start = (first, status, who = editor) => call(who, 'POST', mine + '/background', { first }, status);
+const initialSearch = { tool: 'find_passages', keywords: 'cover', requestId: randomUUID(), watch: true };
+await start(initialSearch, 403, viewer);
+await start({ ...initialSearch, instructions: 'Custom reply' }, 400);
+await start({ ...initialSearch, keywords: '' }, 400);
+await start({ tool: 'list_pages', requestId: randomUUID(), watch: true }, 400);
+await start({ ...initialSearch, requestId: local.requestId }, 409);
+assert.equal((await connections()).connections.some(c => c.native), false);
+const [one, two] = await Promise.all([start(initialSearch), start(initialSearch)]);
+assert.deepEqual(one, two);
+assert.ok(one.id !== agentId && one.requestId === initialSearch.requestId);
+const firstDelivery = await completed(initialSearch);
+assert.equal(firstDelivery.agentId, one.id);
+assert.equal(firstDelivery.results.hits[0].id, page.id);
+assert.equal(firstDelivery.watch.enabled, true);
+assert.equal(firstDelivery.watch.latestRequest, initialSearch.requestId);
+assert.equal((await mailbox()).counts.all, 1);
+await start({ ...initialSearch, keywords: 'changed' }, 409);
+await start({ ...initialSearch, requestId: randomUUID() }, 409);
+await setWatch(firstDelivery, false);
+assert.deepEqual(await start(initialSearch), one);
+assert.equal((await read(initialSearch)).watch.enabled, false);
+await call(editor, 'POST', mine + '/' + one.id + '/pickup', { enabled: false });
+assert.deepEqual(await start(initialSearch), one);
+assert.equal((await connections()).connections.find(c => c.id === one.id).pickup, null);
+assert.equal((await mailbox()).counts.all, 1);
+await call(editor, 'POST', mine + '/' + one.id + '/revoke', {});
+await start(initialSearch, 409);
+const nextTask = { tool: 'list_my_tasks', requestId: randomUUID() };
+await start(nextTask);
+const firstTasks = await completed(nextTask);
+assert.equal(firstTasks.results.tool, 'list_my_tasks');
+assert.equal(firstTasks.watch.enabled, false);
+assert.equal(calls, 5);
+console.log('First task, one-time watch consent, failed connection rollback, concurrent retry and disconnect passed.');

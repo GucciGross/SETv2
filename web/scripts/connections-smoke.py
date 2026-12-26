@@ -80,6 +80,12 @@ def test(browser):
                                    'background': state.get('background')})
         if path == mine + '/background':
             assert req.method == 'POST' and state['background']
+            if 'first' in req.post_data_json:
+                first = req.post_data_json['first']
+                assert list(req.post_data_json) == ['first'] and first['requestId']
+                assert first == dict(tool='find_passages', requestId=first['requestId'], keywords='holds', watch=True)
+                state.setdefault('first_attempts', []).append(first['requestId'])
+                return r.fulfill(status=409, json={'error': 'Access changed. Refresh connections.'})
             assert req.post_data_json == {'providerConfirmation': state['background']['provider']['id']}
             if not agents:
                 agents.append(dict(agent(7), name='SET agent', native=True, mcpScope=None, permissionCheck=None,
@@ -533,6 +539,34 @@ def test(browser):
     button('Back to SET agent').click()
     choice = page.get_by_role('checkbox', name='Use model.example')
     expect(choice).not_to_be_checked()
+    # A first task and ongoing updates each require an explicit choice.
+    page.set_viewport_size({'width': 360, 'height': 765})
+    button('Find passages').press('Enter')
+    expect(button('Connect and run')).to_be_disabled()
+    search = page.get_by_role('searchbox', name='Search pages and notebooks')
+    search.fill('!')
+    expect(search).to_have_attribute('aria-invalid', 'true')
+    search.fill(' holds ')
+    watch = page.get_by_role('checkbox', name='Send Inbox updates')
+    expect(watch).not_to_be_checked()
+    watch.press('Space')
+    capture('first-task', page.get_by_role('region', name='SET agent', exact=True))
+    for attempt in range(2):
+        with page.expect_response('**' + mine + '/background') as response:
+            button('Connect and watch').press('Enter')
+        assert response.value.status == 409
+        expect(page.get_by_role('alert')).to_contain_text('Access changed')
+        expect(search).to_have_value(' holds ')
+    assert len(state['first_attempts']) == 2 and len(set(state['first_attempts'])) == 1
+    assert not agents and not page.evaluate('window.copied')
+    button('Check access').press('Enter')
+    expect(watch).to_have_count(0)
+    button('Prioritize my tasks').press('Enter')
+    expect(watch).not_to_be_checked()
+    button('Prioritize my tasks').press('Enter')
+    expect(connect_set).to_be_enabled()
+    expect(button('Find passages')).to_be_visible()
+    page.set_viewport_size({'width': 1340, 'height': 960})
     choice.press('Space')
     connect_set.press('Enter')
     expect(page.get_by_role('alert')).to_contain_text('Couldn’t confirm the connection')

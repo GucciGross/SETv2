@@ -60,6 +60,23 @@ export async function changeWatch(space: string, user: string, work: string, inp
   });
 }
 
+// Only the first, explicitly selected task can carry this instruction.
+// Delivery already holds the installation lock and rechecked the grant.
+export async function followFirstReply(db: PoolClient, work: string, pickup: string, detail: WatchSource) {
+  if (detail.watchOnPickup !== pickup) return;
+  const plan = watchPlan(detail);
+  if (!plan) return;
+  const inserted = await db.query(`INSERT INTO agent_result_watches(
+       root_id,latest_id,space_id,user_id,agent,pickup_id,signature,checked_at,next_check)
+     SELECT id,id,space_id,sponsor,agent,pickup_id,$3,now(),now()+interval '1 minute' FROM agent_work w
+     WHERE w.id=$1 AND w.pickup_id=$2 AND w.background_run AND w.state='completed' AND w.creator IS NULL
+       AND (SELECT count(*) FROM agent_result_watches WHERE agent=w.agent AND enabled)<5
+     ON CONFLICT DO NOTHING RETURNING space_id,user_id`, [work,pickup,plan.signature]);
+  if (inserted.rowCount) await db.query(
+    `INSERT INTO agent_events(space_id,user_id,work_id,action) VALUES($1,$2,$3,'watch_started')`,
+    [inserted.rows[0].space_id, inserted.rows[0].user_id, work]);
+}
+
 async function stop(db: PoolClient, root: string) {
   await db.query(`UPDATE agent_result_watches SET enabled=false, generation=gen_random_uuid(),check_id=NULL
     WHERE root_id=$1`, [root]);

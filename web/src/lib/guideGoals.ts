@@ -49,7 +49,7 @@ export function guideGoals(space: Space, paths: boolean): GuideGoal[] {
   }
   if (canUseMcp(space)) list.push({ id: 'agent', label: !space.permissions || can('contentApi') ? 'Connect an agent or script' : 'Connect an agent', steps: [
     { title: 'Connections & MCP', to: '/settings?tab=mcp', hint: hasAgentWork(space)
-      ? 'Choose Connect SET agent for background replies or Connect an MCP app for your own client.'
+      ? 'Pick a first task for the SET agent or choose Connect an MCP app for your own client.'
       : 'Choose your app under Setup method. Check the workspace and sign in yourself.' },
     access, tryTask,
   ] });
@@ -59,7 +59,7 @@ export function guideGoals(space: Space, paths: boolean): GuideGoal[] {
   ] });
   else list.push({ id: 'access', label: 'Review connected apps', steps: [access, inbox, home] });
   if (hasAgentWork(space)) list.push({ id: 'assign', label: 'Assign to agent', steps: [
-    { title: 'Assign to agent', to: agentTaskPath, hint: 'Choose Connect SET agent. For a Read and reply connection, choose Automatic pickup → Run in SET.' },
+    { title: 'Assign to agent', to: agentTaskPath, hint: 'Pick a first task and choose Connect and run. For a Read and reply connection, choose Automatic pickup → Run in SET.' },
     { title: 'Agent work', to: '/inbox?view=agents', hint: 'Open an assignment to read the reply or cancel it.' },
     access,
   ] });

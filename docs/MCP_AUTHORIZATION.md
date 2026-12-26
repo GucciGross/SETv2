@@ -35,9 +35,11 @@ If the option is missing, check the workspace role and the scopes at the direct 
 
 Editors and owners with MCP access can get replies while the browser is closed. The SET server must stay online. If you host SET on your laptop, keep that computer awake.
 
-1. Open **Home → Assign to agent**. Choose **Connect SET agent**. If you already have an app, use **Connect another agent** to find this option.
-2. Choose **Find pages**. SET lists up to five top-level pages without reading their contents.
-3. Open **Inbox → Agent work**. Look for **Picked up by SET**. Open a page from the reply.
+1. Open **Home → Assign to agent**. If you already have an app, choose **Connect another agent**.
+2. Under **First task**, choose **Prioritize my tasks**. Choose **Connect and run** for a single reply. For updates, select **Send Inbox updates when the result changes**, then **Connect and watch**.
+3. SET opens the assignment. To return later, open **Inbox → Agent work**.
+
+You can also leave **First task** blank and choose **Connect SET agent**. Start an assignment whenever you’re ready. For example, **Find pages** lists up to five top-level pages without reading their contents.
 
 For a specific topic, enter keywords and choose **Find passages**. SET searches current pages and ready notebook sources. It returns up to five results, one per page or source. Open a title to read the source. For a workspace search, **Refine search** lets you change the keywords and check the latest version.
 

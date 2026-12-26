@@ -4,6 +4,7 @@ import { one, q } from '../db.js';
 import { backgroundAccess, checkDestination, type ProviderChoice } from './background-access.js';
 import { nextLearningStep } from '../team/next-learning.js';
 import { questionSources, questionTools } from '../mcp/question-sources.js';
+import { firstTask, queueFirstTask, type FirstTask } from './first-task.js';
 import { actor, allowed, fail, id, tx, type Ctx } from './core.js';
 
 const inboxReads = ['get_agent_inbox', 'get_handoff_history'];
@@ -45,31 +46,36 @@ export function pickupState(row: Preference, provider?: ProviderChoice | null) {
   };
 }
 
-export const backgroundOptions = z.object({ providerConfirmation: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict();
+const providerOptions = z.object({ providerConfirmation: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict();
+export const backgroundOptions = providerOptions.extend({ first: firstTask.optional() });
 export const pickupOptions = z.union([
   z.object({ enabled: z.boolean() }).strict(), // Original listener clients.
-  backgroundOptions.extend({ enabled: z.literal(true), mode: z.literal('set'), previous: z.string().uuid().nullable() }),
+  providerOptions.extend({ enabled: z.literal(true), mode: z.literal('set'), previous: z.string().uuid().nullable() }),
   z.object({ enabled: z.boolean(), mode: z.literal('client'), previous: z.string().uuid().nullable() }).strict(),
 ]);
 
 // A retry may rediscover an existing installation. It cannot resume a paused
 // agent, change the provider or override an owner's restrictions.
-export async function connectBackground(spaceId: string, userId: string, providerConfirmation?: string) {
+export async function connectBackground(spaceId: string, userId: string, providerConfirmation?: string, first?: FirstTask) {
   if (providerConfirmation) await checkDestination(spaceId, userId, providerConfirmation);
   return tx(async db => {
     const { rows: [created] } = await db.query(
       `INSERT INTO workspace_agents(space_id,user_id,client_id,pickup_id,pickup_mode,pickup_provider)
-       VALUES ($1,$2,'set-background',gen_random_uuid(),'set',$3) ON CONFLICT DO NOTHING RETURNING id`,
+       VALUES ($1,$2,'set-background',gen_random_uuid(),'set',$3) ON CONFLICT DO NOTHING
+       RETURNING id,pickup_id,policy,allowed_tools,review_tools`,
       [spaceId, userId, providerConfirmation]);
     if (created) {
       await db.query(`INSERT INTO agent_events(space_id,user_id,agent,action) VALUES($1,$2,$3,$4)`,
         [spaceId, userId, created.id, providerConfirmation ? 'background_ai_enabled' : 'background_enabled']);
-      return created;
+      if (first) await queueFirstTask(db, spaceId, userId, created, first);
+      return { id: created.id, requestId: first?.requestId };
     }
     const { rows: [prior] } = await db.query(
       `SELECT id FROM workspace_agents WHERE space_id=$1 AND user_id=$2
        AND client_id='set-background' AND revoked_at IS NULL`, [spaceId, userId]);
-    return prior ?? fail('Refresh connections and try again.');
+    if (!prior) fail('Refresh connections and try again.');
+    if (first) await queueFirstTask(db, spaceId, userId, prior, first);
+    return { id: prior.id, requestId: first?.requestId };
   });
 }
 

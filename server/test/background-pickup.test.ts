@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { firstTask, starterDetail } from '../src/operations/first-task.js';
 import { backgroundPlan, shortcuts, stoppedAssignment } from '../src/operations/background-access.js';
 import { modelReply, NeedsReview, shortcutReply } from '../src/operations/background-replies.js';
 import { passageExcerpt, readablePassages, searchScope } from '../src/operations/passages.js';
@@ -155,4 +156,27 @@ test('priorities retain distinct steps and editions for this member without acce
   assert.ok(!resultLinks.safeParse(stored).success);
   assert.ok(!priorityResult.safeParse({ ...stored, keys: ['https://example.test'] }).success);
   assert.ok(!priorityResult.safeParse({ ...stored, keys: [...stored.keys, stored.keys[0]] }).success);
+});
+
+test('only selected local reads can start with a new SET connection', () => {
+  const requestId = randomUUID(), pickup = randomUUID();
+  for (const [tool, expected] of Object.entries(shortcuts)) {
+    const first = { requestId, tool };
+    const task = firstTask.parse(first);
+    const { detail } = starterDetail(task, pickup);
+    assert.equal(detail.instructions, expected);
+    assert.equal(backgroundPlan(detail).shortcut, tool);
+    assert.ok(!detail.watchOnPickup);
+    assert.equal(firstTask.safeParse({ ...first, watch: true }).success,
+      ['get_next_learning_step', 'list_my_tasks'].includes(tool));
+    assert.ok(!pickupOptions.safeParse({ mode: 'set', previous: null, enabled: true, first }).success);
+  }
+  const search = { tool: 'find_passages', keywords: '  brown box ', requestId, watch: true };
+  const { detail } = starterDetail(firstTask.parse(search), pickup);
+  assert.equal(detail.watchOnPickup, pickup);
+  assert.equal(detail.instructions, 'brown box');
+  assert.equal(backgroundPlan(detail).shortcut, 'find_passages');
+  for (const bad of [{ tool: 'create_page' }, { instructions: 'custom' }, { keywords: ' ' },
+      { watch: 'yes' }, { pickupId: pickup }, { requestId: 'fake' }, { questionSources: [{}] }])
+    assert.ok(!backgroundOptions.safeParse({ first: { ...search, ...bad } }).success);
 });

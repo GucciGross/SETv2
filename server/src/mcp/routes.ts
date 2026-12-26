@@ -749,10 +749,11 @@ export async function mcpRoutes(app: FastifyInstance) {
     if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
     if (!config.mcpEnabled || !await getRole(req.user!.id, spaceId, 'mcpUse'))
       return reply.code(403).send({ error: 'Agent access is unavailable.' });
-    const { providerConfirmation } = backgroundOptions.parse(req.body);
+    const input = backgroundOptions.safeParse(req.body);
+    if (!input.success) return reply.code(400).send({ error: 'Check your first task and connection settings.' });
     reply.header('Cache-Control', 'private, no-store');
     try {
-      return await connectBackground(spaceId, req.user!.id, providerConfirmation);
+      return await connectBackground(spaceId, req.user!.id, input.data.providerConfirmation, input.data.first);
     } catch (error) {
       if (error instanceof ContentError) return reply.code(error.status).send({ error: error.message });
       throw error;

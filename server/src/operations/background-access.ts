@@ -16,6 +16,7 @@ export const shortcuts = {
 
 export type Detail = {
   instructions: string;
+  watchOnPickup?: string;
   searchIn?: SearchIn;
   sources?: unknown[];
   questionSources?: unknown;

@@ -1,6 +1,6 @@
 # SET agent instructions
 
-For server-run replies, choose **Assign to agent → Connect SET agent**. For a separate client, open **Connections → Agents → Connect an MCP app**. Check the server address and sign in yourself. Keep credentials in the client’s secure configuration.
+For server-run replies, open **Assign to agent**, pick a first task and choose **Connect and run**. To skip the first task, choose **Connect SET agent**. For a separate client, open **Connections → Agents → Connect an MCP app**. Check the server address and sign in yourself. Keep credentials in the client’s secure configuration.
 
 ## First message to the agent
 

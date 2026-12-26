@@ -23,18 +23,29 @@
   55% { opacity: 1; }
 }
 
-.set-pickup-examples {
+.set-pickup-form { container-type: inline-size; }
+.set-first-tasks {
   display: flex;
   flex-wrap: wrap;
-  gap: .375rem 1.5rem;
+  gap: .625rem;
 }
-.set-pickup-examples > span {
-  display: inline-flex;
-  gap: .4rem;
-  align-items: center;
-  font-weight: 600;
+.set-first-tasks .set-pickup-task { min-width: 0; flex: 1 1 calc(50% - .3125rem); }
+.set-first-tasks .set-pickup-task[aria-pressed="true"] {
+  border-color: rgb(var(--set-accent));
+  background: rgb(var(--set-accent) / 9%);
+  box-shadow: inset 0 0 0 1px rgb(var(--set-accent));
 }
-.set-pickup-examples .set-guide-mark { width: 2.25rem; height: 2.25rem; }
+@container (max-width: 26rem) {
+  .set-first-tasks .set-pickup-task {
+    position: relative;
+    min-height: 4rem;
+    gap: .375rem;
+    padding: .5rem;
+    line-height: 1.3;
+  }
+  .set-first-tasks .set-pickup-task .set-guide-mark { width: 2rem; height: 2rem; }
+  .set-first-tasks .set-pickup-task > svg { position: absolute; width: .875rem; right: .25rem; top: .125rem; }
+}
 
 .set-passage-search {
   display: flex;

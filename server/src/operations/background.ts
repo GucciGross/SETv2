@@ -5,7 +5,7 @@ import { questionLinks } from '../mcp/question-sources.js';
 import { hash, tx } from './core.js';
 import { backgroundAccess, stoppedAssignment, type Detail } from './background-access.js';
 import { evidenceFor, modelReply, NeedsReview, shortcutReply, type Reply } from './background-replies.js';
-import { checkWatch } from './result-watches.js';
+import { checkWatch, followFirstReply } from './result-watches.js';
 import { findPassages } from './passages.js';
 import { permitsPickup } from './pickup.js';
 
@@ -41,7 +41,7 @@ async function event(db: PoolClient, job: Job, action: string, note: string) {
 
 async function verify(job: Job, db?: PoolClient) {
   const { rows: [grant] } = await (db ?? pool).query(
-    `SELECT a.policy,a.allowed_tools,a.review_tools,a.pickup_provider,g.scope
+    `SELECT a.policy,a.allowed_tools,a.review_tools,a.pickup_provider,g.scope,a.pickup_id
        FROM agent_work w JOIN workspace_agents a ON a.id=w.agent AND a.pickup_id=w.pickup_id
        JOIN agent_assignment_grants g ON g.agent_id=a.id AND g.user_id=a.user_id AND g.space_id=a.space_id
        WHERE w.id=$1 AND w.version=$2 AND w.state='accepted' AND w.background_run
@@ -95,14 +95,18 @@ async function answer(job: Job, signal: AbortSignal) {
   }
   if (signal.aborted) throw new NeedsReview(stoppedAssignment(job.detail));
   await tx(async db => {
-    await verify(job, db);
+    const { grant: latest } = await verify(job, db);
     if (evidenceId && hash(await evidenceFor(job.space, plan.refs, job.summary, job.detail)) !== evidenceId)
       throw new NeedsReview('A source changed. Review the latest version and assign again.');
     const result = await db.query(
-      `UPDATE agent_work SET state='completed',version=version+1,updated_at=now(),detail=detail||$3::jsonb
+      `UPDATE agent_work SET state='completed',version=version+1,updated_at=now(),detail=(detail-'watchOnPickup')||$3::jsonb
        WHERE id=$1 AND version=$2 AND state='accepted' AND background_run`,
       [job.id, job.version, JSON.stringify({ results: reply.results })]);
-    if (result.rowCount) await event(db, job, 'completed', reply.note);
+    if (result.rowCount) {
+      await event(db, job, 'completed', reply.note);
+      if (job.detail.watchOnPickup)
+        await followFirstReply(db, job.id, latest.pickup_id, { ...job.detail, results: reply.results });
+    }
   });
 }
 
