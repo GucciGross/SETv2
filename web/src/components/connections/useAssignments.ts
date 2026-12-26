@@ -11,7 +11,7 @@ export type SearchIn = 'workspace' | 'pages' | 'notebooks';
 export type Passage = Selection & { source?: string; locator?: string; excerpt?: string };
 export type SourceChange = 'updated' | 'unavailable' | 'available' | null;
 export type WatchDiff = { previousRequest: string } & (
-  | { kind: 'sources'; changes: SourceChange[] }
+  | { kind: 'sources'; changes: SourceChange[]; compare?: number[] }
   | { kind: 'passages'; changes: ('new' | 'updated' | null)[]; gone: number }
   | { kind: 'priorities'; changes: ('different' | null)[]; fewer: number }
   | { kind: 'lesson'; step: 'next' | 'details' | 'none' }

@@ -24,7 +24,7 @@ export async function existingSourceWatch(space: string, user: string, refs: Ref
 // differences are unread. The same selection in another order still matches.
 export async function startSourceWatch(space: string, user: string, request: z.infer<typeof sourceWatchRequest>) {
   const { agentId, pickupId, requestId, sources } = request;
-  const { bindings, first, revisions } = await sourceSnapshot(space, sources);
+  const { bindings, first, revisions } = await sourceSnapshot(space, sources, true);
   const detail = { instructions: sourceInstructions, sources: [], sourceWatch: true, ...bindings,
     results: { tool: 'watch_sources', revisions } };
   const plan = watchPlan(detail);

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { config } from '../config.js';
 import { one } from '../db.js';
 import { getRole } from '../lib/http.js';
-import { bindQuestionSources, sourceSnapshot } from '../mcp/question-sources.js';
+import { bindQuestionSources, historyKey, sourceSnapshot } from '../mcp/question-sources.js';
 import { shortcutReply } from './background-replies.js';
 import { fail, hash, id, tx, version } from './core.js';
 import { findPassages } from './passages.js';
@@ -141,7 +141,7 @@ export async function checkWatch(request?: Check) {
     return { enabled: false };
   }
   // No model fallback, no copied excerpts, no agent-chosen instructions.
-  const snapshot = plan.shortcut === 'watch_sources' ? await sourceSnapshot(job.space, plan.refs) : undefined;
+  const snapshot = plan.shortcut === 'watch_sources' ? await sourceSnapshot(job.space, plan.refs, true) : undefined;
   const reply = plan.shortcut === 'watch_sources'
     ? { note: 'Selected sources changed.', results: { tool: plan.shortcut, revisions: snapshot!.revisions } }
     : plan.shortcut === 'find_passages'
@@ -164,8 +164,13 @@ export async function checkWatch(request?: Check) {
       // Retain selected IDs even when a source went away. An empty selection
       // must never become an unrestricted workspace search.
       const { draftOnPickup: _once, ...original } = job.detail;
+      const compare = changes.kind === 'sources' && 'changes' in changes ? plan.refs.flatMap(({ kind, id }, i) => {
+        const key = historyKey(id);
+        return kind === 'page' && changes.changes?.[i] === 'updated' &&
+          job.detail.questionVersions?.[key] && sources?.questionVersions[key] ? [i] : [];
+      }) : [];
       const detail = { ...original, ...sources, results: reply.results,
-        watchDiff: { ...changes, previousRequest: job.requestId } };
+        watchDiff: { ...changes, previousRequest: job.requestId, ...(compare.length && { compare }) } };
       const { rows: [result] } = await db.query<{ id: string }>(
         `INSERT INTO agent_work(space_id,sponsor,recipient,kind,agent,summary,detail,state,request_id,fingerprint,
            pickup_id,picked_at,background_run,watch_root)

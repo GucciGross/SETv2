@@ -120,6 +120,13 @@ def exercise(browser, width, owner):
                     return route.fulfill(status=503)
                 work[0]['saved'] = mark['saved']
             return route.fulfill(json=dict(saved=work[0]['saved'], seen=not work[0]['unread']))
+        if p == api + '/mcp/mine/handoffs/new/changes/0':
+            assert req.method == 'GET' and parse_qs(url.query) == {'version': ['6']}
+            if not state.get('compare_online'):
+                return route.fulfill(status=503)
+            return route.fulfill(json=dict(
+                before=dict(title='Old checklist', markdown='First line\nOld entry', at=now.isoformat()),
+                after=dict(title='Workshop checklist', markdown='First line\nNew <i>entry</i>', at=now.isoformat())))
         if p.startswith(api + '/mcp/mine/handoffs/new/passages/'):
             assert req.method == 'GET' and parse_qs(url.query) == {'version': [str(work[0]['version'])]}
             part = int(p.rsplit('/', 1)[1])
@@ -710,6 +717,28 @@ def exercise(browser, width, owner):
         expect(button('Watch changes')).to_be_visible()
         expect(button('Copy reply')).to_have_count(0)
         expect(button('Create private draft')).to_have_count(0)
+        compare = watched.get_by_role('button', name='View changes to Workshop checklist')
+        expect(compare).to_have_count(0)
+        work[0]['watch']['diff'].update(changes=['updated', None], compare=[0])
+        button('Refresh').click()
+        compare.press('Enter')
+        versions = page.get_by_role('dialog', name='Page changes')
+        expect(versions).to_contain_text('Couldn’t load both versions.')
+        state['compare_online'] = True
+        versions.get_by_role('button', name='Retry').click()
+        expect(versions).to_contain_text('1 line added · 1 removed')
+        expect(versions).to_contain_text('Previously “Old checklist”')
+        expect(versions).to_contain_text('New <i>entry</i>')
+        expect(versions.locator('i')).to_have_count(0)
+        versions.get_by_role('button', name='Before', exact=True).press('Enter')
+        expect(versions).to_contain_text('Old entry')
+        expect(versions).not_to_contain_text('New <i>entry</i>')
+        versions.get_by_role('button', name='After', exact=True).click()
+        expect(versions).to_contain_text('New <i>entry</i>')
+        expect(versions).not_to_contain_text('Old entry')
+        page.keyboard.press('Escape')
+        expect(versions).to_have_count(0)
+        expect(compare).to_be_focused()
         work[0].update(watchUpdate=False, sourceWatch=False, links=[])
         # Quotes are a server-only branch. Plain reply text or external
         # result metadata can never create a quote link or a watch.

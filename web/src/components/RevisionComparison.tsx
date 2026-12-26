@@ -59,12 +59,13 @@ export default function RevisionComparison({ before, after }: { before: string; 
         ))}
       </div>
     );
+  const additions = changes.filter((l) => l.kind === 'add').length;
   const headings = changes.filter((l) => l.kind !== 'ctx' && /^#{1,6} /.test(l.text));
   return (
     <div className="overflow-hidden rounded-lg border border-set-border">
       <div className="space-y-1 bg-set-panel2 p-3 text-xs">
         <div>
-          {changes.filter((l) => l.kind === 'add').length} lines added ·{' '}
+          {additions} {additions === 1 ? 'line' : 'lines'} added ·{' '}
           {changes.filter((l) => l.kind === 'del').length} removed
         </div>
         {headings.map((h, i) => (

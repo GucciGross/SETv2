@@ -15,17 +15,20 @@ export function questionTools(refs: Ref[]) {
 
 export const notebookVersion = `md5(jsonb_build_array(n.title,
   coalesce((SELECT tick FROM notebook_source_clocks WHERE notebook_id=n.id),0))::text)`;
+export const historyKey = (id: string) => 'history:' + id.toLowerCase();
 export const notebookKey = (id: string) => 'notebook:' + id.toLowerCase();
 
 // The same eligibility rules govern preview, assignment and the source links
 // beside a reply. Never derive a destination from a prompt or generated text.
-async function lookup(spaceId: string, refs: Ref[]) {
+async function lookup(spaceId: string, refs: Ref[], history = false) {
   const ids = (kind: Ref['kind']) => refs.filter(ref => ref.kind === kind).map(ref => ref.id.toLowerCase());
   const pages = ids('page'), books = ids('notebook');
   const [pageRows, bookRows] = await Promise.all([
-    pages.length ? q<{ id: string; title: string; version: string; release: string | null; edition: string | null }>(
-      `SELECT id, title, revision AS version, release_id AS release, edition_url AS edition FROM guidance_pages
-        WHERE space_id=$1 AND id=ANY($2::uuid[]) AND NOT superseded AND NOT working_copy AND NOT is_template`,
+    pages.length ? q<{ id: string; title: string; version: string; release: string | null; edition: string | null; history?: string }>(
+      `SELECT g.id, g.title, g.revision AS version, g.release_id AS release, g.edition_url AS edition
+          ${history ? ', p.history_id AS history' : ''}
+        FROM guidance_pages g ${history ? 'JOIN pages p ON g.id=p.id AND p.space_id=g.space_id' : ''}
+        WHERE g.space_id=$1 AND g.id=ANY($2::uuid[]) AND NOT g.superseded AND NOT g.working_copy AND NOT g.is_template`,
       [spaceId, pages]) : [],
     books.length ? q<{ id: string; title: string; readySources: number; version: string }>(
       `SELECT n.id, n.title, ${notebookVersion} AS version, (SELECT count(*)::int FROM sources s
@@ -56,12 +59,16 @@ const pageVersion = (page: Page) => (page.release ?? '') + '/' + page.version;
 
 // Keep one position per selection, including sources no longer available.
 // A missing source cannot turn a watch into an unrestricted workspace read.
-export async function sourceSnapshot(spaceId: string, refs: Ref[]) {
-  const sources = await lookup(spaceId, refs);
+export async function sourceSnapshot(spaceId: string, refs: Ref[], history = false) {
+  const sources = await lookup(spaceId, refs, history);
   const questionVersions: Record<string, string> = {};
   const revisions = sources.map(s => {
     if (!s || (s.kind === 'notebook' ? !s.readySources : s.release && !s.edition)) return null;
-    if (s.kind === 'page') return questionVersions[s.id] = pageVersion(s);
+    if (s.kind === 'page') {
+      // A published procedure and an editable page have distinct histories.
+      if (s.history && !s.release) questionVersions[historyKey(s.id)] = s.history;
+      return questionVersions[s.id] = pageVersion(s);
+    }
     return questionVersions[notebookKey(s.id)] = s.version;
   });
   return { bindings: { questionSources: refs, questionVersions }, revisions, first: sources[0]?.title };

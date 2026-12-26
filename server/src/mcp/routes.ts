@@ -5,6 +5,7 @@ import { isSourceCardTool, sourceCardRead } from '../h5p/sourceCards.js';
 import { human } from './personal.js';
 import { sourceRound } from '../study/sourceRound.js';
 import { readableQuotes, resolveQuotes } from '../operations/source-quotes.js';
+import { watchedPageChange } from '../operations/watched-page-change.js';
 import { passageContext } from '../operations/passage-context.js';
 import { keywords, passageText, practiceSelection, readablePassages, resolvePassages, searchScope } from '../operations/passages.js';
 import { resolvePriorities } from '../operations/priorities.js';
@@ -790,11 +791,11 @@ export async function mcpRoutes(app: FastifyInstance) {
   app.post('/spaces/:spaceId/mcp/mine/:id/pickup', managePickup);
   app.post('/spaces/:spaceId/mcp/mine/:id/handoffs/:workId/pickup', managePickup);
 
-  app.get('/spaces/:spaceId/mcp/mine/handoffs/:workId/passages/:index', async (req, reply) => {
+  async function readReplyItem(req: FastifyRequest, reply: FastifyReply, read: typeof passageContext | typeof watchedPageChange) {
     reply.header('Cache-Control', 'private, no-store');
     const params = z.object({ spaceId: z.string().uuid(), workId: z.string().uuid(), index: z.string().regex(/^[0-4]$/) }).safeParse(req.params);
     const query = z.object({ version: z.coerce.number().int().positive() }).strict().safeParse(req.query);
-    if (!params.success || !query.success) return reply.code(400).send({ error: 'Choose a passage from the current reply.' });
+    if (!params.success || !query.success) return reply.code(400).send({ error: 'Choose an item from the current reply.' });
     const { spaceId, workId, index } = params.data;
     if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
     if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
@@ -802,12 +803,14 @@ export async function mcpRoutes(app: FastifyInstance) {
     const role = config.mcpEnabled && await getRole(user, spaceId, 'mcpUse');
     if (role !== 'editor' && role !== 'owner') return reply.code(403).send({ error: 'Agent access is unavailable.' });
     try {
-      return await passageContext(spaceId, user, workId, query.data.version, Number(index));
+      return await read(spaceId, user, workId, query.data.version, Number(index));
     } catch (error) {
       if (error instanceof ContentError) return reply.code(error.status).send({ error: error.message });
       throw error;
     }
-  });
+  }
+  app.get('/spaces/:spaceId/mcp/mine/handoffs/:workId/passages/:index', (req, reply) => readReplyItem(req, reply, passageContext));
+  app.get('/spaces/:spaceId/mcp/mine/handoffs/:workId/changes/:index', (req, reply) => readReplyItem(req, reply, watchedPageChange));
 
   app.post('/spaces/:spaceId/mcp/mine/handoffs/:workId/draft', async (req, reply) => {
     const { spaceId, workId } = z.object({ spaceId: z.string().uuid(), workId: z.string().uuid() }).parse(req.params);

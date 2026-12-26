@@ -1,10 +1,13 @@
 import { BookOpen, FileText } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { SourceChange } from './useAssignments';
+import { ChangeMark } from './WatchChanges';
+import WatchComparison from './WatchComparison';
 import { reuseSources } from '../../lib/readingList';
 import { selectionPath, type Selection } from '../../lib/sourceQuestion';
 
-export default function SelectedSources({ sources, agent, changes, label = 'Selected sources' }: {
+export default function SelectedSources({ sources, agent, changes, comparison, label = 'Selected sources' }: {
+  comparison?: { workId: string; version: number; indices: number[] };
   sources?: Selection[]; agent?: string; label?: string; changes?: SourceChange[];
 }) {
   const { spaceId } = useParams();
@@ -32,8 +35,11 @@ export default function SelectedSources({ sources, agent, changes, label = 'Sele
               <span><span className="sr-only">{kind} </span>{source.title || kind}{source.edition && ' · Current edition'}</span>
             </Link>
             {source.changed ? <span className="text-set-dim">{changes ? 'Changed since this update' : 'Changed since assignment'}</span>
-              : change && <span className="font-medium text-set-accent">{change === 'updated' ? 'Updated'
-                : change === 'available' ? 'Available again' : 'Unavailable at last check'}</span>}
+              : change === 'updated' ? <ChangeMark value="updated"/>
+              : change && <span className="font-medium text-set-accent">{change === 'available' ? 'Available again' : 'Unavailable at last check'}</span>}
+            {change === 'updated' && source.kind === 'page' && !source.edition && comparison?.indices.includes(i) &&
+              <WatchComparison key={comparison.workId} spaceId={spaceId} index={i} workId={comparison.workId}
+                version={comparison.version} title={source.title}/>}
           </> : <span className="py-2 text-set-dim">{kind} unavailable</span>}
         </li>;
       })}
