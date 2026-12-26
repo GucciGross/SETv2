@@ -498,6 +498,9 @@ assert.deepEqual(await bell(), { unread: watchList.counts.unread, requestId: nul
 assert.equal(watchList.counts.watching, 1);
 assert.equal(watchList.items.length, 1);
 assert.equal(watchList.items[0].id, latest.id);
+const countsOnly = { kind: 'passages', added: 1, updated: 0, gone: 0 };
+assert.deepEqual(watchList.items[0].changes, countsOnly);
+assert.equal((await mailbox()).items[0].changes, undefined);
 const monitor = watchList.items[0].watchControl;
 assert.deepEqual(Object.keys(monitor).sort(), ['checkedAt', 'generation', 'home', 'kind', 'pickupId']);
 assert.equal(monitor.generation, latest.watch.generation);
@@ -526,7 +529,8 @@ const both = await Promise.all([pinWatch(latest, true), pinWatch(latest, true)])
 assert.deepEqual(both[0], { pinned: true, version: 2 });
 assert.deepEqual(both[1], both[0]);
 const pin = (await homePreview()).pins[0];
-assert.deepEqual(Object.keys(pin).sort(), ['agentLook','agentName','id','requestId','summary','tool','unread','updatedAt']);
+assert.deepEqual(Object.keys(pin).sort(), ['agentLook','agentName','changes','id','requestId','summary','tool','unread','updatedAt']);
+assert.deepEqual(pin.changes, countsOnly);
 assert.equal(pin.tool, 'find_passages');
 assert.ok(pin.unread && pin.id === latest.id && pin.requestId === latest.requestId);
 assert.deepEqual((await homePreview(owner)).pins, []);
@@ -558,6 +562,7 @@ const revisedHit = await read(await checkWatch(latest));
 assert.deepEqual(revisedHit.watch.diff, { kind: 'passages', changes: ['updated'], gone: 0, previousRequest: latest.requestId });
 assert.ok(!JSON.stringify(revisedHit.watch.diff).includes(arrival.id));
 assert.deepEqual((await homePreview()).pins.map(p => p.id), [revisedHit.id]);
+assert.deepEqual((await homePreview()).pins[0].changes, { ...countsOnly, added: 0, updated: 1 });
 assert.deepEqual(revisedHit.watch.home, { pinned: true, version: 4 });
 assert.equal((await read(latest)).watch.home, undefined);
 await call(editor, 'PUT', watchUrl(latest), homeForm(revisedHit, false), 409);
@@ -569,6 +574,7 @@ assert.deepEqual(gone.results.hits, []);
 assert.deepEqual(gone.watch.diff, { kind: 'passages', changes: [], gone: 1, previousRequest: revisedHit.requestId });
 assert.ok(!JSON.stringify(gone).includes('blue cart'));
 assert.equal((await mailbox('watching')).items[0].id, gone.id);
+assert.deepEqual((await mailbox('watching')).items[0].changes, { ...countsOnly, added: 0, gone: 1 });
 assert.deepEqual((await read(latest)).results.hits, [{ kind: 'page', unavailable: true }]);
 // Reading one watch's backlog is explicit and bounded by the opened update.
 // A newer delivery, the original request and other watches stay untouched.
@@ -614,7 +620,7 @@ assert.equal(stoppedSearch.counts.stopped, 1);
 assert.deepEqual(stoppedSearch.items.map(row => row.id), [gone.id]);
 assert.ok(stoppedSearch.items[0].watchStopped && !stoppedSearch.items[0].watching);
 assert.ok(stoppedSearch.items[0].unread && (await read(gone)).unread);
-for (const key of ['watchControl', 'watch', 'results', 'instructions', 'reply']) assert.ok(!(key in stoppedSearch.items[0]));
+for (const key of ['watchControl', 'changes', 'watch', 'results', 'instructions', 'reply']) assert.ok(!(key in stoppedSearch.items[0]));
 assert.equal((await mailbox('stopped', gone.summary.slice(0, 12))).items[0].id, gone.id);
 assert.equal((await mailbox('stopped', '', owner)).counts.stopped, 0);
 await call(viewer, 'GET', mine + '/handoffs?filter=stopped', null, 403);
@@ -647,9 +653,12 @@ assert.equal(newLesson.watch.diff.previousRequest, lesson.requestId);
 await pinWatch(newTop, true);
 await pinWatch(newLesson, true);
 assert.deepEqual((await homePreview()).pins.map(p => p.id), [newLesson.id, newTop.id]);
+assert.deepEqual((await homePreview()).pins[0].changes, { kind: 'lesson', step: 'none' });
+assert.equal((await mailbox('watching')).items.find(item => item.id === newTop.id).changes.kind, 'priorities');
 await restrict('granted', catalog.backgroundTools.filter(t => t !== 'list_my_tasks'));
 assert.ok(!(await read(newTop)).watch?.diff);
 assert.equal((await read(newTop)).watch?.home, undefined);
+assert.equal((await mailbox('watching')).items.find(item => item.id === newTop.id)?.changes, undefined);
 assert.deepEqual((await homePreview()).pins.map(p => p.id), [newLesson.id]);
 await pinWatch(newTop, true, 403);
 await pinWatch(await read(newLesson), false);
@@ -756,6 +765,8 @@ assert.ok(revised.unread && revised.watchUpdate && !JSON.stringify(revised).incl
 await call(owner, 'PATCH', '/chunks/' + part.chunk, { content: 'Leave the label printer on the counter.' });
 const corrected = await read(await checkWatch(revised));
 assert.deepEqual(corrected.watch.diff.changes, [null, 'updated']);
+assert.deepEqual((await mailbox('watching')).items.find(item => item.id === corrected.id).changes, { kind: 'sources', changed: 1 });
+console.log('PASS Home and Watching show only current authorized change counts without acknowledging replies');
 const labelCards = { id: labels, title: 'Labels', published: true, unavailable: false };
 assert.deepEqual(await reviewCards(corrected, 1), { items: [labelCards], more: false });
 // A successful source check at publication clears the old alert. An

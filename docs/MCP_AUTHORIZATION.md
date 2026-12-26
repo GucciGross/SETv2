@@ -83,9 +83,9 @@ SET checks each watch about once a minute while the server is running. A change 
 
 In **H5P Studio**, choose **Watch changes** on recall cards made from a page or notebook. SET watches the page or the entire notebook. On a source update, **Cards to review** checks each linked activity against its own page, file or indexed passage. Only the member who opens the update gets these links. The agent gets no Studio access. Watching leaves drafts, published versions and assignments unchanged.
 
-Open **Inbox → Agent work → Watching** to see when SET last checked each request. Choose **Check now** to refresh early. Checking the list leaves updates unread. Open a title to read the latest reply, or choose **Stop watching** to end updates and keep earlier replies.
+Open **Inbox → Agent work → Watching** for the last check time and a summary of the latest update. **Check now** runs an extra check. If nothing changed, the previous summary stays in place. Open a title to read the reply, or choose **Stop watching** to end updates and keep earlier replies.
 
-Select **Pin watch to Home** on the list or in the latest reply. The pin follows new replies and leaves them unread until you open them. **Unpin from Home** keeps the watch active. Stopping the watch removes the pin. Use **Save for later** to keep a specific reply.
+Select **Pin watch to Home** on the list or in the latest reply. The pin follows the latest reply. Home and Watching show changes such as new matches or updated references without marking the reply read. **Unpin from Home** keeps the watch active. Stopping the watch removes the pin. Use **Save for later** to keep a specific reply.
 
 For one connection, open **Connections → Agents → Manage watches**. Each agent can watch five requests. The count includes queued requests, even when you narrow the list with a search. Select **Assign to agent** for a blank request to that installation or **All agents** to remove the filter.
 

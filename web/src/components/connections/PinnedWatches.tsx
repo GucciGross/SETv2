@@ -3,6 +3,7 @@ import { ArrowRight } from 'lucide-react';
 import { AgentMark, agentLabel } from './AgentMark';
 import type { PinnedWatch } from './useAssignments';
 import GuideMark from '../onboarding/GuideMark';
+import WatchSummary from './WatchSummary';
 import TaskBriefMark from './TaskBriefMark';
 
 const goals = { find_passages: 'read', watch_sources: 'notebooks', list_my_tasks: 'tasks', get_next_learning_step: 'study' } as const;
@@ -38,6 +39,7 @@ export default function PinnedWatches({ pins, base, artwork, ago }: {
             </span>}
             {pin.summary}
           </span>
+          <WatchSummary changes={pin.changes}/>
           <span className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-set-dim">
             <span className="truncate">{agentLabel(pin.agentName, pin.agentLook)}</span>
             <time dateTime={pin.updatedAt} className="ml-auto">{ago(pin.updatedAt)}</time>

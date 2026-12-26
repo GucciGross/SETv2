@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { one } from '../db.js';
+import { config } from '../config.js';
+import { watchCounts } from './watch-counts.js';
 import { watchUsage } from './watch-usage.js';
 import { watchAccessSql } from './result-watches.js';
 import { canWatch, watchPlan, type WatchSource, type WatchAccess } from './watch-plan.js';
@@ -48,27 +50,29 @@ type ListOptions = {
   filter: z.infer<typeof filters>; query?: string; preview?: boolean; home?: boolean;
 };
 
-// Fetch only active pins alongside the recent rows in the same snapshot.
+// Project only Home pins or this page of Watching in the same snapshot.
 // Recheck the live grant before projecting a summary, even between checks.
-type HomePin = WatchAccess & {
-  detail: WatchSource; signature: string; id: string; requestId: string;
+type WatchRow = WatchAccess & {
+  detail: WatchSource & { watchDiff?: unknown }; signature: string; id: string; requestId: string;
   summary: string; agentName: string; agentLook: unknown; updatedAt: string; unread: boolean;
 };
-const homePins = `(SELECT jsonb_agg(p ORDER BY p.home_pinned_at DESC,p.id)
+const summaries = (home: boolean) => `(SELECT jsonb_agg(p ORDER BY p.home_pinned_at DESC,p.id)
   FROM (
     SELECT ${watchAccessSql},f.signature,f.home_pinned_at,w.detail,w.id,w.request_id AS "requestId",
       w.summary,${agentName} AS "agentName",ap.appearance AS "agentLook",w.updated_at AS "updatedAt",${unread} AS unread
     ${mailboxFrom} WHERE ${personalAssignment} AND a.client_id IS NOT NULL
-      AND w.background_run AND w.state='completed' AND f.home_pinned_at IS NOT NULL
+      AND w.background_run AND w.state='completed'
+      AND ${home ? 'f.home_pinned_at IS NOT NULL' : 'w.watch_root IS NOT NULL AND w.id IN (SELECT id FROM page)'}
       AND f.enabled AND f.latest_id=w.id AND f.pickup_id=a.pickup_id
-  ) p) AS pins,`;
+  ) p) AS summaries,`;
 
-function visiblePins(pins: HomePin[]) {
-  return pins.flatMap(row => {
+function visibleWatches(rows: WatchRow[]) {
+  return rows.flatMap(row => {
     const plan = watchPlan(row.detail);
     if (!plan || plan.signature !== row.signature || !canWatch(row, plan)) return [];
     const { id, requestId, summary, agentName, agentLook, updatedAt, unread } = row;
-    return [{ id, requestId, summary, agentName, agentLook, updatedAt, unread, tool: plan.shortcut }];
+    const changes = row.detail.watchDiff ? watchCounts(plan.result, row.detail.watchDiff) : undefined;
+    return [{ id, requestId, summary, agentName, agentLook, updatedAt, unread, tool: plan.shortcut, ...(changes && { changes }) }];
   });
 }
 
@@ -99,7 +103,8 @@ export async function listAssignments(spaceId: string, userId: string, options: 
   const { id, requestId, forAgent, offset, limit, filter, query } = options;
   const controls = filter === 'watching' && !options.preview && !requestId && !id ? watchControls : '';
   const includePins = options.home && options.preview && !id && !forAgent && !offset && !query && !requestId && filter === 'all';
-  const result = await one<{ items: unknown[]; counts: Record<string, number>; agent?: object | null; pins?: HomePin[] }>(
+  const includeUpdates = !!controls && config.mcpEnabled;
+  const result = await one<{ items: { id: string }[]; counts: Record<string, number>; agent?: object | null; summaries?: WatchRow[] }>(
     `WITH mailbox AS (
        SELECT ${summaryColumns}${controls}, (${live} AND NOT ${attention}) AS active, w.created_at
        ${mailboxFrom} WHERE ${mailboxWhere}
@@ -112,7 +117,7 @@ export async function listAssignments(spaceId: string, userId: string, options: 
          OR ($8='stopped' AND "watchStopped")
        ORDER BY ${id ? 'created_at' : '"updatedAt"'} DESC, id DESC LIMIT $6 OFFSET $4
      )
-     SELECT ${includePins ? homePins : ''} ${forAgent ? selectedAgent + ' AS agent,' : ''}
+     SELECT ${includePins || includeUpdates ? summaries(!!includePins) : ''} ${forAgent ? selectedAgent + ' AS agent,' : ''}
        json_build_object('all',count(*),'unread',count(*) FILTER (WHERE unread),
          'attention',count(*) FILTER (WHERE attention),'active',count(*) FILTER (WHERE active),
          'saved',count(*) FILTER (WHERE saved),
@@ -123,8 +128,16 @@ export async function listAssignments(spaceId: string, userId: string, options: 
      FROM mailbox`,
     [spaceId, userId, id ?? null, offset, requestId ?? null, limit + 1, query ?? null, filter, forAgent ?? null]);
   const { counts, items, agent } = result!;
-  return { counts, items: items.slice(0, limit), more: items.length > limit, ...(forAgent && { agent }),
-    ...(includePins && { pins: visiblePins(result!.pins ?? []) }) };
+  const visible = visibleWatches(result!.summaries ?? []);
+  const page = items.slice(0, limit);
+  if (includeUpdates) {
+    for (const item of page) {
+      const changes = visible.find(w => w.id === item.id)?.changes;
+      if (changes) Object.assign(item, { changes });
+    }
+  }
+  return { counts, items: page, more: items.length > limit, ...(forAgent && { agent }),
+    ...(includePins && { pins: visible }) };
 }
 
 // A delayed receipt acknowledges only the version the member opened. The

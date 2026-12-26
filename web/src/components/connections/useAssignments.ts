@@ -42,13 +42,14 @@ export type Work = {
 export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId' | 'version' | 'backgroundRun'
   | 'unread' | 'saved' | 'attention' | 'overdue' | 'watching' | 'watchStopped' | 'watchUpdate'> & {
   agentId: string; agentName: string; agentLook?: BotLook | null; updatedAt: string;
+  changes?: import('../../lib/watchSummary').WatchCounts;
   watchControl?: { kind: 'sources' | 'search' | 'lesson' | 'priorities' | 'brief' | null;
     checkedAt: string | null; pickupId: string; generation: string; home?: WatchHome };
 };
 export type AssignmentFilter = 'all' | 'unread' | 'attention' | 'active' | 'saved' | 'watching' | 'stopped';
 export type WatchUsage = { limit: number; watching: number; queued: number };
 export type InboxAgent = { id: string; name: string; native: boolean; look: BotLook | null; usage: WatchUsage | null };
-export type PinnedWatch = Pick<InboxWork, 'id' | 'agentName' | 'agentLook' | 'summary' | 'requestId' | 'updatedAt' | 'unread'> & {
+export type PinnedWatch = Pick<InboxWork, 'id' | 'agentName' | 'agentLook' | 'summary' | 'requestId' | 'updatedAt' | 'unread' | 'changes'> & {
   tool: 'find_passages' | 'watch_sources' | 'prepare_my_tasks' | 'list_my_tasks' | 'get_next_learning_step';
 };
 export type WorkList = { pins?: PinnedWatch[]; agent?: InboxAgent; items: (InboxWork | InboxWork & Work)[]; more: boolean; counts?: Record<AssignmentFilter, number> };

@@ -290,13 +290,15 @@ def exercise(browser, width, owner):
             if active_filter == 'watching' and not preview and 'requestId' not in args:
                 for row in rows:
                     active = row.pop('watch')
+                    row['changes'] = dict(kind='passages', added=0, updated=0, gone=1)
                     row['watchControl'] = dict(kind='search', generation=active['generation'],
                         checkedAt=active['checkedAt'], pickupId=active['pickupId'], home=active['home'])
             if preview:
                 if 'home' in args:
                     assert args == {'preview': ['1'], 'home': ['1']} and req.method == 'GET'
                     scoped['pins'] = [dict(id=f'pin-{n}', requestId=f'pin-{n}', summary=f'Watch {n}',
-                        updatedAt=now.isoformat(), agentName='Lab assistant', unread=True, tool='find_passages')
+                        updatedAt=now.isoformat(), agentName='Lab assistant', unread=True, tool='find_passages',
+                        changes=dict(kind='passages', added=n, updated=1, gone=0) if n != 2 else None)
                         for n in range(1, 4)] if state.get('pins') else []
                 rows = rows[:2]
             elif 'requestId' in args:
@@ -622,6 +624,8 @@ def exercise(browser, width, owner):
         state['pins'] = True
         page.evaluate("window.dispatchEvent(new Event('focus'))")
         expect(pinned.get_by_role('listitem')).to_have_count(2)
+        expect(pinned.get_by_role('link').filter(has_text='Watch 1')).to_contain_text('1 new match · 1 match updated')
+        expect(pinned.get_by_role('link').filter(has_text='Watch 2')).not_to_contain_text('Latest update')
         expect(pinned.get_by_role('link', name='All watches')).to_have_attribute('href', root + '/inbox?view=agents&filter=watching')
         expect(pinned.get_by_role('link').filter(has_text='Watch 1')).to_have_attribute(
             'href', root + '/inbox?view=agents&requestId=pin-1&filter=watching')
@@ -841,6 +845,7 @@ def exercise(browser, width, owner):
         watched = main.get_by_role('region', name='Recent assignments')
         expect(watched.get_by_role('link')).to_have_count(1)
         expect(watched).to_contain_text('Checked')
+        expect(watched.get_by_role('link')).to_contain_text('1 no longer listed')
         expect(main.get_by_role('heading', name='1 watch', exact=True)).to_be_visible()
         expect(main.locator('.set-watch-radar')).to_have_count(1)
         watched.get_by_role('button', name='Check now').press('Enter')

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import WatchSummary from './WatchSummary';
 import TaskBriefMark from './TaskBriefMark';
 import GuideMark from '../onboarding/GuideMark';
 import { AgentMark, agentLabel } from './AgentMark';
@@ -47,6 +48,7 @@ export default function WatchList({ items, spaceId, offset, refresh, scope = '' 
                   </span>}
                   {item.summary}
                 </span>
+                <WatchSummary changes={item.changes}/>
                 <span className="mt-1 block text-sm text-set-dim">{!scope && agentLabel(item.agentName, item.agentLook) + ' · '}{kind}</span>
               </span>
             </Link>

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { shortcuts } from '../src/operations/background-access.js';
+import { watchCounts } from '../src/operations/watch-counts.js';
 import { watchChange } from '../src/operations/result-watches.js';
 import { canWatch, replyChanges, requestedWatch, sourceInstructions, watchPlan } from '../src/operations/watch-plan.js';
 
@@ -102,6 +103,27 @@ test('the same selection is one watch, changed sources and new priorities produc
   const lesson = { instructions: shortcuts.get_next_learning_step, results: { tool: 'get_next_learning_step', stepUrl: null } };
   assert.ok(replyChanges(watchPlan(lesson)!, 'No lesson', { note: '2 reviews', results: lesson.results }));
   assert.throws(() => replyChanges(first, 'One', { note: 'No lesson', results: lesson.results }));
+});
+
+test('watch summaries count only typed changes for the delivered tool, without positions or private fields', () => {
+  const hit = { kind: 'page', id: randomUUID(), revision: '/b', start: 1 };
+  const result = watchPlan({ ...search, results: { ...search.results, hits: [hit] } })!.result;
+  const diff = { kind: 'passages', changes: ['new'], gone: 1, previousRequest: randomUUID(), excerpt: 'private' };
+  assert.deepEqual(watchCounts(result, diff), { kind: 'passages', added: 1, updated: 0, gone: 1 });
+  for (const value of [null, { ...diff, changes: [] }, { ...diff, gone: 6 }, { ...diff, changes: ['private'] },
+    { kind: 'sources', changes: ['updated'] }, { kind: 'lesson', step: 'next' }]) {
+    assert.equal(watchCounts(result, value), undefined);
+  }
+  const refs = { kind: 'priorities', changes: ['reference'], fewer: 0 };
+  const keys = ['a'.repeat(64)];
+  assert.deepEqual(watchCounts({ tool: 'prepare_my_tasks', keys, references: [null] }, refs),
+    { kind: 'priorities', changed: 0, references: 1, fewer: 0 });
+  assert.equal(watchCounts({ tool: 'list_my_tasks', keys }, refs), undefined);
+  assert.deepEqual(watchCounts({ tool: 'watch_sources', revisions: ['/a', null] },
+    { kind: 'sources', changes: [null, 'unavailable'], compare: [0] }), { kind: 'sources', changed: 1 });
+  const lesson = { tool: 'get_next_learning_step' as const, stepUrl: null };
+  assert.deepEqual(watchCounts(lesson, { kind: 'lesson', step: 'none' }), { kind: 'lesson', step: 'none' });
+  assert.equal(watchCounts(lesson, { kind: 'lesson', step: 'private' }), undefined);
 });
 
 test('watch comparisons identify changed positions without copying prior content or claiming a deletion', () => {
