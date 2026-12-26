@@ -11,6 +11,10 @@ export const libraryRef = z.object({ machineName: libraryName, majorVersion: z.n
 export const contentId = z.string().regex(/^[0-9]{1,16}$/);
 export const placementSchema = z.object({ kind: z.enum(['page', 'notebook', 'path']), id: z.string().uuid() });
 export type Placement = z.infer<typeof placementSchema>;
+export const attachmentSchema = placementSchema.extend({
+  expectedPublishedRevision: z.number().int().positive().optional(),
+});
+export type Attachment = z.infer<typeof attachmentSchema>;
 export const placementTargets = {
   page: { table: 'pages', column: 'page_id' },
   notebook: { table: 'notebooks', column: 'notebook_id' },

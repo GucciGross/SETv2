@@ -72,6 +72,33 @@ test('source discovery is scoped, paginated and never reads draft documents, les
   await assert.rejects(callTool(create, request, client), /Enable Learning Paths/);
 });
 
+test('placement search scopes the activity before disclosing attached paths and checks both agent interfaces', async t => {
+  const activityId = crypto.randomUUID();
+  const result = { publishedRevision: 3, paths: [{ pathId, title: 'Lending', attached: true, lessonCount: 1 }] };
+  let visibleSpace = spaceId;
+  const access = fixture(t, (sql, args) => {
+    if (sql.includes('FROM h5p_activities')) {
+      assert.deepEqual(args, [activityId, userId]);
+      return [{ id: activityId, space_id: visibleSpace, role: 'editor', published_revision: 3 }];
+    }
+    assert.match(sql, /x\.activity_id = \$4 AND x\.path_id = learning_paths\.id/);
+    assert.doesNotMatch(sql, /assignees|progress|learner|markdown/i);
+    assert.deepEqual(args, [spaceId, 'Lending', 0, activityId]);
+    return result.paths;
+  });
+  const args = { search: 'Lending', activityId };
+  assert.deepEqual(await getTool(find)!.run(args, agent), { ok: true, result });
+  assert.deepEqual(await callTool(find, args, client), { scope: 'mcp:read', result });
+  await assert.rejects(callTool(find, { activityId: 'not-an-id' }, client), { name: 'ZodError' });
+  visibleSpace = crypto.randomUUID();
+  await assert.rejects(callTool(find, args, client), /not found in the connected workspace/);
+  access.role = 'viewer';
+  await assert.rejects(callTool(find, args, client), /editor access/);
+  const attach = toolList().find(t => t.name === 'h5p_attach_activity')!;
+  assert.equal(attach.annotations.idempotentHint, true);
+  assert.equal(attach.inputSchema.properties.expectedPublishedRevision.minimum, 1);
+});
+
 test('stale editor context, foreign destinations and smuggled publication cannot create a draft', async t => {
   const access = fixture(t, (sql, args) => {
     assert.match(sql, /SELECT id FROM learning_paths WHERE id=\$1 AND space_id=\$2/);

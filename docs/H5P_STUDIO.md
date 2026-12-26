@@ -15,7 +15,8 @@ Open **H5P Studio** in either shell mode. SET includes 53 reviewed content types
 1. Select **Make recall cards** on a saved page, in a notebook’s **Interactive** tab or in a **Find passages** reply. For a search reply, choose one current page or notebook source. SET reads the saved source. The reply itself stays out of the activity.
 2. Select **Show answer** to turn a card over. Edit either side, add or remove cards and choose **Save and preview cards**. This saves a draft that workspace authors can see.
 3. Turn the cards in the preview. Use **Edit** to change the native Dialog Cards activity, then **Save draft** and **Preview draft**. Studio shows authors the original source and revision. Later source edits leave this activity unchanged.
-4. **Publish saved draft** makes it available to workspace members. In **Learning Paths**, use **Activities → Attach existing** on the destination path. An authorized owner can use **Assign** to select learners and set a deadline.
+4. Choose **Publish saved draft** to make the revision available to workspace members. With Learning Paths enabled, select **Add to learning path**, find the path and select **Add**. **Added** opens a path that already uses this activity.
+5. Choose **Open learning path**. To assign the path, a member with assignment permission selects **Assign**, checks the roster and due date, then selects **Save assignment**. Adding practice leaves the roster, editions and completion records unchanged.
 
 SET uses the approved lesson when one is active. It reads up to 20,000 characters and suggests up to twelve cards without calling a model. Written `Q:` and `A:` pairs take priority. For prose, SET hides a word on the front and shows the complete sentence on the back. For short or unsupported text, write the question or answer yourself.
 
@@ -79,6 +80,7 @@ The adapter in `web/src/components/h5p/playerTheme.ts` checks the actual playing
 ### Connected agents
 
 - Use `h5p_list_training_paths` to find the path by title. An editor receives IDs, titles, dates and counts. The discovery result omits lesson text, answers and learner history.
+- To check placements, pass `activityId` to `h5p_list_training_paths`. Each result includes `attached`. After review, use `h5p_attach_activity` with `activityId`, `kind: "path"`, the path UUID in `id` and the reviewed revision in `expectedPublishedRevision`. A publication change requires another review. Retrying identical inputs never adds a second copy.
 - Call `h5p_create_from_training` with `pathId`, a fresh UUID `requestId`, `type` (`auto`, `sequence`, `branching`, `roleplay`, `mistake`, `quiz`, `blanks` or `cards`) and an optional title. Return the saved revision and `studioUrl` to the trainer. A retry must use identical arguments. Copilot and MCP share the implementation with `POST /api/spaces/:spaceId/h5p/from-training`.
 - If present, `builder.review.status` is `checked`, `flagged`, `discarded` or `unavailable`. A flagged item has a one-based index and reason. Keep the reviewed draft private until an editor approves it.
 - The connected account needs editor or owner access and Learning Paths enabled. MCP also needs write permission to create a game. Publishing requires a separate explicit request with the reviewed revision. For custom games, inspect `h5p_content_types` and its optional nested `field` before saving native parameters.
@@ -89,8 +91,8 @@ The adapter in `web/src/components/h5p/playerTheme.ts` checks the actual playing
 
 1. Open **Content types** to check installed versions. Owners can repair bundled libraries. A maintainer reviews any new executable library before including it in a build.
 2. Create an activity or import a `.h5p` package. Use the native H5P editor and its **Save draft** button. Drafts are private to editors/owners. Reopen expired editor sessions before continuing; launches expire after 45 minutes.
-3. Preview the saved draft, including the phone-width preview, then **Publish saved draft**. Each save creates an immutable revision; editing never changes a learner's existing published content.
-4. Use **Interactive activities → Attach existing** on a page, the notebook **Interactive** tab, or an enabled learning path. These are reusable placements, not copies. An activity can be used in multiple places.
+3. Preview the saved draft, including the phone-width preview, then **Publish saved draft**. Each save creates a revision. Learners keep seeing the published content until you publish again.
+4. When the saved draft matches the published revision, **Add to learning path** lets you link it from Studio. Future publications update every live placement. To reuse an activity elsewhere, choose **Attach existing** on a page, in a notebook’s **Interactive** tab or on another live path.
 5. Export, duplicate, restore a revision as a new draft, unpublish, or archive from the activity workspace. Unpublishing/archiving immediately revokes existing launch grants. Restoring an archived activity resumes its publication status with fresh grants.
 
 Study decks have **Open copy in H5P Studio**. Flashcards map to Dialog Cards, multiple-choice quizzes to Question Set/MultiChoice, and study-guide text/audio transcripts to Advanced Text. Install the relevant 1.x libraries first. Original decks are not changed. Audio transcripts do not become synthesized audio. Open-response assessed quizzes are deliberately not auto-converted: their manual grading stays in SET.

@@ -17,7 +17,7 @@ type PlayerWindow = Window & {
 };
 
 /** Presentation only. Never rewrite activity content, event handlers or exports. */
-export function themePlayer(frame: HTMLIFrameElement, doc: Document, recallCards = false) {
+export function themePlayer(frame: HTMLIFrameElement, doc: Document, recall: { title?: string; scenery: boolean }) {
   const contents = (doc.defaultView as PlayerWindow | null)?.H5PIntegration?.contents;
   const game = supported.get(Object.values(contents ?? {})[0]?.library ?? '');
   const root = doc.documentElement;
@@ -36,7 +36,7 @@ export function themePlayer(frame: HTMLIFrameElement, doc: Document, recallCards
   const theme = new MutationObserver(sync);
   theme.observe(parent, { attributes: true, attributeFilter: ['class'] });
   root.dataset.setGame = game;
-  if (game === 'cards' && recallCards) root.dataset.setRecall = 'true';
+  if (game === 'cards' && recall.title && recall.scenery) root.dataset.setRecall = 'true';
   const style = doc.createElement('style');
   style.textContent = css;
   doc.head.append(style);
@@ -49,6 +49,13 @@ export function themePlayer(frame: HTMLIFrameElement, doc: Document, recallCards
   const fitContent = () => {
     resizeFrame = 0;
     if (!frame.isConnected || doc.fullscreenElement || doc.querySelector('.h5p-semi-fullscreen, .h5p-fullscreen')) return;
+    // H5P can finish rendering after the iframe load event. Keep a
+    // different authored heading, and keep the label for screen readers.
+    if (game === 'cards' && recall.title) {
+      const title = doc.querySelector('.h5p-dialogcards-title-inner');
+      root.toggleAttribute('data-repeated-title', title?.textContent?.trim() === recall.title.trim() &&
+        !title?.querySelector('a, img, audio, video'));
+    }
     const height = Math.ceil(doc.body.getBoundingClientRect().height);
     const target = Math.min(4000, height + 2) + 'px';
     if (height > 0 && frame.style.height !== target) frame.style.height = target;
@@ -65,6 +72,7 @@ export function themePlayer(frame: HTMLIFrameElement, doc: Document, recallCards
     style.remove();
     delete root.dataset.setGame;
     delete root.dataset.setRecall;
+    root.removeAttribute('data-repeated-title');
     frame.style.removeProperty('height');
     frame.style.removeProperty('min-height');
   };

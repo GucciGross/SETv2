@@ -11,11 +11,18 @@ const finding = {
 
 export default function AuthorReview({ activity }: { activity: H5PActivity }) {
   const { builder, sourcePath, cardSource } = activity;
-  if (activity.canEdit && cardSource) return <aside className="mb-3 text-sm text-set-dim break-words" aria-label="Card source">
-    Created from <Link className="underline" to={`/app/space/${activity.spaceId}/${cardSource.kind}/${cardSource.id}`}>{cardSource.title}</Link>
-    {cardSource.releaseId ? ' · Approved lesson' : ''} · Source revision <span title={cardSource.revision}>{cardSource.revision.slice(0, 12)}</span>.
-    {' '}Source edits leave these cards unchanged.
-  </aside>;
+  if (activity.canEdit && cardSource) {
+    const base = `/app/space/${activity.spaceId}/${cardSource.kind}/${cardSource.id}`;
+    const source = cardSource.kind === 'notebook' && cardSource.sourceId ? base + '?source=' + cardSource.sourceId : base;
+    return <aside className="mb-3 flex flex-wrap items-baseline gap-x-4 text-sm text-set-dim [overflow-wrap:anywhere]" aria-label="Card source">
+      <span>{cardSource.releaseId ? 'Approved lesson' : 'Source'} · <Link className="underline" to={source}>{cardSource.title}</Link></span>
+      <details className="min-w-0">
+        <summary className="cursor-pointer py-2">Source revision</summary>
+        <p>Source edits leave these cards unchanged.</p>
+        <code className="select-all text-xs">{cardSource.revision}</code>
+      </details>
+    </aside>;
+  }
   const review = builder?.review;
   if (!activity.canEdit || activity.draftRevision !== 1 || (!builder && !sourcePath?.changed)) return null;
   const warning = sourcePath?.changed || review?.status === 'flagged';

@@ -10,7 +10,7 @@ import { activeSpaceSql } from '../lib/cloud-access.js';
 import type { JwtUser } from '../lib/tokens.js';
 import { recordActivity } from '../team/activity.js';
 import { getSurfaces } from '../surfaces.js';
-import { StudioError, placementTargets, prepareImport, saveSchema, type Grant, type Placement } from './domain.js';
+import { StudioError, placementTargets, prepareImport, saveSchema, type Attachment, type Grant, type Placement } from './domain.js';
 import { exportContent, forkContent, removeContent, runtime, type RuntimeScope } from './runtime.js';
 
 export interface ActivityRow {
@@ -225,13 +225,20 @@ export async function archiveActivity(id: string, user: JwtUser, archived: boole
   void recordActivity(row.space_id, user.id, archived ? 'h5p_archived' : 'h5p_restored', { activityId: id });
   return summary(row);
 }
-export async function attachActivity(id: string, user: JwtUser, placement: Placement, remove = false) {
+export async function attachActivity(id: string, user: JwtUser, placement: Attachment, remove = false) {
   const row = await activityFor(id, user.id);
   if (row.role === 'viewer') throw new StudioError(403, 'Requires editor access.');
   await assertPlacement(row.space_id, placement);
   const column = placementTargets[placement.kind].column;
   if (remove) await q(`DELETE FROM h5p_placements WHERE activity_id=$1 AND ${column}=$2`, [id, placement.id]);
-  else await q(`INSERT INTO h5p_placements (activity_id,space_id,${column}) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [id, row.space_id, placement.id]);
+  else await editLocked(id, user, async (current, client) => {
+    // Serialize with publication and withdrawal. A lost reply can repeat
+    // this insert, but a different publication needs another review.
+    if (placement.expectedPublishedRevision !== undefined && current.published_revision !== placement.expectedPublishedRevision)
+      throw new StudioError(409, 'The publication changed. Reopen the activity and check the published revision.');
+    await client.query(`INSERT INTO h5p_placements (activity_id,space_id,${column}) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+      [id, current.space_id, placement.id]);
+  });
   return { ok: true };
 }
 export async function exportActivity(id: string, user: JwtUser) {

@@ -2,7 +2,7 @@
 import os
 import re
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -28,6 +28,44 @@ window.addEventListener('load', () => {
 </script></body></html>"""
 
 
+def add_to_path(page, studio, writes):
+    # The author has already tested the draft. Publishing alone touches
+    # neither the path nor its assignment.
+    studio.get_by_role('button', name='Publish saved draft').press('Enter')
+    place = studio.get_by_role('button', name='Add to learning path')
+    expect(place).to_be_enabled()
+    assert not writes
+    place.press('Enter')
+    dialog = page.get_by_role('dialog')
+    expect(dialog).to_have_accessible_name('Add to learning path')
+    search = dialog.get_by_role('searchbox')
+    expect(dialog.get_by_role('listitem')).to_have_count(1)
+    search.fill('no such path')
+    expect(dialog.get_by_text('No matching paths.', exact=False)).to_be_visible()
+    dialog.get_by_role('button', name='Clear search').click()
+    expect(search).to_have_value('')
+    dialog.get_by_role('button', name='Add to Lending').click()
+    expect(dialog.get_by_role('alert')).to_contain_text('Couldn’t confirm the change')
+    dialog.get_by_role('button', name='Retry adding to Lending').press('Enter')
+    expect(dialog).to_have_accessible_name('Added to learning path')
+    link = dialog.get_by_role('link', name='Open learning path')
+    expect(link).to_be_focused()
+    expect(link).to_have_attribute('href', f'/app/space/{space}/paths#{course}')
+    assert dialog.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    page.keyboard.press('Escape')
+    expect(place).to_be_focused()
+    place.click()
+    expect(dialog.get_by_role('link', name='Open Lending')).to_be_visible()
+    expect(dialog.get_by_role('button', name='Add to Lending')).to_have_count(0)
+    search.fill('stale')
+    expect(dialog.get_by_role('alert')).to_contain_text('The publication changed')
+    expect(dialog.get_by_role('button', name='Review activity')).to_be_focused()
+    assert writes == [dict(kind='path', id=course, expectedPublishedRevision=1)] * 2
+
+
+course = '20000000-0000-4000-8000-000000000001'
+
+
 def exercise(browser, mobile, role, library):
     editor = role == 'editor'
     page = browser.new_page(viewport={'width': 320 if mobile else 1280, 'height': 844},
@@ -35,7 +73,7 @@ def exercise(browser, mobile, role, library):
     page.add_init_script("localStorage.setItem('set_token', 'fixture-only')")
     page.route_web_socket('**/*', lambda socket: None)
     launches, errors, pending = [], [], []
-    revisions, scores = [], []
+    revisions, scores, writes = [], [], []
     page.on('pageerror', lambda error: errors.append(str(error)))
 
     def transport(route):
@@ -44,6 +82,24 @@ def exercise(browser, mobile, role, library):
             return route.abort()
         if not url.path.startswith('/api/'):
             return route.continue_()
+        if url.path == endpoint + '/publish' and req.method == 'POST':
+            assert editor and req.post_data_json == {'expectedRevision': 1}
+            return route.fulfill(json={'activity': {
+                'id': game, 'spaceId': space, 'title': 'Desk handover', 'library': library, 'canEdit': True,
+                'draftRevision': 1, 'publishedRevision': 1, 'hasUnpublishedChanges': False,
+            }})
+        if url.path == f'/api/spaces/{space}/h5p/activities/{game}/paths':
+            assert editor and req.method == 'GET'
+            term = parse_qs(url.query).get('search', [''])[0]
+            rows = [] if term else [dict(pathId=course, title='Lending', createdAt='2026-03-05T16:32:00Z',
+                                          attached=bool(writes), lessonCount=3)]
+            return route.fulfill(json={'paths': rows, 'publishedRevision': 2 if term == 'stale' else 1})
+        if url.path == endpoint + '/placements':
+            assert editor and req.method == 'PUT'
+            writes.append(req.post_data_json)
+            if len(writes) == 1:
+                return route.fulfill(status=503, json={'error': 'Lost reply'})
+            return route.fulfill(json={'ok': True})
         if url.path == endpoint + '/launch' and req.method == 'POST':
             launches.append(req.post_data_json)
             return route.fulfill(json={'url': '/api/fixture-frame', 'nonce': 'fixture-only',
@@ -170,6 +226,10 @@ def exercise(browser, mobile, role, library):
     expect(results.get_by_text('3 / 4')).to_be_visible()
     expect(results.get_by_text('Pat', exact=False)).to_have_count(int(editor))
     assert len(launches) == count and not errors, (launches, errors)
+    expect(studio.get_by_role('button', name='Add to learning path')).to_have_count(0)
+    if editor and library == cards:
+        add_to_path(page, studio, writes)
+    assert not errors, errors
     page.close()
 
 
@@ -181,4 +241,4 @@ with sync_playwright() as p:
                               ('editor', cards), ('viewer', cards)]:
             exercise(browser, engine.name == 'webkit', role, library)
         browser.close()
-        print('PASS', engine.name, 'Studio preview, published player, theme changes, phone width and unknown libraries')
+        print('PASS', engine.name, 'Studio preview, publication, path placement, retries, theme changes and phone width')

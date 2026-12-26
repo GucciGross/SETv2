@@ -7,10 +7,11 @@ import { config } from '../config.js';
 import { one, q } from '../db.js';
 import { requireUser } from '../lib/http.js';
 import { activityFor, archiveActivity, attachActivity, authorizeGrant, copyRevision, createActivity, exportActivity, importActivity, listActivities, publishActivity, revisionFor, saveActivity, spaceRole, summary } from './service.js';
-import { byteRange, finishedSchema, libraryName, placementSchema, prepareImport, readGrant, safeRelativePath, saveSchema, signGrant, StudioError } from './domain.js';
+import { attachmentSchema, byteRange, finishedSchema, libraryName, placementSchema, prepareImport, readGrant, safeRelativePath, saveSchema, signGrant, StudioError } from './domain.js';
 import { coreRoot, exportContent, requireRuntimeAssets, runtime, runtimeReady } from './runtime.js';
 import { editorDocument, playerDocument } from './render.js';
 import { createTrainingActivity, trainingActivitySchema, trainingProvenance } from './training.js';
+import { findTrainingPaths, trainingSearch } from './trainingPaths.js';
 import { createFromDeck } from './from-deck.js';
 import { cardSourceSchema, readCardSource, sourceCardsSchema, suggestCards } from './sourceCards.js';
 import { h5pNativeAssetRoutes } from './native-assets.js';
@@ -53,6 +54,12 @@ export async function h5pRoutes(app: FastifyInstance) {
     studio.get('/spaces/:spaceId/h5p/card-source', async req => {
       const source = await readCardSource(space(req), req.user!.id, cardSourceSchema.parse(req.query));
       return { ...source, cards: suggestCards(source.origin.title, source.excerpt, source.truncated) };
+    });
+    studio.get('/spaces/:spaceId/h5p/activities/:id/paths', async req => {
+      const params = trainingSearch.omit({ activityId: true }).extend({
+        offset: z.coerce.number().int().min(0).max(100000).optional(),
+      }).parse(req.query);
+      return findTrainingPaths(space(req), req.user!.id, { ...params, activityId: id(req) });
     });
     studio.post('/spaces/:spaceId/h5p/from-source', async req =>
       createTrainingActivity(space(req), req.user!, sourceCardsSchema.parse(req.body)));
@@ -118,7 +125,7 @@ export async function h5pRoutes(app: FastifyInstance) {
     studio.post('/h5p/activities/:id/publish', async (req) => ({ activity: await publishActivity(id(req), req.user!, expectedSchema.parse(req.body).expectedRevision) }));
     studio.post('/h5p/activities/:id/unpublish', async (req) => ({ activity: await publishActivity(id(req), req.user!, expectedSchema.parse(req.body).expectedRevision, false) }));
     studio.patch('/h5p/activities/:id', async (req) => ({ activity: await archiveActivity(id(req), req.user!, z.object({ archived: z.boolean() }).parse(req.body).archived) }));
-    studio.put('/h5p/activities/:id/placements', async (req) => attachActivity(id(req), req.user!, placementSchema.parse(req.body)));
+    studio.put('/h5p/activities/:id/placements', async (req) => attachActivity(id(req), req.user!, attachmentSchema.parse(req.body)));
     studio.post('/h5p/activities/:id/placements/remove', async (req) => attachActivity(id(req), req.user!, placementSchema.parse(req.body), true));
     studio.get('/h5p/activities/:id/revisions', async (req) => {
       const row = await activityFor(id(req), req.user!.id);

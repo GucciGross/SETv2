@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Archive, Copy, Download, History, Monitor, Play, Smartphone } from 'lucide-react';
 import { api } from '../lib/api';
+import { useApp } from '../stores/app';
+import PlacementPicker from '../components/h5p/PlacementPicker';
 import { useAgentContext } from '@copilotkit/react-core/v2';
 import '../components/h5p/activityTabs.css';
 import H5PFrame from '../components/h5p/H5PFrame';
@@ -26,6 +28,8 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
   const navigate = useNavigate();
   const [activity, setActivity] = useState<H5PActivity | null>(null), [tab, setTab] = useState<'edit' | 'preview' | 'play' | 'history' | 'results'>('edit');
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false), [width, setWidth] = useState('full');
+  const pathsEnabled = useApp(s => s.currentSpaceId === spaceId && s.surfaces.paths);
+  const [picking, setPicking] = useState(false);
   const [notice, setNotice] = useState('');
   const initial = useApiResource<{ activity: H5PActivity }>(activityApi(id));
   const revisions = useApiResource<{ revisions: Array<{ revision: number; title: string; created_at: string; published_at: string | null; author: string | null }> }>(
@@ -45,6 +49,16 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
   const switchTab = (next: typeof tab) => { if (!dirty || confirm('Discard unsaved editor changes?')) { setDirty(false); setError(''); setNotice(''); setTab(next); } };
   const act = async (operation: () => Promise<void>) => { setBusy(true); setError(''); setNotice(''); try { await operation(); } catch (reason: any) { setError(reason.message); } finally { setBusy(false); } };
   if (!activity) return <div className="p-6">{initial.error ? <LoadError label="this activity" retry={initial.reload} /> : <p role="status">Loading activity…</p>}<Link className="set-btn inline-block mt-3" to={studioPath(spaceId)}>Back to Studio</Link></div>;
+  const canPlace = pathsEnabled && activity.spaceId === spaceId && activity.canEdit && !activity.archived &&
+    !!activity.publishedRevision && !activity.hasUnpublishedChanges;
+  const reviewPublication = () => {
+    setPicking(false);
+    void act(async () => {
+      const { activity: latest } = await api.get<{ activity: H5PActivity }>(activityApi(id));
+      setActivity(latest);
+      setTab(latest.publishedRevision ? 'play' : 'edit');
+    });
+  };
   const publish = (value: boolean) => void act(async () => { const result = await api.post(activityApi(id, value ? '/publish' : '/unpublish'), { expectedRevision: activity.draftRevision }); setActivity(result.activity); setNotice(value ? 'Published. Learners can now open this revision.' : 'Unpublished. Previous launches have been revoked.'); });
   return <section aria-labelledby="studio-activity" className="h-full overflow-y-auto p-4 md:p-6 min-w-0">
     <div className="max-w-6xl mx-auto">
@@ -53,18 +67,22 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
         <div className="min-w-0">
           <h1 id="studio-activity" className="set-display text-[1.875rem] sm:text-4xl break-words">{activity.title}</h1>
           {activity.canEdit && <p className="text-xs text-set-dim mt-1">
-            {activity.library ?? 'New activity'} · {activity.archived ? 'Archived' : activity.publishedRevision ? `Published revision ${activity.publishedRevision}` : 'Unpublished'}
-            {dirty ? ' · Unsaved changes' : ` · Draft ${activity.draftRevision}`}
+            <span title={activity.library ?? undefined}>{activity.library === 'H5P.Dialogcards 1.9' ? 'Dialog Cards' : activity.library ?? 'New activity'}</span> · {activity.archived ? 'Archived' : activity.publishedRevision ? `Published revision ${activity.publishedRevision}` : 'Unpublished'}
+            {dirty ? ' · Unsaved changes' : activity.hasUnpublishedChanges && !!activity.draftRevision && ` · Draft ${activity.draftRevision}`}
           </p>}
         </div>
         {activity.canEdit && <div className="flex gap-2 flex-wrap items-start">
-          {!activity.archived && <button className="set-btn-primary text-sm" disabled={busy || dirty || !activity.draftRevision || !activity.hasUnpublishedChanges} title={dirty ? 'Save the editor before publishing' : 'Make the saved draft available to learners'} onClick={() => publish(true)}>Publish saved draft</button>}
+          {canPlace ? <button type="button" className="set-btn-primary min-h-11 text-sm"
+            aria-haspopup="dialog" disabled={busy || dirty}
+            onClick={e => { e.currentTarget.focus({ preventScroll: true }); setPicking(true); }}>Add to learning path</button>
+            : !activity.archived && <button className="set-btn-primary text-sm" disabled={busy || dirty || !activity.draftRevision || !activity.hasUnpublishedChanges} title={dirty ? 'Save the editor before publishing' : 'Make the saved draft available to learners'} onClick={() => publish(true)}>Publish saved draft</button>}
           {!!activity.publishedRevision && !activity.archived && <button className="set-btn text-sm" disabled={busy || dirty} onClick={() => { if (confirm('Unpublish this activity everywhere in this workspace?')) publish(false); }}>Unpublish</button>}
           {!!activity.draftRevision && <button className="set-btn" aria-label="Export H5P package" title="Export .h5p" disabled={busy || activity.archived} onClick={() => void act(() => downloadActivity(activity))}><Download size={16} /></button>}
           {!!activity.draftRevision && <button className="set-btn" aria-label="Duplicate activity" title="Duplicate" disabled={busy || dirty} onClick={() => void act(async () => { const result = await api.post(activityApi(id, '/duplicate')); navigate(studioPath(spaceId, result.activity.id)); })}><Copy size={16} /></button>}
           <button className="set-btn flex gap-1 items-center text-xs" disabled={busy || dirty} onClick={() => void act(async () => { if (!activity.archived && !confirm('Archive this activity everywhere? Learner access will stop. You can restore it later.')) return; const result = await api.patch(activityApi(id), { archived: !activity.archived }); setActivity(result.activity); })}><Archive size={14} />{activity.archived ? 'Restore activity' : 'Archive'}</button>
         </div>}
       </header>
+      {canPlace && picking && <PlacementPicker activity={activity} close={() => setPicking(false)} review={reviewPublication}/>}
       {activity.canEdit && (tab === 'preview' || tab === 'edit') && <AuthorReview activity={activity} />}
       {error && <p role="alert" className="set-card p-3 border-red-500/40 text-sm mb-4">{error}</p>}
       {(notice || busy) && <p role="status" className="text-sm text-set-dim mb-3">{busy ? 'Applying changes…' : notice}</p>}

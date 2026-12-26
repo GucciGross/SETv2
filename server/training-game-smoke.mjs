@@ -464,20 +464,20 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
 }
 {
   const cards = space + '/h5p/from-source';
-  const read = (who, source, status = 200) => api(who, space + '/h5p/card-source?' + new URLSearchParams(source), undefined, status);
+  const readSource = (who, source, status = 200) => api(who, space + '/h5p/card-source?' + new URLSearchParams(source), undefined, status);
   const { page } = await api(editor, '/pages', { spaceId, title: 'Returns desk', markdown: 'Q: Where?\nA: Green tray.' });
   const { notebook } = await api(editor, space + '/notebooks', { title: 'Library' });
   const { sources } = await api(editor, '/notebooks/' + notebook.id + '/sources', { text: 'Use the green tray for holds. Scan the barcode on the book.', name: 'Desk notes' });
   const note = { kind: 'notebook', id: notebook.id, sourceId: sources[0].id };
   const empty = (await api(editor, '/pages', { spaceId, title: 'Empty' })).page;
-  await read(editor, { kind: 'page', id: empty.id }, 422);
-  await read(owner, { ...note, sourceId: randomUUID() }, 404);
+  await readSource(editor, { kind: 'page', id: empty.id }, 422);
+  await readSource(owner, { ...note, sourceId: randomUUID() }, 404);
   const foreign = (await api(owner, '/spaces', { name: 'Other library' })).space;
   const sibling = (await api(owner, '/pages', { spaceId: foreign.id, title: 'Private', markdown: 'Other branch' })).page;
-  await read(owner, { kind: 'page', id: sibling.id }, 404);
+  await readSource(owner, { kind: 'page', id: sibling.id }, 404);
   for (const source of [{ kind: 'page', id: page.id }, note]) {
-    await read(viewer, source, 403);
-    const review = await read(editor, source);
+    await readSource(viewer, source, 403);
+    const review = await readSource(editor, source);
     assert.match(review.cards[0].answer, /green tray/i);
     if (source.kind === 'notebook') {
       assert.equal(review.cards.length, 2);
@@ -503,6 +503,35 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
     if (source.kind === 'page') await api(editor, '/pages/' + page.id, { markdown: 'New tray' }, 200, 'PATCH');
     else await api(editor, '/sources/' + source.sourceId, undefined, 200, 'DELETE');
     assert.equal((await api(editor, cards, body)).activity.id, draft.id);
+    if (source.kind === 'page') {
+      // A live placement changes neither the audience nor a frozen edition.
+      const search = space + url + '/paths?search=Packing';
+      const args = { activityId: draft.id, search: 'Packing' };
+      const placing = { kind: 'path', id: partial.path.id, expectedPublishedRevision: 1 };
+      const attach = url + '/placements';
+      await api(viewer, search, undefined, 403);
+      await api(viewer, attach, placing, 403, 'PUT');
+      await api(editor, attach, { ...placing, expectedPublishedRevision: 2 }, 409, 'PUT');
+      await api(editor, attach, { ...placing, expectedPublishedRevision: 0 }, 422, 'PUT');
+      await api(owner, '/spaces/' + foreign.id + '/settings', { settings: { surfaces: { paths: true } } }, 200, 'PATCH');
+      await api(owner, '/spaces/' + foreign.id + url + '/paths', undefined, 404);
+      await tool(read, 'h5p_attach_activity', { ...placing, activityId: draft.id }, /mcp:write/);
+      await tool(write, 'h5p_attach_activity', { ...placing, activityId: draft.id, expectedPublishedRevision: 2 }, /publication changed/i);
+      const options = await api(editor, search);
+      assert.equal(options.publishedRevision, 1);
+      assert.equal(options.paths.length, 1);
+      assert.equal(options.paths[0].pathId, partial.path.id);
+      assert.equal(options.paths[0].attached, false);
+      assert.deepEqual((await api(editor, search + '&offset=8')).paths, []);
+      assert.deepEqual(options, await tool(read, find, args));
+      assert.doesNotMatch(JSON.stringify(options), /markdown|assignees|answer|desk practice|progress/i);
+      await Promise.all([api(editor, attach, placing, 200, 'PUT'),
+        tool(write, 'h5p_attach_activity', { ...placing, activityId: draft.id })]);
+      assert.equal((await tool(read, find, args)).paths[0].attached, true);
+      const onPath = await api(viewer, space + '/h5p/activities?kind=path&parentId=' + partial.path.id);
+      assert.equal(onPath.activities.filter(a => a.id === draft.id).length, 1);
+      assert.deepEqual((await api(editor, '/paths/' + partial.path.id)).path.assignees, []);
+    }
     const published = (await api(viewer, url)).activity;
     assert.equal(published.publishedRevision, 1);
     assert.ok(!('cardSource' in published));

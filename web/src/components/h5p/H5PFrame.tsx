@@ -64,7 +64,9 @@ export default function H5PFrame({ activity, mode, onSaved, onDirty, onProgress 
       if (!document || document.URL === 'about:blank') return;
       if (document.documentElement.dataset.setH5p === 'true') {
         cleanupTheme.current?.();
-        if (mode !== 'edit' && frame.current) cleanupTheme.current = themePlayer(frame.current, document, !!launch?.recallCards && scene !== 'off');
+        if (mode !== 'edit' && frame.current) cleanupTheme.current = themePlayer(frame.current, document, {
+          title: launch?.recallCards ? activity.title : undefined, scenery: scene !== 'off',
+        });
         return;
       }
       if (document.contentType.includes('json')) {

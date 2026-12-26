@@ -198,6 +198,15 @@ html[data-set-game] .h5p-joubelui-score-bar .h5p-joubelui-score-bar-progress { b
 [data-set-game] .h5p-dialogcards .h5p-dialogcards-card-text-area { font: 500 1.45em/1.28 var(--set-serif); color: var(--ink); }
 [data-set-game] .h5p-dialogcards .h5p-dialogcards-title-inner { font: 500 .95rem var(--set-sans); color: var(--muted); text-align: center; }
 
+html[data-repeated-title] .h5p-dialogcards .h5p-dialogcards-title {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* The sky sits behind the turn button. Leave H5P's measured text area,
    authored media, imported decks and the portable package alone. */
 @media (forced-colors: none) {

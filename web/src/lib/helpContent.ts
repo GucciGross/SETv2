@@ -261,7 +261,7 @@ Open **Home** to resume your next lesson. Acknowledge each lesson in order. Opti
 
 Choose **Make recall cards** from a page, a notebook or a **Find passages** reply. Select **Show answer** to turn a card over. Check each card against the saved source and edit either side. **Save and preview cards** creates a draft for workspace authors.
 
-To start from scratch or use a package, open **H5P Studio**. Choose **Create activity** or **Import .h5p**. Save a draft and choose **Preview draft** to try it. Publishing makes the chosen revision available to learners. Later draft edits stay separate until you publish again.
+To start from scratch or use a package, open **H5P Studio**. Choose **Create activity** or **Import .h5p**. Save a draft and choose **Preview draft** to try it. Publishing makes the chosen revision available to workspace members. Choose **Add to learning path** to link it to a live path. Later publications update every placement. Choose **Assign** on the path to manage learners separately.
 `,
   },
   {

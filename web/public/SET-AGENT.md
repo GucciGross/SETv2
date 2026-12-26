@@ -305,6 +305,8 @@ For a learning path, use `h5p_create_from_training`. For custom content, check `
 
 Use `h5p_save_draft` with `expectedRevision`. If another editor has saved changes, reopen the draft and review them first. Send the Studio link for a human preview. Publish only the reviewed revision on explicit instruction. Practice scores cannot certify completion.
 
+To add published practice to a live path, pass `activityId` and a title fragment in `search` to `h5p_list_training_paths`. Check `publishedRevision`, select the intended path and skip it if `attached` is true. Call `h5p_attach_activity` with `kind: "path"`, the path UUID in `id`, `activityId` and the reviewed number in `expectedPublishedRevision`. If the publication changed, stop for a new review. Later publications update the activity on that path. This leaves learner assignments and saved editions unchanged.
+
 ### Keep knowledge current
 
 Use MCP `resources/subscribe` for `set://knowledge` and `set://operations` where supported. Listen on the authorized event stream. An update means re-read the source or call `get_agent_updates`. If the client cannot subscribe, check on the next relevant task. Avoid claiming continuous monitoring without a running listener or scheduled job.

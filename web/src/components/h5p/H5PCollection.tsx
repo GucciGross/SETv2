@@ -84,12 +84,20 @@ function Collection({ spaceId, placement, sources, leaveWarning }: CollectionPro
       {data.canEdit ? 'No activities attached.' : 'No published activities here yet.'}
     </p>}
     <div className="space-y-3">{data?.activities.map((activity) => <article key={activity.id} className="set-card p-3 min-w-0">
-      <div className="flex flex-wrap gap-2 items-center">
-        <span className="font-medium text-sm flex-1 min-w-0 break-words">{activity.title}</span>
-        <span className="text-xs text-set-dim">{activity.publishedRevision ? 'Published' : 'Draft'}</span>
-        {(activity.publishedRevision || (activity.canEdit && activity.draftRevision > 0)) && <button className="set-btn text-xs inline-flex items-center gap-1" onClick={() => setOpen(open === activity.id ? null : activity.id)}><Play size={12} />{open === activity.id ? 'Close' : activity.publishedRevision ? 'Play' : 'Preview'}</button>}
-        <Link className="set-btn text-xs inline-flex items-center gap-1" to={studioPath(spaceId, activity.id)}><ExternalLink size={12} /> Studio</Link>
-        {activity.canEdit && <button className="set-btn-ghost" aria-label={`Remove ${activity.title} from this ${placement.kind}`} disabled={busy} onClick={() => void act(async () => { await api.post(activityApi(activity.id, '/placements/remove'), placement); load(); })}><X size={14} /></button>}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="min-w-0 flex-1 basis-44 break-words">
+          <h3 className="font-medium text-sm" id={heading + activity.id}>{activity.title}</h3>
+          {activity.canEdit && <span className="text-xs text-set-dim">{activity.publishedRevision ? 'Published' : 'Draft'}</span>}
+        </div>
+        {(activity.publishedRevision || (activity.canEdit && activity.draftRevision > 0)) && <button
+          className="set-btn min-h-11 text-sm inline-flex items-center gap-1.5" aria-expanded={open === activity.id}
+          aria-describedby={heading + activity.id} onClick={() => setOpen(open === activity.id ? null : activity.id)}>
+          {open === activity.id ? <X size={14} aria-hidden/> : <Play size={14} aria-hidden/>}{open === activity.id ? 'Close' : activity.publishedRevision ? 'Play' : 'Preview'}</button>}
+        <Link className="set-btn-ghost min-h-11 text-sm inline-flex items-center gap-1.5"
+          aria-describedby={heading + activity.id} to={studioPath(spaceId, activity.id)}>
+          <ExternalLink size={14} aria-hidden/>{activity.canEdit ? 'Studio' : 'Open activity'}
+        </Link>
+        {activity.canEdit && <button className="set-btn-ghost grid size-11 place-items-center" aria-label={`Remove ${activity.title} from this ${placement.kind}`} disabled={busy} onClick={() => void act(async () => { await api.post(activityApi(activity.id, '/placements/remove'), placement); load(); })}><X size={14} /></button>}
       </div>
       {open === activity.id && <div className="mt-3"><H5PFrame activity={activity} mode={activity.publishedRevision ? 'play' : 'preview'} /></div>}
     </article>)}</div>

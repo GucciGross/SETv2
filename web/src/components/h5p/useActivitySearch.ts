@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useApiResource } from '../../lib/useApiResource';
 import type { ActivityList } from './api';
 
-export function useActivitySearch(spaceId: string, enabled: boolean, search: string, filter = 'all', offset = 0) {
+export function useSearchPending(search: string) {
   const [settled, setSettled] = useState(search);
   useEffect(() => {
     if (search === settled) return;
@@ -10,7 +10,11 @@ export function useActivitySearch(spaceId: string, enabled: boolean, search: str
     return () => clearTimeout(timer);
   }, [search, settled]);
 
-  const waiting = !!search && settled !== search;
+  return !!search && settled !== search;
+}
+
+export function useActivitySearch(spaceId: string, enabled: boolean, search: string, filter = 'all', offset = 0) {
+  const waiting = useSearchPending(search);
   const archived = filter === 'archived';
   const query = new URLSearchParams({ search, status: archived ? 'all' : filter, archived: String(archived), offset: String(offset) });
   const result = useApiResource<ActivityList>(enabled && !waiting ? `/spaces/${spaceId}/h5p/activities?${query}` : null);
