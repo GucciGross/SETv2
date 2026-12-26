@@ -190,7 +190,7 @@ def exercise(browser, width, owner):
             if req.method == 'PUT':
                 enabled = not work[0]['watch']['enabled']
                 assert req.post_data_json == dict(previous=None if enabled else other, version=6, pickupId=lab, enabled=enabled)
-                work[0].update(watching=enabled, watch=dict(enabled=enabled, generation=other if enabled else notice_id,
+                work[0].update(watching=enabled, watchStopped=not enabled, watch=dict(enabled=enabled, generation=other if enabled else notice_id,
                     checkedAt=None, latestRequest=work[0]['requestId'] if enabled else None, pickupId=lab))
                 if enabled:
                     return route.abort()  # The new watch survives a dropped acknowledgement.
@@ -257,11 +257,12 @@ def exercise(browser, width, owner):
             counts = dict(all=len(rows), unread=sum(r.get('unread', False) for r in rows),
                           attention=sum(r['state'] == 'declined' for r in rows),
                           saved=sum(r.get('saved', False) for r in rows),
+                          stopped=sum(r.get('watchStopped', False) for r in rows),
                           watching=sum(r.get('watching', False) for r in rows),
                           active=sum(r['state'] == 'pending' for r in rows))
             active_filter = args.get('filter', ['all'])[0]
             if active_filter != 'all':
-                rows = [r for r in rows if r.get(active_filter)]
+                rows = [r for r in rows if r.get('watchStopped' if active_filter == 'stopped' else active_filter)]
             if active_filter == 'watching' and not preview and 'requestId' not in args:
                 for row in rows:
                     active = row.pop('watch')
@@ -778,6 +779,18 @@ def exercise(browser, width, owner):
         main.get_by_role('link').filter(has_text=work[0]['summary']).click()
         button('Stop watching').press('Enter')
         expect(button('Watch search')).to_be_visible()
+        expect(main).to_contain_text('Watch stopped')
+        button('Back to results').click()
+        filters.get_by_role('button', name='Stopped watches').press('Enter')
+        expect(main.get_by_role('heading', name='1 stopped watch', exact=True)).to_be_visible()
+        expect(watched.get_by_role('link')).to_have_count(1)
+        expect(watched).to_contain_text(work[0]['summary'])
+        expect(watched).not_to_contain_text('Watch stopped')
+        expect(watched.get_by_role('button', name='Check now')).to_have_count(0)
+        shot('stopped')
+        watched.get_by_role('link').press('Enter')
+        expect(button('Watch search')).to_be_enabled()
+        assert 'filter=stopped' in page.url
         assert state['checks'] == 3
         previous_link = main.get_by_role('link', name='Previous reply')
         expect(previous_link).to_have_count(0)

@@ -56,7 +56,7 @@ it('returns to the chosen agent setup or Inbox filter without starting work', ()
   const inbox = space + '/inbox?view=agents';
   const mcp = space + '/settings?tab=mcp';
   for (const route of [inbox + '&new=1&setup=set', mcp + '&setup=app', mcp + '&connect=agents&setup=app',
-    inbox + '&filter=watching', inbox + '&requestId=' + page + '&filter=unread'])
+    inbox + '&filter=watching', inbox + '&filter=stopped', inbox + '&requestId=' + page + '&filter=unread'])
     expect(workspaceLink(route + '&task=edit&query=private&connectNow=1&watch=true#secret')).toBe(route);
   expect(workspaceLink(inbox + '&new=1&setup=app')).toBe(inbox + '&new=1');
   expect(workspaceLink(inbox + '&setup=set&filter=unknown')).toBe(inbox);

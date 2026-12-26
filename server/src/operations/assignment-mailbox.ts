@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { one } from '../db.js';
 
-export const filters = z.enum(['all', 'unread', 'attention', 'active', 'saved', 'watching']);
+export const filters = z.enum(['all', 'unread', 'attention', 'active', 'saved', 'watching', 'stopped']);
 
 // Only the sponsoring member's own assignments. The named connection history
 // can also include installations without an OAuth client.
@@ -25,6 +25,7 @@ export const summaryColumns = `w.id, w.summary, w.state, w.version, w.due_at AS 
   w.updated_at AS "updatedAt", a.id AS "agentId", ${agentName} AS "agentName",
   a.client_id='set-background' AS native, w.background_run AS "backgroundRun",
   coalesce(f.enabled AND f.latest_id=w.id,false) AS watching, w.watch_root IS NOT NULL AS "watchUpdate",
+  coalesce(NOT f.enabled AND f.latest_id=w.id,false) AS "watchStopped",
   coalesce(m.saved,false) AS saved, ${unread} AS unread,
   ${overdue} AS overdue, ${attention} AS attention`;
 
@@ -65,12 +66,14 @@ export async function listAssignments(spaceId: string, userId: string, options: 
      ), page AS (
        SELECT * FROM mailbox WHERE $8='all' OR ($8='unread' AND unread) OR ($8='attention' AND attention)
          OR ($8='active' AND active) OR ($8='saved' AND saved) OR ($8='watching' AND watching)
+         OR ($8='stopped' AND "watchStopped")
        ORDER BY ${id ? 'created_at' : '"updatedAt"'} DESC, id DESC LIMIT $6 OFFSET $4
      )
      SELECT json_build_object('all',count(*),'unread',count(*) FILTER (WHERE unread),
          'attention',count(*) FILTER (WHERE attention),'active',count(*) FILTER (WHERE active),
          'saved',count(*) FILTER (WHERE saved),
-         'watching',count(*) FILTER (WHERE watching)) AS counts,
+         'watching',count(*) FILTER (WHERE watching),
+         'stopped',count(*) FILTER (WHERE "watchStopped")) AS counts,
        (SELECT coalesce(jsonb_agg(to_jsonb(p)-'active'-'created_at'
          ORDER BY ${id ? 'created_at' : '"updatedAt"'} DESC, id DESC),'[]') FROM page p) AS items
      FROM mailbox`,

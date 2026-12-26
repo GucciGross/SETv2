@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Bookmark, CircleAlert, Clock3, Inbox, Mail, Radar, Search, X } from 'lucide-react';
+import { BellOff, Bookmark, CircleAlert, Clock3, Inbox, Mail, Radar, Search, X } from 'lucide-react';
 import { useApp } from '../../stores/app';
 import { activeBot } from '../../lib/botLooks';
 import { useHomeScene } from '../scenery/Landscape';
@@ -17,6 +17,7 @@ const options = {
   active: ['Active', Clock3, 'No active assignments'],
   saved: ['Saved', Bookmark, 'No saved assignments'],
   watching: ['Watching', Radar, 'No watched replies'],
+  stopped: ['Stopped watches', BellOff, 'No stopped watches'],
 } as const;
 
 export function assignmentFilter(value: string | null): AssignmentFilter {
@@ -39,15 +40,17 @@ export default function AgentInboxTools({ filter, choose, text, search, counts }
   const { scene } = useHomeScene(userId, spaceId);
   const bot = useApp(activeBot);
   const watching = filter === 'watching';
-  const count = watching ? counts?.watching : counts?.all;
+  const stopped = filter === 'stopped';
+  const count = watching || stopped ? counts?.[filter] : counts?.all;
   const noun = text.trim() ? (count === 1 ? ' match' : ' matches') :
+    stopped ? (count === 1 ? ' stopped watch' : ' stopped watches') :
     watching ? (count === 1 ? ' watch' : ' watches') : (count === 1 ? ' assignment' : ' assignments');
   function clear() { search(''); input.current?.focus(); }
   return <div className="set-agent-inbox mt-5">
     <div className="set-scenery set-mail-search" data-scene={scene}>
       <div className="set-mail-field">
         <h2 className="set-display text-xl font-semibold tracking-tight" aria-live="polite">
-          {count != null ? count.toLocaleString() + noun : watching ? 'Watching' : 'Assignments'}
+          {count != null ? count.toLocaleString() + noun : stopped ? 'Stopped watches' : watching ? 'Watching' : 'Assignments'}
         </h2>
         <div className="relative mt-2">
           <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-set-dim"/>
@@ -66,7 +69,7 @@ export default function AgentInboxTools({ filter, choose, text, search, counts }
         <div className="set-mail-delivery">
           {bot.enabled !== false && <Mascot config={bot} still
             mood={counts?.active ? 'thinking' : 'idle'}/>}
-          {watching ? <WatchRadar count={count || 0}/> :
+          {watching || stopped ? <WatchRadar count={watching ? count || 0 : 0}/> :
             <img key={counts?.unread ? 'delivered' : 'waiting'} data-full={!!counts?.unread} alt=""
               width={80} height={52} src={counts?.unread ? delivered : mailbox}/>}
         </div>
@@ -74,14 +77,14 @@ export default function AgentInboxTools({ filter, choose, text, search, counts }
     </div>
     <div role="group" aria-label="Filter assignments" className="mt-3 flex flex-wrap gap-1 border-b border-set-border pb-3">
       {(Object.keys(options) as AssignmentFilter[]).map(key => {
-        if (key === 'watching' && filter !== key && !counts?.watching) return null;
+        if ((key === 'watching' || key === 'stopped') && filter !== key && !counts?.[key]) return null;
         const [label, Icon] = options[key];
         const current = key === filter;
         return <button type="button" key={key} className={'set-mail-filter ' + (current
           ? 'bg-set-panel2 font-semibold text-set-text' : 'text-set-dim hover:bg-set-panel2/70 hover:text-set-text')}
           onClick={() => choose(key)} aria-pressed={current}>
           <Icon size={16} aria-hidden className={current ? 'text-set-accent' : ''}/>
-          {label}<span className="sr-only"> assignments</span>
+          {label}{key !== 'stopped' && <span className="sr-only"> assignments</span>}
           {counts && <span className={'tabular-nums ' + (counts[key] && key === 'attention' ? 'text-set-warn'
             : counts[key] && key === 'unread' ? 'text-set-accent' : '')}>{(counts[key] ?? 0).toLocaleString()}</span>}
         </button>;

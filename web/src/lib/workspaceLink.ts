@@ -49,7 +49,7 @@ export function workspaceLink(value: unknown): string | null {
     // contents, recipient IDs, pickup settings or actions across sign-in.
     const inbox = base + '?view=agents';
     const filter = q.get('filter');
-    const view = filter && ['unread', 'watching', 'active', 'attention', 'saved'].includes(filter) ? '&filter=' + filter : '';
+    const view = filter && ['unread', 'watching', 'stopped', 'active', 'attention', 'saved'].includes(filter) ? '&filter=' + filter : '';
     if (q.has('requestId')) return valid('requestId') ? inbox + '&requestId=' + q.get('requestId') + view : inbox;
     if (q.get('new') === '1') {
       const connection = assignmentConnection(q);

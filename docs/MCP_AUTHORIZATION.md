@@ -69,7 +69,7 @@ In **H5P Studio**, choose **Watch changes** on recall cards made from a page or 
 
 Open **Inbox → Agent work → Watching** to see when SET last checked each request. Choose **Check now** to refresh early. Checking the list leaves updates unread. Open a title to read the latest reply, or choose **Stop watching** to end updates and keep earlier replies. Each agent can watch up to five requests. These checks run locally without a model or desktop listener. You cannot watch a custom AI request.
 
-Watches survive server restarts. Pausing the agent, changing pickup settings or disconnecting stops them. If the agent loses required access, SET stops the affected watch when it checks. After restoring access, choose what to watch again.
+Watches survive server restarts. Pausing the agent, changing pickup settings or disconnecting stops them. If the agent loses required access, SET stops the affected watch when it checks. Open **Inbox → Agent work → Stopped watches** for the last reply from each stopped watch. Pick a reply to restart its watch. If the watch button is missing, choose **Review pickup and access**. Restore **Run in SET**, then return to the reply. Disconnected agents disappear from this list.
 
 ### Custom replies and source questions
 

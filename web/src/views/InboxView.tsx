@@ -270,8 +270,8 @@ function Inbox({ space }: { space: Space }) {
         <p className="text-base font-semibold">{selected.agentName}</p>
         <p role="status" className="mt-1 text-sm">
           <WorkState state={selected.state} pickup={selected.pickup} backgroundRun={selected.backgroundRun} overdue={selected.overdue}
-            watching={selected.watching} watchUpdate={selected.watchUpdate}/>
-          {selected.pickup === 'picked' && !selected.watchUpdate && !selected.watching && <span className="block text-set-dim">
+            watching={selected.watching} watchStopped={selected.watchStopped} watchUpdate={selected.watchUpdate}/>
+          {selected.pickup === 'picked' && !selected.watchUpdate && !selected.watching && !selected.watchStopped && <span className="block text-set-dim">
             {selected.backgroundRun ? 'Picked up by SET' : 'Picked up automatically'}
           </span>}
           <time dateTime={selected.updatedAt} className="mt-1 block text-set-dim">{time(selected.updatedAt)}</time>
@@ -290,8 +290,9 @@ function Inbox({ space }: { space: Space }) {
         <button type="button" className={link} onClick={() => showList(workFilter, offset)}>
           {text || workFilter !== 'all' ? 'Back to results' : 'All agent work'}
         </button>
-        <Link className={link} to={base + '/settings?tab=mcp&connect=agents&assigned=' + selected.agentId}>
-          {selected.canAssign ? 'Manage assignments' : 'Review access'} <ArrowRight size={15} aria-hidden/>
+        <Link className={link} to={base + '/settings?tab=mcp&connect=agents&assigned=' + selected.agentId}
+          state={selected.watchStopped && !selected.watch ? { reviewPickup: true } : undefined}>
+          {selected.watchStopped && !selected.watch ? 'Review pickup and access' : selected.canAssign ? 'Manage assignments' : 'Review access'} <ArrowRight size={15} aria-hidden/>
         </Link>
       </div>
     </article>}
@@ -309,8 +310,8 @@ function Inbox({ space }: { space: Space }) {
         {assignments.map(item => <Row key={item.id} title={item.summary} unread={item.unread}
           detail={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>{item.agentName}</span>
-            <WorkState state={item.state} backgroundRun={item.backgroundRun} overdue={item.overdue}
-              watching={item.watching} watchUpdate={item.watchUpdate}/>
+            {workFilter !== 'stopped' && <WorkState state={item.state} backgroundRun={item.backgroundRun} overdue={item.overdue}
+              watching={item.watching} watchStopped={item.watchStopped} watchUpdate={item.watchUpdate}/>}
             <AssignmentTime value={item.updatedAt}/>
           </span>} icon={Bot}
           url={base + '/inbox?view=agents&requestId=' + item.requestId + workQuery + (offset ? '&offset=' + offset : '')}

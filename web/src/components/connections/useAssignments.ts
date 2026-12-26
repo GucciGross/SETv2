@@ -24,7 +24,7 @@ export type Work = {
   agentId: string; queueId?: string;
   unread?: boolean; saved?: boolean; attention?: boolean; overdue?: boolean;
   searchIn?: SearchIn | null;
-  watching?: boolean; watchUpdate?: boolean; sourceWatch?: boolean;
+  watching?: boolean; watchStopped?: boolean; watchUpdate?: boolean; sourceWatch?: boolean;
   watch?: { enabled: boolean; generation: string | null; pickupId: string; checkedAt: string | null; latestRequest: string | null; earlierUnread?: number; diff?: WatchDiff };
   draftRequested?: boolean; watchSkipped?: boolean;
   checklist?: ReplySteps;
@@ -37,12 +37,12 @@ export type Work = {
   version: number; state: keyof typeof states; reply: string | null; request: string; canAssign?: boolean; canRepeat?: boolean; links?: Selection[];
 };
 export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId' | 'version' | 'backgroundRun'
-  | 'unread' | 'saved' | 'attention' | 'overdue' | 'watching' | 'watchUpdate'> & {
+  | 'unread' | 'saved' | 'attention' | 'overdue' | 'watching' | 'watchStopped' | 'watchUpdate'> & {
   agentId: string; agentName: string; updatedAt: string;
   watchControl?: { kind: 'sources' | 'search' | 'lesson' | 'priorities' | null;
     checkedAt: string | null; pickupId: string; generation: string };
 };
-export type AssignmentFilter = 'all' | 'unread' | 'attention' | 'active' | 'saved' | 'watching';
+export type AssignmentFilter = 'all' | 'unread' | 'attention' | 'active' | 'saved' | 'watching' | 'stopped';
 export type WorkList = { items: (InboxWork | InboxWork & Work)[]; more: boolean; counts?: Record<AssignmentFilter, number> };
 export const runningInSet = (item: Work) => item.pickup === 'background' || (item.backgroundRun && item.state === 'accepted');
 export const active = (item: Pick<Work, 'state'>) => ['pending', 'accepted', 'running'].includes(item.state);

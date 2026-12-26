@@ -151,7 +151,7 @@ const mark = (work, body, status, who = editor) =>
 const bell = async (who = editor, id = spaceId) =>
   (await call(who, 'GET', '/notifications?agentSpaceId=' + id)).agents;
 const unread = await mailbox('unread');
-assert.deepEqual(unread.counts, { all: 1, unread: 1, attention: 0, active: 0, saved: 0, watching: 0 });
+assert.deepEqual(unread.counts, { all: 1, unread: 1, attention: 0, active: 0, saved: 0, watching: 0, stopped: 0 });
 assert.equal(unread.items[0].id, result.id);
 assert.equal((await call(editor, 'GET', '/notifications')).agents, undefined);
 assert.deepEqual(await bell(), { unread: 1, requestId: result.requestId });
@@ -455,6 +455,25 @@ await Promise.all([setWatch(following, false), setWatch(gone, false)]);
 await setWatch(emptyResult, true, 409);
 await checkWatch(gone, 409);
 assert.equal((await mailbox()).counts.watching, 0);
+// Retain only the last result of a stopped watch. Listing it cannot
+// acknowledge the update, restart it or expose a control or a private hit.
+const stoppedSearch = await mailbox('stopped');
+assert.equal(stoppedSearch.counts.stopped, 1);
+assert.deepEqual(stoppedSearch.items.map(row => row.id), [gone.id]);
+assert.ok(stoppedSearch.items[0].watchStopped && !stoppedSearch.items[0].watching);
+assert.ok(stoppedSearch.items[0].unread && (await read(gone)).unread);
+for (const key of ['watchControl', 'watch', 'results', 'instructions', 'reply']) assert.ok(!(key in stoppedSearch.items[0]));
+assert.equal((await mailbox('stopped', gone.summary.slice(0, 12))).items[0].id, gone.id);
+assert.equal((await mailbox('stopped', '', owner)).counts.stopped, 0);
+await call(viewer, 'GET', mine + '/handoffs?filter=stopped', null, 403);
+const stoppedReply = await read(gone);
+assert.ok(stoppedReply.watchStopped && !stoppedReply.watch.enabled && !(await read(following)).watchStopped);
+await setWatch(stoppedReply, true);
+assert.equal((await mailbox('stopped')).counts.stopped, 0);
+assert.equal((await mailbox('watching')).items[0].id, gone.id);
+await setWatch(stoppedReply, true);
+await setWatch(await read(gone), false);
+console.log('PASS personal stopped watches, latest reply only, explicit restart and replay');
 const oldPriorities = await read(priorities);
 await setWatch(oldPriorities, true);
 const priorityUpdate = await until(priorities, w => w.watch?.enabled && w.watch.latestRequest !== priorities.requestId);
@@ -668,6 +687,8 @@ try {
   const generation = (await pickup(options(initial, destination.id))).pickup.id;
   assert.notEqual(generation, initial);
   assert.equal((await mailbox()).counts.watching, 0);
+  assert.ok((await mailbox('stopped')).items.some(w => w.id === newLesson.id));
+  assert.ok((await read(newLesson)).watchStopped);
   await checkWatch(lessonUpdate, 409);
   assert.equal((await pickup(options(initial, destination.id))).pickup.id, generation);
   await send(job(initial), 409);

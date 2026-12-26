@@ -60,7 +60,7 @@ export default function AgentMailbox({ preview, base, artwork, ago }: {
           </span>
           <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-set-dim">
             <span className="truncate">{item.agentName}</span>
-            <WorkState state={item.state} backgroundRun={item.backgroundRun} overdue={item.overdue} watching={item.watching} watchUpdate={item.watchUpdate}/>
+            <WorkState state={item.state} backgroundRun={item.backgroundRun} overdue={item.overdue} watching={item.watching} watchStopped={item.watchStopped} watchUpdate={item.watchUpdate}/>
             <time className="ml-auto text-xs" dateTime={item.updatedAt}>{ago(item.updatedAt)}</time>
           </span>
         </Link>
