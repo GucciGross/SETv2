@@ -47,7 +47,7 @@ Editors and owners with MCP access can get replies while the browser is closed. 
 
 You can also leave **First task** blank and choose **Connect SET agent**. Start an assignment whenever you’re ready. For example, **Find pages** lists up to five top-level pages without reading their contents.
 
-To start on a saved page or in a notebook, choose **Ask an agent**. For several sources, use **Inbox → Workflows → Ask across sources**. Choose **Search text**, enter keywords and select **Connect and find**. To follow edits instead, use **Watch changes → Connect and watch**. The search or watch covers your selection. The connection can read and reply in the workspace. **Connect only** leaves the first task blank.
+To start on a saved page or in a notebook, choose **Ask an agent**. For several sources, use **Inbox → Workflows → Ask across sources**. Choose **Search text**, enter keywords and select **Connect and find**. For updates on those keywords, select **Watch matches → Connect and watch**. To follow all edits to the selection, use **Watch → Connect and watch**. The connection can read and reply in the workspace. **Connect only** leaves the first task blank.
 
 For a specific topic, enter keywords and choose **Find passages**. SET searches current pages and ready notebook sources. It returns up to five results, one per page or source. Use **Read in context** for the surrounding text. **Next** and **Previous** move between matches. For notebooks, the text comes from the indexed passage, which an editor may have changed. Open the source title to read the original. For a workspace search, **Refine search** lets you change the keywords and check the latest version.
 
@@ -176,7 +176,8 @@ Match the installation ID and time. Two logins with the same app name are separa
 
 On a saved page or in a notebook with searchable sources, select **Ask an agent**.
 
-- **Search text** limits results to this page or notebook. Enter keywords. If needed, choose **Connect SET agent**, then **Find passages**. Connecting keeps your keywords in the form. Only the search button or Enter sends them.
+- For one reply, choose **Search text**, enter keywords and select **Find passages**. If this is your first connection, choose **Connect and find**.
+- For updates when a match changes, choose **Watch matches → Watch search** or **Connect and watch**. The search stays within the selection. For changes across the whole selection, choose **Watch** instead. A search watch can’t also save a private draft.
 - **Workflows → Ask across sources → Search text** searches up to five selected pages and notebooks. **Refine search** keeps the selection. If a page changed or a source disappeared, review the current selection and start a new search.
 
 For a private round, choose **Quiz me → Start practice**. Optional keywords limit the round to matching passages. Without keywords, SET samples the start of the selected pages and up to three indexed sources per notebook. To mix sources, use **Workflows → Ask across sources → Quiz me**.

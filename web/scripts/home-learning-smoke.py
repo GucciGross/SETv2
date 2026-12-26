@@ -68,6 +68,7 @@ def exercise(browser, width):
             assert assignment['requireMcpReply'] and assignment['agentId'] == path_id and assignment['pickupId'] == page_id
             assert 'questionSources' not in assignment and 'searchIn' not in assignment
             assert assignment['instructions'].startswith('List up to three of my open SET tasks')
+            assert assignment['watch'] is True and 'privateDraft' not in assignment
             sends.append(assignment)
             return route.abort()
         if url.path.endswith('/handoffs') and state['priorities']:
@@ -248,7 +249,10 @@ def exercise(browser, width):
     button('Connect only').press('Enter')
     expect(button('Prioritize my tasks')).to_be_enabled()
     assert not sends
-    button('Prioritize my tasks').press('Enter')
+    expect(button('Run once')).to_have_attribute('aria-pressed', 'true')
+    button('Watch for changes').press('Enter')
+    assert not sends
+    button('Watch priorities').press('Enter')
     results = dialog.get_by_role('list', name='Task priorities')
     expect(results.get_by_role('link', name='First week')).to_have_attribute('href', lesson)
     expect(results.get_by_role('link', name='Check the log')).to_have_attribute('href', root + '/page/' + page_id + '#task-0-' + '3' * 32)

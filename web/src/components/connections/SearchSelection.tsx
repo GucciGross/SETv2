@@ -1,10 +1,11 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { ArrowRight, Bell, BookOpenCheck, MessageCircle, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { canFind, type LocalSearch, type QuestionSource } from '../../lib/sourceQuestion';
 import { listRefs } from '../../lib/readingList';
 import type { Starter } from './useAssignments';
 import { useFirstTask } from './useFirstTask';
+import TaskFrequency, { useTaskFrequency } from './TaskFrequency';
 import QuestionAssignment from './QuestionAssignment';
 import GuideMark from '../onboarding/GuideMark';
 
@@ -33,6 +34,8 @@ export function SourceMode({ mode, change, search, practice }: {
 type Props = {
   spaceId: string;
   selected: QuestionSource[];
+  query: string;
+  setQuery: (value: string) => void;
   options?: LocalSearch;
   loading: boolean;
   reload: () => void;
@@ -46,17 +49,27 @@ export function ConnectForTask({ spaceId, loading, reload, task, children }: Pic
   const { start, panel, busy, error, warn } = useFirstTask(spaceId, reload, reload);
   const find = task.tool === 'find_passages';
   const ready = !loading && !busy && (!find || canFind(task.keywords));
+  const offer = task.tool === 'list_my_tasks' || (find && !!task.keywords && !!task.questionSources?.length);
+  const { watching, change } = useTaskFrequency(offer
+    ? JSON.stringify([spaceId, task.tool, find && task.questionSources]) : undefined);
   return <section ref={panel}>
-    <form onSubmit={e => { e.preventDefault(); if (ready) void start(undefined, task); }}
+    <form onSubmit={e => {
+      e.preventDefault();
+      if (!ready) return;
+      void start(undefined, watching && (find || task.tool === 'list_my_tasks') ? { ...task, watch: true } : task);
+    }}
       onChange={() => warn('')}>
       <fieldset disabled={busy} className="min-w-0">
         {children}
         {find && task.keywords && !canFind(task.keywords) &&
           <p role="status" className="mt-1 text-set-dim">Use at least two characters, including a letter or number.</p>}
+        {offer && <div className="mt-3">
+          <TaskFrequency watching={watching} disabled={loading} matches={find} change={updates => { warn(''); change(updates); }}/>
+        </div>}
         <p className="my-3 text-set-dim">The SET agent can read and reply in this workspace. It can’t edit pages or approve requests.</p>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
           <button type="submit" disabled={!ready} className="set-btn-primary inline-flex min-h-11 items-center gap-2">
-            {busy ? 'Connecting…' : find ? 'Connect and find' : task.tool === 'watch_sources' ? 'Connect and watch' : 'Connect and prioritize'}
+            {busy ? 'Connecting…' : watching || task.tool === 'watch_sources' ? 'Connect and watch' : find ? 'Connect and find' : 'Connect and prioritize'}
             <ArrowRight size={16} aria-hidden/>
           </button>
           <button type="button" className="min-h-11 font-medium underline underline-offset-4"
@@ -70,8 +83,7 @@ export function ConnectForTask({ spaceId, loading, reload, task, children }: Pic
   </section>;
 }
 
-export default function SearchSelection({ spaceId, selected, options, loading, reload, onTracking, preferred }: Props) {
-  const [query, setQuery] = useState('');
+export default function SearchSelection({ spaceId, selected, query, setQuery, options, loading, reload, onTracking, preferred }: Props) {
   const field = useRef<HTMLInputElement>(null);
   const source = selected.length === 1 ? selected[0] : undefined;
   const agents = options?.agents ?? [];

@@ -59,6 +59,7 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
   const [mode, chooseMode] = useState<SourceAction>();
   const [draft, write] = useState('');
   const [terms, editTerms] = useState('');
+  const [keywords, setKeywords] = useState('');
   const [format, setAnswer] = useState<Answer>('Explain');
   const practice = !!source && data?.practice === true;
   const quiz = practice && mode === 'quiz';
@@ -139,7 +140,7 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
             search={canSearch || searching || mode === 'watch'} practice={practice}/>}
         {source && mode === 'watch' ? <WatchSources key={source.kind + source.id} spaceId={spaceId} selected={[source]}
           options={local} loading={loading} reload={reload}/> : source && searching ? <SearchSelection spaceId={spaceId} selected={[source]} options={local}
-          loading={loading} reload={reload} onTracking={setTracking}/> : <>
+          query={keywords} setQuery={setKeywords} loading={loading} reload={reload} onTracking={setTracking}/> : <>
         {source ? canAssign ? <QuestionAssignment spaceId={spaceId} agents={agents} sources={[source]}
           instructions={sourceQuestion(meta, answer, topic, true)} loading={loading} reload={reload} onTracking={setTracking}
           summary={answer + ' · ' + (topic.trim() || 'Main points of this ' + source.kind)}>

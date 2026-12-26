@@ -29,6 +29,7 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
   const local = useApp(s => hasAgentWork(s.spaces.find(space => space.id === spaceId)));
   const [mode, setMode] = useState<SourceAction>('ask');
   const [terms, writeTerms] = useState('');
+  const [keywords, setKeywords] = useState('');
   const searching = mode === 'search';
   const kinds = shortcut?.questionKinds ?? (['page', 'notebook'] as const);
   const [kind, setKind] = useState<QuestionSource['kind']>(kinds[0]);
@@ -149,8 +150,9 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
       </div>}
       {!shortcut && <SourceMode mode={mode} change={setMode} search={local || searching} practice/>}
       {mode !== 'ask' ? active && selected.length && !missing
-        ? <Review key={keys.join(',')} spaceId={spaceId} selected={selected} format={format} topic={terms}
-          searching={searching} watching={mode === 'watch'} practice={mode === 'quiz' ? writeTerms : undefined}/>
+        ? <Review key={keys.join(',')} spaceId={spaceId} selected={selected} format={format}
+          topic={searching ? keywords : terms} search={searching ? setKeywords : undefined}
+          watching={mode === 'watch'} practice={mode === 'quiz' ? writeTerms : undefined}/>
         : <p className="my-4 text-set-dim" role="status">{missing ? 'Remove unavailable sources to continue.' : 'Choose a page or notebook.'}</p>
       : <>
       <label className="mt-4 block">
@@ -179,9 +181,9 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
   </div>;
 }
 
-function Review({ spaceId, selected, format, topic, preferred, searching, watching, practice }: {
-  practice?: (topic: string) => void;
-  spaceId: string; selected: QuestionSource[]; format: Format; topic: string; preferred?: string; searching?: boolean; watching?: boolean;
+function Review({ spaceId, selected, format, topic, preferred, search, watching, practice }: {
+  practice?: (topic: string) => void; search?: (query: string) => void;
+  spaceId: string; selected: QuestionSource[]; format: Format; topic: string; preferred?: string; watching?: boolean;
 }) {
   const { data, loading, error, reload } = useApiResource<unknown>(readingQuery(spaceId, selected));
   const copilot = useCopilotInteraction();
@@ -212,7 +214,7 @@ function Review({ spaceId, selected, format, topic, preferred, searching, watchi
   </> : <p role="status" className="mt-3 text-set-dim">Quick practice is unavailable on this server.</p>;
   if (watching) return <WatchSources spaceId={spaceId} selected={selected}
     options={list.mcp === 'enabled' ? list.localSearch : undefined} loading={loading} reload={reload}/>;
-  if (searching) return <SearchSelection spaceId={spaceId} selected={selected}
+  if (search) return <SearchSelection spaceId={spaceId} selected={selected} query={topic} setQuery={search}
     options={list.mcp === 'enabled' ? list.localSearch : undefined} loading={loading} reload={reload}/>;
   const question = listQuestion(list, format, topic);
   const ready = list.copilot === 'personal' || list.copilot === 'workspace';

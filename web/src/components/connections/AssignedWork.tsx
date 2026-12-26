@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
-import { ArrowRight, ChevronDown, Radar, RefreshCw, Search } from 'lucide-react';
+import { ArrowRight, ChevronDown, RefreshCw, Search } from 'lucide-react';
 import { ApiError } from '../../lib/api';
 import { useApiResource } from '../../lib/useApiResource';
 import { reuseSources } from '../../lib/readingList';
@@ -14,6 +14,7 @@ import type { Background, Connection } from './MyAccess';
 import { ProviderLink } from './BackgroundSetup';
 import { PickupChoice } from './AutomaticPickup';
 import { DraftChoice } from './DraftChoice';
+import TaskFrequency, { useTaskFrequency } from './TaskFrequency';
 import WorkState from './WorkState';
 import GuideMark from '../onboarding/GuideMark';
 import AssignmentDetails from './AssignmentDetails';
@@ -63,14 +64,10 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
   const paths = useApp(s => s.surfaces.paths);
   const actions = [...shortcuts].reverse();
   if (hosted && paths && agent.canSuggest) actions.splice(2, 0, lesson);
-  const [watchPickup, follow] = useState<string>();
   const watchable = refine ? [] : actions.filter(a => a.tool === 'list_my_tasks' || a.tool === 'get_next_learning_step');
   const allowWatch = !!(open && hosted && agent.canAssign && composing && !repeatOf && !instructions && (access || watchable.length));
-  const watching = allowWatch && watchPickup === pickup?.id;
+  const { watching, change: follow } = useTaskFrequency(allowWatch ? pickup?.id : undefined);
   const choices = watching ? watchable : actions;
-  useEffect(() => {
-    if (!allowWatch || pickup?.id !== watchPickup) follow(undefined);
-  }, [allowWatch, pickup?.id, watchPickup]);
   const [quick, setQuick] = useState('');
   const [due, schedule] = useState(tomorrow);
   const [busy, lock] = useState(false);
@@ -105,7 +102,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
     compose(false);
     setQuick('');
     setManual(false);
-    follow(undefined);
+    follow(false);
     edit('');
     changeTerms('');
     expand(id);
@@ -204,20 +201,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
     {agent.canAssign && !composing && <button type="button" className={action}
       onClick={() => { compose(true); report(''); warn(''); }}>New assignment</button>}
     {allowWatch && <div className="mb-3">
-      <div role="group" aria-label="Task frequency" className="set-task-frequency">
-        {[false, true].map(updates => <button type="button" key={String(updates)}
-          aria-pressed={watching === updates} disabled={busy}
-          onClick={() => {
-            if (watching === updates) return;
-            resetDraft();
-            follow(updates ? pickup?.id : undefined);
-          }}>
-          {updates && <Radar size={16} aria-hidden/>}{updates ? 'Watch for changes' : 'Run once'}
-        </button>)}
-      </div>
-      {watching && <p className="mt-2 text-sm text-set-dim" role="status">
-        SET checks about once a minute. Changes appear in your Inbox.
-      </p>}
+      <TaskFrequency watching={watching} disabled={busy} change={updates => { resetDraft(); follow(updates); }}/>
     </div>}
     {showSearch && refs && <p className="mb-2 text-set-dim [overflow-wrap:anywhere]">
       {prior?.links?.map(s => !s.unavailable && s.title).filter(Boolean).join(' · ')}

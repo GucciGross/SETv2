@@ -36,7 +36,7 @@ def exercise(browser, width):
     question = dict(copilot='denied', mcp='enabled', clients=['Library agent'],
                     source=dict(kind='notebook', id=book, readySources=1))
     faults = {'save', 'source', 'edit', 'embed'}
-    assigned, watches, first_attempts = [], [], []
+    assigned, watches, first_attempts, match_attempts = [], [], [], []
     practice = []
     card = dict(before='Check the ', word='return', after=' tray.', source=dict(kind='notebook',
                 id=book, sourceId=source, title='Visitor desk', source='Desk notes', locator='p. 1'))
@@ -87,7 +87,10 @@ def exercise(browser, width):
                 selected = [dict(kind='notebook', id=book)]
                 assert set(request.post_data_json) == {'first'}
                 if first['tool'] == 'find_passages':
-                    assert first == dict(requestId=first['requestId'], tool='find_passages', keywords='tray', questionSources=selected)
+                    expected = dict(requestId=first['requestId'], tool='find_passages', keywords='tray', questionSources=selected)
+                    if len(first_attempts) == 2:
+                        expected['watch'] = True
+                    assert first == expected
                     return route.fulfill(status=409, json=dict(error='Check your sources.'))
                 assert first == dict(requestId=first['requestId'], tool='watch_sources', sources=selected)
                 return route.fulfill(status=403, json=dict(error='Check agent access.'))
@@ -100,7 +103,11 @@ def exercise(browser, width):
             assert method == 'POST' and args['instructions'] == 'tray' and args['searchIn'] == 'notebooks'
             assert args['questionSources'] == [dict(kind='notebook', id=book)]
             assert args['agentId'] == item and args['pickupId'] == other and args['requireMcpReply']
-            assert args['privateDraft'] is True
+            if args.get('watch'):
+                assert args['watch'] is True and 'privateDraft' not in args
+                match_attempts.append(args)
+                return route.fulfill(status=409, json=dict(error='Already watching this request.'))
+            assert args['privateDraft'] is True and 'watch' not in args
             assigned.append(args)
             return route.abort()  # The server committed the request before the connection dropped.
         if p == mine + '/' + item + '/handoffs':
@@ -363,7 +370,7 @@ def exercise(browser, width):
     expect(button('Copy question')).to_have_count(0)
     assert_size()
 
-    # Connecting from a notebook preserves the selection and never sends on its own.
+    # Search watches, all-source watches and connecting without sending are distinct.
     workspace.update(role='editor', permissions=['mcpUse', 'drafts'])
     question.update(practice=True, clients=[], localSearch=dict(canConnect=True, agents=[]))
     question['source']['readySources'] = 1
@@ -375,10 +382,17 @@ def exercise(browser, width):
     field.press('Enter')
     expect(ask).to_contain_text('Check your sources.')
     expect(field).to_have_value('tray')
+    expect(button('Run once')).to_have_attribute('aria-pressed', 'true')
+    button('Watch matches').press('Enter')
+    expect(button('Connect and watch')).to_be_enabled()
+    expect(ask).to_contain_text('once a minute')
+    assert len(first_attempts) == 1
+    field.press('Enter')
+    expect(ask).to_contain_text('Check your sources.')
     button('Watch changes').press('Enter')
     button('Connect and watch').press('Enter')
     expect(ask).to_contain_text('Check agent access.')
-    assert len(first_attempts) == 2 and first_attempts[0]['requestId'] != first_attempts[1]['requestId']
+    assert len(first_attempts) == len({a['requestId'] for a in first_attempts}) == 3
     button('Search text').press('Enter')
     field.fill('tray')
     button('Connect only').click()
@@ -388,6 +402,17 @@ def exercise(browser, width):
     expect(save).not_to_be_checked()
     save.press('Space')
     expect(ask).to_contain_text('Nothing is published.')
+    button('Watch matches').press('Enter')
+    expect(save).to_have_count(0)
+    expect(ask).not_to_contain_text('Nothing is published.')
+    button('Watch search').press('Enter')
+    expect(ask).to_contain_text('Already watching this request.')
+    expect(ask.get_by_role('link', name='Open Watching')).to_have_attribute('href', '/app/space/' + space + '/inbox?view=agents&filter=watching')
+    expect(field).to_have_value('tray')
+    assert len(match_attempts) == 1
+    button('Run once').press('Enter')
+    expect(save).not_to_be_checked()
+    save.press('Space')
     assert not assigned
     field.press('Enter')
     match = ask.get_by_role('link', name='Notebook source Desk notes')

@@ -8,6 +8,8 @@ import { uuid } from '../../lib/utils';
 import { canFind, type Assignee, type QuestionSource } from '../../lib/sourceQuestion';
 import { PickupChoice } from './AutomaticPickup';
 import { DraftChoice } from './DraftChoice';
+import { listRefs } from '../../lib/readingList';
+import TaskFrequency, { useTaskFrequency } from './TaskFrequency';
 import { action, active, sendAssignment, tomorrow, useAssignments, type SearchIn, type TaskRef } from './useAssignments';
 import { AgentPrompt, AgentReply } from './AssignmentDetails';
 import CancelAssignment from './CancelAssignment';
@@ -55,6 +57,10 @@ export default function QuestionAssignment(props: Props) {
   const item = history.data?.items.find(w => w.requestId === attempt?.payload.requestId);
   const status = useRef<HTMLElement>(null);
   const tracking = !!attempt;
+  const watchPickup = agent?.pickup?.mode === 'set' && !task &&
+    (priority || searchIn && instructions && props.sources.length) ? agent.pickup.id : undefined;
+  const { watching, change } = useTaskFrequency(watchPickup
+    ? JSON.stringify([spaceId, watchPickup, searchIn, !priority && listRefs(props.sources)]) : undefined);
   useLayoutEffect(() => {
     if (!tracking) return;
     onTracking?.(true);
@@ -74,6 +80,7 @@ export default function QuestionAssignment(props: Props) {
       if (error instanceof ApiError && [400, 403, 404, 409, 422].includes(error.status)) {
         track(undefined);
         if (task && [404, 409].includes(error.status)) return setStale(true);
+        if (next.payload.watch && error.status === 409) return warn(error.message);
         warn(priority || error.status === 403 ? 'Agent access changed. Check access before assigning again.'
           : 'Check the sources and agent access before trying again.');
       } else {
@@ -86,7 +93,7 @@ export default function QuestionAssignment(props: Props) {
 
   const ready = agent && !stale && !loading && !busy && instructions && instructions.length <= 2000 && due && userId &&
     (!local || agent.pickup?.mode === 'set') && (!searchIn || (canFind(instructions) && (!!task || !!props.sources.length)));
-  const offerDraft = !priority && agent?.pickup?.mode === 'set' && (local || !manual);
+  const offerDraft = !watching && !priority && agent?.pickup?.mode === 'set' && (local || !manual);
   function assign(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!ready || !agent) return;
@@ -96,6 +103,7 @@ export default function QuestionAssignment(props: Props) {
       requestId: uuid(), instructions, summary: summary.replace(/\s+/g, ' ').slice(0, 120), dueAt: date.toISOString(),
       pickupId: !local && manual ? undefined : agent.pickup?.id,
       ...(offerDraft && new FormData(e.currentTarget).has('privateDraft') && { privateDraft: true }),
+      ...(watching && { watch: true }),
       ...(task && { expectedTask: task.expected }),
       ...(!priority && { searchIn, questionSources: task && searchIn
         ? undefined : props.sources.map(({ kind, id }) => ({ kind, id })) }),
@@ -103,6 +111,7 @@ export default function QuestionAssignment(props: Props) {
   }
 
   function reset() {
+    change(false);
     track(undefined);
     setUncertain(false);
     schedule(tomorrow());
@@ -113,7 +122,8 @@ export default function QuestionAssignment(props: Props) {
     className={local ? 'mt-4 focus:outline-none' : 'my-3 rounded-xl border border-set-border p-3 focus:outline-none'}>
     <div className="flex flex-wrap items-baseline justify-between gap-x-3">
       <h3 className="font-semibold">{attempt.agent.name}</h3>
-      {item && !history.offline && <p role="status"><WorkState state={item.state} pickup={item.pickup} backgroundRun={item.backgroundRun}/></p>}
+      {item && !history.offline && <p role="status"><WorkState state={item.state} pickup={item.pickup} backgroundRun={item.backgroundRun}
+        watching={item.watching} watchStopped={item.watchStopped} watchUpdate={item.watchUpdate}/></p>}
     </div>
     {!priority && <p className="mt-1 text-set-dim">{attempt.payload.summary}</p>}
     {busy ? <p role="status">Assigning…</p> : <>
@@ -154,11 +164,15 @@ export default function QuestionAssignment(props: Props) {
     </label>}
     {local ? <>
       {children}
+      {watchPickup && <div className="mt-3">
+        <TaskFrequency watching={watching} matches={!!searchIn} disabled={loading} change={updates => { warn(''); change(updates); }}/>
+      </div>}
       {offerDraft && !!instructions && <DraftChoice key={agent.pickup?.id} spaceId={spaceId} disabled={loading}/>}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <span className="text-set-dim">{priority ? 'Up to 3 tasks · Earliest due first' : 'Runs in SET without AI'}</span>
         <button type="submit" className="set-btn-primary inline-flex min-h-11 items-center gap-2" disabled={!ready}>
-          {priority ? <><ListOrdered size={16} aria-hidden/> {priorities.label}</> : <><Search size={16} aria-hidden/> Find passages</>}
+          {priority ? <><ListOrdered size={16} aria-hidden/> {watching ? 'Watch priorities' : priorities.label}</>
+            : <><Search size={16} aria-hidden/> {watching ? 'Watch search' : 'Find passages'}</>}
         </button>
       </div>
       {priority && agent && <p className="mt-1 text-set-dim">{agent.native ? 'No AI needed.' : agent.name + ' runs in SET without AI.'} Also saved in Inbox.</p>}
@@ -188,7 +202,10 @@ export default function QuestionAssignment(props: Props) {
     </>}
     {stale && task && <p role="alert">The task or connection changed.{' '}
       <button type="button" className={action} onClick={task.refresh}>Refresh My Tasks</button></p>}
-    {failure && <p role="alert">{failure} <button type="button" className={action} onClick={reload}>Recheck access</button></p>}
+    {failure && <p role="alert">{failure}{' '}
+      {watching && <><Link className={action} to={'/app/space/' + spaceId + '/inbox?view=agents&filter=watching'}>Open Watching</Link>{' '}</>}
+      <button type="button" className={action} onClick={reload}>Recheck access</button>
+    </p>}
     </form>
   </>;
 }

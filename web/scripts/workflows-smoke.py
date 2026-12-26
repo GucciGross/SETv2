@@ -135,7 +135,8 @@ def exercise(browser, width, fixture):
                     checked.append(dict(kind=kind, id=source, approved=source == motor))
                 else:
                     checked.append(dict(kind=kind, id=source, readySources=state['ready']))
-            return route.fulfill(json=dict(copilot='workspace', clients=['Lab assistant'], assignees=agents, mcp='enabled', sources=checked, practice=True))
+            return route.fulfill(json=dict(copilot='workspace', clients=['Lab assistant'], assignees=agents, mcp='enabled',
+                sources=checked, practice=True, localSearch=dict(canConnect=True, agents=[])))
         return route.fulfill(json=dict(user=dict(id='member', name='Casey', email='member@example.invalid',
             onboarding=dict(welcomed=True)), spaces=[dict(id=space, name='Robotics lab', role='viewer', kind='team',
             permissions=['mcpUse'] if state.get('authorized') else [])], settings=dict(surfaces=dict(paths=True)), pages=pages,
@@ -227,7 +228,21 @@ def exercise(browser, width, fixture):
         state['blocked'] = False
         button('Retry').click()
         expect(main).to_contain_text('Lab assistant')
+        button('Search text').click()
+        field = main.get_by_role('searchbox', name='Search selected sources')
+        field.fill('wheel alignment')
+        button('Watch matches').press('Enter')
+        expect(button('Connect and watch')).to_be_enabled()
+        button('Remove Bench test notes').click()
+        expect(button('Run once')).to_have_attribute('aria-pressed', 'true')
+        expect(field).to_have_value('wheel alignment')
+        button('Bench test notes').click()
+        expect(main).to_contain_text('3 of 5 selected')
+        expect(button('Connect and find')).to_be_enabled()
+        expect(field).to_have_value('wheel alignment')
+        assert not sent and not writes and 'wheel' not in page.url
         button('Quiz me').click()
+        expect(main.get_by_role('searchbox', name='Keywords')).to_have_value('')
         button('Start practice').press('Enter')
         game = page.get_by_role('dialog', name='Quick practice')
         game.get_by_role('button', name='Show word').click()
@@ -239,6 +254,8 @@ def exercise(browser, width, fixture):
         button('Ask a question').click()
         expect(main.get_by_role('textbox', name='What should the agent look for?', exact=False)).to_have_value(
             'Which checks changed before the next build?')
+        # The changed selection invalidated the earlier source check.
+        button('Check sources and access').press('Enter')
         expect(main).to_contain_text('Lab assistant')
         shot('ask')
         main.get_by_text('Preview prompt', exact=True).click()
