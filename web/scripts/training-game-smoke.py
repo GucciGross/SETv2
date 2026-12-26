@@ -29,6 +29,7 @@ def exercise(browser, case, mobile):
     page.route_web_socket('**/*', lambda socket: None)
     editor = case not in ('viewer', 'cards-viewer')
     imports, builds, launches, errors = [], [], [], []
+    offline = True
     page.on('pageerror', lambda error: errors.append(str(error)))
     activity = {'id': game, 'spaceId': space, 'title': 'Library handover game', 'canEdit': True,
                 'draftRevision': 1, 'publishedRevision': None, 'hasUnpublishedChanges': True,
@@ -43,10 +44,23 @@ def exercise(browser, case, mobile):
         if url.path == '/api/notebooks/' + course:
             return route.fulfill(json={'notebook': {'id': course, 'space_id': space, 'title': 'Library'},
                                        'sources': [{'id': lesson, 'name': 'Return desk', 'status': 'ready'}]})
+        if case == 'cards-agent' and url.path == api + '/mcp/mine/handoffs':
+            assert req.method == 'GET' and parse_qs(url.query) == {'requestId': [game]}
+            if offline:
+                return route.fulfill(status=503, json={'error': 'Offline'})
+            return route.fulfill(json={'items': [
+                {'requestId': game, 'state': 'completed', 'backgroundRun': True, 'searchIn': 'workspace',
+                 'reply': 'Untrusted reply', 'results': {'tool': 'find_passages', 'hits': [
+                     {'kind': 'page', 'id': lesson, 'changed': True},
+                     {'kind': 'notebook', 'id': course, 'sourceId': lesson,
+                      'title': 'Library', 'source': 'Return desk', 'excerpt': 'Untrusted excerpt'},
+                 ]}},
+            ]})
         if url.path == api + '/h5p/card-source':
             assert editor and parse_qs(url.query) == {'kind': ['notebook'], 'id': [course], 'sourceId': [lesson]}
             return route.fulfill(json={'origin': {'title': 'Return desk', 'revision': 'a' * 64}, 'excerpt': steps,
-                                       'cards': [{'question': 'Where?', 'answer': 'At the desk.'}]})
+                                       'cards': [{'question': 'Where?', 'answer': 'At the desk.'},
+                                                 {'question': 'Count the loan _____.', 'answer': 'Count the loan kits.'}]})
         if req.method == 'POST' and editor:
             if url.path == api + '/h5p/from-source':
                 builds.append(req.post_data_json)
@@ -105,6 +119,25 @@ def exercise(browser, case, mobile):
         })
 
     page.route('**/*', transport)
+    if case == 'cards-agent':
+        page.goto(base + root + '/h5p?fromReply=' + game, wait_until='domcontentloaded', timeout=60000)
+        retry = page.get_by_role('alert').filter(has_text='original search').get_by_role('button', name='Retry')
+        expect(retry).to_be_visible(timeout=60000)
+        offline = False
+        retry.click()
+        form = page.get_by_role('form', name='Make recall cards')
+        expect(form.get_by_role('combobox', name='Source', exact=True).get_by_role('option')).to_have_count(1)
+        expect(form.get_by_role('textbox', name='Answer 1', exact=True)).to_have_value('At the desk.')
+        expect(form).not_to_contain_text('Untrusted')
+        form.get_by_role('textbox', name='Answer 1', exact=True).fill('The main desk.')
+        back = page.get_by_role('link', name='Back to agent work')
+        page.once('dialog', lambda dialog: dialog.dismiss())
+        back.press('Enter')
+        expect(form.get_by_role('textbox', name='Answer 1', exact=True)).to_have_value('The main desk.')
+        expect(back).to_have_attribute('href', root + '/inbox?view=agents&requestId=' + game)
+        assert not errors and not builds, (errors, builds)
+        page.close()
+        return
     if case.startswith('cards'):
         page.goto(base + root + '/notebook/' + course, wait_until='domcontentloaded', timeout=60000)
         page.get_by_role('button', name='Interactive', exact=True).press('Enter')
@@ -115,21 +148,48 @@ def exercise(browser, case, mobile):
         else:
             create.press('Enter')
             form = page.get_by_role('form', name='Make recall cards')
-            answer = form.get_by_label('Answer 1')
+            front = form.get_by_role('button', name='Show answer', exact=True)
+            back = form.get_by_role('button', name='Show question', exact=True)
+            expect(front).to_contain_text('Where?')
+            front.press('Enter')
+            expect(back).to_contain_text('At the desk.')
+            form.get_by_role('button', name='Next card').press('Enter')
+            expect(front).to_contain_text('Count the loan _____.')
+            form.get_by_role('button', name='Remove card 2').click()
+            expect(front).to_contain_text('Where?')
+            form.get_by_role('button', name='Undo remove').click()
+            expect(front).to_contain_text('Count the loan _____.')
+            form.get_by_role('button', name='Add card').click()
+            expect(form.get_by_label('Question 3')).to_be_focused()
+            form.get_by_role('combobox', name='Go to card').select_option('0')
+            form.get_by_role('button', name='Finish card 3').click()
+            form.get_by_role('button', name='Remove card 3').click()
+            form.get_by_role('button', name='Previous card').click()
+            answer = form.get_by_role('textbox', name='Answer 1', exact=True)
             answer.fill('Check the log first.')
+            expect(back).to_contain_text('Check the log first.')
+            page.once('dialog', lambda dialog: dialog.dismiss())
+            page.get_by_role('group', name='Notebook sections').get_by_role('button', name='Sources').click()
+            expect(answer).to_have_value('Check the log first.')
             save = form.get_by_role('button', name='Save and preview cards')
             save.click()
             expect(form.get_by_role('alert')).to_contain_text('Repair bundled libraries')
             form.get_by_role('button', name='Refresh excerpt').press('Enter')
             expect(save).to_be_enabled()
+            expect(form.locator('blockquote')).to_be_visible()
             expect(answer).to_have_value('Check the log first.')
             save.press('Enter')
             expect(form.get_by_role('alert')).to_contain_text('Retry this save')
+            expect(form.get_by_role('alert')).to_be_focused()
+            expect(form.get_by_role('alert').get_by_role('button', name='Retry save')).to_be_in_viewport()
+            expect(answer).to_be_disabled()
             expect(answer).to_have_value('Check the log first.')
             assert form.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
             form.get_by_role('button', name='Retry save').press('Enter')
             expect(page).to_have_url(base + studio)
             assert len(builds) == 3 and builds[0] == builds[1] == builds[2]
+            assert builds[0]['cards'] == [dict(question='Where?', answer='Check the log first.'),
+                                          dict(question='Count the loan _____.', answer='Count the loan kits.')]
             assert builds[0]['source'] == {'kind': 'notebook', 'id': course, 'sourceId': lesson}
         assert not errors, errors
         page.close()
@@ -229,7 +289,7 @@ with sync_playwright() as p:
     for engine in [p.chromium, p.webkit]:
         executable = os.environ.get('SET_BROWSER_EXECUTABLE') if engine.name == 'chromium' else None
         browser = engine.launch(executable_path=executable)
-        for scenario in ('auto', 'roleplay', 'mistake', 'skip', 'retry', 'viewer', 'cards', 'cards-viewer'):
+        for scenario in ('auto', 'roleplay', 'mistake', 'skip', 'retry', 'viewer', 'cards', 'cards-viewer', 'cards-agent'):
             exercise(browser, scenario, engine.name == 'webkit')
         browser.close()
         print('PASS', engine.name, 'training game chooser, editable automatic recall, draft preview, opt-out, retry and roles')

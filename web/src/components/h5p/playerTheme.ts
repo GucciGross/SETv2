@@ -17,7 +17,7 @@ type PlayerWindow = Window & {
 };
 
 /** Presentation only. Never rewrite activity content, event handlers or exports. */
-export function themePlayer(frame: HTMLIFrameElement, doc: Document) {
+export function themePlayer(frame: HTMLIFrameElement, doc: Document, recallCards = false) {
   const contents = (doc.defaultView as PlayerWindow | null)?.H5PIntegration?.contents;
   const game = supported.get(Object.values(contents ?? {})[0]?.library ?? '');
   const root = doc.documentElement;
@@ -36,6 +36,7 @@ export function themePlayer(frame: HTMLIFrameElement, doc: Document) {
   const theme = new MutationObserver(sync);
   theme.observe(parent, { attributes: true, attributeFilter: ['class'] });
   root.dataset.setGame = game;
+  if (game === 'cards' && recallCards) root.dataset.setRecall = 'true';
   const style = doc.createElement('style');
   style.textContent = css;
   doc.head.append(style);
@@ -63,6 +64,7 @@ export function themePlayer(frame: HTMLIFrameElement, doc: Document) {
     cancelAnimationFrame(resizeFrame);
     style.remove();
     delete root.dataset.setGame;
+    delete root.dataset.setRecall;
     frame.style.removeProperty('height');
     frame.style.removeProperty('min-height');
   };

@@ -7,12 +7,17 @@ import '../components/h5p/activityTabs.css';
 import H5PFrame from '../components/h5p/H5PFrame';
 import AuthorReview from '../components/h5p/AuthorReview';
 import H5PNativeEditor from '../components/h5p/H5PNativeEditor';
+import ReplyCards from '../components/h5p/ReplyCards';
 import StudioLibrary, { LoadError } from '../components/h5p/StudioLibrary';
 import { useApiResource } from '../lib/useApiResource';
 import { activityApi, downloadActivity, studioPath, type H5PActivity } from '../components/h5p/api';
 
 export default function H5PStudioView() {
   const { spaceId, activityId } = useParams();
+  const [params] = useSearchParams();
+  const request = params.get('fromReply');
+  if (!activityId && spaceId && request !== null)
+    return <ReplyCards key={spaceId + request} spaceId={spaceId} request={request}/>;
   return spaceId ? activityId ? <ActivityWorkspace key={activityId} spaceId={spaceId} id={activityId} /> : <StudioLibrary key={spaceId} spaceId={spaceId} /> : null;
 }
 function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
@@ -41,12 +46,12 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
   const act = async (operation: () => Promise<void>) => { setBusy(true); setError(''); setNotice(''); try { await operation(); } catch (reason: any) { setError(reason.message); } finally { setBusy(false); } };
   if (!activity) return <div className="p-6">{initial.error ? <LoadError label="this activity" retry={initial.reload} /> : <p role="status">Loading activity…</p>}<Link className="set-btn inline-block mt-3" to={studioPath(spaceId)}>Back to Studio</Link></div>;
   const publish = (value: boolean) => void act(async () => { const result = await api.post(activityApi(id, value ? '/publish' : '/unpublish'), { expectedRevision: activity.draftRevision }); setActivity(result.activity); setNotice(value ? 'Published. Learners can now open this revision.' : 'Unpublished. Previous launches have been revoked.'); });
-  return <main className="h-full overflow-y-auto p-4 md:p-6 min-w-0">
+  return <section aria-labelledby="studio-activity" className="h-full overflow-y-auto p-4 md:p-6 min-w-0">
     <div className="max-w-6xl mx-auto">
       <Link className="text-xs text-set-dim inline-flex gap-1 items-center mb-4" to={studioPath(spaceId)}><ArrowLeft size={13} />H5P Studio</Link>
       <header className="flex justify-between gap-4 flex-wrap mb-4">
         <div className="min-w-0">
-          <h1 className="set-display text-[1.875rem] sm:text-4xl break-words">{activity.title}</h1>
+          <h1 id="studio-activity" className="set-display text-[1.875rem] sm:text-4xl break-words">{activity.title}</h1>
           {activity.canEdit && <p className="text-xs text-set-dim mt-1">
             {activity.library ?? 'New activity'} · {activity.archived ? 'Archived' : activity.publishedRevision ? `Published revision ${activity.publishedRevision}` : 'Unpublished'}
             {dirty ? ' · Unsaved changes' : ` · Draft ${activity.draftRevision}`}
@@ -116,5 +121,5 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
         </section>}
       </> : <div className="set-card p-6 text-sm text-set-dim">This activity is archived. Restore it to edit, export or resume learner access.</div>}
     </div>
-  </main>;
+  </section>;
 }

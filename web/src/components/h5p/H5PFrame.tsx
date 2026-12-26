@@ -1,14 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useApp } from '../../stores/app';
+import { useHomeScene } from '../scenery/Landscape';
 import { themePlayer } from './playerTheme';
 import { api } from '../../lib/api';
 import { activityApi, type H5PActivity } from './api';
 
-type Launch = { url: string; nonce: string; expiresAt: string };
+type Launch = { url: string; nonce: string; expiresAt: string; recallCards?: boolean };
 /** Each instance has its own document, scoped launch grant and message source. */
 export default function H5PFrame({ activity, mode, onSaved, onDirty, onProgress }: {
   activity: H5PActivity; mode: 'edit' | 'preview' | 'play';
   onSaved?: (activity: H5PActivity) => void; onDirty?: (dirty: boolean) => void; onProgress?: () => void;
 }) {
+  const userId = useApp(s => s.user?.id);
+  const { scene } = useHomeScene(userId ?? '', activity.spaceId);
   const frame = useRef<HTMLIFrameElement>(null);
   const cleanupTheme = useRef<() => void>();
   const [launch, setLaunch] = useState<Launch | null>(null);
@@ -60,7 +64,7 @@ export default function H5PFrame({ activity, mode, onSaved, onDirty, onProgress 
       if (!document || document.URL === 'about:blank') return;
       if (document.documentElement.dataset.setH5p === 'true') {
         cleanupTheme.current?.();
-        if (mode !== 'edit' && frame.current) cleanupTheme.current = themePlayer(frame.current, document);
+        if (mode !== 'edit' && frame.current) cleanupTheme.current = themePlayer(frame.current, document, !!launch?.recallCards && scene !== 'off');
         return;
       }
       if (document.contentType.includes('json')) {

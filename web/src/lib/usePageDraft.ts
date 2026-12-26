@@ -180,22 +180,27 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
 
   // The router supports a single blocker. A private note belongs to a step,
   // so it must also guard changing the query on this same page.
+  const cardWarning = useRef('');
   const noteGuard = useRef<(() => Promise<boolean>) | null>(null);
   const blocker = useBlocker(useCallback<BlockerFunction>(({ currentLocation, nextLocation }) =>
-    !!noteGuard.current || (currentLocation.pathname !== nextLocation.pathname && pending(draft.current)), []));
+    !!noteGuard.current || (currentLocation.pathname !== nextLocation.pathname && (!!cardWarning.current || pending(draft.current))), []));
   const asking = useRef(false);
   useEffect(() => {
     if (blocker.state !== 'blocked' || asking.current) return;
+    const proceed = () => {
+      if (cardWarning.current && !confirm(cardWarning.current)) blocker.reset();
+      else blocker.proceed();
+    };
     const leavePage = () => {
       draft.current.flush?.();
       saveTitle();
-      if (!pending(draft.current)) { blocker.proceed(); return; }
+      if (!pending(draft.current)) { proceed(); return; }
       if (!draft.current.problem) return; // proceed once the pending write succeeds
       asking.current = true;
       void confirmDialog({ title: 'Leave without saving?', body: 'Your unsaved changes will be lost.',
         confirmLabel: 'Leave without saving', cancelLabel: 'Keep editing', danger: true }).then(leave => {
         asking.current = false;
-        if (leave) blocker.proceed();
+        if (leave) proceed();
         else blocker.reset();
       });
     };
@@ -229,5 +234,5 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
   }
 
   return { page, title, load, loadFailed, changeTitle, saveTitle, onTyping, saveMarkdown, updateLesson,
-    status, retry, loadLatest, downloadDraft, noteGuard };
+    status, retry, loadLatest, downloadDraft, noteGuard, cardWarning };
 }

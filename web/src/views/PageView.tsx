@@ -509,7 +509,7 @@ function PageContent() {
   const [progressRevision, setProgressRevision] = useState(0);
   const [editingText, setEditingText] = useState(false);
   const { page, title, load, loadFailed, changeTitle, saveTitle, onTyping, saveMarkdown,
-    status, retry, loadLatest, downloadDraft, updateLesson, noteGuard } = usePageDraft(pageId, spaceId);
+    status, retry, loadLatest, downloadDraft, updateLesson, noteGuard, cardWarning } = usePageDraft(pageId, spaceId);
   const currentPage = page && !loadFailed && !page.superseded && !page.workingCopy &&
     page.id === pageId && page.space_id === spaceId ? page : undefined;
   useRememberVisit(spaceId, 'page', currentPage?.id);
@@ -708,7 +708,7 @@ function PageContent() {
               </div>
             </details>
           )}
-          {spaceId && <H5PCollection spaceId={spaceId} placement={{ kind: 'page', id: page.id }} />}
+          {spaceId && <H5PCollection leaveWarning={cardWarning} spaceId={spaceId} placement={{ kind: 'page', id: page.id }} />}
           <Comments pageId={page.id} canEdit={editor || !!space?.permissions?.includes('comment')}
             moderate={space?.role === 'owner' || !!space?.permissions?.includes('moderate')} />
         </div>

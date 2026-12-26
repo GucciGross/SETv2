@@ -54,7 +54,7 @@ export default function StudioLibrary({ spaceId }: { spaceId: string }) {
     }
   }
 
-  return <main className="h-full min-w-0 overflow-y-auto p-4 md:p-7" aria-label="H5P Studio">
+  return <section className="h-full min-w-0 overflow-y-auto p-4 md:p-7" aria-label="H5P Studio">
     <div className="mx-auto max-w-6xl">
       <header className="mb-5 flex flex-wrap items-start justify-between gap-4">
         <h1 className="set-display flex items-center gap-3 text-3xl sm:text-4xl"><Puzzle className="text-set-accent" aria-hidden />H5P Studio</h1>
@@ -140,5 +140,5 @@ export default function StudioLibrary({ spaceId }: { spaceId: string }) {
         })}</div>
       </>}
     </div>
-  </main>;
+  </section>;
 }

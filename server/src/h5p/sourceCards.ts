@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { pool } from '../db.js';
 import { allowEdit, collectionEditDenied } from '../spaces/resource-rules.js';
 import { StudioError } from './domain.js';
+import { key, missingWord, plain, sourceLines } from './lessonLines.js';
 import { spaceRole } from './service.js';
 
 const id = z.string().uuid();
@@ -49,12 +50,54 @@ export async function readCardSource(space: string, user: string, source: Source
   return { origin, excerpt, truncated: body.length > 20000 };
 }
 
-export function suggestCards(title: string, excerpt: string) {
-  const pairs = [...excerpt.matchAll(/^Q:[ \t]*([^\r\n]+)\r?\n(?:[ \t]*\r?\n)*A:[ \t]*([^\r\n]+)/gim)]
+const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
+type Card = SourceCards['cards'][number];
+
+// Exclude a trailing fragment from a bounded read, including partial Q&A
+// lines. The source revision still covers the complete saved document.
+function completeText(excerpt: string, truncated: boolean) {
+  if (!truncated) return excerpt;
+  const end = [...excerpt.matchAll(/\n|[.!?。！？](?=\s|$)/gu)].at(-1);
+  return end ? excerpt.slice(0, end.index! + 1) : '';
+}
+
+export function suggestCards(title: string, excerpt: string, truncated = false): Card[] {
+  const lines = sourceLines(completeText(excerpt, truncated));
+  const pairs = [...lines.join('\n').matchAll(/^Q:[ \t]*([^\r\n]+)\r?\n(?:[ \t]*\r?\n)*A:[ \t]*([^\r\n]+)/gim)]
     .map(([, q, a]) => ({ question: q.trim(), answer: a.trim() }))
     .filter(({ question, answer }) => question && answer && question.length <= 500 && answer.length <= 1000);
   if (pairs.length) return pairs.slice(0, 12);
-  const lines = excerpt.split(/\r?\n/).map(line => line.trim()).filter(line => line && !/^(?:#|!\[)/.test(line));
-  const answer = lines.find(line => line.length <= 1000) ?? '';
-  return [{ question: 'What do you remember about “' + (title || 'this source') + '”?', answer }];
+
+  // A complete sentence is both the cue and the answer. Never supply a
+  // different fact, infer a step order or choose between conflicting answers.
+  const candidates = new Map<string, Card | null>();
+  let first = '';
+  let section = '';
+  for (const line of lines) {
+    if (/^\s*#{1,6}\s/.test(line)) {
+      const heading = plain(line);
+      section = heading.length <= 120 && key(heading) !== key(title) ? heading : '';
+      continue;
+    }
+    if (/^\s*(?:[QA]:|!\[|@\[|---|===)/i.test(line)) continue;
+    const text = plain(line);
+    if (!text || key(text) === key(title) || /https?:\/\/|www\.|[<>@{}|]/i.test(text)) continue;
+    for (const { segment } of sentences.segment(text)) {
+      const answer = segment.trim();
+      if (!/[\p{L}\p{N}]/u.test(answer) || answer.length > 1000) continue;
+      first ||= answer;
+      if (/[?？]$/.test(answer)) continue;
+      const gap = missingWord(answer);
+      if (!gap || /^(?:without|unless|cannot|except|avoid|stop|none|don’t|don't)$/i.test(gap.word)) continue;
+      const cue = gap.before + '_____' + gap.after;
+      const question = section && !section.toLowerCase().includes(gap.word.toLowerCase()) ? section + '\n' + cue : cue;
+      const id = key(question);
+      const prior = candidates.get(id);
+      if (prior === undefined) candidates.set(id, { question, answer });
+      else if (prior && key(prior.answer) !== key(answer)) candidates.set(id, null);
+    }
+  }
+  const cards = [...candidates.values()].filter(card => card !== null).slice(0, 12);
+  if (cards.length) return cards;
+  return [{ question: 'What do you remember about “' + (title || 'this source') + '”?', answer: first }];
 }

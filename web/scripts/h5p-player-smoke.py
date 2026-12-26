@@ -13,8 +13,10 @@ space = '10000000-0000-4000-8000-000000000001'
 game = '40000000-0000-4000-8000-000000000001'
 endpoint = f'/api/h5p/activities/{game}'
 sequence = 'H5P.SortParagraphs 0.11'
+cards = 'H5P.Dialogcards 1.9'
 fixture = """<!doctype html>
 <html data-set-h5p="true"><body><div class="h5p-content"><div class="h5p-container">
+<div class="h5p-dialogcards"><div class="h5p-dialogcards-card-content">Test</div></div>
 <button class="h5p-question-check-answer h5p-question-button">Check</button>
 </div></div>
 <script>
@@ -45,6 +47,7 @@ def exercise(browser, mobile, role, library):
         if url.path == endpoint + '/launch' and req.method == 'POST':
             launches.append(req.post_data_json)
             return route.fulfill(json={'url': '/api/fixture-frame', 'nonce': 'fixture-only',
+                                       'recallCards': library == cards and not editor,
                                        'expiresAt': (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()})
         if req.method != 'GET':
             errors.append((req.method, url.path))
@@ -87,7 +90,8 @@ def exercise(browser, mobile, role, library):
     page.goto(base + f'/app/space/{space}/h5p/{game}?preview=1', wait_until='domcontentloaded', timeout=60000)
     heading = page.get_by_role('heading', name='Desk handover')
     expect(heading).to_be_visible(timeout=60000)
-    studio = heading.locator('xpath=ancestor::main[1]')
+    studio = page.get_by_role('region', name='Desk handover', exact=True)
+    expect(page.get_by_role('main')).to_have_count(1)
     preview = studio.get_by_role('button', name='Preview draft')
     edit = studio.get_by_role('button', name='Edit', exact=True)
     publish = studio.get_by_role('button', name='Publish saved draft')
@@ -126,6 +130,14 @@ def exercise(browser, mobile, role, library):
     for document in (studio, player.locator('html')):
         assert document.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
 
+    if library == cards:
+        expect(player.locator('html')).to_have_attribute('data-set-game', 'cards')
+        expect(player.locator('[data-set-recall]')).to_have_count(int(not editor))
+        if not editor:
+            face = player.locator('.h5p-dialogcards-card-content')
+            expect(face).to_have_css('background-color', 'rgb(255, 241, 214)')
+            face.evaluate("el => el.classList.add('h5p-dialogcards-turned')")
+            expect(face).to_have_css('background-color', 'rgb(21, 30, 53)')
     for light in (True, False):
         page.evaluate("value => document.documentElement.classList.toggle('light', value)", light)
         if library == sequence:
@@ -135,7 +147,7 @@ def exercise(browser, mobile, role, library):
               const text = el => getComputedStyle(el).getPropertyValue('--set-text').trim();
               return !!text(root) && text(root) === text(document.documentElement);
             }""", timeout=5000)
-        else:
+        elif library != cards:
             expect(player.locator('[data-set-game]')).to_have_count(0)
         expect(check).to_have_attribute('data-checked', 'yes')
     if editor:
@@ -165,7 +177,8 @@ with sync_playwright() as p:
     for engine in [p.chromium, p.webkit]:
         executable = os.environ.get('SET_BROWSER_EXECUTABLE') if engine.name == 'chromium' else None
         browser = engine.launch(executable_path=executable)
-        for role, library in [('editor', sequence), ('viewer', sequence), ('viewer', 'H5P.Unknown 1.0')]:
+        for role, library in [('editor', sequence), ('viewer', sequence), ('viewer', 'H5P.Unknown 1.0'),
+                              ('editor', cards), ('viewer', cards)]:
             exercise(browser, engine.name == 'webkit', role, library)
         browser.close()
         print('PASS', engine.name, 'Studio preview, published player, theme changes, phone width and unknown libraries')

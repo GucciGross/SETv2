@@ -39,6 +39,7 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
   useRememberVisit(spaceId, 'notebook', !unavailable && !isRunNotebook(notebook) ? notebook?.id : undefined);
   const request = useRef<AbortController>();
   const [sources, setSources] = useState<any[]>([]);
+  const cardWarning = useRef('');
   const [requestedTab, setTab] = useState<'sources' | 'chunks' | 'chat' | 'views' | 'study' | 'h5p'>('sources');
   const tab = requestedTab === 'chat' && !access.chat ? 'sources' : requestedTab;
   const [selectedSource, setSelectedSource] = useState<string | null>(null);
@@ -165,7 +166,7 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
       <div className="p-3 sm:p-4 border-b border-set-border">
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <div className="min-w-0 flex-1">
-            <NotebookDetails notebook={notebook} canEdit={access.notebooks} onSaved={saved => {
+            <NotebookDetails cardWarning={cardWarning} notebook={notebook} canEdit={access.notebooks} onSaved={saved => {
               request.current?.abort();
               request.current = undefined;
               setNotebook(saved);
@@ -200,7 +201,9 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
               key={t.id}
               aria-pressed={tab === t.id}
               className="set-format-button relative shrink-0 flex items-center gap-2 min-h-11 px-3 rounded-lg text-sm font-medium text-set-dim hover:text-set-text aria-pressed:text-set-accent"
-              onClick={() => setTab(t.id)}
+              onClick={() => {
+                if (t.id !== tab && (!cardWarning.current || confirm(cardWarning.current))) setTab(t.id);
+              }}
             >
               {t.icon} {t.label}
             </button>
@@ -291,7 +294,7 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
         </div>}
         {tab === 'views' && <KnowledgeViews notebookId={nbId!} spaceId={spaceId!} />}
         {tab === 'h5p' && <div className="h-full overflow-y-auto px-4 pb-8 max-w-4xl mx-auto">
-          <H5PCollection spaceId={spaceId} placement={{ kind: 'notebook', id: nbId }} sources={sources} />
+          <H5PCollection leaveWarning={cardWarning} spaceId={spaceId} placement={{ kind: 'notebook', id: nbId }} sources={sources} />
         </div>}
         {tab === 'study' && <div className="h-full overflow-y-auto"><StudyGenerator canGenerate={access.generate} notebookId={nbId} spaceId={spaceId} /></div>}
       </div>

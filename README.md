@@ -103,7 +103,7 @@ The course ZIP includes formatted lessons, notes, recall questions and copies of
 
 These are the seven formats SET can build from a path. [H5P Studio](docs/H5P_STUDIO.md) also supports manual authoring, package import and export, and publishing revisions. Editors and authorized agents can build games from existing paths.
 
-To start from a saved page or a notebook, choose [Make recall cards](docs/H5P_STUDIO.md#recall-cards-from-a-page-or-notebook) under **Interactive activities**. Review the questions and answers, play the saved draft, then publish and attach it to a path.
+Choose [Make recall cards](docs/H5P_STUDIO.md#recall-cards-from-a-page-or-notebook) on a saved page, in a notebook or in a **Find passages** reply. Pick one source, check both sides and edit the cards. Play the saved draft before you publish and attach it to a path.
 
 ### Practice over time
 

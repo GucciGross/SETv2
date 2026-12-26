@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type MutableRefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { Play, Puzzle, ExternalLink, X } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -11,12 +11,12 @@ import { useActivitySearch } from './useActivitySearch';
 import H5PFrame from './H5PFrame';
 
 /** Reuse the same activity in a page, notebook or path without copying its content. */
-type CollectionProps = { spaceId: string; placement: Placement; sources?: NotebookSource[] };
+type CollectionProps = { spaceId: string; placement: Placement; sources?: NotebookSource[]; leaveWarning?: MutableRefObject<string> };
 export default function H5PCollection(props: CollectionProps) {
   return <Collection key={props.spaceId + ':' + placementQuery(props.placement)} {...props} />;
 }
 
-function Collection({ spaceId, placement, sources }: CollectionProps) {
+function Collection({ spaceId, placement, sources, leaveWarning }: CollectionProps) {
   const heading = useId();
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const [building, setBuilding] = useState(false);
@@ -25,6 +25,7 @@ function Collection({ spaceId, placement, sources }: CollectionProps) {
   const [open, setOpen] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
   const list = useApiResource<ActivityList>(`/spaces/${spaceId}/h5p/activities?${placementQuery(placement)}&offset=${offset}`);
+  const makingCards = building && placement.kind !== 'path';
   const data = list.error ? undefined : list.data;
   const options = useActivitySearch(spaceId, picker && !!data?.canEdit, search);
   const choices = options.data?.activities ?? [];
@@ -36,8 +37,8 @@ function Collection({ spaceId, placement, sources }: CollectionProps) {
   const act = async (operation: () => Promise<void>) => { setBusy(true); setError(''); try { await operation(); } catch (reason: any) { setError(reason.message); } finally { setBusy(false); } };
   return <section aria-labelledby={heading} className="mt-6 border-t border-set-border pt-4 min-w-0">
     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-      <h2 id={heading} className="text-sm font-semibold flex items-center gap-2"><Puzzle size={16} /> Interactive activities</h2>
-      {data?.canEdit && <div className="flex flex-wrap gap-2">
+      <h2 id={heading} className="text-sm font-semibold flex items-center gap-2"><Puzzle size={16} /> {makingCards ? 'Make recall cards' : 'Interactive activities'}</h2>
+      {data?.canEdit && !makingCards && <div className="flex flex-wrap gap-2">
         <button type="button" aria-expanded={building} className="set-btn min-h-11 text-sm" disabled={busy}
           onClick={() => { setPicker(false); setBuilding(!building); }}>{placement.kind === 'path' ? 'Make a game' : 'Make recall cards'}</button>
         <button type="button" className="set-btn min-h-11 text-sm" disabled={busy} aria-expanded={picker}
@@ -49,7 +50,7 @@ function Collection({ spaceId, placement, sources }: CollectionProps) {
       <button type="button" className="ml-2 min-h-11 underline" onClick={list.reload}>Retry</button></p>}
     {error && <p role="alert" className="mb-2 break-words text-sm text-set-warn">{error}</p>}
     {building && data?.canEdit && placement.kind === 'path' && <GameBuilder key={placement.id} spaceId={spaceId} pathId={placement.id} onCancel={() => setBuilding(false)} />}
-    {building && data?.canEdit && placement.kind !== 'path' && <SourceCards key={placement.id} spaceId={spaceId} placement={placement}
+    {makingCards && data?.canEdit && leaveWarning && <SourceCards leaveWarning={leaveWarning} key={placement.id} spaceId={spaceId} placement={placement}
       sources={sources} onCancel={() => setBuilding(false)} />}
     {picker && data?.canEdit && <form className="set-card mb-3 space-y-2 p-3" onSubmit={e => {
       e.preventDefault();

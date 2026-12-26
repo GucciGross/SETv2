@@ -198,6 +198,31 @@ html[data-set-game] .h5p-joubelui-score-bar .h5p-joubelui-score-bar-progress { b
 [data-set-game] .h5p-dialogcards .h5p-dialogcards-card-text-area { font: 500 1.45em/1.28 var(--set-serif); color: var(--ink); }
 [data-set-game] .h5p-dialogcards .h5p-dialogcards-title-inner { font: 500 .95rem var(--set-sans); color: var(--muted); text-align: center; }
 
+/* The sky sits behind the turn button. Leave H5P's measured text area,
+   authored media, imported decks and the portable package alone. */
+@media (forced-colors: none) {
+  html[data-set-recall] .h5p-dialogcards .h5p-dialogcards-card-content:not(:has(img, audio, video)) {
+    --face: #fff1d6;
+    --ink: #412b25;
+    --edge: #c38040;
+    --sky: url('../scenery/guide-day.png');
+    color: var(--ink);
+    background: linear-gradient(to top, transparent 1.75rem, var(--face) 3.75rem),
+      var(--sky) right bottom / max(100%, 17rem) auto no-repeat var(--face);
+    border-color: var(--edge);
+    box-shadow: 0 4px 0 -1px var(--edge), 0 8px 0 -2px color-mix(in srgb, var(--edge), transparent 50%);
+  }
+  html[data-set-recall] .h5p-dialogcards .h5p-dialogcards-card-content.h5p-dialogcards-turned:not(:has(img, audio, video)) {
+    --face: #151e35;
+    --ink: #ffedce;
+    --edge: #7860b5;
+    --sky: url('../scenery/guide-night.png');
+  }
+  html[data-set-recall] .h5p-dialogcards .h5p-dialogcards-turn {
+    box-shadow: 0 0 0 2px var(--face), 0 3px 6px rgb(0 0 0 / .25);
+  }
+}
+
 /* Give the default scenario a route illustration. Keep teacher-supplied
    images, screen transitions, navigation and full-screen sizing intact. */
 html[data-set-game="branching"] body { padding: 0; }

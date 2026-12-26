@@ -12,10 +12,12 @@ Open **H5P Studio** in either shell mode. SET includes 53 reviewed content types
 
 ## Recall cards from a page or notebook
 
-1. On a **saved page**, go to **Interactive activities**. In a notebook, open **Interactive** and choose a ready text source. Select **Make recall cards**.
-2. Review the saved excerpt. SET uses the approved lesson when one is active. It reads up to 20,000 characters and proposes up to twelve pairs from separate `Q:` and `A:` lines, or starts with a short passage. Check both sides, add or remove cards and choose **Save and preview cards**. No model is needed.
+1. Select **Make recall cards** on a saved page, in a notebook’s **Interactive** tab or in a **Find passages** reply. For a search reply, choose one current page or notebook source. SET reads the saved source. The reply itself stays out of the activity.
+2. Select **Show answer** to turn a card over. Edit either side, add or remove cards and choose **Save and preview cards**. This saves a draft that workspace authors can see.
 3. Turn the cards in the preview. Use **Edit** to change the native Dialog Cards activity, then **Save draft** and **Preview draft**. Studio shows authors the original source and revision. Later source edits leave this activity unchanged.
 4. **Publish saved draft** makes it available to workspace members. In **Learning Paths**, use **Activities → Attach existing** on the destination path. An authorized owner can use **Assign** to select learners and set a deadline.
+
+SET uses the approved lesson when one is active. It reads up to 20,000 characters and suggests up to twelve cards without calling a model. Written `Q:` and `A:` pairs take priority. For prose, SET hides a word on the front and shows the complete sentence on the back. For short or unsupported text, write the question or answer yourself.
 
 After a lost reply, use **Retry save** without closing the form. If the source changed, refresh the excerpt and compare it with your retained edits. A blank or scanned source needs readable text. If the Dialog Cards library is missing, ask an owner to repair the bundle in Studio. After a failed media upload, retry the file in the open editor before saving.
 

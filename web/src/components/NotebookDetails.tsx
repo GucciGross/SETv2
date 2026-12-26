@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useBlocker } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useNotebookCatalog } from '../lib/notebookCatalog';
@@ -6,8 +6,8 @@ import { useNotebookCatalog } from '../lib/notebookCatalog';
 type Details = { id: string; space_id: string; title: string; subject_id?: string | null };
 type Change = { title?: string; subjectId?: string | null };
 
-export default function NotebookDetails({ notebook, canEdit, onSaved, children }: {
-  notebook: Details; canEdit: boolean; onSaved: (data: Details) => void; children: ReactNode;
+export default function NotebookDetails({ notebook, canEdit, onSaved, children, cardWarning }: {
+  notebook: Details; canEdit: boolean; onSaved: (data: Details) => void; children: ReactNode; cardWarning: RefObject<string>;
 }) {
   const { topics, allNotebooks } = useNotebookCatalog();
   const subjects = topics.data?.subjects ?? [];
@@ -18,12 +18,12 @@ export default function NotebookDetails({ notebook, canEdit, onSaved, children }
   const writing = useRef(false);
   const saving = state === 'saving';
   const dirty = canEdit && (draft.title !== undefined || draft.subjectId !== undefined);
-  const blocker = useBlocker(dirty || saving);
+  const blocker = useBlocker(() => dirty || saving || !!cardWarning.current);
   useEffect(() => {
     if (blocker.state !== 'blocked' || saving) return;
-    if (dirty) blocker.reset();
+    if (dirty || (cardWarning.current && !confirm(cardWarning.current))) blocker.reset();
     else blocker.proceed();
-  }, [blocker, saving, dirty]);
+  }, [blocker, saving, dirty, cardWarning]);
   useEffect(() => {
     if (!dirty && !saving) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };

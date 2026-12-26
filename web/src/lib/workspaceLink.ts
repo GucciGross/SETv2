@@ -24,6 +24,7 @@ export function workspaceLink(value: unknown): string | null {
     return base + '?source=' + q.get('source');
   if (route.startsWith('/page/') && valid('path') && /^\d{1,8}$/.test(q.get('step') ?? ''))
     return base + '?path=' + q.get('path') + '&step=' + q.get('step');
+  if (route === '/h5p' && valid('fromReply')) return base + '?fromReply=' + q.get('fromReply');
   if (route === '/tasks' && valid('release')) return base + '?release=' + q.get('release');
   if (route === '/paths') {
     if (valid('path') && valid('edition')) return base + '?path=' + q.get('path') + '&edition=' + q.get('edition');

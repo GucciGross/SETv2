@@ -23,6 +23,10 @@ it('keeps the specific workspace, occurrence, release and safe view options', ()
 it('restores an empty agent draft, a reply or its connection without bringing back content or actions', () => {
   const inbox = space + '/inbox?view=agents';
   const settings = space + '/settings?tab=mcp&connect=agents';
+  const cards = space + '/h5p?fromReply=' + page;
+  expect(workspaceLink(cards + '&source=' + path + '&token=ignored#demo')).toBe(cards);
+  expect(workspaceLink(space + '/h5p?fromReply=private')).toBe(space + '/h5p');
+  expect(workspaceLink(space + '/h5p/' + path + '?fromReply=' + page)).toBe(space + '/h5p/' + path);
   for (const route of [inbox, inbox + '&new=1', inbox + '&requestId=' + page, settings, settings + '&assigned=' + path]) {
     expect(workspaceLink(route + '&instructions=private&pickupId=' + page + '&token=ignored#secret')).toBe(route);
   }

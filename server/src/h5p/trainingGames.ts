@@ -4,7 +4,7 @@ import { escapeHtml, saveSchema, StudioError } from './domain.js';
 import { deckParameters } from './from-deck.js';
 import { requireUsableLibrary } from './libraries.js';
 import type { GamePlan } from './gameCoach.js';
-import { lessonText } from '../learning/lessonText.js';
+import { key, missingWord, plain, sourceLines } from './lessonLines.js';
 
 export const trainingActivityTypes = ['auto', 'branching', 'sequence', 'cards', 'blanks', 'quiz', 'roleplay', 'mistake'] as const;
 type Format = typeof trainingActivityTypes[number];
@@ -21,24 +21,7 @@ const labels = {
 
 // Keep source text inert in the H5P HTML fields. No links, files or instructions
 // from a lesson can change the library, placement or publication state.
-function plain(text: string) {
-  return text.replace(/!?\[([^[\]\n]*)\]\([^)\n]*\)/g, '$1').replace(/^\s*(?:#{1,6}|>|[-+])\s+/, '')
-    .replace(/[*`]/g, '').replace(/\s+/g, ' ').trim();
-}
-const key = (text: string) => text.toLowerCase().replace(/[.!?]+$/, '').trim();
 const problem = (message: string): never => { throw new StudioError(422, message); };
-
-function sourceLines(markdown: string | null) {
-  const text = markdown ?? '';
-  // Exclude an incomplete final line when the database read was bounded.
-  const lines = text.split(/\r?\n/);
-  if ([...text].length >= 20001) lines.pop();
-  let inCode = false;
-  return lessonText(lines.join('\n')).split('\n').map(line => {
-    if (/^\s*(```|~~~)/.test(line)) { inCode = !inCode; return ''; }
-    return inCode || /^\s*(?:\/\/|!?\[.*\]:|@\[|<|[|])/.test(line) ? '' : line;
-  });
-}
 
 // Only use explicit order within one lesson. Never turn arbitrary paragraphs,
 // disjoint lists or an unordered set of precautions into a procedure.
@@ -70,16 +53,9 @@ function sentences(lines: string[]) {
 // or allow source text to inject H5P blank, tip or alternative syntax.
 function cloze(line: string) {
   const text = plain(line.replace(/^\s*\d+[.)]\s+/, ''));
-  if (text.length < 20 || text.length > 220 || /[<>{}|@]/.test(text)) return;
-  const words = Array.from(text.matchAll(/\p{L}[\p{L}\p{M}]+/gu));
-  if (words.length < 4) return;
-  const candidate = words.slice(1).filter(([w]) =>
-    w.length >= 4 && w.length <= 24 && !/^(that|this|then|when|from|into|with|should|before|after|your|their|every|always|never|must|have|will|while|only|which|using|them|until|through|about)$/i.test(w)
-    && words.filter(([other]) => key(other) === key(w)).length === 1)
-    .sort(([a], [b]) => b.length - a.length)[0];
-  if (!candidate) return;
-  const start = candidate.index!;
-  const blank = escapeHtml(text.slice(0, start)) + '*' + escapeHtml(candidate[0]) + '*' + escapeHtml(text.slice(start + candidate[0].length));
+  const gap = missingWord(text);
+  if (!gap) return;
+  const blank = escapeHtml(gap.before) + '*' + escapeHtml(gap.word) + '*' + escapeHtml(gap.after);
   return { text, blank };
 }
 

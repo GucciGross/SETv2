@@ -467,7 +467,7 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
   const read = (who, source, status = 200) => api(who, space + '/h5p/card-source?' + new URLSearchParams(source), undefined, status);
   const { page } = await api(editor, '/pages', { spaceId, title: 'Returns desk', markdown: 'Q: Where?\nA: Green tray.' });
   const { notebook } = await api(editor, space + '/notebooks', { title: 'Library' });
-  const { sources } = await api(editor, '/notebooks/' + notebook.id + '/sources', { text: 'Use the green tray.', name: 'Desk notes' });
+  const { sources } = await api(editor, '/notebooks/' + notebook.id + '/sources', { text: 'Use the green tray for holds. Scan the barcode on the book.', name: 'Desk notes' });
   const note = { kind: 'notebook', id: notebook.id, sourceId: sources[0].id };
   const empty = (await api(editor, '/pages', { spaceId, title: 'Empty' })).page;
   await read(editor, { kind: 'page', id: empty.id }, 422);
@@ -479,6 +479,11 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
     await read(viewer, source, 403);
     const review = await read(editor, source);
     assert.match(review.cards[0].answer, /green tray/i);
+    if (source.kind === 'notebook') {
+      assert.equal(review.cards.length, 2);
+      assert.equal(review.cards[1].question, 'Scan the _____ on the book.');
+      assert.equal(review.cards[1].answer, 'Scan the barcode on the book.');
+    }
     const body = { requestId: randomUUID(), source, revision: review.origin.revision,
       title: 'Desk practice', cards: [{ question: 'Which tray?', answer: 'Green & blue.' }] };
     await api(viewer, cards, body, 403);
@@ -501,6 +506,10 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
     const published = (await api(viewer, url)).activity;
     assert.equal(published.publishedRevision, 1);
     assert.ok(!('cardSource' in published));
+    const launch = await api(viewer, url + '/launch', { mode: 'play' });
+    assert.equal(launch.recallCards, true);
+    assert.ok(!('cardSource' in launch));
+    assert.ok(!JSON.stringify(launch).includes(review.origin.revision));
     assert.deepEqual((await api(owner, url)).activity.cardSource, review.origin);
   }
   console.log('PASS: reviewed page and notebook cards, attribution, isolation, stale and concurrent saves, publication and replay');

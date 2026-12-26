@@ -90,7 +90,7 @@ def check(browser, width, role):
 
     page.route('**/*', route)
     page.goto(root, wait_until='domcontentloaded')
-    studio = page.get_by_role('main', name='H5P Studio')
+    studio = page.get_by_role('region', name='H5P Studio')
     expect(studio).to_be_visible(timeout=60000)
 
     def capture(name):

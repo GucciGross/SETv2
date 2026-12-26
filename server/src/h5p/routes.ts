@@ -52,7 +52,7 @@ export async function h5pRoutes(app: FastifyInstance) {
     studio.addHook('preHandler', async (req, reply) => { await requireUser(req, reply); });
     studio.get('/spaces/:spaceId/h5p/card-source', async req => {
       const source = await readCardSource(space(req), req.user!.id, cardSourceSchema.parse(req.query));
-      return { ...source, cards: suggestCards(source.origin.title, source.excerpt) };
+      return { ...source, cards: suggestCards(source.origin.title, source.excerpt, source.truncated) };
     });
     studio.post('/spaces/:spaceId/h5p/from-source', async req =>
       createTrainingActivity(space(req), req.user!, sourceCardsSchema.parse(req.body)));
@@ -151,7 +151,13 @@ export async function h5pRoutes(app: FastifyInstance) {
       await requireRuntimeAssets();
       const parentOrigin = new URL(typeof req.headers.origin === 'string' && req.headers.origin !== 'null' ? req.headers.origin : config.appUrl).origin;
       const grant = signGrant({ sub: req.user!.id, space: row.space_id, activity: row.id, content: revision?.content_id ?? null, revision: number ?? 0, epoch: row.access_epoch, mode, parentOrigin }, config.jwtSecret);
-      return { url: `/api/h5p/runtime/${grant.token}/${mode === 'edit' ? 'editor' : 'play'}`, nonce: grant.nonce, expiresAt: new Date(Date.now() + 45 * 60_000).toISOString() };
+      // The player only needs a theme hint. Attribution stays author-only.
+      const recall = mode !== 'edit' && row.card_source && revision?.library === 'H5P.Dialogcards 1.9';
+      return {
+        url: `/api/h5p/runtime/${grant.token}/${mode === 'edit' ? 'editor' : 'play'}`,
+        nonce: grant.nonce, expiresAt: new Date(Date.now() + 45 * 60_000).toISOString(),
+        ...(recall && { recallCards: true }),
+      };
     });
   });
 

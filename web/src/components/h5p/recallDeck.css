@@ -1,0 +1,95 @@
+.set-recall {
+  container-type: inline-size;
+}
+
+.set-recall-layout {
+  display: grid;
+  min-width: 0;
+  gap: 1.25rem;
+}
+
+@container (min-width: 41rem) {
+  .set-recall-layout {
+    grid-template-columns: minmax(0, .94fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 1.75rem;
+  }
+}
+
+.set-recall-card {
+  --paper: #fff1d6;
+  --ink: #412b25;
+  --edge: #c38040;
+  --sky: url('../scenery/guide-day.png');
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 15rem;
+  margin-bottom: .5rem;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 1rem;
+  box-shadow: 0 4px 0 -1px var(--edge), 0 8px 0 -2px color-mix(in srgb, var(--edge), transparent 50%);
+}
+
+.set-recall-card[data-side='answer'] {
+  --paper: #151e35;
+  --ink: #ffedce;
+  --edge: #7860b5;
+  --sky: url('../scenery/guide-night.png');
+}
+
+.set-recall-land {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  width: 100%;
+  min-height: 4rem;
+  padding: 0 .9rem;
+  font-weight: 650;
+}
+
+.set-recall-card[data-scenery='true'] .set-recall-land {
+  background: linear-gradient(to right, var(--paper) 0 max(7.6rem, 100% - 17rem), transparent max(11rem, 100% - 12rem)), var(--sky) right top / auto 100% no-repeat;
+  image-rendering: pixelated;
+}
+
+.set-recall-copy {
+  flex: 1;
+  display: grid;
+  width: 100%;
+  place-items: center;
+  padding: 1.25rem 1.5rem;
+  font-size: 1.15rem;
+  font-weight: 600;
+  line-height: 1.45;
+  text-wrap: pretty;
+  white-space: pre-wrap;
+}
+
+.set-recall-turn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  margin: 0 1rem;
+  align-self: stretch;
+  border-top: 1px dashed var(--edge);
+  min-height: 3rem;
+  font-weight: 600;
+}
+
+.set-recall-card:is(:hover,:focus-visible) .set-recall-turn { text-decoration: underline; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .set-recall-card { transition: background-color 140ms, color 140ms, transform 120ms; }
+  .set-recall-card:active { transform: translateY(2px); }
+}
+
+@media (forced-colors: active) {
+  .set-recall-card .set-recall-land { background: none !important; }
+  .set-recall-card { border: 2px solid ButtonText; }
+}
