@@ -55,7 +55,7 @@ Editors and owners with MCP access can open **Assign to agent** on Home or in In
 
 In **My Tasks → Ask an agent**, open your next lesson or choose **Prioritize my tasks** for up to three links. SET checks each link against your current list when you reopen the reply.
 
-To search by keyword, choose **Find passages**. Open a result to read the source. **Refine search** lets you edit the keywords before sending a new search.
+Choose **Find passages** to search by keyword. Use **Read in context** for surrounding text or open the title for the full source. **Refine search** keeps your keywords for the next search.
 
 Choose **Watch search**, **Watch priorities** or **Watch next lesson** in a reply to get updates when the result changes. Open **Inbox → Agent work → Watching** to check now or stop watching.
 

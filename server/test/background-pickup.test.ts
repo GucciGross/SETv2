@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { firstTask, starterDetail } from '../src/operations/first-task.js';
 import { backgroundPlan, shortcuts, stoppedAssignment } from '../src/operations/background-access.js';
 import { modelReply, NeedsReview, shortcutReply } from '../src/operations/background-replies.js';
-import { passageExcerpt, readablePassages, searchScope } from '../src/operations/passages.js';
+import { passageExcerpt, readablePassages, searchScope, splitContext } from '../src/operations/passages.js';
 import { priorityKey, priorityResult, topPriorities } from '../src/operations/priorities.js';
 import { resultLinks, backgroundOptions, pickupOptions, pickupState } from '../src/operations/pickup.js';
 
@@ -35,6 +35,21 @@ test('interrupted local reads never show a provider or billing warning', () => {
     assert.match(stoppedAssignment({ instructions, questionSources: [{ kind: 'page', id: randomUUID() }] }), /billed/);
   }
   assert.doesNotMatch(stoppedAssignment({ instructions: 'books', searchIn: 'pages' }), /billed|model/i);
+});
+
+test('source context preserves exact Unicode positions and trims only the outer edges', () => {
+  const start = '📚 Some text.';
+  assert.deepEqual(splitContext(start, 1), { before: '', focus: start, after: '' });
+  const before = '🧪'.repeat(1200);
+  const focus = '🎒'.repeat(340);
+  const after = '🪴'.repeat(1200);
+  assert.deepEqual(splitContext(before + focus + after, 1201), { before, focus, after });
+  assert.deepEqual(splitContext(before + focus + after + 'a', 2600),
+    { before: '…' + before, focus, after: after + '…' });
+  const middle = splitContext('Follow ' + 'the guide ' + 'a'.repeat(320) + ' to the main desk.', 9);
+  assert.match(middle.focus, /^the guide /);
+  assert.match(middle.focus, /main$/);
+  assert.deepEqual(splitContext('📚🎒' + focus + 'next', 3), { before: '📚🎒', focus, after: 'next' });
 });
 
 test('keyword searches require a typed scope and all of its read permissions', () => {

@@ -157,23 +157,58 @@ export async function practiceSelection(spaceId: string, refs: SourceRef[], quer
 // Store positions and revisions, never copies of source text in work history.
 // Resolve all visible assignments together, with the same eligibility checks
 // as the initial search. Never substitute a new passage for an old one.
-export async function resolvePassages(spaceId: string, assignments: { id: string; results: Stored }[],
-  db: Pick<PoolClient, 'query'> = pool) {
-  const refs = assignments.flatMap(item => item.results.hits);
-  const rows = !refs.length ? [] : (await db.query<Resolved & { key: string; start: number }>(
+async function readWindows(spaceId: string, refs: Ref[], margin: number, db: Pick<PoolClient, 'query'>) {
+  return !refs.length ? [] : (await db.query<Resolved & { key: string; start: number }>(
     `WITH refs AS (
        SELECT DISTINCT * FROM jsonb_to_recordset($2::jsonb) r(kind text,id uuid,revision text,start int)
      )
      SELECT r.kind||r.id||r.revision||':'||r.start AS key, r.start,r.kind,g.id,g.title,g.edition_url AS edition,
        NULL::uuid AS "sourceId",NULL::text AS source,NULL::text AS locator,
-       substr(g.markdown,r.start,341) AS excerpt
+       substr(g.markdown,greatest(1,r.start-$3),341+$3+least(r.start-1,$3)) AS excerpt
      FROM refs r JOIN guidance_pages g ON r.kind='page' AND g.id=r.id
      WHERE ${pageFilter} AND ${pageVersion}=r.revision
      UNION ALL
      SELECT r.kind||r.id||r.revision||':'||r.start,r.start,r.kind,n.id,n.title,NULL,s.id,s.name,
-       concat_ws(' · ',nullif(c.heading,''),nullif(c.page_label,'')),substr(c.content,r.start,341)
+       concat_ws(' · ',nullif(c.heading,''),nullif(c.page_label,'')),substr(c.content,greatest(1,r.start-$3),341+$3+least(r.start-1,$3))
      FROM refs r JOIN chunks c ON r.kind='notebook' AND c.id=r.id ${bookJoin}
-     WHERE ${bookFilter} AND ${bookVersion}=r.revision`, [spaceId, JSON.stringify(refs)])).rows;
+     WHERE ${bookFilter} AND ${bookVersion}=r.revision`, [spaceId, JSON.stringify(refs), margin])).rows;
+}
+
+const contextMargin = 1200;
+export function splitContext(window: string, start: number, margin = contextMargin) {
+  // PostgreSQL positions count code points, including supplementary characters.
+  const offset = Math.min(start - 1, margin);
+  const chars = Array.from(window);
+  // The search offset can fall inside a word. Keep the excerpt intact
+  // while letting the highlight cover complete words on either side.
+  let from = offset;
+  let to = Math.min(chars.length, offset + 340);
+  const word = (pos: number) => /[\p{L}\p{M}\p{N}]/u.test(chars[pos] ?? '');
+  while (from > offset - 40 && word(from - 1) && word(from)) from--;
+  while (to < offset + 380 && word(to - 1) && word(to)) to++;
+  const before = chars.slice(0, from).join('');
+  const focus = chars.slice(from, to).join('');
+  const after = chars.slice(to, offset + 340 + margin).join('');
+  return {
+    before: start > offset + 1 ? '…' + before.replace(/^\S{1,40}\s/u, '') : before,
+    focus,
+    after: chars.length > offset + 340 + margin ? after.replace(/\s\S{1,40}$/u, '') + '…' : after,
+  };
+}
+
+// The reference must come from an authorized, completed result. There is no
+// client-selected document ID, offset or arbitrary window length.
+export async function readContext(spaceId: string, ref: Ref) {
+  const [row] = await readWindows(spaceId, [ref], contextMargin, pool);
+  if (!row) return;
+  const { key, start, excerpt, ...source } = row;
+  return { ...source, ...splitContext(excerpt, start) };
+}
+
+export async function resolvePassages(spaceId: string, assignments: { id: string; results: Stored }[],
+  db: Pick<PoolClient, 'query'> = pool) {
+  const refs = assignments.flatMap(item => item.results.hits);
+  const rows = await readWindows(spaceId, refs, 0, db);
   const byRef = new Map(rows.map(({ key, start, locator, excerpt, ...match }) =>
     [key, { ...match, ...passageExcerpt(excerpt, start, locator) }]));
   return new Map(assignments.map(item => {

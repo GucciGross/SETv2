@@ -41,7 +41,7 @@ Editors and owners with MCP access can get replies while the browser is closed. 
 
 You can also leave **First task** blank and choose **Connect SET agent**. Start an assignment whenever you’re ready. For example, **Find pages** lists up to five top-level pages without reading their contents.
 
-For a specific topic, enter keywords and choose **Find passages**. SET searches current pages and ready notebook sources. It returns up to five results, one per page or source. Open a title to read the source. For a workspace search, **Refine search** lets you change the keywords and check the latest version.
+For a specific topic, enter keywords and choose **Find passages**. SET searches current pages and ready notebook sources. It returns up to five results, one per page or source. Use **Read in context** for the surrounding text. **Next** and **Previous** move between matches. For notebooks, the text comes from the indexed passage, which an editor may have changed. Open the source title to read the original. For a workspace search, **Refine search** lets you change the keywords and check the latest version.
 
 The keywords stay in the assignment. SET runs this search locally even when you’ve enabled a model. The search field reflects the agent’s access. It requires `search_workspace` and at least one of `read_page` or `search_knowledge`.
 

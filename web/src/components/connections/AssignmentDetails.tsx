@@ -86,7 +86,8 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
     </div>
     {spaceId && (current || pages?.length || passages?.length || priorities?.length) ? <>
       {!!priorities?.length && <TaskPriorities tasks={priorities}/>}
-      {!!passages?.length && <PassageList hits={passages} spaceId={spaceId} query={item.instructions}/>}
+      {!!passages?.length && <PassageList hits={passages} spaceId={spaceId} query={item.instructions}
+        workId={item.id} version={item.version} refresh={refresh}/>}
       {current && <LearningStepLink spaceId={spaceId} result={current}/>}
       {(current || !!priorities?.length) && <>
         <Link to={'/app/space/' + spaceId + '/tasks'}

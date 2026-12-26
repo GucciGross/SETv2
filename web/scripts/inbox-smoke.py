@@ -114,6 +114,16 @@ def exercise(browser, width, owner):
                     return route.fulfill(status=503)
                 work[0]['saved'] = mark['saved']
             return route.fulfill(json=dict(saved=work[0]['saved'], seen=not work[0]['unread']))
+        if p.startswith(api + '/mcp/mine/handoffs/new/passages/'):
+            assert req.method == 'GET' and parse_qs(url.query) == {'version': ['5']}
+            part = int(p.rsplit('/', 1)[1])
+            assert part in (0, 1)
+            if not state.get('read_online'):
+                return route.abort()
+            if part == 1:
+                return route.fulfill(status=409, json={'error': 'Source changed.'})
+            hit = work[0]['results']['hits'][part]
+            return route.fulfill(json=dict(hit, before='Read the next step. ', focus=hit['excerpt'], after=' Dry tools before storage.'))
         if p == api + '/mcp/mine/handoffs/new/watch':
             assert owner
             if req.method == 'PUT':
@@ -544,6 +554,33 @@ def exercise(browser, width, owner):
         expect(passages.locator('mark')).to_have_count(2)
         expect(passages).to_contain_text(literal)
         expect(passages.locator('img')).to_have_count(0)
+        read_in_place = passages.get_by_role('button', name='Read in context')
+        expect(read_in_place).to_have_count(2)
+        read_in_place.first.press('Enter')
+        reader = page.get_by_role('dialog', name='Passage in context')
+        expect(reader).to_contain_text('Couldn’t load')
+        state['read_online'] = True
+        reader.get_by_role('button', name='Retry').click()
+        expect(reader).to_contain_text('Dry tools before storage.')
+        expect(reader.get_by_role('link', name='Open original source')).to_have_attribute(
+            'href', root + '/notebook/' + other + '?source=' + lab)
+        reader.get_by_role('button', name='Jump to match').press('Enter')
+        expect(reader.locator('mark')).to_have_text('supplies')
+        expect(reader.locator('mark')).to_be_in_viewport()
+        expect(reader.locator('img')).to_have_count(0)
+        expect(reader).to_contain_text(literal)
+        assert reader.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
+        shot('context')
+        reader.get_by_role('button', name='Next', exact=True).press('Enter')
+        expect(reader).to_contain_text('This source changed')
+        expect(reader.get_by_role('button', name='Refresh assignment')).to_be_visible()
+        expect(reader).not_to_contain_text('Dry tools before storage.')
+        expect(reader.get_by_role('link')).to_have_count(0)
+        reader.get_by_role('button', name='Previous', exact=True).press('Enter')
+        expect(reader).to_contain_text('Dry tools before storage.')
+        page.keyboard.press('Escape')
+        expect(reader).to_have_count(0)
+        expect(read_in_place.first).to_be_focused()
         button('Copy reply').click()
         expect(main).to_contain_text('Copy the selected reply manually.')
         assert page.evaluate('String(window.getSelection())') == literal

@@ -223,10 +223,23 @@ assert.equal(found.results.hits.length, 1);
 assert.equal(found.results.hits[0].excerpt, 'Check the barcode.');
 assert.ok(!('revision' in found.results.hits[0]) && !('start' in found.results.hits[0]));
 assert.ok(!JSON.stringify(await mailbox()).includes('Check the barcode.'));
+const context = (item, index = 0, status = 200, who = editor) =>
+  call(who, 'GET', mine + '/handoffs/' + item.id + '/passages/' + index + '?version=' + item.version, null, status);
+const deskContext = await context(found);
+assert.equal(deskContext.id, page.id);
+assert.equal(deskContext.focus, page.markdown);
+assert.ok(!('revision' in deskContext) && !('start' in deskContext) && !('key' in deskContext));
+await context(found, 0, 404, owner);
+await context(found, 0, 403, viewer);
+await context(found, 1, 404);
+await context(found, '5', 400);
+await context({ ...found, version: found.version + 1 }, 0, 409);
+await call(editor, 'GET', mine + '/handoffs/' + found.id + '/passages/0?version=' + found.version + '&start=1', null, 400);
 await restrict('granted', catalog.backgroundTools.filter(t => t !== 'read_page'));
 assert.equal((await installation()).searchIn, 'notebooks');
 assert.deepEqual((await pageOptions()).localSearch, { agents: [], canConnect: false });
 await send({ ...search(initial, 'barcode', 'pages'), questionSources: onlyPage }, 403);
+await context(found, 0, 403);
 const withheld = await read(local);
 assert.ok(!withheld.results && !withheld.replyDraft && !withheld.reply.includes('Check the barcode.'));
 await fromReply(found, null, 403);
@@ -368,6 +381,10 @@ try {
   assert.match(hit.excerpt, /blue tray/);
   assert.equal(hit.source, 'Sorting returns');
   assert.ok(hit.sourceId && !hit.url);
+  const shelf = await context(bookFound);
+  assert.equal(shelf.id, notebook.id);
+  assert.equal(shelf.sourceId, hit.sourceId);
+  assert.match(shelf.focus, /blue tray/);
   assert.ok(bookFound.results.practice.length && bookFound.results.practice[0].source.sourceId === hit.sourceId);
   const practice = (data, status, who = editor) => call(who, 'POST', space + '/mcp/practice', data, status);
   const reading = { sources: [{ kind: 'page', id: outside.id }, { kind: 'notebook', id: notebook.id }] };
@@ -398,6 +415,8 @@ try {
   await practice({ sources: [{ kind: 'page', id: randomUUID() }] }, 409);
   const stranger = await register('Different library');
   const otherSpace = (await call(stranger, 'POST', '/spaces', { name: 'Another library' })).space.id;
+  await call(stranger, 'GET', '/spaces/' + otherSpace + '/mcp/mine/handoffs/' + bookFound.id +
+    '/passages/0?version=' + bookFound.version, null, 404);
   const elsewhere = (await call(stranger, 'POST', '/pages', { spaceId: otherSpace, title: 'Other', markdown: 'This text is private.' })).page;
   await practice({ sources: [{ kind: 'page', id: elsewhere.id }] }, 409);
   await practice(reading, 404, stranger);
@@ -457,6 +476,8 @@ try {
   respond();
   const stale = await stopped(changed);
   assert.ok((await draft(privateCopy.id)).replyLinks[0].changed);
+  const moved = await context(found, 0, 409);
+  assert.doesNotMatch(JSON.stringify(moved), /barcode|Check the cover/);
   const wasFound = await read(local);
   assert.deepEqual(wasFound.results.hits, [{ kind: 'page', unavailable: true }]);
   assert.deepEqual(wasFound.results.practice, []);
@@ -485,6 +506,7 @@ try {
   assert.deepEqual(await practice(reading), previewDeck);
   const noPractice = await update(disabled.version, { aiUse: false, mcpUse: false });
   await practice(reading, 403);
+  await context(bookFound, 0, 403);
   const hidden = await update(noPractice.version, { drafts: false });
   await fromReply(result, null, 403);
   assert.ok(!('replyDraft' in await read(find)));
