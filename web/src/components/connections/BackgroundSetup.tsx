@@ -4,7 +4,6 @@ import { ArrowRight, Check, Plug } from 'lucide-react';
 import { useApp } from '../../stores/app';
 import { AgentDesk } from '../scenery/AgentDesk';
 import { canFind } from '../../lib/sourceQuestion';
-import type { FirstTask } from './useAssignments';
 import { useFirstTask } from './useFirstTask';
 import type { Background } from './MyAccess';
 import GuideMark from '../onboarding/GuideMark';
@@ -44,7 +43,7 @@ export default function BackgroundSetup({ spaceId, background, connected, onExte
   const paths = useApp(s => s.surfaces.paths);
   const { start, panel, busy, error, warn } = useFirstTask(spaceId, connected);
   const [choice, choose] = useState<string>();
-  const [task, select] = useState<FirstTask['tool']>();
+  const [task, select] = useState<keyof typeof starters>();
   const [watch, follow] = useState(false);
   const [search, setSearch] = useState('');
   const changed = !!choice && choice !== background.provider?.id;

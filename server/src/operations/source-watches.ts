@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { one } from '../db.js';
 import { questionSources, sourceSnapshot, type Ref } from '../mcp/question-sources.js';
@@ -22,15 +23,16 @@ export async function existingSourceWatch(space: string, user: string, refs: Ref
 
 // A baseline is a local observation, never a queued prompt. Only later
 // differences are unread. The same selection in another order still matches.
-export async function startSourceWatch(space: string, user: string, request: z.infer<typeof sourceWatchRequest>) {
+export async function startSourceWatch(space: string, user: string, request: z.infer<typeof sourceWatchRequest>,
+  connection?: { db: PoolClient; fingerprint: string }) {
   const { agentId, pickupId, requestId, sources } = request;
   const { bindings, first, revisions } = await sourceSnapshot(space, sources, true);
   const detail = { instructions: sourceInstructions, sources: [], sourceWatch: true, ...bindings,
     results: { tool: 'watch_sources', revisions } };
   const plan = watchPlan(detail);
   if (!plan) fail('Choose saved pages or indexed notebooks.', 400);
-  const fingerprint = hash([agentId, pickupId, plan.signature]);
-  return tx(async db => {
+  const fingerprint = connection?.fingerprint ?? hash([agentId, pickupId, plan.signature]);
+  const save = async (db: PoolClient) => {
     const { rows: [agent] } = await db.query<WatchAccess>(
       `SELECT ${watchAccessSql} FROM workspace_agents a
        WHERE a.space_id=$1 AND a.user_id=$2 AND a.id=$3 AND a.client_id IS NOT NULL AND a.revoked_at IS NULL
@@ -68,5 +70,6 @@ export async function startSourceWatch(space: string, user: string, request: z.i
       VALUES($1,$2,$3,'completed',$4,'Source check started.')`, [space, user, agentId, item.id]);
     await db.query('INSERT INTO agent_work_marks(work_id,seen_version) VALUES($1,$2)', [item.id, item.version]);
     return { requestId, enabled: true };
-  });
+  };
+  return connection ? save(connection.db) : tx(save);
 }

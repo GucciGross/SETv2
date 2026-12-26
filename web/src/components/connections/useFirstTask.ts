@@ -5,7 +5,7 @@ import { useApp } from '../../stores/app';
 import { uuid } from '../../lib/utils';
 import { connectSetAgent, type Starter, type Work } from './useAssignments';
 
-export function useFirstTask(spaceId: string, connected: (id: string) => void) {
+export function useFirstTask(spaceId: string, connected: (id: string) => void, recheck?: () => void) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, warn] = useState('');
@@ -42,6 +42,7 @@ export function useFirstTask(spaceId: string, connected: (id: string) => void) {
         if (!current()) return;
         if (receipt?.items?.some(w => w.requestId === first.requestId && w.native)) return open();
       }
+      if (!first && !denied) recheck?.();
       warn(denied ? first ? e.message : 'Access or workspace AI changed. Refresh connections and try again.'
         : first ? 'Couldn’t confirm your task. Retry here or check Agent work.'
         : 'Couldn’t confirm the connection. Refresh or try again.');

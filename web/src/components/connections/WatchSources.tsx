@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api, ApiError } from '../../lib/api';
 import type { LocalSearch, QuestionSource } from '../../lib/sourceQuestion';
 import { uuid } from '../../lib/utils';
+import { listRefs } from '../../lib/readingList';
 import { useApp } from '../../stores/app';
 import { AgentDesk } from '../scenery/AgentDesk';
 import { ConnectForTask } from './SearchSelection';
@@ -35,7 +36,7 @@ export default function WatchSources({ spaceId, selected, options, loading, relo
     try {
       const response = await api.post<{ enabled: boolean }>('/spaces/' + spaceId + '/mcp/mine/source-watch', {
         agentId: agent.id, pickupId: agent.pickup.id, requestId: attempt.current.requestId,
-        sources: selected.map(({ kind, id }) => ({ kind, id })),
+        sources: listRefs(selected),
       });
       attempt.current = undefined;
       if (!response.enabled) warn('This watch was stopped. Start a new watch to resume.');
@@ -60,7 +61,8 @@ export default function WatchSources({ spaceId, selected, options, loading, relo
     </AgentDesk>
     {watching ? <Link className={action} to={inbox + '&requestId=' + watching.requestId + '&filter=watching'}>
       Open watch <ArrowRight size={16} aria-hidden/>
-    </Link> : !agents.length ? <ConnectForTask spaceId={spaceId} loading={loading} reload={reload}/> : <>
+    </Link> : !agents.length ? <ConnectForTask spaceId={spaceId} loading={loading} reload={reload}
+      task={{ tool: 'watch_sources', sources: listRefs(selected) }}/> : <>
       {agents.length > 1 && <label className="mt-3 block font-medium">Agent
         <select className="set-input mt-1 min-h-11 w-full text-base" disabled={busy || loading}
           value={agent?.id ?? ''} onChange={e => { choose(e.currentTarget.value); warn(''); }}>

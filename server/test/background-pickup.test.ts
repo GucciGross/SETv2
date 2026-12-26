@@ -196,3 +196,24 @@ test('only selected local reads can start with a new SET connection', () => {
       { watch: 'yes' }, { pickupId: pickup }, { requestId: 'fake' }, { questionSources: [{}] }])
     assert.ok(!backgroundOptions.safeParse({ first: { ...search, ...bad } }).success);
 });
+
+test('a first search keeps the exact sources and watch consent stays separate', () => {
+  const requestId = randomUUID(), pickup = randomUUID();
+  const page = { kind: 'page', id: randomUUID() }, book = { kind: 'notebook', id: randomUUID() };
+  const input = { requestId, tool: 'find_passages', keywords: 'blue tray' };
+  for (const [scope, refs] of [['pages', [page]], ['notebooks', [book]], ['workspace', [book, page]]] as const) {
+    const task = firstTask.parse({ ...input, questionSources: refs });
+    const { detail } = starterDetail(task, pickup);
+    const plan = backgroundPlan(detail);
+    assert.equal(plan.shortcut, 'find_passages');
+    assert.equal(plan.scope, scope);
+    assert.deepEqual(plan.refs, refs);
+    assert.ok(!detail.watchOnPickup);
+  }
+  const watch = { requestId, tool: 'watch_sources', sources: [book, page] };
+  assert.ok(backgroundOptions.safeParse({ first: watch }).success);
+  for (const first of [{ ...watch, instructions: 'custom' }, { ...watch, sources: [] }, { ...watch, sources: [book, book] },
+    { ...watch, watch: false }, { ...input, questionSources: [] }, { ...input, questionSources: [page], searchIn: 'workspace' },
+    { ...input, questionSources: [book], expectedTask: { pageId: page.id, index: 1, revision: 'a'.repeat(32) } }])
+    assert.ok(!backgroundOptions.safeParse({ first }).success);
+});

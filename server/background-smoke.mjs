@@ -969,6 +969,44 @@ assert.equal((await connections()).connections.find(c => c.id === one.id).pickup
 assert.equal((await mailbox()).counts.all, 1);
 await call(editor, 'POST', mine + '/' + one.id + '/revoke', {});
 await start(initialSearch, 409);
+// The first action on a page or notebook is scoped by the server. A
+// missing reference must not turn either choice into a workspace search.
+{
+  const mixed = [...onlyPage, { kind: 'notebook', id: notebook.id }];
+  const missing = [{ kind: 'page', id: randomUUID() }];
+  const search = { tool: 'find_passages', requestId: randomUUID(), keywords: 'blue tray', questionSources: onlyPage };
+  const watch = { tool: 'watch_sources', requestId: randomUUID(), sources: mixed };
+  await start({ ...search, questionSources: missing }, 409);
+  await start({ ...watch, sources: missing }, 409);
+  await start({ ...search, questionSources: [] }, 400);
+  await start({ ...watch, instructions: 'Send a report' }, 400);
+  await start(watch, 403, viewer);
+  assert.equal((await connections()).connections.some(c => c.native), false);
+  const saved = await start(search);
+  assert.deepEqual(await start(search), saved);
+  await start({ ...search, questionSources: mixed }, 409);
+  const scoped = await completed(search);
+  assert.equal(scoped.results.hits.length, 0);
+  assert.equal(scoped.searchIn, 'pages');
+  assert.equal(scoped.links[0].id, page.id);
+  assert.equal(scoped.watch.enabled, false);
+  await call(editor, 'POST', mine + '/' + saved.id + '/revoke', {});
+
+  const [x, y] = await Promise.all([start(watch), start(watch)]);
+  assert.deepEqual(x, y);
+  const observed = await read(watch);
+  assert.ok(observed.sourceWatch && !observed.unread && observed.watch.enabled);
+  assert.deepEqual(observed.links.map(s => s.id), [page.id, notebook.id]);
+  const current = await mailbox();
+  assert.equal(current.counts.watching, 1);
+  assert.equal(current.counts.unread, 0);
+  await start({ ...watch, sources: onlyPage }, 409);
+  await setWatch(observed, false);
+  assert.deepEqual(await start(watch), x);
+  assert.equal((await read(watch)).watch.enabled, false);
+  await call(editor, 'POST', mine + '/' + x.id + '/revoke', {});
+  console.log('PASS first scoped search and watch, current sources, rollback, disconnect and stopped retry');
+}
 const nextTask = { tool: 'list_my_tasks', requestId: randomUUID() };
 await start(nextTask);
 const firstTasks = await completed(nextTask);

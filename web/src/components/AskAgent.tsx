@@ -156,7 +156,7 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
                 agents={priority.agents} preferred={priority.agents.find(a => a.native)?.id}
                 loading={loading} reload={reload} onTracking={setTracking}/> : <>
                   <h3 className="mt-4 font-semibold">Prioritize my tasks</h3>
-                  <ConnectForTask spaceId={spaceId} loading={loading} reload={reload}/>
+                  <ConnectForTask spaceId={spaceId} loading={loading} reload={reload} task={{ tool: 'list_my_tasks' }}/>
                 </>}
             </div>}
           </>}

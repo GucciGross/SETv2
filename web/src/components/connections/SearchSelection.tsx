@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Bell, BookOpenCheck, MessageCircle, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useApp } from '../../stores/app';
-import { type LocalSearch, type QuestionSource } from '../../lib/sourceQuestion';
-import { connectSetAgent } from './useAssignments';
+import { canFind, type LocalSearch, type QuestionSource } from '../../lib/sourceQuestion';
+import { listRefs } from '../../lib/readingList';
+import type { Starter } from './useAssignments';
+import { useFirstTask } from './useFirstTask';
 import QuestionAssignment from './QuestionAssignment';
 import GuideMark from '../onboarding/GuideMark';
 
@@ -39,33 +40,34 @@ type Props = {
   preferred?: string;
 };
 
-export function ConnectForTask({ spaceId, loading, reload }: Pick<Props, 'spaceId' | 'loading' | 'reload'>) {
-  const [busy, setBusy] = useState(false);
-  const [error, warn] = useState('');
-  // Connecting only creates the read-and-reply installation. Recheck the
-  // permissions before enabling a task, including after a lost response.
-  async function connect() {
-    if (spaceId !== useApp.getState().currentSpaceId || busy || loading) return;
-    setBusy(true);
-    warn('');
-    try {
-      await connectSetAgent(spaceId);
-    } catch {
-      warn('Couldn’t confirm the connection. Check access or try again.');
-    } finally {
-      if (spaceId === useApp.getState().currentSpaceId) reload();
-      setBusy(false);
-    }
-  }
-
-  return <>
-    <p className="my-3 text-set-dim">The SET agent can read and reply in this workspace. It can’t edit pages or approve requests.</p>
-    <button type="button" className="set-btn-primary inline-flex min-h-11 items-center gap-2"
-      disabled={loading || busy} onClick={connect}>
-      {busy ? 'Connecting…' : 'Connect SET agent'} <ArrowRight size={16} aria-hidden/>
-    </button>
-    {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
-  </>;
+export function ConnectForTask({ spaceId, loading, reload, task, children }: Pick<Props, 'spaceId' | 'loading' | 'reload'> & {
+  task: Starter; children?: ReactNode;
+}) {
+  const { start, panel, busy, error, warn } = useFirstTask(spaceId, reload, reload);
+  const find = task.tool === 'find_passages';
+  const ready = !loading && !busy && (!find || canFind(task.keywords));
+  return <section ref={panel}>
+    <form onSubmit={e => { e.preventDefault(); if (ready) void start(undefined, task); }}
+      onChange={() => warn('')}>
+      <fieldset disabled={busy} className="min-w-0">
+        {children}
+        {find && task.keywords && !canFind(task.keywords) &&
+          <p role="status" className="mt-1 text-set-dim">Use at least two characters, including a letter or number.</p>}
+        <p className="my-3 text-set-dim">The SET agent can read and reply in this workspace. It can’t edit pages or approve requests.</p>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+          <button type="submit" disabled={!ready} className="set-btn-primary inline-flex min-h-11 items-center gap-2">
+            {busy ? 'Connecting…' : find ? 'Connect and find' : task.tool === 'watch_sources' ? 'Connect and watch' : 'Connect and prioritize'}
+            <ArrowRight size={16} aria-hidden/>
+          </button>
+          <button type="button" className="min-h-11 font-medium underline underline-offset-4"
+            disabled={loading} onClick={() => void start()}>Connect only</button>
+        </div>
+      </fieldset>
+    </form>
+    {error && <p role="alert" className="mt-2">{error}{' '}
+      <button type="button" className="min-h-11 font-medium underline" onClick={() => { warn(''); reload(); }}>Recheck access</button>
+    </p>}
+  </section>;
 }
 
 export default function SearchSelection({ spaceId, selected, options, loading, reload, onTracking, preferred }: Props) {
@@ -98,8 +100,9 @@ export default function SearchSelection({ spaceId, selected, options, loading, r
       instructions={query.trim()} summary={'Search for “' + query.trim() + '”'} loading={loading}
       reload={reload} onTracking={onTracking} onRefine={() => requestAnimationFrame(() => field.current?.focus())}>
       {keywords}
-    </QuestionAssignment> : <>
+    </QuestionAssignment> : <ConnectForTask spaceId={spaceId} loading={loading} reload={reload}
+      task={{ tool: 'find_passages', keywords: query.trim(), questionSources: listRefs(selected) }}>
       {keywords}
-      <ConnectForTask spaceId={spaceId} loading={loading} reload={reload}/>    </>}
+    </ConnectForTask>}
   </div>;
 }

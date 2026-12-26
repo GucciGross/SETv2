@@ -36,7 +36,7 @@ def exercise(browser, width):
     question = dict(copilot='denied', mcp='enabled', clients=['Library agent'],
                     source=dict(kind='notebook', id=book, readySources=1))
     faults = {'save', 'source', 'edit', 'embed'}
-    assigned, watches = [], []
+    assigned, watches, first_attempts = [], [], []
     practice = []
     card = dict(before='Check the ', word='return', after=' tray.', source=dict(kind='notebook',
                 id=book, sourceId=source, title='Visitor desk', source='Desk notes', locator='p. 1'))
@@ -80,7 +80,18 @@ def exercise(browser, width):
             question['localSearch']['watch'] = dict(requestId=body['requestId'], agentId=item)
             return route.abort()  # The original watch should reappear, never be submitted again.
         if p == mine + '/background':
-            assert method == 'POST' and request.post_data_json == {} and workspace['role'] == 'editor'
+            assert method == 'POST' and workspace['role'] == 'editor'
+            if 'first' in request.post_data_json:
+                first = request.post_data_json['first']
+                first_attempts.append(first)
+                selected = [dict(kind='notebook', id=book)]
+                assert set(request.post_data_json) == {'first'}
+                if first['tool'] == 'find_passages':
+                    assert first == dict(requestId=first['requestId'], tool='find_passages', keywords='tray', questionSources=selected)
+                    return route.fulfill(status=409, json=dict(error='Check your sources.'))
+                assert first == dict(requestId=first['requestId'], tool='watch_sources', sources=selected)
+                return route.fulfill(status=403, json=dict(error='Check agent access.'))
+            assert request.post_data_json == {}
             question.update(localSearch=dict(canConnect=False, agents=[dict(id=item, name='SET agent', native=True,
                 pickup=dict(id=other, mode='set', listening=False))]))
             return route.fulfill(json=dict(id=item))
@@ -359,8 +370,18 @@ def exercise(browser, width):
     open_url(path)
     button('Ask an agent').click()
     field = ask.get_by_role('searchbox', name='Search this notebook')
+    expect(button('Connect and find')).to_be_disabled()
     field.fill('tray')
-    button('Connect SET agent').click()
+    field.press('Enter')
+    expect(ask).to_contain_text('Check your sources.')
+    expect(field).to_have_value('tray')
+    button('Watch changes').press('Enter')
+    button('Connect and watch').press('Enter')
+    expect(ask).to_contain_text('Check agent access.')
+    assert len(first_attempts) == 2 and first_attempts[0]['requestId'] != first_attempts[1]['requestId']
+    button('Search text').press('Enter')
+    field.fill('tray')
+    button('Connect only').click()
     expect(button('Find passages')).to_be_enabled()
     expect(field).to_have_value('tray')
     save = ask.get_by_role('checkbox', name='Save reply as a private draft')

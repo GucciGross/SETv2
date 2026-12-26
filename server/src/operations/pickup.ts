@@ -4,7 +4,7 @@ import { one, q } from '../db.js';
 import { backgroundAccess, checkDestination, type ProviderChoice } from './background-access.js';
 import { nextLearningStep } from '../team/next-learning.js';
 import { questionSources, questionTools } from '../mcp/question-sources.js';
-import { firstTask, queueFirstTask, type FirstTask } from './first-task.js';
+import { firstRequest, queueFirstTask, type FirstTask } from './first-task.js';
 import { actor, allowed, fail, id, tx, type Ctx } from './core.js';
 
 const inboxReads = ['get_agent_inbox', 'get_handoff_history'];
@@ -47,7 +47,7 @@ export function pickupState(row: Preference, provider?: ProviderChoice | null) {
 }
 
 const providerOptions = z.object({ providerConfirmation: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict();
-export const backgroundOptions = providerOptions.extend({ first: firstTask.optional() });
+export const backgroundOptions = providerOptions.extend({ first: firstRequest.optional() });
 export const pickupOptions = z.union([
   z.object({ enabled: z.boolean() }).strict(), // Original listener clients.
   providerOptions.extend({ enabled: z.literal(true), mode: z.literal('set'), previous: z.string().uuid().nullable() }),

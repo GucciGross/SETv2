@@ -54,7 +54,8 @@ export function tomorrow() {
 
 export type TaskRef = { pageId: string; index: number; revision: string };
 export type Starter = (
-  | { tool: 'find_passages'; keywords: string; expectedTask?: TaskRef; watch?: true }
+  | { tool: 'find_passages'; keywords: string; expectedTask?: TaskRef; questionSources?: Pick<QuestionSource, 'id' | 'kind'>[]; watch?: true }
+  | { tool: 'watch_sources'; sources: Pick<QuestionSource, 'id' | 'kind'>[] }
   | { tool: 'list_my_tasks' | 'get_next_learning_step'; watch?: true }
   | { tool: 'list_pages' | 'get_agent_permissions' }
 );
