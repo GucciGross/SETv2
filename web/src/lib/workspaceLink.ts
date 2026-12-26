@@ -30,10 +30,18 @@ export function workspaceLink(value: unknown): string | null {
     if (uuid.test(url.hash.slice(1))) return base + url.hash;
     if (q.has('alignment')) return base + '?alignment';
   }
+  if (route === '/inbox' && q.get('view') === 'agents') {
+    // A blank form or one private receipt. Do not carry draft contents,
+    // recipient choices or pickup settings across sign-in.
+    const inbox = base + '?view=agents';
+    if (q.has('requestId')) return valid('requestId') ? inbox + '&requestId=' + q.get('requestId') : inbox;
+    return q.get('new') === '1' ? inbox + '&new=1' : inbox;
+  }
   if (route === '/settings') {
     if (q.get('tab') === 'health') return base + '?tab=health';
     if (q.get('tab') !== 'mcp') return root;
     const tab = q.get('connect');
+    if (tab === 'agents') return base + '?tab=mcp&connect=agents' + (valid('assigned') ? '&assigned=' + q.get('assigned') : '');
     return base + '?tab=mcp' + (tab && ['api', 'access', 'sources', 'manage'].includes(tab) ? '&connect=' + tab : '');
   }
   if (route === '/workflows' && q.get('view') === 'agent') return base + '?view=agent';

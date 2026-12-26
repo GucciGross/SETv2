@@ -1,6 +1,6 @@
 """Return to a shared link after sign-in, using only fictional local HTTP responses."""
 import os
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -16,6 +16,7 @@ root = base + '/app/space/'
 destination = root + team + '/tasks'
 requests = []
 attempts = 0
+receipt = '40000000-0000-4000-8000-000000000004'
 
 
 def transport(route):
@@ -28,6 +29,11 @@ def transport(route):
     if not path.startswith('/api/'):
         return route.continue_()
     requests.append(path)
+    if path == '/api/spaces/' + personal + '/mcp/mine/handoffs' and 'requestId=' in url.query:
+        assert req.method == 'GET' and parse_qs(url.query) == {'requestId': [receipt]}
+        return route.fulfill(json=dict(items=[dict(id='one', requestId=receipt, version=3, agentName='Library agent',
+            summary='Find the return shelf', instructions='Check the returns page.', agentId=team,
+            updatedAt='2026-01-01T12:00:00Z', state='completed', pickup='picked', reply='Shelf six.')], more=False))
     if path == '/api/meta':
         return route.fulfill(json=dict(registrationOpen=False, sso=dict(enabled=True, name='Demo SSO')))
     if path == '/api/auth/login':
@@ -89,6 +95,25 @@ with sync_playwright() as p:
     page.get_by_role('link', name='Continue with Demo SSO').click()
     expect(page).to_have_url(destination)
     assert page.evaluate("sessionStorage.getItem('set_workspace_return')") is None
+    # Restore only the blank editor or the member's reply. No prompt, action
+    # or installation key can travel with the sign-in redirect.
+    page.evaluate("localStorage.removeItem('set_token')")
+    destination = root + personal + '/inbox?view=agents&new=1'
+    page.goto(destination + '&instructions=private&send=1', wait_until='domcontentloaded')
+    login(page)
+    expect(page.get_by_role('region', name='New agent assignment')).to_be_visible()
+    page.evaluate("localStorage.setItem('set_token','expired')")
+    destination = root + personal + '/inbox?view=agents&requestId=' + receipt
+    page.goto(destination + '&token=ignored', wait_until='domcontentloaded')
+    login(page)
+    expect(page.get_by_text('Shelf six.', exact=True)).to_be_visible()
+    page.evaluate("localStorage.removeItem('set_token')")
+    page.goto(destination + '&pickupId=' + team, wait_until='domcontentloaded')
+    page.get_by_role('link', name='Continue with Demo SSO').click()
+    expect(page).to_have_url(destination)
+    expect(page.get_by_text('Shelf six.', exact=True)).to_be_visible()
+    assert page.evaluate("sessionStorage.getItem('set_workspace_return')") is None
+    assert not any('/tools/' in path for path in requests)
     assert not errors, errors
     browser.close()
-print('PASS workspace choice, password retry, expired session, SSO return and removed workspace')
+print('PASS workspace choice, password retry, expired session, SSO, agent links and removed workspace')

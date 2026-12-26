@@ -211,6 +211,7 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             expect(page).to_have_url(f'{base}/app/space/{space}/inbox?view=agents&new=1')
             steps = page.get_by_role('complementary', name='Step-by-step guide')
             expect(steps).to_contain_text('Read and reply')
+            expect(steps).to_contain_text('Automatic pickup')
             expect(steps.get_by_role('link')).to_have_count(0)
             expect(page.get_by_role('region', name='Connect an agent')).to_be_visible()
             expect(page.get_by_role('button', name='Try again', exact=True)).to_be_visible()

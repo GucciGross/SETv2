@@ -20,6 +20,20 @@ it('keeps the specific workspace, occurrence, release and safe view options', ()
   expect(workspaceLink(lesson.replace('step=0', 'step=3'))).toBe(lesson.replace('step=0', 'step=3'));
 });
 
+it('restores an empty agent draft, a reply or its connection without bringing back content or actions', () => {
+  const inbox = space + '/inbox?view=agents';
+  const settings = space + '/settings?tab=mcp&connect=agents';
+  for (const route of [inbox, inbox + '&new=1', inbox + '&requestId=' + page, settings, settings + '&assigned=' + path]) {
+    expect(workspaceLink(route + '&instructions=private&pickupId=' + page + '&token=ignored#secret')).toBe(route);
+  }
+  expect(workspaceLink(inbox + '&new=1&requestId=' + path)).toBe(inbox + '&requestId=' + path);
+  expect(workspaceLink(inbox + '&new=1&requestId=unknown')).toBe(inbox);
+  expect(workspaceLink(inbox + '&new=true')).toBe(inbox);
+  expect(workspaceLink(space + '/inbox?requestId=' + path)).toBe(space + '/inbox');
+  expect(workspaceLink(settings + '&assigned=not-an-id')).toBe(settings);
+  expect(workspaceLink(space + '/settings?tab=mcp&connect=api&assigned=' + page)).toBe(space + '/settings?tab=mcp&connect=api');
+});
+
 it('rejects non-workspace destinations and rebuilds known routes without activation parameters', () => {
   for (const input of [null, {}, '/app', '//example.invalid', 'https://example.invalid' + space, '/oauth/consent',
     space + '/../tasks', space + '/%2e%2e/tasks', space + '/unknown', '/app/space/xyz', space + '/page/nope']) {

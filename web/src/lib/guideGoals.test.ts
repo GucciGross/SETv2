@@ -20,6 +20,10 @@ describe('Quick guide destinations', () => {
     const goals = guideGoals({ ...member, ...access, role: 'editor' }, true);
     const assign = goals.find(g => g.id === 'assign')!.steps;
     expect(assign[0].to).toBe('/inbox?view=agents&new=1');
+    expect(assign[0].hint).toContain('Automatic pickup');
+    expect(goals.find(g => g.id === 'agent')!.steps[2].hint).toContain('Automatic pickup');
+    const viewer = guideGoals({ ...member, ...access }, true);
+    expect(viewer.find(g => g.id === 'agent')!.steps[2].hint).not.toContain('Automatic pickup');
     expect(activeGuideStep(assign, '/inbox', '?view=agents&new=1')).toBe(0);
     expect(activeGuideStep(assign, '/inbox', '?view=agents&requestId=receipt')).toBe(1);
     expect(activeGuideStep(assign, '/inbox', '?view=agents')).toBe(1);
