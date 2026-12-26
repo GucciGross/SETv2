@@ -27,6 +27,7 @@ import { readGuidance } from '../intelligence/guidance.js';
 import { procedureInstructions } from '../agents/procedures.js';
 import { acceptsMcpWork, assignmentTools, backgroundOptions, connectBackground, permitsPickup, pickupOptions,
   pickupState, queuePickup, replyTools, resolveResults, setPickup } from '../operations/pickup.js';
+import { firstPreview, previewFirstTask } from '../operations/first-preview.js';
 import { backgroundDestination, backgroundPlan, backgroundSettings, shortcuts } from '../operations/background-access.js';
 import { notebookKey, refSchema, questionSources, questionTools, resolveQuestionSources, questionLinks, type Ref } from './question-sources.js';
 import { assignmentLookup, promptInfo, starterPrompts, starters, workPrompt, workRequest } from './starters.js';
@@ -860,6 +861,23 @@ export async function mcpRoutes(app: FastifyInstance) {
     if (!saved) return reply.code(404).send({ error: 'Connection unavailable.' });
     if (!saved.length) return reply.code(409).send({ error: 'The portrait changed on another device.' });
     return saved[0];
+  });
+
+  app.post('/spaces/:spaceId/mcp/preview-first', async (req, reply) => {
+    const { spaceId } = req.params as { spaceId: string };
+    reply.header('Cache-Control', 'private, no-store');
+    if (!await requireSpace(req, reply, spaceId, 'editor')) return;
+    const user = req.user!.id;
+    if (!human(req) || !config.mcpEnabled || !await getRole(user, spaceId, 'mcpUse'))
+      return reply.code(403).send({ error: 'Check agent access.' });
+    const input = firstPreview.safeParse(req.body);
+    if (!input.success) return reply.code(400).send({ error: 'Check the first task and search terms.' });
+    try {
+      return { items: await previewFirstTask(spaceId, user, input.data) };
+    } catch (error) {
+      if (error instanceof ContentError) return reply.code(error.status).send({ error: error.message });
+      throw error;
+    }
   });
 
   app.post('/spaces/:spaceId/mcp/mine/background', async (req, reply) => {

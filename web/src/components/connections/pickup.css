@@ -159,3 +159,14 @@
 @media (forced-colors: active) {
   .set-task-frequency button[aria-pressed=true] { outline: 2px solid Highlight; }
 }
+
+/* Perforated edge for a local preview, separate from the delivered reply. */
+.set-first-preview {
+  border-left: .25rem solid rgb(var(--set-accent));
+  background-image: radial-gradient(circle, rgb(var(--set-dim) / .26) 1.5px, transparent 1.75px);
+  background-repeat: repeat-y;
+  background-position: right .25rem top;
+  background-size: .5rem .75rem;
+  padding-right: 1rem;
+}
+.set-first-preview mark { color: inherit; background-color: rgb(var(--set-accent) / .2); }

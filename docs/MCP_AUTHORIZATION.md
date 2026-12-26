@@ -54,8 +54,9 @@ In **Quick guide**, choose **Use the SET agent** for background replies. **Conne
 Editors and owners with MCP access can get replies while the browser is closed. The SET server must stay online. If you host SET on your laptop, keep that computer awake.
 
 1. Press Ctrl+K (⌘K on Mac) and choose **SET agent**. You can also open **Home → Assign to agent**.
-2. Under **First task**, choose **Prioritize my tasks**. Choose **Connect and run** for a single reply. For updates, select **Send Inbox updates when the result changes**, then **Connect and watch**.
-3. SET opens the assignment. To return later, open **Inbox → Agent work**.
+2. Under **First task**, choose **Prioritize my tasks**. To check the current results before connecting, select **Preview results**. For **Find passages**, type your keywords and press Enter to preview. A preview creates no assignment or connection.
+3. Choose **Connect and run** for a single reply. For updates, select **Send Inbox updates when the result changes**, then **Connect and watch**.
+4. SET opens the assignment. To return later, open **Inbox → Agent work**.
 
 You can also leave **First task** blank and choose **Connect SET agent**. Start an assignment whenever you’re ready. For example, **Find pages** lists up to five top-level pages without reading their contents.
 

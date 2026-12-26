@@ -35,6 +35,7 @@ def test(browser):
     source_changes = []
     guide = 'ceaa0284-cb98-41cf-a03a-dda895841127'
     alternatives = []
+    previews = []
     inputs = [dict(id=guide, title='Returning a book', parent_id=None)]
 
     def route(r):
@@ -93,6 +94,19 @@ def test(browser):
                 return r.fulfill(status=409)
             agents[1]['portrait'] = dict(look=body['look'], revision=body['revision'] + 1)
             return r.fulfill(json=agents[1]['portrait'])
+        if path == f'/api/spaces/{space}/mcp/preview-first':
+            assert req.method == 'POST' and not urlsplit(req.url).query
+            body = req.post_data_json
+            previews.append(body)
+            if len(previews) == 1:
+                return r.fulfill(status=503)
+            if body == {'tool': 'prepare_my_tasks'}:
+                return r.fulfill(json={'items': [dict(title='Check returns', subtitle='First shift',
+                    reference=dict(title='Shelf check', excerpt='Look for the orange sheet.'))]})
+            if body == {'tool': 'list_my_tasks'}:
+                return r.fulfill(json={'items': []})
+            assert body == dict(tool='find_passages', keywords='holds')
+            return r.fulfill(json={'items': [dict(title='Desk notes', excerpt='Sort holds before lunch.')]})
         if path == mine + '/background':
             assert req.method == 'POST' and state['background']
             if 'first' in req.post_data_json:
@@ -603,6 +617,17 @@ def test(browser):
     search.fill('!')
     expect(search).to_have_attribute('aria-invalid', 'true')
     search.fill(' holds ')
+    assert not previews
+    search.press('Enter')
+    preview = page.get_by_role('region', name='First task preview')
+    expect(preview.get_by_role('alert')).to_contain_text('Couldn’t load the preview')
+    button('Retry preview').press('Enter')
+    expect(preview).to_contain_text('Sort holds before lunch.')
+    assert not agents and not state.get('first_attempts') and len(previews) == 2
+    search.fill('desk')
+    expect(preview).to_have_count(0)
+    search.fill(' holds ')
+    assert len(previews) == 2
     watch = page.get_by_role('checkbox', name='Send Inbox updates')
     expect(watch).not_to_be_checked()
     watch.press('Space')
@@ -621,7 +646,14 @@ def test(browser):
     expect(watch).not_to_be_checked()
     include = page.get_by_role('region', name='SET agent').get_by_role('checkbox', name='Include references from pages and notebooks')
     expect(include).not_to_be_checked()
+    button('Preview results').press('Enter')
+    expect(preview).to_contain_text('No open tasks')
     include.press('Space')
+    expect(preview).to_have_count(0)
+    button('Preview results').press('Enter')
+    preview.locator('summary').press('Enter')
+    expect(preview.get_by_text('Look for the orange sheet.')).to_be_visible()
+    assert len(previews) == 4 and len(state['first_attempts']) == 2 and not agents
     button('Prioritize my tasks').press('Enter')
     button('Prioritize my tasks').press('Enter')
     expect(include).not_to_be_checked()

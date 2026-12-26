@@ -4,6 +4,7 @@ import { ArrowRight, Check, Plug } from 'lucide-react';
 import { useApp } from '../../stores/app';
 import { AgentDesk } from '../scenery/AgentDesk';
 import { canFind } from '../../lib/sourceQuestion';
+import FirstTaskPreview from './FirstTaskPreview';
 import BriefChoice from './BriefChoice';
 import { useFirstTask } from './useFirstTask';
 import type { Background } from './MyAccess';
@@ -48,18 +49,20 @@ export default function BackgroundSetup({ spaceId, background, connected, onExte
   const [references, include] = useState(false);
   const [watch, follow] = useState(false);
   const [search, setSearch] = useState('');
+  const [preview, showPreview] = useState(false);
   const changed = !!choice && choice !== background.provider?.id;
   const options = ['list_my_tasks', 'find_passages', paths ? 'get_next_learning_step' : 'list_pages', 'get_agent_permissions'] as const;
   const tool = task && options.some(key => key === task) ? task : undefined;
   const canWatch = tool === 'list_my_tasks' || tool === 'get_next_learning_step' || tool === 'find_passages';
   const ready = tool !== 'find_passages' || canFind(search);
+  const first = tool === 'list_my_tasks' && references ? 'prepare_my_tasks' : tool;
 
   function connect() {
     if (changed || !ready) return;
     const updates = canWatch && watch ? { watch: true as const } : {};
-    return start(choice, !tool ? undefined : tool === 'find_passages'
-      ? { tool, keywords: search.trim(), ...updates }
-      : { tool: tool === 'list_my_tasks' && references ? 'prepare_my_tasks' : tool, ...updates });
+    return start(choice, !first ? undefined : first === 'find_passages'
+      ? { tool: first, keywords: search.trim(), ...updates }
+      : { tool: first, ...updates });
   }
 
   return <section aria-label="SET agent" ref={panel} className="set-card min-w-0 p-4 text-sm leading-relaxed sm:p-6 [overflow-wrap:anywhere]">
@@ -74,6 +77,7 @@ export default function BackgroundSetup({ spaceId, background, connected, onExte
           {options.map(key => <button key={key} type="button" className="set-pickup-task"
             aria-pressed={tool === key} onClick={() => {
               select(tool === key ? undefined : key);
+              showPreview(false);
               include(false);
               follow(false);
               warn('');
@@ -85,10 +89,17 @@ export default function BackgroundSetup({ spaceId, background, connected, onExte
         {tool === 'find_passages' && <label className="mt-3 block font-medium">Search pages and notebooks
           <input type="search" aria-invalid={!!search.trim() && !ready} maxLength={120}
             className="set-input mt-1 block min-h-11 w-full font-normal" value={search}
-            onChange={e => { setSearch(e.target.value); warn(''); }}/>
+            onKeyDown={e => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              if (ready) showPreview(true);
+            }}
+            onChange={e => { setSearch(e.target.value); showPreview(false); warn(''); }}/>
           {search.trim() && !ready && <span className="font-normal text-set-warn" role="status">Use at least two characters, including a letter or number.</span>}
         </label>}
-        {tool === 'list_my_tasks' && <BriefChoice enabled={references} change={checked => { include(checked); warn(''); }}/>}
+        {tool === 'list_my_tasks' && <BriefChoice enabled={references} change={checked => { include(checked); showPreview(false); warn(''); }}/>}
+        {ready && first && first !== 'get_agent_permissions' &&
+          <FirstTaskPreview spaceId={spaceId} tool={first} keywords={search} open={preview} toggle={showPreview}/>}
         {canWatch && <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-2 font-medium">
           <input type="checkbox" className="size-4 shrink-0 accent-set-accent" checked={watch}
             onChange={e => follow(e.target.checked)}/>Send Inbox updates when the result changes

@@ -17,6 +17,13 @@ export type Reply = { note: string; results?: z.infer<typeof resultLinks | typeo
 export class NeedsReview extends Error {}
 
 const label = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 180);
+export function starterPages(spaceId: string) {
+  return q<{ id: string; title: string }>(
+    `SELECT id, title FROM guidance_pages WHERE space_id=$1 AND parent_id IS NULL
+     AND NOT superseded AND NOT is_template AND (release_id IS NULL OR edition_url IS NOT NULL)
+     ORDER BY title, id LIMIT 5`, [spaceId]);
+}
+
 export async function shortcutReply(name: keyof typeof shortcuts, spaceId: string, userId: string,
   access: Parameters<typeof allowed>[0] & { scope: string }): Promise<Reply> {
   if (name === 'get_agent_permissions') {
@@ -26,10 +33,7 @@ export async function shortcutReply(name: keyof typeof shortcuts, spaceId: strin
       : 'This connection can’t edit pages. SET didn’t open or edit a page.' };
   }
   if (name === 'list_pages') {
-    const pages = await q<{ id: string; title: string }>(
-      `SELECT id, title FROM guidance_pages WHERE space_id=$1 AND parent_id IS NULL
-       AND NOT superseded AND NOT is_template AND (release_id IS NULL OR edition_url IS NOT NULL)
-       ORDER BY title, id LIMIT 5`, [spaceId]);
+    const pages = await starterPages(spaceId);
     if (!pages.length) return { note: 'No top-level pages found.' };
     return {
       note: pages.map(p => label(p.title) || 'Untitled').join('\n'),

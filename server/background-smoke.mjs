@@ -41,6 +41,26 @@ const mine = space + '/mcp/mine';
 const connections = (who = editor) => call(who, 'GET', mine);
 const connect = (who = editor, status) => call(who, 'POST', mine + '/background', {}, status);
 const previewSearch = (body, status, who = editor) => call(who, 'POST', space + '/mcp/preview-search', body, status);
+const firstLook = (body, status, who = editor) => call(who, 'POST', space + '/mcp/preview-first', body, status);
+const sample = { tool: 'find_passages', keywords: 'barcode' };
+await firstLook(sample, 403, viewer);
+for (const invalid of [{ ...sample, watch: true }, { ...sample, providerConfirmation: 'a'.repeat(64) },
+  { ...sample, userId: owner.user.id }, { tool: 'find_passages' }, { tool: 'get_agent_permissions' },
+  { tool: 'watch_sources' }, { tool: 'list_my_tasks', keywords: 'barcode' }])
+  await firstLook(invalid, 400);
+assert.deepEqual((await firstLook(sample)).items, [{ title: 'Returns', excerpt: 'Check the barcode.' }]);
+assert.deepEqual((await firstLook({ ...sample, keywords: 'missing object' })).items, []);
+assert.deepEqual((await firstLook({ tool: 'list_pages' })).items, [{ title: 'Returns' }]);
+assert.deepEqual((await firstLook({ tool: 'list_my_tasks' })).items, [{ title: 'First shift', due: null }]);
+assert.deepEqual((await firstLook({ tool: 'get_next_learning_step' })).items,
+  [{ title: 'First shift', subtitle: 'Returns', due: null }]);
+const checkBrief = { tool: 'prepare_my_tasks' };
+assert.deepEqual((await firstLook(checkBrief)).items, [{ title: 'First shift', subtitle: 'Returns',
+  due: null, lesson: true, reference: { title: 'Returns', excerpt: 'Check the barcode.' } }]);
+assert.deepEqual((await firstLook(checkBrief, 200, owner)).items, []);
+assert.deepEqual((await call(editor, 'GET', mine + '/handoffs')).items, []);
+assert.deepEqual((await connections()).connections, []);
+console.log('PASS private first task previews, exact passages, current priorities and no installation or assignments');
 const previewTerms = { keywords: '  barcode  ', searchIn: 'workspace' };
 await previewSearch(previewTerms, 403, viewer);
 await previewSearch({ ...previewTerms, keywords: '!' }, 400);
@@ -95,6 +115,7 @@ assert.deepEqual((await pageOptions()).localSearch, { agents: [], canConnect: tr
   console.log('PASS private source lists, stale edits, duplicate save, deleted page, tenant isolation and removal');
 }
 const [a, b] = await Promise.all([connect(), connect()]);
+await firstLook(sample, 409);
 assert.equal(a.id, b.id);
 const agentId = a.id;
 const personal = mine + '/' + agentId;
