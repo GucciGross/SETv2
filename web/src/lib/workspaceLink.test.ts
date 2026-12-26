@@ -38,6 +38,28 @@ it('restores an empty agent draft, a reply or its connection without bringing ba
   expect(workspaceLink(space + '/settings?tab=mcp&connect=api&assigned=' + page)).toBe(space + '/settings?tab=mcp&connect=api');
 });
 
+it('returns to the chosen agent setup or Inbox filter without starting work', () => {
+  const inbox = space + '/inbox?view=agents';
+  const mcp = space + '/settings?tab=mcp';
+  for (const route of [inbox + '&new=1&setup=set', mcp + '&setup=app', mcp + '&connect=agents&setup=app',
+    inbox + '&filter=watching', inbox + '&requestId=' + page + '&filter=unread'])
+    expect(workspaceLink(route + '&task=edit&query=private&connectNow=1&watch=true#secret')).toBe(route);
+  expect(workspaceLink(inbox + '&new=1&setup=app')).toBe(inbox + '&new=1');
+  expect(workspaceLink(inbox + '&setup=set&filter=unknown')).toBe(inbox);
+  expect(workspaceLink(inbox + '&new=1&setup=set&requestId=' + page)).toBe(inbox + '&requestId=' + page);
+  expect(workspaceLink(mcp + '&setup=set')).toBe(mcp);
+  expect(workspaceLink(mcp + '&connect=agents&setup=app&assigned=' + page)).toBe(mcp + '&connect=agents&assigned=' + page);
+  expect(workspaceLink(mcp + '&connect=api&setup=app')).toBe(mcp + '&connect=api');
+});
+
+it('restores an exact task link without carrying extra query or fragment data', () => {
+  const url = space + '/page/' + page;
+  const target = '#task-4-' + 'a'.repeat(32);
+  expect(workspaceLink(url + '?token=ignored' + target)).toBe(url + target);
+  expect(workspaceLink(url + target + '&other')).toBe(url);
+  expect(workspaceLink(lesson + target)).toBe(lesson);
+});
+
 it('rejects non-workspace destinations and rebuilds known routes without activation parameters', () => {
   for (const input of [null, {}, '/app', '//example.invalid', 'https://example.invalid' + space, '/oauth/consent',
     space + '/../tasks', space + '/%2e%2e/tasks', space + '/unknown', '/app/space/xyz', space + '/page/nope']) {

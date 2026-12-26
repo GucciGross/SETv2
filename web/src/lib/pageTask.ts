@@ -1,9 +1,6 @@
 import { mdToDoc, type TNode } from './markdown';
 
-export function taskFragment(hash: string) {
-  const match = /^#task-(0|[1-9]\d{0,8})-([a-f0-9]{32})$/.exec(hash);
-  return match ? { index: Number(match[1]), revision: match[2] } : null;
-}
+export { taskFragment } from './workspaceLink';
 
 function boxes(doc: TNode) {
   const items: { checked: boolean; text: string }[] = [];

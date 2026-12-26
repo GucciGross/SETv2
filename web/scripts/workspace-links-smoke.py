@@ -95,6 +95,19 @@ with sync_playwright() as p:
     page.get_by_role('link', name='Continue with Demo SSO').click()
     expect(page).to_have_url(destination)
     assert page.evaluate("sessionStorage.getItem('set_workspace_return')") is None
+    # Setup targets are blank forms. Ignore tasks, prompts and pairing actions.
+    page.evaluate("localStorage.removeItem('set_token')")
+    destination = root + personal + '/settings?tab=mcp&setup=app'
+    page.goto(destination + '&approve=1&token=ignored', wait_until='domcontentloaded')
+    login(page)
+    expect(page.get_by_role('region', name='Connect an agent')).to_be_visible()
+    page.evaluate("localStorage.removeItem('set_token')")
+    destination = root + personal + '/inbox?view=agents&new=1&setup=set'
+    page.goto(destination + '&keywords=private&watch=1', wait_until='domcontentloaded')
+    page.get_by_role('link', name='Continue with Demo SSO').click()
+    expect(page).to_have_url(destination)
+    expect(page.get_by_role('region', name='New agent assignment')).to_be_visible()
+    assert not any(path.endswith('/background') or path.endswith('/source-watch') for path in requests)
     # Restore only the blank editor or the member's reply. No prompt, action
     # or installation key can travel with the sign-in redirect.
     page.evaluate("localStorage.removeItem('set_token')")

@@ -7,6 +7,11 @@ const routes = new RegExp('^/(?:page/' + id + '|h5p/' + id + '|notebook/(?:' + i
   '|notebook/' + id + '|tasks|paths|practice|settings|pages|notebooks|activity|h5p|inbox|learning|knowledge-health|workflows)$');
 const uuid = new RegExp('^' + id + '$');
 
+export function taskFragment(hash: string) {
+  const match = /^#task-(0|[1-9]\d{0,8})-([a-f0-9]{32})$/.exec(hash);
+  return match ? { index: Number(match[1]), revision: match[2] } : null;
+}
+
 export function workspaceLink(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > 1024 || /[\\\s]/.test(value)) return null;
   const path = value.split(/[?#]/, 1)[0];
@@ -24,6 +29,7 @@ export function workspaceLink(value: unknown): string | null {
     return base + '?source=' + q.get('source');
   if (route.startsWith('/page/') && valid('path') && /^\d{1,8}$/.test(q.get('step') ?? ''))
     return base + '?path=' + q.get('path') + '&step=' + q.get('step');
+  if (route.startsWith('/page/') && taskFragment(url.hash)) return base + url.hash;
   if (route === '/h5p' && valid('fromReply')) return base + '?fromReply=' + q.get('fromReply');
   if (route === '/tasks' && valid('release')) return base + '?release=' + q.get('release');
   if (route === '/paths') {
@@ -35,14 +41,19 @@ export function workspaceLink(value: unknown): string | null {
     // A blank form or one private receipt. Do not carry draft contents,
     // recipient choices or pickup settings across sign-in.
     const inbox = base + '?view=agents';
-    if (q.has('requestId')) return valid('requestId') ? inbox + '&requestId=' + q.get('requestId') : inbox;
-    return q.get('new') === '1' ? inbox + '&new=1' : inbox;
+    const filter = q.get('filter');
+    const view = filter && ['unread', 'watching', 'active', 'attention', 'saved'].includes(filter) ? '&filter=' + filter : '';
+    if (q.has('requestId')) return valid('requestId') ? inbox + '&requestId=' + q.get('requestId') + view : inbox;
+    if (q.get('new') === '1') return inbox + '&new=1' + (q.get('setup') === 'set' ? '&setup=set' : '');
+    return inbox + view;
   }
   if (route === '/settings') {
     if (q.get('tab') === 'health') return base + '?tab=health';
     if (q.get('tab') !== 'mcp') return root;
     const tab = q.get('connect');
-    if (tab === 'agents') return base + '?tab=mcp&connect=agents' + (valid('assigned') ? '&assigned=' + q.get('assigned') : '');
+    const setup = q.get('setup') === 'app' ? '&setup=app' : '';
+    if (!tab) return base + '?tab=mcp' + setup;
+    if (tab === 'agents') return base + '?tab=mcp&connect=agents' + (valid('assigned') ? '&assigned=' + q.get('assigned') : setup);
     return base + '?tab=mcp' + (tab && ['api', 'access', 'sources', 'manage'].includes(tab) ? '&connect=' + tab : '');
   }
   if (route === '/workflows' && q.get('view') === 'agent') return base + '?view=agent';
