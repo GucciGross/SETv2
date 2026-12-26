@@ -65,6 +65,7 @@ interface AppState {
   permissionCatalog?: Record<string, [string, string, string]>;
   pages: PageMeta[];
   pagesReady: boolean;
+  pageListError: 'network' | 'access' | null;
   currentSpaceId: string | null;
   /** Keep the guide open while switching workspaces remounts the Copilot provider. */
   guideOpenFor: string | null;
@@ -82,6 +83,7 @@ interface AppState {
   loadSpaces: (preferred?: string) => Promise<void>;
   updateSubscription: (spaceId: string, cloud: CloudSubscription) => void;
   loadPages: (spaceId: string) => Promise<void>;
+  refreshPages: (spaceId: string) => Promise<void>;
   loadSurfaces: (spaceId: string) => Promise<void>;
   setCurrentSpace: (spaceId: string) => void;
   connectWs: (spaceId: string, pageId?: string) => void;
@@ -110,6 +112,7 @@ export const useApp = create<AppState>((set, get) => ({
   spaces: [],
   pages: [],
   pagesReady: false,
+  pageListError: null,
   currentSpaceId: null,
   guideOpenFor: null,
   codexVoiceChoice: { userId: '', voice: null },
@@ -158,15 +161,30 @@ export const useApp = create<AppState>((set, get) => ({
   loadPages: async (spaceId) => {
     if (get().currentSpaceId !== spaceId || locked(get().spaces.find(s => s.id === spaceId))) return;
     const request = ++pageRequest;
-    const { pages } = await api.get(`/spaces/${spaceId}/pages`);
-    if (request !== pageRequest || get().currentSpaceId !== spaceId) return;
-    set({ pages: pages.filter((p: PageMeta) => !p.is_template), pagesReady: true });
+    try {
+      const { pages } = await api.get(`/spaces/${spaceId}/pages`);
+      if (request !== pageRequest || get().currentSpaceId !== spaceId) return;
+      set({ pages: pages.filter((p: PageMeta) => !p.is_template), pagesReady: true, pageListError: null });
+    } catch (error) {
+      if (request !== pageRequest || get().currentSpaceId !== spaceId) return;
+      const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
+      if (status === 401 || status === 402 || status === 403 || status === 404)
+        set({ pages: [], pagesReady: false, pageListError: 'access' });
+      else set({ pageListError: 'network' });
+      throw error;
+    }
+  },
+
+  // Passive reads and refreshes after a confirmed write report failures
+  // through the workspace shell. Retrying the write could duplicate it.
+  refreshPages: async (spaceId) => {
+    await get().loadPages(spaceId).catch(() => {});
   },
 
   setCurrentSpace: (spaceId) => {
     ++pageRequest;
     ++surfaceRequest;
-    set({ currentSpaceId: spaceId, pages: [], pagesReady: false, presence: [], surfaces: DEFAULT_SURFACES });
+    set({ currentSpaceId: spaceId, pages: [], pagesReady: false, pageListError: null, presence: [], surfaces: DEFAULT_SURFACES });
     if (locked(get().spaces.find(s => s.id === spaceId))) {
       const old = get().ws;
       if (old) {
@@ -176,7 +194,7 @@ export const useApp = create<AppState>((set, get) => ({
       }
       return;
     }
-    void get().loadPages(spaceId).catch(() => {});
+    void get().refreshPages(spaceId);
     get().connectWs(spaceId);
   },
 
@@ -196,7 +214,7 @@ export const useApp = create<AppState>((set, get) => ({
         ws.send(JSON.stringify({ type: 'join', spaceId, pageId }));
         if (retries > 0) {
           // we were deaf for a while: catch up on anything that changed meanwhile
-          get().loadPages(spaceId);
+          void get().refreshPages(spaceId);
           window.dispatchEvent(new CustomEvent('set:space-meta-changed'));
           retries = 0;
         }
@@ -212,7 +230,7 @@ export const useApp = create<AppState>((set, get) => ({
           } else if (ev.type === 'page_updated') {
             if (ev.payload.by !== get().user?.id) {
               const { currentSpaceId } = get();
-              if (currentSpaceId) get().loadPages(currentSpaceId);
+              if (currentSpaceId) void get().refreshPages(currentSpaceId);
               window.dispatchEvent(new CustomEvent('set:remote-page-update', { detail: ev.payload }));
             }
           } else if (ev.type === 'access_changed') {
@@ -222,7 +240,7 @@ export const useApp = create<AppState>((set, get) => ({
             window.dispatchEvent(new CustomEvent('set:space-meta-changed'));
           } else if (['page_created', 'page_deleted', 'db_updated'].includes(ev.type)) {
             const { currentSpaceId } = get();
-            if (currentSpaceId) get().loadPages(currentSpaceId);
+            if (currentSpaceId) void get().refreshPages(currentSpaceId);
             if (ev.type === 'db_updated') window.dispatchEvent(new CustomEvent('set:space-meta-changed'));
           } else if (['notebook_created', 'notebook_updated', 'deck_created', 'model_created'].includes(ev.type)) {
             // copilot/MCP added or changed non-page material — sidebar lists listen for this
@@ -251,14 +269,14 @@ export const useApp = create<AppState>((set, get) => ({
 
   createPage: async (opts) => {
     const page = await api.post('/pages', opts);
-    await get().loadPages(opts.spaceId);
+    await get().refreshPages(opts.spaceId);
     return page.page;
   },
 
   deletePage: async (id) => {
-    await api.del(`/pages/${id}`);
     const { currentSpaceId } = get();
-    if (currentSpaceId) await get().loadPages(currentSpaceId);
+    await api.del(`/pages/${id}`);
+    if (currentSpaceId) await get().refreshPages(currentSpaceId);
   },
 
   logout: () => {

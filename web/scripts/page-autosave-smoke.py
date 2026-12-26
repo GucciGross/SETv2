@@ -15,6 +15,7 @@ other = {**note, 'id': '30000000-0000-4000-8000-000000000002', 'title': 'Second 
 start = f"{base}/app/space/{space}/page/{note['id']}"
 role = 'editor'
 errors, pending, sockets = [], [], []
+page_reads = []
 
 
 def transport(route):
@@ -24,6 +25,10 @@ def transport(route):
         return route.abort()
     if not url.path.startswith('/api/'):
         return route.continue_()
+    if url.path == f'/api/spaces/{space}/pages' and page_reads:
+        status = page_reads.pop(0)
+        if status != 200:
+            return route.fulfill(status=status, json={'error': 'Synthetic list failure'})
     if request.method == 'PATCH':
         pending.append(route)
         return
@@ -92,6 +97,22 @@ with sync_playwright() as p:
     saved = page.get_by_role('status').filter(has_text='Saved')
     alert = page.get_by_role('alert')
     expect(body).to_have_text(note['markdown'], timeout=60000)
+
+    # The page list retries a failed live read without saving or replacing the open document.
+    issue = page.get_by_role('status').filter(has_text='Couldn’t refresh the page list.')
+    page_reads.extend([503, 200])
+    sockets[-1].send(json.dumps({'type': 'event', 'event': {'type': 'page_created', 'payload': {}}}))
+    expect(issue).to_be_visible()
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(issue).to_have_count(0)
+    expect(body).to_have_text(note['markdown'])
+    assert not pending and not page_reads and not errors
+    page_reads.extend([503, 200])
+    sockets[-1].send(json.dumps({'type': 'event', 'event': {'type': 'page_deleted', 'payload': {}}}))
+    expect(issue).to_be_visible()
+    issue.get_by_role('button', name='Retry').press('Enter')
+    expect(issue).to_have_count(0)
+    assert not pending and not page_reads and not errors
 
     # Keep the failed draft when leaving is cancelled, then retry the same revision.
     draft = {'markdown': 'Start here. Draft.', 'revision': note['revision']}

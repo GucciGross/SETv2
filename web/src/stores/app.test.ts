@@ -3,7 +3,7 @@ import { api } from '../lib/api';
 import { initialWorkspace, rememberWorkspace } from '../lib/workspaceNavigation';
 import { useApp } from './app';
 
-vi.mock('../lib/api', () => ({ api: { get: vi.fn() } }));
+vi.mock('../lib/api', () => ({ api: { get: vi.fn(), post: vi.fn(), del: vi.fn() } }));
 
 function hold() {
   let resolve!: (value: unknown) => void;
@@ -117,6 +117,47 @@ describe('workspace reads', () => {
     expect(api.get).toHaveBeenCalledTimes(4);
     expect(useApp.getState().pages).toEqual([{ id: 'current' }]);
     expect(useApp.getState().surfaces.paths).toBe(true);
+  });
+
+  it('keeps confirmed creates and deletes when a background list read fails', async () => {
+    useApp.setState({ currentSpaceId: 'team' });
+    const { createPage, deletePage, refreshPages } = useApp.getState();
+    vi.mocked(api.post).mockResolvedValueOnce({ page: { id: 'new' } });
+    vi.mocked(api.get).mockRejectedValueOnce(new TypeError('offline'))
+      .mockResolvedValueOnce({ pages: [{ id: 'new' }] }).mockRejectedValueOnce(new TypeError('offline'));
+    expect(await createPage({ spaceId: 'team' })).toEqual({ id: 'new' });
+    expect(useApp.getState().pageListError).toBe('network');
+    await refreshPages('team');
+    expect(useApp.getState().pageListError).toBeNull();
+    await deletePage('new');
+    expect(useApp.getState().pageListError).toBe('network');
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.del).toHaveBeenCalledTimes(1);
+    vi.mocked(api.post).mockRejectedValueOnce(new Error('write failed'));
+    await expect(createPage({ spaceId: 'team' })).rejects.toThrow('write failed');
+    expect(api.get).toHaveBeenCalledTimes(3);
+  });
+
+  it('clears denied titles and drops late failures across a workspace switch', async () => {
+    useApp.setState({ currentSpaceId: 'team', connectWs: vi.fn() });
+    const { refreshPages, loadPages, setCurrentSpace } = useApp.getState();
+    vi.mocked(api.get).mockResolvedValueOnce({ pages: [{ id: 'one' }] })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(Object.assign(new Error('access denied'), { status: 403 }));
+    await refreshPages('team');
+    await refreshPages('team');
+    expect(useApp.getState().pages).toEqual([{ id: 'one' }]);
+    await expect(loadPages('team')).rejects.toMatchObject({ status: 403 });
+    expect(useApp.getState()).toMatchObject({ pages: [], pagesReady: false, pageListError: 'access' });
+    const old = hold();
+    const previous = refreshPages('team');
+    vi.mocked(api.get).mockResolvedValueOnce({ pages: [{ id: 'two' }] });
+    setCurrentSpace('second');
+    old.reject(new Error('stale'));
+    await previous;
+    await refreshPages('team');
+    expect(useApp.getState()).toMatchObject({ pages: [{ id: 'two' }], pagesReady: true, pageListError: null });
+    expect(api.get).toHaveBeenCalledTimes(5);
   });
 
   it('keeps a more recent page list when an earlier refresh takes longer', async () => {

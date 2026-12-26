@@ -185,6 +185,38 @@ function PageTree({ canEdit, canTrash }: { canEdit: boolean; canTrash: boolean }
   return <div className="space-y-0.5">{roots.map((r) => renderNode(r, 0))}</div>;
 }
 
+function PageListStatus({ spaceId }: { spaceId: string }) {
+  const error = useApp(s => s.pageListError);
+  const [checking, setChecking] = useState(false);
+  const running = useRef(false);
+  const retry = useCallback(async () => {
+    const app = useApp.getState();
+    if (!app.pageListError || app.currentSpaceId !== spaceId || running.current) return;
+    running.current = true;
+    setChecking(true);
+    try { await app.refreshPages(spaceId); }
+    finally { running.current = false; setChecking(false); }
+  }, [spaceId]);
+  useEffect(() => {
+    if (error !== 'network') return;
+    const reconnect = () => { if (!document.hidden && navigator.onLine) void retry(); };
+    const timer = window.setTimeout(reconnect, 3500);
+    window.addEventListener('online', reconnect);
+    document.addEventListener('visibilitychange', reconnect);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('online', reconnect);
+      document.removeEventListener('visibilitychange', reconnect);
+    };
+  }, [error, retry]);
+  if (!error) return null;
+  return <div role="status" className="flex shrink-0 items-center justify-between gap-3 border-b border-set-border bg-set-panel px-4 text-sm">
+    <span>{error === 'access' ? 'Check your access to these pages.' : 'Couldn’t refresh the page list.'}</span>
+    <button type="button" className="min-h-11 shrink-0 font-medium text-set-accent hover:underline"
+      onClick={retry} disabled={checking}>{checking ? 'Refreshing…' : 'Retry'}</button>
+  </div>;
+}
+
 export default function AppShell() {
   return (
     <SetCopilotProvider>
@@ -363,7 +395,7 @@ export function AppShellInner() {
   const importMd = async (files: FileList | null) => {
     if (!files?.length || !currentSpaceId) return;
     await api.upload(`/spaces/${currentSpaceId}/import-md`, Array.from(files));
-    useApp.getState().loadPages(currentSpaceId);
+    void useApp.getState().refreshPages(currentSpaceId);
   };
 
   const link = (sub: string) => `/app/space/${currentSpaceId}${sub}`;
@@ -622,7 +654,7 @@ export function AppShellInner() {
             {canEdit && <><button className="set-btn" title="Today's daily note" aria-label="Today's daily note"
               onClick={async () => {
                 const { page } = await api.post(`/spaces/${currentSpaceId}/daily`);
-                useApp.getState().loadPages(currentSpaceId!);
+                void useApp.getState().refreshPages(currentSpaceId!);
                 setMobileNav(false);
                 navigate(`/app/space/${currentSpaceId}/page/${page.id}`);
               }}>
@@ -738,7 +770,7 @@ export function AppShellInner() {
                 {canTrash && <button className="set-btn-ghost" onClick={async () => {
                   await api.post(`/pages/${p.id}/restore`);
                   openTrash();
-                  useApp.getState().loadPages(currentSpaceId!);
+                  void useApp.getState().refreshPages(currentSpaceId!);
                 }}>Restore</button>}
               </div>
             ))}
@@ -764,6 +796,7 @@ export function AppShellInner() {
           {searchSpaceId && <CommandPalette key={searchSpaceId} spaceId={searchSpaceId} />}
           <div className="flex items-center gap-0.5 md:gap-1"><AIConnectionButton /><Notifications /></div>
         </header>
+        {currentSpaceId && <PageListStatus key={currentSpaceId} spaceId={currentSpaceId}/>}
         {user && currentSpace && currentSpace.id === currentSpaceId && <GuideSteps
           key={user.id + currentSpace.id} space={currentSpace} userId={user.id}/>}
         <div data-scroll-root className="flex-1 min-h-0 overflow-y-auto">
