@@ -11,8 +11,8 @@ import { Portrait } from './Portrait';
 type Edit = (edit: Partial<BotDraft>, group?: string) => void;
 const labels: Record<string, string> = { hardhat: 'Hard hat', bowtie: 'Bow tie', party: 'Flag' };
 export const label = (s: string) => labels[s] ?? (s[0].toUpperCase() + s.slice(1));
-const tabs = ['Looks', 'Character', 'Face', 'Gear', 'Colors', 'Scene', 'Chat'] as const;
-type Page = typeof tabs[number];
+const pages = ['Looks', 'Character', 'Face', 'Gear', 'Colors', 'Scene', 'Chat'] as const;
+type Page = typeof pages[number];
 type Part = 'species' | 'eyes' | 'cheeks' | 'glasses' | 'accessory' | 'outfit';
 
 function ChatOptions({ bot, change }: { bot: BotDraft; change: Edit }) {
@@ -155,9 +155,10 @@ function Colors({ bot, change }: { bot: BotLook; change: Edit }) {
   </>;
 }
 
-export function BotOptions({ bot, change, locked, setLocked }: {
-  bot: BotDraft; change: Edit; locked: boolean; setLocked: (locked: boolean) => void;
+export function BotOptions({ bot, change, locked, setLocked, portraitOnly }: {
+  portraitOnly: boolean; bot: BotDraft; change: Edit; locked: boolean; setLocked: (locked: boolean) => void;
 }) {
+  const tabs: readonly Page[] = portraitOnly ? pages.filter(t => t !== 'Chat') : pages;
   const [tab, setTab] = useState<Page>('Looks');
   const tablist = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -181,18 +182,18 @@ export function BotOptions({ bot, change, locked, setLocked }: {
     </div>
     <div key={tab} className="bot-panel" role="tabpanel" id={id} aria-labelledby={id+tab} tabIndex={0}>
       {tab === 'Looks' && <>
-        <label className="bot-check">
+        {!portraitOnly && <label className="bot-check">
           <input type="checkbox" className="shrink-0" checked={bot.milestones}
             onChange={e => change({ milestones: e.target.checked })}/>
           Celebrate progress and suggest my next task
-        </label>
+        </label>}
         {bot.looks.length > 0 && <>
           <h3>My looks <span>{bot.looks.length} / {maxLooks}</span></h3>
           <LookShelf current={current} looks={bot.looks} change={change} title="My looks"/>
         </>}
         <h3>Starter looks</h3>
         <LookShelf current={current} looks={starterLooks} change={change} title="Starter looks"/>
-        {!bot.looks.length && <div className="bot-keep-hint">
+        {!portraitOnly && !bot.looks.length && <div className="bot-keep-hint">
           <Heart size={18} className="shrink-0" aria-hidden/>
           <span><b>Keep look</b> saves up to {maxLooks} designs in My looks.</span>
         </div>}

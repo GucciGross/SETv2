@@ -67,7 +67,7 @@ export default function WatchSources({ spaceId, selected, options, loading, relo
         <select className="set-input mt-1 min-h-11 w-full text-base" disabled={busy || loading}
           value={agent?.id ?? ''} onChange={e => { choose(e.currentTarget.value); warn(''); }}>
           <option value="" disabled>Choose an agent</option>
-          {agents.map(a => <option key={a.id} value={a.id}>{a.name} · {a.id.slice(0, 8)}</option>)}
+          {agents.map(a => <option key={a.id} value={a.id}>{a.name} · {a.id.slice(0, 8)}{a.nickname && ' · ' + a.nickname}</option>)}
         </select>
       </label>}
       {agent && !agent.native && <p className="mt-3 text-set-dim">

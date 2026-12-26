@@ -20,6 +20,13 @@ const look = z.object({
   scene: z.enum(['moonlight', 'library', 'meadow', 'studio', 'lookout', 'bay', 'orbit', 'arcade']).optional(),
 }).strict();
 
+// An installation may copy one portrait. It never gets the member's
+// collection, animation settings, chat preferences or permissions.
+export const agentPortraitInput = z.object({
+  revision: z.number().int().min(0).max(2147483646),
+  look: look.nullable(),
+}).strict();
+
 const replyStyle = z.object({
   tone: z.enum(['friendly', 'direct', 'coach', 'curious']),
   length: z.enum(['auto', 'short', 'detailed']),

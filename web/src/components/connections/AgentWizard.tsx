@@ -5,6 +5,8 @@ import { accessLabel, permissionPrompt, taskRequest } from '../../lib/connection
 import { useApp } from '../../stores/app';
 import { assignmentConnection } from '../../lib/workspaceLink';
 import AgentSetup from './AgentSetup';
+import AgentPortrait from './AgentPortrait';
+import { agentLabel } from './AgentMark';
 import AutomaticPickup from './AutomaticPickup';
 import BackgroundSetup from './BackgroundSetup';
 import type { Background, Connection, Pickup, useConnections } from './MyAccess';
@@ -141,7 +143,7 @@ function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, ta
           className="set-input my-2 min-h-11 w-full text-base" value={agent?.id ?? ''}
           onChange={e => reset(e.target.value)}>
           <option disabled value="">Choose an installation</option>
-          {choices.map(a => <option key={a.id} value={a.id}>{a.name} · {a.id.slice(0, 8)}{a.policy === 'paused' && ' · Paused'}</option>)}
+          {choices.map(a => <option key={a.id} value={a.id}>{a.name} · {a.id.slice(0, 8)}{a.portrait?.look && ' · ' + a.portrait.look.name}{a.policy === 'paused' && ' · Paused'}</option>)}
         </select>}
         {!agent && <p role="status" className="text-set-dim">{id ? 'This agent is no longer connected. Choose another installation.'
           : 'Choose an installation to see its permission check.'}</p>}
@@ -151,6 +153,7 @@ function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, ta
             if (pickup && !pickup.mode) follow();
             else { watch(0); reload(); }
           }}
+          portrait={<AgentPortrait agent={agent} spaceId={spaceId} list={list}/>}
           refresh={single ? refresh : undefined} showWork={agent.id === assigned} startAssignment={startAssignment} linked={linked}/>}
       </div>}
       {!linked && target !== 'set' && data && !unavailable && (adding || agents.length > 0) && <div className="mt-2 flex flex-wrap items-center gap-x-6 border-t border-set-border pt-2">
@@ -169,10 +172,10 @@ function Wizard({ canEdit, spaceId, workspace, list, startAssignment = false, ta
   </>;
 }
 
-function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssignment, saved, background, linked }: {
+function Connected({ agent, spaceId, paths, follow, showWork, refresh, portrait, startAssignment, saved, background, linked }: {
   background?: Background | null;
   saved: (pickup: Pickup | null) => void;
-  showWork: boolean; refresh?: ReactNode; startAssignment: boolean; linked: boolean;
+  showWork: boolean; refresh?: ReactNode; portrait: ReactNode; startAssignment: boolean; linked: boolean;
   agent: Connection; spaceId: string; paths: boolean; follow: () => void;
 }) {
   const [chosen, choose] = useState('');
@@ -218,10 +221,10 @@ function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssi
   }}/>;
 
   if (agent.native) return <>
-    <AgentDesk signal={paused ? 'paused' : listening ? 'listening' : 'idle'}>
-      <h3 className="set-display text-xl sm:text-2xl">{agent.name}</h3>
+    <AgentDesk look={agent.portrait?.look} signal={paused ? 'paused' : listening ? 'listening' : 'idle'}>
+      <h3 className="set-display text-xl sm:text-2xl">{agentLabel(agent.name, agent.portrait?.look)}</h3>
       <p className="mt-1">Read and reply{agent.pickup?.provider && ' · ' + agent.pickup.provider}</p>
-      {refresh}
+      <div className="flex flex-wrap gap-x-4">{refresh}{portrait}</div>
     </AgentDesk>
     {paused ? <p role="status">Paused. Ask a workspace owner to resume this agent.</p> : control}
     {!paused && !agent.canPickUp && !agent.pickup && <p role="status">Check agent access with a workspace owner.</p>}
@@ -229,13 +232,13 @@ function Connected({ agent, spaceId, paths, follow, showWork, refresh, startAssi
   </>;
 
   return <>
-    <AgentDesk signal={paused ? 'paused' : listening ? 'listening' : verified ? 'verified' : waiting ? 'waiting' : 'issue'}>
-      <h3 className="set-display text-xl sm:text-2xl">{agent.name}</h3>
+    <AgentDesk look={agent.portrait?.look} signal={paused ? 'paused' : listening ? 'listening' : verified ? 'verified' : waiting ? 'waiting' : 'issue'}>
+      <h3 className="set-display text-xl sm:text-2xl">{agentLabel(agent.name, agent.portrait?.look)}</h3>
       <p className="mt-1 text-set-dim">{accessLabel(agent.mcpScope)}
         {agent.mcpScope?.includes('mcp:drafts') && ' · Includes private drafts and study notes'}
         {linked && <span className="whitespace-nowrap"> · <span className="sr-only">Installation ID </span>
           <code title={agent.id} className="select-text text-xs">{agent.id.slice(0, 8)}</code></span>}</p>
-      {refresh}
+      <div className="flex flex-wrap gap-x-4">{refresh}{portrait}</div>
     </AgentDesk>
     <div hidden={hosted} ref={checking} tabIndex={-1} className="mt-3 focus:outline-none">
       <div role="status">

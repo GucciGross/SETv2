@@ -26,6 +26,7 @@ def test(browser):
     checks = [503, 403, 200, 401]
     state = {'active': False, 'offline': False}
     agents, assignments, sent = [], [], []
+    portraits = []
     state.update(assignments_offline=False, pickup_unavailable=True)
     generation = '7640fb90-614c-4fa9-b5fa-387aafe111bf'
 
@@ -78,6 +79,20 @@ def test(browser):
                      'apiScopes': ['tools:call'], 'apiTools': ['get_agent_permissions'], 'policy': 'granted'}
             return r.fulfill(json={'mcpEnabled': True, 'connections': agents + ([entry] if state['active'] else []),
                                    'background': state.get('background')})
+        if path.startswith(mine + '/') and path.endswith('/portrait'):
+            assert req.method == 'PUT' and path == mine + '/' + agents[1]['id'] + '/portrait'
+            body = req.post_data_json
+            assert set(body) == {'revision', 'look'}
+            assert not body['look'] or not {'assistant', 'looks', 'enabled', 'milestones', 'animate'} & body['look'].keys()
+            portraits.append(body)
+            if len(portraits) == 1:
+                assert body['revision'] == 0
+                return r.fulfill(status=503)
+            saved = agents[1].get('portrait')
+            if body['revision'] != (saved or {}).get('revision', 0):
+                return r.fulfill(status=409)
+            agents[1]['portrait'] = dict(look=body['look'], revision=body['revision'] + 1)
+            return r.fulfill(json=agents[1]['portrait'])
         if path == mine + '/background':
             assert req.method == 'POST' and state['background']
             if 'first' in req.post_data_json:
@@ -236,6 +251,40 @@ def test(browser):
     button('Refresh connections').click()
     expect(button('Copy task request')).to_have_count(0)
     panel.get_by_label('Check installation').select_option(second['id'])
+    edit = button('Edit portrait for Study partner · ' + second['id'][:8])
+    edit.press('Enter')
+    portrait = page.get_by_role('dialog', name='Agent portrait')
+    expect(portrait.get_by_role('heading', name='Agent portrait')).to_be_focused()
+    expect(portrait.get_by_role('tab', name='Chat')).to_have_count(0)
+    expect(button('Save portrait')).to_be_disabled()
+    expect(portrait.get_by_label('Match my bot')).to_be_checked()
+    button('Nova').press('Enter')
+    expect(portrait.get_by_label('Match my bot')).not_to_be_checked()
+    name = portrait.get_by_label('Portrait name')
+    expect(name).to_have_value('Nova')
+    button('Undo').click()
+    expect(name).not_to_have_value('Nova')
+    button('Redo').click()
+    capture('agent-portrait-phone', portrait)
+    button('Save portrait').press('Enter')
+    expect(portrait.get_by_role('alert')).to_contain_text('confirm')
+    button('Try again').press('Enter')
+    expect(edit).to_be_focused()
+    assert portraits[0] == portraits[1] and 'portrait' not in first
+    expect(panel.get_by_role('heading', name='Study partner · Nova')).to_be_visible()
+    expect(panel.get_by_label('Check installation')).to_have_value(second['id'])
+    # Loading a newer version is a separate, explicit decision.
+    edit.click()
+    button('Maple').click()
+    second['portrait'] = dict(look={**portraits[0]['look'], 'name': 'Mira'}, revision=2)
+    button('Save portrait').click()
+    expect(portrait.get_by_role('alert')).to_contain_text('Another device')
+    expect(name).to_have_value('Maple')
+    button('Load latest').click()
+    expect(name).to_have_value('Mira')
+    page.keyboard.press('Escape')
+    expect(edit).to_be_focused()
+    assert len(portraits) == 3
     expect(button('Set up replies')).to_have_count(0)
     button('Check again').click()
     expect(panel).to_contain_text('Waiting for a new check')
@@ -267,6 +316,7 @@ def test(browser):
     button('Copy task request').click()
     copied = page.evaluate('window.copied')
     assert second['id'] in copied and first['id'] not in copied and 'only list_pages' in copied
+    assert 'Mira' not in copied and 'Nova' not in copied
     first['lastTask'] = dict(tool='list_pages', at='2026-06-01T09:19:00Z', ok=True)
     second['lastTask'] = dict(tool='list_my_tasks', at='2026-06-01T09:19:01Z', ok=True)
     button('Refresh connections').click()
@@ -631,4 +681,4 @@ with sync_playwright() as playwright:
     browser = playwright.chromium.launch()
     test(browser)
     browser.close()
-    print('PASS agent discovery, client setup, API scopes, lost replies, revocation, expiry and retries')
+    print('PASS agent discovery, private portraits, client setup, API scopes, lost replies, revocation, expiry and retries')

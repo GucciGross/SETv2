@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Activity, Ban, Check, CircleAlert, Ellipsis, MailOpen, Pause, Plug, Radar, Radio } from 'lucide-react';
 import { useApp } from '../../stores/app';
-import { activeBot } from '../../lib/botLooks';
+import { activeBot, type BotLook } from '../../lib/botLooks';
 import Mascot from '../Mascot';
 import GuideMark from '../onboarding/GuideMark';
 import './desk.css';
@@ -12,12 +12,13 @@ const signals = {
 } as const;
 export type Signal = keyof typeof signals;
 
-/** The screen mirrors the text beside it. No timers, connection probes or
- * inferred agent identity. The character is the member's own SET guide. */
-export function AgentDesk({ signal, preview, children }: {
-  signal: Signal; preview?: 'read' | 'study' | 'tasks' | 'access'; children: ReactNode;
+/** The screen mirrors the state beside it. A member can customize one
+ * installation without changing the guide or the global display settings. */
+export function AgentDesk({ signal, preview, children, look }: {
+  signal: Signal; preview?: 'read' | 'study' | 'tasks' | 'access'; children: ReactNode; look?: BotLook | null;
 }) {
-  const bot = useApp(activeBot);
+  const personal = useApp(activeBot);
+  const bot = look ? { ...personal, ...look } : personal;
   const Symbol = signals[signal];
   const success = signal === 'verified' || signal === 'completed';
   const waiting = signal === 'waiting' || signal === 'pending' || signal === 'running';

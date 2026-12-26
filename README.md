@@ -54,6 +54,8 @@ To try a sample, open **Quick guide → Starter pages**. Browse the three pages 
 
 Select your bot to customize its look, celebrations and reply style. Changes apply across your account by default. To keep a separate bot for one workspace, check **Only in** followed by the workspace name, then **Save bot**. You get a private copy of your saved looks and settings that follows you across devices. Choose **Use my default → Use account bot** to remove that copy and return to your account settings.
 
+Give each connected agent a [private portrait](docs/MCP_AUTHORIZATION.md#tell-connections-apart) under **Connections → My access**. Pick a character and name to recognize its replies in your Inbox.
+
 **Home → Scene** changes the landscape on Home and the lesson map. Choose Lookout, Bay, Orbit or Off. SET remembers that choice for this workspace in this browser. The bot editor has its own **Scene** tab for portraits.
 
 **Inbox** shows updates, lesson deadlines, agent replies and pending Copilot decisions. Open the original chat to make a decision.

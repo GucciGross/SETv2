@@ -497,6 +497,20 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     { authorization: 'Bearer ' + bearer });
   const watch = async () => (await narrow('get_agent_inbox', permission.autoPickup.arguments)).structuredContent;
   const settings = async () => (await http('GET', own)).json.connections.find(c => c.id === target);
+  const appearance = { name: 'Bluewing', species: 'bird', bodyColor: '#22ccff', accentColor: '#441188',
+    eyes: 'bright', accessory: 'cap', scene: 'lookout' };
+  const portraits = own + '/' + target + '/portrait';
+  const picture = { revision: 0, look: appearance };
+  const priorName = (await settings()).name;
+  const savedLook = await http('PUT', portraits, picture);
+  check('private portraits follow one installation, never the app or its grant',
+    savedLook.status === 200 && savedLook.json.revision === 1 &&
+    (await settings()).name === priorName && (await settings()).portrait?.look.name === appearance.name &&
+    !(await http('GET', own)).json.connections.find(c => c.id === writer.id).portrait &&
+    [401, 403].includes((await http('PUT', portraits, { revision: 1, look: null },
+      { authorization: 'Bearer ' + t5.access_token })).status) &&
+    !JSON.stringify(await narrow('get_agent_permissions')).includes(appearance.name) &&
+    !JSON.stringify(await narrow('get_agent_inbox', pickup)).includes(appearance.name));
   const direct = pickupId => ({ ...question, pickupId, requestId: crypto.randomUUID() });
   const manual = (await send(direct())).json.result;
   check('only the member can opt in a reply installation',

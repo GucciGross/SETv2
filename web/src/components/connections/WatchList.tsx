@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import GuideMark from '../onboarding/GuideMark';
+import { AgentMark, agentLabel } from './AgentMark';
 import { SaveAssignment } from './WorkMarks';
 import WatchResult from './WatchResult';
 import type { InboxWork } from './useAssignments';
@@ -37,7 +38,7 @@ export default function WatchList({ items, spaceId, offset, refresh }: Props) {
           // focus stay on the same watch. Never mount a read receipt here.
           return <li key={control?.generation || item.id} className="set-watch-item">
             <Link className="group flex min-w-0 flex-1 items-center gap-3 py-2 [overflow-wrap:anywhere]" to={url}>
-              <GuideMark goal={goal}/>
+              <AgentMark look={item.agentLook} fallback={<GuideMark goal={goal}/>}/>
               <span className="min-w-0">
                 <span className={'block leading-snug group-hover:underline ' + (item.unread ? 'font-semibold' : 'font-medium')}>
                   {item.unread && <span className="mr-2 inline-block size-2 rounded-full bg-set-accent align-middle">
@@ -45,7 +46,7 @@ export default function WatchList({ items, spaceId, offset, refresh }: Props) {
                   </span>}
                   {item.summary}
                 </span>
-                <span className="mt-1 block text-sm text-set-dim">{item.agentName} · {kind}</span>
+                <span className="mt-1 block text-sm text-set-dim">{agentLabel(item.agentName, item.agentLook)} · {kind}</span>
               </span>
             </Link>
             <SaveAssignment compact item={item} spaceId={spaceId} refresh={refresh} key={item.id}/>

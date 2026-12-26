@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useApiResource } from '../../lib/useApiResource';
+import type { BotLook } from '../../lib/botLooks';
 import type { QuestionSource, Selection } from '../../lib/sourceQuestion';
 
 export const states = {
@@ -38,7 +39,7 @@ export type Work = {
 };
 export type InboxWork = Pick<Work, 'id' | 'state' | 'summary' | 'requestId' | 'version' | 'backgroundRun'
   | 'unread' | 'saved' | 'attention' | 'overdue' | 'watching' | 'watchStopped' | 'watchUpdate'> & {
-  agentId: string; agentName: string; updatedAt: string;
+  agentId: string; agentName: string; agentLook?: BotLook | null; updatedAt: string;
   watchControl?: { kind: 'sources' | 'search' | 'lesson' | 'priorities' | null;
     checkedAt: string | null; pickupId: string; generation: string };
 };

@@ -2,6 +2,7 @@ import { ContentError } from '../learning/editions.js';
 import {allowed,reviewable,tx} from '../operations/core.js';
 import { isSourceCardTool, sourceCardReads } from '../h5p/sourceCards.js';
 import { human } from './personal.js';
+import { agentPortraitInput } from '../auth/mascot.js';
 import { readingListRoutes } from './reading-lists.js';
 import { quickPracticeRoutes, replyRound } from '../study/quickPractice.js';
 import { readableQuotes, resolveQuotes } from '../operations/source-quotes.js';
@@ -571,6 +572,8 @@ export async function mcpRoutes(app: FastifyInstance) {
     const mcp = !config.mcpEnabled ? 'disabled' : mcpRole ? 'enabled' : 'denied';
     const clients = mcp === 'enabled' ? await q(
       `SELECT a.id, coalesce(a.label,c.client_name,'SET agent') AS name, a.policy, a.allowed_tools, a.review_tools, t.scope,
+              (SELECT p.appearance->>'name' FROM agent_portraits p WHERE p.agent_id=a.id
+                AND p.space_id=a.space_id AND p.user_id=a.user_id) AS nickname,
               a.pickup_id, a.pickup_seen_at, a.pickup_mode, a.pickup_provider, a.client_id='set-background' AS native
        FROM workspace_agents a JOIN agent_assignment_grants t ON t.agent_id=a.id AND t.user_id=a.user_id AND t.space_id=a.space_id
        LEFT JOIN mcp_clients c ON c.client_id=a.client_id
@@ -583,7 +586,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     const provider = readable.some(c => c.pickup_id && c.pickup_provider) && !learning
       ? (await backgroundDestination(spaceId, userId))?.info : null;
     // Group by installation only after one token has passed every check.
-    type Destination = { id: string; name: string; native?: boolean; pickup?: ReturnType<typeof pickupState> };
+    type Destination = { id: string; name: string; nickname?: string; native?: boolean; pickup?: ReturnType<typeof pickupState> };
     const assignees = new Map<string, Destination>();
     const local = new Map<string, Destination>();
     const offerLocal = mcp === 'enabled' && (mcpRole === 'owner' || mcpRole === 'editor');
@@ -592,17 +595,16 @@ export async function mcpRoutes(app: FastifyInstance) {
       // access to checkboxes from permission to get the next lesson.
       for (const c of learning ? clients : readable) {
         if (!acceptsMcpWork(c, c.scope)) continue;
+        const identity = { id: c.id, name: c.name, ...(c.nickname && { nickname: c.nickname }), ...(c.native && { native: true }) };
         if (c.pickup_mode === 'set' && c.pickup_id && permitsPickup(c, c.scope) &&
             permitsRead(c, c.scope, learning ? 'list_my_tasks' : 'search_workspace')) {
-          local.set(c.id, { id: c.id, name: c.name, ...(c.native && { native: true }),
+          local.set(c.id, { ...identity,
             pickup: { id: c.pickup_id, mode: 'set', listening: false, provider: null, review: false } });
         }
         if (learning) continue;
         const pickup = permitsPickup(c, c.scope) && (c.pickup_mode === 'client' || provider?.id === c.pickup_provider)
           ? pickupState(c, provider) : null;
-        if (!c.native || pickup) assignees.set(c.id, { id: c.id, name: c.name,
-          ...(c.native && { native: true }), ...(pickup && { pickup }),
-        });
+        if (!c.native || pickup) assignees.set(c.id, { ...identity, ...(pickup && { pickup }) });
       }
     }
     let copilot = 'denied';
@@ -683,6 +685,8 @@ export async function mcpRoutes(app: FastifyInstance) {
                 CASE WHEN a.client_id='set-background' THEN 'SET agent' ELSE 'Content API' END) AS name,
               a.policy, a.allowed_tools, a.review_tools, a.client_id='set-background' AS native,
               a.installed_at AS "installedAt", max(t.last_used_at) AS "lastUsed",
+              (SELECT jsonb_build_object('look',p.appearance,'revision',p.revision)
+                 FROM agent_portraits p WHERE p.agent_id=a.id AND p.space_id=a.space_id AND p.user_id=a.user_id) AS portrait,
               a.pickup_id, a.pickup_seen_at, a.pickup_mode, a.pickup_provider,
               EXISTS (SELECT 1 FROM agent_work w WHERE w.space_id=a.space_id AND w.sponsor=a.user_id
                 AND w.recipient=a.user_id AND w.agent=a.id AND w.creator IS NULL AND w.kind='handoff') AS "hasAssignments",
@@ -735,6 +739,40 @@ export async function mcpRoutes(app: FastifyInstance) {
       };
     });
     return { connections, mcpEnabled: config.mcpEnabled, background };
+  });
+
+  app.put('/spaces/:spaceId/mcp/mine/:id/portrait', async (req, reply) => {
+    const { spaceId, id } = z.object({ spaceId: z.string().uuid(), id: z.string().uuid() }).parse(req.params);
+    if (!(await requireSpace(req, reply, spaceId))) return;
+    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
+    reply.header('Cache-Control', 'private, no-store');
+    const input = agentPortraitInput.safeParse(req.body);
+    if (!input.success) return reply.code(400).send({ error: 'Choose a portrait and try again.' });
+    const { look, revision } = input.data;
+    const userId = req.user!.id;
+    // Match My access. Only the member can dress an existing connection.
+    // Lock the installation across both the first save and disconnect.
+    const saved = await tx(async db => {
+      const active = await db.query(`SELECT 1 FROM workspace_agents a
+        WHERE a.id=$1 AND a.user_id=$2 AND a.space_id=$3 AND a.revoked_at IS NULL
+          AND ((a.api_id IS NOT NULL AND a.api_expires_at>now()) OR EXISTS (
+            SELECT 1 FROM agent_assignment_grants g WHERE g.agent_id=a.id AND g.user_id=a.user_id
+              AND g.space_id=a.space_id AND (g.expires_at IS NULL OR g.expires_at>now())))
+        FOR UPDATE OF a`, [id, userId, spaceId]);
+      if (!active.rowCount) return null;
+      const result = await db.query(`INSERT INTO agent_portraits AS p (agent_id,user_id,space_id,appearance)
+        SELECT $1,$2,$3,$4::jsonb WHERE $5::int=0 OR EXISTS (
+          SELECT 1 FROM agent_portraits WHERE agent_id=$1 AND user_id=$2 AND space_id=$3)
+        ON CONFLICT (agent_id) DO UPDATE SET appearance=excluded.appearance,
+          revision=p.revision + (p.appearance IS DISTINCT FROM excluded.appearance)::int
+        WHERE p.user_id=$2 AND p.space_id=$3 AND
+          (p.revision=$5 OR p.appearance IS NOT DISTINCT FROM excluded.appearance)
+        RETURNING appearance AS look, revision`, [id, userId, spaceId, look && JSON.stringify(look), revision]);
+      return result.rows;
+    });
+    if (!saved) return reply.code(404).send({ error: 'Connection unavailable.' });
+    if (!saved.length) return reply.code(409).send({ error: 'The portrait changed on another device.' });
+    return saved[0];
   });
 
   app.post('/spaces/:spaceId/mcp/mine/background', async (req, reply) => {
@@ -1071,6 +1109,7 @@ export async function mcpRoutes(app: FastifyInstance) {
       }
       await db.query("UPDATE mcp_tokens SET status='revoked' WHERE agent_id=$1 AND status='active'", [id]);
       await db.query("DELETE FROM collection_grants WHERE kind='agent' AND principal=$1", [id]);
+      await db.query('DELETE FROM agent_portraits WHERE agent_id=$1', [id]);
       await db.query("INSERT INTO agent_events(space_id,user_id,agent,action) VALUES($1,$2,$3,'installation_revoked')", [spaceId,req.user!.id,id]);
       return true;
     });

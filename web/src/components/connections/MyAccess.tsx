@@ -5,6 +5,9 @@ import { api } from '../../lib/api';
 import { useApiResource } from '../../lib/useApiResource';
 import { accessLabel, type AgentTask } from '../../lib/connectionSetup';
 import { confirmDialog } from '../Confirm';
+import type { BotLook } from '../../lib/botLooks';
+import AgentPortrait from './AgentPortrait';
+import { AgentMark, agentLabel } from './AgentMark';
 
 export type Background = { canUseAI?: boolean; provider: { id: string; label: string } | null };
 export type Pickup = {
@@ -13,6 +16,7 @@ export type Pickup = {
 export type Connection = {
   id: string; name: string; installedAt: string; policy: string;
   lastUsed: string | null; mcpScope: string | null;
+  portrait?: { revision: number; look: BotLook | null } | null;
   permissionCheck: { at: string; ok: boolean } | null;
   canPickUp?: boolean; pickup?: Pickup | null; native?: boolean;
   searchIn?: import('./useAssignments').SearchIn;
@@ -81,9 +85,10 @@ export default function MyAccess({ spaceId, workspace, list }: {
     </div>}
     {!error && <ul className="mt-4 divide-y divide-set-border">
       {data?.connections?.map(c => <li key={c.id} className="flex min-w-0 flex-wrap items-start gap-x-5 gap-y-2 py-4">
+        <AgentMark look={c.portrait?.look}/>
         <div className="min-w-0 flex-1 basis-56">
-          <h4 className="text-base font-semibold">{c.name}{c.policy === 'paused' && ' · Paused'}</h4>
-          <p className="my-1 select-text font-mono text-xs text-set-dim">{c.id}</p>
+          <h4 className="text-base font-semibold [overflow-wrap:anywhere]">{agentLabel(c.name, c.portrait?.look)}{c.policy === 'paused' && ' · Paused'}</h4>
+          <p className="my-1 select-text font-mono text-xs text-set-dim [overflow-wrap:anywhere]">{c.id}</p>
           {c.native && <p>Runs in SET · Read and reply</p>}
           {c.mcpScope && <p>MCP · {accessLabel(c.mcpScope)}
             {c.mcpScope.includes('mcp:drafts') && ' · Includes private drafts and study notes'}
@@ -101,8 +106,11 @@ export default function MyAccess({ spaceId, workspace, list }: {
             {c.mcpScope && (c.lastUsed ? ' · Last MCP use ' + format(c.lastUsed) : ' · Awaiting first MCP request')}
           </p>
         </div>
-        <button type="button" className="set-btn inline-flex min-h-11 items-center gap-2"
-          disabled={busy || loading} onClick={() => disconnect(c)}><Unplug size={15} aria-hidden/>Disconnect</button>
+        <div className="flex flex-wrap items-center gap-x-4">
+          <AgentPortrait spaceId={spaceId} agent={c} list={list}/>
+          <button type="button" className="set-btn inline-flex min-h-11 items-center gap-2"
+            disabled={busy || loading} onClick={() => disconnect(c)}><Unplug size={15} aria-hidden/>Disconnect</button>
+        </div>
       </li>)}
     </ul>}
   </section>;

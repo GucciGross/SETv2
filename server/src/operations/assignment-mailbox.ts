@@ -12,6 +12,7 @@ export const mailboxWhere = `${personalAssignment} AND ($3::uuid IS NULL AND a.c
 export const mailboxFrom = `FROM agent_work w JOIN workspace_agents a ON a.id=w.agent
   LEFT JOIN mcp_clients c ON c.client_id=a.client_id
   LEFT JOIN agent_work_marks m ON m.work_id=w.id
+  LEFT JOIN agent_portraits ap ON ap.agent_id=a.id AND ap.user_id=a.user_id AND ap.space_id=a.space_id
   LEFT JOIN agent_result_watches f ON f.root_id=coalesce(w.watch_root,w.id)
     AND f.space_id=w.space_id AND f.agent=a.id AND f.user_id=w.sponsor`;
 const stopped = "(w.background_run AND w.state='pending')";
@@ -23,7 +24,7 @@ const attention = `(w.state='declined' OR ${stopped} OR ${overdue})`;
 const agentName = "coalesce(a.label,c.client_name,'SET agent')";
 export const summaryColumns = `w.id, w.summary, w.state, w.version, w.due_at AS "dueAt", w.request_id AS "requestId",
   w.updated_at AS "updatedAt", a.id AS "agentId", ${agentName} AS "agentName",
-  a.client_id='set-background' AS native, w.background_run AS "backgroundRun",
+  ap.appearance AS "agentLook", a.client_id='set-background' AS native, w.background_run AS "backgroundRun",
   coalesce(f.enabled AND f.latest_id=w.id,false) AS watching, w.watch_root IS NOT NULL AS "watchUpdate",
   coalesce(NOT f.enabled AND f.latest_id=w.id,false) AS "watchStopped",
   coalesce(m.saved,false) AS saved, ${unread} AS unread,
@@ -62,7 +63,8 @@ export async function listAssignments(spaceId: string, userId: string, options: 
     `WITH mailbox AS (
        SELECT ${summaryColumns}${controls}, (${live} AND NOT ${attention}) AS active, w.created_at
        ${mailboxFrom} WHERE ${mailboxWhere}
-         AND ($7::text IS NULL OR strpos(lower(w.summary),lower($7))>0 OR strpos(lower(${agentName}),lower($7))>0)
+         AND ($7::text IS NULL OR strpos(lower(w.summary),lower($7))>0 OR strpos(lower(${agentName}),lower($7))>0
+              OR strpos(lower(ap.appearance->>'name'),lower($7))>0)
      ), page AS (
        SELECT * FROM mailbox WHERE $8='all' OR ($8='unread' AND unread) OR ($8='attention' AND attention)
          OR ($8='active' AND active) OR ($8='saved' AND saved) OR ($8='watching' AND watching)

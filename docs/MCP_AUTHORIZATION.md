@@ -19,6 +19,12 @@ Both levels let the agent read other permitted shared content. Neither allows pa
 
 **Check address** verifies sign-in from this browser. If it fails, choose **Try again**. Open **Server details** for the route or configuration to check. A remote agent needs its own network access. For manual setup outside a workspace, open `/agents` or point a Streamable HTTP client at `POST /api/mcp`.
 
+### Tell connections apart
+
+When two apps share a name, match the installation ID first. Under **Connections → Agents** or **My access**, choose **Portrait** for that installation. Pick a look, enter a name and select **Save portrait**. To follow your personal bot again, check **Match my bot** and save.
+
+The portrait and nickname are private to you. Search the nickname in **Inbox → Agent work**. The app keeps its original name, permissions and pickup settings. If another device changed the portrait, **Load latest** replaces your unsaved edits.
+
 ## Receive answers in SET
 
 If your agent already has reply access, [use the existing connection](#automatic-pickup). If it has read access only, select **Set up replies** when available. To add a separate connection, select **Connect another agent**, then **Connect an MCP app** if offered. Set **First task** to **Set up replies in SET**.
@@ -85,7 +91,7 @@ The background agent can read and reply. It cannot change pages, run shell comma
 
 ### Find an assignment
 
-**Home → Agent work** shows the two most recent assignments. Open **Inbox → Agent work** to search by title or agent. Search skips instructions and answers.
+**Home → Agent work** shows the two most recent assignments. Open **Inbox → Agent work** to search by title, agent or portrait name. Search skips instructions and answers.
 
 - **Unread** includes new replies, declines and interrupted runs. Opening the update marks that version as read on your other devices. To clear older alerts from the same watch, choose **Mark earlier updates as read**. The original reply and newer updates keep their read status. Saved replies stay saved.
 - **Needs attention** shows interrupted, declined and overdue assignments. Read the reason before retrying.

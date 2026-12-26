@@ -153,6 +153,40 @@ const bell = async (who = editor, id = spaceId) =>
 const unread = await mailbox('unread');
 assert.deepEqual(unread.counts, { all: 1, unread: 1, attention: 0, active: 0, saved: 0, watching: 0, stopped: 0 });
 assert.equal(unread.items[0].id, result.id);
+const portrait = (revision, look, status, who = editor) =>
+  call(who, 'PUT', personal + '/portrait', { revision, look }, status);
+{
+  const look = { name: 'Berry', species: 'owl', bodyColor: '#66bbbb', accentColor: '#7744cc', eyes: 'normal',
+    accessory: 'beanie', glasses: 'round', scene: 'orbit' };
+  assert.equal(agent.portrait, null);
+  await portrait(0, look, 404, owner);
+  await portrait(0, look, 404, viewer);
+  await portrait(0, { ...look, assistant: { tone: 'direct' } }, 400);
+  await portrait(0, { ...look, bodyColor: 'blue' }, 400);
+  await portrait(0, { ...look, looks: [] }, 400);
+  await portrait(5, look, 409);
+  for (const saved of await Promise.all([portrait(0, look), portrait(0, look)]))
+    assert.deepEqual(saved, { revision: 1, look });
+  assert.deepEqual((await installation()).portrait, { revision: 1, look });
+  assert.equal((await installation()).pickup.id, initial);
+  assert.deepEqual((await read(find)).agentLook, look);
+  assert.deepEqual((await mailbox()).items[0].agentLook, look);
+  assert.ok(!JSON.stringify(await call(owner, 'GET', admin)).includes(look.name));
+  assert.equal((await mailbox('all', look.name.toUpperCase())).counts.all, 1);
+  assert.equal((await mailbox('all', look.species)).counts.all, 0);
+  assert.equal((await pageOptions()).localSearch.agents[0].nickname, look.name);
+  assert.equal((await read(find)).version, result.version);
+  assert.ok((await read(find)).unread);
+  await portrait(0, { ...look, species: 'fox' }, 409);
+  assert.deepEqual(await portrait(1, null), { revision: 2, look: null });
+  assert.deepEqual(await portrait(1, null), { revision: 2, look: null });
+  await portrait(0, look, 409);
+  assert.equal((await read(find)).agentLook, null);
+  assert.equal((await mailbox('all', look.name)).counts.all, 0);
+  assert.equal((await pageOptions()).localSearch.agents[0].nickname, undefined);
+  assert.equal((await portrait(2, look)).revision, 3);
+  console.log('PASS private connection portraits, unchanged permissions and pickup, reset and stale retries');
+}
 assert.equal((await call(editor, 'GET', '/notifications')).agents, undefined);
 assert.deepEqual(await bell(), { unread: 1, requestId: result.requestId });
 assert.equal(await bell(owner), undefined);
@@ -1058,6 +1092,7 @@ try {
   await restrict('granted');
   assert.equal((await installation()).pickup, null);
   await call(editor, 'POST', personal + '/revoke', {});
+  await portrait(3, null, 404);
   assert.equal(await installation(), undefined);
   await fromReply(result, null, 404);
   assert.equal((await mailbox()).counts.all, 0);

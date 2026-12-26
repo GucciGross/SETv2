@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export type QuestionSource = { kind: 'page' | 'notebook'; id: string; title: string };
 export const assignees = z.array(z.object({
-  id: z.uuid(), name: z.string(), native: z.boolean().optional(),
+  id: z.uuid(), name: z.string(), nickname: z.string().optional(), native: z.boolean().optional(),
   pickup: z.object({
     id: z.uuid(), listening: z.boolean(), mode: z.literal('set').optional(), provider: z.string().nullable().optional(),
   }).optional(),
@@ -15,7 +15,7 @@ export const localSearch = z.object({
   canConnect: z.boolean(),
   watch: z.object({ requestId: z.uuid(), agentId: z.uuid() }).optional(),
   agents: z.array(z.object({
-    id: z.uuid(), name: z.string(), native: z.boolean().optional(),
+    id: z.uuid(), name: z.string(), nickname: z.string().optional(), native: z.boolean().optional(),
     pickup: z.object({ id: z.uuid(), mode: z.literal('set'), listening: z.literal(false) }),
   })),
 });

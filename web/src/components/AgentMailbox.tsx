@@ -5,6 +5,7 @@ import { useApiResource } from '../lib/useApiResource';
 import { useInboxRefresh } from '../lib/useInboxRefresh';
 import { active, type WorkList } from './connections/useAssignments';
 import WorkState from './connections/WorkState';
+import { AgentMark, agentLabel } from './connections/AgentMark';
 import mailbox from './scenery/mailbox.png';
 import delivered from './scenery/delivered.png';
 
@@ -59,7 +60,8 @@ export default function AgentMailbox({ preview, base, artwork, ago }: {
             {item.summary}
           </span>
           <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-set-dim">
-            <span className="truncate">{item.agentName}</span>
+            <AgentMark look={item.agentLook} compact/>
+            <span className="truncate">{agentLabel(item.agentName, item.agentLook)}</span>
             <WorkState state={item.state} backgroundRun={item.backgroundRun} overdue={item.overdue} watching={item.watching} watchStopped={item.watchStopped} watchUpdate={item.watchUpdate}/>
             <time className="ml-auto text-xs" dateTime={item.updatedAt}>{ago(item.updatedAt)}</time>
           </span>

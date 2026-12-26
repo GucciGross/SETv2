@@ -159,7 +159,7 @@ export default function QuestionAssignment(props: Props) {
       <select required className="set-input mt-1 min-h-11 w-full text-base" value={agent?.id ?? ''}
         onChange={e => { select(e.target.value); setManual(false); warn(''); }}>
         <option disabled value="">Choose an agent</option>
-        {agents.map(a => <option key={a.id} value={a.id}>{a.name} · {a.id.slice(0, 8)}</option>)}
+        {agents.map(a => <option key={a.id} value={a.id}>{a.name} · {a.id.slice(0, 8)}{a.nickname && ' · ' + a.nickname}</option>)}
       </select>
     </label>}
     {local ? <>

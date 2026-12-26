@@ -21,6 +21,7 @@ import AssignmentDetails from '../components/connections/AssignmentDetails';
 import CancelAssignment from '../components/connections/CancelAssignment';
 import WorkState from '../components/connections/WorkState';
 import { AgentDesk } from '../components/scenery/AgentDesk';
+import { AgentMark, agentLabel } from '../components/connections/AgentMark';
 import { active, runningInSet, type AssignmentFilter, type WorkList } from '../components/connections/useAssignments';
 import AgentInboxTools, { assignmentFilter, noAssignments } from '../components/connections/AgentInboxTools';
 import { SaveAssignment } from '../components/connections/WorkMarks';
@@ -79,12 +80,14 @@ function ReadButton({ notice }: { notice: Notification }) {
   </div>;
 }
 
-function Row({ icon: Icon, title, detail, url, notice, children, unread = notice && !notice.read, action }: {
-  icon: LucideIcon; title: string; detail: ReactNode; url?: string; notice?: Notification; children?: ReactNode;
+function Row({ icon: Icon, look, title, detail, url, notice, children, unread = notice && !notice.read, action }: {
+  icon: LucideIcon; look?: import('../lib/botLooks').BotLook | null; title: string; detail: ReactNode; url?: string; notice?: Notification; children?: ReactNode;
   unread?: boolean; action?: ReactNode;
 }) {
   const content = <>
-    <span className={'mt-1 shrink-0 ' + (Icon === Bot ? 'hidden sm:block ' : '') + (unread ? 'text-set-accent' : 'text-set-dim')}><Icon size={18} aria-hidden/></span>
+    <AgentMark look={look} fallback={<span className={'mt-1 shrink-0 ' + (Icon === Bot ? 'hidden sm:block ' : '') + (unread ? 'text-set-accent' : 'text-set-dim')}>
+      <Icon size={18} aria-hidden/>
+    </span>}/>
     <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
       <span className={'block ' + (unread ? 'font-semibold' : 'font-medium') + (url ? ' group-hover:underline underline-offset-4' : '')}>
         {unread && <span className="mr-2 inline-block size-2 rounded-full bg-set-accent align-middle"><span className="sr-only">Unread </span></span>}
@@ -266,8 +269,8 @@ function Inbox({ space }: { space: Space }) {
       ? <p role="alert" className="mt-4 text-sm">Agent work is unavailable. Check your workspace access.</p>
       : <Retry label="agent work" reload={work.reload}/>)}
     {selected && 'instructions' in selected && <article className="mt-6 max-w-prose [overflow-wrap:anywhere]">
-      <AgentDesk signal={selected.attention || selected.pickup === 'interrupted' ? 'issue' : selected.watching ? 'watching' : selected.state}>
-        <p className="text-base font-semibold">{selected.agentName}</p>
+      <AgentDesk look={selected.agentLook} signal={selected.attention || selected.pickup === 'interrupted' ? 'issue' : selected.watching ? 'watching' : selected.state}>
+        <p className="text-base font-semibold">{agentLabel(selected.agentName, selected.agentLook)}</p>
         <p role="status" className="mt-1 text-sm">
           <WorkState state={selected.state} pickup={selected.pickup} backgroundRun={selected.backgroundRun} overdue={selected.overdue}
             watching={selected.watching} watchStopped={selected.watchStopped} watchUpdate={selected.watchUpdate}/>
@@ -309,11 +312,11 @@ function Inbox({ space }: { space: Space }) {
       <ul className="divide-y divide-set-border">
         {assignments.map(item => <Row key={item.id} title={item.summary} unread={item.unread}
           detail={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span>{item.agentName}</span>
+            <span>{agentLabel(item.agentName, item.agentLook)}</span>
             {workFilter !== 'stopped' && <WorkState state={item.state} backgroundRun={item.backgroundRun} overdue={item.overdue}
               watching={item.watching} watchStopped={item.watchStopped} watchUpdate={item.watchUpdate}/>}
             <AssignmentTime value={item.updatedAt}/>
-          </span>} icon={Bot}
+          </span>} icon={Bot} look={item.agentLook}
           url={base + '/inbox?view=agents&requestId=' + item.requestId + workQuery + (offset ? '&offset=' + offset : '')}
           action={agentTab && <SaveAssignment compact spaceId={id} item={item} refresh={work.reload}/>}/>)}
       </ul>
