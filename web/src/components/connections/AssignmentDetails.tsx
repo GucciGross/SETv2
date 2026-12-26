@@ -52,7 +52,7 @@ function ReplyDraft({ spaceId, item, refresh }: PromptProps) {
   </>;
 }
 
-function Delivered({ item, reply, spaceId, refresh }: PromptProps & { reply: string }) {
+function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { reply: string }) {
   const { results } = item;
   const { code, details, status, copy } = useCopyText(reply);
   const pages = results?.tool === 'list_pages' ? results.pages : undefined;
@@ -108,20 +108,23 @@ function Delivered({ item, reply, spaceId, refresh }: PromptProps & { reply: str
     </Link>}
     {(item.replyDraft || item.searchIn && item.canAssign) && <div className="mt-2 flex flex-wrap items-center gap-x-5 border-t border-dashed border-set-border">
       <ReplyDraft spaceId={spaceId} item={item} refresh={refresh}/>
-      {item.searchIn && item.canAssign && <Link className="mt-2 inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline"
+      {item.searchIn && item.canAssign && (onRefine
+        ? <button type="button" className="mt-2 inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline"
+          onClick={onRefine}>Refine search <ArrowRight size={16} aria-hidden/></button>
+        : <Link className="mt-2 inline-flex min-h-11 items-center gap-1.5 font-medium text-set-accent hover:underline"
         to={'/app/space/' + spaceId + '/inbox?view=agents&new=1'}
         state={{ refine: { spaceId, agentId: item.agentId, requestId: item.requestId } }}>
         Refine search <ArrowRight size={16} aria-hidden/>
-      </Link>}
+      </Link>)}
     </div>}
     {status === 'manual' && <p className="mt-2 text-set-dim" role="status">Copy the selected reply manually.</p>}
   </div>;
 }
 
-export function AgentReply({ item, spaceId, refresh }: PromptProps) {
+export function AgentReply({ item, spaceId, refresh, onRefine }: PromptProps) {
   if (!item.reply) return null;
   return <VisibleReply key={item.id + ':' + item.version} item={item} spaceId={spaceId} refresh={refresh}>
-    {item.state === 'completed' ? <Delivered item={item} reply={item.reply} spaceId={spaceId} refresh={refresh}/>
+    {item.state === 'completed' ? <Delivered item={item} reply={item.reply} spaceId={spaceId} refresh={refresh} onRefine={onRefine}/>
       : <div className="mt-3 rounded-xl bg-set-panel2/70 px-4 py-3 leading-relaxed">
         <p className="font-semibold">{item.pickup === 'interrupted' ? 'Pickup stopped' : active(item) ? 'Agent update' : 'Agent reply'}</p>
         <p aria-live="polite" className="mt-1 whitespace-pre-wrap">{item.reply}</p>
@@ -129,7 +132,7 @@ export function AgentReply({ item, spaceId, refresh }: PromptProps) {
   </VisibleReply>;
 }
 
-type PromptProps = { item: Work; spaceId: string; refresh: () => void };
+type PromptProps = { item: Work; spaceId: string; refresh: () => void; onRefine?: () => void };
 
 function QueueAssignment({ item, spaceId, refresh }: PromptProps) {
   const [busy, lock] = useState(false);

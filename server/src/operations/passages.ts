@@ -3,11 +3,18 @@ import type { PoolClient } from 'pg';
 import { pool, q } from '../db.js';
 import { terms } from '../intelligence/evidence.js';
 import { allowed } from './core.js';
+import type { Ref as SourceRef } from '../mcp/question-sources.js';
 
 export const searchIn = z.enum(['workspace', 'pages', 'notebooks']);
 export type SearchIn = z.infer<typeof searchIn>;
 export const keywords = z.string().trim().min(2).max(120)
   .refine(s => /[\p{L}\p{N}]/u.test(s) && !/[\u0000-\u001f\uD800-\uDFFF]/u.test(s));
+
+export function selectionScope(refs: SourceRef[]): SearchIn {
+  if (refs.every(r => r.kind === 'page')) return 'pages';
+  if (refs.every(r => r.kind === 'notebook')) return 'notebooks';
+  return 'workspace';
+}
 
 export function searchTools(scope: SearchIn) {
   return ['search_workspace', ...(scope === 'notebooks' ? [] : ['read_page']),
@@ -48,15 +55,18 @@ const bookJoin = `JOIN sources s ON s.id=c.source_id AND s.notebook_id=c.noteboo
 
 // This path uses only local text. A search never calls an embedding service,
 // chat provider, desktop client or URL from a document. One hit per source.
-export async function findPassages(spaceId: string, scope: SearchIn, query: string) {
+export async function findPassages(spaceId: string, scope: SearchIn, query: string, refs: SourceRef[] = []) {
+  // A selection constrains both branches before ranking. Only an unscoped
+  // search uses NULL. An empty array admits no rows of that kind.
+  const selected = (kind: SourceRef['kind']) => refs.length ? refs.filter(r => r.kind === kind).map(r => r.id) : null;
   const hits = await q<Ref>(
     `WITH candidates AS (
        SELECT 'page' AS kind, g.id, g.id AS source, ${pageVersion} AS revision,
          g.markdown AS body, g.title AS title, to_tsvector('english',left(g.title||' '||g.markdown,100000)) AS words
-       FROM guidance_pages g WHERE $4 AND ${pageFilter}
+       FROM guidance_pages g WHERE $4 AND ${pageFilter} AND ($6::uuid[] IS NULL OR g.id=ANY($6))
        UNION ALL
        SELECT 'notebook', c.id, s.id, ${bookVersion}, c.content, coalesce(c.heading,''), c.tsv
-       FROM chunks c ${bookJoin} WHERE $5 AND ${bookFilter}
+       FROM chunks c ${bookJoin} WHERE $5 AND ${bookFilter} AND ($7::uuid[] IS NULL OR n.id=ANY($7))
      ), matches AS (
        SELECT DISTINCT ON (kind,source) kind, id, revision, body,
          (CASE WHEN strpos(lower(body),lower($2))>0 THEN 2 ELSE 0 END
@@ -71,7 +81,7 @@ export async function findPassages(spaceId: string, scope: SearchIn, query: stri
      SELECT kind,id,revision,greatest(1,coalesce(nullif(strpos(lower(body),lower($2)),0),
        (SELECT min(nullif(strpos(lower(body),term),0)) FROM unnest($3::text[]) term),1)-85) AS start
      FROM best ORDER BY score DESC,kind,id`,
-    [spaceId, keywords.parse(query), terms(query), scope !== 'notebooks', scope !== 'pages']);
+    [spaceId, keywords.parse(query), terms(query), scope !== 'notebooks', scope !== 'pages', selected('page'), selected('notebook')]);
   return {
     note: hits.length ? (hits.length === 1 ? 'Found one passage.' : `Found ${hits.length} passages.`) : 'No matching passages.',
     results: passageResult.parse({ tool: 'find_passages', scope, hits }),

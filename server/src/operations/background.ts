@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { config } from '../config.js';
 import { pool } from '../db.js';
+import { questionLinks } from '../mcp/question-sources.js';
 import { hash, tx } from './core.js';
 import { backgroundAccess, stoppedAssignment, type Detail } from './background-access.js';
 import { evidenceFor, modelReply, NeedsReview, shortcutReply, type Reply } from './background-replies.js';
@@ -76,7 +77,12 @@ async function answer(job: Job, signal: AbortSignal) {
   let reply: Reply;
   let evidenceId: string | undefined;
   if (plan.shortcut === 'find_passages') {
-    reply = await findPassages(job.space, plan.scope, job.detail.instructions);
+    reply = await findPassages(job.space, plan.scope, job.detail.instructions, plan.refs);
+    if (plan.refs.length) {
+      const links = await questionLinks(job.space, plan.refs, job.detail.questionVersions ?? null);
+      if (links.length !== plan.refs.length || links.some(link => 'unavailable' in link || ('changed' in link && link.changed)))
+        throw new NeedsReview('A selected source changed. Review the sources and start a new search.');
+    }
   } else if (plan.shortcut) {
     reply = await shortcutReply(plan.shortcut, job.space, job.sponsor, grant);
   } else {

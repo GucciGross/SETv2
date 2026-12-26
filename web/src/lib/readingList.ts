@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { assignees, maxQuestion, questionSource, type QuestionSource, type Selection } from './sourceQuestion';
+import { assignees, localSearch, maxQuestion, questionSource, type QuestionSource, type Selection } from './sourceQuestion';
 
 export const sourceLimit = 5;
 const kind = z.enum(['page', 'notebook']);
@@ -39,6 +39,7 @@ const options = z.object({
   mcp: z.enum(['enabled', 'disabled', 'denied']),
   clients: z.array(z.string()),
   assignees: assignees.optional(),
+  localSearch: localSearch.optional(),
   sources: z.array(z.unknown()).min(1).max(sourceLimit),
 });
 

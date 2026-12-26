@@ -3,7 +3,7 @@ import { getRole } from '../lib/http.js';
 import { workspaceDestination } from '../llm/destination.js';
 import { questionSources, questionTools } from '../mcp/question-sources.js';
 import { allowed, fail } from './core.js';
-import { keywords, searchIn, searchTools, type SearchIn } from './passages.js';
+import { keywords, searchIn, searchTools, selectionScope, type SearchIn } from './passages.js';
 
 // An exact shortcut is a fixed read, never a model-selected tool. A modified
 // request requires separate provider consent, even if the title is unchanged.
@@ -26,9 +26,11 @@ export function backgroundPlan(detail: Detail) {
   if (!detail.instructions?.trim() || detail.sources?.length) fail('Check the instructions and attachments.', 400);
   const refs = detail.questionSources ? questionSources.parse(detail.questionSources) : [];
   if (detail.searchIn !== undefined) {
-    if (refs.length || !keywords.safeParse(detail.instructions).success)
-      fail('Enter 2–120 characters to search SET. Leave attachments off this assignment.', 400);
+    if (!keywords.safeParse(detail.instructions).success)
+      fail('Use 2–120 characters with at least one letter or number.', 400);
     const scope = searchIn.parse(detail.searchIn);
+    if (refs.length && selectionScope(refs) !== scope)
+      fail('The search must match the selected sources.', 403);
     return { shortcut: 'find_passages' as const, refs, scope, tools: searchTools(scope) };
   }
   const shortcut = !refs.length ? (Object.keys(shortcuts) as (keyof typeof shortcuts)[])

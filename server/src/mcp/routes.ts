@@ -562,10 +562,18 @@ export async function mcpRoutes(app: FastifyInstance) {
     const provider = readable.some(c => c.pickup_id && c.pickup_provider) && !tools.includes(stepToolName)
       ? (await backgroundDestination(spaceId, userId))?.info : null;
     // Group by installation only after one token has passed every check.
-    const assignees = new Map<string, { id: string; name: string; native?: boolean; pickup?: ReturnType<typeof pickupState> }>();
+    type Destination = { id: string; name: string; native?: boolean; pickup?: ReturnType<typeof pickupState> };
+    const assignees = new Map<string, Destination>();
+    const local = new Map<string, Destination>();
+    const offerLocal = mcp === 'enabled' && (mcpRole === 'owner' || mcpRole === 'editor') && !tools.includes(stepToolName);
     if (mcpRole === 'owner' || mcpRole === 'editor') {
       for (const c of readable) {
         if (!acceptsMcpWork(c, c.scope)) continue;
+        if (offerLocal && c.pickup_mode === 'set' && c.pickup_id && permitsPickup(c, c.scope) &&
+            allowed(c, 'search_workspace', true)) {
+          local.set(c.id, { id: c.id, name: c.name, ...(c.native && { native: true }),
+            pickup: { id: c.pickup_id, mode: 'set', listening: false, provider: null, review: false } });
+        }
         const pickup = permitsPickup(c, c.scope) && (c.pickup_mode === 'client' || provider?.id === c.pickup_provider)
           ? pickupState(c, provider) : null;
         if (!c.native || pickup) assignees.set(c.id, { id: c.id, name: c.name,
@@ -581,6 +589,7 @@ export async function mcpRoutes(app: FastifyInstance) {
           ? 'workspace' : 'setup';
     }
     return { mcp, clients: [...new Set(names)], copilot,
+      ...(offerLocal && { localSearch: { agents: [...local.values()], canConnect: !clients.some(c => c.native) } }),
       ...(!tools.includes(stepToolName) ? { assignees: [...assignees.values()] } : {}) };
   }
 

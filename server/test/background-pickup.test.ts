@@ -51,6 +51,16 @@ test('keyword searches require a typed scope and all of its read permissions', (
     assert.throws(() => backgroundPlan({ instructions, searchIn: 'pages' }));
   assert.throws(() => backgroundPlan({ instructions: 'returns', searchIn: 'notebooks',
     questionSources: [{ kind: 'page', id: randomUUID() }] }));
+  const page = { kind: 'page', id: randomUUID() };
+  const book = { kind: 'notebook', id: randomUUID() };
+  const scoped = (questionSources: unknown[], searchIn: 'workspace' | 'pages' | 'notebooks') =>
+    backgroundPlan({ instructions: 'returns', searchIn, questionSources });
+  assert.deepEqual(scoped([page], 'pages').refs, [page]);
+  assert.deepEqual(scoped([book], 'notebooks').tools, ['search_workspace', 'search_knowledge']);
+  assert.deepEqual(scoped([page, book], 'workspace').refs, [page, book]);
+  assert.throws(() => scoped([page], 'workspace'));
+  assert.throws(() => scoped([book, page], 'notebooks'));
+  assert.throws(() => scoped([book, book], 'notebooks'));
   const result = { policy: 'granted', searchIn: 'pages', backgroundRun: true,
     results: { tool: 'find_passages', scope: 'pages', hits: [
       { id: randomUUID(), kind: 'page', revision: 'test revision', start: 1 },

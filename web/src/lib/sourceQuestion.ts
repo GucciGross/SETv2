@@ -9,6 +9,22 @@ export const assignees = z.array(z.object({
 }));
 export type Assignee = z.infer<typeof assignees>[number];
 
+// A local search can only go to a current server queue. Do not treat a
+// generic source-question installation or client listener as a fallback.
+export const localSearch = z.object({
+  canConnect: z.boolean(),
+  agents: z.array(z.object({
+    id: z.uuid(), name: z.string(), native: z.boolean().optional(),
+    pickup: z.object({ id: z.uuid(), mode: z.literal('set'), listening: z.literal(false) }),
+  })),
+});
+export type LocalSearch = z.infer<typeof localSearch>;
+export function canFind(input: string) {
+  const trimmed = input.trim();
+  return trimmed.length >= 2 && trimmed.length <= 120 && /[\p{L}\p{N}]/u.test(trimmed) &&
+    !/[\u0000-\u001f\uD800-\uDFFF]/u.test(trimmed);
+}
+
 const metadata = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('page'), id: z.uuid(), approved: z.boolean() }),
   z.object({ kind: z.literal('notebook'), id: z.uuid(), readySources: z.int().nonnegative() }),

@@ -3,6 +3,8 @@ import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ArrowRight, ChevronDown, RefreshCw, Search } from 'lucide-react';
 import { ApiError } from '../../lib/api';
 import { useApiResource } from '../../lib/useApiResource';
+import { reuseSources } from '../../lib/readingList';
+import { canFind } from '../../lib/sourceQuestion';
 import { uuid } from '../../lib/utils';
 import { action, sendAssignment, tomorrow, useAssignments, type SearchIn, type Work } from './useAssignments';
 import { useApp } from '../../stores/app';
@@ -55,13 +57,17 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
   const { state } = useLocation();
   const refine = startAssignment && state?.refine?.spaceId === spaceId && state.refine.agentId === agent.id &&
     typeof state.refine.requestId === 'string' ? state.refine.requestId : undefined;
-  const scope = hosted && agent.searchIn || undefined;
-  const original = useApiResource<{ items: Work[] }>(open && scope && refine
+  const access = hosted && agent.searchIn || undefined;
+  const original = useApiResource<{ items: Work[] }>(open && access && refine
     ? '/spaces/' + spaceId + '/mcp/mine/' + agent.id + '/handoffs?requestId=' + encodeURIComponent(refine) : null);
   const prior = original.data?.items.find(item => item.requestId === refine && item.searchIn);
   const [terms, changeTerms] = useState<string>();
   const keywords = terms ?? prior?.instructions ?? '';
-  const canSearch = keywords.trim().length >= 2 && /[\p{L}\p{N}]/u.test(keywords);
+  const scope = prior?.searchIn ?? access;
+  const refs = prior?.links && reuseSources(agent.id, prior.links)?.questionSources;
+  const current = !refine || (prior && !original.error && (!prior.links || !!refs) &&
+    (access === 'workspace' || access === scope));
+  const canSearch = !!current && canFind(keywords);
   const shortcuts = ideas.filter(idea => idea.tool === 'get_agent_permissions' ? agent.canCheck === true :
     agent.tasks?.some(task => task.tool === idea.tool));
   const paths = useApp(s => s.surfaces.paths);
@@ -124,7 +130,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
       return;
     }
     setQuick(searchIn ? 'find_passages' : shortcut ?? '');
-    const key = JSON.stringify([text, due, searchIn]);
+    const key = JSON.stringify([text, due, searchIn, searchIn && refs]);
     if (retry.current?.key !== key)
       retry.current = { key, requestId: uuid(), pickupId: manual && !agent.native ? undefined : pickup?.id };
     const { requestId, pickupId } = retry.current;
@@ -133,7 +139,7 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
     report('');
     try {
       const { result } = await sendAssignment(spaceId, userId, agent.id, {
-        requestId, pickupId, searchIn,
+        requestId, pickupId, searchIn, questionSources: searchIn ? refs : undefined,
         summary: searchIn ? 'Search for “' + text + '”' : actions.find(idea => idea.text === text)?.label ?? text.replace(/\s+/g, ' ').slice(0, 120),
         instructions: text, dueAt: dueAt.toISOString(),
       });
@@ -160,20 +166,23 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
       onChange={e => { resetDraft(); schedule(e.target.value); }}/>
   </label>;
   const custom = !hosted || !!pickup.provider || !!instructions;
-  const showSearch = agent.canAssign && composing && scope && !instructions;
+  const showSearch = agent.canAssign && composing && access && scope && !instructions;
   const ready = !busy && !(uncertain && loading) && !!userId && !!due;
   return <section aria-label="Assigned work" className="py-3">
     {agent.canAssign && !composing && <button type="button" className={action}
       onClick={() => { compose(true); report(''); warn(''); }}>New assignment</button>}
+    {showSearch && refs && <p className="mb-2 text-set-dim [overflow-wrap:anywhere]">
+      {prior?.links?.map(s => !s.unavailable && s.title).filter(Boolean).join(' · ')}
+    </p>}
     {showSearch && <form role="search" aria-label="Find passages in SET" className="set-passage-search mb-3 min-w-0"
       onSubmit={e => void assign(e, undefined, scope)}>
       <label className="block font-medium">
-        {scope === 'pages' ? 'Search pages' : scope === 'notebooks' ? 'Search notebooks' : 'Search pages and notebooks'}
+        {refs ? 'Search selected sources' : scope === 'pages' ? 'Search pages' : scope === 'notebooks' ? 'Search notebooks' : 'Search pages and notebooks'}
         <span className="relative mt-1.5 block">
           <Search size={17} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-set-dim"/>
           <input type="search" className="set-input min-h-11 w-full text-base font-normal" style={{ paddingLeft: '2.4rem' }}
             placeholder="Enter keywords" autoComplete="off" required maxLength={120} minLength={2}
-            autoFocus={!!refine} disabled={busy} value={keywords} onChange={e => {
+            autoFocus={!!refine} disabled={busy || !current} value={keywords} onChange={e => {
               resetDraft(); changeTerms(e.currentTarget.value);
             }}/>
         </span>
@@ -181,8 +190,11 @@ export default function AssignedWork({ spaceId, agent, open, startAssignment, ba
       <button className="set-btn-primary min-h-11 whitespace-nowrap" type="submit" disabled={!ready || !canSearch}>
         {quick === 'find_passages' && busy ? 'Sending…' : quick === 'find_passages' && retry.current ? 'Retry search' : 'Find passages'}
       </button>
-      {refine && original.error && <p role="alert" className="text-set-err">Couldn’t load the search. Enter new keywords.</p>}
-      {keywords && !canSearch && <p role="status" className="text-set-dim">Enter at least two characters, including a letter or number.</p>}
+      {!current && (original.loading ? <p role="status" className="text-set-dim">Checking the original search…</p>
+        : <div role="alert" className="text-set-err">Check the original sources and search access.{' '}
+          <button type="button" className={action} onClick={original.reload}>Retry</button>
+        </div>)}
+      {current && keywords && !canSearch && <p role="status" className="text-set-dim">Enter at least two characters, including a letter or number.</p>}
     </form>}
     {agent.canAssign && composing && (!agent.native || hosted) && <form onSubmit={e => void assign(e)}>
       {hosted && !instructions && <>

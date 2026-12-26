@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Plug } from 'lucide-react';
-import { api, ApiError } from '../../lib/api';
+import { ApiError } from '../../lib/api';
 import { useApp } from '../../stores/app';
 import { AgentDesk } from '../scenery/AgentDesk';
+import { connectSetAgent } from './useAssignments';
 import type { Background } from './MyAccess';
 import GuideMark from '../onboarding/GuideMark';
 import './pickup.css';
@@ -42,7 +43,7 @@ export default function BackgroundSetup({ spaceId, background, connected, onExte
     setBusy(true);
     warn('');
     try {
-      const { id } = await api.post<{ id: string }>('/spaces/' + spaceId + '/mcp/mine/background', { providerConfirmation: choice });
+      const { id } = await connectSetAgent(spaceId, choice);
       if (spaceId === useApp.getState().currentSpaceId) connected(id);
     } catch (e) {
       warn(e instanceof ApiError && [403, 409].includes(e.status)

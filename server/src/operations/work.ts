@@ -158,7 +158,9 @@ async function create(
 export async function readWork(c: Ctx, workId: string) {
   const work = await one(
     // Clients get typed source IDs, never the internal comparison data.
-    "SELECT id,kind,summary,sponsor,creator,recipient,agent,state,version,detail-'questionVersions' AS detail,due_at,created_at,updated_at,picked_at AS \"pickedAt\",detail->'questionVersions' AS versions FROM agent_work WHERE " +
+    `SELECT id,kind,summary,sponsor,creator,recipient,agent,state,version,
+       (CASE WHEN detail ? 'searchIn' THEN detail-'results' ELSE detail END)-'questionVersions' AS detail,
+       due_at,created_at,updated_at,picked_at AS "pickedAt",detail->'questionVersions' AS versions FROM agent_work WHERE ` +
       access +
       ' AND id=$4',
     [...params(c), workId],
@@ -382,8 +384,8 @@ export const workTools = [
     },
     async (a, c) => {
       let selected = null;
-      if (a.searchIn && (!a.pickupId || !a.requireMcpReply || a.questionSources || a.sources.length))
-        fail('Local search needs a personal SET queue without attachments.', 403);
+      if (a.searchIn && (!a.pickupId || !a.requireMcpReply || a.sources.length))
+        fail('Choose a personal SET queue to search pages and notebooks.', 403);
       if (a.pickupId && (!a.requireMcpReply || a.sources.length))
         fail('Choose a personal assignment with no extra attachments for automatic pickup.', 403);
       if (a.questionSources && !a.requireMcpReply) fail('Source questions need a connected agent that can reply.', 403);

@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { RefreshCw, Send } from 'lucide-react';
+import { RefreshCw, Search, Send } from 'lucide-react';
 import { useApp } from '../../stores/app';
 import { ApiError } from '../../lib/api';
 import { uuid } from '../../lib/utils';
-import type { Assignee, QuestionSource } from '../../lib/sourceQuestion';
+import { canFind, type Assignee, type QuestionSource } from '../../lib/sourceQuestion';
 import { PickupChoice } from './AutomaticPickup';
-import { action, active, sendAssignment, tomorrow, useAssignments } from './useAssignments';
+import { action, active, sendAssignment, tomorrow, useAssignments, type SearchIn } from './useAssignments';
 import { AgentPrompt, AgentReply } from './AssignmentDetails';
 import CancelAssignment from './CancelAssignment';
 import WorkState from './WorkState';
@@ -19,10 +19,12 @@ type Props = {
   sources: QuestionSource[];
   instructions: string;
   summary: string;
+  searchIn?: SearchIn;
   loading: boolean;
   reload: () => void;
   children?: ReactNode;
   onTracking?: (active: boolean) => void;
+  onRefine?: () => void;
 };
 type Attempt = {
   agent: Assignee;
@@ -31,7 +33,7 @@ type Attempt = {
 
 // Keep an outstanding request separate from the editable question. A timeout
 // can occur after the handoff commits. Never retarget or rewrite that retry.
-export default function QuestionAssignment({ spaceId, agents, preferred, sources, instructions, summary, loading, reload, children, onTracking }: Props) {
+export default function QuestionAssignment({ spaceId, agents, preferred, sources, instructions, summary, searchIn, loading, reload, children, onTracking, onRefine }: Props) {
   const userId = useApp(s => s.user?.id);
   const [selected, select] = useState(() => preferred ?? (agents.length === 1 ? agents[0].id : ''));
   const agent = agents.find(a => a.id === selected);
@@ -74,20 +76,29 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
     }
   }
 
+  const ready = agent && !loading && !busy && instructions && instructions.length <= 2000 && due && userId &&
+    (!searchIn || (canFind(instructions) && !!sources.length && agent.pickup?.mode === 'set'));
   function assign(e: FormEvent) {
     e.preventDefault();
-    if (!agent || loading || !instructions || instructions.length > 2000) return;
-    const date = new Date(due);
+    if (!ready || !agent) return;
+    const date = new Date(searchIn ? tomorrow() : due);
     if (!Number.isFinite(+date) || +date <= Date.now()) return warn('Choose a future due date.');
     void send({ agent, payload: {
       requestId: uuid(), instructions, summary: summary.replace(/\s+/g, ' ').slice(0, 120), dueAt: date.toISOString(),
-      pickupId: manual ? undefined : agent.pickup?.id,
+      pickupId: !searchIn && manual ? undefined : agent.pickup?.id, searchIn,
       questionSources: sources.map(({ kind, id }) => ({ kind, id })),
     } });
   }
 
+  function reset() {
+    track(undefined);
+    setUncertain(false);
+    schedule(tomorrow());
+    onRefine?.();
+  }
+
   if (attempt) return <section aria-label="Question status" ref={status} tabIndex={-1}
-    className="my-3 rounded-xl border border-set-border p-3 focus:outline-none">
+    className={searchIn ? 'mt-4 focus:outline-none' : 'my-3 rounded-xl border border-set-border p-3 focus:outline-none'}>
     <div className="flex flex-wrap items-baseline justify-between gap-x-3">
       <h3 className="font-semibold">{attempt.agent.name}</h3>
       {item && !history.offline && <p role="status"><WorkState state={item.state} pickup={item.pickup} backgroundRun={item.backgroundRun}/></p>}
@@ -96,8 +107,8 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
     {busy ? <p role="status">Assigning…</p> : <>
       {history.offline ? <p role="alert">Couldn’t load the reply. Refresh to check again.</p>
         : item ? <>
-          <AgentReply item={item} spaceId={spaceId} refresh={history.refresh}/>
-          {item.reply && <SelectedSources sources={item.links}/>}
+          <AgentReply item={item} spaceId={spaceId} refresh={history.refresh} onRefine={searchIn ? reset : undefined}/>
+          {item.reply && !searchIn && <SelectedSources sources={item.links}/>}
           <AgentPrompt item={item} spaceId={spaceId} refresh={history.refresh}/>
         </> : history.loading ? <p role="status">Checking assignment…</p>
         : uncertain ? <p role="alert">Couldn’t confirm delivery. Retry here to avoid a duplicate.</p>
@@ -111,17 +122,16 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
         </button>}
         <Link className={action} to={`/app/space/${spaceId}/inbox?view=agents&requestId=${attempt.payload.requestId}`}>View in Inbox</Link>
         {item && !history.offline && <CancelAssignment key={item.id} item={item} spaceId={spaceId} refresh={history.refresh}/>}
-        {item && <button type="button" className="min-h-11 text-set-dim hover:underline" onClick={() => {
-          track(undefined); setUncertain(false); schedule(tomorrow());
-        }}>New assignment</button>}
+        {item && (!searchIn || item.state !== 'completed') && <button type="button" className="min-h-11 text-set-dim hover:underline" onClick={reset}>New assignment</button>}
       </div>
     </>}
   </section>;
 
   if (!agents.length) return null;
   return <>
-    {children}
-    <form aria-label="Assign question" onSubmit={assign} className="my-3 min-w-0 rounded-xl border border-set-border p-3">
+    {!searchIn && children}
+    <form aria-label={searchIn ? 'Search selected sources' : 'Assign question'} onSubmit={assign}
+      className={searchIn ? 'mt-3 min-w-0' : 'my-3 min-w-0 rounded-xl border border-set-border p-3'}>
     {selected && !agent && <p role="status" className="mb-2 text-set-dim">This agent can’t answer from all selected sources. Choose another agent.</p>}
     {(agents.length > 1 || !agent) && <label className="mb-2 block font-medium">Agent
       <select required className="set-input mt-1 min-h-11 w-full text-base" value={agent?.id ?? ''}
@@ -130,6 +140,16 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
         {agents.map(a => <option key={a.id} value={a.id}>{a.name} · {a.id.slice(0, 8)}</option>)}
       </select>
     </label>}
+    {searchIn ? <>
+      {children}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-set-dim">Runs in SET without AI</span>
+        <button type="submit" className="set-btn-primary inline-flex min-h-11 items-center gap-2" disabled={!ready}>
+          <Search size={16} aria-hidden/> Find passages
+        </button>
+      </div>
+      {agent && !agent.native && <p className="mt-1 text-set-dim">Slack gets a card if you subscribed to handoffs.</p>}
+    </> : <>
     {agent?.pickup && !agent.native && <PickupChoice pickup={agent.pickup} manual={manual} onChange={setManual} disabled={loading}/>}
     <div className="flex flex-wrap items-end justify-between gap-2">
       <label className="block min-w-0 max-w-full text-set-dim">Due (your time)
@@ -137,7 +157,7 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
           required value={due} onChange={e => { schedule(e.target.value); warn(''); }}/>
       </label>
       <button type="submit" className="set-btn-primary inline-flex min-h-11 min-w-0 max-w-full items-center gap-2 whitespace-normal"
-        disabled={!agent || !instructions || instructions.length > 2000 || !due || !userId || loading}>
+        disabled={!ready}>
         <Send size={15} aria-hidden className="shrink-0"/><span className="min-w-0">Assign to {agents.length === 1 && agent ? agent.name : 'agent'}</span>
       </button>
     </div>
@@ -150,6 +170,7 @@ export default function QuestionAssignment({ spaceId, agents, preferred, sources
       <p className="whitespace-pre-wrap rounded-lg bg-set-bg p-3">{instructions}</p>
     </details>}
     {instructions.length > 2000 && <p role="alert">Shorten the question to fit the assignment.</p>}
+    </>}
     {failure && <p role="alert">{failure} <button type="button" className={action} onClick={reload}>Recheck access</button></p>}
     </form>
   </>;

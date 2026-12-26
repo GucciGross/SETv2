@@ -39,7 +39,7 @@ Editors and owners with MCP access can get replies while the browser is closed. 
 2. Choose **Find pages**. SET lists up to five top-level pages without reading their contents.
 3. Open **Inbox → Agent work**. Look for **Picked up by SET**. Open a page from the reply.
 
-For a specific topic, enter keywords and choose **Find passages**. SET searches current pages and ready notebook sources. It returns up to five results, one per page or source. Open a title to read the source. If the content changed, use **Refine search** to check the latest version.
+For a specific topic, enter keywords and choose **Find passages**. SET searches current pages and ready notebook sources. It returns up to five results, one per page or source. Open a title to read the source. For a workspace search, **Refine search** lets you change the keywords and check the latest version.
 
 The keywords stay in the assignment. SET runs this search locally even when you’ve enabled a model. The search field reflects the agent’s access. It requires `search_workspace` and at least one of `read_page` or `search_knowledge`.
 
@@ -146,7 +146,12 @@ Match the installation ID and time. Two logins with the same app name are separa
 
 ### Ask about a page or notebook
 
-On a saved page or in a notebook with searchable sources, select **Ask an agent**. Choose **Explain**, **Checklist** or **Quiz me**. Enter a topic for a notebook. A page question can cover the whole page. **Preview prompt** shows exactly what the copy button will put on your clipboard. Opening the dialog checks the current member’s connections in SET without searching the notebook or calling a model.
+On a saved page or in a notebook with searchable sources, select **Ask an agent**.
+
+- **Search text** limits results to this page or notebook. Enter keywords. If needed, choose **Connect SET agent**, then **Find passages**. Connecting keeps your keywords in the form. Only the search button or Enter sends them.
+- **Workflows → Ask across sources → Search text** searches up to five selected pages and notebooks. **Refine search** keeps the selection. If a page changed or a source disappeared, review the current selection and start a new search.
+
+For a model answer, use **Ask a question** if the switch appears. Choose **Explain**, **Checklist** or **Quiz me**. Enter a topic for a notebook. A page question can cover the whole page. **Preview prompt** shows exactly what the copy button will put on your clipboard. Opening the dialog checks the current member’s connections in SET without searching the notebook or calling a model.
 
 For **Explain** or **Checklist**, an editor or owner can assign the question to an agent with source and reply access. To compare or summarize up to five sources, use **Workflows → Ask across sources**. A mix of pages and notebooks requires both `read_page` and `search_knowledge`.
 

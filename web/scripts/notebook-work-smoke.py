@@ -36,6 +36,7 @@ def exercise(browser, width):
     question = dict(copilot='denied', mcp='enabled', clients=['Library agent'],
                     source=dict(kind='notebook', id=book, readySources=1))
     faults = {'save', 'source', 'edit', 'embed'}
+    assigned = []
     original = '# Sorting returns\n\nCheck the return tray.\n\n![no network](https://example.invalid/photo)\n\n[External](https://example.invalid/)\n\n<img src=x onerror="alert(1)">'
     original += '\n\n' + 'Two short sentences. ' * 1300 + '\n\nEnd of the guide.'
 
@@ -53,6 +54,26 @@ def exercise(browser, width):
             if 'question' in faults:
                 return route.fulfill(status=503)
             return route.fulfill(json=question)
+        mine = '/spaces/' + space + '/mcp/mine'
+        if p == mine + '/background':
+            assert method == 'POST' and request.post_data_json == {} and workspace['role'] == 'editor'
+            question.update(localSearch=dict(canConnect=False, agents=[dict(id=item, name='SET agent', native=True,
+                pickup=dict(id=other, mode='set', listening=False))]))
+            return route.fulfill(json=dict(id=item))
+        if p == '/v1/spaces/' + space + '/tools/create_handoff':
+            args = request.post_data_json['arguments']
+            assert method == 'POST' and args['instructions'] == 'tray' and args['searchIn'] == 'notebooks'
+            assert args['questionSources'] == [dict(kind='notebook', id=book)]
+            assert args['agentId'] == item and args['pickupId'] == other and args['requireMcpReply']
+            assigned.append(args)
+            return route.abort()  # The server committed the request before the connection dropped.
+        if p == mine + '/' + item + '/handoffs':
+            assert method == 'GET' and url.query == 'requestId=' + assigned[0]['requestId']
+            work = dict(assigned[0], id='demo', canAssign=True, version=3, request='', native=True, backgroundRun=True,
+                        state='completed', reply='Check the return tray.', results=dict(tool='find_passages', hits=[
+                            dict(kind='notebook', id=book, title='Visitor desk', sourceId=source, source='Desk notes',
+                                 excerpt='Check the return tray.')]))
+            return route.fulfill(json=dict(items=[work], more=False))
         if p.startswith('/sources/') and p.split('/')[2] != source:
             issues.append('unverified source request')
             return route.fulfill(status=404)
@@ -269,6 +290,7 @@ def exercise(browser, width):
     faults.remove('question')
     button('Retry').click()
     expect(ask).to_contain_text('Library agent')
+    expect(button('Search text')).to_have_count(0)
     expect(button('Send to Copilot')).to_have_count(0)
     expect(button('Copy question')).to_be_disabled()
     ask.get_by_role('textbox').fill('Which tray for holds?')
@@ -301,6 +323,30 @@ def exercise(browser, width):
     button('Retry').click()
     expect(ask).to_contain_text('No searchable sources yet')
     expect(button('Copy question')).to_have_count(0)
+    assert_size()
+
+    # Connecting from a notebook preserves the selection and never sends on its own.
+    workspace.update(role='editor', permissions=['mcpUse'])
+    question.update(clients=[], localSearch=dict(canConnect=True, agents=[]))
+    question['source']['readySources'] = 1
+    open_url(path)
+    button('Ask an agent').click()
+    field = ask.get_by_role('searchbox', name='Search this notebook')
+    field.fill('tray')
+    button('Connect SET agent').click()
+    expect(button('Find passages')).to_be_enabled()
+    expect(field).to_have_value('tray')
+    assert not assigned
+    field.press('Enter')
+    match = ask.get_by_role('link', name='Notebook source Desk notes')
+    expect(match).to_have_attribute('href', '/app/space/' + space + '/notebook/' + book + '?source=' + source)
+    assert len(assigned) == 1
+    button('Refine search').click()
+    expect(field).to_be_focused()
+    expect(field).to_have_value('tray')
+    button('Ask a question').click()
+    expect(button('Quiz me')).to_be_visible()
+    assert len(assigned) == 1
     assert_size()
     tab.close()
     assert not issues, issues

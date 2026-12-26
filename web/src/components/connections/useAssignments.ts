@@ -37,6 +37,10 @@ export function tomorrow() {
   return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
+export function connectSetAgent(spaceId: string, providerConfirmation?: string) {
+  return api.post<{ id: string }>('/spaces/' + spaceId + '/mcp/mine/background', { providerConfirmation });
+}
+
 export function sendAssignment(spaceId: string, userId: string, agentId: string, request: {
   requestId: string; summary: string; instructions: string; dueAt: string;
   questionSources?: Pick<QuestionSource, 'kind' | 'id'>[]; pickupId?: string; searchIn?: SearchIn;

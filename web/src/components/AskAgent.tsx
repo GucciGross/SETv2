@@ -9,7 +9,8 @@ import Snippet from './connections/Snippet';
 
 import { ApiError } from '../lib/api';
 import QuestionAssignment from './connections/QuestionAssignment';
-import { assignees, questionSource, sourceQuestion, type Answer, type QuestionSource } from '../lib/sourceQuestion';
+import SearchSelection, { SourceMode } from './connections/SearchSelection';
+import { assignees, localSearch, questionSource, sourceQuestion, type Answer, type QuestionSource } from '../lib/sourceQuestion';
 import { SourcePrompt, SourceQuestion } from './SourceQuestion';
 
 interface Options {
@@ -17,6 +18,7 @@ interface Options {
   mcp: 'enabled' | 'disabled' | 'denied';
   clients: string[];
   assignees?: unknown;
+  localSearch?: unknown;
   question?: string;
   preview?: unknown;
   source?: unknown;
@@ -49,6 +51,7 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
   const endpoint = source ? 'ask/' + source.kind + '/' + encodeURIComponent(source.id) : 'learning';
   const { data, error, loading, reload } = useApiResource<Options>('/spaces/' + spaceId + '/mcp/' + endpoint);
   const [tracking, setTracking] = useState(false);
+  const [mode, chooseMode] = useState<'search' | 'ask'>();
   const [topic, setTopic] = useState('');
   const [answer, setAnswer] = useState<Answer>('Explain');
   const meta = source && questionSource(source, data?.source);
@@ -66,6 +69,9 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
   const ready = data?.copilot === 'personal' || data?.copilot === 'workspace';
   const busy = copilot?.sending || (copilot && copilot.state !== 'idle');
   const connected = data?.mcp === 'enabled' && data.clients?.length > 0;
+  const local = source && data?.mcp === 'enabled' ? localSearch.safeParse(data.localSearch).data : undefined;
+  const canSearch = !!(local?.agents.length || local?.canConnect);
+  const searching = mode ? mode === 'search' : canSearch && !ready && !connected && !agents.length;
   const Alternatives = canAssign && agents.some(a => a.pickup?.mode === 'set') ? 'details' : 'div';
 
   // Keep a composed question in this tab while the user configures access.
@@ -100,7 +106,9 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
 
   return <dialog ref={dialog} className="set-onboarding set-card m-auto max-h-[calc(100dvh-1.5rem)] w-[min(34rem,calc(100%-1.5rem))] max-w-none overflow-y-auto overscroll-contain p-0 text-left text-set-text backdrop:bg-black/60"
     aria-labelledby="ask-agent" onKeyDown={e => e.stopPropagation()} onCancel={onClose}
-    onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    onClick={e => {
+      if (e.target === e.currentTarget || (searching && e.target instanceof Element && e.target.closest('a[href]:not([target])'))) onClose();
+    }}>
     <div className="min-w-0 p-4 text-sm leading-relaxed [overflow-wrap:anywhere] sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <div>
@@ -114,6 +122,10 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
         {cantRead ? 'This source or its agent access is no longer available.' : 'Couldn’t check your connections.'}{' '}
         <button type="button" onClick={reload} className="set-btn min-h-11">Retry</button>
       </div> : data && (empty ? <p className="mt-4" role="status">No searchable sources yet. Check the sources in this notebook and try again once one is ready.</p> : <>
+        {source && (canSearch || searching) && !tracking &&
+          <SourceMode searching={searching} change={search => chooseMode(search ? 'search' : 'ask')}/>}
+        {source && searching ? <SearchSelection spaceId={spaceId} selected={[source]} options={local}
+          loading={loading} reload={reload} onTracking={setTracking}/> : <>
         {source ? canAssign ? <QuestionAssignment spaceId={spaceId} agents={agents} sources={[source]}
           instructions={sourceQuestion(meta, answer, topic, true)} loading={loading} reload={reload} onTracking={setTracking}
           summary={answer + ' · ' + (topic.trim() || 'Main points of this ' + source.kind)}>
@@ -163,6 +175,7 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
           <p className="mt-1 text-xs text-set-dim">Setup opens in a new tab. Return here to keep your question.</p>}
         {!source && !ready && !connected && <p className="mt-2 text-set-dim">You can keep learning in SET without connecting an agent.</p>}
         </Alternatives>
+        </>}
       </>)}
     </div>
   </dialog>;

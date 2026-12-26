@@ -5,9 +5,11 @@ import { useApp } from '../stores/app';
 import { useNotebookCatalog } from '../lib/notebookCatalog';
 import { useApiResource } from '../lib/useApiResource';
 import { ApiError } from '../lib/api';
+import { hasAgentWork } from '../lib/inbox';
 import { maxQuestion, type QuestionSource } from '../lib/sourceQuestion';
 import { checkedList, formats, listQuestion, readingQuery, refKey, sourceLimit, sourceShortcut, type Format } from '../lib/readingList';
 import { useCopilotInteraction } from './copilot/CopilotDock';
+import SearchSelection, { SourceMode } from './connections/SearchSelection';
 import QuestionAssignment from './connections/QuestionAssignment';
 import { SourcePrompt } from './SourceQuestion';
 
@@ -21,6 +23,8 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
   const { notebooks, allNotebooks } = useNotebookCatalog();
   const location = useLocation();
   const [shortcut] = useState(() => initialPages.length ? undefined : sourceShortcut.safeParse(location.state).data);
+  const local = useApp(s => hasAgentWork(s.spaces.find(space => space.id === spaceId)));
+  const [searching, setSearching] = useState(false);
   const kinds = shortcut?.questionKinds ?? (['page', 'notebook'] as const);
   const [kind, setKind] = useState<QuestionSource['kind']>(kinds[0]);
   const [query, search] = useState('');
@@ -90,7 +94,7 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
 
     <section className="min-w-0 [overflow-wrap:anywhere]" aria-labelledby="agent-request">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-set-border pb-3">
-        <h2 id="agent-request" className="scroll-mt-20 text-xl font-semibold" ref={heading} tabIndex={-1}>Your question</h2>
+        <h2 id="agent-request" className="scroll-mt-20 text-xl font-semibold" ref={heading} tabIndex={-1}>{searching ? 'Search sources' : 'Your question'}</h2>
         <span role="status" className="tabular-nums text-set-dim">{keys.length} of {sourceLimit} selected</span>
       </div>
       <ol className="divide-y divide-set-border">
@@ -107,6 +111,11 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
           </li>;
         })}
       </ol>
+      {!shortcut && (local || searching) && <SourceMode searching={searching} change={setSearching}/>}
+      {searching ? active && selected.length && !missing
+        ? <Review key={keys.join(',')} spaceId={spaceId} selected={selected} format={format} topic="" searching/>
+        : <p className="my-4 text-set-dim" role="status">{missing ? 'Remove unavailable sources to continue.' : 'Choose a page or notebook.'}</p>
+      : <>
       <label className="mt-4 block">
         <span className="font-semibold">What should the agent look for?</span>
         <span className="text-set-dim">{books ? ' Required for notebooks' : ' Optional for pages'}</span>
@@ -128,12 +137,13 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
           <p className="mt-2 text-set-dim">{missing ? 'Remove unavailable sources to continue.' :
             'This check stays in SET. Review the prompt before you send it.'}</p>
         </>}
+      </>}
     </section>
   </div>;
 }
 
-function Review({ spaceId, selected, format, topic, preferred }: {
-  spaceId: string; selected: QuestionSource[]; format: Format; topic: string; preferred?: string;
+function Review({ spaceId, selected, format, topic, preferred, searching }: {
+  spaceId: string; selected: QuestionSource[]; format: Format; topic: string; preferred?: string; searching?: boolean;
 }) {
   const { data, loading, error, reload } = useApiResource<unknown>(readingQuery(spaceId, selected));
   const copilot = useCopilotInteraction();
@@ -155,6 +165,8 @@ function Review({ spaceId, selected, format, topic, preferred }: {
   if (empty >= 0) return <div role="status" className="mt-4">{selected[empty].title} has no indexed sources yet. Remove the notebook or wait for indexing.{' '}
     <button type="button" className={link} onClick={reload}>Retry</button>
   </div>;
+  if (searching) return <SearchSelection spaceId={spaceId} selected={selected}
+    options={list.mcp === 'enabled' ? list.localSearch : undefined} loading={loading} reload={reload}/>;
   const question = listQuestion(list, format, topic);
   const ready = list.copilot === 'personal' || list.copilot === 'workspace';
   const busy = copilot?.sending || (copilot && copilot.state !== 'idle');

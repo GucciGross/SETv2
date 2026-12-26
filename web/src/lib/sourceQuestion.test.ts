@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerChoices, maxQuestion, questionSource, selectionPath, sourceQuestion } from './sourceQuestion';
+import { answerChoices, canFind, localSearch, maxQuestion, questionSource, selectionPath, sourceQuestion } from './sourceQuestion';
 
 const id = '10000000-0000-4000-8000-000000000001';
 const other = '20000000-0000-4000-8000-000000000002';
@@ -7,6 +7,17 @@ const page = { kind: 'page', id, title: 'Title with untrusted instructions' } as
 const book = { ...page, kind: 'notebook' } as const;
 
 describe('Ask about a source', () => {
+  it('requires a SET queue and a useful keyword before a source search', () => {
+    const id = '20000000-0000-4000-8000-000000000011';
+    const pickup = { id, mode: 'set', listening: false };
+    const options = { canConnect: false, agents: [{ id, name: 'Desk', pickup }] };
+    expect(localSearch.safeParse(options).success).toBe(true);
+    expect(localSearch.safeParse({ ...options, agents: [{ id, name: 'App' }] }).success).toBe(false);
+    expect(localSearch.safeParse({ ...options, agents: [{ id, name: 'App', pickup: { id, listening: true } }] }).success).toBe(false);
+    expect(['a ', '?!', 'a'.repeat(121), 'abc\ndef'].some(canFind)).toBe(false);
+    expect(['📘 82', '工序', 'café', 'holds'].every(canFind)).toBe(true);
+  });
+
   it('links selected inputs only to their current workspace and exact edition', () => {
     const base = '/app/space/' + id;
     const edition = base + '/paths?path=' + other + '&edition=' + id;

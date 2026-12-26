@@ -209,7 +209,7 @@ Open a reply from Home or **Inbox → Agent work**. **Create private draft** sav
 <summary>More tasks and server setup</summary>
 
 - On a page or notebook, choose **Ask an agent**. For **Quiz me**, use **Copy question** or Copilot.
-- **Inbox → Workflows → Ask across sources** accepts up to five sources. To compare pages with notebooks, one agent needs `read_page`, `search_knowledge` and reply access.
+- **Inbox → Workflows → Ask across sources** accepts up to five sources. Choose **Search text** to find excerpts without a model. On a saved page or notebook, use **Ask an agent → Search text** to look only there. To compare pages with notebooks, one agent needs `read_page`, `search_knowledge` and reply access.
 - For training games, grant write access only to an editor or owner. Review the draft before you publish it. People make [procedure decisions](docs/WORKSPACE_ACTIONS.md#approved-procedures) in SET.
 
 Your server provides `/SET-AGENT.md` and `/api/mcp/docs.json`. Set `APP_URL` to the exact SET origin and port. Keep `/.well-known/`, `/api/`, `/login` and `/oauth/consent` on that origin. Run the [disposable browser test](docs/MCP_AUTHORIZATION.md#disposable-verification) to check sign-in.

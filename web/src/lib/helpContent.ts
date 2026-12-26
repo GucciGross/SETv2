@@ -315,7 +315,9 @@ If you can add sources, upload PDFs, Markdown or text, or paste a transcript. On
 
 ### Ask about a page or notebook
 
-On a saved page or in a notebook with searchable sources, select **Ask an agent**. Choose **Explain**, **Checklist** or **Quiz me**. Give the notebook a topic, or leave a page question blank to cover its main points.
+On a saved page or in a notebook with searchable sources, select **Ask an agent**. For matching excerpts, choose **Search text**, enter keywords and select **Find passages**. If prompted, connect the SET agent first.
+
+For a question, choose **Explain**, **Checklist** or **Quiz me** under **Ask a question**. Give the notebook a topic, or leave a page question blank to cover its main points.
 
 For an explanation or checklist, editors and owners can assign the question to an agent with source and reply access. Check the recipient, due time and **Preview assignment** first. The SET agent needs a confirmed workspace model. For a desktop client, use its listener or **Copy agent prompt**.
 
@@ -325,7 +327,7 @@ For **Quiz me** or a read-only connection, use **Copy question** with an app con
 
 ### Compare sources
 
-Open **Workflows → Ask across sources** and choose up to five pages or notebooks. Add a topic for notebooks. Select **Compare**, **Summarize** or **Checklist**, then **Check sources and access**. You can assign the question if one agent has access to every source and permission to reply.
+Open **Workflows → Ask across sources** and choose up to five pages or notebooks. **Search text** finds passages in just those sources. For a model answer, add a topic for notebooks. Select **Compare**, **Summarize** or **Checklist**, then **Check sources and access**. You can assign the question if one agent has access to every source and permission to reply.
 
 ### Read an original source
 

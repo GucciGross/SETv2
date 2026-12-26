@@ -42,6 +42,8 @@ const connections = (who = editor) => call(who, 'GET', mine);
 const connect = (who = editor, status) => call(who, 'POST', mine + '/background', {}, status);
 await connect(viewer, 403);
 assert.equal((await connections(viewer)).background, null);
+const pageOptions = async (who = editor) => call(who, 'GET', space + '/mcp/ask/page/' + page.id);
+assert.deepEqual((await pageOptions()).localSearch, { agents: [], canConnect: true });
 const [a, b] = await Promise.all([connect(), connect()]);
 assert.equal(a.id, b.id);
 const agentId = a.id;
@@ -169,6 +171,13 @@ console.log('Background shortcuts, isolation, roles and retries passed.');
 
 const search = (pid, term, searchIn = 'workspace') => ({ ...job(pid, term, false), searchIn, summary: 'Find ' + term });
 const local = search(initial, 'barcode');
+const optionsBeforeAI = await pageOptions();
+assert.equal(optionsBeforeAI.assignees.length, 0);
+assert.equal(optionsBeforeAI.localSearch.agents[0].pickup.id, initial);
+assert.equal(optionsBeforeAI.localSearch.canConnect, false);
+assert.equal((await pageOptions(owner)).localSearch.agents.length, 0);
+const onlyPage = [{ kind: 'page', id: page.id }];
+await send({ ...search(initial, 'barcode', 'pages'), questionSources: [{ kind: 'page', id: randomUUID() }] }, 409);
 assert.equal((await installation()).searchIn, 'workspace');
 await send({ ...local, pickupId: undefined }, 403);
 await send({ ...local, questionSources: [{ kind: 'page', id: page.id }] }, 403);
@@ -190,6 +199,8 @@ assert.ok(!('revision' in found.results.hits[0]) && !('start' in found.results.h
 assert.ok(!JSON.stringify(await mailbox()).includes('Check the barcode.'));
 await restrict('granted', catalog.backgroundTools.filter(t => t !== 'read_page'));
 assert.equal((await installation()).searchIn, 'notebooks');
+assert.deepEqual((await pageOptions()).localSearch, { agents: [], canConnect: false });
+await send({ ...search(initial, 'barcode', 'pages'), questionSources: onlyPage }, 403);
 const withheld = await read(local);
 assert.ok(!withheld.results && !withheld.replyDraft && !withheld.reply.includes('Check the barcode.'));
 await fromReply(found, null, 403);
@@ -245,7 +256,16 @@ try {
     if (source.source.readySources) break;
     await wait(200);
   }
-  const bookSearch = search(generation, 'blue tray');
+  const { page: outside } = await call(editor, 'POST', '/pages', { spaceId, title: 'Other desk',
+    markdown: 'Keep the blue tray by the barcode reader.' });
+  const isolated = { ...search(generation, 'blue tray', 'pages'), questionSources: onlyPage };
+  await send(isolated);
+  const missed = await completed(isolated);
+  assert.deepEqual(missed.results.hits, []);
+  assert.equal(missed.links.length, 1);
+  assert.equal(missed.links[0].id, page.id);
+  assert.ok(!JSON.stringify(missed).includes(outside.id));
+  const bookSearch = { ...search(generation, 'blue tray'), questionSources: asked.questionSources };
   await send(bookSearch);
   const bookFound = await completed(bookSearch);
   assert.equal(bookFound.results.hits.length, 1);
