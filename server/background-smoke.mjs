@@ -110,9 +110,19 @@ const mailbox = (filter = 'all', query, who = editor) => call(who, query ? 'POST
   mine + '/handoffs' + (query ? '/search' : '') + '?filter=' + filter, query ? { query } : undefined);
 const mark = (work, body, status, who = editor) =>
   call(who, 'PUT', mine + '/handoffs/' + work.id + '/marks', { ...body, version: work.version }, status);
+const bell = async (who = editor, id = spaceId) =>
+  (await call(who, 'GET', '/notifications?agentSpaceId=' + id)).agents;
 const unread = await mailbox('unread');
 assert.deepEqual(unread.counts, { all: 1, unread: 1, attention: 0, active: 0, saved: 0, watching: 0 });
 assert.equal(unread.items[0].id, result.id);
+assert.equal((await call(editor, 'GET', '/notifications')).agents, undefined);
+assert.deepEqual(await bell(), { unread: 1, requestId: result.requestId });
+assert.equal(await bell(owner), undefined);
+assert.equal(await bell(viewer), undefined);
+assert.equal(await bell(editor, randomUUID()), undefined);
+assert.equal(await bell(editor, 'invalid'), undefined);
+await call(editor, 'POST', '/notifications/read');
+assert.equal((await bell()).unread, 1);
 assert.equal((await read(find)).unread, true); // Fetching or preloading is not a receipt.
 assert.equal((await mailbox('all', 'ReTuRns')).items.length, 1);
 assert.equal((await mailbox('all', 'Library desk')).items.length, 1);
@@ -125,6 +135,7 @@ await mark({ ...result, version: 2 }, { seen: true }, 409);
 await Promise.all([mark(result, { seen: true }), mark(result, { saved: true })]);
 await mark(result, { seen: true });
 assert.deepEqual((await mailbox('unread')).items, []);
+assert.equal(await bell(), undefined);
 const afterMark = await read(find);
 assert.ok(afterMark.saved && !afterMark.unread && afterMark.version === result.version &&
   afterMark.updatedAt === result.updatedAt);
@@ -302,6 +313,8 @@ assert.deepEqual(latest.watch.diff, { kind: 'passages', changes: ['new'], gone: 
 const watchList = await mailbox('watching');
 assert.equal(watchList.counts.all, firstCount.all + 1);
 assert.equal(watchList.counts.unread, firstCount.unread + 1);
+assert.ok(watchList.counts.unread > 1);
+assert.deepEqual(await bell(), { unread: watchList.counts.unread, requestId: null });
 assert.equal(watchList.counts.watching, 1);
 assert.equal(watchList.items.length, 1);
 assert.equal(watchList.items[0].id, latest.id);
@@ -577,6 +590,7 @@ try {
   assert.ok(!('replyDraft' in await read(find)));
   const noInbox = await update(hidden.version, { mcpUse: false });
   await mark(delivered, { seen: true }, 403);
+  assert.equal(await bell(), undefined);
   assert.ok(!('replyId' in await draft(privateCopy.id)));
   await fromReply(result, null, 403);
   await update(noInbox.version, {});
@@ -595,6 +609,7 @@ try {
   await fromReply(result, null, 404);
   assert.equal((await mailbox()).counts.all, 0);
   await mark(result, { saved: true }, 409);
+  assert.equal(await bell(), undefined);
   const retained = await draft(privateCopy.id);
   assert.ok(!('replyId' in retained) && !('replyLinks' in retained) && retained.text === delivered.reply);
   await send(job(generation), 403);

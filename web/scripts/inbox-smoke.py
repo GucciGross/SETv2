@@ -213,7 +213,15 @@ def exercise(browser, width, owner):
             return route.fulfill(json=dict(receipts=[] if state['empty'] else [action, dict(action, callId='b',
                 tool='update_page', status='approved', execution='uncertain')]))
         if p == '/api/notifications':
-            return route.fulfill(json=dict(notifications=notices, unread=sum(not n['read'] for n in notices)))
+            query = parse_qs(url.query)
+            feed = dict(notifications=notices, unread=sum(not n['read'] for n in notices))
+            if 'agentSpaceId' in query:
+                assert owner and query['agentSpaceId'] == [space]
+                if state.get('multiple'):
+                    feed.update(agents=dict(unread=3, requestId=None))
+                elif work[0].get('unread'):
+                    feed.update(agents=dict(unread=1, requestId=work[0]['requestId']))
+            return route.fulfill(json=feed)
         if p == api + '/inbox':
             if state['fail']:
                 return route.fulfill(status=503)
@@ -262,8 +270,19 @@ def exercise(browser, width, owner):
     if owner:
         expect(main).not_to_contain_text(work[0]['reply'])
         assert 'reads' not in state
+        bell = page.get_by_role('button', name='Notifications', exact=True)
+        panel = page.get_by_role('region', name='Notifications')
+        expect(bell).to_contain_text('3')
+        bell.press('Enter')
+        update = panel.get_by_role('link', name='1 unread agent update')
+        expect(update).to_have_attribute('href', root + '/inbox?view=agents&requestId=a')
+        expect(panel).not_to_contain_text(work[0]['summary'])
+        expect(panel).not_to_contain_text(work[0]['reply'])
+        expect(panel.get_by_role('button', name='Mark notices read')).to_be_visible()
+        assert panel.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
         state['hold'] = True
-        main.get_by_role('link').filter(has_text=work[0]['summary']).click()
+        update.press('Enter')
+        expect(panel).to_have_count(0)
         expect(main).to_contain_text('Checking your inbox')
         shot('loading')
         state['hold'] = False
@@ -284,6 +303,15 @@ def exercise(browser, width, owner):
         button('Save for later').click()
         expect(button('Saved · Remove from saved')).to_have_attribute('aria-pressed', 'true')
         assert state['reads'] == 1 and state['saves'] == 2
+        expect(bell).to_contain_text('2')
+        state['multiple'] = True
+        bell.press('Enter')
+        expect(panel.get_by_role('link', name='3 unread agent updates')).to_have_attribute(
+            'href', root + '/inbox?view=agents&filter=unread')
+        expect(bell).to_contain_text('5')
+        bell.press('Escape')
+        expect(panel).to_have_count(0)
+        state['multiple'] = False
         button('Create private draft').press('Enter')
         expect(main).to_contain_text('Couldn’t confirm the save.')
         button('Refresh').click()

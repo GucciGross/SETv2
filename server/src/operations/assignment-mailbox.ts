@@ -16,6 +16,7 @@ export const mailboxFrom = `FROM agent_work w JOIN workspace_agents a ON a.id=w.
     AND f.space_id=w.space_id AND f.agent=a.id AND f.user_id=w.sponsor`;
 const stopped = "(w.background_run AND w.state='pending')";
 const reply = `(w.state IN ('completed','declined') OR ${stopped})`;
+const unread = `(${reply} AND w.version>coalesce(m.seen_version,0))`;
 const live = "w.state IN ('pending','accepted','running')";
 const overdue = `(${live} AND w.due_at IS NOT NULL AND w.due_at<now())`;
 const attention = `(w.state='declined' OR ${stopped} OR ${overdue})`;
@@ -24,8 +25,18 @@ export const summaryColumns = `w.id, w.summary, w.state, w.version, w.due_at AS 
   w.updated_at AS "updatedAt", a.id AS "agentId", ${agentName} AS "agentName",
   a.client_id='set-background' AS native, w.background_run AS "backgroundRun",
   coalesce(f.enabled AND f.latest_id=w.id,false) AS watching, w.watch_root IS NOT NULL AS "watchUpdate",
-  coalesce(m.saved,false) AS saved, (${reply} AND w.version>coalesce(m.seen_version,0)) AS unread,
+  coalesce(m.saved,false) AS saved, ${unread} AS unread,
   ${overdue} AS overdue, ${attention} AS attention`;
+
+// Link straight to a single unread update. Never put titles, instructions,
+// source ids or response text in the global notification feed.
+export async function unreadAgentUpdates(spaceId: string, userId: string) {
+  return one<{ unread: number; requestId: string | null }>(
+    `SELECT count(*)::int AS unread,
+       CASE WHEN count(*)=1 THEN min(w.request_id::text) END AS "requestId"
+     ${mailboxFrom} WHERE ${personalAssignment} AND a.client_id IS NOT NULL AND ${unread}`,
+    [spaceId, userId]);
+}
 
 type ListOptions = {
   id?: string; requestId?: string; offset: number; limit: number;

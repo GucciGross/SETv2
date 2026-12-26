@@ -3,9 +3,11 @@ import { z } from 'zod';
 import { one, q } from '../db.js';
 import { hasGrant } from '../spaces/permissions.js';
 import { presentedSession } from '../auth/session.js';
-import { requireSpace, requireResourceSpace, requireUser, rid } from '../lib/http.js';
+import { getRole, requireSpace, requireResourceSpace, requireUser, rid } from '../lib/http.js';
 import { activeSpaceSql } from '../lib/cloud-access.js';
 import { requireSurface } from '../surfaces.js';
+import { human } from '../mcp/personal.js';
+import { unreadAgentUpdates } from '../operations/assignment-mailbox.js';
 import { recordActivity } from './activity.js';
 import { notifyUser } from './push.js';
 import { inboxPage, notificationFeed } from './notifications.js';
@@ -48,7 +50,15 @@ export async function notificationRoutes(app: FastifyInstance) {
     const user = await requireUser(req, reply);
     if (!user) return;
 
-    return notificationFeed(user.id, 'all');
+    reply.header('Cache-Control', 'private, no-store');
+    const query = z.object({ agentSpaceId: z.string().uuid() }).safeParse(req.query);
+    const feed = notificationFeed(user.id, 'all');
+    if (!query.success || !human(req)) return feed;
+    const { agentSpaceId } = query.data;
+    const [notices, role] = await Promise.all([feed, getRole(user.id, agentSpaceId, 'mcpUse')]);
+    if (role !== 'owner' && role !== 'editor') return notices;
+    const agents = await unreadAgentUpdates(agentSpaceId, user.id);
+    return agents?.unread ? { ...notices, agents } : notices;
   });
 
   app.post('/notifications/read', async (req, reply) => {
@@ -68,7 +78,6 @@ export async function commentRoutes(app: FastifyInstance) {
     if (!user) return;
     const page = await one<{ space_id: string }>(`SELECT space_id FROM pages WHERE id = $1`, [id]);
     if (!page) return reply.code(404).send({ error: 'Not found' });
-    const { getRole } = await import('../lib/http.js');
     if (!(await getRole(user.id, page.space_id))) return reply.code(404).send({ error: 'Not found' });
     const rows = await q(
       `SELECT c.id, c.body, c.created_at, u.name AS author_name, u.id AS author_id

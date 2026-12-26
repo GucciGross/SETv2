@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bookmark, BookmarkCheck } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
+import { inboxChanged } from '../../lib/notifications';
 import type { InboxWork, Work } from './useAssignments';
 
 const marks = (space: string, id: string) => '/spaces/' + space + '/mcp/mine/handoffs/' + id + '/marks';
@@ -23,7 +24,9 @@ export function VisibleReply({ spaceId, item, refresh, children }: {
     function read() {
       if (!active || !visible || document.hidden || sent) return;
       sent = true;
-      void api.put(marks(spaceId, id), { version, seen: true }).catch(e => {
+      void api.put(marks(spaceId, id), { version, seen: true }).then(() => {
+        window.dispatchEvent(new Event(inboxChanged));
+      }).catch(e => {
         if (!active) return;
         if (stale(e)) reload.current();
         else setFailed(true);
