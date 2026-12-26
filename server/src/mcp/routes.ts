@@ -4,6 +4,7 @@ import {allowed,reviewable,tx} from '../operations/core.js';
 import { isSourceCardTool, sourceCardRead } from '../h5p/sourceCards.js';
 import { human } from './personal.js';
 import { sourceRound } from '../study/sourceRound.js';
+import { readableQuotes, resolveQuotes } from '../operations/source-quotes.js';
 import { passageContext } from '../operations/passage-context.js';
 import { keywords, passageText, practiceSelection, readablePassages, resolvePassages, searchScope } from '../operations/passages.js';
 import { resolvePriorities } from '../operations/priorities.js';
@@ -930,6 +931,10 @@ export async function mcpRoutes(app: FastifyInstance) {
       const results = readablePassages(row);
       return results ? [{ id: row.id, results }] : [];
     }) : []);
+    const quotes = await resolveQuotes(spaceId, role && config.mcpEnabled ? visible.flatMap(row => {
+      const results = readableQuotes(row);
+      return results ? [{ id: row.id, results }] : [];
+    }) : []);
     const priorities = await resolvePriorities(spaceId, userId, role && config.mcpEnabled ? visible.filter(row =>
       row.backgroundRun && row.state === 'completed' && row.results?.tool === 'list_my_tasks' &&
       row.grants?.some((scope: string) => permitsPickup(row, scope) && permitsRead(row, scope, 'list_my_tasks'))
@@ -963,7 +968,7 @@ export async function mcpRoutes(app: FastifyInstance) {
           }),
           results: found
             ? { ...found, practice: sourceRound(found.hits) }
-            : priorities.get(work.id) ?? resolved?.get(work.id),
+            : quotes.get(work.id) ?? priorities.get(work.id) ?? resolved?.get(work.id),
           replyDraft: canCopy ? work.replyDraft : undefined,
           reply: showReply ? found?.hits.length ? passageText(found) : work.searchIn && results && !found
             ? 'Search results unavailable. Check agent access.' : reply : null,

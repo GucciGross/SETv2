@@ -6,7 +6,7 @@ import PassageReader, { HighlightTerms } from './PassageReader';
 import type { Passage } from './useAssignments';
 
 export default function PassageList({ hits, spaceId, query, workId, version, refresh }: {
-  hits: Passage[]; spaceId: string; query: string; workId: string; version: number; refresh: () => void;
+  hits: Passage[]; spaceId: string; query?: string; workId: string; version: number; refresh: () => void;
 }) {
   const [selected, select] = useState<number>();
   const targets = hits.flatMap((hit, index) => {
@@ -14,7 +14,7 @@ export default function PassageList({ hits, spaceId, query, workId, version, ref
     return hit.unavailable || !path ? [] : [{ index, path, title: hit.source || hit.title || 'Untitled' }];
   });
   const position = targets.findIndex(target => target.index === selected);
-  return <><ol aria-label="Matching passages" className="divide-y divide-set-border" aria-live="polite">
+  return <><ol aria-label={query === undefined ? 'Source quotes' : 'Matching passages'} className="divide-y divide-set-border" aria-live="polite">
     {hits.map((hit, i) => {
       const path = selectionPath(spaceId, hit);
       if (hit.unavailable || !path) return <li key={i} className="py-3 text-set-dim">Source changed or unavailable.</li>;
@@ -31,9 +31,11 @@ export default function PassageList({ hits, spaceId, query, workId, version, ref
         {(hit.kind === 'notebook' || hit.locator) && <p className="mb-2 text-xs text-set-dim">
           {[hit.kind === 'notebook' && hit.title, hit.locator].filter(Boolean).join(' · ')}
         </p>}
-        <p className="select-text whitespace-pre-wrap border-l-2 border-set-accent/50 pl-3">
-          <HighlightTerms text={hit.excerpt?.trim() ?? ''} query={query}/>
-        </p>
+        {query === undefined
+          ? <blockquote className="select-text whitespace-pre-wrap border-l-2 border-set-accent pl-3">{hit.excerpt}</blockquote>
+          : <p className="select-text whitespace-pre-wrap border-l-2 border-set-accent/50 pl-3">
+            <HighlightTerms text={hit.excerpt?.trim() ?? ''} query={query}/>
+          </p>}
         <button type="button" className="inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline"
           onClick={() => select(i)}>
           <ScanText size={16} aria-hidden/>Read in context<span className="sr-only"> · {hit.source || hit.title || 'Untitled'}</span>
@@ -42,7 +44,7 @@ export default function PassageList({ hits, spaceId, query, workId, version, ref
     })}
   </ol>
     {position >= 0 && <PassageReader spaceId={spaceId} workId={workId} version={version}
-      targets={targets} position={position} query={query} move={index => select(targets[index].index)}
+      targets={targets} position={position} query={query ?? ''} move={index => select(targets[index].index)}
       dismiss={stale => { select(undefined); if (stale) refresh(); }}/>}
   </>;
 }

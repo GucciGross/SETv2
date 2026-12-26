@@ -115,7 +115,7 @@ def exercise(browser, width, owner):
                 work[0]['saved'] = mark['saved']
             return route.fulfill(json=dict(saved=work[0]['saved'], seen=not work[0]['unread']))
         if p.startswith(api + '/mcp/mine/handoffs/new/passages/'):
-            assert req.method == 'GET' and parse_qs(url.query) == {'version': ['5']}
+            assert req.method == 'GET' and parse_qs(url.query) == {'version': [str(work[0]['version'])]}
             part = int(p.rsplit('/', 1)[1])
             assert part in (0, 1)
             if not state.get('read_online'):
@@ -609,6 +609,37 @@ def exercise(browser, width, owner):
         button('Stop watching').press('Enter')
         expect(button('Watch search')).to_be_visible()
         assert state['checks'] == 2
+        # Quotes are a server-only branch. Plain reply text or external
+        # result metadata can never create a quote link or a watch.
+        work[0].update(version=7, searchIn=None, watch=None, backgroundRun=False, instructions='Where do supplies go?',
+                       reply='Check the desk. https://example.invalid/claims',
+                       results=dict(tool='source_quotes', unmatched=True, hits=[
+                           dict(kind='notebook', id=other, title='Lab notes', sourceId=lab, source='Desk', excerpt=literal),
+                           dict(kind='page', unavailable=True)]))
+        button('Refresh').click()
+        expect(main).to_contain_text('Check the desk.')
+        summary = main.get_by_text('Source quotes · 2', exact=True)
+        expect(summary).to_have_count(0)
+        work[0].update(version=8, backgroundRun=True)
+        button('Refresh').click()
+        expect(main).to_contain_text('Some quotes didn’t match')
+        summary.press('Enter')
+        quotes = main.get_by_role('list', name='Source quotes')
+        expect(quotes.locator('blockquote')).to_have_text(literal)
+        expect(quotes.get_by_role('link')).to_have_count(1)
+        expect(quotes.locator('img')).to_have_count(0)
+        expect(main.locator('a[href*="example.invalid"]')).to_have_count(0)
+        expect(quotes).to_contain_text('Source changed or unavailable.')
+        quotes.get_by_role('button', name='Read in context').press('Enter')
+        expect(reader).to_contain_text('Dry tools before storage.')
+        expect(reader.locator('mark')).to_have_count(0)
+        reader.get_by_role('button', name='Close passage').click()
+        expect(reader).to_have_count(0)
+        expect(button('Watch search')).to_have_count(0)
+        work[0].update(version=9, results=dict(tool='source_quotes', unmatched=False, hits=[]))
+        button('Refresh').click()
+        expect(main).to_contain_text('No matching quote.')
+        expect(quotes).to_have_count(0)
     else:
         page.goto(base + root, wait_until='domcontentloaded')
         expect(main.get_by_role('navigation', name='Workspace shortcuts')).to_be_visible(timeout=30000)

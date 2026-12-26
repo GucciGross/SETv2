@@ -62,6 +62,7 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
   const { code, details, status, copy } = useCopyText(reply);
   const pages = results?.tool === 'list_pages' ? results.pages : undefined;
   const passages = results?.tool === 'find_passages' ? results.hits : undefined;
+  const quotes = item.backgroundRun && results?.tool === 'source_quotes' ? results : undefined;
   const practice = item.backgroundRun && results?.tool === 'find_passages' && Array.isArray(results.practice) &&
     results.practice.length ? results : undefined;
   const cards = cardTargets(spaceId, item).length > 0;
@@ -113,6 +114,15 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
         {original}
       </details>
     </> : original}
+    {quotes && <div className="mt-3 border-t border-dashed border-set-border">
+      {quotes.hits.length ? <>
+        {quotes.unmatched && <p className="pt-2 text-set-dim">Some quotes didn’t match the selected sources.</p>}
+        <details>
+          <summary className="min-h-11 cursor-pointer py-3 font-semibold text-set-accent">Source quotes · {quotes.hits.length}</summary>
+          <PassageList hits={quotes.hits} spaceId={spaceId} workId={item.id} version={item.version} refresh={refresh}/>
+        </details>
+      </> : <p className="pt-2 text-set-dim">No matching quote. Check the selected sources.</p>}
+    </div>}
     {spaceId && tasks && !priorities?.length && <Link to={'/app/space/' + spaceId + '/tasks'}
       className="mt-1 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
       Open My Tasks <ArrowRight size={16} aria-hidden/>

@@ -333,7 +333,7 @@ const model = createServer(async (req, res) => {
   if (input.messages?.length === 1) return reply('OK');
   calls++;
   last = input;
-  respond = (ok = true) => ok ? reply(JSON.stringify({ outcome: 'answered', reply: 'Check the barcode. (Returns)' }))
+  respond = (ok = true, citations) => ok ? reply(JSON.stringify({ outcome: 'answered', reply: 'Check the barcode. (Returns)', citations }))
     : res.writeHead(502).end('PRIVATE_PROVIDER_DETAIL');
 });
 await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
@@ -427,6 +427,10 @@ try {
   await waitForModel(1);
   assert.ok(!last.tools && !last.messages[1].content.includes(editor.user.email));
   const evidence = JSON.parse(last.messages[1].content).evidence;
+  assert.equal(evidence[0].ref, 1);
+  assert.equal(evidence[1].passages[0].ref, 2);
+  for (const value of [spaceId, page.id, notebook.id, hit.sourceId, '"anchor"', '"revision"', '"edition"'])
+    assert.ok(!JSON.stringify(evidence).includes(value));
   assert.equal(evidence[0].markdown, page.markdown);
   assert.match(evidence[1].passages[0].text, /blue tray/);
   respond(false);
@@ -443,8 +447,29 @@ try {
   await Promise.all([retry(), retry()]);
   await waitForModel(2);
   assert.equal((await mailbox('active')).items[0].id, pending.id);
-  respond();
+  respond(true, [
+    { ref: 2, quote: 'Use the blue tray for holds.' }, { ref: 1, quote: 'Check the barcode.' },
+    { ref: 1, quote: 'Use the green tray.' }, { ref: 2, quote: 'Check the barcode.' },
+  ]);
   const delivered = await completed(asked);
+  assert.equal(delivered.results.tool, 'source_quotes');
+  assert.equal(delivered.results.unmatched, true);
+  assert.deepEqual(delivered.results.hits.map(hit => hit.id), [notebook.id, page.id]);
+  assert.equal(delivered.results.hits[0].sourceId, hit.sourceId);
+  assert.equal(delivered.results.hits[0].excerpt, 'Use the blue tray for holds.');
+  assert.ok(!JSON.stringify(delivered.results).includes('revision') && !JSON.stringify(delivered.results).includes('green tray'));
+  assert.equal((await context(delivered)).focus, 'Use the blue tray for holds.');
+  assert.equal((await context(delivered, 1)).focus, 'Check the barcode.');
+  await context(delivered, 2, 404);
+  await context(delivered, 0, 404, owner);
+  await context(delivered, 0, 403, viewer);
+  assert.ok(!JSON.stringify(await mailbox()).includes('Use the blue tray for holds.'));
+  await restrict('granted', catalog.backgroundTools.filter(t => t !== 'read_page'));
+  assert.ok(!(await read(asked)).results);
+  await context(delivered, 0, 403);
+  await restrict('granted');
+  assert.equal((await read(asked)).results.hits.length, 2);
+  console.log('Model quotes, exact excerpts, current grants, member privacy and unsupported claims passed.');
   assert.ok(!delivered.watch);
   await call(editor, 'PUT', watchUrl(delivered), { version: delivered.version, enabled: true,
     previous: null, pickupId: generation }, 403);
@@ -476,6 +501,10 @@ try {
   respond();
   const stale = await stopped(changed);
   assert.ok((await draft(privateCopy.id)).replyLinks[0].changed);
+  const afterEdit = (await read(asked)).results.hits;
+  assert.equal(afterEdit[0].excerpt, 'Use the blue tray for holds.');
+  assert.deepEqual(afterEdit[1], { kind: 'page', unavailable: true });
+  await context(delivered, 1, 409);
   const moved = await context(found, 0, 409);
   assert.doesNotMatch(JSON.stringify(moved), /barcode|Check the cover/);
   const wasFound = await read(local);

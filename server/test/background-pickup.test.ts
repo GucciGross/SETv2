@@ -147,6 +147,7 @@ test('only a complete plain-text answer can leave the model, without tools or re
     { message: { content, tool_calls: [{}] } }, { message: { content, function_call: {} } },
     { message: { content, refusal: 'Refused' } }, { message: { content }, finish_reason: 'length' },
     { message: { content: 'unfinished' } }, { message: { content: JSON.stringify({ ...answer, reply: 'a'.repeat(2001) }) } },
+    { message: { content: JSON.stringify({ ...answer, citations: [{ ref: 1, quote: 'This is not evidence.' }] }) } },
     { message: { content: JSON.stringify({ ...answer, results: { tool: 'list_pages' } }) } },
     { message: { content: JSON.stringify({ outcome: 'needs_person' }) } }, null,
   ];

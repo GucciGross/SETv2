@@ -25,12 +25,12 @@ export function searchScope(grant: Parameters<typeof allowed>[0]): SearchIn | un
   return searchIn.options.find(scope => searchTools(scope).every(tool => allowed(grant, tool, true)));
 }
 
-const hit = z.object({
+export const passagePosition = z.object({
   kind: z.enum(['page', 'notebook']), id: z.string().uuid(),
   revision: z.string().min(1).max(80), start: z.number().int().positive().max(2147483647),
 }).strict();
 export const passageResult = z.object({
-  tool: z.literal('find_passages'), scope: searchIn, hits: z.array(hit).max(5),
+  tool: z.literal('find_passages'), scope: searchIn, hits: z.array(passagePosition).max(5),
 }).strict();
 type Stored = z.infer<typeof passageResult>;
 
@@ -43,13 +43,13 @@ export function readablePassages(grant: Parameters<typeof allowed>[0] & {
   if (result.hits.some(h => h.kind === 'page' ? result.scope === 'notebooks' : result.scope === 'pages')) return;
   return result;
 }
-type Ref = z.infer<typeof hit>;
+type Ref = z.infer<typeof passagePosition>;
 
 const pageFilter = `g.space_id=$1 AND NOT g.is_template AND NOT g.working_copy AND NOT g.superseded
   AND (g.release_id IS NULL OR g.edition_url IS NOT NULL)`;
 const pageVersion = "coalesce(g.release_id::text,'') || '/' || g.revision";
 const bookFilter = `n.space_id=$1 AND n.description IS DISTINCT FROM 'Deep research run' AND s.status='ready'`;
-const bookVersion = `md5(jsonb_build_array(n.id,n.title,s.id,s.name,c.heading,c.page_label,c.content)::text)`;
+export const bookVersion = `md5(jsonb_build_array(n.id,n.title,s.id,s.name,c.heading,c.page_label,c.content)::text)`;
 const bookJoin = `JOIN sources s ON s.id=c.source_id AND s.notebook_id=c.notebook_id
   JOIN notebooks n ON n.id=c.notebook_id`;
 
@@ -157,7 +157,7 @@ export async function practiceSelection(spaceId: string, refs: SourceRef[], quer
 // Store positions and revisions, never copies of source text in work history.
 // Resolve all visible assignments together, with the same eligibility checks
 // as the initial search. Never substitute a new passage for an old one.
-async function readWindows(spaceId: string, refs: Ref[], margin: number, db: Pick<PoolClient, 'query'>) {
+export async function readWindows(spaceId: string, refs: Ref[], margin: number, db: Pick<PoolClient, 'query'>) {
   return !refs.length ? [] : (await db.query<Resolved & { key: string; start: number }>(
     `WITH refs AS (
        SELECT DISTINCT * FROM jsonb_to_recordset($2::jsonb) r(kind text,id uuid,revision text,start int)
@@ -175,17 +175,20 @@ async function readWindows(spaceId: string, refs: Ref[], margin: number, db: Pic
 }
 
 const contextMargin = 1200;
-export function splitContext(window: string, start: number, margin = contextMargin) {
+export function splitContext(window: string, start: number, quoteLength?: number) {
+  const margin = contextMargin;
   // PostgreSQL positions count code points, including supplementary characters.
   const offset = Math.min(start - 1, margin);
   const chars = Array.from(window);
   // The search offset can fall inside a word. Keep the excerpt intact
   // while letting the highlight cover complete words on either side.
   let from = offset;
-  let to = Math.min(chars.length, offset + 340);
+  let to = Math.min(chars.length, offset + (quoteLength ?? 340));
   const word = (pos: number) => /[\p{L}\p{M}\p{N}]/u.test(chars[pos] ?? '');
-  while (from > offset - 40 && word(from - 1) && word(from)) from--;
-  while (to < offset + 380 && word(to - 1) && word(to)) to++;
+  if (!quoteLength) {
+    while (from > offset - 40 && word(from - 1) && word(from)) from--;
+    while (to < offset + 380 && word(to - 1) && word(to)) to++;
+  }
   const before = chars.slice(0, from).join('');
   const focus = chars.slice(from, to).join('');
   const after = chars.slice(to, offset + 340 + margin).join('');
@@ -198,11 +201,11 @@ export function splitContext(window: string, start: number, margin = contextMarg
 
 // The reference must come from an authorized, completed result. There is no
 // client-selected document ID, offset or arbitrary window length.
-export async function readContext(spaceId: string, ref: Ref) {
+export async function readContext(spaceId: string, ref: Ref & { length?: number; selection?: string }) {
   const [row] = await readWindows(spaceId, [ref], contextMargin, pool);
-  if (!row) return;
+  if (!row || ref.selection && ref.selection !== row.id) return;
   const { key, start, excerpt, ...source } = row;
-  return { ...source, ...splitContext(excerpt, start) };
+  return { ...source, ...splitContext(excerpt, start, ref.length) };
 }
 
 export async function resolvePassages(spaceId: string, assignments: { id: string; results: Stored }[],

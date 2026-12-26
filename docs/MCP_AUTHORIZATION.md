@@ -67,6 +67,8 @@ Watches survive server restarts. Pausing the agent, changing pickup settings or 
 
 SET sends the instructions and selected page text or matching notebook passages to the confirmed provider. Charges may apply. Notebook search uses the local text index. SET never uses a personal Copilot sign-in for these jobs. A provider change or loss of AI access pauses custom replies until the destination is available and confirmed. Built-in tasks still work if permitted.
 
+Open **Source quotes** under a custom reply to compare it with the text. SET looks for each quote in the selected page or notebook passage. It skips missing or ambiguous matches. An exact quote can still be taken out of context. Use **Read in context** before relying on the answer. If the source changes, SET keeps the reply and marks the old quote unavailable.
+
 The background agent can read and reply. It cannot change pages, run shell commands, approve actions, publish content or take assessments. Other agents cannot add work to this queue.
 
 ### Find an assignment

@@ -57,6 +57,8 @@ In **My Tasks → Ask an agent**, open your next lesson or choose **Prioritize m
 
 Choose **Find passages** to search by keyword. Use **Read in context** for surrounding text or open the title for the full source. **Refine search** keeps your keywords for the next search.
 
+For a custom reply, open **Source quotes** to compare the answer with the selected text. If a quote is missing or a source changed, check the source before using the reply.
+
 Choose **Watch search**, **Watch priorities** or **Watch next lesson** in a reply to get updates when the result changes. Open **Inbox → Agent work → Watching** to check now or stop watching.
 
 These tasks run without a listener, terminal or AI provider. You can close your browser while the SET server stays online.
