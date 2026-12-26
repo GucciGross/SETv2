@@ -513,13 +513,15 @@ export const workTools = [
       offset,
       view: z.enum(['next_assignment', 'auto_pickup', 'watch_updates']).optional().describe(
         'Preview the next assignment, poll as a listener, or read the latest change counts for this connection’s active SET watches. Omit offset.'),
+      includeHistory: z.literal(true).optional().describe('Only with watch_updates. Include the last four changes since each watch started or resumed.'),
       installationId: id.optional().describe('Required for auto_pickup and watch_updates. Match the installation from get_agent_permissions.'),
     },
     async (a, c) => {
       if (a.view === 'watch_updates') {
         if (a.offset) fail('Omit offset for watch updates.', 400);
-        return watchUpdates(c, a.installationId);
+        return watchUpdates(c, a.installationId, a.includeHistory);
       }
+      if (a.includeHistory) fail('Use includeHistory only with watch_updates.', 400);
       if (a.view === 'auto_pickup' && !a.offset) return watchPickup(c, a.installationId);
       if (a.view === 'auto_pickup' || a.installationId) fail('Use installationId only with auto_pickup or watch_updates. Omit offset.', 400);
       return a.view ? nextAssignment(c, a.offset) : { items: await inbox(c, a.offset) };

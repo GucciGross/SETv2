@@ -114,6 +114,7 @@ To keep other notifications, choose **Off** and save. **Disable push** removes t
 For a summary, use the `runInSet.watchUpdates` call from `get_agent_permissions`. Verify the workspace and installation first. The call uses `get_agent_inbox` with `view: "watch_updates"` and that `installationId`. Omit `offset`. Use it on request. The SET server already checks the watches.
 
 - `items` contains the latest delivery for each active watch this connection can still read. Each entry gives the task type, `deliveredAt`, and `checkedAt` when checked. `changes` describes the last update, even if a later check found nothing. The first reply has no change counts.
+- For recent changes, use `runInSet.watchHistory`. It adds `includeHistory: true` to the same call. Each watch’s `history.updates` lists up to four changes since the latest start, newest first. Each entry contains `deliveredAt` and `changes`. If `history.more` is true, open **Watch history** in SET for earlier replies. The latest change may also appear in the summary.
 - `latestReplyUrl` opens one reply. `manageWatchesUrl` opens **Watching** for that installation. Keep links private. Relay omits workspace links.
 - An empty list means no visible watches on this connection. If `enabled` is false, check **Run in SET**. The lookup leaves replies unread and doesn’t claim work.
 

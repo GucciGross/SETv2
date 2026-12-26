@@ -663,6 +663,8 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const accessOnly = serverAccess.runInSet;
   const statusCall = accessOnly.watchUpdates;
   const updates = async () => (await narrow(statusCall.tool, statusCall.arguments)).structuredContent;
+  const historyCall = accessOnly.watchHistory;
+  const recentWatches = async () => (await narrow(historyCall.tool, historyCall.arguments)).structuredContent;
   const emptyWatches = await updates();
   const watchScope = '&filter=watching&forAgent=' + target;
   const hostedInbox = new URL('/app/space/' + team.id + '/inbox?view=agents', permission.assignmentUrl).href;
@@ -675,6 +677,13 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     (await narrow(statusCall.tool, { view: 'watch_updates' })).isError &&
     (await narrow(statusCall.tool, { ...statusCall.arguments, offset: 1 })).isError &&
     (await call(statusCall.tool, statusCall.arguments)).isError);
+  check('watch history requires the same view and authorized installation',
+    historyCall.tool === statusCall.tool && historyCall.arguments.includeHistory === true &&
+    historyCall.arguments.installationId === target && historyCall.arguments.view === 'watch_updates' &&
+    !(await recentWatches()).items.length &&
+    (await narrow(statusCall.tool, { includeHistory: true })).isError &&
+    (await narrow(statusCall.tool, { ...historyCall.arguments, installationId: writer.id })).isError &&
+    (await narrow(statusCall.tool, { ...historyCall.arguments, view: 'auto_pickup' })).isError);
   const readerWatches = await http('POST', '/mcp', rpc(163, 'tools/call', {
     name: statusCall.tool, arguments: { view: 'watch_updates', installationId: reader.id },
   }), { authorization: 'Bearer ' + READ_TOKEN });
@@ -743,8 +752,23 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     ['Private search', watchTerm, appearance.name, orchid.id, orchid.title, searchReply.id,
      watchInput.requestId, onServer.id, searchReply.watch.generation, 'previousRequest', 'unread', 'pinned']
       .every(text => !JSON.stringify(summary).includes(text)));
+  await http('PATCH', '/pages/' + orchid.id, { markdown: 'Return this item to the orchid shelf before closing.' });
+  const changed = (await http('POST', own + '/handoffs/' + searchReply.id + '/watch',
+    { generation: searchReply.watch.generation })).json;
+  const recentSummary = await recentWatches();
+  const series = recentSummary.items.find(t => t.tool === 'find_passages')?.history;
+  const noChanges = recentSummary.items.find(t => t.tool === 'prepare_my_tasks')?.history;
+  check('agent history shows only the requested recent changes without earlier links or receipts',
+    changed.changed && !updatedSearch.history && series?.updates.length === 2 && !series.more &&
+    series.updates[0].changes.updated === 1 && series.updates[1].changes.added === 1 &&
+    series.updates[1].deliveredAt === updatedSearch.deliveredAt && !noChanges.updates.length && !noChanges.more &&
+    series.updates.every(t => Object.keys(t).sort().join() === 'changes,deliveredAt') &&
+    ['Private search', watchTerm, appearance.name, orchid.id, orchid.title, refreshed.requestId,
+      searchReply.id, onServer.id, 'previousRequest', 'unread', 'pinned'].every(t => !JSON.stringify(recentSummary).includes(t)) &&
+    (await byRequest(target, changed.requestId))[0].unread && (await byRequest(target, refreshed.requestId))[0].unread);
   await restrict(allReads.filter(t => t !== 'search_knowledge'));
-  check('narrowing the installation hides change counts before the next check', !(await updates()).items.length);
+  check('narrowing the installation hides change counts before the next check',
+    !(await updates()).items.length && !(await recentWatches()).items.length);
   const pageOffers = (await offers()).tasks;
   check('a missing notebook grant hides the task brief and limits searches to pages',
     !pageOffers.some(t => t.id === 'prepare_my_tasks') && !JSON.stringify(pageOffers).includes(followed.requestId) &&
@@ -753,7 +777,7 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   await changePickup(target, false);
   const disabledUpdates = await updates();
   check('disabling server pickup removes all server task links', !(await offers()) && !disabledUpdates.enabled &&
-    !disabledUpdates.items.length && !disabledUpdates.manageWatchesUrl);
+    !disabledUpdates.items.length && !disabledUpdates.manageWatchesUrl && !(await recentWatches()).items.length);
   const temp = (await http('POST', '/pages', { spaceId: team.id, title: 'Equipment return', markdown: 'Check in each item.' })).json.page;
   const ref = { ...question, requestId: crypto.randomUUID(), questionSources: [{ kind: 'page', id: temp.id }] };
   const assignedPage = (await send(ref)).json.result;

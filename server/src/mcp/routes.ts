@@ -55,7 +55,7 @@ const instructions = [
   'Start with get_agent_permissions when available. Match the workspace and installation before acting. Use prompts/list for ready-to-run tasks. Never sign in, grant access or make a decision on someone’s behalf.',
   'For background setup, offer pickupSetupUrl privately when available. Only the member can choose Run in SET. Verify pickupMode after setup.',
   'For a task that should run in SET, offer the matching runInSet.tasks reviewUrl. Only the member can send it or choose updates. A link does not start work.',
-  'For a watch summary, use runInSet.watchUpdates when offered. Report only returned changes. Do not poll or mark anything read.',
+  'On request, use runInSet.watchUpdates for the latest changes or runInSet.watchHistory for up to four recent changes per watch. Report only returned changes. Do not poll or mark anything read.',
   'Use only tools available to this connection. Use search_intelligence for ranked evidence, cite titles and locators, and check for conflicts.',
   procedureInstructions,
   'Use review_workspace_action for a link only. Choose procedure_update or alignment for editors and owners, procedure_review or procedure_repair for owners, and procedure_tasks for learners.',
@@ -153,7 +153,8 @@ async function assignmentHints(req: FastifyRequest, auth: Connection, output: ob
     .filter(id => id === stepToolName ? paths : canRun(auth, id))
     .map(id => offered(id, titles[id], id === 'prepare_my_tasks' || id === 'list_my_tasks' || id === stepToolName));
   const watchUpdates = { tool: 'get_agent_inbox', arguments: { view: 'watch_updates', installationId: auth.agentId } };
-  return { ...hints, runInSet: { requiresMemberAction: true, watchUpdates, tasks: [
+  const historyLookup = { tool: watchUpdates.tool, arguments: { ...watchUpdates.arguments, includeHistory: true } };
+  return { ...hints, runInSet: { requiresMemberAction: true, watchUpdates, watchHistory: historyLookup, tasks: [
     ...tasks, ...(scope ? [{ ...offered('find_passages', 'Find passages', true), searchIn: scope }] : []),
   ] } };
 }
