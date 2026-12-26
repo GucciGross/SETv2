@@ -120,6 +120,40 @@ type Resolved = {
 export type Passage = Resolved | { kind: Ref['kind']; unavailable: true };
 export type Passages = { tool: 'find_passages'; hits: Passage[] };
 
+// An untargeted practice round samples the selected pages and the first
+// indexed text of up to three ready sources per notebook. Use the same
+// approved projection and exclusions as Find passages.
+export async function practiceSelection(spaceId: string, refs: SourceRef[], query?: string) {
+  if (query) {
+    const { results } = await findPassages(spaceId, selectionScope(refs), query, refs);
+    const resolved = await resolvePassages(spaceId, [{ id: 'practice', results }]);
+    return resolved.get('practice')!.hits;
+  }
+  return q<Resolved>(
+    `WITH selected AS (
+       SELECT * FROM jsonb_to_recordset($2::jsonb) r(kind text,id uuid,pos int)
+     )
+     SELECT r.pos, r.kind,g.id,g.title,g.edition_url AS edition,
+       NULL::uuid AS "sourceId",NULL::text AS source,NULL::text AS locator,
+       left(g.markdown,6000) AS excerpt
+     FROM selected r JOIN guidance_pages g ON g.id=r.id
+     WHERE r.kind='page' AND ${pageFilter}
+     UNION ALL
+     SELECT r.pos, r.kind,chunk.id,chunk.title,NULL,chunk.source_id,chunk.name,chunk.locator,chunk.excerpt
+     FROM selected r CROSS JOIN LATERAL (
+       SELECT n.id,n.title,s.id AS source_id,s.name,concat_ws(' · ',nullif(c.heading,''),nullif(c.page_label,'')) AS locator,
+              left(c.content,2000) AS excerpt
+       FROM notebooks n JOIN sources s ON s.notebook_id=n.id
+       CROSS JOIN LATERAL (
+         SELECT heading,page_label,content FROM chunks
+         WHERE notebook_id=n.id AND source_id=s.id ORDER BY idx LIMIT 1
+       ) c
+       WHERE r.kind='notebook' AND n.id=r.id AND ${bookFilter}
+       ORDER BY s.created_at DESC, s.id LIMIT 3
+     ) chunk ORDER BY pos, "sourceId"`,
+    [spaceId, JSON.stringify(refs.map((ref, pos) => ({ ...ref, pos })))]);
+}
+
 // Store positions and revisions, never copies of source text in work history.
 // Resolve all visible assignments together, with the same eligibility checks
 // as the initial search. Never substitute a new passage for an old one.

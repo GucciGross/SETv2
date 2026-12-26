@@ -1,0 +1,16 @@
+.set-source-round .set-recall-card { min-height: 12rem; }
+.set-source-round .set-recall-copy { padding: 1rem 1.25rem 1.5rem; }
+.set-source-round .set-recall-turn { padding-block: .5rem; }
+.set-source-round strong {
+  color: #ffe694;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.set-round-blank {
+  display: inline-block;
+  width: 4.5em;
+  border-bottom: .13em solid currentColor;
+}
+@media (forced-colors: active) {
+  .set-source-round strong { color: Highlight; }
+}

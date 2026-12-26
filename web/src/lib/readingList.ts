@@ -40,6 +40,7 @@ const options = z.object({
   clients: z.array(z.string()),
   assignees: assignees.optional(),
   localSearch: localSearch.optional(),
+  practice: z.boolean().optional(),
   sources: z.array(z.unknown()).min(1).max(sourceLimit),
 });
 

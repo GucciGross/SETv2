@@ -1,0 +1,32 @@
+import { z } from 'zod';
+import { selectionPath, type QuestionSource } from './sourceQuestion';
+
+const origin = z.object({
+  kind: z.enum(['page', 'notebook']), id: z.uuid(), title: z.string(),
+  sourceId: z.uuid().nullish(), source: z.string().nullish(), locator: z.string().nullish(),
+  edition: z.string().nullish(),
+});
+const cards = z.array(z.object({
+  source: origin, before: z.string().max(220), after: z.string().max(220),
+  word: z.string().min(4).max(24).regex(/^[\p{L}\p{M}]+$/u),
+})).max(5);
+
+export type PracticeCard = { before: string; after: string; word: string; label: string; to: string };
+
+// Never open an address from a question or an agent's free-form reply.
+// A notebook card always opens the specific indexed source.
+export function practiceCards(spaceId: string, value: unknown, refs: QuestionSource[]) {
+  const parsed = cards.safeParse(value).data;
+  if (!parsed) return;
+  const round: PracticeCard[] = [];
+  for (const { source, before, after, word } of parsed) {
+    if (!refs.some(r => r.kind === source.kind && r.id === source.id)) return;
+    if (source.kind === 'notebook' && (!source.sourceId || source.edition) ||
+        source.kind === 'page' && source.sourceId) return;
+    const to = selectionPath(spaceId, { ...source, sourceId: source.sourceId ?? undefined });
+    if (!to) return;
+    const label = [source.source || source.title || 'Untitled', source.locator].filter(Boolean).join(' · ');
+    round.push({ before, word, after, to, label });
+  }
+  return round;
+}

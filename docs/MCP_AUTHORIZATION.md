@@ -151,7 +151,13 @@ On a saved page or in a notebook with searchable sources, select **Ask an agent*
 - **Search text** limits results to this page or notebook. Enter keywords. If needed, choose **Connect SET agent**, then **Find passages**. Connecting keeps your keywords in the form. Only the search button or Enter sends them.
 - **Workflows → Ask across sources → Search text** searches up to five selected pages and notebooks. **Refine search** keeps the selection. If a page changed or a source disappeared, review the current selection and start a new search.
 
-For a model answer, use **Ask a question** if the switch appears. Choose **Explain**, **Checklist** or **Quiz me**. Enter a topic for a notebook. A page question can cover the whole page. **Preview prompt** shows exactly what the copy button will put on your clipboard. Opening the dialog checks the current member’s connections in SET without searching the notebook or calling a model.
+For a private round, choose **Quiz me → Start practice**. Optional keywords limit the round to matching passages. Without keywords, SET samples the start of the selected pages and up to three indexed sources per notebook. To mix sources, use **Workflows → Ask across sources → Quiz me**.
+
+SET hides a word in up to five sentences. Choose **Hint**, type a guess or select **Show word**. The answer links to the original source. **Repeat later** moves the card to the end of this round. Your guesses stay in this tab. This exercise creates no assignment, score or progress record.
+
+Quick practice requires access to the sources and either MCP or Copilot in SET. You can use it without an agent installation or model. When a **Find passages** reply has suitable text, **Practice these passages** uses only those excerpts.
+
+For a model answer, choose **Ask a question** and select **Explain** or **Checklist**. To use another app for practice, select **Quiz me → Other ways to ask**. Enter a topic for a notebook. A page question can cover the whole page. **Preview prompt** shows what will go on the clipboard. Opening the dialog checks your connections without searching the notebook or calling a model.
 
 For **Explain** or **Checklist**, an editor or owner can assign the question to an agent with source and reply access. To compare or summarize up to five sources, use **Workflows → Ask across sources**. A mix of pages and notebooks requires both `read_page` and `search_knowledge`.
 

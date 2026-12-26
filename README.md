@@ -208,7 +208,7 @@ Open a reply from Home or **Inbox → Agent work**. **Create private draft** sav
 <details>
 <summary>More tasks and server setup</summary>
 
-- On a page or notebook, choose **Ask an agent**. For **Quiz me**, use **Copy question** or Copilot.
+- For ungraded practice, open a saved page or notebook and choose **Ask an agent → Quiz me → Start practice**. No provider or agent installation is required. From a search reply, choose **Practice these passages** when available.
 - **Inbox → Workflows → Ask across sources** accepts up to five sources. Choose **Search text** to find excerpts without a model. On a saved page or notebook, use **Ask an agent → Search text** to look only there. To compare pages with notebooks, one agent needs `read_page`, `search_knowledge` and reply access.
 - For training games, grant write access only to an editor or owner. Review the draft before you publish it. People make [procedure decisions](docs/WORKSPACE_ACTIONS.md#approved-procedures) in SET.
 

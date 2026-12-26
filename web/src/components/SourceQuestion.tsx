@@ -2,7 +2,8 @@ import { useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { answerChoices, maxQuestion, type Answer, type QuestionSource } from '../lib/sourceQuestion';
 
-export function SourceQuestion({ source, scope, topic, onTopic, answer, onAnswer }: {
+export function SourceQuestion({ source, scope, topic, onTopic, answer, onAnswer, practice }: {
+  practice?: boolean;
   source: QuestionSource;
   scope: string;
   topic: string;
@@ -11,23 +12,26 @@ export function SourceQuestion({ source, scope, topic, onTopic, answer, onAnswer
   onAnswer: (value: Answer) => void;
 }) {
   const page = source.kind === 'page';
+  const quiz = practice && answer === 'Quiz me';
   return <section aria-label="Question details" className="my-4">
     <div className="border-y border-set-border py-3">
       <h3 className="font-semibold">{source.title || 'Untitled'}</h3>
-      <p className="mt-0.5 text-set-dim">{scope}</p>
+      {!quiz && <p className="mt-0.5 text-set-dim">{scope}</p>}
     </div>
     <label className="mt-4 block">
-      <span className="font-semibold">{page ? 'Question' : 'Topic or question'}</span>
-      {page && <span className="text-set-dim"> · Optional</span>}
-      <textarea className="set-input mt-1.5 block min-h-20 resize-y !text-base" rows={2} maxLength={maxQuestion}
+      <span className="font-semibold">{quiz ? 'Keywords' : page ? 'Question' : 'Topic or question'}</span>
+      {(quiz || page) && <span className="text-set-dim"> · Optional</span>}
+      {quiz ? <input className="set-input mt-1.5 block min-h-11 w-full text-base" type="search" maxLength={120}
+        autoComplete="off" value={topic} onChange={e => onTopic(e.target.value)} placeholder="Any topic"/> :
+        <textarea className="set-input mt-1.5 block min-h-20 resize-y !text-base" rows={2} maxLength={maxQuestion}
         value={topic} onChange={e => onTopic(e.target.value)} required={!page}
-        placeholder={page ? 'Leave blank for the main points' : 'What should the agent look for?'}/>
+        placeholder={page ? 'Leave blank for the main points' : 'What should the agent look for?'}/>}
     </label>
-    <div className="mt-2 flex flex-wrap gap-1 rounded-lg border border-set-border bg-set-bg p-1" role="group" aria-label="Answer format">
-      {answerChoices.map(option => <button type="button" key={option} onClick={() => onAnswer(option)}
+    {!quiz && <div className="mt-2 flex flex-wrap gap-1 rounded-lg border border-set-border bg-set-bg p-1" role="group" aria-label="Answer format">
+      {answerChoices.filter(option => !practice || option !== 'Quiz me').map(option => <button type="button" key={option} onClick={() => onAnswer(option)}
         className="min-h-11 flex-1 whitespace-nowrap rounded-md px-2 font-medium text-set-dim hover:text-set-text aria-pressed:bg-set-panel aria-pressed:text-set-accent aria-pressed:shadow-sm"
         aria-pressed={answer === option}>{option}</button>)}
-    </div>
+    </div>}
   </section>;
 }
 

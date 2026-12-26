@@ -1,0 +1,107 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { BookOpenCheck, X } from 'lucide-react';
+import { useApp } from '../stores/app';
+import { api, ApiError } from '../lib/api';
+import { canFind, type QuestionSource } from '../lib/sourceQuestion';
+import { practiceCards, type PracticeCard } from '../lib/sourceRound';
+import PracticeRound from './PracticeRound';
+
+type Props = { spaceId: string; sources: QuestionSource[] } & (
+  | { topic?: string; loading?: boolean; passages?: false; cards?: never }
+  | { passages: true; cards: unknown; topic?: never; loading?: never }
+);
+
+export default function SourcePractice(props: Props) {
+  const { spaceId, sources, passages, loading } = props;
+  const userId = useApp(s => s.user?.id);
+  const current = useApp(s => s.currentSpaceId);
+  const topic = props.topic?.trim();
+  const invalid = !!topic && !canFind(topic);
+  const saved = passages ? practiceCards(spaceId, props.cards, sources) : undefined;
+  const [session, show] = useState<{ cards?: PracticeCard[]; error?: string; userId: string; spaceId: string }>();
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), [spaceId, userId]);
+  function finish() {
+    pending.current?.abort();
+    show(undefined);
+  }
+  // Start on a member action only. Session remounts and focus reloads
+  // must not request more text or silently retry a failed load.
+  function start() {
+    if (!userId || current !== spaceId || invalid || loading) return;
+    const identity = { userId, spaceId };
+    show({ ...identity, cards: saved });
+    if (saved) return;
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    const { signal } = controller;
+    api.post<{ cards: unknown }>('/spaces/' + spaceId + '/mcp/practice', {
+      sources: sources.map(({ kind, id }) => ({ kind, id })), topic: topic || undefined,
+    }, signal).then(data => {
+      if (signal.aborted) return;
+      const cards = practiceCards(spaceId, data.cards, sources);
+      show(cards ? { ...identity, cards } : { ...identity, error: 'Couldn’t verify the sources for this round.' });
+    }).catch(e => {
+      if (signal.aborted) return;
+      const error = e instanceof ApiError && [403, 404, 409].includes(e.status)
+        ? 'A source or your access changed. Check the selection and try again.'
+        : 'Couldn’t load practice. Try again.';
+      show({ ...identity, error });
+    });
+  }
+
+  if (!userId || current !== spaceId || !sources.length || (passages && !saved?.length)) return null;
+
+  return <>
+    {passages ? <button type="button" aria-haspopup="dialog" onClick={start}
+      className="mt-2 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
+      <BookOpenCheck size={16} aria-hidden/>Practice these passages
+    </button> : <>
+      <div className="my-3 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-set-dim">Up to 5 cards · No AI or grades</span>
+        <button type="button" aria-haspopup="dialog" className="set-btn-primary inline-flex min-h-11 items-center gap-2"
+          disabled={invalid || loading} onClick={start}>
+          <BookOpenCheck size={16} aria-hidden/>Start practice
+        </button>
+      </div>
+      {invalid && <p role="status" className="mb-2 text-set-dim">Use 2–120 characters for keywords, or leave the field empty.</p>}
+    </>}
+    {session && session.userId === userId && session.spaceId === spaceId &&
+      <Session cards={session.cards} error={session.error} topic={topic} finish={finish} retry={start}/>}
+  </>;
+}
+
+function Session({ cards, error, topic, finish, retry }: {
+  cards?: PracticeCard[]; error?: string; topic?: string; finish: () => void; retry: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  useLayoutEffect(() => {
+    const modal = dialog.current!;
+    modal.showModal();
+    return () => modal.close();
+  }, []);
+
+  return <dialog ref={dialog} aria-labelledby={title} className="set-card m-auto max-h-[calc(100dvh-1.5rem)] w-[min(32rem,calc(100%-1.5rem))] max-w-none overflow-y-auto overscroll-contain p-0 text-left text-set-text backdrop:bg-black/60"
+    onCancel={event => { event.stopPropagation(); finish(); }}
+    onKeyDown={event => event.stopPropagation()} onClick={event => {
+      if (event.currentTarget === event.target || event.target instanceof Element && event.target.closest('a[href]')) finish();
+    }}>
+    <div className="min-w-0 p-4 text-sm leading-relaxed [overflow-wrap:anywhere] sm:p-6">
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <h2 id={title} className="set-display text-2xl">Quick practice</h2>
+        <button type="button" aria-label="End practice" className="set-btn-ghost -mr-2 -mt-2 grid size-11 shrink-0 place-items-center p-0"
+          onClick={finish}><X size={18}/></button>
+      </div>
+      {error ? <div role="alert">{error}
+        <button type="button" className="set-btn ml-2 min-h-11" onClick={retry}>Retry</button>
+      </div> : !cards ? <p role="status">Finding source sentences…</p> :
+        cards.length ? <PracticeRound cards={cards} finish={finish}/> : <>
+          <p role="status">{topic ? 'No complete sentences matched. Try fewer keywords or leave the field empty.'
+            : 'No practice cards found. Choose a source with complete sentences.'}</p>
+          <button type="button" className="set-btn-primary mt-4 min-h-11" onClick={finish}>Go back</button>
+        </>}
+    </div>
+  </dialog>;
+}

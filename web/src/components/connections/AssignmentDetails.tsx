@@ -4,6 +4,7 @@ import { useApp } from '../../stores/app';
 import { ArrowRight, Check, Copy, FileText, Layers, PenLine, Radio } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { taskTargets } from '../../lib/taskTargets';
+import SourcePractice from '../SourcePractice';
 import TaskPriorities from './TaskPriorities';
 import { cardTargets } from '../../lib/cardTargets';
 import { selectionPath } from '../../lib/sourceQuestion';
@@ -60,6 +61,8 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
   const { code, details, status, copy } = useCopyText(reply);
   const pages = results?.tool === 'list_pages' ? results.pages : undefined;
   const passages = results?.tool === 'find_passages' ? results.hits : undefined;
+  const practice = item.backgroundRun && results?.tool === 'find_passages' && Array.isArray(results.practice) &&
+    results.practice.length ? results : undefined;
   const cards = cardTargets(spaceId, item).length > 0;
   const hasText = !item.searchIn || passages?.some(hit => !hit.unavailable);
   const lesson = results?.tool === 'get_next_learning_step';
@@ -112,7 +115,9 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
       className="mt-1 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline">
       Open My Tasks <ArrowRight size={16} aria-hidden/>
     </Link>}
-    {(cards || item.replyDraft || item.searchIn && item.canAssign) && <div className="mt-2 flex flex-wrap items-center gap-x-5 border-t border-dashed border-set-border">
+    {(practice || cards || item.replyDraft || item.searchIn && item.canAssign) && <div className="mt-2 flex flex-wrap items-center gap-x-5 border-t border-dashed border-set-border">
+      {practice && <SourcePractice passages spaceId={spaceId} cards={practice.practice}
+        sources={practice.hits.flatMap(hit => hit.unavailable ? [] : [hit])}/>}
       {cards && <Link className="mt-2 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline"
         to={'/app/space/' + spaceId + '/h5p?fromReply=' + item.requestId}>
         <Layers size={16} aria-hidden/>Make recall cards

@@ -37,6 +37,9 @@ def exercise(browser, width):
                     source=dict(kind='notebook', id=book, readySources=1))
     faults = {'save', 'source', 'edit', 'embed'}
     assigned = []
+    practice = []
+    card = dict(before='Check the ', word='return', after=' tray.', source=dict(kind='notebook',
+                id=book, sourceId=source, title='Visitor desk', source='Desk notes', locator='p. 1'))
     original = '# Sorting returns\n\nCheck the return tray.\n\n![no network](https://example.invalid/photo)\n\n[External](https://example.invalid/)\n\n<img src=x onerror="alert(1)">'
     original += '\n\n' + 'Two short sentences. ' * 1300 + '\n\nEnd of the guide.'
 
@@ -54,6 +57,16 @@ def exercise(browser, width):
             if 'question' in faults:
                 return route.fulfill(status=503)
             return route.fulfill(json=question)
+        if p == '/spaces/' + space + '/mcp/practice':
+            body = request.post_data_json
+            assert method == 'POST' and not url.query
+            assert body == dict(sources=[dict(kind='notebook', id=book)], topic='tray')
+            practice.append(body)
+            if 'round' in faults:
+                return route.fulfill(status=503)
+            if 'no-round' in faults:
+                return route.fulfill(json=dict(cards=[]))
+            return route.fulfill(json=dict(cards=[card]))
         mine = '/spaces/' + space + '/mcp/mine'
         if p == mine + '/background':
             assert method == 'POST' and request.post_data_json == {} and workspace['role'] == 'editor'
@@ -70,7 +83,7 @@ def exercise(browser, width):
         if p == mine + '/' + item + '/handoffs':
             assert method == 'GET' and url.query == 'requestId=' + assigned[0]['requestId']
             work = dict(assigned[0], id='demo', canAssign=True, version=3, request='', native=True, backgroundRun=True,
-                        state='completed', reply='Check the return tray.', results=dict(tool='find_passages', hits=[
+                        state='completed', reply='Check the return tray.', results=dict(tool='find_passages', practice=[card], hits=[
                             dict(kind='notebook', id=book, title='Visitor desk', sourceId=source, source='Desk notes',
                                  excerpt='Check the return tray.')]))
             return route.fulfill(json=dict(items=[work], more=False))
@@ -327,7 +340,7 @@ def exercise(browser, width):
 
     # Connecting from a notebook preserves the selection and never sends on its own.
     workspace.update(role='editor', permissions=['mcpUse'])
-    question.update(clients=[], localSearch=dict(canConnect=True, agents=[]))
+    question.update(practice=True, clients=[], localSearch=dict(canConnect=True, agents=[]))
     question['source']['readySources'] = 1
     open_url(path)
     button('Ask an agent').click()
@@ -341,12 +354,55 @@ def exercise(browser, width):
     match = ask.get_by_role('link', name='Notebook source Desk notes')
     expect(match).to_have_attribute('href', '/app/space/' + space + '/notebook/' + book + '?source=' + source)
     assert len(assigned) == 1
+    button('Practice these passages').click()
+    game = tab.get_by_role('dialog', name='Quick practice')
+    expect(game.get_by_role('textbox', name='Missing word')).to_be_visible()
+    button('Show word').click()
+    expect(game.get_by_role('link', name='Open source Desk notes')).to_have_attribute(
+        'href', '/app/space/' + space + '/notebook/' + book + '?source=' + source)
+    tab.keyboard.press('Escape')
+    expect(game).to_have_count(0)
+    expect(ask).to_be_visible()
+    assert not practice
     button('Refine search').click()
     expect(field).to_be_focused()
     expect(field).to_have_value('tray')
     button('Ask a question').click()
-    expect(button('Quiz me')).to_be_visible()
-    assert len(assigned) == 1
+    button('Quiz me').click()
+    keywords = ask.get_by_role('searchbox', name='Keywords')
+    keywords.fill('!')
+    expect(button('Start practice')).to_be_disabled()
+    keywords.fill('tray')
+    faults.add('round')
+    button('Start practice').press('Enter')
+    expect(game.get_by_role('alert')).to_be_visible()
+    faults.remove('round')
+    faults.add('no-round')
+    button('Retry').click()
+    expect(game).to_contain_text('No complete sentences matched')
+    button('Go back').click()
+    expect(keywords).to_have_value('tray')
+    faults.remove('no-round')
+    button('Start practice').click()
+    guess = game.get_by_role('textbox', name='Missing word')
+    button('Hint').click()
+    expect(game).to_contain_text('Starts with r')
+    guess.fill('private guess')
+    guess.press('Enter')
+    expect(game).to_contain_text('The source uses “return”')
+    button('Try again').click()
+    expect(guess).to_have_value('')
+    guess.fill(' RETURN ')
+    guess.press('Enter')
+    expect(game).to_contain_text('Exact match')
+    button('Finish').click()
+    expect(game).to_contain_text('1 card reviewed')
+    button('Practice again').click()
+    expect(guess).to_have_value('')
+    assert game.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    button('End practice').click()
+    expect(ask).to_be_visible()
+    assert len(assigned) == 1 and len(practice) == 3
     assert_size()
     tab.close()
     assert not issues, issues
@@ -357,4 +413,4 @@ with sync_playwright() as p:
         browser = getattr(p, engine).launch()
         exercise(browser, width)
         browser.close()
-        print('PASS', engine, 'device history, notebook access, retries, delegation and workspace isolation')
+        print('PASS', engine, 'device history, notebook access, retries, delegation, private practice and isolation')

@@ -321,13 +321,15 @@ If you can add sources, upload PDFs, Markdown or text, or paste a transcript. On
 
 On a saved page or in a notebook with searchable sources, select **Ask an agent**. For matching excerpts, choose **Search text**, enter keywords and select **Find passages**. If prompted, connect the SET agent first.
 
-For a question, choose **Explain**, **Checklist** or **Quiz me** under **Ask a question**. Give the notebook a topic, or leave a page question blank to cover its main points.
+Choose **Quiz me → Start practice** for up to five missing-word cards. Add keywords to narrow the topic. **Repeat later** brings a card back in the same round. Your guesses stay in the browser. SET records no score or course progress. From a search reply, use **Practice these passages** when available.
+
+For a model answer, choose **Explain** or **Checklist** under **Ask a question**. Give the notebook a topic, or leave a page question blank to cover its main points.
 
 For an explanation or checklist, editors and owners can assign the question to an agent with source and reply access. Check the recipient, due time and **Preview assignment** first. The SET agent needs a confirmed workspace model. For a desktop client, use its listener or **Copy agent prompt**.
 
 Read the reply here or in **Inbox → Agent work**. Use **Selected sources** to check the answer. Page links open the current version or approved edition. A changed page carries a notice.
 
-For **Quiz me** or a read-only connection, use **Copy question** with an app connected to the same workspace. **Preview prompt** shows the question, instructions and source ID. Copilot uses the current chat and screen context. Open a notebook citation to check the source.
+For practice in another app, open **Quiz me → Other ways to ask**. Use **Copy question** with an app connected to the same workspace. **Preview prompt** shows the question, instructions and source ID. Copilot uses the current chat and screen context. Open a notebook citation to check the source.
 
 ### Compare sources
 

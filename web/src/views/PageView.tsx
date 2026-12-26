@@ -333,8 +333,8 @@ function QuizButton({ pageId, onDeck }: { pageId: string; onDeck: (deckId: strin
   };
 
   return (
-    <button className="set-btn-ghost inline-flex items-center gap-1" onClick={generate} disabled={busy} title="Generate a quiz from this page — results feed the mastery map">
-      <GraduationCap size={12} /> {busy ? 'generating…' : 'quiz me'}
+    <button className="set-btn-ghost inline-flex items-center gap-1" onClick={generate} disabled={busy} title="Send the saved page text to your workspace AI provider. Quiz results update the mastery map.">
+      <GraduationCap size={12} /> {busy ? 'Generating quiz…' : 'Generate AI quiz'}
     </button>
   );
 }

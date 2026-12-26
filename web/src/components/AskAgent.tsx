@@ -9,7 +9,8 @@ import Snippet from './connections/Snippet';
 
 import { ApiError } from '../lib/api';
 import QuestionAssignment from './connections/QuestionAssignment';
-import SearchSelection, { ConnectForTask, SourceMode } from './connections/SearchSelection';
+import SourcePractice from './SourcePractice';
+import SearchSelection, { ConnectForTask, SourceMode, type SourceAction } from './connections/SearchSelection';
 import { assignees, localSearch, questionSource, sourceQuestion, type Answer, type QuestionSource } from '../lib/sourceQuestion';
 import { SourcePrompt, SourceQuestion } from './SourceQuestion';
 
@@ -20,6 +21,7 @@ interface Options {
   assignees?: unknown;
   localSearch?: unknown;
   priorities?: unknown;
+  practice?: boolean;
   question?: string;
   preview?: unknown;
   source?: unknown;
@@ -52,9 +54,14 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
   const endpoint = source ? 'ask/' + source.kind + '/' + encodeURIComponent(source.id) : 'learning';
   const { data, error, loading, reload } = useApiResource<Options>('/spaces/' + spaceId + '/mcp/' + endpoint);
   const [tracking, setTracking] = useState(false);
-  const [mode, chooseMode] = useState<'search' | 'ask'>();
-  const [topic, setTopic] = useState('');
-  const [answer, setAnswer] = useState<Answer>('Explain');
+  const [mode, chooseMode] = useState<SourceAction>();
+  const [draft, write] = useState('');
+  const [terms, editTerms] = useState('');
+  const [format, setAnswer] = useState<Answer>('Explain');
+  const practice = !!source && data?.practice === true;
+  const quiz = practice && mode === 'quiz';
+  const answer = quiz ? 'Quiz me' : format;
+  const topic = quiz ? terms : draft;
   const meta = source && questionSource(source, data?.source);
   const question = source ? sourceQuestion(meta, answer, topic) : data?.question;
   const agents = data?.mcp === 'enabled' ? assignees.safeParse(data.assignees).data ?? [] : [];
@@ -75,7 +82,7 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
   const searching = mode ? mode === 'search' : canSearch && !ready && !connected && !agents.length;
   const priority = !source && data?.mcp === 'enabled' ? localSearch.safeParse(data.priorities).data : undefined;
   const canRank = !!(priority?.agents.length || priority?.canConnect);
-  const Alternatives = canRank || (canAssign && agents.some(a => a.pickup?.mode === 'set')) ? 'details' : 'div';
+  const Alternatives = quiz || canRank || (canAssign && agents.some(a => a.pickup?.mode === 'set')) ? 'details' : 'div';
 
   // Keep a composed question in this tab while the user configures access.
   // No question text is stored locally or placed in the settings URL.
@@ -93,7 +100,7 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
     return () => window.removeEventListener('focus', reload);
   }, [reload]);
 
-  const details = source && <SourceQuestion source={source} scope={scope} answer={answer} onAnswer={setAnswer} topic={topic} onTopic={setTopic}/>;
+  const details = source && <SourceQuestion source={source} scope={scope} answer={answer} onAnswer={setAnswer} topic={topic} onTopic={quiz ? editTerms : write} practice={practice}/>;
 
   function send() {
     if (!question || !ready || loading || error || busy || spaceId !== useApp.getState().currentSpaceId) return;
@@ -125,8 +132,9 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
         {cantRead ? 'This source or its agent access is no longer available.' : 'Couldn’t check your connections.'}{' '}
         <button type="button" onClick={reload} className="set-btn min-h-11">Retry</button>
       </div> : data && (empty ? <p className="mt-4" role="status">No searchable sources yet. Check the sources in this notebook and try again once one is ready.</p> : <>
-        {source && (canSearch || searching) && !tracking &&
-          <SourceMode searching={searching} change={search => chooseMode(search ? 'search' : 'ask')}/>}
+        {source && (practice || canSearch || searching) && !tracking &&
+          <SourceMode mode={searching ? 'search' : quiz ? 'quiz' : 'ask'} change={chooseMode}
+            search={canSearch || searching} practice={practice}/>}
         {source && searching ? <SearchSelection spaceId={spaceId} selected={[source]} options={local}
           loading={loading} reload={reload} onTracking={setTracking}/> : <>
         {source ? canAssign ? <QuestionAssignment spaceId={spaceId} agents={agents} sources={[source]}
@@ -149,6 +157,7 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
                 </>}
             </div>}
           </>}
+        {source && quiz && <SourcePractice spaceId={spaceId} sources={[source]} topic={terms} loading={loading}/>}
         <Alternatives hidden={tracking}>
         {Alternatives === 'details' && <summary className="min-h-11 cursor-pointer py-3 font-medium">Other ways to ask</summary>}
         {source ? <>
@@ -156,6 +165,7 @@ function Question({ spaceId, source, workspace, trigger, onClose }: Props & {
             {connected ? <>Paste into <strong className="text-set-text">{data.clients.join(' or ')}</strong> using its {workspace} connection. </> : null}
             The copy includes your question, instructions and the {source.kind} ID. Your agent keeps its existing access.
           </p>}
+          {quiz && source.kind === 'notebook' && !topic.trim() && <p className="mb-2 text-set-dim">Enter keywords to ask about a notebook in another app.</p>}
           <SourcePrompt key={question} question={question ?? ''} canCopy={data.mcp === 'enabled'}/>
         </> : (ready || connected) && data.question && <>
           <h3 className="font-semibold">Your question</h3>

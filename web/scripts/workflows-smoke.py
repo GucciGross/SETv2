@@ -68,6 +68,12 @@ def exercise(browser, width, fixture):
             else:
                 job.update(state='pending')
             return route.fulfill(json=dict(items=[job], more=False))
+        if p == api + '/mcp/practice':
+            assert req.method == 'POST' and fixture and not url.query
+            assert req.post_data_json == dict(sources=[dict(kind='page', id=gears),
+                dict(kind='page', id=motor), dict(kind='notebook', id=book)])
+            return route.fulfill(json=dict(cards=[dict(before='Measure the ', word='length', after=' of the axle.',
+                source=dict(kind='page', id=motor, title='Assembly', edition=root + '/paths?path=' + gears + '&edition=' + book))]))
         if req.method != 'GET':
             writes.append((req.method, p))
         if p == api + '/inbox':
@@ -93,7 +99,7 @@ def exercise(browser, width, fixture):
                     checked.append(dict(kind=kind, id=source, approved=source == motor))
                 else:
                     checked.append(dict(kind=kind, id=source, readySources=state['ready']))
-            return route.fulfill(json=dict(copilot='workspace', clients=['Lab assistant'], assignees=agents, mcp='enabled', sources=checked))
+            return route.fulfill(json=dict(copilot='workspace', clients=['Lab assistant'], assignees=agents, mcp='enabled', sources=checked, practice=True))
         return route.fulfill(json=dict(user=dict(id='member', name='Casey', email='member@example.invalid',
             onboarding=dict(welcomed=True)), spaces=[dict(id=space, name='Robotics lab', role='viewer', kind='team',
             permissions=[])], settings=dict(surfaces=dict(paths=True)), pages=pages,
@@ -156,6 +162,19 @@ def exercise(browser, width, fixture):
         expect(button('Send to workspace Copilot')).to_have_count(0)
         state['blocked'] = False
         button('Retry').click()
+        expect(main).to_contain_text('Lab assistant')
+        button('Quiz me').click()
+        button('Start practice').press('Enter')
+        game = page.get_by_role('dialog', name='Quick practice')
+        game.get_by_role('button', name='Show word').click()
+        expect(game.get_by_role('link', name='Open source Assembly')).to_have_attribute(
+            'href', root + '/paths?path=' + gears + '&edition=' + book)
+        game.get_by_role('button', name='Finish').click()
+        game.get_by_role('button', name='Done').click()
+        assert not sent and not page.evaluate('controlsFixture.calls.length')
+        button('Ask a question').click()
+        expect(main.get_by_role('textbox', name='What should the agent look for?', exact=False)).to_have_value(
+            'Which checks changed before the next build?')
         expect(main).to_contain_text('Lab assistant')
         shot('ask')
         main.get_by_text('Preview prompt', exact=True).click()

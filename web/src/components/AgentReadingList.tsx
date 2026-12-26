@@ -9,7 +9,8 @@ import { hasAgentWork } from '../lib/inbox';
 import { maxQuestion, type QuestionSource } from '../lib/sourceQuestion';
 import { checkedList, formats, listQuestion, readingQuery, refKey, sourceLimit, sourceShortcut, type Format } from '../lib/readingList';
 import { useCopilotInteraction } from './copilot/CopilotDock';
-import SearchSelection, { SourceMode } from './connections/SearchSelection';
+import SourcePractice from './SourcePractice';
+import SearchSelection, { SourceMode, type SourceAction } from './connections/SearchSelection';
 import QuestionAssignment from './connections/QuestionAssignment';
 import { SourcePrompt } from './SourceQuestion';
 
@@ -24,7 +25,9 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
   const location = useLocation();
   const [shortcut] = useState(() => initialPages.length ? undefined : sourceShortcut.safeParse(location.state).data);
   const local = useApp(s => hasAgentWork(s.spaces.find(space => space.id === spaceId)));
-  const [searching, setSearching] = useState(false);
+  const [mode, setMode] = useState<SourceAction>('ask');
+  const [terms, writeTerms] = useState('');
+  const searching = mode === 'search';
   const kinds = shortcut?.questionKinds ?? (['page', 'notebook'] as const);
   const [kind, setKind] = useState<QuestionSource['kind']>(kinds[0]);
   const [query, search] = useState('');
@@ -94,7 +97,7 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
 
     <section className="min-w-0 [overflow-wrap:anywhere]" aria-labelledby="agent-request">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-set-border pb-3">
-        <h2 id="agent-request" className="scroll-mt-20 text-xl font-semibold" ref={heading} tabIndex={-1}>{searching ? 'Search sources' : 'Your question'}</h2>
+        <h2 id="agent-request" className="scroll-mt-20 text-xl font-semibold" ref={heading} tabIndex={-1}>{searching ? 'Search sources' : mode === 'quiz' ? 'Quick practice' : 'Your question'}</h2>
         <span role="status" className="tabular-nums text-set-dim">{keys.length} of {sourceLimit} selected</span>
       </div>
       <ol className="divide-y divide-set-border">
@@ -111,9 +114,10 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
           </li>;
         })}
       </ol>
-      {!shortcut && (local || searching) && <SourceMode searching={searching} change={setSearching}/>}
-      {searching ? active && selected.length && !missing
-        ? <Review key={keys.join(',')} spaceId={spaceId} selected={selected} format={format} topic="" searching/>
+      {!shortcut && <SourceMode mode={mode} change={setMode} search={local || searching} practice/>}
+      {mode !== 'ask' ? active && selected.length && !missing
+        ? <Review key={keys.join(',')} spaceId={spaceId} selected={selected} format={format} topic={terms}
+          searching={searching} practice={mode === 'quiz' ? writeTerms : undefined}/>
         : <p className="my-4 text-set-dim" role="status">{missing ? 'Remove unavailable sources to continue.' : 'Choose a page or notebook.'}</p>
       : <>
       <label className="mt-4 block">
@@ -142,7 +146,8 @@ export default function AgentReadingList({ spaceId, initialPages, active }: { sp
   </div>;
 }
 
-function Review({ spaceId, selected, format, topic, preferred, searching }: {
+function Review({ spaceId, selected, format, topic, preferred, searching, practice }: {
+  practice?: (topic: string) => void;
   spaceId: string; selected: QuestionSource[]; format: Format; topic: string; preferred?: string; searching?: boolean;
 }) {
   const { data, loading, error, reload } = useApiResource<unknown>(readingQuery(spaceId, selected));
@@ -165,6 +170,13 @@ function Review({ spaceId, selected, format, topic, preferred, searching }: {
   if (empty >= 0) return <div role="status" className="mt-4">{selected[empty].title} has no indexed sources yet. Remove the notebook or wait for indexing.{' '}
     <button type="button" className={link} onClick={reload}>Retry</button>
   </div>;
+  if (practice) return list.practice ? <>
+    <label className="mt-4 block font-medium">Keywords <span className="font-normal text-set-dim">· Optional</span>
+      <input type="search" value={topic} onChange={e => practice(e.currentTarget.value)} placeholder="Any topic"
+        autoComplete="off" maxLength={120} className="set-input mt-1.5 block min-h-11 w-full text-base"/>
+    </label>
+    <SourcePractice spaceId={spaceId} sources={selected} topic={topic} loading={loading}/>
+  </> : <p role="status" className="mt-3 text-set-dim">Quick practice is unavailable on this server.</p>;
   if (searching) return <SearchSelection spaceId={spaceId} selected={selected}
     options={list.mcp === 'enabled' ? list.localSearch : undefined} loading={loading} reload={reload}/>;
   const question = listQuestion(list, format, topic);
