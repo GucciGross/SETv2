@@ -38,7 +38,9 @@ Check **Home** for your next step or **My Tasks** for the full schedule. Search 
 
 ### Create a page
 
-If you have editing access, open **Pages → New page**. Type \`[[\` to link another page or \`/\` to insert a block. You can skip the sample content and AI setup.
+If you have editing access, open **Pages → New page**. Type \`[[\` to link another page or \`/\` to insert a block.
+
+To try an example, open **Quick guide → Starter pages**. Preview a set before adding it. Everyone in the workspace can see the pages and the included notebook or database.
 
 ### Find a command
 

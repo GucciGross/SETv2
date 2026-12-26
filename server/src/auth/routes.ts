@@ -116,7 +116,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: 'Invalid credentials' });
     const { email, password } = parsed.data;
     const user = await one<{ id: string; email: string; name: string; password_hash: string; mascot: any; onboarding: any; session_version: number; is_site_admin: boolean }>(
-      `SELECT id, email, name, password_hash, mascot, onboarding, session_version, is_site_admin FROM users WHERE email = $1`, [email.toLowerCase()]);
+      `SELECT id, email, name, password_hash, mascot, onboarding - 'starterPages' AS onboarding, session_version, is_site_admin FROM users WHERE email = $1`, [email.toLowerCase()]);
     if (!user || !(await bcrypt.compare(password, user.password_hash))) {
       return reply.code(401).send({ error: previewEnabled() ? CLOUD_NOT_READY : 'Invalid email or password' });
     }
@@ -226,7 +226,7 @@ export async function authRoutes(app: FastifyInstance) {
   app.get('/auth/me', async (req, reply) => {
     const user = await requireUser(req, reply);
     if (!user) return;
-    const full = await one<{ mascot: any; onboarding: any; is_site_admin: boolean }>(`SELECT mascot, onboarding, is_site_admin FROM users WHERE id = $1`, [user.id]);
+    const full = await one<{ mascot: any; onboarding: any; is_site_admin: boolean }>(`SELECT mascot, onboarding - 'starterPages' AS onboarding, is_site_admin FROM users WHERE id = $1`, [user.id]);
     return { user: { ...user, mascot: full?.mascot ?? null, onboarding: full?.onboarding ?? {}, isSiteAdmin: !!full?.is_site_admin } };
   });
 

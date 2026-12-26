@@ -50,6 +50,8 @@ This setup is for a trusted local machine. Read [Operating SET](#operating-set) 
 
 Open **Quick guide** from Home or the sidebar. Pick a workspace and a goal, then follow three steps on the actual screens. You can collapse the hints, stop at any time or turn off **Show steps as I go**. Return to **Quick guide** to repeat a goal or choose **Replay tour**.
 
+To try a sample, open **Quick guide → Starter pages**. Browse the three pages and expand the notebook or database to see what’s included. **Add set and open this page** adds the whole set to the selected workspace. Everyone there can see it. You can add one set per workspace if you have permission to set up learning content.
+
 Select your bot to customize its look, celebrations and reply style. Changes apply across your account by default. To keep a separate bot for one workspace, check **Only in** followed by the workspace name, then **Save bot**. You get a private copy of your saved looks and settings that follows you across devices. Choose **Use my default → Use account bot** to remove that copy and return to your account settings.
 
 **Home → Scene** changes the landscape on Home and the lesson map. Choose Lookout, Bay, Orbit or Off. SET remembers that choice for this workspace in this browser. The bot editor has its own **Scene** tab for portraits.
@@ -139,9 +141,10 @@ Save a private draft and resume it from **My drafts**. **Review & share** create
 
 ## AI and subscriptions
 
-Open **Quick guide → Starter pages & AI** to choose a starter kit or **Skip starter pages**. If you see **AI setup**, open it directly. Available options depend on your role and server.
+Open **Quick guide → AI setup**. Available options depend on your role and server.
 
-- **Connect an agent** opens [MCP setup](#connect-agents-with-mcp) for Codex CLI, Claude Code and other clients. Sign in to SET from your client.
+- **Use the SET agent** opens the built-in task picker. SET can find passages or check your priorities without a model.
+- **Connect an MCP app** opens [MCP setup](#connect-agents-with-mcp) for Codex CLI, Claude Code and other clients. Sign in to SET from your client.
 - **Sign in with ChatGPT** connects your own Copilot on an eligible self-hosted installation. Sign in on OpenAI’s page, then select **Use Codex for my Copilot**.
 - **Use a local model** lets owners enable local search and configure the game builder where available. Owners and editors can select **Find local models** to connect Ollama or LM Studio for workspace chat. A game model does not change the chat settings.
 - **Continue without AI** skips new connections, model downloads and discovery. You can still import documents, make games and schedule practice. Existing connections stay as they are.

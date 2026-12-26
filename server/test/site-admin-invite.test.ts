@@ -143,12 +143,14 @@ function installDb(state: State) {
       return { rows: [] };
     }
     if (s.includes('FROM users WHERE email = $1') && s.includes('password_hash')) {
+      assert.ok(s.includes("onboarding - 'starterPages' AS onboarding"));
       const found = state.users.find((u) => u.email === String(values[0]).toLowerCase());
       return { rows: found ? [{ ...found, password_hash: found.password_hash ?? '', mascot: null, onboarding: {} }] : [] };
     }
-    if (s.includes('SELECT mascot, onboarding, is_site_admin FROM users WHERE id = $1')) {
+    if (s.includes("SELECT mascot, onboarding - 'starterPages' AS onboarding, is_site_admin FROM users WHERE id = $1")) {
       const found = state.users.find((u) => u.id === values[0]);
-      return { rows: found ? [{ mascot: found.mascot ?? null, onboarding: found.onboarding ?? {}, is_site_admin: !!found.is_site_admin }] : [] };
+      const { starterPages, ...onboarding } = found?.onboarding ?? {};
+      return { rows: found ? [{ mascot: found.mascot ?? null, onboarding, is_site_admin: !!found.is_site_admin }] : [] };
     }
     if (s.includes('INSERT INTO activities')) return { rows: [] };
     throw new Error('Unexpected query: ' + sql);

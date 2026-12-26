@@ -13,6 +13,8 @@ if urlparse(base).hostname not in {'localhost', '127.0.0.1'}:
     raise RuntimeError('Use a disposable loopback Vite server')
 space = '10000000-0000-4000-8000-000000000001'
 seed = f'/api/spaces/{space}/onboarding/seed'
+starters = f'/api/spaces/{space}/onboarding/starters'
+opened = 'a8c4efb3-c932-44e7-9b65-0d49c18ca00b'
 providers = f'/api/spaces/{space}/providers'
 scan = f'/api/spaces/{space}/ai/detect-local'
 builder = f'/api/spaces/{space}/ai/game-builder'
@@ -27,6 +29,7 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
     page.add_init_script("localStorage.setItem('set_token', 'fixture-only')")
     page.route_web_socket('**/*', lambda socket: None)
     errors, writes, reads = [], [], []
+    fail_preview = flow == 'team'
     page.on('pageerror', lambda error: errors.append(str(error)))
     user = {'id': 'tester', 'name': 'Tester', 'email': 'tester@example.invalid',
             'onboarding': {'welcomed': False}, 'mascot': {'enabled': False}}
@@ -40,6 +43,8 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         spaces[0]['permissions'] = ['aiUse']
     if flow == 'manager':
         spaces[0]['procedureManager'] = True
+    if flow == 'delegated':
+        spaces[0]['permissions'] = ['onboarding']
     account = {'connected': False, 'selected': False, 'busy': False, 'account': None,
                'login': None, 'error': None, 'selectedModel': None, 'selectedEffort': None}
     saved = []
@@ -69,7 +74,10 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
                 user['onboarding'].update(body)
                 return route.fulfill(json={'onboarding': user['onboarding']})
             if path == seed:
-                return route.fulfill(json={'seeded': True})
+                user['onboarding'].update(persona=body['persona'], seededSpaces=[space])
+                if flow == 'team' and sum(url == seed for _, url, _ in writes) == 1:
+                    return route.fulfill(status=503, json={'error': 'Lost reply'})
+                return route.fulfill(json={'seeded': False, 'alreadySeeded': True, 'pageId': opened})
             if path == '/api/codex/login':
                 account['login'] = {'userCode': 'TEST-1234', 'verificationUrl': verification}
                 return route.fulfill(json=account)
@@ -89,6 +97,17 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
                 return route.fulfill(status=503, json={'error': 'Could not confirm save'})
             return route.fulfill(status=403, json={'error': 'Unexpected write'})
         reads.append(path)
+        if path == starters:
+            if fail_preview:
+                return route.fulfill(status=503, json={'error': 'Preview unavailable'})
+            def sample(title):
+                return dict(title=title, markdown='The proof belongs in the blue folder.')
+            return route.fulfill(json={'starters': {
+                'team': {'pages': [sample('Team Home'), sample('Onboarding Path'), sample('Team handbook')],
+                         'table': {'name': 'Team Tasks', 'columns': [{'name': 'Name'}], 'rows': [{'Name': 'Print newsletter'}]}},
+                'study': {'pages': [sample('Study Home'), sample('How I Study'), sample('Learning Log')],
+                          'notebook': {'title': 'Sample Notebook', 'text': 'Sort the returns by call number.'}},
+            }})
         if any(write == seed for _, write, _ in writes):
             if path == f'/api/spaces/{space}/pages':
                 return route.fulfill(json={'pages': [
@@ -123,6 +142,9 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         route.fulfill(json={
             'user': user, 'spaces': spaces,
             'settings': {'surfaces': {'paths': flow != 'bot'}}, 'paths': [], 'tasks': [], 'completedToday': 0,
+            'page': dict(id=opened, space_id=space, title='Team handbook', updated_at='2026-01-01T12:00:00Z',
+                         content={'type': 'doc', 'content': []}, markdown='', is_template=False, lessons=[]),
+            'backlinks': [], 'outgoing': [], 'mentions': [], 'comments': [], 'checkpoints': [],
             'pages': [], 'members': [], 'activities': [], 'databases': [], 'notebooks': [], 'subjects': [],
             'notifications': [], 'providers': saved, 'gatewayEnabled': True, 'presets': [], 'available': False,
             'agents': {'set_guide': {'name': 'set_guide'}},
@@ -143,13 +165,10 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
     def fits():
         assert dialog.evaluate('el => el.scrollWidth <= el.clientWidth + 1 && el.clientWidth <= innerWidth')
 
-    def snapshot():
-        dialogs = page.get_by_role('dialog')
-        return (f'dialogs: {dialogs.count()}\n' + '\n'.join(t[:1500] for t in dialogs.all_inner_texts())
-                + '\n--- body ---\n' + page.locator('body').inner_text()[:2500])
-
     expect(dialog.get_by_role('heading', name='Welcome to SET')).to_be_focused()
     expect(button('Take the tour')).to_be_visible()
+    expect(button('Starter pages')).to_have_count(int(role != 'viewer' or flow in ('guide', 'delegated')))
+    expect(button('AI setup')).to_be_visible()
     assert not writes and '/api/codex/capabilities' not in reads
     fits()
     if flow in ('guide', 'bot', 'manager', 'assign'):
@@ -245,23 +264,55 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         choose('AI setup')
         choose('Back')
         expect(dialog.get_by_label('Show steps as I go')).not_to_be_checked()
-    choose('AI setup' if role == 'viewer' else 'Starter pages & AI')
-    if flow == 'team':
-        team = dialog.get_by_role('button', name='Team onboarding')
-        before = snapshot()
-        try:
-            expect(button('Continue')).to_be_disabled()
-            team.press('Enter')
-        except Exception:
-            # Record what the dialogs showed before and at the failure.
-            out = Path('/tmp/copilot-controls'); out.mkdir(parents=True, exist_ok=True)
-            page.screenshot(path=str(out / 'onboarding-team-failure.png'), full_page=True)
-            (out / 'onboarding-team-failure.txt').write_text(f'--- before ---\n{before}\n\n--- at failure ---\n' + snapshot())
-            raise
-        expect(team).to_have_attribute('aria-pressed', 'true')
-        choose('Continue')
-    elif role != 'viewer':
-        choose('Skip starter pages')
+    if flow in ('team', 'delegated'):
+        choose('Starter pages')
+        expect(dialog.get_by_role('heading', name='Starter pages')).to_be_focused()
+        if flow == 'team':
+            expect(dialog.get_by_role('alert')).to_contain_text('Nothing was added')
+            expect(button('Add set and open this page')).to_have_count(0)
+            fail_preview = False
+            choose('Retry preview')
+        expect(dialog.get_by_role('heading', name='Team Home')).to_be_visible()
+        expect(dialog).to_contain_text('Everyone in Library')
+        choose('Study & research')
+        expect(dialog.get_by_role('heading', name='Study Home')).to_be_visible()
+        dialog.locator('summary').click()
+        expect(dialog.get_by_text('Sort the returns by call number.')).to_be_visible()
+        choose('Next page')
+        expect(dialog.get_by_role('heading', name='How I Study')).to_be_visible()
+        fits()
+        assert not writes and '/api/codex/capabilities' not in reads
+        if flow == 'delegated':
+            page.keyboard.press('Escape')
+            expect(dialog.get_by_role('heading', name='Welcome to SET')).to_be_focused()
+            assert not writes
+            page.close()
+            return
+        choose('Team onboarding')
+        expect(button('Team onboarding')).to_have_attribute('aria-pressed', 'true')
+        choose('Previous page')
+        expect(dialog.get_by_role('heading', name='Team handbook')).to_be_visible()
+        dialog.locator('summary').click()
+        expect(dialog.get_by_text('Print newsletter')).to_be_visible()
+        assert not writes
+        choose('Add set and open this page')
+        expect(dialog.get_by_role('alert')).to_contain_text('Couldn’t confirm')
+        expect(button('Try again')).to_be_focused()
+        choose('Try again')
+        expect(dialog.get_by_role('alert')).to_contain_text('Your pages are saved')
+        choose('Try again')
+        expect(dialog).to_be_hidden()
+        expect(page).to_have_url(f'{base}/app/space/{space}/page/{opened}')
+        expect(page.get_by_label('Page title', exact=True)).to_have_value('Team handbook')
+        page.get_by_role('link', name='Home', exact=True).filter(visible=True).first.click()
+        expect(page.get_by_role('link', name='Pages 5', exact=True)).to_be_visible()
+        expect(page.get_by_role('link', name='Databases 1', exact=True)).to_be_visible()
+        assert writes == [('POST', seed, {'persona': 'team', 'openPage': 2})] * 2 + [('PUT', welcome, {'welcomed': True})] * 2
+        assert user['onboarding']['persona'] == 'team' and user['onboarding']['welcomed']
+        assert '/api/codex/capabilities' not in reads and scan not in reads and not errors, errors
+        page.close()
+        return
+    choose('AI setup')
     expect(dialog.get_by_role('heading', name='AI setup')).to_be_focused()
     expect(dialog.get_by_text('Checking ChatGPT availability…')).to_be_hidden()
     expect(button('Continue without AI')).to_be_visible()
@@ -351,20 +402,12 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         choose('Continue to SET')
     else:
         choose('Continue without AI')
-        if flow == 'team':
-            expect(dialog.get_by_role('alert')).to_contain_text('Couldn’t save your setup')
-            choose('Try again')
 
     expect(dialog).to_be_hidden()
-    if flow == 'team':
-        expect(page.get_by_role('link', name='Pages 5', exact=True)).to_be_visible()
-        expect(page.get_by_role('link', name='Databases 1', exact=True)).to_be_visible()
-    assert user['onboarding'].get('persona') == ('team' if flow == 'team' else None)
+    assert user['onboarding'].get('persona') is None
     assert user['onboarding']['welcomed'] is True
-    assert [method for method, path, _ in writes if path == welcome] == ['PUT'] * (2 if flow == 'team' else 1), writes
-    expected = [('POST', seed, {'persona': 'team'})] if flow == 'team' else []
-    assert [entry for entry in writes if entry[1] != welcome] == expected, writes
-    assert '/api/codex/capabilities' in reads
+    assert writes == [('PUT', welcome, {'welcomed': True})], writes
+    assert starters not in reads and '/api/codex/capabilities' in reads
     assert reads.count(scan) == int(flow == 'local') and (builder in reads) == (flow == 'game'), reads
     assert ('/api/codex/account' in reads) == (flow in ('cancel', 'codex')), reads
     assert '/api/codex/models' not in reads
@@ -573,6 +616,7 @@ with sync_playwright() as p:
     exercise(browser, 'editor', flow='assign', mobile=True)
     exercise(browser, 'owner', flow='bot', mobile=True)
     exercise(browser, 'owner', flow='team')
+    exercise(browser, 'viewer', flow='delegated', mobile=True)
     exercise(browser, 'owner', mobile=True, flow='codex')
     exercise(browser, 'editor', flow='local')
     exercise(browser, 'owner', mobile=True, flow='game')

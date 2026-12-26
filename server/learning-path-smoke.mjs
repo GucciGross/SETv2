@@ -47,11 +47,14 @@ await call(learner, 'GET', space + '/mastery', null, 404);
 await call(learner, 'GET', week, null, 404);
 await call(learner, 'PUT', space + '/my-bot', { profile: null, revision: 0 }, 404);
 const onboardingChecklist = '/users/onboarding?spaceId=' + spaceId;
-const seedStudy = (status = 200) => call(learner, 'POST', space + '/onboarding/seed', { persona: 'study' }, status);
+const previews = status => call(learner, 'GET', space + '/onboarding/starters', null, status);
+const seedStudy = (status = 200, openPage) => call(learner, 'POST', space + '/onboarding/seed', { persona: 'study', openPage }, status);
 await call(learner, 'GET', onboardingChecklist, null, 404);
+await previews(404);
 await seedStudy(404);
 await call(manager, 'POST', space + '/invite', { email: learner.user.email, role: 'viewer' });
 assert.ok((await call(learner, 'GET', onboardingChecklist)).checklist.length);
+await previews(403);
 await seedStudy(403);
 await call(learner, 'GET', space + '/ai/detect-local', null, 403);
 {
@@ -201,10 +204,27 @@ await checkPath(learner, path.id, [0], false);
 {
   const count = async () => (await call(learner, 'GET', space + '/pages')).pages.length;
   const before = await count();
-  const runs = await Promise.all([seedStudy(), seedStudy()]);
+  const { starters } = await previews(200);
+  assert.deepEqual(Object.keys(starters).sort(), ['builder', 'personal', 'study', 'team']);
+  await seedStudy(400, 3);
+  assert.equal(await count(), before);
+  const runs = await Promise.all([seedStudy(200, 1), seedStudy(200, 1)]);
   assert.equal(runs.filter(r => r.seeded).length, 1);
   assert.equal(runs.filter(r => r.alreadySeeded).length, 1);
-  await call(learner, 'PUT', '/users/onboarding', { welcomed: true, seededSpaces: [] });
+  assert.ok(runs[0].pageId && runs[0].pageId === runs[1].pageId);
+  const saved = await call(learner, 'PUT', '/users/onboarding', { welcomed: true, seededSpaces: [], starterPages: {} });
+  assert.ok(!('starterPages' in saved.onboarding));
+  assert.ok(!('starterPages' in (await call(learner, 'GET', '/auth/me')).user.onboarding));
+  assert.ok(!('starterPages' in (await call(learner, 'GET', onboardingChecklist)).onboarding));
+  for (const [i, preview] of starters.study.pages.entries()) {
+    const { pageId } = await seedStudy(200, i);
+    if (i === 1) assert.equal(pageId, runs[0].pageId);
+    const { page } = await call(learner, 'GET', '/pages/' + pageId);
+    assert.deepEqual({ title: page.title, markdown: page.markdown }, preview);
+    assert.equal((await call(learner, 'GET', '/pages/' + pageId + '/backlinks')).outgoing.length, 2);
+  }
+  const other = await call(learner, 'POST', space + '/onboarding/seed', { persona: 'team', openPage: 1 });
+  assert.deepEqual(other, { seeded: false, alreadySeeded: true });
   assert.deepEqual(await seedStudy(), { seeded: false, alreadySeeded: true });
   assert.equal(await count(), before + 3);
   const { notebooks } = await call(learner, 'GET', space + '/notebooks');
@@ -213,7 +233,8 @@ await checkPath(learner, path.id, [0], false);
   assert.equal(sources.length, 1);
   assert.equal(sources[0].status, 'ready');
   assert.ok(Number(sources[0].chunk_count) > 0);
-  console.log('PASS: checklist membership, viewer restriction, concurrent starter setup and indexed sample');
+  assert.equal(sources[0].name, starters.study.notebook.title);
+  console.log('PASS: checklist membership, starter previews, editor retries, cross-kit isolation and indexed sample');
 }
 await call(manager, 'PATCH', space + '/members/' + learner.user.id, { role: 'viewer' });
 await call(manager, 'PATCH', '/paths/' + clone.id, { title: 'Onboarding v2', items: [{ pageId: v2 }] });

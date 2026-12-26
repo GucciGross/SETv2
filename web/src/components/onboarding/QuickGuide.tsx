@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Bot, ChevronRight, Compass, KeyRound, Plug, Settings2, X } from 'lucide-react';
+import { BookOpen, Bot, ChevronRight, Compass, Files, KeyRound, Plug, Settings2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, type Space, type User } from '../../stores/app';
@@ -17,10 +17,11 @@ interface Props {
   guided: boolean;
   setGuided: (enabled: boolean) => void;
   onSetup: () => void;
+  onStarter?: () => void;
   onFinish: (destination?: string, goal?: GuideGoal['id']) => void;
 }
 
-export default function QuickGuide({ user, space, guided, setGuided, onSetup, onFinish }: Props) {
+export default function QuickGuide({ user, space, guided, setGuided, onSetup, onStarter, onFinish }: Props) {
   const spaces = useApp(s => s.spaces);
   const paths = useApp(s => s.surfaces.paths);
   const navigate = useNavigate();
@@ -32,7 +33,6 @@ export default function QuickGuide({ user, space, guided, setGuided, onSetup, on
     if (ok) setSaved(id);
     setStorageError(!ok);
   }
-  const editor = space.role === 'owner' || space.role === 'editor';
   const role = space.roleNames?.[0]?.name || (space.procedureManager ? 'Manager' : space.role);
   const personal = space.kind === 'personal';
   const teamAvailable = personal && spaces.some(s => s.kind === 'team');
@@ -117,9 +117,11 @@ export default function QuickGuide({ user, space, guided, setGuided, onSetup, on
       <button type="button" onClick={() => onFinish('/docs')} className="inline-flex min-h-11 items-center gap-1.5 hover:text-set-text">
         <BookOpen size={16} aria-hidden /> Search help
       </button>
+      {onStarter && <button type="button" onClick={onStarter} className="inline-flex min-h-11 items-center gap-1.5 hover:text-set-text">
+        <Files size={16} aria-hidden /> Starter pages
+      </button>}
       <button type="button" onClick={onSetup} className="inline-flex min-h-11 items-center gap-1.5 hover:text-set-text">
-        <Settings2 size={16} aria-hidden />{editor && !user.onboarding?.seededSpaces?.includes(space.id) ? 'Starter pages & AI' : 'AI setup'}
-        <ArrowRight size={14} aria-hidden />
+        <Settings2 size={16} aria-hidden /> AI setup
       </button>
     </div>
   </>;
