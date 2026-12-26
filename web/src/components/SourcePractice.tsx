@@ -1,14 +1,15 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { BookOpenCheck, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useApp } from '../stores/app';
 import { api, ApiError } from '../lib/api';
 import { canFind, type QuestionSource } from '../lib/sourceQuestion';
-import { practiceCards, type PracticeCard } from '../lib/sourceRound';
+import { practiceCards, practicePath, type PracticeCard, type RoundTarget } from '../lib/sourceRound';
 import PracticeRound from './PracticeRound';
 
 type Props = { spaceId: string; sources: QuestionSource[] } & (
   | { topic?: string; loading?: boolean; passages?: false; cards?: never }
-  | { passages: true; cards: unknown; topic?: never; loading?: never }
+  | { passages: true; cards: unknown; topic?: never; loading?: never; workId: string; version: number; roundKey?: string }
 );
 
 export default function SourcePractice(props: Props) {
@@ -18,7 +19,8 @@ export default function SourcePractice(props: Props) {
   const topic = props.topic?.trim();
   const invalid = !!topic && !canFind(topic);
   const saved = passages ? practiceCards(spaceId, props.cards, sources) : undefined;
-  const [session, show] = useState<{ cards?: PracticeCard[]; error?: string; userId: string; spaceId: string }>();
+  const [session, show] = useState<{ cards?: PracticeCard[]; target?: RoundTarget; error?: string; userId: string; spaceId: string }>();
+  const [paused, pause] = useState(false);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), [spaceId, userId]);
   function finish() {
@@ -30,18 +32,21 @@ export default function SourcePractice(props: Props) {
   function start() {
     if (!userId || current !== spaceId || invalid || loading) return;
     const identity = { userId, spaceId };
-    show({ ...identity, cards: saved });
+    pause(false);
+    const target = props.passages && props.roundKey
+      ? { from: { workId: props.workId, version: props.version }, roundKey: props.roundKey } : undefined;
+    show({ ...identity, cards: saved, target });
     if (saved) return;
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
     const { signal } = controller;
-    api.post<{ cards: unknown }>('/spaces/' + spaceId + '/mcp/practice', {
-      sources: sources.map(({ kind, id }) => ({ kind, id })), topic: topic || undefined,
-    }, signal).then(data => {
+    const from = { sources: sources.map(({ kind, id }) => ({ kind, id })), topic: topic || undefined };
+    api.post<{ cards: unknown; roundKey?: string }>(practicePath(spaceId), from, signal).then(data => {
       if (signal.aborted) return;
       const cards = practiceCards(spaceId, data.cards, sources);
-      show(cards ? { ...identity, cards } : { ...identity, error: 'Couldn’t verify the sources for this round.' });
+      const target = data.roundKey ? { roundKey: data.roundKey, from } : undefined;
+      show(cards ? { ...identity, cards, target } : { ...identity, error: 'Couldn’t verify the sources for this round.' });
     }).catch(e => {
       if (signal.aborted) return;
       const error = e instanceof ApiError && [403, 404, 409].includes(e.status)
@@ -67,13 +72,19 @@ export default function SourcePractice(props: Props) {
       </div>
       {invalid && <p role="status" className="mb-2 text-set-dim">Use 2–120 characters for keywords, or leave the field empty.</p>}
     </>}
+    {paused && <span role="status" className="block text-sm">
+      Practice saved in <Link className="inline-flex min-h-11 items-center font-semibold underline"
+        to={'/app/space/' + spaceId + '/tasks'}>My Tasks</Link>
+    </span>}
     {session && session.userId === userId && session.spaceId === spaceId &&
-      <Session cards={session.cards} error={session.error} topic={topic} finish={finish} retry={start}/>}
+      <PracticeSession cards={session.cards} target={session.target} error={session.error} topic={topic}
+        finish={finish} retry={start} saved={() => { finish(); pause(true); }}/>}
   </>;
 }
 
-function Session({ cards, error, topic, finish, retry }: {
-  cards?: PracticeCard[]; error?: string; topic?: string; finish: () => void; retry: () => void;
+export function PracticeSession({ cards, target, error, topic, finish, retry, saved }: {
+  cards?: PracticeCard[]; target?: RoundTarget; error?: string; topic?: string;
+  finish: () => void; saved: () => void; retry?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
@@ -95,9 +106,9 @@ function Session({ cards, error, topic, finish, retry }: {
           onClick={finish}><X size={18}/></button>
       </div>
       {error ? <div role="alert">{error}
-        <button type="button" className="set-btn ml-2 min-h-11" onClick={retry}>Retry</button>
+        {retry && <button type="button" className="set-btn ml-2 min-h-11" onClick={retry}>Retry</button>}
       </div> : !cards ? <p role="status">Finding source sentences…</p> :
-        cards.length ? <PracticeRound cards={cards} finish={finish}/> : <>
+        cards.length ? <PracticeRound cards={cards} target={target} saved={saved} finish={finish}/> : <>
           <p role="status">{topic ? 'No complete sentences matched. Try fewer keywords or leave the field empty.'
             : 'No practice cards found. Choose a source with complete sentences.'}</p>
           <button type="button" className="set-btn-primary mt-4 min-h-11" onClick={finish}>Go back</button>

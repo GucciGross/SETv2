@@ -215,7 +215,8 @@ Open a reply from Home or **Inbox → Agent work**. Choose **Open private draft*
 <details>
 <summary>More tasks and server setup</summary>
 
-- For ungraded practice, open a saved page or notebook and choose **Ask an agent → Quiz me → Start practice**. No provider or agent installation is required. From a search reply, choose **Practice these passages** when available.
+- For ungraded practice, choose **Ask an agent → Quiz me → Start practice** on a saved page or notebook. No provider or installation is required. You can also choose **Practice these passages** in a search reply.
+- Choose **Save and exit** to pause a round. Sign in to the same workspace and open **My Tasks → Quick practice → Resume**. Each person can save one round per workspace. SET keeps the remaining card order and source references. Guesses stay in the browser.
 - **Inbox → Workflows → Ask across sources** accepts up to five sources. Choose **Search text** to find excerpts without a model. On a saved page or notebook, use **Ask an agent → Search text** to look only there. To compare pages with notebooks, one agent needs `read_page`, `search_knowledge` and reply access.
 - For training games, grant write access only to an editor or owner. Review the draft before you publish it. People make [procedure decisions](docs/WORKSPACE_ACTIONS.md#approved-procedures) in SET.
 

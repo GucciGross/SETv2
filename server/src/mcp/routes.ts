@@ -3,11 +3,11 @@ import {remoteMcp} from '../relay/dispatch.js';
 import {allowed,reviewable,tx} from '../operations/core.js';
 import { isSourceCardTool, sourceCardRead } from '../h5p/sourceCards.js';
 import { human } from './personal.js';
-import { sourceRound } from '../study/sourceRound.js';
+import { quickPracticeRoutes, replyRound } from '../study/quickPractice.js';
 import { readableQuotes, resolveQuotes } from '../operations/source-quotes.js';
 import { watchedPageChange } from '../operations/watched-page-change.js';
 import { passageContext } from '../operations/passage-context.js';
-import { keywords, passageText, practiceSelection, readablePassages, resolvePassages, searchScope } from '../operations/passages.js';
+import { passageText, readablePassages, resolvePassages, searchScope } from '../operations/passages.js';
 import { resolvePriorities } from '../operations/priorities.js';
 import { saveReplyDraft } from '../operations/reply-drafts.js';
 import { changeChecklist, checklistFor, editChecklist, listChecklists, progressFields, progressJoin } from '../operations/reply-checklists.js';
@@ -647,24 +647,7 @@ export async function mcpRoutes(app: FastifyInstance) {
     return previewSources(req, reply, spaceId, [ref], true);
   });
 
-  // A member requests a private, read-only practice round. Keep keywords out
-  // of URLs and never accept answers, supplied text or model configuration.
-  app.post('/spaces/:spaceId/mcp/practice', async (req, reply) => {
-    const { spaceId } = z.object({ spaceId: z.string().uuid() }).parse(req.params);
-    reply.header('Cache-Control', 'private, no-store');
-    if (!(await requireSpace(req, reply, spaceId))) return;
-    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
-    const user = req.user!.id;
-    if (!(config.mcpEnabled && await getRole(user, spaceId, 'mcpUse')) && !await getRole(user, spaceId, 'aiUse'))
-      return reply.code(403).send({ error: 'Agent access is unavailable.' });
-    const input = z.object({ sources: questionSources, topic: keywords.optional() }).strict().safeParse(req.body);
-    if (!input.success) return reply.code(400).send({ error: 'Choose one to five different sources. Use 2–120 characters for optional keywords.' });
-    const { sources, topic } = input.data;
-    const current = await resolveQuestionSources(spaceId, sources);
-    if (current.some(source => !source || (source.kind === 'notebook' && !source.readySources)))
-      return reply.code(409).send({ error: 'A source is unavailable. Check the selection and try again.' });
-    return { cards: sourceRound(await practiceSelection(spaceId, sources, topic)) };
-  });
+  quickPracticeRoutes(app);
 
   app.get('/spaces/:spaceId/mcp/reading-list', async (req, reply) => {
     const params = z.object({ spaceId: z.string().uuid() }).safeParse(req.params);
@@ -1031,7 +1014,7 @@ export async function mcpRoutes(app: FastifyInstance) {
               ...(work.watchUpdate && canCompare && diff && { diff }) },
           }),
           results: found
-            ? { ...found, practice: sourceRound(found.hits) }
+            ? { ...found, ...replyRound(work.id, work.version, found.hits) }
             : quotes.get(work.id) ?? priorities.get(work.id) ?? resolved?.get(work.id),
           replyDraft: canCopy && !work.sourceWatch ? work.replyDraft : undefined,
           reply: showReply ? found?.hits.length ? passageText(found) : work.searchIn && results && !found

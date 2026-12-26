@@ -150,6 +150,7 @@ function Delivered({ item, reply, spaceId, refresh, onRefine }: PromptProps & { 
     </Link>}
     {(practice || cards || item.replyDraft && !openCopy || item.searchIn && item.canAssign) && <div className="mt-2 flex flex-wrap items-center gap-x-5 border-t border-dashed border-set-border">
       {practice && <SourcePractice passages spaceId={spaceId} cards={practice.practice}
+        workId={item.id} version={item.version} roundKey={practice.practiceKey}
         sources={practice.hits.flatMap(hit => hit.unavailable ? [] : [hit])}/>}
       {cards && <Link className="mt-2 inline-flex min-h-11 items-center gap-2 font-medium text-set-accent hover:underline"
         to={'/app/space/' + spaceId + '/h5p?fromReply=' + item.requestId}>

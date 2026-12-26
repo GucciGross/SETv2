@@ -333,7 +333,9 @@ If you can add sources, upload PDFs, Markdown or text, or paste a transcript. On
 
 On a saved page or in a notebook with searchable sources, select **Ask an agent**. For matching excerpts, choose **Search text**, enter keywords and select **Find passages**. If prompted, connect the SET agent first.
 
-Choose **Quiz me → Start practice** for up to five missing-word cards. Add keywords to narrow the topic. **Repeat later** brings a card back in the same round. Your guesses stay in the browser. SET records no score or course progress. From a search reply, use **Practice these passages** when available.
+Choose **Quiz me → Start practice** for up to five missing-word cards, or **Practice these passages** in a search reply. Add keywords to narrow the topic. **Repeat later** moves a card to the end. Guesses stay in the browser. SET records no score or course progress.
+
+**Save and exit** keeps your place in **My Tasks → Quick practice**. You can save one round per workspace. To continue on another device, sign in as the same person and choose **Resume**. Finish the last card to clear the saved round. If a source changes or access ends, remove the round and start again from an available source.
 
 For a model answer, choose **Explain** or **Checklist** under **Ask a question**. Give the notebook a topic, or leave a page question blank to cover its main points.
 

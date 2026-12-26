@@ -590,6 +590,56 @@ try {
   const elsewhere = (await call(stranger, 'POST', '/pages', { spaceId: otherSpace, title: 'Other', markdown: 'This text is private.' })).page;
   await practice({ sources: [{ kind: 'page', id: elsewhere.id }] }, 409);
   await practice(reading, 404, stranger);
+  const practiceBase = space + '/mcp/practice';
+  const progress = (who = viewer, status) => call(who, 'GET', practiceBase + '/saved', null, status);
+  const pause = (data, status, who = viewer) => call(who, 'PUT', practiceBase + '/saved', data, status);
+  const resume = (revision, status, who = viewer) => call(who, 'POST', practiceBase + '/resume', { revision }, status);
+  assert.deepEqual(await progress(), { revision: 0, left: 0 });
+  const bookmark = { from: reading, revision: 0, roundKey: previewDeck.roundKey, remaining: [2, 0] };
+  for (const extra of [{ answer: 'barcode' }, { score: 1 }, { remaining: [1, 1] },
+    { remaining: [4] }, { remaining: [] }, { from: { ...reading, passages: [] } }])
+    await pause({ ...bookmark, ...extra }, 400);
+  await pause({ ...bookmark, roundKey: '0'.repeat(64) }, 409);
+  await pause({ ...bookmark, from: { sources: [{ kind: 'page', id: elsewhere.id }] } }, 409);
+  await pause(bookmark, 404, stranger);
+  await progress(stranger, 404);
+  const savedBoth = await Promise.all([pause(bookmark), pause(bookmark)]);
+  assert.deepEqual(savedBoth, Array(2).fill({ revision: 1, left: 2 }));
+  assert.deepEqual(await progress(owner), { revision: 0, left: 0 });
+  await resume(1, 412, editor);
+  const resumedCards = await resume(1);
+  assert.deepEqual(resumedCards.remaining, [2, 0]);
+  assert.deepEqual(resumedCards.cards, previewDeck.cards);
+  assert.deepEqual(await pause({ revision: 1, remaining: [0] }), { revision: 2, left: 1 });
+  await pause({ revision: 1, remaining: [2] }, 412);
+  await pause({ revision: 1, remove: true }, 412);
+  await resume(1, 412);
+  assert.deepEqual((await resume(2)).remaining, [0]);
+  const focused = { revision: 2, from: { sources: [reading.sources[1]], topic: 'blue tray' },
+    roundKey: fromBook.roundKey, remaining: [0] };
+  await pause(focused);
+  assert.deepEqual((await resume(3)).cards, fromBook.cards);
+  const temp = (await call(owner, 'POST', '/pages', { spaceId, title: 'Service hours',
+    markdown: 'Leave the folding signs at the welcome desk.' })).page;
+  const onePage = { sources: [{ kind: 'page', id: temp.id }] };
+  const fixed = await practice(onePage);
+  await pause({ revision: 3, from: onePage, roundKey: fixed.roundKey, remaining: [0] });
+  await call(owner, 'PATCH', '/pages/' + temp.id, { markdown: temp.markdown + '\n\n## Hours' });
+  assert.equal((await resume(4, 409)).cards, undefined);
+  await pause({ revision: 4, remaining: [0] }, 409);
+  await call(owner, 'DELETE', '/pages/' + temp.id);
+  await resume(4, 409);
+  assert.deepEqual(await pause({ revision: 4, remove: true }), { revision: 5, left: 0 });
+  assert.deepEqual(await pause({ revision: 4, remove: true }), await progress());
+  await pause(bookmark, 412);
+  await resume(5, 412);
+  const linked = { ...bookmark, from: { workId: bookFound.id, version: bookFound.version },
+    roundKey: bookFound.results.practiceKey, remaining: [0] };
+  await pause({ ...linked, revision: 5 }, 403);
+  await pause(linked, 404, owner);
+  await pause(linked, 200, editor);
+  assert.deepEqual((await resume(1, 200, editor)).cards, bookFound.results.practice);
+  console.log('Private paused practice, source positions, exact order, retries, stale writes and removal passed.');
   assert.deepEqual((await mailbox()).counts, snapshot);
   console.log('Private source practice, typed requests, viewer access, source boundaries and no assignment writes passed.');
   assert.equal(calls, 0);
@@ -735,7 +785,9 @@ try {
   const chunks = (await call(editor, 'GET', '/sources/' + hit.sourceId + '/chunks')).chunks;
   await call(editor, 'PATCH', '/chunks/' + chunks[0].id, { content: chunks[0].content });
   assert.ok((await read(asked)).canRepeat);
+  assert.deepEqual(await practice(reading), previewDeck);
   await call(editor, 'PATCH', '/chunks/' + chunks[0].id, { content: chunks[0].content + ' Close the register.' });
+  await resume(1, 409, editor);
   assert.equal((await read(repeat)).checklist.blocked, 'source');
   await updateSteps(8, { index: 0, checked: false }, 409);
   await updateSteps(8, { listed: false });
@@ -803,10 +855,15 @@ try {
   const noAI = search(generation, 'cover');
   await send(noAI);
   assert.equal((await completed(noAI)).results.hits[0].excerpt, 'Check the cover.');
-  assert.deepEqual(await practice(reading), previewDeck);
+  const corrected = await practice(reading);
+  assert.deepEqual(corrected.cards, previewDeck.cards);
+  assert.notEqual(corrected.roundKey, previewDeck.roundKey);
+  await pause({ ...bookmark, revision: 5 }, 409);
   const noPractice = await update(disabled.version, { aiUse: false, mcpUse: false });
   await practice(reading, 403);
   await context(bookFound, 0, 403);
+  await resume(1, 403, editor);
+  assert.deepEqual(await pause({ revision: 1, remove: true }, 200, editor), { revision: 2, left: 0 });
   const hidden = await update(noPractice.version, { drafts: false });
   await fromReply(result, null, 403);
   assert.ok(!('replyDraft' in await read(find)));

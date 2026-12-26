@@ -202,11 +202,59 @@ with sync_playwright() as p:
     viewer.route('**/mytasks/checklists?*', lambda route: route.fulfill(json=dict(items=[
         dict(pageId=page_id, summary=steps['title'], total=3, done=2, changed=True)], more=False)))
     viewer.route('**/mytasks/checklists/' + page_id, step_changes)
+    saved = dict(revision=2, left=2)
+    resumed, saves = [], []
+    def saved_round(route):
+        if route.request.method == 'GET':
+            return route.fulfill(json=saved)
+        assert route.request.method == 'PUT'
+        saves.append(route.request.post_data_json)
+        assert saves[-1] == dict(revision=2, remaining=[0])
+        if len(saves) == 1:
+            return route.abort()
+        saved.update(revision=3, left=1)
+        route.fulfill(json=saved)
+    def resume_round(route):
+        assert route.request.method == 'POST'
+        resumed.append(route.request.post_data_json)
+        if len(resumed) == 1:
+            return route.fulfill(status=503)
+        if resumed[-1] == dict(revision=3):
+            return route.fulfill(status=409)
+        assert resumed[-1] == dict(revision=2)
+        source = dict(kind='page', id=page_id, title='Lab notes')
+        route.fulfill(json=dict(remaining=[1, 0], sources=[source], cards=[
+            dict(before='Collect the ', word='samples', after=' in the morning.', source=source),
+            dict(before='Store the ', word='labels', after=' at the desk.', source=source),
+        ]))
+    viewer.route('**/mcp/practice/saved', saved_round)
+    viewer.route('**/mcp/practice/resume', resume_round)
     viewer.goto(fixture + '&viewer=1', wait_until='domcontentloaded')
     readonly = viewer.get_by_role('region', name='Page tasks')
     expect(readonly.get_by_role('link', name='Restock supplies')).to_have_attribute(
         'href', f'{workspace}/page/{page_id}#task-1-' + task['revision'])
     expect(readonly.get_by_role('button')).to_have_count(0)
+    saved_area = viewer.get_by_role('region', name='Saved practice')
+    resume_button = saved_area.get_by_role('button', name='Quick practice 2 cards left Resume')
+    expect(resume_button).to_be_visible()
+    assert saved_area.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    resume_button.press('Enter')
+    practice = viewer.get_by_role('dialog', name='Quick practice')
+    practice.get_by_role('button', name='Retry').press('Enter')
+    expect(practice).to_contain_text('Store the')
+    practice.get_by_role('textbox').fill('local guess')
+    practice.get_by_role('button', name='Check word').press('Enter')
+    practice.get_by_role('button', name='Next card').press('Enter')
+    expect(practice).to_contain_text('Collect the')
+    practice.get_by_role('button', name='Save and exit').press('Enter')
+    expect(practice).to_contain_text('Couldn’t confirm the save')
+    practice.get_by_role('button', name='Retry').press('Enter')
+    expect(practice).to_have_count(0)
+    saved_area.get_by_role('button', name='Quick practice 1 card left Resume').press('Enter')
+    expect(practice.get_by_role('alert')).to_contain_text('A source changed')
+    expect(practice.get_by_role('textbox')).to_have_count(0)
+    viewer.keyboard.press('Escape')
+    assert len(saves) == 2 and len(resumed) == 3
     personal = viewer.get_by_role('region', name='Private checklists')
     entry = personal.get_by_role('button', name='Opening the desk Page changed')
     with viewer.expect_request('**/mytasks/checklists/' + page_id):

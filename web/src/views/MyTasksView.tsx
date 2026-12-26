@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowUpRight, Bot, CheckSquare, GraduationCap, Loader2, RotateCcw, Search, Square } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import PracticeLink from '../components/PracticeLink';
+import SavedPractice from '../components/SavedPractice';
 import { useProcedureSchedule, useScheduleRefresh, localTime } from '../lib/procedureSchedule';
 import { ProcedureTaskList } from '../components/ProcedureTasks';
 import { editionUrl, pageTaskUrl, partitionEditions, type PageTask, type TaskList, type TrainingCycle } from '../lib/learningPaths';
@@ -154,6 +155,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
             <EditionAssignments spaceId={spaceId} assignments={editions.completed} completed />
           </div>}
           <div className="min-w-0">
+            <SavedPractice spaceId={spaceId}/>
             <PrivateChecklists key={spaceId} spaceId={spaceId}/>
             <section aria-labelledby="open-tasks">
             <div className="flex flex-wrap items-baseline justify-between gap-1 border-b border-set-border pb-3">

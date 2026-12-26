@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { practiceCards } from './sourceRound';
+import { practiceCards, resumedPractice } from './sourceRound';
 
 const id = '10000000-0000-4000-8000-000000000001';
 const sourceId = '10000000-0000-4000-8000-000000000002';
@@ -26,4 +26,15 @@ it('malformed practice cannot change source, move to another workspace or become
     { ...entry.source, sourceId: '../other' }, { ...book, id: sourceId, sourceId }]) {
     expect(practiceCards(id, [{ ...cue, source }], [page, book])).toBeUndefined();
   }
+});
+
+it('a resumed round keeps the exact order and rejects duplicate, missing or substituted cards', () => {
+  const raw = { cards: [entry, { ...cue, source: page }], sources: [book, page], remaining: [1, 0] };
+  const saved = resumedPractice(id, raw);
+  expect(saved?.remaining).toEqual([1, 0]);
+  expect(saved?.cards[saved.remaining[0]].label).toBe('Returns');
+  for (const remaining of [[], [1, 1], [0, 2], [-1], [0.5], ['1']])
+    expect(resumedPractice(id, { ...raw, remaining })).toBeUndefined();
+  expect(resumedPractice(id, { ...raw, sources: [page] })).toBeUndefined();
+  expect(resumedPractice(id, { ...raw, sources: undefined })).toBeUndefined();
 });

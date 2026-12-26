@@ -123,12 +123,7 @@ export type Passages = { tool: 'find_passages'; hits: Passage[] };
 // An untargeted practice round samples the selected pages and the first
 // indexed text of up to three ready sources per notebook. Use the same
 // approved projection and exclusions as Find passages.
-export async function practiceSelection(spaceId: string, refs: SourceRef[], query?: string) {
-  if (query) {
-    const { results } = await findPassages(spaceId, selectionScope(refs), query, refs);
-    const resolved = await resolvePassages(spaceId, [{ id: 'practice', results }]);
-    return resolved.get('practice')!.hits;
-  }
+export async function practiceSelection(spaceId: string, refs: SourceRef[]) {
   return q<Resolved>(
     `WITH selected AS (
        SELECT * FROM jsonb_to_recordset($2::jsonb) r(kind text,id uuid,pos int)

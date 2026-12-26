@@ -3,23 +3,25 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpen, Check, RotateCcw } from 'lucide-react';
 import { sameTerm } from '../lib/DailyRound';
 import { activeBot } from '../lib/botLooks';
-import type { PracticeCard } from '../lib/sourceRound';
+import type { PracticeCard, RoundTarget } from '../lib/sourceRound';
+import { usePracticeExit } from './usePracticeExit';
 import { useApp } from '../stores/app';
 import Mascot from './Mascot';
 import { useHomeScene } from './scenery/Landscape';
 import './h5p/recallDeck.css';
 import './sourceRound.css';
 
-type Props = { cards: PracticeCard[]; finish: () => void };
+type Props = { cards: PracticeCard[]; target?: RoundTarget; saved: () => void; finish: () => void };
 
 // An optional, ungraded exercise. Answers live only for the current card.
 // Repeating a card places it at the end without changing scheduled reviews.
-export default function PracticeRound({ cards, finish }: Props) {
+export default function PracticeRound({ cards, target, saved, finish }: Props) {
   const bot = useApp(activeBot);
   const userId = useApp(s => s.user?.id);
   const spaceId = useApp(s => s.currentSpaceId);
   const { scene } = useHomeScene(userId ?? '', spaceId ?? '');
-  const [queue, change] = useState(cards);
+  const resumed = target && 'revision' in target;
+  const [queue, change] = useState(() => resumed ? target.remaining.map(i => cards[i]) : cards);
   const [turn, next] = useState(0);
   const [current, ...rest] = queue;
   const [guess, type] = useState('');
@@ -47,6 +49,8 @@ export default function PracticeRound({ cards, finish }: Props) {
     if (!open && guess.trim()) reveal(true);
   }
 
+  const exit = usePracticeExit(spaceId, target, saved, () => advance([]), finish);
+  if (exit.notice) return exit.notice;
   if (!current) return <div className="mt-4 text-center">
     {bot.enabled !== false && <div className="flex justify-center">
       <Mascot config={bot} size={72} still={bot.animate === false} mood="celebrating"/>
@@ -56,8 +60,8 @@ export default function PracticeRound({ cards, finish }: Props) {
     </h3>
     <p className="mt-2 text-set-dim">No score or course progress recorded.</p>
     <div className="mt-6 flex flex-wrap justify-center gap-2">
-      <button type="button" className="set-btn inline-flex min-h-11 items-center gap-2"
-        onClick={() => advance(cards)}><RotateCcw size={15} aria-hidden/>Practice again</button>
+      {!resumed && <button type="button" className="set-btn inline-flex min-h-11 items-center gap-2"
+        onClick={() => advance(cards)}><RotateCcw size={15} aria-hidden/>Practice again</button>}
       <button type="button" className="set-btn-primary min-h-11" onClick={finish}>Done</button>
     </div>
   </div>;
@@ -98,7 +102,7 @@ export default function PracticeRound({ cards, finish }: Props) {
           {rest.length ? 'Repeat later' : 'Try again'}
         </button>
         <button type="button" className="set-btn-primary inline-flex min-h-11 flex-1 items-center justify-center gap-1"
-          onClick={() => advance(rest)}>
+          onClick={() => resumed && !rest.length ? exit.stop() : advance(rest)}>
           {rest.length ? 'Next card' : 'Finish'}<ArrowRight size={15} aria-hidden/>
         </button>
       </div>
@@ -116,5 +120,6 @@ export default function PracticeRound({ cards, finish }: Props) {
       </div>
       <p className="mt-3 text-set-dim">Your answer stays on this device. No score is saved.</p>
     </form>}
+    {exit.pause(queue.map(card => cards.indexOf(card)))}
   </div>;
 }

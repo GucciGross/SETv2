@@ -32,7 +32,7 @@ export type Work = {
   pickup?: 'queued' | 'waiting' | 'picked' | 'background' | 'interrupted' | null;
   native?: boolean; backgroundRun?: boolean; queueInSet?: boolean; queueProvider?: string | null;
   results?: { tool: 'list_pages'; pages: Selection[] } | { tool: 'list_my_tasks'; priorities?: unknown }
-    | { tool: 'get_next_learning_step'; current: unknown } | { tool: 'find_passages'; hits: Passage[]; practice?: unknown }
+    | { tool: 'get_next_learning_step'; current: unknown } | { tool: 'find_passages'; hits: Passage[]; practice?: unknown; practiceKey?: string }
     | { tool: 'source_quotes'; hits: Passage[]; unmatched: boolean };
   version: number; state: keyof typeof states; reply: string | null; request: string; canAssign?: boolean; canRepeat?: boolean; links?: Selection[];
 };

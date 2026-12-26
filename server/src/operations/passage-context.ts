@@ -7,7 +7,7 @@ import { permitsPickup } from './pickup.js';
 
 type Row = Parameters<typeof readablePassages>[0] & { version: number; refs?: unknown; state: string; grants: string[] | null };
 
-export async function passageContext(space: string, user: string, work: string, version: number, index: number) {
+export async function currentReply(space: string, user: string, work: string, version: number) {
   const assignment = await one<Row>(
     `SELECT w.version, w.state, w.detail->'questionSources' AS refs, w.background_run AS "backgroundRun", w.detail->>'searchIn' AS "searchIn",
       w.detail->'results' AS results, a.policy, a.allowed_tools, a.review_tools,
@@ -18,8 +18,15 @@ export async function passageContext(space: string, user: string, work: string, 
     [space, user, work]);
   if (!assignment) fail('Reply unavailable.', 404);
   if (assignment.version !== version) fail('The reply changed. Refresh the assignment.', 409);
+  if (!assignment.grants?.some(scope => permitsPickup(assignment, scope)))
+    fail('Check the agent’s access to these sources.', 403);
+  return assignment;
+}
+
+export async function passageContext(space: string, user: string, work: string, version: number, index: number) {
+  const assignment = await currentReply(space, user, work, version);
   const result = readablePassages(assignment) ?? readableQuotes(assignment);
-  if (!result || !assignment.grants?.some(scope => permitsPickup(assignment, scope)))
+  if (!result)
     fail('Check the agent’s access to these sources.', 403);
   const ref = result.hits[index];
   if (!ref) fail('Passage unavailable.', 404);
