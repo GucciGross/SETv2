@@ -1,3 +1,4 @@
+import { notifyAgentUpdate } from '../team/agent-delivery.js';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { config } from '../config.js';
@@ -284,7 +285,7 @@ export async function transition(
   )
     fail('Invalid handoff transition.');
   await checkRefs(c, a.deliverables ?? []);
-  return tx(async (db) => {
+  const updated = await tx(async (db) => {
     const pickup = a.automatic && a.action === 'accept';
     if (pickup) await verifyPickup(db, c, a.id);
     const {
@@ -302,6 +303,9 @@ export async function transition(
     await audit(db, c, next, a.id, a.note);
     return result;
   });
+  if (work.sponsor === c.userId && actor(c)?.tokenId && (next === 'completed' || next === 'declined'))
+    notifyAgentUpdate(c.spaceId, c.userId, a.id);
+  return updated;
 }
 export const decision = { id, version, decision: z.enum(['approve', 'reject']) };
 export async function decide(c: Ctx, a: z.infer<typeof decisionSchema>) {

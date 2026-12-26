@@ -120,12 +120,14 @@ with sync_playwright() as p:
         assert not errors, errors
         page.close()
     # No real device permissions, background worker or subscription.
-    for width, mode in [(1280, 'granted'), (360, 'denied'), (320, 'unsupported')]:
+    for width, mode in [(1280, 'granted'), (390, 'granted'), (360, 'denied'), (320, 'unsupported')]:
         page = browser.new_page(viewport={'width': width, 'height': 840}, reduced_motion='reduce',
                                 timezone_id='UTC', service_workers='block')
         errors, changes, posts = [], [], []
         prefs = {'briefEnabled': True, 'briefHour': 8, 'briefTz': 'UTC'}
         state = {'offline': True}
+        alert_setting = dict(device='30000000-0000-4000-8000-000000000003', mode='off', revision=0)
+        alerts = []
         page.on('pageerror', lambda e: errors.append(str(e)))
         if mode == 'unsupported':
             page.add_init_script("delete window.Notification")
@@ -137,7 +139,8 @@ with sync_playwright() as p:
               }});
               const sub = {endpoint:'https://push.example.invalid/fixture',
                 toJSON(){return {endpoint:this.endpoint,keys:{}}}, unsubscribe:async()=>true};
-              const registration = {pushManager:{getSubscription: async()=>null, subscribe:async()=>sub}};
+              let active = null;
+              const registration = {pushManager:{getSubscription: async()=>active, subscribe:async()=>active=sub}};
               Object.defineProperty(navigator, 'serviceWorker', {value: {
                 getRegistration: async()=>registration, register:async()=>registration, ready: Promise.resolve(registration),
                 addEventListener(){}, removeEventListener(){}
@@ -158,7 +161,23 @@ with sync_playwright() as p:
                 return route.fulfill(json={'preferences': prefs})
             if path == '/api/push/vapid-key':
                 return route.fulfill(json={'publicKey': 'AQID'})
+            if path.endswith('/push/agent-alerts'):
+                assert not urlparse(req.url).query
+                if req.method == 'POST':
+                    assert req.post_data_json == {'endpoint': 'https://push.example.invalid/fixture'}
+                    return route.fulfill(json={'allowed': True, 'current': alert_setting})
+                assert req.method == 'PUT'
+                body = req.post_data_json
+                assert body == dict(alert_setting, mode=body['mode'])
+                alerts.append(body['mode'])
+                alert_setting.update(mode=body['mode'], revision=alert_setting['revision'] + 1)
+                if len(alerts) == 1:
+                    return route.abort()
+                return route.fulfill(json=alert_setting)
             if path == '/api/push/subscribe':
+                assert not urlparse(req.url).query
+                if req.method == 'DELETE':
+                    assert req.post_data_json == {'endpoint': 'https://push.example.invalid/fixture'}
                 posts.append(req.method)
                 return route.fulfill(json={'ok': True})
             if path.endswith('/brief/deliver'):
@@ -194,8 +213,28 @@ with sync_playwright() as p:
         if mode == 'granted':
             assert page.evaluate('window.pushRequests') == 0
             push.get_by_role('button', name='Enable push').click()
-            expect(push.get_by_role('status')).to_contain_text('Push is on')
-            assert posts == ['POST'] and page.evaluate('window.pushRequests') == 1
+            expect(push.get_by_text('Push is on for this device.')).to_be_visible()
+            menu = push.get_by_role('combobox', name='Agent alerts')
+            expect(menu).to_have_value('off')
+            assert posts == ['POST'] and page.evaluate('window.pushRequests') == 1 and not alerts
+            menu.select_option('watches')
+            send = push.get_by_role('button', name='Save alerts')
+            send.press('Enter')
+            expect(push.get_by_role('alert')).to_contain_text('Couldn’t confirm agent alerts')
+            push.get_by_role('button', name='Refresh alerts').click()
+            expect(menu).to_have_value('watches')
+            assert alerts == ['watches']
+            menu.select_option('all')
+            send.click()
+            expect(push.get_by_text('Agent alerts saved.')).to_be_visible()
+            assert push.evaluate('node => node.scrollWidth <= node.clientWidth + 1')
+            menu.select_option('off')
+            send.click()
+            expect(push.get_by_text('Agent alerts are off.')).to_be_visible()
+            assert alerts == ['watches', 'all', 'off']
+            push.get_by_role('button', name='Disable push').click()
+            expect(menu).to_have_count(0)
+            assert posts == ['POST', 'DELETE']
         elif mode == 'denied':
             expect(push.get_by_role('alert')).to_contain_text('browser’s site settings')
             assert page.evaluate('window.pushRequests') == 0

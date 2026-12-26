@@ -1,5 +1,4 @@
-/* SET push service worker — shows notifications for mentions, comments and
-   assignments; clicking one focuses the app at the right page. */
+/* Focus the requested SET screen without navigating away from another task. */
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
@@ -21,16 +20,23 @@ self.addEventListener('push', (event) => {
   );
 });
 
+function destination(value) {
+  try {
+    const url = new URL(value, self.location.origin);
+    if (url.origin === self.location.origin && !url.username && !url.password &&
+        (url.pathname === '/app' || url.pathname.startsWith('/app/'))) return url.href;
+  } catch { /* Open the workspace picker. */ }
+  return new URL('/app', self.location.origin).href;
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || '/app';
+  const url = destination(event.notification.data?.url);
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-      for (const c of list) {
-        if ('focus' in c) {
-          c.navigate(url);
-          return c.focus();
-        }
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async list => {
+      const target = list.find(c => c.url === url && 'focus' in c);
+      if (target) {
+        try { return await target.focus(); } catch { /* The tab closed. */ }
       }
       return self.clients.openWindow(url);
     })

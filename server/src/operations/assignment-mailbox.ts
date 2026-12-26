@@ -22,7 +22,7 @@ export const mailboxFrom = `FROM agent_work w JOIN workspace_agents a ON a.id=w.
     AND f.space_id=w.space_id AND f.agent=a.id AND f.user_id=w.sponsor`;
 const stopped = "(w.background_run AND w.state='pending')";
 const reply = `(w.state IN ('completed','declined') OR ${stopped})`;
-const unread = `(${reply} AND w.version>coalesce(m.seen_version,0))`;
+export const unread = `(${reply} AND w.version>coalesce(m.seen_version,0))`;
 const live = "w.state IN ('pending','accepted','running')";
 const overdue = `(${live} AND w.due_at IS NOT NULL AND w.due_at<now())`;
 const attention = `(w.state='declined' OR ${stopped} OR ${overdue})`;

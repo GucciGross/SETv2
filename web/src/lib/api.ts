@@ -89,7 +89,7 @@ export const api = {
   post: <T = any>(path: string, body?: any, signal?: AbortSignal) => request<T>('POST', path, body, signal),
   patch: <T = any>(path: string, body?: any) => request<T>('PATCH', path, body),
   put: <T = any>(path: string, body?: any) => request<T>('PUT', path, body),
-  del: <T = any>(path: string) => request<T>('DELETE', path),
+  del: <T = any>(path: string, body?: unknown) => request<T>('DELETE', path, body),
   upload: async <T = any>(path: string, files: File[], fields?: Record<string, string>, signal?: AbortSignal) => {
     if (/^\/spaces\/[a-f0-9-]{36}\/files$/i.test(path) && !fields && files.length === 1 &&
         files[0].size >= 5 * 1024 * 1024 && files[0].size <= 100 * 1024 * 1024 && globalThis.crypto?.subtle) {

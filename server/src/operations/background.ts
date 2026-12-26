@@ -1,3 +1,4 @@
+import { notifyAgentUpdate } from '../team/agent-delivery.js';
 import type { PoolClient } from 'pg';
 import { config } from '../config.js';
 import { pool } from '../db.js';
@@ -59,12 +60,14 @@ async function verify(job: Job, db?: PoolClient) {
 // A lost or refused reply returns to the member, never to the automatic
 // queue. Only a fresh, explicit action can incur another provider charge.
 async function release(job: Job, reason: string) {
-  await tx(async db => {
+  const changed = await tx(async db => {
     const result = await db.query(
       `UPDATE agent_work SET state='pending', version=version+1, pickup_id=NULL, updated_at=now()
        WHERE id=$1 AND version=$2 AND state='accepted' AND background_run`, [job.id, job.version]);
     if (result.rowCount) await event(db, job, 'background_stopped', reason);
+    return result.rowCount;
   });
+  if (changed) notifyAgentUpdate(job.space, job.sponsor, job.id);
 }
 
 async function recover() {
@@ -96,7 +99,7 @@ async function answer(job: Job, signal: AbortSignal) {
     reply = await modelReply(target.provider, job.detail.instructions, evidence, signal);
   }
   if (signal.aborted) throw new NeedsReview(stoppedAssignment(job.detail));
-  await tx(async db => {
+  const changed = await tx(async db => {
     const { grant: latest } = await verify(job, db);
     if (evidenceId && hash(await evidenceFor(job.space, plan.refs, job.summary, job.detail)) !== evidenceId)
       throw new NeedsReview('A source changed. Review the latest version and assign again.');
@@ -116,7 +119,9 @@ async function answer(job: Job, signal: AbortSignal) {
         await db.query(`UPDATE agent_work SET detail=detail||'{"watchSkipped":true}'::jsonb WHERE id=$1`, [job.id]);
       }
     }
+    return result.rowCount;
   });
+  if (changed) notifyAgentUpdate(job.space, job.sponsor, job.id);
 }
 
 export async function runBackgroundJob(shutdown: AbortSignal) {

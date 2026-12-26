@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import webpush from 'web-push';
 import { z } from 'zod';
-import { one, q } from '../db.js';
+import { q } from '../db.js';
 import { requireUser } from '../lib/http.js';
 import { config } from '../config.js';
 
@@ -60,29 +60,33 @@ export interface PushPayload {
   url?: string;
 }
 
-/** Fire-and-forget push to every subscription of a user; prunes dead endpoints. */
+export type Device = { id: string; endpoint: string; p256dh: string; auth: string };
+
+export async function sendToDevice(s: Device, payload: PushPayload, options?: webpush.RequestOptions) {
+  ensureVapid();
+  if (!vapidReady) return;
+  try {
+    await webpush.sendNotification(
+      { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+      JSON.stringify(payload), options
+    );
+  } catch (error) {
+    const status = (error as { statusCode?: number })?.statusCode;
+    if (status === 404 || status === 410)
+      await q('DELETE FROM push_subscriptions WHERE id=$1', [s.id]);
+    return;
+  }
+  await q('UPDATE push_subscriptions SET last_push_at=now() WHERE id=$1', [s.id]);
+}
+
+/** Best-effort push to every subscription of a user. */
 export async function notifyUser(userId: string, payload: PushPayload) {
   ensureVapid();
   if (!vapidReady) return;
-  const subs = await q<{ id: string; endpoint: string; p256dh: string; auth: string }>(
-    `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = $1`,
-    [userId]
+  const subs = await q<Device>(
+    'SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id=$1', [userId]
   );
-  await Promise.all(
-    subs.map(async (s) => {
-      try {
-        await webpush.sendNotification(
-          { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-          JSON.stringify(payload)
-        );
-        void q(`UPDATE push_subscriptions SET last_push_at = now() WHERE id = $1`, [s.id]);
-      } catch (e: any) {
-        if (e?.statusCode === 404 || e?.statusCode === 410) {
-          void q(`DELETE FROM push_subscriptions WHERE id = $1`, [s.id]);
-        }
-      }
-    })
-  );
+  await Promise.allSettled(subs.map(s => sendToDevice(s, payload)));
 }
 
 export async function pushRoutes(app: FastifyInstance) {

@@ -1,5 +1,6 @@
 import { useRef } from 'react';
-import { BellOff, Bookmark, CircleAlert, Clock3, Inbox, Mail, Radar, Search, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Bell, BellOff, Bookmark, CircleAlert, Clock3, Inbox, Mail, Radar, Search, X } from 'lucide-react';
 import { useApp } from '../../stores/app';
 import { activeBot } from '../../lib/botLooks';
 import { useHomeScene } from '../scenery/Landscape';
@@ -95,6 +96,10 @@ export default function AgentInboxTools({ agent, filter, choose, text, search, c
             : counts[key] && key === 'unread' ? 'text-set-accent' : '')}>{(counts[key] ?? 0).toLocaleString()}</span>}
         </button>;
       })}
+      {(watching || filter === 'unread') && <Link className="set-mail-filter text-set-accent hover:underline"
+        to={'/app/space/' + spaceId + '/settings?tab=notifications'}>
+        <Bell size={16} aria-hidden/>Device alerts
+      </Link>}
     </div>
   </div>;
 }

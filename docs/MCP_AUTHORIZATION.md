@@ -93,6 +93,17 @@ Checks run locally without a model or desktop listener. You cannot watch a custo
 
 Watches survive server restarts. Pausing the agent, changing pickup settings or disconnecting stops them. If the agent loses required access, SET stops the affected watch when it checks. Open **Inbox → Agent work → Stopped watches** for the last reply from each stopped watch. Pick a reply to restart its watch. If the watch button is missing, choose **Review pickup and access**. Restore **Run in SET**, then return to the reply. Disconnected agents disappear from this list.
 
+### Agent alerts on this device
+
+Open **Inbox → Agent work → Watching → Device alerts**, or **Settings → Notifications**. Use a browser that supports push over HTTPS.
+
+1. Select **Enable push** and allow notifications. This turns on mentions, comments and assignments. If the browser already has a subscription, use **Sync device** to associate it with your current account.
+2. Under **Agent alerts**, choose **Watch updates** for changes only or **All replies** for replies, interruptions and changes. Select **Save alerts**.
+
+Agent alerts start off for each workspace and browser. They use the browser’s push service. The notification hides task and reply text. Open it to see unread agent work. Opening the list leaves replies unread. If push delivery fails, check Inbox.
+
+To keep other notifications, choose **Off** and save. **Disable push** removes this browser’s subscription across workspaces. Syncing a different account or replacing the subscription clears the previous agent alert choices.
+
 ### Check watches from an MCP app
 
 For a summary, use the `runInSet.watchUpdates` call from `get_agent_permissions`. Verify the workspace and installation first. The call uses `get_agent_inbox` with `view: "watch_updates"` and that `installationId`. Omit `offset`. Use it on request. The SET server already checks the watches.

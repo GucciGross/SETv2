@@ -10,6 +10,7 @@ import { human } from '../mcp/personal.js';
 import { unreadAgentUpdates } from '../operations/assignment-mailbox.js';
 import { recordActivity } from './activity.js';
 import { notifyUser } from './push.js';
+import { agentAlertRoutes } from './agent-alerts.js';
 import { inboxPage, notificationFeed } from './notifications.js';
 
 /**
@@ -19,6 +20,7 @@ import { inboxPage, notificationFeed } from './notifications.js';
 
 /** GET /notifications — stored notifications + synthesized due-soon entries. */
 export async function notificationRoutes(app: FastifyInstance) {
+  agentAlertRoutes(app);
   app.get('/spaces/:spaceId/inbox', async (req, reply) => {
     const spaceId = rid((req.params as any).spaceId);
     if (!spaceId) return reply.code(400).send({ error: 'Invalid workspace' });

@@ -1,3 +1,4 @@
+import { notifyAgentUpdate } from '../team/agent-delivery.js';
 import { randomUUID } from 'node:crypto';
 import { maxWatches } from './watch-usage.js';
 import type { PoolClient } from 'pg';
@@ -187,7 +188,8 @@ export async function checkWatch(request?: Check) {
   const changes = replyChanges(plan, job.note, reply);
   const changed = !!changes;
   const sources = changed && plan.refs.length ? snapshot?.bindings ?? await bindQuestionSources(job.space, plan.refs) : null;
-  return tx(async db => {
+  let delivered: string | undefined;
+  const check = await tx(async db => {
     const live = await current(lease, db);
     if (!live) return request ? stale() : null;
     if (!await permitted(live)) {
@@ -215,6 +217,7 @@ export async function checkWatch(request?: Check) {
         [job.space, job.user, job.agent, job.summary, JSON.stringify(detail), requestId,
           hash(['watch', lease.root_id, requestId]), live.pickup_id, lease.root_id]);
       latest = result.id;
+      delivered = result.id;
       await db.query(`INSERT INTO agent_events(space_id,user_id,agent,action,work_id,note)
         VALUES($1,$2,$3,'completed',$4,$5)`, [job.space, job.user, job.agent, latest, reply.note]);
     }
@@ -223,4 +226,6 @@ export async function checkWatch(request?: Check) {
         latest_id=coalesce($2,latest_id) WHERE root_id=$1 RETURNING checked_at AS "checkedAt"`, [lease.root_id, latest]);
     return { enabled: true, changed, requestId, checkedAt: done.checkedAt };
   });
+  if (delivered) notifyAgentUpdate(job.space, job.user, delivered);
+  return check;
 }

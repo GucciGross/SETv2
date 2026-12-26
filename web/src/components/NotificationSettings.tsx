@@ -4,6 +4,7 @@ import { Bell, CloudSun } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
 import { useApp } from '../stores/app';
+import AgentAlerts from './connections/AgentAlerts';
 
 function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64.length % 4)) % 4);
@@ -28,7 +29,9 @@ export default function NotificationSettings() {
 
 function DevicePush() {
   const [permission, setPermission] = useState(Notification.permission);
-  const [subscribed, setSubscribed] = useState<boolean>();
+  const [endpoint, setEndpoint] = useState<string | null>();
+  const subscribed = !!endpoint;
+  const [sync, refreshDevice] = useState(0);
   const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState<'enable' | 'disable'>();
   const [error, setError] = useState('');
@@ -41,7 +44,7 @@ function DevicePush() {
     setError('');
     navigator.serviceWorker.getRegistration('/sw.js').then(async reg => {
       const sub = await reg?.pushManager.getSubscription();
-      if (current) setSubscribed(!!sub);
+      if (current) setEndpoint(sub?.endpoint ?? null);
     }).catch(() => {
       if (current) setError('Couldn’t check this device.');
     }).finally(() => { if (current) setChecking(false); });
@@ -60,10 +63,10 @@ function DevicePush() {
         const reg = await navigator.serviceWorker.getRegistration('/sw.js');
         const sub = await reg?.pushManager.getSubscription();
         if (sub) {
-          await api.del(`/push/subscribe?endpoint=${encodeURIComponent(sub.endpoint)}`);
+          await api.del('/push/subscribe', { endpoint: sub.endpoint });
           await sub.unsubscribe();
         }
-        setSubscribed(false);
+        setEndpoint(null);
         setMessage('Push is off on this device.');
         return;
       }
@@ -81,7 +84,8 @@ function DevicePush() {
       });
       const { endpoint, keys } = sub.toJSON();
       await api.post('/push/subscribe', { endpoint, keys });
-      setSubscribed(true);
+      setEndpoint(sub.endpoint);
+      refreshDevice(n => n + 1);
       setMessage('Push is on for this device.');
     } catch {
       setError(action === 'enable' ? 'Couldn’t enable push. Check your connection and try again.'
@@ -92,10 +96,10 @@ function DevicePush() {
   };
 
   return <>
-    <p className="text-set-dim">Get mentions, comments and assignments on this device, even when SET is closed.</p>
+    <p className="text-set-dim">Get mentions, comments and assignments on this device, even when SET is closed.{!subscribed && ' Agent alerts are optional.'}</p>
     {permission === 'denied' && <p role="alert" className="mt-3">Allow notifications in your browser’s site settings, then return here.</p>}
     {checking ? <p role="status" className="mt-3">Checking this device…</p>
-      : subscribed === undefined ? <p role="alert" className="mt-3">{error}{' '}
+      : endpoint === undefined ? <p role="alert" className="mt-3">{error}{' '}
           <button className="set-btn min-h-11" onClick={() => setAttempt(n => n + 1)}>Try again</button>
         </p> : <>
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -110,6 +114,7 @@ function DevicePush() {
         {error ? <p role="alert" className="mt-2 text-set-err">{error}</p>
           : (message || subscribed) && permission !== 'denied' && <p role="status" className="mt-2">{message || 'This browser has a push subscription.'}</p>}
       </>}
+    {endpoint && permission === 'granted' && !checking && <AgentAlerts key={sync} endpoint={endpoint} disabled={!!busy}/>}
   </>;
 }
 
