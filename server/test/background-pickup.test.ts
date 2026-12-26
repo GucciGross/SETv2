@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createPickupPoll } from '../src/operations/pickup-poll.js';
 import { firstTask, starterDetail } from '../src/operations/first-task.js';
 import { backgroundPlan, shortcuts, stoppedAssignment } from '../src/operations/background-access.js';
 import { modelReply, NeedsReview, shortcutReply } from '../src/operations/background-replies.js';
@@ -216,4 +217,56 @@ test('a first search keeps the exact sources and watch consent stays separate', 
     { ...watch, watch: false }, { ...input, questionSources: [] }, { ...input, questionSources: [page], searchIn: 'workspace' },
     { ...input, questionSources: [book], expectedTask: { pageId: page.id, index: 1, revision: 'a'.repeat(32) } }])
     assert.ok(!backgroundOptions.safeParse({ first }).success);
+});
+
+test('watch polling catches up in bounded batches even when both model calls are busy', async () => {
+  let calls = 0, due = 39, jobs = 0;
+  const poll = createPickupPoll({
+    recover: async () => {},
+    check: async () => {
+      calls++;
+      if (!due) return null;
+      due--;
+      return { enabled: true };
+    },
+    run: signal => new Promise(resolve => {
+      jobs++;
+      signal.addEventListener('abort', () => resolve(false), { once: true });
+    }),
+  });
+  const finish = () => new Promise<void>(resolve => setImmediate(resolve));
+  poll.tick();
+  poll.tick();
+  await finish();
+  assert.deepEqual({ calls, due, jobs }, { calls: 20, due: 19, jobs: 2 });
+  poll.tick();
+  await finish();
+  assert.deepEqual({ calls, due, jobs }, { calls: 40, due: 0, jobs: 2 });
+  poll.tick();
+  await finish();
+  assert.equal(calls, 41); // Just one check when idle.
+  await poll.stop();
+  poll.tick();
+  assert.equal(calls, 41);
+});
+
+test('a slow watch cannot delay assignments or overlap itself, and shutdown awaits its last read', async () => {
+  let checks = 0, jobs = 0, stopped = false;
+  let done!: () => void;
+  const poll = createPickupPoll({
+    recover: async () => {},
+    check: () => new Promise(resolve => { checks++; done = () => resolve({ enabled: true }); }),
+    run: async () => { jobs++; return false; },
+  });
+  poll.tick();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  poll.tick();
+  assert.deepEqual([checks, jobs], [1, 2]);
+  const closing = poll.stop().then(() => { stopped = true; });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.ok(!stopped);
+  done();
+  await closing;
+  assert.equal(stopped, true);
+  assert.equal(checks, 1);
 });

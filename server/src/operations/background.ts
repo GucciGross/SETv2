@@ -9,6 +9,7 @@ import { checkWatch, followRequestedReply } from './result-watches.js';
 import { findPassages } from './passages.js';
 import { copyRequestedReply } from './reply-drafts.js';
 import { permitsPickup } from './pickup.js';
+import { createPickupPoll } from './pickup-poll.js';
 
 type Job = { id: string; agent: string; space: string; sponsor: string; version: number; summary: string; detail: Detail };
 
@@ -132,38 +133,13 @@ export async function runBackgroundJob(shutdown: AbortSignal) {
 // A bounded poll also finds work committed by other API replicas, or while
 // this process was down. No request context survives into these jobs.
 export function startBackgroundPickup() {
-  const shutdown = new AbortController();
-  const running = new Set<Promise<void>>();
-  let recoveryDue = 0;
-  let checking = false;
-  const tick = () => {
-    if (!config.mcpEnabled || shutdown.signal.aborted || running.size >= 2) return;
-    const run = async () => {
-      if (Date.now() >= recoveryDue) {
-        recoveryDue = Date.now() + 30_000;
-        await recover();
-      }
-      // Give direct assignments the other lane. Check one saved result per
-      // tick so a busy watch list cannot starve new questions.
-      if (!checking) {
-        checking = true;
-        try { await checkWatch(); }
-        catch { console.warn('[SET] Could not refresh a watched result. Retrying later.'); }
-        finally { checking = false; }
-      }
-      while (!shutdown.signal.aborted && await runBackgroundJob(shutdown.signal)) { /* drain this lane */ }
-    };
-    const promise = run().catch(() => {
-      console.warn('[SET] Could not check background assignments. Retrying.');
-    }).finally(() => running.delete(promise));
-    running.add(promise);
-  };
+  const poll = createPickupPoll({ recover, run: runBackgroundJob, check: checkWatch });
+  const tick = () => { if (config.mcpEnabled) poll.tick(); };
   const timer = setInterval(tick, 2000);
   timer.unref();
   tick();
   return async () => {
     clearInterval(timer);
-    shutdown.abort();
-    await Promise.all(running);
+    await poll.stop();
   };
 }
