@@ -24,7 +24,7 @@ export default function CommandPalette({ spaceId }: { spaceId: string }) {
     <button type="button" className="set-btn-ghost inline-flex h-11 w-11 shrink-0 items-center justify-center gap-3 p-0 md:h-9 md:w-auto md:px-2"
       aria-label="Open command palette" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
       <Search size={17} />
-      <span className="hidden text-sm lg:block">Search or run a command</span>
+      <span className="set-command-label hidden text-sm lg:block">Search or run a command</span>
       <kbd className="hidden rounded border border-set-border px-1.5 py-0.5 font-sans text-xs text-set-dim md:block">
         {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}
       </kbd>

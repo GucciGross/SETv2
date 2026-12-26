@@ -780,7 +780,7 @@ export function AppShellInner() {
 
       {/* Main */}
       <main ref={mainRef} className="flex-1 overflow-hidden flex flex-col min-w-0 min-h-0">
-        <header className="relative z-20 flex h-14 shrink-0 items-center gap-2 border-b border-set-border bg-set-bg px-2 md:gap-3 md:px-6">
+        <header className="set-workspace-header relative z-20 flex h-14 shrink-0 items-center gap-2 border-b border-set-border bg-set-bg px-2 md:gap-3 md:px-6">
           <button type="button" ref={openNav} aria-expanded={mobileNav} aria-controls="workspace-sidebar"
             className="set-btn-ghost grid size-11 shrink-0 place-items-center p-0 md:hidden"
             onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu size={19} /></button>
@@ -794,7 +794,7 @@ export function AppShellInner() {
           <button type="button" className="set-btn-ghost grid size-11 shrink-0 place-items-center p-0 md:hidden"
             aria-label="Open Copilot" onClick={openCopilot}><MessageCircle size={19} /></button>
           {searchSpaceId && <CommandPalette key={searchSpaceId} spaceId={searchSpaceId} />}
-          <div className="flex items-center gap-0.5 md:gap-1"><AIConnectionButton /><Notifications /></div>
+          <div className="set-workspace-tools flex items-center gap-0.5 md:gap-1"><AIConnectionButton /><Notifications /></div>
         </header>
         {currentSpaceId && <PageListStatus key={currentSpaceId} spaceId={currentSpaceId}/>}
         {user && currentSpace && currentSpace.id === currentSpaceId && <GuideSteps

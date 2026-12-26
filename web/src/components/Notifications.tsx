@@ -29,8 +29,8 @@ function AgentLink({ spaceId, updates, close }: { spaceId: string; updates: Agen
   return <Link to={'/app/space/' + spaceId + '/inbox?view=agents' + filter} onClick={close}
     className="mt-1 flex items-center gap-2 rounded-lg bg-set-accent/10 p-2 text-sm font-semibold hover:bg-set-accent/20">
     {scene === 'off' ? <Mail size={18} aria-hidden/> :
-      <img alt="" width={80} height={52} className="h-auto w-14 shrink-0 [image-rendering:pixelated]" src={delivered}/>}
-    <span className="flex-1">{unread} unread agent {unread === 1 ? 'update' : 'updates'}</span>
+      <img alt="" width={80} height={52} className="h-auto w-[min(56px,22%)] shrink-0 [image-rendering:pixelated]" src={delivered}/>}
+    <span className="min-w-0 flex-1">{unread} unread agent {unread === 1 ? 'update' : 'updates'}</span>
     <ArrowRight size={16} aria-hidden className="shrink-0 text-set-accent"/>
   </Link>;
 }
@@ -103,14 +103,14 @@ export default function Notifications() {
         }}>
         <Bell size={16} aria-hidden="true" />
         {unread > 0 && (
-          <span className="absolute top-0 right-0 bg-set-accent text-set-on-accent text-[10px] font-bold rounded-full min-w-4 h-4 flex items-center justify-center px-1 tabular-nums">
+          <span className="absolute top-0 right-0 bg-set-accent text-set-on-accent text-[10px] font-bold rounded-full min-w-[1.6em] h-[1.6em] flex items-center justify-center px-[.4em] tabular-nums">
             {unread > 9 ? '9+' : unread}
           </span>
         )}
       </button>
       {open && (
-        <section id={panelId} aria-label="Notifications" className="set-card set-notifications origin-top-right p-2 max-h-[min(24rem,75dvh)] overflow-auto overscroll-contain shadow-pop z-[70] max-md:fixed max-md:left-3 max-md:right-3 max-md:top-[calc(var(--set-safe-top)+3.75rem)] md:absolute md:right-0 md:top-12 md:w-80">
-          <div className="flex items-center justify-between px-2 min-h-10">
+        <section id={panelId} aria-label="Notifications" className="set-card set-notifications origin-top-right p-2 max-h-[min(24rem,75dvh)] overflow-auto overscroll-contain shadow-pop z-[70] [overflow-wrap:anywhere] max-md:fixed md:absolute md:right-0 md:top-12 md:w-80">
+          <div className="flex flex-wrap items-center justify-between px-2 min-h-10">
             <h2 className="text-sm font-semibold">Notifications</h2>
             {!!data?.unread && (
               <button className="set-btn-ghost text-xs inline-flex gap-1.5 items-center min-h-11" onClick={markAll} disabled={loading || marking}>
@@ -124,7 +124,7 @@ export default function Notifications() {
               Open workspace inbox
             </Link>
             <Link to={'/app/space/' + spaceId + '/settings?tab=notifications'} onClick={() => setOpen(false)}
-              aria-label="Notification settings" title="Notification settings" className="set-btn-ghost grid size-11 shrink-0 place-items-center">
+              aria-label="Notification settings" title="Notification settings" className="set-btn-ghost grid size-[44px] shrink-0 place-items-center p-0">
               <Settings2 size={17} aria-hidden />
             </Link>
           </div>}

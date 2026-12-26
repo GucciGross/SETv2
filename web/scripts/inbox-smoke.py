@@ -340,6 +340,25 @@ def exercise(browser, width, owner):
         expect(panel).not_to_contain_text(work[0]['reply'])
         expect(panel.get_by_role('button', name='Mark notices read')).to_be_visible()
         assert panel.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
+        # At twice the normal text size, keep the bell and the complete menu
+        # in view. Test the phone and the desktop sidebar breakpoint.
+        page.evaluate("document.documentElement.style.fontSize = '200%'")
+        page.set_viewport_size({'width': 320 if width < 768 else 1024, 'height': 895})
+        bar = main.locator(':scope > header')
+        for part in (bar, bell, panel, update):
+            assert part.evaluate('''e => {
+                const rect = e.getBoundingClientRect()
+                return rect.left >= -1 && rect.right <= innerWidth + 1 && e.scrollWidth <= e.clientWidth + 1
+            }''')
+        if width < 768:
+            assert bar.locator('button:visible').evaluate_all(
+                'nodes => nodes.every(n => n.offsetWidth >= 44 && n.offsetHeight >= 44)')
+        page.keyboard.press('Escape')
+        expect(bell).to_be_focused()
+        page.evaluate("document.documentElement.style.fontSize = ''")
+        page.set_viewport_size({'width': width, 'height': 895})
+        bell.press('Enter')
+        expect(update).to_be_visible()
         state['hold'] = True
         update.press('Enter')
         expect(panel).to_have_count(0)

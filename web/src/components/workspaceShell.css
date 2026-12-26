@@ -86,6 +86,14 @@
 }
 @media (min-width: 768px) {
   .set-sidebar[data-rail=true] { width: 66px; }
+  .set-workspace-header { container: workspace-header / inline-size; }
+}
+/* Fit the actual space beside the sidebar, including enlarged text. */
+@container workspace-header (max-width: 32rem) {
+  .set-workspace-header .set-command-label { display: none; }
+}
+@container workspace-header (max-width: 22rem) {
+  .set-workspace-tools > button > span { display: none; }
 }
 @media (max-width: 767px) {
   .set-sidebar {
@@ -103,6 +111,27 @@
   .set-account button { min-width: 44px; }
   .set-modes button { min-height: 40px; }
   .app-shell header [aria-label="AI connection settings"] span { display: none; }
+  /* The five mobile controls contain only icons. Keep their targets at
+     44px while the title, notices and other text scale with the reader. */
+  .set-workspace-header {
+    --toolbar-height: max(56px, 1.5rem);
+    height: var(--toolbar-height);
+    padding-inline: 8px;
+    column-gap: min(2vw, 8px);
+  }
+  .set-workspace-tools { gap: 2px; }
+  .set-workspace-header > button, .set-workspace-tools > button, .set-workspace-tools > div > button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+  .set-workspace-header .set-notifications {
+    top: calc(var(--set-safe-top) + var(--toolbar-height) + 4px);
+    left: max(var(--set-safe-left), 12px);
+    right: max(var(--set-safe-right), 12px);
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .set-notifications { animation: set-notifications-in 165ms var(--set-ease); }
