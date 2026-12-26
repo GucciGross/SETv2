@@ -11,13 +11,13 @@ import { taskWatchRequests, watchUsage } from '../operations/watch-usage.js';
 import { watchedPageChange } from '../operations/watched-page-change.js';
 import { watchedCards } from '../operations/watched-cards.js';
 import { passageContext } from '../operations/passage-context.js';
-import { passageText, readablePassages, resolvePassages, searchScope } from '../operations/passages.js';
+import { findPassages, keywords, passageText, readablePassages, resolvePassages, searchIn, searchScope } from '../operations/passages.js';
 import { briefText, permitsBrief, resolvePriorities, taskBriefReads } from '../operations/priorities.js';
 import { saveReplyDraft } from '../operations/reply-drafts.js';
 import { changeChecklist, checklistFor, editChecklist, listChecklists, progressFields, progressJoin } from '../operations/reply-checklists.js';
 import { existingSourceWatch, sourceWatchRequest, startSourceWatch } from '../operations/source-watches.js';
-import { changeWatch, checkWatch, watchChange } from '../operations/result-watches.js';
-import { canWatch, watchPlan } from '../operations/watch-plan.js';
+import { changeWatch, checkWatch, watchAccessSql, watchChange } from '../operations/result-watches.js';
+import { canWatch, requestedWatch, watchPlan } from '../operations/watch-plan.js';
 import { earlierUnread, filters, listAssignments, mailboxFrom, mailboxWhere, markAssignment, markEarlierUpdates, summaryColumns, watchPin } from '../operations/assignment-mailbox.js';
 import {opsUri,opsStamp} from '../operations/alerts.js';
 import {subscribeRoutes,subscribe,stamp,knowledgeUri} from './subscriptions.js';
@@ -661,6 +661,50 @@ export async function mcpRoutes(app: FastifyInstance) {
     const userId = req.user!.id;
     return { ...await destinations(spaceId, userId, stepToolName), question: stepPrompt,
       preview: await nextLearningStep({}, { spaceId, userId }) };
+  });
+
+  // Workspace search also finds commands and databases. Review just the
+  // local passage matches before the member opts in. Search text stays out
+  // of URLs, and no preview creates work or acknowledges a previous reply.
+  const searchPreview = z.union([
+    z.object({ keywords, searchIn: z.literal('workspace') }).strict(),
+    z.object({ keywords, searchIn, agentId: z.string().uuid(), pickupId: z.string().uuid() }).strict(),
+  ]);
+  app.post('/spaces/:spaceId/mcp/preview-search', async (req, reply) => {
+    const { spaceId } = req.params as { spaceId: string };
+    if (!(await requireSpace(req, reply, spaceId, 'editor'))) return;
+    if (!human(req)) return reply.code(403).send({ error: 'Use a personal session.' });
+    const user = req.user!.id;
+    if (!config.mcpEnabled || !await getRole(user, spaceId, 'mcpUse'))
+      return reply.code(403).send({ error: 'Agent access is unavailable.' });
+    reply.header('Cache-Control', 'private, no-store');
+    const input = searchPreview.safeParse(req.body);
+    const invalid = () => reply.code(400).send({ error: 'Check the search terms and connection.' });
+    if (!input.success) return invalid();
+    const { keywords: instructions, searchIn: scope } = input.data;
+    let latestRequest: string | undefined;
+    if ('agentId' in input.data) {
+      const plan = requestedWatch({ instructions, searchIn: scope });
+      if (!plan) return invalid();
+      const agent = await one(
+        `SELECT ${watchAccessSql}, (
+           SELECT w.request_id FROM agent_result_watches f JOIN agent_work w ON w.id=f.latest_id
+           WHERE f.agent=a.id AND f.enabled AND f.user_id=a.user_id AND f.space_id=a.space_id
+             AND f.pickup_id=a.pickup_id AND f.signature=$5 AND w.agent=a.id AND w.space_id=a.space_id
+             AND w.sponsor=a.user_id AND w.recipient=a.user_id AND w.creator IS NULL
+             AND w.detail#>>'{results,tool}'='find_passages'
+         ) AS latest FROM workspace_agents a
+         WHERE a.space_id=$1 AND a.user_id=$2 AND a.id=$3 AND a.pickup_id=$4 AND a.revoked_at IS NULL`,
+        [spaceId, user, input.data.agentId, input.data.pickupId, plan.signature]);
+      if (!agent || !canWatch(agent, plan) || searchScope(agent) !== scope)
+        return reply.code(409).send({ error: 'Agent access changed. Check the connection.' });
+      latestRequest = agent.latest ?? undefined;
+    }
+    const { results } = await findPassages(spaceId, scope, instructions);
+    const matches = await resolvePassages(spaceId, [{ id: 'preview', results }]);
+    const hits = matches.get('preview')!.hits.map(item => 'unavailable' in item ? item :
+      { kind: item.kind, title: item.title, source: item.source ?? undefined });
+    return { hits, latestRequest };
   });
 
   // Exact IDs only. Previewing one or several sources never reads their

@@ -40,6 +40,15 @@ await call(editor, 'POST', '/notebooks/' + notebook.id + '/sources', {
 const mine = space + '/mcp/mine';
 const connections = (who = editor) => call(who, 'GET', mine);
 const connect = (who = editor, status) => call(who, 'POST', mine + '/background', {}, status);
+const previewSearch = (body, status, who = editor) => call(who, 'POST', space + '/mcp/preview-search', body, status);
+const previewTerms = { keywords: '  barcode  ', searchIn: 'workspace' };
+await previewSearch(previewTerms, 403, viewer);
+await previewSearch({ ...previewTerms, keywords: '!' }, 400);
+await previewSearch({ ...previewTerms, searchIn: 'pages' }, 400);
+await previewSearch({ ...previewTerms, agentId: randomUUID() }, 400);
+await previewSearch({ ...previewTerms, watch: true }, 400);
+assert.deepEqual(await previewSearch(previewTerms), { hits: [{ kind: 'page', title: 'Returns' }] });
+assert.equal((await connections()).connections.length, 0);
 await connect(viewer, 403);
 assert.equal((await connections(viewer)).background, null);
 const learningOptions = async (who = editor) => (await call(who, 'GET', space + '/mcp/learning')).priorities;
@@ -419,6 +428,9 @@ await context({ ...found, version: found.version + 1 }, 0, 409);
 await call(editor, 'GET', mine + '/handoffs/' + found.id + '/passages/0?version=' + found.version + '&start=1', null, 400);
 await restrict('granted', catalog.backgroundTools.filter(t => t !== 'read_page'));
 assert.equal((await installation()).searchIn, 'notebooks');
+const previewForAgent = { ...previewTerms, agentId, pickupId: initial };
+await previewSearch(previewForAgent, 409);
+assert.deepEqual(await previewSearch({ ...previewForAgent, searchIn: 'notebooks' }), { hits: [] });
 assert.deepEqual((await pageOptions()).localSearch, { agents: [], canConnect: false });
 await send({ ...search(initial, 'barcode', 'pages'), questionSources: onlyPage }, 403);
 await context(found, 0, 403);
@@ -434,6 +446,10 @@ await send(emptySearch);
 const emptyResult = await completed(emptySearch);
 assert.deepEqual(emptyResult.results.hits, []);
 assert.ok(emptyResult.draftRequested && !emptyResult.replyDraft);
+const previewEmpty = { ...previewForAgent, keywords: '  unmatchedword  ' };
+await previewSearch(previewEmpty, 409, owner);
+await previewSearch({ ...previewEmpty, pickupId: randomUUID() }, 409);
+assert.deepEqual(await previewSearch(previewEmpty), { hits: [] });
 console.log('Local passage search, permissions, concurrent sends, links and empty results passed.');
 
 
@@ -462,6 +478,13 @@ assert.ok(following.watch.checkedAt);
 assert.deepEqual(following.results.hits, []);
 const latest = await read({ requestId: following.watch.latestRequest });
 assert.equal(latest.results.hits[0].id, arrival.id);
+assert.deepEqual(await previewSearch(previewEmpty), {
+  hits: [{ kind: 'page', title: 'Cart list' }], latestRequest: following.watch.latestRequest,
+});
+assert.equal((await previewSearch({ ...previewForAgent, keywords: 'cart' })).latestRequest, undefined);
+assert.equal((await previewSearch({ ...previewTerms, keywords: 'unmatchedword' })).latestRequest, undefined);
+assert.ok((await read(latest)).unread);
+console.log('PASS passage preview, exact search, role, pickup and unread boundaries');
 assert.ok(latest.watching && latest.watchUpdate && latest.unread && !latest.saved && !latest.attention);
 assert.ok(!latest.draftRequested && !latest.replyDraft.exists);
 assert.ok(!following.watch.diff);
@@ -575,7 +598,9 @@ assert.equal((await read(following)).unread, following.unread);
 assert.equal((await bell()).unread, beforeRead - 2);
 assert.equal((await mailbox('watching')).items[0].id, gone.id);
 console.log('PASS watch catch-up, concurrent saves, version checks and later delivery isolation');
+assert.equal((await previewSearch(previewEmpty)).latestRequest, gone.requestId);
 await Promise.all([setWatch(following, false), setWatch(gone, false)]);
+assert.equal((await previewSearch(previewEmpty)).latestRequest, undefined);
 await setWatch(emptyResult, true, 409);
 await checkWatch(gone, 409);
 assert.deepEqual((await homePreview()).pins, []);
@@ -842,6 +867,8 @@ try {
     if (source.source.readySources) break;
     await wait(200);
   }
+  assert.deepEqual(await previewSearch({ ...previewForAgent, pickupId: generation, keywords: 'blue tray' }),
+    { hits: [{ kind: 'notebook', title: 'Desk notes', source: 'Sorting returns' }] });
   const { page: outside } = await call(editor, 'POST', '/pages', { spaceId, title: 'Other desk',
     markdown: 'Keep the blue tray by the barcode reader.' });
   const isolated = { ...search(generation, 'blue tray', 'pages'), questionSources: onlyPage };

@@ -1,6 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookOpen, CornerDownLeft, Database, FileText, GraduationCap, Search, X } from 'lucide-react';
+import { BookOpen, CornerDownLeft, Database, FileText, GraduationCap, Radar, Search, X } from 'lucide-react';
+import { hasAgentWork } from '../lib/inbox';
+import { canFind } from '../lib/sourceQuestion';
+import { useApp } from '../stores/app';
+import WatchSearch from './connections/WatchSearch';
 import { api } from '../lib/api';
 import { learningLabel, searchDestination, searchResults, type SearchResult } from '../lib/workspaceSearch';
 import { useWorkspaceShortcuts, type Command } from './useWorkspaceShortcuts';
@@ -73,6 +77,8 @@ export default function WorkspaceSearch({ spaceId, commands, onDismiss }: Search
   const input = useRef<HTMLInputElement>(null);
   const activeRow = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
+  const [review, showReview] = useState<string>();
+  const canWatch = useApp(s => s.currentSpaceId === spaceId && hasAgentWork(s.spaces.find(space => space.id === spaceId)));
   const [selection, setSelection] = useState<string>();
   const term = query.trim();
   const { shortcuts, pathsEnabled } = useWorkspaceShortcuts(spaceId, term);
@@ -114,7 +120,7 @@ export default function WorkspaceSearch({ spaceId, commands, onDismiss }: Search
 
   return (
     <div className="relative" onBlur={e => {
-      if (!palette && !e.currentTarget.contains(e.relatedTarget)) changeQuery('');
+      if (!palette && !review && !e.currentTarget.contains(e.relatedTarget)) changeQuery('');
     }}>
       <div className={`flex items-center gap-2 ${palette
         ? 'px-4 py-2 border-b border-set-border focus-within:border-set-accent/60'
@@ -184,8 +190,19 @@ export default function WorkspaceSearch({ spaceId, commands, onDismiss }: Search
               onMouseDown={e => e.preventDefault()}
               onClick={() => { input.current?.focus(); retry(); }}>Retry</button>}
           </div>
+          {canWatch && !pending && !failed && canFind(term) && <button type="button" aria-haspopup="dialog"
+            className="flex min-h-11 w-full items-center gap-2 border-t border-set-border px-3 text-left text-sm font-medium text-set-accent hover:bg-set-panel2"
+            onMouseDown={e => e.preventDefault()} onClick={() => showReview(term)}>
+            <Radar size={16} aria-hidden/>Watch this search
+          </button>}
         </div>
       )}
+      {review && canWatch && <WatchSearch spaceId={spaceId} terms={review}
+        back={() => {
+          showReview(undefined);
+          requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+        }}
+        dismiss={() => { showReview(undefined); changeQuery(''); onDismiss(); }}/>}
     </div>
   );
 }

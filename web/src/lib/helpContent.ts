@@ -59,6 +59,8 @@ Editors and owners with MCP access can open **Assign to agent** on Home or in In
 
 **My Tasks → Task brief** shows up to three priorities with lesson previews or suggested reading. No agent is needed to view it. For updates in Inbox, choose **Connect and watch** or **Watch task brief**. Open the latest reply to pin the watch to Home or stop it.
 
+In workspace search, choose **Watch this search** to preview up to five passages. Choose **Connect and watch** or **Watch search** for Inbox updates, even if there are no matches yet. **Open latest reply** takes you to an existing watch.
+
 Choose **Find passages** to search by keyword. Use **Read in context** for surrounding text or open the title for the full source. **Refine search** keeps your keywords for the next search.
 
 For a custom reply, open **Source quotes** to compare the answer with the selected text. If a quote is missing or a source changed, check the source before using the reply.

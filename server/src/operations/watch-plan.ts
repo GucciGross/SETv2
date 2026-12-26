@@ -53,7 +53,7 @@ export type WatchAccess = Parameters<typeof allowed>[0] & {
   grants: string[] | null; pickup_mode: string; pickup_id: string | null;
 };
 
-export function canWatch(agent: WatchAccess, plan: WatchPlan) {
+export function canWatch(agent: WatchAccess, plan: Pick<WatchPlan, 'tools'>) {
   return agent.pickup_mode === 'set' && !!agent.pickup_id &&
     !!agent.grants?.some(scope => permitsPickup(agent, scope)) &&
     plan.tools.every(tool => allowed(agent, tool, true));

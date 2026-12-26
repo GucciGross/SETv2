@@ -29,7 +29,8 @@ type Props = {
   task?: { expected: TaskRef; refresh: () => void };
 } & (
   | { priority: true; watchBrief?: boolean; sources?: never; instructions?: never; summary?: never; searchIn?: never }
-  | { priority?: false; sources: QuestionSource[]; instructions: string; summary: string; searchIn?: SearchIn }
+  | { priority?: false; sources: QuestionSource[]; instructions: string; summary: string; searchIn?: SearchIn; watchSearch?: false }
+  | { priority?: false; sources: []; instructions: string; summary: string; searchIn: SearchIn; watchSearch: true; task?: never }
 );
 type Attempt = {
   agent: Assignee;
@@ -46,6 +47,8 @@ export default function QuestionAssignment(props: Props) {
   const agent = agents.find(a => a.id === selected);
   const [references, include] = useState<string>();
   const watchBrief = priority && props.watchBrief;
+  const watchSearch = !priority && props.watchSearch;
+  const watchOnly = watchBrief || watchSearch;
   const withRefs = !!(priority && agent?.canBrief && agent.pickup?.id && (watchBrief || references === agent.pickup.id));
   const actionTask = withRefs ? brief : priorities;
   const instructions = priority ? actionTask.text : props.instructions;
@@ -63,10 +66,10 @@ export default function QuestionAssignment(props: Props) {
   const status = useRef<HTMLElement>(null);
   const tracking = !!attempt;
   const watchPickup = agent?.pickup?.mode === 'set' && !task &&
-    (priority || searchIn && instructions && props.sources.length) ? agent.pickup.id : undefined;
-  const { watching: requested, change } = useTaskFrequency(!watchBrief && watchPickup
+    (priority || searchIn && instructions && (watchSearch || props.sources.length)) ? agent.pickup.id : undefined;
+  const { watching: requested, change } = useTaskFrequency(!watchOnly && watchPickup
     ? JSON.stringify([spaceId, watchPickup, searchIn, !priority && listRefs(props.sources)]) : undefined);
-  const watching = watchBrief || requested;
+  const watching = watchOnly || requested;
   useLayoutEffect(() => {
     if (!tracking) return;
     onTracking?.(true);
@@ -87,7 +90,7 @@ export default function QuestionAssignment(props: Props) {
         track(undefined);
         if (task && [404, 409].includes(error.status)) return setStale(true);
         if (next.payload.watch && error.status === 409) {
-          if (watchBrief) reload();
+          if (watchOnly) reload();
           return warn(error.message);
         }
         warn(priority || error.status === 403 ? 'Agent access changed. Check access before assigning again.'
@@ -101,7 +104,8 @@ export default function QuestionAssignment(props: Props) {
   }
 
   const ready = agent && !stale && !loading && !busy && instructions && instructions.length <= 2000 && due && userId &&
-    (!watchBrief || (withRefs && watchPickup)) && (!local || agent.pickup?.mode === 'set') && (!searchIn || (canFind(instructions) && (!!task || !!props.sources.length)));
+    (!watchOnly || watchPickup) && (!watchBrief || withRefs) && (!local || agent.pickup?.mode === 'set') &&
+    (!searchIn || (canFind(instructions) && (watchSearch || !!task || !!props.sources.length)));
   const offerDraft = !watching && !priority && agent?.pickup?.mode === 'set' && (local || !manual);
   function assign(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -114,7 +118,7 @@ export default function QuestionAssignment(props: Props) {
       ...(offerDraft && new FormData(e.currentTarget).has('privateDraft') && { privateDraft: true }),
       ...(watching && { watch: true }),
       ...(task && { expectedTask: task.expected }),
-      ...(!priority && { searchIn, questionSources: task && searchIn
+      ...(!priority && { searchIn, questionSources: watchSearch || task && searchIn
         ? undefined : props.sources.map(({ kind, id }) => ({ kind, id })) }),
     } });
   }
@@ -161,7 +165,7 @@ export default function QuestionAssignment(props: Props) {
   if (!agents.length) return null;
   return <>
     {!local && children}
-    <form aria-label={priority ? 'Prioritize tasks' : searchIn ? task ? 'Find task guidance' : 'Search selected sources' : 'Assign question'} onSubmit={assign}
+    <form aria-label={priority ? 'Prioritize tasks' : watchSearch ? 'Watch keywords' : searchIn ? task ? 'Find task guidance' : 'Search selected sources' : 'Assign question'} onSubmit={assign}
       className={local ? 'mt-3 min-w-0' : 'my-3 min-w-0 rounded-xl border border-set-border p-3'}>
     {selected && !agent && <p role="status" className="mb-2 text-set-dim">{priority ? 'This agent can’t read your tasks. Choose another agent.' : 'This agent can’t answer from all selected sources. Choose another agent.'}</p>}
     {(agents.length > 1 || !agent) && <label className="mb-2 block font-medium">Agent
@@ -175,12 +179,12 @@ export default function QuestionAssignment(props: Props) {
       {children}
       {!watchBrief && priority && agent?.canBrief && watchPickup && <BriefChoice enabled={withRefs} disabled={loading}
         change={value => { include(value ? watchPickup : undefined); warn(''); }}/>}
-      {!watchBrief && watchPickup && <div className="mt-3">
+      {!watchOnly && watchPickup && <div className="mt-3">
         <TaskFrequency watching={watching} matches={!!searchIn} disabled={loading} change={updates => { warn(''); change(updates); }}/>
       </div>}
       {offerDraft && !!instructions && <DraftChoice key={agent.pickup?.id} spaceId={spaceId} disabled={loading}/>}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-set-dim">{watchBrief ? agent?.name : priority ? 'Up to 3 tasks · Earliest due first' : 'Runs in SET without AI'}</span>
+        <span className="text-set-dim">{watchOnly ? agent?.name : priority ? 'Up to 3 tasks · Earliest due first' : 'Runs in SET without AI'}</span>
         <button type="submit" className="set-btn-primary inline-flex min-h-11 items-center gap-2" disabled={!ready}>
           {priority ? <><ListOrdered size={16} aria-hidden/> {watching ? withRefs ? 'Watch task brief' : 'Watch priorities' : actionTask.label}</>
             : <><Search size={16} aria-hidden/> {watching ? 'Watch search' : 'Find passages'}</>}

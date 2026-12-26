@@ -19,8 +19,31 @@ with sync_playwright() as p:
     errors, queries, pending, writes = [], [], {}, []
     page.on('pageerror', lambda error: errors.append(str(error)))
 
+    previews = []
+    choices = []
+
     def transport(route):
         url = urlparse(route.request.url)
+        if url.path.endswith('/mcp/mine'):
+            if 'connections' not in pending:
+                pending['connections'] = route
+                return
+            return route.fulfill(json=dict(mcpEnabled=True, connections=choices))
+        if url.path.endswith('/mcp/preview-search'):
+            body = route.request.post_data_json
+            assert not url.query and route.request.method == 'POST'
+            previews.append(body)
+            if len(previews) == 1:
+                pending['preview'] = route
+                return
+            if body['keywords'] == 'missing':
+                return route.fulfill(json=dict(hits=[]))
+            if body.get('pickupId') == 'second':
+                return route.fulfill(json=dict(hits=[dict(kind='notebook', title='Gear log', source='Spring inventory')]))
+            return route.fulfill(json=dict(latestRequest='gear-request', hits=[dict(kind='page', title='Gear manual')]))
+        if url.path.endswith(('/mcp/mine/background', '/tools/create_handoff')):
+            writes.append(url.path)
+            return route.fulfill(status=403)
         if url.path == '/api/pages' and route.request.method == 'POST':
             writes.append(url.path)
             return route.fulfill(status=403, json={'error': 'No writes in this fixture'})
@@ -63,6 +86,30 @@ with sync_playwright() as p:
 
     sidebar.fill('missing')
     expect(page.get_by_text('No matches')).to_be_visible()
+    watch = page.get_by_role('button', name='Watch this search')
+    review = page.get_by_role('dialog', name='Watch search', exact=True)
+    sidebar.press('Enter')
+    assert not writes and 'connections' not in pending
+    with page.expect_request('**/mcp/mine'):
+        watch.press('Enter')
+    expect(review).to_contain_text('Checking connections')
+    pending['connections'].fulfill(status=503)
+    expect(review.get_by_role('alert')).to_contain_text('Couldn’t check agent access')
+    review.get_by_role('button', name='Retry connections').press('Enter')
+    expect(review.get_by_role('heading', name='missing')).to_be_visible()
+    expect(review).to_contain_text('Checking passages')
+    expect(review.get_by_role('button', name='Connect and watch')).to_have_count(0)
+    pending['preview'].fulfill(status=503)
+    expect(review.get_by_role('alert')).to_contain_text('Couldn’t check matching passages')
+    review.get_by_role('button', name='Retry preview').click()
+    expect(review).to_contain_text('No passages yet')
+    expect(review.get_by_role('button', name='Connect and watch')).to_be_visible()
+    assert previews[-1] == dict(keywords='missing', searchIn='workspace')
+    page.keyboard.press('Escape')
+    expect(review).to_have_count(0)
+    expect(sidebar).to_be_focused()
+    expect(sidebar).to_have_value('missing')
+    assert not writes
     sidebar.press('Escape')
     expect(sidebar).to_have_value('')
     expect(sidebar).to_be_focused()
@@ -99,6 +146,32 @@ with sync_playwright() as p:
     palette.fill('gear')
     expect(options.filter(has_text='Gear notes')).to_be_visible()
 
+    for i, name in enumerate(('first', 'second')):
+        choices.append(dict(id=name + '-id', name='Desk', native=not i, canAssign=True, canPickUp=True,
+                            pickup=dict(id=name, mode='set'), searchIn='notebooks' if i else 'workspace',
+                            usage=dict(limit=5, watching=0 if i else 5, queued=0)))
+    watch.click()
+    expect(review.get_by_role('heading', name='gear', exact=True)).to_be_visible()
+    expect(review).to_contain_text('Gear manual')
+    expect(review.get_by_role('link', name='Open latest reply')).to_have_attribute(
+        'href', workspace + '/inbox?view=agents&requestId=gear-request')
+    expect(review.get_by_role('button', name='Watch search', exact=True)).to_have_count(0)
+    assert previews[-1] == dict(keywords='gear', searchIn='workspace', agentId='first-id', pickupId='first')
+    choice = review.get_by_role('combobox', name='Agent')
+    choice.select_option('second')
+    expect(review).to_contain_text('Gear log · Spring inventory')
+    expect(review).not_to_contain_text('Gear manual')
+    expect(review.get_by_role('button', name='Watch search', exact=True)).to_be_enabled()
+    expect(review.get_by_role('link', name='Open latest reply')).to_have_count(0)
+    assert previews[-1] == dict(keywords='gear', searchIn='notebooks', agentId='second-id', pickupId='second')
+    choice.select_option('first')
+    expect(review.get_by_role('link', name='Open latest reply')).to_be_visible()
+    expect(review).to_contain_text('pages and notebooks')
+    review.get_by_role('button', name='Back to search').press('Enter')
+    expect(palette).to_be_focused()
+    expect(palette).to_have_value('gear')
+    assert not writes
+
     # Hold both searches. Older options must disappear immediately, and pressing
     # Down on an empty list must leave the first fresh result selectable.
     for query in ('slow', 'gears'):
@@ -107,6 +180,7 @@ with sync_playwright() as p:
         expect(dialog.get_by_text('Searching…')).to_be_visible()
         expect(dialog.get_by_text('No matches')).to_be_hidden()
         expect(options).to_have_count(0)
+        expect(watch).to_have_count(0)
         palette.press('ArrowDown')
         palette.press('Enter')
         expect(palette).to_be_focused()
@@ -125,6 +199,10 @@ with sync_playwright() as p:
     expect(route_text).to_have_text(workspace + '/notebook/n1')
     chat.get_by_role('button', name='Gear inventory').click()
     expect(route_text).to_have_text(workspace + '/db/d1')
-    assert not errors, errors
+    page.goto(base + '/scripts/fixtures/copilot-controls.html?viewer=1', wait_until='domcontentloaded')
+    sidebar.fill('missing')
+    expect(page.get_by_text('No matches')).to_be_visible()
+    expect(watch).to_have_count(0)
+    assert not writes and not errors, errors
     browser.close()
     print('PASS workspace search, retry, late responses, keyboard navigation and focus')

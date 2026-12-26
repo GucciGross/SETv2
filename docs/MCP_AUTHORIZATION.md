@@ -71,6 +71,10 @@ For an existing MCP installation, select it under **Connections → Agents**. Op
 
 ### Watch for changes
 
+From workspace search or the command palette (Ctrl+K or ⌘K), choose **Watch this search**. Check the agent and scope. The preview lists up to five matches from saved pages and ready notebook sources. Commands and databases are excluded. Previewing runs a local search without a model and leaves your Inbox unchanged.
+
+Select **Connect and watch** to use a new SET agent or **Watch search** for an existing connection. An active watch on the same connection, scope and exact keywords shows **Open latest reply** instead. A watch limited to selected sources stays separate.
+
 For a connected agent with **Run in SET**, open **Assign to agent → Watch for changes**. Enter keywords and choose **Watch search**, or select **Watch priorities**, **Watch task brief** or **Watch next lesson**. You can close the tab after sending. SET starts the watch when it delivers the first reply. **Run once** keeps future updates off.
 
 To follow an earlier result, open the reply in **Inbox → Agent work** and choose the corresponding watch action. You can watch a search with no matches. A search limited to selected pages or notebooks keeps that selection.

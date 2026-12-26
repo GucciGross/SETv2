@@ -190,6 +190,8 @@ For a quick start, open **My Tasks → Task brief**. Anyone in the workspace can
 
 Editors and owners with MCP access can open **Assign to agent**, choose a first task and select **Connect and run**. For updates, check the Inbox option and select **Connect and watch**. To connect without sending a task, choose **Connect SET agent**. You can close your browser. Keep the machine hosting SET online. Built-in tasks need no download, terminal or API key.
 
+Already searching? In **Search workspace** or the command palette (Ctrl+K or ⌘K), choose **Watch this search**. Check the matching pages and notebook sources. Choose **Connect and watch** or **Watch search**. If the same agent already watches those terms, choose **Open latest reply**.
+
 Enter keywords and choose **Find passages** for up to five excerpts with links to pages and notebook sources. You can also start **Find pages**, **Prioritize my tasks**, **Check access** or, with Learning Paths on, **Next lesson**. These tasks run in SET without a model. For custom requests and source questions, [review the workspace model](docs/MCP_AUTHORIZATION.md#automatic-pickup) first. Your personal ChatGPT sign-in stays separate.
 
 With **Run in SET**, choose [Watch for changes](docs/MCP_AUTHORIZATION.md#watch-for-changes) before sending a search, task priorities or next lesson request. You can also start watching from a reply. SET checks locally while the server is online and adds an Inbox update when the result changes.
