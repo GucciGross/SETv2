@@ -8,7 +8,7 @@ export const states = {
   completed: 'Completed', declined: 'Declined', cancelled: 'Cancelled',
 };
 export type SearchIn = 'workspace' | 'pages' | 'notebooks';
-export type Passage = Selection & { source?: string; locator?: string; excerpt?: string };
+export type Passage = Selection & { chunkId?: string; source?: string; locator?: string; excerpt?: string };
 export type SourceChange = 'updated' | 'unavailable' | 'available' | null;
 export type WatchDiff = { previousRequest: string } & (
   | { kind: 'sources'; changes: SourceChange[]; compare?: number[] }

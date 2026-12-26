@@ -114,7 +114,7 @@ export function passageExcerpt(window: string, start: number, locator?: string) 
 }
 
 type Resolved = {
-  kind: Ref['kind']; id: string; title: string; sourceId?: string; source?: string;
+  kind: Ref['kind']; id: string; title: string; sourceId?: string; source?: string; chunkId?: string;
   locator?: string; edition?: string | null; excerpt: string;
 };
 export type Passage = Resolved | { kind: Ref['kind']; unavailable: true };
@@ -210,8 +210,13 @@ export async function resolvePassages(spaceId: string, assignments: { id: string
   const byRef = new Map(rows.map(({ key, start, locator, excerpt, ...match }) =>
     [key, { ...match, ...passageExcerpt(excerpt, start, locator) }]));
   return new Map(assignments.map(item => {
-    const hits = item.results.hits.map((ref): Passage =>
-      byRef.get(ref.kind + ref.id + ref.revision + ':' + ref.start) ?? { kind: ref.kind, unavailable: true });
+    const hits = item.results.hits.map((ref): Passage => {
+      const row = byRef.get(ref.kind + ref.id + ref.revision + ':' + ref.start);
+      if (!row) return { kind: ref.kind, unavailable: true };
+      // Only expose an indexed passage reference after it resolves at the
+      // requested revision. A missing hit must never fall back to the file.
+      return ref.kind === 'notebook' ? { ...row, chunkId: ref.id } : row;
+    });
     return [item.id, { tool: 'find_passages' as const, hits }];
   }));
 }

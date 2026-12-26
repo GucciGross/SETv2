@@ -12,7 +12,7 @@ Open **H5P Studio** in either shell mode. SET includes 53 reviewed content types
 
 ## Recall cards from a page or notebook
 
-1. Select **Make recall cards** on a saved page, in a notebook’s **Interactive** tab or in a **Find passages** reply. For a search reply, choose one current page or notebook source. SET reads the saved source. The reply itself stays out of the activity.
+1. Select **Make recall cards** on a saved page, in a notebook’s **Interactive** tab or in a **Find passages** reply. For a notebook result, **Matched passage** uses the indexed text with saved corrections. **Original source** uses the imported text. The agent’s reply stays out of the activity.
 2. Select **Show answer** to turn a card over. Edit either side, add or remove cards and choose **Save and preview cards**. This saves a draft that workspace authors can see.
 3. Turn the cards in the preview. To change an answer, choose **Edit**, **Save draft**, then **Preview draft**. Check **Review source** for the latest text and original revision.
 4. Choose **Publish saved draft** to make the revision available to workspace members. With Learning Paths enabled, select **Add to learning path**, find the path and select **Add**. **Added** opens a path that already uses this activity.
@@ -21,6 +21,8 @@ Open **H5P Studio** in either shell mode. SET includes 53 reviewed content types
 SET uses the approved lesson when one is active. It reads up to 20,000 characters and suggests up to twelve cards without calling a model. Written `Q:` and `A:` pairs take priority. For prose, SET hides a word on the front and shows the complete sentence on the back. For short or unsupported text, write the question or answer yourself.
 
 After a lost reply, use **Retry save** without closing the form. If the source changed, refresh the excerpt and compare it with your retained edits. A blank or scanned source needs readable text. If the Dialog Cards library is missing, ask an owner to repair the bundle in Studio. After a failed media upload, retry the file in the open editor before saving.
+
+In **Notebooks → Chunks**, select **Make recall cards** below a passage to use just that text. A card’s source link takes you back to the same passage. If the notebook was reindexed and the passage is gone, check the current chunks and choose a new one.
 
 ### When the source changes
 
@@ -44,6 +46,7 @@ An author can call `h5p_create_from_source` directly over MCP. Replace both UUID
 For a notebook, set `source` to `{"kind":"notebook","id":"<notebook UUID>","sourceId":"<source UUID>"}`. To check the questions before writing, call `h5p_preview_source_cards` with only `source`. Include the returned `origin.revision` as `revision` in the create request to reject changes since the preview.
 
 - The connection needs `read_page` for a page or `get_source` for a notebook source, plus the requested card tool. MCP creation requires both `mcp:read` and `mcp:write`. For the Content API, grant those tool names with `tools:call` and POST `{"arguments": ...}` to `/api/v1/spaces/{spaceId}/tools/{toolName}`.
+- For a specific indexed passage, add `chunkId` to the notebook reference. The connection also needs `list_source_chunks`. Use the same notebook, source and chunk IDs for preview, creation and publication.
 - SET generates the cards locally. A preview sends the questions and answers to the caller. Use a client authorized to handle that material.
 - Open the returned `studioUrl` in SET. Workspace authors can edit the draft. Publication and assignment are separate actions.
 - Publish only on explicit approval. For a version check, include `expectedSource` with the original `source` reference and the reviewed `revision` in `h5p_publish_activity`, alongside `activityId` and `expectedRevision`. The same read grant is required. If the source changes, obtain a fresh preview and approval.

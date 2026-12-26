@@ -26,7 +26,7 @@ export function workspaceLink(value: unknown): string | null {
   const valid = (key: string) => uuid.test(q.get(key) ?? '');
   const base = root + route;
   if (route.startsWith('/notebook/') && !route.includes('/deck/') && valid('source'))
-    return base + '?source=' + q.get('source');
+    return base + '?source=' + q.get('source') + (valid('chunk') ? '&chunk=' + q.get('chunk') : '');
   if (route.startsWith('/page/') && valid('path') && /^\d{1,8}$/.test(q.get('step') ?? ''))
     return base + '?path=' + q.get('path') + '&step=' + q.get('step');
   if (route.startsWith('/page/') && taskFragment(url.hash)) return base + url.hash;

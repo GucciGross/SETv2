@@ -43,6 +43,11 @@ test('strict source and card shapes prevent mixed destinations and client-suppli
   assert.ok(sourceCardsSchema.safeParse(input).success);
   assert.ok(!cardSourceSchema.safeParse({ ...source, sourceId: randomUUID() }).success);
   assert.ok(!cardSourceSchema.safeParse({ ...source, kind: 'notebook' }).success);
+  assert.ok(!cardSourceSchema.safeParse({ ...source, chunkId: randomUUID() }).success);
+  const chunk = { kind: 'notebook', id: source.id, sourceId: randomUUID(), chunkId: randomUUID() };
+  assert.deepEqual(cardSourceSchema.parse(chunk), chunk);
+  assert.ok(!cardSourceSchema.safeParse({ ...chunk, chunkId: '' }).success);
+  assert.ok(!cardSourceSchema.safeParse({ ...chunk, sourceId: undefined }).success);
   assert.ok(!sourceCardsSchema.safeParse({ ...input, releaseId: randomUUID() }).success);
   assert.ok(!sourceCardsSchema.safeParse({ ...input, cards: [{ question: ' ', answer: 'yes' }] }).success);
   assert.throws(() => deckParameters({ kind: 'flashcards', title: 'Desk', items: input }, []), /Install H5P.Dialogcards/);

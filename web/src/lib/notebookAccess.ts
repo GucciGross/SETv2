@@ -7,6 +7,7 @@ export function notebookAccess(space?: Space) {
     notebooks: granted('notebooks'),
     subjects: granted('subjects'),
     sources: granted('sources'),
+    h5p: granted('h5p'),
     generate: granted('generate'),
     chat: !!space && (space.role === 'owner' || !space.permissions || space.permissions.includes('aiUse')),
   };

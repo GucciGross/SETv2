@@ -9,16 +9,17 @@ import { studioPath, type H5PActivity, type Placement } from './api';
 export interface NotebookSource { id: string; name: string; status: string }
 export type Review = { origin: NonNullable<H5PActivity['cardSource']>; excerpt: string; truncated: boolean; cards: Card[] };
 
-type Input = { spaceId: string; remake?: boolean; onCancel: () => void; leaveWarning: MutableRefObject<string> } & (
+type Input = { spaceId: string; mode?: 'remake' | 'passage'; onCancel: () => void; leaveWarning: MutableRefObject<string> } & (
   | { placement: Placement; sources?: NotebookSource[]; choices?: never }
   | { choices: CardTarget[]; placement?: never; sources?: never }
 );
 
-export function SourceCards({ spaceId, remake, placement: target, sources = [], choices, onCancel, leaveWarning }: Input) {
+export function SourceCards({ spaceId, mode, placement: target, sources = [], choices, onCancel, leaveWarning }: Input) {
   const navigate = useNavigate();
   const base = '/spaces/' + spaceId + '/h5p';
   const [selected, setSelected] = useState('');
   const choice = choices?.[Number(selected)] ?? choices?.[0];
+  const chunkId = choice?.chunkId;
   const placement = choice ? { kind: choice.kind, id: choice.id } : target!;
   const notebook = placement.kind === 'notebook';
   const sourceId = choice ? choice.sourceId ?? '' : selected || sources.find(source => source.status === 'ready')?.id || '';
@@ -60,26 +61,28 @@ export function SourceCards({ spaceId, remake, placement: target, sources = [], 
     const controller = new AbortController();
     const params = new URLSearchParams({ kind: placement.kind, id: placement.id });
     if (notebook) params.set('sourceId', sourceId);
+    if (chunkId) params.set('chunkId', chunkId);
     setBusy(true);
     setError('');
     api.get<Review>(base + '/card-source?' + params, controller.signal).then(data => {
       if (controller.signal.aborted) return;
+      if (data.origin?.chunkId !== chunkId) throw new Error('Passage mismatch');
       setReview(data);
       setStale(false);
       if (!edited.current) {
-        setTitle(remake ? data.origin.title.slice(0, 144) + ' · Updated cards' : (data.origin.title + ' · Recall cards').slice(0, 160));
+        setTitle(mode === 'remake' ? data.origin.title.slice(0, 144) + ' · Updated cards' : (data.origin.title + ' · Recall cards').slice(0, 160));
         setCards(data.cards);
       }
     }).catch(reason => {
       if (!controller.signal.aborted) setError(reason instanceof ApiError ? reason.message : 'Couldn’t load the saved text.');
     }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();
-  }, [base, placement.kind, placement.id, notebook, sourceId, refresh, remake]);
+  }, [base, placement.kind, placement.id, notebook, sourceId, chunkId, refresh, mode]);
 
   const valid = !!title.trim() && cards.length > 0 && cards.every(c => c.question.trim() && c.answer.trim());
   const save = async () => {
     if (!review || busy || stale || !valid) return;
-    const input = { source: notebook ? { ...placement, sourceId } : placement, revision: review.origin.revision, title, cards };
+    const input = { source: notebook ? { ...placement, sourceId, chunkId } : placement, revision: review.origin.revision, title, cards };
     const body = JSON.stringify(input);
     if (request.current?.body !== body) request.current = { body, id: uuid() };
     setBusy(true);
@@ -100,10 +103,10 @@ export function SourceCards({ spaceId, remake, placement: target, sources = [], 
   };
 
   const options = choices?.map((choice, i) => ({
-    id: String(i), name: (choice.kind === 'page' ? 'Page' : 'Notebook') + ' · ' + choice.title, status: 'ready',
+    id: String(i), name: (choice.kind === 'page' ? 'Page' : choice.chunkId ? 'Matched passage' : 'Original source') + ' · ' + choice.title, status: 'ready',
   })) ?? sources;
   return <form ref={form} aria-label="Make recall cards" className="mb-5 space-y-4 text-sm min-w-0" onSubmit={e => { e.preventDefault(); void save(); }}>
-    {!remake && (notebook || choices) && <label className="block min-w-0 font-medium">{choices ? 'Source' : 'Notebook source'}
+    {!mode && (notebook || choices) && <label className="block min-w-0 font-medium">{choices ? 'Source' : 'Notebook source'}
       <select className="set-input mt-1 min-h-11 w-full max-w-full !text-base font-normal" disabled={busy || uncertain}
         value={choices ? selected || '0' : sourceId} onChange={e => {
         if (edited.current && !confirm('Discard your edits and start from this source?')) return;
@@ -129,7 +132,7 @@ export function SourceCards({ spaceId, remake, placement: target, sources = [], 
     {review && <>
       <details ref={excerpt} className="border-l-2 border-set-accent pl-3">
         <summary className="cursor-pointer py-2 text-set-accent">
-          {review.origin.releaseId ? 'View approved lesson' : 'View saved text'}{review.truncated && ' · First 20,000 characters'}
+          {review.origin.releaseId ? 'View approved lesson' : chunkId ? 'View indexed passage' : notebook ? 'View original text' : 'View saved text'}{review.truncated && ' · First 20,000 characters'}
         </summary>
         <blockquote tabIndex={0} className="mt-1 max-h-44 overflow-auto whitespace-pre-wrap break-words leading-relaxed">{review.excerpt}</blockquote>
       </details>
@@ -138,7 +141,7 @@ export function SourceCards({ spaceId, remake, placement: target, sources = [], 
           <input className="set-input mt-1 min-h-11 w-full !text-base font-normal" value={title} maxLength={160} required
             onChange={e => { edited.current = true; setTitle(e.target.value); }}/>
         </label>
-        <RecallDeck key={sourceId || placement.id} cards={cards} onChange={next => {
+        <RecallDeck key={chunkId || sourceId || placement.id} cards={cards} onChange={next => {
           edited.current = true;
           setCards(next);
         }}/>

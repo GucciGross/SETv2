@@ -65,7 +65,7 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
   if (remake && source.origin) return <section className="mx-auto max-w-5xl px-4 py-5 md:p-8" aria-labelledby="new-cards">
     <h1 id="new-cards" className="set-display mb-1 break-words text-3xl" tabIndex={-1} ref={remakeTitle}>New cards from {source.latest?.origin.title ?? source.origin.title}</h1>
     <p className="mb-5 break-words text-sm text-set-dim">Saving creates a separate draft. “{activity.title}” stays unchanged.</p>
-    <SourceCards spaceId={spaceId} choices={[source.origin]} remake leaveWarning={leaveWarning} onCancel={() => setRemake(false)}/>
+    <SourceCards spaceId={spaceId} choices={[source.origin]} mode="remake" leaveWarning={leaveWarning} onCancel={() => setRemake(false)}/>
   </section>;
   const canPlace = pathsEnabled && activity.spaceId === spaceId && activity.canEdit && !activity.archived &&
     !!activity.publishedRevision && !activity.hasUnpublishedChanges;

@@ -1,5 +1,6 @@
 import H5PCollection from '../components/h5p/H5PCollection';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { SourceCards } from '../components/h5p/SourceCards';
 import { confirmDialog } from '../components/Confirm';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import NotebookCitations, { type Citation } from '../components/NotebookCitations';
@@ -46,14 +47,22 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
   const [reading, setReading] = useState<string | null>(null);
   const [params, setParams] = useSearchParams();
   const linkedSource = params.get('source');
+  const linkedChunk = linkedSource && params.get('chunk');
+  const linkedBook = sources.some(s => s.id === linkedSource);
+  useEffect(() => {
+    if (!linkedChunk || !linkedBook) return;
+    setSelectedSource(linkedSource);
+    setTab('chunks');
+  }, [linkedSource, linkedChunk, linkedBook]);
   // Resolve the link against the list already authorized for this notebook.
   // Never fetch an arbitrary source ID from a prompt or query string.
-  const selectedText = sources.find(source => source.id === (reading ?? linkedSource));
+  const selectedText = sources.find(source => source.id === (reading ?? (linkedChunk ? null : linkedSource)));
   function closeReader() {
     setReading(null);
     if (linkedSource) {
       const next = new URLSearchParams(params);
       next.delete('source');
+      next.delete('chunk');
       setParams(next, { replace: true });
     }
   }
@@ -288,7 +297,10 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
           </div>
         )}
 
-        {tab === 'chunks' && <ChunkInspector canEdit={access.sources} key={selectedSource + '/' + access.sources} sources={sources} selectedSource={selectedSource} setSelectedSource={setSelectedSource} />}
+        {tab === 'chunks' && <ChunkInspector canEdit={access.sources} key={selectedSource + '/' + access.sources}
+          sourceLink={linkedSource === selectedSource ? linkedChunk : null}
+          cards={access.h5p && !isRunNotebook(notebook) ? { spaceId, nbId, cardWarning } : undefined}
+          sources={sources} selectedSource={selectedSource} setSelectedSource={setSelectedSource} />}
         {access.chat && <div hidden={tab !== 'chat'} className="h-full">
           <NotebookChat notebookId={nbId} spaceId={spaceId} sources={sources} />
         </div>}
@@ -299,7 +311,7 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
         {tab === 'study' && <div className="h-full overflow-y-auto"><StudyGenerator canGenerate={access.generate} notebookId={nbId} spaceId={spaceId} /></div>}
       </div>
 
-      {linkedSource && !selectedText && <div role="alert" className="flex items-center justify-between gap-2 border-t border-set-border px-4 text-sm">
+      {linkedSource && !linkedBook && !selectedText && <div role="alert" className="flex items-center justify-between gap-2 border-t border-set-border px-4 text-sm">
         This source is no longer available in this notebook.
         <button className="set-btn-ghost min-h-11" onClick={closeReader}>Dismiss</button>
       </div>}
@@ -322,8 +334,10 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
 
 type NotebookChunk = { id: string; idx: number; heading: string | null; page_label?: string; content: string };
 
-function ChunkInspector({ canEdit, sources, selectedSource, setSelectedSource }: {
-  canEdit: boolean; sources: { id: string; name: string; kind: string }[];
+function ChunkInspector({ canEdit, sources, selectedSource, setSelectedSource, sourceLink, cards }: {
+  canEdit: boolean; sources: { id: string; name: string; kind: string; status: string }[];
+  sourceLink: string | null;
+  cards?: { spaceId: string; nbId: string; cardWarning: MutableRefObject<string> };
   selectedSource: string | null; setSelectedSource: (id: string) => void;
 }) {
   const chunks = useApiResource<{ chunks: NotebookChunk[] }>(selectedSource ? '/sources/' + selectedSource + '/chunks' : null);
@@ -331,6 +345,23 @@ function ChunkInspector({ canEdit, sources, selectedSource, setSelectedSource }:
   const [text, setText] = useState('');
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState<{ id: string; error?: boolean; text: string }>();
+
+  const [building, build] = useState('');
+  const jump = useRef<HTMLDivElement>(null);
+  const entry = useRef<HTMLHeadingElement>(null);
+  const opener = useRef<HTMLButtonElement>();
+  const source = sources.find(row => row.id === selectedSource);
+  const found = !!sourceLink && chunks.data?.chunks.some(row => row.id === sourceLink);
+  useEffect(() => {
+    if (found && jump.current) {
+      jump.current.focus({ preventScroll: true });
+      jump.current.scrollIntoView({ block: 'center' });
+    }
+  }, [found, sourceLink]);
+  useEffect(() => {
+    if (building) entry.current?.focus();
+    else if (opener.current) { opener.current.focus(); opener.current = undefined; }
+  }, [building]);
 
   async function update(id: string, action: 'save' | 'embed') {
     if (busy || !canEdit) return;
@@ -356,7 +387,7 @@ function ChunkInspector({ canEdit, sources, selectedSource, setSelectedSource }:
     <div className="h-full flex flex-col md:flex-row">
       <div className="md:w-60 max-md:max-h-40 shrink-0 bg-set-panel border-b md:border-r border-set-border overflow-y-auto p-3">
         <h2 className="text-sm font-semibold mb-2">Sources · {sources.length}</h2>
-        {sources.map(s => <button key={s.id} disabled={!!busy || !!editing} aria-pressed={selectedSource === s.id}
+        {sources.map(s => <button key={s.id} disabled={!!busy || !!editing || !!building} aria-pressed={selectedSource === s.id}
           className="w-full min-h-11 text-left px-2 py-1.5 rounded-md text-sm truncate aria-pressed:bg-set-accent/15 aria-pressed:text-set-accent hover:bg-set-panel2"
           onClick={() => setSelectedSource(s.id)}>
           <span className="text-xs text-set-dim mr-2 uppercase">{s.kind}</span>{s.name}
@@ -367,12 +398,17 @@ function ChunkInspector({ canEdit, sources, selectedSource, setSelectedSource }:
         {canEdit && selectedSource && <p className="text-sm text-set-dim">Edit individual chunks here. Re-embedding uses the workspace’s configured embedding provider, if available.</p>}
         {chunks.loading && <p role="status">Loading source…</p>}
         {chunks.error && <p role="alert">Couldn’t load this source. <button type="button" className="set-btn min-h-11" onClick={chunks.reload}>Retry</button></p>}
-        {chunks.data?.chunks.map(c => <div key={c.id} className="set-card p-4">
+        {sourceLink && !chunks.loading && !chunks.error && !found &&
+          <p role="alert">This passage is no longer in the index. Check the current text below.</p>}
+        {chunks.data?.chunks.map(c => <div key={c.id} ref={sourceLink === c.id ? jump : undefined}
+          tabIndex={sourceLink === c.id ? -1 : undefined}
+          className={'set-card p-4' + (sourceLink === c.id ? ' ring-2 ring-set-accent' : '')}>
           <div className="flex flex-wrap items-center gap-2 text-sm text-set-dim mb-2">
             <span className="set-chip border-set-border">#{c.idx}</span>
             {c.heading && <span className="min-w-0 break-words font-medium text-set-text">{c.heading}</span>}
             {c.page_label && <span>{c.page_label}</span>}
-            {canEdit && <div className="ml-auto flex items-center gap-2">
+            {sourceLink === c.id && <span className="font-medium text-set-accent">Linked passage</span>}
+            {canEdit && !building && <div className="ml-auto flex items-center gap-2">
               {editing === c.id ? <>
                 <button className="set-btn-ghost min-h-11" disabled={!!busy} onClick={() => {
                   setEditing(null); setMessage(undefined);
@@ -394,6 +430,17 @@ function ChunkInspector({ canEdit, sources, selectedSource, setSelectedSource }:
           {canEdit && editing === c.id ?
             <textarea aria-label={'Chunk ' + c.idx} className="set-input h-40 text-base" readOnly={!!busy} value={text} onChange={e => setText(e.target.value)} />
             : <div className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{c.content}</div>}
+          {cards && source?.status === 'ready' && !editing &&
+            <button type="button" className={building ? 'hidden' : 'mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-set-accent hover:underline'}
+              disabled={!!busy} onClick={e => { opener.current = e.currentTarget; build(c.id); }}>
+              <Layers aria-hidden size={15}/>Make recall cards<span className="sr-only"> from chunk {c.idx}</span>
+            </button>}
+          {cards && source && building === c.id && <div className="mt-4 border-t border-set-border pt-4">
+            <h3 tabIndex={-1} ref={entry} className="mb-3 text-lg font-semibold">Cards from this passage</h3>
+            <SourceCards mode="passage" spaceId={cards.spaceId} leaveWarning={cards.cardWarning}
+              choices={[{ kind: 'notebook', id: cards.nbId, sourceId: source.id, chunkId: c.id, title: source.name }]}
+              onCancel={() => build('')}/>
+          </div>}
           {message?.id === c.id && <p className={'mt-3 text-sm ' + (message.error ? 'text-set-err' : 'text-set-ok')}
             role={message.error ? 'alert' : 'status'}>{message.text}</p>}
         </div>)}

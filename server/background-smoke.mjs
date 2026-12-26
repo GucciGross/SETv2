@@ -588,7 +588,7 @@ try {
   assert.equal(hit.id, notebook.id);
   assert.match(hit.excerpt, /blue tray/);
   assert.equal(hit.source, 'Sorting returns');
-  assert.ok(hit.sourceId && !hit.url);
+  assert.ok(hit.sourceId && hit.chunkId && !hit.url);
   const shelf = await context(bookFound);
   assert.equal(shelf.id, notebook.id);
   assert.equal(shelf.sourceId, hit.sourceId);
@@ -821,6 +821,7 @@ try {
 
   // A corrected passage changes the notebook even with the same ready count.
   const chunks = (await call(editor, 'GET', '/sources/' + hit.sourceId + '/chunks')).chunks;
+  assert.equal(hit.chunkId, chunks[0].id);
   await call(editor, 'PATCH', '/chunks/' + chunks[0].id, { content: chunks[0].content });
   assert.ok((await read(asked)).canRepeat);
   assert.deepEqual(await practice(reading), previewDeck);

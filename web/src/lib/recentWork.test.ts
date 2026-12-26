@@ -67,9 +67,10 @@ it('leaves navigation available when browser storage is disabled', () => {
 
 it('separates notebook, subject, source, generation and chat permissions', () => {
   const space = { id: 'lab', icon: '', kind: 'team', name: 'Lab', role: 'viewer', permissions: ['sources'] };
-  expect(notebookAccess(space)).toEqual({ notebooks: false, subjects: false, sources: true, generate: false, chat: false });
+  expect(notebookAccess(space)).toEqual({ notebooks: false, subjects: false, sources: true, h5p: false, generate: false, chat: false });
   expect(notebookAccess({ ...space, permissions: ['subjects', 'notebooks', 'aiUse'] }))
-    .toEqual({ notebooks: true, subjects: true, sources: false, generate: false, chat: true });
+    .toEqual({ notebooks: true, subjects: true, sources: false, h5p: false, generate: false, chat: true });
+  expect(notebookAccess({ ...space, permissions: ['h5p'] })).toMatchObject({ sources: false, h5p: true });
   expect(notebookAccess({ ...space, role: 'editor' }).generate).toBe(true);
   expect(notebookAccess({ ...space, role: 'owner' }).chat).toBe(true);
   expect(notebookAccess().notebooks).toBe(false);

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { asInstallation, authorize } from './access.js';
-import { sourceCardRead } from '../h5p/sourceCards.js';
+import { sourceCardReads } from '../h5p/sourceCards.js';
 import { StudioError } from '../h5p/domain.js';
 import { ContentError } from '../learning/editions.js';
 import { DraftAIError } from '../drafts/ai.js';
@@ -52,9 +52,11 @@ export function workspaceToolRoutes(app: FastifyInstance, paths: Record<string, 
     validateToolGrant(actor, [toolName]);
     const input = request.safeParse(req.body);
     if (!input.success) throw new ContentError(400, 'Supply the tool arguments object.');
-    const sourceRead = sourceCardRead(toolName, input.data.arguments);
-    if (sourceRead && !actor.session)
-      await authorize(req, spaceId, 'tools:call', sourceRead, { name: sourceRead, read: true });
+    const sourceReads = sourceCardReads(toolName, input.data.arguments);
+    if (!actor.session) {
+      for (const name of sourceReads)
+        await authorize(req, spaceId, 'tools:call', name, { name, read: true });
+    }
     if(toolName==='request_approval'&&!actor.session){
       const target=(input.data.arguments.action as {tool?:string})?.tool;
       if(!target)throw new ContentError(400,'Specify the action.');
@@ -69,7 +71,7 @@ export function workspaceToolRoutes(app: FastifyInstance, paths: Record<string, 
     } catch (error) {
       if (error instanceof DraftError || error instanceof DraftAIError) throw new ContentError(error.statusCode, error.message);
       if (error instanceof ContentError) throw error;
-      if (sourceRead && error instanceof StudioError && error.statusCode < 500)
+      if (sourceReads.length && error instanceof StudioError && error.statusCode < 500)
         throw new ContentError(error.statusCode, error.message);
       // Third-party errors can include source content or credentials.
       throw new ContentError(400, 'Check the tool arguments, permissions and current resource version.');

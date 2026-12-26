@@ -8,11 +8,12 @@ import type { H5PActivity } from './api';
 import type { Review } from './SourceCards';
 
 type Origin = NonNullable<H5PActivity['cardSource']>;
-function reference({ kind, id, sourceId }: Origin): Record<string, string> {
-  return kind === 'notebook' && sourceId ? { kind, id, sourceId } : { kind, id };
+function reference({ kind, id, sourceId, chunkId }: Origin): Record<string, string> {
+  if (kind === 'page' || !sourceId) return { kind, id };
+  return chunkId ? { kind, id, sourceId, chunkId } : { kind, id, sourceId };
 }
 const link = (space: string, origin: Origin) => '/app/space/' + space + '/' + origin.kind + '/' + origin.id +
-  (origin.sourceId ? '?source=' + origin.sourceId : '');
+  (origin.sourceId ? '?source=' + origin.sourceId : '') + (origin.chunkId ? '&chunk=' + origin.chunkId : '');
 
 export function useCardReview(activity: H5PActivity | null) {
   const origin = activity?.canEdit && !activity.archived ? activity.cardSource : undefined;
@@ -44,7 +45,7 @@ export default function CardSourceReview(props: Props) {
       <Icon size={16} aria-hidden/>{label}
     </span>
     <span className="min-w-0 flex-1 basis-40 text-set-dim">
-      {r.origin.releaseId && 'Approved lesson · '}
+      {r.origin.releaseId ? 'Approved lesson · ' : r.origin.chunkId ? 'Indexed passage · ' : r.origin.kind === 'notebook' ? 'Original text · ' : ''}
       <Link className="underline underline-offset-4" to={link(activity.spaceId, r.origin)}>{r.origin.title}</Link>
     </span>
     <button type="button" className="inline-flex min-h-11 items-center gap-1.5 font-medium hover:underline"
@@ -95,7 +96,9 @@ function ReviewDialog({ activity, original, review: r, busy, dirty, publish, rem
             {current.origin.title}
           </Link>
           <p className="mt-1 text-xs text-set-dim">
-            {current.origin.releaseId ? 'Approved lesson' : 'Latest saved text'}{current.truncated && ' · First 20,000 characters'}
+            {current.origin.releaseId ? 'Approved lesson' : current.origin.chunkId ? 'Indexed passage' :
+              current.origin.kind === 'notebook' ? 'Original text' : 'Latest saved text'}
+            {current.origin.locator && ' · ' + current.origin.locator}{current.truncated && ' · First 20,000 characters'}
           </p>
           <blockquote tabIndex={0} className="mt-2 max-h-[min(32dvh,18rem)] overflow-auto whitespace-pre-wrap leading-relaxed">{current.excerpt}</blockquote>
         </div>

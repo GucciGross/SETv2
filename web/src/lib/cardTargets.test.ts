@@ -30,3 +30,13 @@ it('starts only from exact current source IDs, without carrying reply text or ve
   expect(cardTargets(id, { ...card, requestId: 'untrusted' })).toEqual([]);
   expect(cardTargets(id, { ...card, results: { tool: 'list_my_tasks' } })).toEqual([]);
 });
+
+it('offers the current indexed match before the original file and rejects malformed passage links', () => {
+  const chunkId = '10000000-0000-4000-8000-000000000003';
+  const hit = { kind: 'notebook' as const, id, title: 'Library', sourceId, source: 'Shelf',
+    chunkId, excerpt: 'The corrected text stays on the server.' };
+  const target = { kind: 'notebook', id, title: 'Library · Shelf', sourceId };
+  const from = (item: typeof hit) => cardTargets(id, { ...card, results: { tool: 'find_passages', hits: [item] } });
+  expect(from(hit)).toEqual([{ ...target, chunkId }, target]);
+  expect(from({ ...hit, chunkId: 'not/a/chunk' })).toEqual([]);
+});

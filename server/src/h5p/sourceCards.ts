@@ -10,7 +10,7 @@ import { spaceRole } from './access.js';
 const id = z.string().uuid();
 export const cardSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('page'), id }).strict(),
-  z.object({ kind: z.literal('notebook'), id, sourceId: id }).strict(),
+  z.object({ kind: z.literal('notebook'), id, sourceId: id, chunkId: id.optional() }).strict(),
 ]);
 const text = (limit: number) => z.string().trim().min(1).max(limit).regex(/^[^\x00-\x08\x0b\x0c\x0e-\x1f]+$/);
 export const sourceCardsSchema = z.object({
@@ -32,12 +32,15 @@ export function isSourceCardTool(name: string) {
   return name === 'h5p_preview_source_cards' || name === 'h5p_create_from_source';
 }
 
-export function sourceCardRead(name: string, args: unknown) {
-  if (name !== 'h5p_publish_activity' && !isSourceCardTool(name)) return;
+export function sourceCardReads(name: string, args: unknown): string[] {
+  if (name !== 'h5p_publish_activity' && !isSourceCardTool(name)) return [];
   const input = name === 'h5p_publish_activity'
     ? z.object({ expectedSource: reviewedSource }).safeParse(args).data?.expectedSource : args;
   const ref = z.object({ source: cardSourceSchema }).safeParse(input);
-  return ref.success ? ref.data.source.kind === 'page' ? 'read_page' : 'get_source' : undefined;
+  if (!ref.success) return [];
+  const { source } = ref.data;
+  if (source.kind === 'page') return ['read_page'];
+  return source.chunkId ? ['get_source', 'list_source_chunks'] : ['get_source'];
 }
 
 // Use the same approved page projection as path generation. The revision covers
@@ -53,6 +56,14 @@ export async function readCardSource(space: string, user: string, source: Source
         FROM pages p JOIN guidance_pages g ON g.space_id=p.space_id AND p.id=g.id` + member +
         'WHERE p.space_id=$1 AND p.id=$2 AND NOT g.is_template AND NOT g.superseded' +
         (client ? ' FOR SHARE OF p,m' : ''), [space, source.id, user])
+    : source.chunkId
+    ? await db.query(`SELECT s.name AS title, c.content AS body, s.status,
+        jsonb_build_array(s.created_at::text,c.idx,c.heading,c.page_label)::text AS stamp,
+        concat_ws(' · ',nullif(c.heading,''),c.page_label) AS locator
+        FROM notebooks n JOIN sources s ON s.notebook_id=n.id
+        JOIN chunks c ON c.notebook_id=n.id AND c.source_id=s.id` + member +
+        "WHERE n.space_id=$1 AND n.id=$2 AND s.id=$4 AND c.id=$5 AND n.description IS DISTINCT FROM 'Deep research run'" +
+        (client ? ' FOR SHARE OF n,s,c,m' : ''), [space, source.id, user, source.sourceId, source.chunkId])
     : await db.query(`SELECT s.name AS title, s.text_content AS body, s.status, s.created_at::text AS stamp
         FROM notebooks n JOIN sources s ON s.notebook_id=n.id` + member +
         'WHERE n.space_id=$1 AND n.id=$2 AND s.id=$4' + (client ? ' FOR SHARE OF n,s,m' : ''),
@@ -66,7 +77,8 @@ export async function readCardSource(space: string, user: string, source: Source
   if (!/[\p{L}\p{N}]/u.test(excerpt.replace(/!\[[^\]]*\]\([^)]*\)/g, '')) || /[\x00-\x08\x0e-\x1f\ufffd]/.test(excerpt))
     throw new StudioError(422, 'No readable text found. Add a short paragraph or choose a text source and retry.');
   const revision = createHash('sha256').update(JSON.stringify([source, row.title, row.stamp, row.release_id, body])).digest('hex');
-  const origin = { ...source, title: String(row.title).slice(0, 160), revision, releaseId: row.release_id ?? null };
+  const origin = { ...source, title: String(row.title).slice(0, 160), revision, releaseId: row.release_id ?? null,
+    ...(row.locator && { locator: String(row.locator).slice(0, 160) }) };
   return { origin, excerpt, truncated: body.length > 20000 };
 }
 

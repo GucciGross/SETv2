@@ -482,6 +482,37 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
   const onlyCards = await grantCards([auto, preview, publish]);
   const pageKey = await grantCards([auto, preview, publish, 'read_page']);
   const bookKey = await grantCards([auto, preview, publish, 'get_source']);
+  const indexedKey = await grantCards([auto, preview, publish, 'get_source', 'list_source_chunks']);
+  const [{ id: chunkId }] = (await api(editor, '/sources/' + note.sourceId + '/chunks')).chunks;
+  const passage = { ...note, chunkId };
+  const originalFile = await readSource(editor, note);
+  const original = await readSource(editor, passage);
+  await readSource(viewer, passage, 403);
+  await readSource(owner, { ...passage, sourceId: randomUUID() }, 404);
+  await readSource(owner, { ...passage, chunkId: randomUUID() }, 404);
+  await api(editor, '/chunks/' + chunkId, { content: 'Q: Where do returns go?\nA: Blue shelf.', heading: 'New desk' }, 200, 'PATCH');
+  const corrected = await readSource(editor, passage);
+  assert.deepEqual(corrected.cards, [{ question: 'Where do returns go?', answer: 'Blue shelf.' }]);
+  assert.equal(corrected.origin.chunkId, chunkId);
+  assert.match(corrected.origin.locator, /New desk/);
+  assert.notEqual(corrected.origin.revision, original.origin.revision);
+  assert.deepEqual(await readSource(editor, note), originalFile);
+  const correctedBuild = { source: passage, requestId: randomUUID(), revision: corrected.origin.revision };
+  await invokeCards(bookKey, preview, { source: passage }, 403);
+  await invokeCards(bookKey, auto, correctedBuild, 403);
+  await tool(write, auto, { ...correctedBuild, revision: original.origin.revision }, /source changed/i);
+  assert.deepEqual((await invokeCards(indexedKey, preview, { source: passage })).cards, corrected.cards);
+  const correctedDraft = await tool(write, auto, correctedBuild);
+  assert.equal(correctedDraft.activity.publishedRevision, null);
+  assert.deepEqual(correctedDraft.activity.cardSource, corrected.origin);
+  const publishPassage = { activityId: correctedDraft.activity.id, expectedRevision: 1,
+    expectedSource: { source: passage, revision: corrected.origin.revision } };
+  await invokeCards(bookKey, publish, publishPassage, 403);
+  await tool(write, publish, { ...publishPassage, expectedSource: { source: note, revision: originalFile.origin.revision } }, /original source/i);
+  await api(editor, '/chunks/' + chunkId, { content: 'Q: Where do returns go?\nA: Orange shelf.' }, 200, 'PATCH');
+  await invokeCards(indexedKey, publish, publishPassage, 409);
+  assert.equal((await invokeCards(indexedKey, auto, correctedBuild)).activity.id, correctedDraft.activity.id);
+  await api(viewer, '/h5p/activities/' + correctedDraft.activity.id, undefined, 404);
   await tool(read, preview, { source: { kind: 'page', id: sibling.id } }, /unavailable/);
   await tool(read, preview, { source: { kind: 'page', id: empty.id } }, /readable/);
   await tool(write, auto, { source: { ...note, sourceId: randomUUID() }, requestId: randomUUID() }, /unavailable/);
@@ -617,6 +648,9 @@ console.log('Tenant checks passed for MCP, search and vectors, exports, H5P and 
   assert.deepEqual(await discovery(), [auto, preview, 'read_page'].sort());
   await tool(write, preview, { source: note }, /requires get_source/i);
   await tool(write, auto, { source: note, requestId: randomUUID() }, /requires get_source/i);
+  await allow([publish, preview, 'get_source']);
+  await tool(write, preview, { source: passage }, /requires list_source_chunks/i);
+  await tool(write, publish, publishPassage, /requires list_source_chunks/i);
   await allow([publish, 'read_page']);
   await tool(write, publish, { activityId: randomUUID(), expectedRevision: 1,
     expectedSource: { source: note, revision: '0'.repeat(64) } }, /requires get_source/i);

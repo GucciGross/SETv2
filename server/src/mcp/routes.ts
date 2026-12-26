@@ -1,7 +1,7 @@
 import { ContentError } from '../learning/editions.js';
 import {remoteMcp} from '../relay/dispatch.js';
 import {allowed,reviewable,tx} from '../operations/core.js';
-import { isSourceCardTool, sourceCardRead } from '../h5p/sourceCards.js';
+import { isSourceCardTool, sourceCardReads } from '../h5p/sourceCards.js';
 import { human } from './personal.js';
 import { readingListRoutes } from './reading-lists.js';
 import { quickPracticeRoutes, replyRound } from '../study/quickPractice.js';
@@ -176,9 +176,9 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         if (!tool) throw new Error(`Unknown tool: ${name}`);
         const denied = toolDenied(auth, tool);
         if (denied) throw new Error(denied);
-        const sourceRead = sourceCardRead(name, args);
-        if (sourceRead && !canRun(auth, sourceRead))
-          throw new Error('This activity requires ' + sourceRead + ' on the same connection.');
+        for (const read of sourceCardReads(name, args)) {
+          if (!canRun(auth, read)) throw new Error('This activity requires ' + read + ' on the same connection.');
+        }
         if (name === assignmentLookup.tool && args.view === assignmentLookup.arguments.view && !canTakeWork(auth))
           throw new Error('Finding the next assignment requires Read and reply access and the assignment tools.');
         const poll = name === 'get_agent_inbox' && args.view === 'auto_pickup';

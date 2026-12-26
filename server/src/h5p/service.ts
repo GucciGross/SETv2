@@ -18,7 +18,7 @@ export interface ActivityRow {
   id: string; space_id: string; title: string; draft_revision: number; published_revision: number | null;
   access_epoch: number; archived: boolean; source_deck_id: string | null; updated_at: string;
   source_activity_id: string | null;
-  card_source?: { kind: 'page' | 'notebook'; id: string; sourceId?: string; title: string; revision: string; releaseId: string | null };
+  card_source?: { kind: 'page' | 'notebook'; id: string; sourceId?: string; chunkId?: string; locator?: string; title: string; revision: string; releaseId: string | null };
   role: Role; draft_library?: string; published_library?: string; published_title?: string;
 }
 export interface Revision { revision: number; content_id: string; library: string; title: string; published_at: string | null }
@@ -209,7 +209,7 @@ export async function publishActivity(id: string, user: JwtUser, expected: numbe
       // may have revised the cards against a newer source than the original.
       const original = row.card_source, ref = checked.source;
       if (!original || ref.kind !== original.kind || ref.id !== original.id ||
-          (ref.kind === 'notebook' && ref.sourceId !== original.sourceId))
+          (ref.kind === 'notebook' && (ref.sourceId !== original.sourceId || ref.chunkId !== original.chunkId)))
         throw new StudioError(409, 'Check the original source for this activity.');
       const current = await readCardSource(row.space_id, user.id, ref, client);
       if (current.origin.revision !== checked.revision)

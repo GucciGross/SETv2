@@ -13,6 +13,7 @@ space = '10000000-0000-4000-8000-000000000001'
 course = '20000000-0000-4000-8000-000000000001'
 lesson = '30000000-0000-4000-8000-000000000001'
 game = '40000000-0000-4000-8000-000000000001'
+chunk = '50000000-0000-4000-8000-000000000001'
 api = f'/api/spaces/{space}'
 root = f'/app/space/{space}'
 studio = f'{root}/h5p/{game}?preview=1'
@@ -52,12 +53,20 @@ def exercise(browser, case, mobile):
                 {'requestId': game, 'state': 'completed', 'backgroundRun': True, 'searchIn': 'workspace',
                  'reply': 'Untrusted reply', 'results': {'tool': 'find_passages', 'hits': [
                      {'kind': 'page', 'id': lesson, 'changed': True},
-                     {'kind': 'notebook', 'id': course, 'sourceId': lesson,
+                     {'kind': 'notebook', 'id': course, 'sourceId': lesson, 'chunkId': chunk,
                       'title': 'Library', 'source': 'Return desk', 'excerpt': 'Untrusted excerpt'},
                  ]}},
             ]})
+        if url.path == '/api/sources/' + lesson + '/chunks':
+            return route.fulfill(json={'chunks': [dict(id=chunk, idx=0, heading='Returns', content='Use the blue tray.')]})
         if url.path == api + '/h5p/card-source':
-            assert editor and parse_qs(url.query) == {'kind': ['notebook'], 'id': [course], 'sourceId': [lesson]}
+            params = parse_qs(url.query)
+            if 'chunkId' in params:
+                assert editor and params == {'kind': ['notebook'], 'id': [course], 'sourceId': [lesson], 'chunkId': [chunk]}
+                return route.fulfill(json={'origin': {'title': 'Return desk', 'chunkId': chunk, 'revision': 'b' * 64},
+                                           'cards': [dict(question='Where?', answer='Use the blue tray.')],
+                                           'excerpt': 'Use the blue tray.'})
+            assert editor and params == {'kind': ['notebook'], 'id': [course], 'sourceId': [lesson]}
             return route.fulfill(json={'origin': {'title': 'Return desk', 'revision': 'a' * 64}, 'excerpt': steps,
                                        'cards': [{'question': 'Where?', 'answer': 'At the desk.'},
                                                  {'question': 'Count the loan _____.', 'answer': 'Count the loan kits.'}]})
@@ -126,8 +135,14 @@ def exercise(browser, case, mobile):
         offline = False
         retry.click()
         form = page.get_by_role('form', name='Make recall cards')
-        expect(form.get_by_role('combobox', name='Source', exact=True).get_by_role('option')).to_have_count(1)
-        expect(form.get_by_role('textbox', name='Answer 1', exact=True)).to_have_value('At the desk.')
+        picker = form.get_by_role('combobox', name='Source', exact=True)
+        expect(picker.get_by_role('option')).to_have_count(2)
+        answer = form.get_by_role('textbox', name='Answer 1', exact=True)
+        expect(answer).to_have_value('Use the blue tray.')
+        picker.select_option('1')
+        expect(answer).to_have_value('At the desk.')
+        picker.select_option('0')
+        expect(answer).to_have_value('Use the blue tray.')
         expect(form).not_to_contain_text('Untrusted')
         form.get_by_role('textbox', name='Answer 1', exact=True).fill('The main desk.')
         back = page.get_by_role('link', name='Back to agent work')
@@ -139,7 +154,20 @@ def exercise(browser, case, mobile):
         page.close()
         return
     if case.startswith('cards'):
-        page.goto(base + root + '/notebook/' + course, wait_until='domcontentloaded', timeout=60000)
+        page.goto(base + root + '/notebook/' + course + '?source=' + lesson + '&chunk=' + chunk,
+                  wait_until='domcontentloaded', timeout=60000)
+        expect(page.get_by_text('Linked passage', exact=True)).to_be_visible(timeout=60000)
+        expect(page.get_by_role('dialog')).to_have_count(0)
+        specific = page.get_by_role('button', name='Make recall cards from chunk 0', exact=True)
+        if editor:
+            specific.press('Enter')
+            expect(page.get_by_role('heading', name='Cards from this passage')).to_be_focused()
+            form = page.get_by_role('form', name='Make recall cards')
+            expect(form.get_by_label('Answer 1')).to_have_value('Use the blue tray.')
+            form.get_by_role('button', name='Cancel').click()
+            expect(specific).to_be_focused()
+        else:
+            expect(specific).to_have_count(0)
         page.get_by_role('button', name='Interactive', exact=True).press('Enter')
         create = page.get_by_role('button', name='Make recall cards')
         if not editor:
