@@ -1,21 +1,68 @@
 import XCTest
 
 final class ReleaseUITests: XCTestCase {
+  private var info: [String: Any] { Bundle(for: Self.self).infoDictionary ?? [:] }
+
+  private func fixture(_ action: String) async throws {
+    let origin = try XCTUnwrap(info["FixtureOrigin"] as? String)
+    let url = try XCTUnwrap(URL(string: origin + "/test/" + action))
+    let (_, response) = try await URLSession.shared.data(from: url)
+    XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+  }
+
+  @MainActor
+  @discardableResult
+  private func find(_ element: XCUIElement, line: UInt = #line) -> XCUIElement {
+    XCTAssertTrue(element.waitForExistence(timeout: 12), element.description, file: #filePath, line: line)
+    return element
+  }
+
+  @MainActor
+  func testExpoGoDemo() async throws {
+    guard let link = info["ExpoURL"] as? String else {
+      throw XCTSkip("Select the Expo Go preview on an iPhone simulator to run the demo.")
+    }
+    continueAfterFailure = false
+    let go = XCUIApplication(bundleIdentifier: "host.exp.Exponent")
+    go.open(try XCTUnwrap(URL(string: link)))
+    defer { go.terminate() }
+    let demo = go.buttons["Explore demo workspace"]
+    for _ in 0..<30 {
+      if demo.waitForExistence(timeout: 2) { break }
+      let onboarding = go.buttons["Continue"]
+      if onboarding.exists && onboarding.isHittable { onboarding.tap() }
+    }
+    find(demo).tap()
+    func lesson(_ label: String) -> XCUIElement {
+      find(go.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch)
+    }
+    lesson("Start lesson 1").tap()
+    find(go.buttons["Close"]).tap()
+    lesson("Start lesson 1").tap()
+    find(go.buttons["Complete demo lesson"]).tap()
+    lesson("Continue to lesson 2").tap()
+    find(go.buttons["Complete demo lesson"]).tap()
+    find(go.staticTexts["2 lessons completed"])
+    try await fixture("demo")
+
+    find(go.buttons["Create"]).tap()
+    find(go.textViews["Title"]).tap()
+    go.textViews["Title"].typeText("Boat house")
+    find(go.textViews["Page content"]).tap()
+    go.textViews["Page content"].typeText("Return both maps.")
+    find(go.buttons["Save page"]).tap()
+    find(go.staticTexts["Saved to Library."])
+    find(go.buttons["Activity"]).tap()
+    find(go.buttons.matching(NSPredicate(format: "label CONTAINS 'Boat house'")).firstMatch).tap()
+    find(go.staticTexts["Return both maps."])
+    try await fixture("demo-page")
+  }
+
   @MainActor
   func testWorkspace() async throws {
     continueAfterFailure = false
     let app = XCUIApplication()
-    let origin = try XCTUnwrap(Bundle(for: Self.self).object(forInfoDictionaryKey: "FixtureOrigin") as? String)
-    func fixture(_ action: String) async throws {
-      let url = try XCTUnwrap(URL(string: origin + "/test/" + action))
-      let (_, response) = try await URLSession.shared.data(from: url)
-      XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
-    }
-    @discardableResult
-    func find(_ element: XCUIElement, line: UInt = #line) -> XCUIElement {
-      XCTAssertTrue(element.waitForExistence(timeout: 12), element.description, file: #filePath, line: line)
-      return element
-    }
+    let origin = try XCTUnwrap(info["FixtureOrigin"] as? String)
     @discardableResult
     func button(_ label: String) -> XCUIElement {
       find(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch)

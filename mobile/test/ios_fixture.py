@@ -1,11 +1,47 @@
 """Loopback-only HTTPS workspace for the disposable iOS Simulator."""
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import plistlib
+import socket
 import ssl
 import subprocess
 import threading
+import time
+import urllib.request
+
+
+@contextmanager
+def preview(udid, family):
+    client = os.environ.get("SET_IOS_EXPO_GO")
+    if not client or family != "iPhone":
+        yield {}
+        return
+    subprocess.run(["xcrun", "simctl", "install", udid, client], check=True)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    url = f"127.0.0.1:{port}"
+    with subprocess.Popen(["node", "node_modules/expo/bin/cli", "start", "--go", "--localhost",
+                           "--port", str(port), "--max-workers", "1"]) as metro:
+        try:
+            for _ in range(60):
+                if metro.poll() is not None:
+                    raise SystemExit("Metro exited before Expo Go could open SET.")
+                try:
+                    with urllib.request.urlopen(f"http://{url}/status", timeout=2) as reply:
+                        if reply.read() == b"packager-status:running":
+                            break
+                except OSError:
+                    pass
+                time.sleep(1)
+            else:
+                raise SystemExit("Metro did not become ready on loopback.")
+            yield {"ExpoURL": "exp://" + url}
+        finally:
+            metro.terminate()
 
 
 class Workspace(BaseHTTPRequestHandler):
@@ -27,7 +63,7 @@ class Workspace(BaseHTTPRequestHandler):
                 state.offline = action == "offline"
             elif action == "viewer":
                 state.role = "viewer"
-            elif action in ("lesson", "writing", "restored", "finished"):
+            elif action in ("lesson", "writing", "restored", "finished", "demo", "demo-page"):
                 state.snapshot(action)
             else:
                 return self.send(404)
@@ -130,11 +166,15 @@ subjectAltName=IP:127.0.0.1
         server.snapshot = lambda label: subprocess.run(
             [*sim, "io", udid, "screenshot", output / f"{family}-{label}.png"], check=True)
         origin = f"https://127.0.0.1:{server.server_port}"
-        Path("ios/UITestInfo.plist").write_bytes(plistlib.dumps({"FixtureOrigin": origin}))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            test()
+            with preview(udid, family) as options:
+                info = {"FixtureOrigin": origin, **options}
+                Path("ios/UITestInfo.plist").write_bytes(plistlib.dumps(info))
+                test()
+                if options and not (output / f"{family}-demo-page.png").is_file():
+                    raise SystemExit("Expo Go did not reopen the saved demo page.")
             if (server.signins, server.progress, len(server.pages), server.role) != (1, 2, 3, "viewer"):
                 raise SystemExit("Expected one sign-in, two completions, one new page and a final viewer session.")
             print(f"PASS  {family} sign-in, changed lesson, offline restart, draft sync and viewer access")

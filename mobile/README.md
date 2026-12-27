@@ -16,6 +16,8 @@ Run the project checks on Linux or macOS with Python 3. `check:ios` generates a 
 
 For a hosted Mac, choose **Actions → iOS release checks → Run workflow** and select the branch and Xcode version. Check the commit in the run. Download **ios-screenshots** within seven days. The runner uses no signing credentials and keeps no archive.
 
+Select **Also test the SDK 59 Expo Go demo on iPhone** to open the project in Expo Go on the simulator. This check closes a lesson without recording progress, completes both lessons, saves a page and reopens it from Activity. It runs separately from the installed SET app.
+
 To run locally on a Mac, install Xcode, a compatible iOS simulator runtime and CocoaPods. Use a new output directory for each run.
 
 ```sh

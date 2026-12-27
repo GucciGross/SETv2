@@ -7,6 +7,10 @@ on:
         type: choice
         options: ['27', '26']
         default: '27'
+      expo_go:
+        description: Also test the SDK 59 Expo Go demo on iPhone
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -32,6 +36,15 @@ jobs:
           xcodebuild -version
           xcrun simctl list runtimes
           pod --version
+      - name: Prepare the Expo Go simulator client
+        if: inputs.expo_go
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 2 -o go.tar.gz https://github.com/expo/expo-go-releases/releases/download/Expo-Go-59.0.3/Expo-Go-59.0.3.tar.gz
+          echo "8c3ace2ab1d1573082a9676097c17d903bd8a809d55b6cf7172ea987f74bdff9  go.tar.gz" | shasum -a 256 -c -
+          mkdir ExpoGo.app
+          tar -xzf go.tar.gz -C ExpoGo.app
+          echo "SET_IOS_EXPO_GO=$RUNNER_TEMP/ExpoGo.app" >> "$GITHUB_ENV"
       - name: Test Release on iPhone and iPad
         working-directory: mobile
         run: python3 -u check-ios.py --simulators "$RUNNER_TEMP/set-ios"
