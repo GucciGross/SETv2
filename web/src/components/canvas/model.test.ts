@@ -1,10 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { colorStudy, fit, frameBox, intersects, pageCards, putItem, remove, reorder, zoom, type Snapshot } from './model';
+import { colorStudy, fit, frameBox, intersects, openSpot, pageCards, putItem, remove, reorder, zoom, type Snapshot } from './model';
 
 const empty: Snapshot = { version: 0, board: { format: 1, frames: [], objects: [], links: [] } };
 const pages = [{ id: 'a', title: 'Color', icon: null }, { id: 'b', title: 'Light', icon: null }];
 
 describe('canvas', () => {
+  it('wraps loose pages on phones without moving placed cards or obscuring them with new text', () => {
+    const cards = pageCards([...pages, { ...pages[0], id: 'c' }], empty, null, 2);
+    expect(cards[2].x).toBe(cards[0].x);
+    expect(cards[2].y).toBeGreaterThan(cards[0].y);
+    const box = { x: 20, y: 10, width: 320, height: 160 };
+    const placed = { ...box, ...openSpot(box, cards) };
+    expect(cards.some(card => intersects(placed, card))).toBe(false);
+    expect(openSpot(placed, cards)).toEqual({ x: placed.x, y: placed.y });
+    expect(cards[0].y).toBe(0);
+  });
+
   it('applies only legacy coordinates after the graph arrives and respects saved placements', () => {
     const legacy = JSON.stringify({ a: { x: 55, y: -20, kind: 'image', fileId: 'other' }, b: { x: '20%', y: null } });
     const [a, b] = pageCards(pages, empty, legacy);

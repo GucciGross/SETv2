@@ -56,7 +56,7 @@ function configure(model: EditorModel) {
 
 /** Reveal native errors including those in collapsed field groups; never hide a required field. */
 export function revealInvalidField(root: HTMLElement) {
-  const error = root.querySelector<HTMLElement>('.field.error, .h5p-errors:not(:empty), [aria-invalid="true"]');
+  const error = root.querySelector<HTMLElement>('.field.error, input.error, textarea.error, .h5p-errors:not(:empty), [aria-invalid="true"]');
   if (!error) return;
   let parent: HTMLElement | null = error;
   while (parent && parent !== root) {
@@ -67,11 +67,16 @@ export function revealInvalidField(root: HTMLElement) {
     }
     parent = parent.parentElement;
   }
-  error.scrollIntoView({ block: 'center' });
-  (error.matches('input,textarea,select,[contenteditable="true"]') ? error : error.querySelector<HTMLElement>('input,textarea,select,[contenteditable="true"]'))?.focus({ preventScroll: true });
+  const field = error.closest<HTMLElement>('.field') ?? error;
+  const controls = 'input:not([type="hidden"]),textarea,select,[contenteditable="true"]';
+  const target = error.matches(controls) ? error : Array.from(field.querySelectorAll<HTMLElement>(controls))
+    .find(control => control.getClientRects().length && !control.matches(':disabled'));
+  (target ?? field).scrollIntoView({ block: 'center' });
+  target?.focus({ preventScroll: true });
 }
 
-export async function mountNativeEditor(root: HTMLElement, model: EditorModel, signal: AbortSignal, onDirty: () => void, onError: (message: string) => void): Promise<NativeEditor> {
+export async function mountNativeEditor(root: HTMLElement, model: EditorModel, signal: AbortSignal,
+  onDirty: () => void, onError: (message: string) => void, onSelection: (selected: boolean) => void): Promise<NativeEditor> {
   // Serialize bootstrap so StrictMode/cancelled navigation cannot reconfigure a newer session.
   const prior = loading; let unlock!: () => void;
   loading = new Promise<void>(resolve => { unlock = resolve; });
@@ -126,7 +131,13 @@ export async function mountNativeEditor(root: HTMLElement, model: EditorModel, s
       const restore = () => { if (exited) return; exited = true; element.classList.remove('h5peditor-semi-fullscreen', 'set-h5p-native-fullscreen'); document.body.style.overflow = overflow; restoreVisibility(); document.removeEventListener('keyup', key); done?.(); focus?.focus(); exitFullscreen = undefined; };
       exitFullscreen = restore; document.addEventListener('keyup', key); after?.(); return restore;
     };
-    const changed = () => { if (!signal.aborted) onDirty(); };
+    const changed = (event: Event) => {
+      // Fields signal edits directly. Keep the pointer fallback for custom
+      // widgets such as drag handles that don't dispatch a change event.
+      if (event.type === 'pointerup' && event.target instanceof Element &&
+          event.target.closest('input, textarea, select, label, [contenteditable="true"]')) return;
+      if (!signal.aborted) onDirty();
+    };
     for (const name of ['input', 'change', 'pointerup']) root.addEventListener(name, changed, true);
     $(document).on('ajaxSend.setNativeH5p', (_e: any, xhr: any, options: any) => { if (String(options.url).startsWith(model.base)) requests.add(xhr); });
     $(document).on('ajaxComplete.setNativeH5p', (_e: any, xhr: any) => requests.delete(xhr));
@@ -255,8 +266,19 @@ export async function mountNativeEditor(root: HTMLElement, model: EditorModel, s
     try { selector = new E.LibrarySelector(model.libraries, model.parameters?.library, JSON.stringify(model.parameters?.params ?? {})); }
     finally { H.externalDispatcher.on = originalOn; }
     selector.appendTo($(root));
-    selector.$selector.attr('aria-label', 'Content type');
+    const type = selector.$selector[0] as HTMLSelectElement;
+    type.id ||= 'h5p-content-type';
+    const label = document.createElement('label');
+    label.htmlFor = type.id;
+    label.textContent = 'Content type';
+    label.className = 'set-h5p-label';
+    type.before(label);
+    const placeholder = type.querySelector('option[value="-"]');
+    if (placeholder) placeholder.textContent = 'Choose a content type';
     if (model.parameters?.library) selector.setLibrary(model.parameters.library);
+    const selected = () => onSelection(type.value !== '-' && !!type.value);
+    selected();
+    type.addEventListener('change', selected, { signal });
     tagPortals();
     signal.addEventListener('abort', destroy, { once: true });
     return {

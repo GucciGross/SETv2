@@ -1,10 +1,19 @@
 import { assignmentUrl, checkLabels, dueInfo, editionUrl, lessonUrl, localTime, pathUrl,
-  type ProcedureTask, type TaskList } from './learningCalendar';
+  type Assignment, type ProcedureTask, type TaskList } from './learningCalendar';
 
 export type AgendaItem = {
   id: string; title: string; kind: string; detail: string; action: string; url: string;
+  destination?: { title: string; verb: 'Start' | 'Resume' | 'Open' };
   brief?: true; when?: string; timeLabel?: string; late?: boolean; blocked?: boolean; progress?: [number, number];
 };
+
+export function lessonAction(path: Assignment): Pick<AgendaItem, 'action' | 'destination'> {
+  const verb = path.done ? 'Resume' : 'Start';
+  const title = path.nextPageTitle;
+  return title && title !== path.title
+    ? { action: verb + ' ' + title, destination: { verb, title } }
+    : { action: verb + ' lesson' };
+}
 
 function byTime(a: AgendaItem, b: AgendaItem) {
   if (!!a.blocked !== !!b.blocked) return a.blocked ? 1 : -1;
@@ -65,7 +74,7 @@ export function homeAgenda(space: string, list?: TaskList, procedures: Procedure
       timeLabel: date?.label, late: date?.overdue,
       detail: next ? p.total === 1 ? '1 lesson' : p.done + ' of ' + p.total + ' lessons complete'
         : 'No available lesson. Check the path for updates.',
-      action: next ? (p.done ? 'Resume ' : 'Start ') + (p.nextPageTitle || 'lesson') : 'View path',
+      ...(next ? lessonAction(p) : { action: 'View path' }),
       url: next ? lessonUrl(space,p.id,p.nextPageId!,p.nextIndex!) : pathUrl(space,p.id),
       progress: next ? [p.done,p.total] : undefined,
     });

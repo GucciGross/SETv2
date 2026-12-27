@@ -11,10 +11,12 @@ export default function H5PNativeEditor({ activity, onDirty, onSaved }: {
   const container = useRef<HTMLDivElement>(null), editor = useRef<NativeEditor>();
   const callbacks = useRef({ onDirty, onSaved }); callbacks.current = { onDirty, onSaved };
   const [error, setError] = useState(''), [ready, setReady] = useState(false), [saving, setSaving] = useState(false), [attempt, setAttempt] = useState(0);
+  const [selected, setSelected] = useState(false);
+  const [setupError, setSetupError] = useState(false);
   const sending = useRef(false), dirty = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
-    setReady(false); setError(''); dirty.current = false;
+    setReady(false); setSelected(false); setSetupError(false); setError(''); dirty.current = false;
     const setup = async () => {
       const launch = await api.post<{ url: string }>(activityApi(activity.id, '/launch'), { mode: 'edit' });
       if (controller.signal.aborted) return;
@@ -24,7 +26,10 @@ export default function H5PNativeEditor({ activity, onDirty, onSaved }: {
       const model = await response.json();
       if (!response.ok) throw new Error(model.error ?? 'H5P editor could not load.');
       if (controller.signal.aborted || !container.current) return;
-      const native = await mountNativeEditor(container.current, model as EditorModel, controller.signal, () => { dirty.current = true; callbacks.current.onDirty?.(true); }, setError);
+      const native = await mountNativeEditor(container.current, model as EditorModel, controller.signal, () => {
+        dirty.current = true;
+        callbacks.current.onDirty?.(true);
+      }, message => { setSetupError(true); setError(message); }, setSelected);
       if (controller.signal.aborted) native.destroy(); else { editor.current = native; setReady(true); }
     };
     void setup().catch(error => { if (!controller.signal.aborted) setError(error.message); });
@@ -32,6 +37,7 @@ export default function H5PNativeEditor({ activity, onDirty, onSaved }: {
   }, [activity.id, activity.draftRevision, attempt]);
   const save = async () => {
     if (sending.current || !editor.current) return;
+    setSetupError(false);
     try {
       const content = editor.current.read();
       sending.current = true; setSaving(true); setError('');
@@ -40,16 +46,30 @@ export default function H5PNativeEditor({ activity, onDirty, onSaved }: {
       // adopt a newer revision or mistake a media capability expiration for session logout.
       const result = await api.post<{ activity: H5PActivity }>(activityApi(activity.id, '/draft'), { ...content, expectedRevision: activity.draftRevision });
       dirty.current = false; callbacks.current.onDirty?.(false); callbacks.current.onSaved?.(result.activity);
-    } catch (reason: any) { setError(reason.message); }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Couldn’t confirm this draft. Check your connection and try again.');
+    }
     finally { sending.current = false; setSaving(false); if (container.current) container.current.inert = false; }
   };
   return <section aria-label="Native H5P editor" className="min-w-0">
-    <div className="flex flex-wrap gap-3 items-center mb-3">
-      <button type="button" className="set-btn-primary min-h-11" disabled={!ready || saving} onClick={() => void save()}>{saving ? 'Saving draft…' : 'Save draft'}</button>
-      <span role="status" className="text-sm text-set-dim">{error ? 'Authoring needs attention. Review the message below.' : ready ? 'All authoring fields are on this page. Drafts stay private until you publish.' : 'Loading authoring tools…'}</span>
+    <div className="sticky top-0 z-10 mb-2 bg-set-bg">
+      <div className="flex items-center justify-between gap-3 py-2">
+        <p role="status" className="text-sm text-set-dim">
+          {!ready ? error ? null : 'Loading authoring tools…' : 'Workspace editors can see drafts. Learners see the published version.'}
+        </p>
+        {ready && selected && <button type="button" className="set-btn-primary min-h-11 shrink-0" disabled={saving} onClick={save}>
+          {saving ? 'Saving draft…' : 'Save draft'}
+        </button>}
+      </div>
+      {error && <div className="flex flex-wrap items-center gap-x-3 pb-2 text-sm" role="alert">
+        <p className="min-w-40 flex-1 text-set-err [overflow-wrap:anywhere]">{error}</p>
+        {(!ready || setupError) && <button type="button" className="min-h-11 underline" onClick={() => {
+          if (dirty.current && !confirm('Reload the editor and discard unsaved changes?')) return;
+          callbacks.current.onDirty?.(false);
+          setAttempt(n => n + 1);
+        }}>Reload editor</button>}
+      </div>}
     </div>
-    {error && <div className="set-card p-3 mb-3 border-red-500/40 text-sm" role="alert"><p>{error}</p><button className="set-btn mt-2 min-h-11" onClick={() => { if (!dirty.current || confirm('Reload the editor and discard unsaved changes?')) { callbacks.current.onDirty?.(false); setAttempt(n => n + 1); } }}>Reload editor</button></div>}
-    <div className="set-h5p-native"><div ref={container} /></div>
-    {ready && <button type="button" className="set-btn-primary mt-4 min-h-11" disabled={saving} onClick={() => void save()}>Save draft</button>}
+    <div className="set-h5p-native" hidden={!ready}><div ref={container} /></div>
   </section>;
 }

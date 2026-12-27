@@ -217,7 +217,7 @@ function pageExtensions(readOnly: boolean) {
     TaskList,
     (readOnly ? ReaderTaskItem : TaskItem).configure({ nested: true }),
     ...(readOnly ? [WikiLink.configure({ readOnly })] : [
-      Placeholder.configure({ placeholder: 'Start writing… type / for blocks, [[ to link pages' }),
+      Placeholder.configure({ placeholder: 'Start writing or type / for blocks' }),
       WikiLink,
       ActiveBlock,
     ]),
@@ -238,7 +238,9 @@ function pageExtensions(readOnly: boolean) {
 
 // Keep writer shortcuts, uploads, autosave and the editable agent bridge unmounted for readers.
 function pageDocument(markdown: string, rich?: TNode) {
-  return rich?.type === 'doc' && Array.isArray(rich.content) ? rich : mdToDoc(markdown);
+  // A blank record has no blocks. ProseMirror needs a text block for a caret.
+  const doc = rich?.type === 'doc' && rich.content?.length ? rich : mdToDoc(markdown);
+  return doc.content?.length ? doc : { type: 'doc', content: [{ type: 'paragraph' }] };
 }
 
 function PageReader({ markdown, content: rich, onWikiClick, taskIndex }: Pick<EditorProps, 'markdown' | 'content' | 'onWikiClick' | 'taskIndex'>) {
@@ -279,7 +281,7 @@ function PageEditor({ markdown, content, taskIndex, onSave, onTyping, onWikiClic
     // turn ordinary Markdown into an unreproducible rich document.
     let rich: TNode | undefined = json;
     try {
-      if (doc.eq(doc.type.schema.nodeFromJSON(mdToDoc(md)))) rich = undefined;
+      if (doc.eq(doc.type.schema.nodeFromJSON(pageDocument(md)))) rich = undefined;
     } catch { /* A block outside the Markdown subset needs its full JSON. */ }
     lastSavedRef.current = { markdown: md, content: rich };
     onSave(md, rich);
@@ -326,7 +328,8 @@ function PageEditor({ markdown, content, taskIndex, onSave, onTyping, onWikiClic
     extensions: pageExtensions(false),
     content: pageDocument(markdown, content),
     editorProps: {
-      attributes: { role: 'textbox', 'aria-label': 'Page content', 'aria-multiline': 'true', 'aria-autocomplete': 'list' },
+      attributes: { role: 'textbox', 'aria-label': 'Page content', 'aria-multiline': 'true', 'aria-autocomplete': 'list',
+        'aria-placeholder': 'Start writing or type / for blocks' },
       handleClick: (_view, pos, event) => {
         const target = (event.target as HTMLElement).closest('.wikilink');
         if (target) {

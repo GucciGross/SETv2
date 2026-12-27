@@ -50,7 +50,7 @@ export async function activityRoutes(app: FastifyInstance) {
     const role = await requireSpace(req, reply, spaceId);
     if (!role) return;
     const rows = await q<{ date: string; events: number }>(
-      `SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS date, count(*)::int AS events
+      `SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date, count(*)::int AS events
        FROM activities a
        WHERE space_id = $1 AND created_at > now() - interval '372 days' AND ${visibleActivity(role === 'owner')}
        GROUP BY 1 ORDER BY 1`,
@@ -62,10 +62,10 @@ export async function activityRoutes(app: FastifyInstance) {
     const dayKey = (d: Date) => d.toISOString().slice(0, 10);
     let currentStreak = 0;
     const cursor = new Date();
-    if (!active.has(dayKey(cursor))) cursor.setDate(cursor.getDate() - 1);
+    if (!active.has(dayKey(cursor))) cursor.setUTCDate(cursor.getUTCDate() - 1);
     while (active.has(dayKey(cursor))) {
       currentStreak++;
-      cursor.setDate(cursor.getDate() - 1);
+      cursor.setUTCDate(cursor.getUTCDate() - 1);
     }
     let longestStreak = 0;
     let run = 0;
@@ -85,11 +85,13 @@ export async function activityRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     const role = await requireSpace(req, reply, spaceId);
     if (!role) return;
+    const { type } = req.query as { type?: string };
     const rows = await q(
       `SELECT a.type, a.payload, a.created_at, u.name AS actor_name, u.email AS actor_email
        FROM activities a JOIN users u ON u.id = a.user_id
-       WHERE a.space_id = $1 AND ${visibleActivity(role === 'owner')} ORDER BY a.created_at DESC LIMIT 5000`,
-      [spaceId]
+       WHERE a.space_id = $1 AND ($2::text IS NULL OR a.type = $2) AND ${visibleActivity(role === 'owner')}
+       ORDER BY a.created_at DESC LIMIT 5000`,
+      [spaceId, type || null]
     );
     const cell = (v: unknown) => {
       const s =

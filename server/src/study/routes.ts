@@ -4,7 +4,7 @@ import { mcpActor } from '../mcp/actor.js';
 import { delegatedUser, pairedBrowser } from '../lib/delegation.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { one, q } from '../db.js';
+import { one, pool, q } from '../db.js';
 import { requireResourceSpace, requireSpace, rid } from '../lib/http.js';
 import { generateDeck, sm2, createDeckRecord, studySource, StudySourceError } from './generate.js';
 import { computeMastery } from './mastery.js';
@@ -298,7 +298,7 @@ export async function studyRoutes(app: FastifyInstance) {
       [id, req.user!.id]
     );
     const attempts = await q(
-      `SELECT id, status, total_points, auto_score, final_score, late, started_at, submitted_at
+      `SELECT id, status, total_points, auto_score, final_score, late, started_at, submitted_at, deadline
        FROM quiz_attempts WHERE deck_id = $1 AND user_id = $2 ORDER BY started_at DESC`,
       [id, req.user!.id]
     );
@@ -328,61 +328,61 @@ export async function studyRoutes(app: FastifyInstance) {
     return { settings: next };
   });
 
-  /** Finalize an in-progress attempt from whatever answers are saved (used when a student starts fresh or abandons). */
-  const closeAttempt = async (attemptId: string, late: boolean) => {
-    const a = await one<any>(`SELECT * FROM quiz_attempts WHERE id = $1 FOR UPDATE`, [attemptId]);
-    if (!a || a.status !== 'in_progress') return;
-    const items = normalizeQuizItems(a.items_snapshot);
-    const graded = gradeAttempt(items, a.answers ?? {}, []);
-    await q(
-      `UPDATE quiz_attempts SET status = $2, total_points = $3, auto_score = $4,
-         final_score = CASE WHEN $5 THEN $6::numeric ELSE NULL END,
-         late = $7, submitted_at = now(), graded_at = CASE WHEN $5 THEN now() END
-       WHERE id = $1 AND status='in_progress' AND NOT ${retiredAttempt}`,
-      [attemptId, graded.complete ? 'graded' : 'submitted', graded.totalPoints, graded.autoScore, graded.complete, graded.finalScore, late]
-    );
-  };
-
   app.post('/decks/:id/attempts', async (req, reply) => {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'decks', id);
     if (!ctx) return;
-    const deck = await one<{ kind: string; items: any; settings: QuizSettings; practice: boolean }>(
-      `SELECT kind, items, settings, EXISTS(SELECT 1 FROM procedure_study_decks WHERE deck_id=$1) AS practice
-       FROM decks WHERE id = $1 AND ${availableDeck}`, [id]
-    );
-    if (!deck) return reply.code(409).send({ error: retiredMessage });
-    if (deck.kind !== 'quiz') return reply.code(400).send({ error: 'Not a quiz deck' });
-    if (deck.practice) return reply.code(409).send({ error: 'Use this procedure quiz for private practice only.' });
-
-    const settings = deck.settings ?? {};
-    if (settings.attemptLimit) {
-      const used = await one<{ n: number }>(
-        `SELECT count(*)::int AS n FROM quiz_attempts WHERE deck_id = $1 AND user_id = $2 AND status <> 'in_progress'`,
-        [id, req.user!.id]
+    const userId = req.user!.id;
+    const db = await pool.connect();
+    try {
+      // Serialize starts before counting attempts. Two tabs or a lost response
+      // must resume one snapshot with the same shuffled order and deadline.
+      await db.query('BEGIN');
+      const { rows: [deck] } = await db.query<{ kind: string; items: any; settings: QuizSettings; practice: boolean }>(
+        `SELECT kind, items, settings, EXISTS(SELECT 1 FROM procedure_study_decks WHERE deck_id=$1) AS practice
+         FROM decks WHERE id = $1 AND ${availableDeck} FOR UPDATE`, [id]
       );
-      if (used!.n >= settings.attemptLimit) {
-        return reply.code(403).send({ error: `Attempt limit reached (${settings.attemptLimit})` });
+      if (!deck || deck.kind !== 'quiz' || deck.practice) {
+        await db.query('ROLLBACK');
+        if (!deck) return reply.code(409).send({ error: retiredMessage });
+        if (deck.practice) return reply.code(409).send({ error: 'Use this procedure quiz for private practice only.' });
+        return reply.code(400).send({ error: 'Not a quiz deck' });
       }
-    }
-
-    // a previously abandoned attempt is finalized from its saved answers
-    const stale = await q<{ id: string }>(
-      `SELECT id FROM quiz_attempts WHERE deck_id = $1 AND user_id = $2 AND status = 'in_progress'`,
-      [id, req.user!.id]
-    );
-    for (const s of stale) await closeAttempt(s.id, true);
-
-    const items = buildAttemptItems(normalizeQuizItems(deck.items?.items ?? deck.items ?? []), settings);
-    const deadline = settings.timeLimitSec ? new Date(Date.now() + settings.timeLimitSec * 1000) : null;
-    const attempt = await one<any>(
-      `INSERT INTO quiz_attempts (deck_id, space_id, user_id, items_snapshot, deadline)
-       SELECT id,space_id,$3,$4,$5 FROM decks WHERE id=$1 AND space_id=$2 AND ${availableDeck}
-       RETURNING id, deadline, started_at`,
-      [id, ctx.spaceId, req.user!.id, JSON.stringify(items), deadline]
-    );
-    if (!attempt) return reply.code(409).send({ error: retiredMessage });
-    return { attempt: { ...attempt, items: stripAnswers(items) } };
+      const { rows: [open] } = await db.query(
+        `SELECT id, deadline, started_at, items_snapshot, answers FROM quiz_attempts
+         WHERE deck_id=$1 AND user_id=$2 AND status='in_progress' ORDER BY started_at DESC LIMIT 1 FOR UPDATE`,
+        [id, userId]
+      );
+      if (open) {
+        await db.query('COMMIT');
+        const { items_snapshot, ...attempt } = open;
+        return { attempt: { ...attempt, items: stripAnswers(normalizeQuizItems(items_snapshot)) } };
+      }
+      const settings = deck.settings ?? {};
+      if (settings.attemptLimit) {
+        const { rows: [used] } = await db.query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM quiz_attempts WHERE deck_id=$1 AND user_id=$2', [id, userId]
+        );
+        if (used.n >= settings.attemptLimit) {
+          await db.query('ROLLBACK');
+          return reply.code(403).send({ error: `Attempt limit reached (${settings.attemptLimit})` });
+        }
+      }
+      const items = buildAttemptItems(normalizeQuizItems(deck.items?.items ?? deck.items ?? []), settings);
+      const deadline = settings.timeLimitSec ? new Date(Date.now() + settings.timeLimitSec * 1000) : null;
+      const { rows: [attempt] } = await db.query(
+        `INSERT INTO quiz_attempts (deck_id, space_id, user_id, items_snapshot, deadline)
+         SELECT id,space_id,$3,$4,$5 FROM decks WHERE id=$1 AND space_id=$2 AND ${availableDeck}
+         RETURNING id, deadline, started_at`,
+        [id, ctx.spaceId, userId, JSON.stringify(items), deadline]
+      );
+      await db.query('COMMIT');
+      if (!attempt) return reply.code(409).send({ error: retiredMessage });
+      return { attempt: { ...attempt, items: stripAnswers(items) } };
+    } catch (error) {
+      await db.query('ROLLBACK');
+      throw error;
+    } finally { db.release(); }
   });
 
   app.get('/attempts/:id', async (req, reply) => {
@@ -431,7 +431,7 @@ export async function studyRoutes(app: FastifyInstance) {
       return reply.code(409).send({ error: 'Time is up', closed: true });
     }
     const saved = await one(`UPDATE quiz_attempts SET answers = $2 WHERE id = $1
-      AND NOT ${retiredAttempt} RETURNING id`, [id, JSON.stringify(body.answers)]);
+      AND status='in_progress' AND (deadline IS NULL OR deadline >= now()) AND NOT ${retiredAttempt} RETURNING id`, [id, JSON.stringify(body.answers)]);
     if (!saved) return reply.code(409).send({ error: retiredMessage });
     return { ok: true };
   });
@@ -452,7 +452,7 @@ export async function studyRoutes(app: FastifyInstance) {
       `UPDATE quiz_attempts SET status = $2, answers = $3, total_points = $4, auto_score = $5,
          final_score = CASE WHEN $6 THEN $7::numeric ELSE NULL END, late = $8, submitted_at = now(),
          graded_at = CASE WHEN $6 THEN now() END
-       WHERE id = $1 AND NOT ${retiredAttempt} RETURNING id`,
+       WHERE id = $1 AND status='in_progress' AND NOT ${retiredAttempt} RETURNING id`,
       [id, graded.complete ? 'graded' : 'submitted', JSON.stringify(answers), graded.totalPoints, graded.autoScore, graded.complete, graded.finalScore, late]
     );
     if (!submitted) return reply.code(409).send({ error: retiredMessage });
@@ -496,6 +496,10 @@ export async function studyRoutes(app: FastifyInstance) {
     if (!a) return reply.code(404).send({ error: 'Attempt not found' });
     if (a.status === 'in_progress') return reply.code(409).send({ error: 'Attempt not submitted yet' });
     const items = normalizeQuizItems(a.items_snapshot);
+    if (body.grades.some(g => items[g.index]?.type !== 'open') ||
+      new Set(body.grades.map(g => g.index)).size !== body.grades.length) {
+      return reply.code(400).send({ error: 'Provide at most one score for each written answer.' });
+    }
     const graded = gradeAttempt(items, a.answers ?? {}, body.grades);
     await q(
       `UPDATE quiz_attempts SET manual = $2, status = $3, final_score = $4::numeric, graded_at = now(), graded_by = $5 WHERE id = $1`,

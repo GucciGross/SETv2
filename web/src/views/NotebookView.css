@@ -1,0 +1,34 @@
+.notebook-sections {
+  display: flex;
+  gap: .25rem 1.5rem;
+  margin-top: .5rem;
+}
+.notebook-sections button {
+  border-bottom: 2px solid transparent;
+  padding-inline: .125rem;
+}
+.notebook-sections button[aria-pressed=true] { border-color: currentColor; }
+
+/* Fit the available space beside either version of the workspace rail. */
+.notebook-header { container-type: inline-size; }
+@container (max-width: 43rem) {
+  .notebook-sections {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .125rem;
+    margin-block: .25rem .5rem;
+  }
+  .notebook-sections button {
+    border: 0;
+    border-radius: .5rem;
+    text-transform: capitalize;
+  }
+  .notebook-sections button[aria-pressed=true] { background: rgb(var(--set-accent) / .1); }
+  .notebook-sections button span span { display: none; }
+}
+@container (max-width: 24rem) {
+  .notebook-sections svg { display: none; }
+}
+@media (forced-colors: active) {
+  .notebook-sections button[aria-pressed=true] { outline: 1px solid Highlight; }
+}

@@ -8,8 +8,10 @@ export type NotebookSummary = {
 type Subject = { id: string; title: string; color: string };
 export type NotebookList = { notebooks: NotebookSummary[] };
 export type SubjectList = { subjects: Subject[] };
+export type DatabaseList = { databases: { id: string; name: string; row_count: number | string }[] };
 type Catalog = {
   databaseCount?: number;
+  databases: ReturnType<typeof useApiResource<DatabaseList>>;
   refresh: () => void;
   notebooks: NotebookSummary[];
   allNotebooks: ReturnType<typeof useApiResource<NotebookList>>;

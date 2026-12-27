@@ -12,7 +12,7 @@ space = '10000000-0000-4000-8000-000000000001'
 pages = [{'id': 'intro', 'title': 'Orientation'}, {'id': 'lab', 'title': 'Lab checklist'}]
 assigned = {
     'id': 'course', 'space_id': space, 'title': 'First week', 'description': 'Introduction to the lab',
-    'items': [{'pageId': 'intro'}, {'pageId': 'lab'}], 'assignees': ['tester'],
+    'items': [{'pageId': 'intro'}, {'pageId': 'lab', 'recall': {'question': 'Where?', 'answer': 'Lab'}}], 'assignees': ['tester'],
     'due_date': '2025-01-02', 'done_indices': [0], 'can_edit_steps': False, 'has_activities': False,
 }
 other = {**assigned, 'id': 'other', 'title': 'Workshop', 'assignees': [], 'done_indices': []}
@@ -33,6 +33,7 @@ with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.environ.get('SET_BROWSER_EXECUTABLE'))
     errors, pending, progress, creations, edits, reads = [], {}, [], [], [], []
     assignments = []
+    progress_failures = []
 
     def transport(route):
         request = route.request
@@ -50,6 +51,8 @@ with sync_playwright() as p:
                     return
                 route.fulfill(json={'members': members})
             elif path == '/api/paths/course/progress/all':
+                if progress_failures:
+                    return route.fulfill(status=progress_failures.pop(0), json={'error': 'Unavailable'})
                 roster = assignments[-1]['assignees'] if len(assignments) >= 2 else assigned['assignees']
                 result = {'members': [
                     {'userId': m['id'], 'name': m['name'], 'done': 2 if m['name'].startswith('Pat') else int(m['id'] == 'tester'), 'total': 2}
@@ -141,6 +144,8 @@ with sync_playwright() as p:
     expect(step).to_have_attribute('aria-pressed', 'false')
     pending['step'].fulfill(status=503, json={'error': 'Try again'})
     expect(course.get_by_role('alert')).to_contain_text('Could not confirm progress')
+    practice = course.get_by_role('link', name='Practice this path', exact=True)
+    expect(practice).to_have_count(0)
     resume = course.get_by_role('link', name='Resume Lab checklist')
     expect(resume).to_have_attribute('href', f'/app/space/{space}/page/lab?path=course&step=1')
     step.click()
@@ -150,6 +155,7 @@ with sync_playwright() as p:
     expect(course).not_to_contain_text('Overdue')
     expect(course.get_by_role('alert')).to_have_count(0)
     expect(resume).to_have_count(0)
+    expect(practice).to_have_attribute('href', f'/app/space/{space}/practice?path=course')
     assert progress == [{'itemIndex': 1, 'pageId': 'lab', 'done': True}] * 2, progress
     assert not any(path.endswith(('/members', '/progress/all', '/paths/course', '/paths/other')) for path in reads), reads
     course.get_by_role('link', name='Lab checklist').click()
@@ -211,6 +217,19 @@ with sync_playwright() as p:
     # The path and team progress must continue to show the saved roster until PATCH succeeds.
     editor.set_viewport_size({'width': 320, 'height': 844})
     assign = locked.get_by_role('button', name='Assign (1)')
+    # Checking the saved roster should not open the editor or read the directory.
+    expect(locked.get_by_role('status')).to_contain_text('You · ')
+    locked.get_by_role('button', name='Team progress', exact=True).press('Enter')
+    report = locked.get_by_role('region', name='Team progress for First week')
+    expect(report).to_be_focused()
+    expect(report.get_by_role('heading', name='Team progress')).to_be_in_viewport()
+    expect(report.get_by_role('button', name='Close')).to_be_in_viewport()
+    expect(locked.get_by_role('button', name='Clone')).to_have_count(0)
+    expect(report.get_by_role('list', name='Learner progress')).to_contain_text('Test author')
+    assert not any(path.endswith('/members') for path in reads)
+    report.get_by_role('button', name='Close').press('Enter')
+    expect(locked).to_be_focused()
+    report_reads = reads.count('/api/paths/course/progress/all')
     with editor.expect_request('**/spaces/*/members'):
         assign.click()
     panel = locked.get_by_role('form', name='Assign First week')
@@ -257,6 +276,10 @@ with sync_playwright() as p:
     expect(panel.get_by_text('1 selected')).to_be_visible()
     find_member = panel.get_by_role('searchbox', name='Find a member')
     find_member.fill('RILEY@')
+    find_member.press('Enter')
+    expect(find_member).to_be_focused()
+    expect(save).to_be_enabled()
+    assert not assignments and reads.count('/api/paths/course/progress/all') == report_reads
     expect(panel.get_by_role('checkbox', name='Riley Learner')).to_be_checked()
     expect(panel.get_by_role('checkbox', name='Pat Learner')).to_have_count(0)
     find_member.fill(' LearNER ')
@@ -284,6 +307,7 @@ with sync_playwright() as p:
     check_width(editor)
     save.click()
     expect(panel).to_have_count(0)
+    expect(locked).to_be_focused()
     expect(locked.locator('time')).to_have_attribute('datetime', '2027-04-08')
     assert assignments == [{'assignees': [m['id'] for m in members[1:]], 'dueDate': '2027-04-08',
                             'expected': {'assignees': ['tester'], 'dueDate': assigned['due_date']}}] * 2, assignments
@@ -315,14 +339,40 @@ with sync_playwright() as p:
     expect(roster.get_by_role('button', name='No lessons completed (1)')).to_have_attribute('aria-pressed', 'true')
     expect(roster).not_to_contain_text('Pat Learner')
     assert len(assignments) == 2
+    refresh = roster.get_by_role('button', name='Refresh team progress')
+    progress_failures.append(503)
+    refresh.press('Enter')
+    expect(roster.get_by_role('alert')).to_contain_text('Could not refresh')
+    expect(roster).to_contain_text('Riley Learner')
+    refresh.click()
+    expect(roster.get_by_role('alert')).to_have_count(0)
+    expect(roster.get_by_role('button', name='No lessons completed (1)')).to_have_attribute('aria-pressed', 'true')
+    expect(author).to_be_checked()
+    # A second editor changed the roster while this form was open. Background
+    # updates must never change which version the unsaved selection was based on.
+    editor.evaluate("window.dispatchEvent(new Event('set:training-changed'))")
+    expect(assign).to_be_visible()
+    expect(locked.locator('time')).to_have_attribute('datetime', assigned['due_date'])
+    expect(due).to_have_value('2027-04-08')
+    expect(panel.get_by_text('3 selected')).to_be_visible()
     save.click()
     expect(panel.get_by_role('alert')).to_contain_text('This assignment changed')
     expect(save).to_be_disabled()
-    expect(locked.get_by_role('button', name='Assign (2)')).to_be_visible()
+    expect(assign).to_be_visible()
     assert assignments[2]['expected'] == {'assignees': [m['id'] for m in members[1:]], 'dueDate': '2027-04-08'}
     panel.get_by_role('button', name='Discard and reload').click()
     expect(panel).to_have_count(0)
     expect(assign).to_be_visible()
+    expect(locked).to_be_focused()
+    assign.click()
+    panel.get_by_text(re.compile('Team progress')).click()
+    expect(roster.get_by_role('list', name='Learner progress')).to_be_visible()
+    progress_failures.append(403)
+    refresh.click()
+    expect(panel.get_by_role('alert')).to_contain_text('Could not load team progress')
+    expect(panel.get_by_role('list', name='Learner progress')).to_have_count(0)
+    panel.get_by_role('button', name='Cancel').click()
+    expect(locked).to_be_focused()
 
     # Positions, including repeats and missing pages, must stay aligned.
     editor.set_viewport_size({'width': 1280, 'height': 844})

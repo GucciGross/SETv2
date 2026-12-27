@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { X, ArrowUpRight, Crosshair } from 'lucide-react';
-import { motion, useDragControls } from 'motion/react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { X, ArrowUpRight, Crosshair, FileText } from 'lucide-react';
+import { motion, useDragControls, useReducedMotion } from 'motion/react';
 import type { Clique } from '../../lib/graph/cliques';
 import type { GraphNode } from '../../lib/graph/types';
 
@@ -51,21 +51,24 @@ export default function NodeCard({
 }: NodeCardProps) {
   const isDesktop = useMinWidth(768);
   const dragControls = useDragControls();
+  const reduced = useReducedMotion();
+  const open = useRef<HTMLButtonElement>(null);
+  useEffect(() => { open.current?.focus({ preventScroll: true }); }, [node.id]);
 
   return (
     <div
       className={
         isDesktop
-          ? 'pointer-events-none absolute inset-y-0 right-0 z-20'
-          : 'pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center'
+          ? 'pointer-events-none absolute inset-y-0 right-0 z-40'
+          : 'pointer-events-none absolute inset-x-0 bottom-0 z-40 flex justify-center'
       }
     >
       <motion.div
-        data-node-sheet
+        data-node-sheet role="region" aria-label={node.title}
         initial={isDesktop ? { x: '100%' } : { y: '100%' }}
         animate={isDesktop ? { x: 0 } : { y: 0 }}
         exit={isDesktop ? { x: '100%' } : { y: '100%' }}
-        transition={{ type: 'spring', damping: 34, stiffness: 420 }}
+        transition={reduced ? { duration: 0 } : { type: 'spring', damping: 34, stiffness: 420 }}
         drag={isDesktop ? false : 'y'}
         dragListener={false}
         dragControls={dragControls}
@@ -77,7 +80,7 @@ export default function NodeCard({
         className={
           isDesktop
             ? 'pointer-events-auto flex h-full w-80 flex-col overflow-y-auto rounded-l-2xl border border-set-border border-r-0 bg-set-panel shadow-pop'
-            : 'pointer-events-auto max-h-[80dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl border border-set-border border-b-0 bg-set-panel shadow-pop'
+            : 'pointer-events-auto max-h-[min(80dvh,100%)] w-full overflow-y-auto overscroll-contain rounded-t-2xl border border-set-border border-b-0 bg-set-panel shadow-pop'
         }
       >
         {!isDesktop && (
@@ -94,29 +97,21 @@ export default function NodeCard({
           style={{ paddingBottom: isDesktop ? '1rem' : 'max(0.75rem, env(safe-area-inset-bottom))' }}
         >
           <div className="flex items-start gap-2.5">
-            <span className="text-xl leading-none">{node.icon || '📄'}</span>
+            <span className="mt-0.5 text-set-dim" aria-hidden>{node.icon || <FileText size={18} />}</span>
             <div className="min-w-0 flex-1">
               <h3 className="break-words text-[15px] font-medium leading-snug text-set-text">{node.title}</h3>
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                <span className="rounded-md border border-set-border bg-set-panel2 px-1.5 py-0.5 text-[10px] text-set-dim">
-                  Page
-                </span>
-                <span className="rounded-md border border-set-border bg-set-panel2 px-1.5 py-0.5 text-[10px] text-set-dim">
+                <span className="text-xs text-set-dim">
                   {node.deg ?? 0} {node.deg === 1 ? 'link' : 'links'}
                 </span>
                 {node.is_daily && (
-                  <span className="rounded-md border border-[rgba(251,191,36,0.35)] px-1.5 py-0.5 text-[10px] text-[#fbbf24]">
-                    daily note
+                  <span className="text-xs text-set-dim">
+                    Daily note
                   </span>
                 )}
                 {clique && (
                   <span
-                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px]"
-                    style={{
-                      border: `1px solid hsl(${clique.hue} 70% 50% / 0.35)`,
-                      background: `hsl(${clique.hue} 70% 50% / 0.08)`,
-                      color: `hsl(${clique.hue} 75% 68%)`,
-                    }}
+                    className="inline-flex items-center gap-1.5 text-xs text-set-dim"
                   >
                     <span
                       className="h-1.5 w-1.5 rounded-full"
@@ -129,7 +124,7 @@ export default function NodeCard({
               </div>
             </div>
             <button
-              className="-mt-1 -mr-1 rounded-lg p-1.5 text-set-dim hover:bg-set-panel2 hover:text-set-text"
+              className="-mt-2 -mr-2 grid size-11 place-items-center rounded-lg text-set-dim hover:bg-set-panel2 hover:text-set-text"
               onClick={onClose}
               aria-label="Close"
             >
@@ -138,7 +133,7 @@ export default function NodeCard({
           </div>
 
           {children}
-          <button className="set-btn-primary mt-3 w-full" onClick={() => onOpen(node.id)}>
+          <button ref={open} className="set-btn-primary mt-3 min-h-11 w-full" onClick={() => onOpen(node.id)}>
             <span className="inline-flex items-center gap-1.5">
               Open page <ArrowUpRight size={13} />
             </span>
@@ -146,7 +141,7 @@ export default function NodeCard({
 
           {neighbors.length > 0 && onFocusNeighborhood && (
             <button
-              className="mt-2 w-full rounded-lg border border-set-border px-3 py-2 text-xs text-set-dim transition-colors hover:bg-set-panel2 hover:text-set-text"
+              className="mt-2 min-h-11 w-full rounded-lg border border-set-border px-3 py-2 text-sm text-set-dim transition-colors hover:bg-set-panel2 hover:text-set-text"
               onClick={onFocusNeighborhood}
               title="Search for this page — the map keeps only its neighborhood"
             >
@@ -158,20 +153,20 @@ export default function NodeCard({
 
           {neighbors.length > 0 ? (
             <div className="mt-3">
-              <div className="mb-1 text-[10px] tracking-[0.15em] text-set-dim uppercase">
+              <div className="mb-1 text-sm font-medium text-set-dim">
                 Linked pages · {neighbors.length}
               </div>
               <ul className="max-h-44 space-y-0.5 overflow-y-auto">
                 {neighbors.map((n) => (
                   <li key={n.id}>
                     <button
-                      className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs text-set-dim hover:bg-set-panel2 hover:text-set-text"
+                      className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-set-dim hover:bg-set-panel2 hover:text-set-text"
                       onClick={() => onSelect(n.id)}
                       title={n.title}
                     >
-                      <span>{n.icon || '📄'}</span>
+                      <span aria-hidden>{n.icon || <FileText size={15} />}</span>
                       <span className="truncate">{n.title}</span>
-                      <span className="ml-auto shrink-0 text-[10px] text-set-dim opacity-70">
+                      <span aria-hidden className="ml-auto shrink-0 text-xs text-set-dim">
                         {n.deg ?? 0} ↗
                       </span>
                     </button>
@@ -180,7 +175,7 @@ export default function NodeCard({
               </ul>
             </div>
           ) : (
-            <p className="mt-3 text-[11px] leading-relaxed text-set-dim">
+            <p className="mt-3 text-sm leading-relaxed text-set-dim">
               No links yet — mention this page with{' '}
               <code className="rounded bg-set-panel2 px-1 py-0.5">[[{node.title}]]</code> anywhere to connect it.
             </p>

@@ -5,56 +5,78 @@ import { Link, useParams, useNavigate } from 'react-router-dom';
 import { lessonBody, ReviewedLesson } from '../components/TrainingPreview';
 import { editionUrl } from '../lib/learningPaths';
 import { useCurrentDeck } from '../lib/useCurrentDeck';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { InlineFlashcards } from '../components/A2UI';
 import AudioPlayer from '../components/AudioPlayer';
 import QuizPanel from '../components/QuizPanel';
-import { Package } from 'lucide-react';
+import type { Question } from '../lib/quiz';
+import { ArrowLeft, Package } from 'lucide-react';
 
 export default function StudyView() {
   const { deckId, spaceId } = useParams();
   const navigate = useNavigate();
-  const granted = useApp(s => s.spaces.find(item => item.id === spaceId)?.permissions?.includes('h5p'));
-  const role = useApp((state) => state.spaces.find((space) => space.id === spaceId)?.role);
-  const canEdit = role === 'owner' || role === 'editor' || !!granted;
+  const space = useApp(s => s.spaces.find(item => item.id === spaceId));
+  const editor = space?.role === 'owner' || space?.role === 'editor';
   const [h5pError, setH5pError] = useState('');
-  const [converting, setConverting] = useState(false);
-  const { deck, error, reload } = useCurrentDeck(deckId);
+  const [pending, setPending] = useState<'copy' | 'export' | null>(null);
+  const { deck, attempts, error, reload } = useCurrentDeck(deckId);
+  const root = '/app/space/' + spaceId;
 
-  if (error || (deck?.space_id && deck.space_id !== spaceId)) return <p role="alert" className="p-8">
-    <button type="button" className="set-btn mr-3 min-h-11" onClick={reload}>Retry</button>
-    This deck could not be opened. <Link className="underline" to={`/app/space/${spaceId}/tasks`}>Check My Tasks for your current assignment.</Link>
+  if ((error && (deck?.kind !== 'quiz' || deck.procedure)) || (deck?.space_id && deck.space_id !== spaceId)) return <p role="alert" className="p-8">
+    This deck could not be opened. <Link className="underline" to={root + '/tasks'}>Check My Tasks for your current assignment.</Link>
+    <button type="button" className="set-btn ml-3 min-h-11" onClick={reload}>Retry</button>
   </p>;
-  if (!deck) return <div className="p-8 text-set-dim">Loading deck…</div>;
+  if (!deck) return <div role="status" className="p-8 text-set-dim">Loading deck…</div>;
   const items = deck.items ?? {};
+  const questions = Array.isArray(items) ? items : items.items;
+  const convertible = deck.kind !== 'quiz' || !questions?.some((q: Question) => q.type === 'open');
+  const back = deck.notebook_id ? '/notebook/' + deck.notebook_id + '?tab=study' : deck.page_id ? '/page/' + deck.page_id : '/tasks';
 
-  const exportH5P = async () => {
-    const res = await fetch(`/api/decks/${deckId}/h5p`, { headers: { authorization: `Bearer ${localStorage.getItem('set_token')}` } });
-    if (!res.ok) {
-      setH5pError((await res.json()).error ?? 'H5P export failed.');
-      return;
-    }
-    const blob = await res.blob();
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${(deck.title || 'deck').replace(/[^\w.-]+/g, '_').slice(0, 60)}.h5p`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+  const h5p = async (action: 'copy' | 'export') => {
+    if (pending) return;
+    setPending(action);
+    setH5pError('');
+    const url = '/decks/' + deck.id + '/h5p';
+    try {
+      if (action === 'copy') {
+        const result = await api.post<{ activity: { id: string } }>(url + '/activity');
+        navigate(studioPath(spaceId!, result.activity.id));
+        return;
+      }
+      const res = await api.raw(url);
+      if (!res.ok) {
+        const reason = await res.json().catch(() => null);
+        setH5pError(reason?.error || 'Couldn’t export this deck. Please try again.');
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await res.blob());
+      a.download = (deck.title.replace(/[^\w.-]+/g, '_').slice(0, 60) || 'deck') + '.h5p';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (reason) {
+      setH5pError(reason instanceof ApiError ? reason.message : 'Couldn’t reach H5P Studio. Check your connection and try again.');
+    } finally { setPending(null); }
   };
 
   return (
-    <div className="set-view !max-w-[54rem]">
-      <div className="flex flex-wrap items-center gap-2 mb-6">
-        <h1 className="set-display text-3xl sm:text-4xl min-w-0 flex-1 basis-64">{deck.title}</h1>
-        {canEdit && <><button className="set-btn-primary text-xs" disabled={converting} onClick={async () => {
-          setConverting(true); setH5pError('');
-          try { const result = await api.post(`/decks/${deckId}/h5p/activity`); navigate(studioPath(spaceId!, result.activity.id)); }
-          catch (error: any) { setH5pError(error.message); } finally { setConverting(false); }
-        }}>{converting ? 'Creating practice copy…' : 'Open copy in H5P Studio'}</button>
-        <button className="set-btn text-xs flex items-center gap-1.5" onClick={() => void exportH5P().catch((error) => setH5pError(error.message))}>
-          <Package size={12} /> Export H5P
-        </button></>}
-      </div>
+    <div className="set-view !max-w-[54rem] [overflow-wrap:anywhere]">
+      <Link to={root + back} className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-set-dim hover:text-set-text">
+        <ArrowLeft size={15} aria-hidden/>{deck.notebook_id ? 'Notebook study' : deck.page_id ? 'Source page' : 'My Tasks'}
+      </Link>
+      <h1 className="set-display mb-5 text-3xl sm:text-4xl">{deck.title}</h1>
+      {error && <p role="alert" className="mb-3 text-sm text-set-err">
+        Couldn’t refresh this quiz. <button type="button" className="min-h-11 underline" onClick={reload}>Retry</button>
+      </p>}
+      {convertible && (editor || space?.permissions?.includes('h5p')) &&
+        <div className="mb-5 flex flex-wrap gap-2" aria-busy={!!pending}>
+          <button className="set-btn min-h-11 text-sm" disabled={!!pending} onClick={() => h5p('copy')}>
+            {pending === 'copy' ? 'Creating practice copy…' : 'Open copy in H5P Studio'}
+          </button>
+          {editor && <button className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5 text-sm" disabled={!!pending} onClick={() => h5p('export')}>
+            <Package size={15} aria-hidden/>{pending === 'export' ? 'Exporting…' : 'Export H5P'}
+          </button>}
+        </div>}
       {h5pError && <p role="alert" className="text-sm text-set-err mb-3">{h5pError}</p>}
       {deck.procedure && <p className="mb-5 text-sm text-set-dim">
         Approved source · <Link className="underline underline-offset-4"
@@ -62,8 +84,8 @@ export default function StudyView() {
           {deck.procedure.title} · Edition {deck.procedure.number}
         </Link>
       </p>}
-      {deck.kind === 'flashcards' && <InlineFlashcards key={deck.id} lessons={deck.procedure?.lessons} props={{ deckId: deck.id, title: deck.title, cards: items.cards ?? items }} />}
-      {deck.kind === 'quiz' && <QuizPanel key={deck.id} deckId={deck.id} />}
+      {deck.kind === 'flashcards' && <InlineFlashcards standalone key={deck.id} lessons={deck.procedure?.lessons} props={{ deckId: deck.id, title: deck.title, cards: items.cards ?? items }} />}
+      {deck.kind === 'quiz' && <QuizPanel key={deck.id} deck={deck} attempts={attempts} refresh={reload} />}
       {deck.kind === 'studyguide' && (
         <div className="set-card p-6">
           {deck.procedure?.lessons ? deck.procedure.lessons.map((l,i)=><section key={i}

@@ -21,6 +21,7 @@ it('keeps Home, the greeting and the milestone in agreement as work is completed
   expect(nextLearningTask('s', { ...empty, paths: [{ ...path, done: 0 }] }, [])?.destination)
     .toEqual({ verb: 'Start', title: 'Tour' });
   expect(botGreeting(focus, agenda, list, true, false)).toContain('One more lesson');
+  expect(botGreeting(focus, agenda, { ...list, practice: review }, true, false)).toContain('One more lesson');
   const completed = { ...list, paths: [{ ...path, done: 2 }] };
   expect(nextLearningTask('s', completed, [])).toMatchObject({ source: 'started', brief: true });
   const page = nextLearningTask('s', { ...completed, started: [] }, []);

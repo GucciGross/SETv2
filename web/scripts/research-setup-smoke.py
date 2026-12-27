@@ -1,5 +1,6 @@
 """Research preferences, destinations and report controls, with local fixtures only."""
 import os
+import re
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import expect, sync_playwright
@@ -47,6 +48,9 @@ def transport(route):
         return
     if url.path.endswith('/research/report'):
         return route.fulfill(json={'run': {'id': 'report', 'status': 'finished', 'question': question, 'canManage': True,
+                                         'report_md': '# Guide\n\n## Abstract\n\nRead the notes. [S1]\n\n## At work\n\n' + 'Check the log. [S1]\n\n' * 120,
+                                         'created_at': '2026-01-10', 'source_count': 1, 'style': 'study',
+                                         'sources': [{'id': 'one', 'ordinal': 1, 'uri': 'https://example.invalid/log', 'name': 'Log'}],
                                          'report_page_id': 'page', 'notebook_id': 'guide', 'audience': 'workspace'}})
     return route.fulfill(json={
         'user': {'id': 'test', 'name': 'Sam', 'email': 'sam@example.invalid', 'onboarding': {'welcomed': True}},
@@ -143,6 +147,16 @@ with sync_playwright() as pw:
         pending.pop().fulfill(status=503, json={})
         expect(main.get_by_role('alert')).to_contain_text('Couldn’t confirm quiz creation')
         expect(button('Create quiz')).to_be_enabled()
+        main.get_by_role('link', name='Read as paper').click()
+        paper = main.get_by_role('article')
+        expect(paper.locator('section').first.get_by_role('link', name='[1]')).to_have_attribute('href', '#research-references')
+        expect(paper.get_by_role('link', name='Log')).to_have_attribute('href', 'https://example.invalid/log')
+        capture(f'research-paper-{width}')
+        page.emulate_media(media='print')
+        expect(button('Print / PDF')).to_be_hidden()
+        assert paper.evaluate("a => a.closest('[data-scroll-root]').scrollHeight <= a.closest('[data-scroll-root]').clientHeight+1")
+        assert len(re.findall(rb'/Type\s*/Page\b', page.pdf(format='A4', print_background=True))) > 2
+        page.emulate_media(media='screen')
         mode['role'] = 'viewer'
         page.goto(root + '/research', wait_until='domcontentloaded')
         expect(main.get_by_text('No shared research yet.')).to_be_visible()

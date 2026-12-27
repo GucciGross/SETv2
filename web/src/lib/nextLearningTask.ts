@@ -1,8 +1,7 @@
-import { homeAgenda, type AgendaItem } from './homeAgenda';
+import { homeAgenda, lessonAction, type AgendaItem } from './homeAgenda';
 import { editionUrl, lessonUrl, pageTaskUrl, practiceUrl, type ProcedureTask, type TaskList } from './learningCalendar';
 
 export type Focus = AgendaItem & {
-  destination?: { title: string; verb: 'Start' | 'Resume' | 'Open' };
   source: 'required' | 'practice' | 'started' | 'page' | 'blocked' | 'upcoming' | 'missed';
 };
 type Agenda = ReturnType<typeof homeAgenda>;
@@ -16,12 +15,7 @@ export function chooseFocus(space: string, list: TaskList, agenda: Agenda, finis
   const completedCourse = finishedId && list.training?.find(c => c.editionId === finishedId);
   const next = required.find(item => !item.blocked && item.id !== finishedId &&
     (!completedCourse || item.url !== editionUrl(space, completedCourse.pathId, completedCourse.editionId)));
-  if (next) {
-    const path = list.paths?.find(p => p.id === next.id);
-    const action = path && path.title === path.nextPageTitle ? (path.done ? 'Resume lesson' : 'Start lesson') : next.action;
-    return { ...next, source: 'required', action, destination: path?.nextPageTitle && path.nextPageTitle !== path.title
-      ? { verb: path.done ? 'Resume' : 'Start', title: path.nextPageTitle } : undefined };
-  }
+  if (next) return { ...next, source: 'required' };
 
   const due = list.practice?.due;
   if (due && due > 0) return {
@@ -32,9 +26,7 @@ export function chooseFocus(space: string, list: TaskList, agenda: Agenda, finis
   if (started) return {
     source: 'started', brief: true, id: started.id, kind: 'At your own pace', title: started.title,
     progress: [started.done, started.total], detail: started.done + ' of ' + started.total + ' lessons complete',
-    destination: started.nextPageTitle && started.nextPageTitle !== started.title
-      ? { verb: 'Resume', title: started.nextPageTitle } : undefined,
-    action: 'Resume ' + (started.nextPageTitle && started.nextPageTitle !== started.title ? started.nextPageTitle : 'lesson'),
+    ...lessonAction(started),
     url: lessonUrl(space, started.id, started.nextPageId!, started.nextIndex!),
   };
   // Page checkboxes are shared, never evidence of a personal assignment.
@@ -75,11 +67,11 @@ export function botGreeting(focus: Focus | null, agenda: Agenda, list: TaskList,
       if (focus.late) return 'This assignment is overdue. You can still open it.';
       if (other > 0) return focus.when ? 'This assignment has the earliest deadline.'
         : 'You have ' + (other + 1) + ' assignments ready to start.';
-      if (list.practice?.due) return 'Start with your assignment. Practice can follow.';
       if (focus.progress?.[0]) {
         const left = focus.progress[1] - focus.progress[0];
         return left === 1 ? 'One more lesson in this assignment.' : left + ' lessons left in this assignment.';
       }
+      if (list.practice?.due) return 'Start with your assignment. Practice can follow.';
       return 'Here’s your next assignment.';
     case 'practice': return 'Your next review is ready.';
     case 'started': return 'Pick up where you left off.';

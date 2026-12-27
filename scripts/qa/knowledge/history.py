@@ -38,7 +38,7 @@ def revisions(t):
         title.fill("Front desk pickup")
         title.press("Enter")
     assert response.value.status == 200
-    tab.get_by_title("history", exact=True).click()
+    tab.get_by_role("button", name="Version history", exact=True).click()
     expect(tab.get_by_text("Renamed · Front desk pickup")).to_be_visible()
     tab.get_by_text("Document edited", exact=True).click()
     expect(tab.locator("section u").filter(has_text="green tray")).to_be_visible()
@@ -126,6 +126,7 @@ def files(t):
     versions = t.call(t.owner, path + "/revisions")["versions"]
     assert [x["file"]["id"] for x in versions] == [new["id"], file_id]
     tab = t.tab("/pages")
+    tab.get_by_role("button", name="Tools", exact=True).click()
     tab.get_by_text("Search files and recordings", exact=True).click()
     tab.get_by_role("button", name="History", exact=True).click()
     expect(tab.get_by_text("Current", exact=True)).to_be_visible()

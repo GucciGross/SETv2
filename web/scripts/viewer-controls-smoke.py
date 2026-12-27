@@ -50,8 +50,17 @@ with sync_playwright() as p:
 
         sidebar.get_by_role('button', name='Studio', exact=True).click()
         expect(sidebar.get_by_text('Orientation')).to_be_visible()
-        for action in ['Add subpage', 'Delete']:
-            expect(sidebar.get_by_title(action, exact=True)).to_have_count(editable)
+        tree = sidebar.get_by_role('list', name='Page tree')
+        expect(tree.get_by_role('link', name='Orientation')).to_be_visible()
+        actions = tree.get_by_role('button', name='Actions for Orientation')
+        expect(actions).to_have_count(editable)
+        if not viewer:
+            actions.press('Enter')
+            menu = page.get_by_role('dialog', name='Orientation')
+            for action in ['Add subpage', 'Move to trash', 'Duplicate page', 'Share page']:
+                expect(menu.get_by_role('button', name=action)).to_be_visible()
+            page.keyboard.press('Escape')
+            expect(actions).to_be_focused()
         expect(sidebar.get_by_text('Import .md')).to_have_count(editable)
         sidebar.get_by_role('button', name='Trash', exact=True).click()
         expect(page.get_by_text('Archived notes')).to_be_visible()
@@ -60,7 +69,7 @@ with sync_playwright() as p:
 
         sidebar.get_by_role('link', name='Pages', exact=True).click()
         main = page.locator('[data-scroll-root]')
-        row = main.get_by_role('button', name='Orientation')
+        row = main.get_by_role('link', name='Orientation')
         try:
             expect(row).to_be_visible()
         except AssertionError:
@@ -74,6 +83,9 @@ with sync_playwright() as p:
                 f'url: {page.url}\nscroll roots: {page.locator("[data-scroll-root]").count()}\n'
                 f'pageerrors: {errors}\nconsole (last 60): {console[-60:]}\n\n' + body.inner_text(timeout=2000))
             raise
+        tools = main.get_by_role('button', name='Tools', exact=True)
+        expect(tools).to_have_attribute('aria-expanded', 'false')
+        tools.press('Enter')
         expect(main.get_by_text('Import ZIP')).to_have_count(editable)
         expect(main.get_by_role('button', name='Memory', exact=True)).to_have_count(1)
         main.get_by_role('button', name='Memory', exact=True).click()

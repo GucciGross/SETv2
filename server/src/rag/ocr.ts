@@ -1,6 +1,15 @@
 import { one } from '../db.js';
 import { isCloud } from '../lib/cloud-access.js';
 
+export async function extractPdfText(buf: Buffer): Promise<string> {
+  const parse = (await import('pdf-parse')).default;
+  // PDF.js expects slice() to copy. A Buffer slice shares memory instead.
+  // Use a view of just this upload, even when it spans part of a larger buffer.
+  const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  // The pdf-parse type declaration only accepts Buffer.
+  return (await parse(bytes as Buffer)).text;
+}
+
 /**
  * OCR fallback for scanned PDFs via Firecrawl AnyDoc (`POST /v2/parse`).
  * The pipeline's local pdf-parse only reads embedded text layers; when a PDF
@@ -47,7 +56,7 @@ export async function extractPdfWithOcr(
   spaceId: string,
   buf: Buffer,
   filename: string,
-  localExtract: (b: Buffer) => Promise<string>
+  localExtract: (b: Buffer) => Promise<string> = extractPdfText
 ): Promise<{ text: string; ocr: boolean; scanned: boolean }> {
   let text = '';
   try {

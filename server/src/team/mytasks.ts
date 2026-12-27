@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { requireSpace } from '../lib/http.js';
-import { savePageContent } from '../pages/routes.js';
+import { editPage } from '../pages/history.js';
+import { inlineEdit, type InlinePage } from '../pages/inline-edit.js';
 import { listMyTasks, parsePageTasks } from './tasks.js';
 import { pendingTraining } from '../operations/training.js';
 import { getSurfaces } from '../surfaces.js';
@@ -43,14 +44,15 @@ export async function myTasksRoutes(app: FastifyInstance) {
       pageId: z.string().uuid(), index: z.number().int().min(0), checked: z.boolean(),
       revision: z.string().length(32).optional(), // older clients omit this
     }).parse(req.body);
-    const page = await one<{ markdown: string }>(
-      `SELECT markdown FROM pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL AND NOT is_template`,
+    const page = await one<InlinePage>(
+      `SELECT markdown, content, history_id FROM pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL AND NOT is_template`,
       [body.pageId, spaceId]
     );
     if (!page) return reply.code(404).send({ error: 'Page not found' });
     const conflict = () => reply.code(409).send({ error: 'Page changed. Refresh your tasks before trying again.' });
     const { markdown } = page;
-    const task = parsePageTasks(markdown).find(task => task.index === body.index);
+    const tasks = parsePageTasks(markdown);
+    const task = tasks.find(task => task.index === body.index);
     if (!task) return conflict();
     const withMark = (mark: string) => markdown.slice(0, task.markerOffset) + mark + markdown.slice(task.markerOffset + 1);
     const revision = revisionOf(markdown);
@@ -62,8 +64,9 @@ export async function myTasksRoutes(app: FastifyInstance) {
     }
     if (task.checked === body.checked) return { ok: true, revision };
     const updated = withMark(body.checked ? 'x' : ' ');
-    const saved = await savePageContent(body.pageId, spaceId, { markdown: updated, expectedMarkdown: markdown }, req.user!.id);
-    if (!saved) return conflict();
+    const content = inlineEdit(page, updated, { task: tasks.indexOf(task), checked: body.checked });
+    if (!content) return reply.code(422).send({ error: 'Open the page to change this task without losing formatting.' });
+    await editPage(spaceId, req.user!.id, body.pageId, { baseId: page.history_id, markdown: updated, content });
     return { ok: true, revision: revisionOf(updated) };
   });
 }

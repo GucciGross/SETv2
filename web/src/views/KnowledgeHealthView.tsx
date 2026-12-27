@@ -19,7 +19,7 @@ type Report = {
 const instructions = {
   links: 'Correct the link title or create the missing page.',
   titles: 'Compare the pages before renaming. Titles ignore case and spaces.',
-  sources: 'Open a notebook to retry indexing failed uploads.',
+  sources: 'Retry indexing saved text or add a readable copy.',
   age: 'Check older guidance before using it for training.',
 };
 
@@ -35,7 +35,11 @@ export default function KnowledgeHealthView() {
   const space = useApp(s => s.currentSpaceId === spaceId && s.spaces.find(item => item.id === spaceId));
   const editor = space && (space.role === 'owner' || space.role === 'editor' || space.permissions?.includes('pages'));
   if (!spaceId || !space) return null;
-  if (!editor) return <div className="set-view">Page editing access is required to review workspace knowledge.</div>;
+  if (!editor) return <div className="set-view">
+    <h1 className="set-display text-3xl">Knowledge health</h1>
+    <p role="status" className="my-4">Page editing access is required to review workspace knowledge.</p>
+    <Link className="set-btn inline-flex min-h-11 items-center" to={'/app/space/' + spaceId + '/pages'}>Pages</Link>
+  </div>;
   return <Review key={spaceId} spaceId={spaceId}/>;
 }
 
@@ -71,7 +75,9 @@ function Review({ spaceId }: { spaceId: string }) {
         {order.map(key => <button type="button" key={key} aria-pressed={key === category}
           className={'rounded-xl border p-3 text-left ' + (key === category ? 'border-set-accent bg-set-accent/5' : 'border-set-border hover:bg-set-panel2')}
           onClick={() => show(key)}>
-          <span className="block text-2xl font-semibold tabular-nums">{group(key)?.total ?? 0}</span>
+          <span className="block text-2xl font-semibold tabular-nums">{group(key)?.total ?? 0}
+            {key === 'sources' && <span className="ml-1 text-sm font-normal">{group(key)?.total === 1 ? 'notebook' : 'notebooks'}</span>}
+          </span>
           <span className="mt-1 block text-sm font-medium">{categories[key]}</span>
         </button>)}
       </div>
@@ -85,7 +91,7 @@ function Review({ spaceId }: { spaceId: string }) {
           </label>}
         </div>
         {items.length > 0 && <p className="mt-1 max-w-2xl text-sm text-set-dim">{instructions[category]}</p>}
-        <ul className="mt-4 divide-y divide-set-border border-y border-set-border">
+        <ul className="mt-4 divide-y divide-set-border border-y border-set-border empty:hidden">
           {items.map(item => <li key={item.id}>
             <Link className="group flex items-center gap-4 py-4" to={base + (category === 'sources' ? '/notebook/' : '/page/') + item.id}>
               <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">

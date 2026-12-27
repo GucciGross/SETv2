@@ -15,6 +15,8 @@ def exercise(browser, cloud):
                             color_scheme='dark', reduced_motion='reduce')
     page.route_web_socket('**/*', lambda socket: None)
     requests, errors, held, resets = [], [], [], []
+    meta = {'registrationOpen': True, 'privatePreview': False,
+            'deployment': {'edition': 'cloud' if cloud else 'self-hosted'}}
 
     def capture(state):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -30,8 +32,7 @@ def exercise(browser, cloud):
         if not url.path.startswith('/api/'):
             return route.continue_()
         if url.path == '/api/meta':
-            return route.fulfill(json={'registrationOpen': True, 'privatePreview': False,
-                                       'deployment': {'edition': 'cloud' if cloud else 'selfhost'}})
+            return route.fulfill(json=meta) if meta else route.abort()
         if url.path == '/api/auth/register':
             body = route.request.post_data_json
             requests.append(body)
@@ -49,17 +50,50 @@ def exercise(browser, cloud):
         return route.fulfill(json={})
 
     page.route('**/*', intercept)
-    page.goto(base + '/login?signup=1', wait_until='domcontentloaded')
     email, password = page.locator('#email'), page.locator('#password')
     submit = page.locator('button[type=submit]')
     if not cloud:
-        page.get_by_role('group', name='Account access').get_by_text('Create account', exact=True).first.click()
+        page.set_viewport_size({'width': 320, 'height': 740})
+        create = page.get_by_role('link', name='Create account', exact=True)
+        sign_in = page.get_by_role('link', name='Sign in', exact=True)
+        entry = page.locator('a[href^="/login"], a[href^="/private/login"], a[href="/app"]')
+        meta['privatePreview'] = True
+        page.goto(base)
+        expect(page.get_by_role('link', name='Self-host SET', exact=True).first).to_be_visible()
+        expect(entry).to_have_count(0)
+        meta['privatePreview'] = False
+        meta['registrationOpen'] = False
+        page.reload()
+        expect(sign_in).to_be_visible()
+        expect(create).to_have_count(0)
+        sign_in.press('Enter')
+        expect(password).to_have_attribute('autocomplete', 'current-password')
+        expect(page.get_by_role('group', name='Account access')).to_have_count(0)
+        page.evaluate("localStorage.setItem('set_token','test-session')")
+        page.goto(base)
+        expect(page.get_by_role('link', name='Open workspace')).to_have_attribute('href', '/app')
+        expect(create).to_have_count(0)
+        page.evaluate("localStorage.removeItem('set_token')")
+        meta['registrationOpen'] = True
+        saved = meta.copy()
+        meta.clear()
+        page.reload()
+        expect(page.get_by_role('alert')).to_contain_text('Couldn’t load')
+        expect(entry).to_have_count(0)
+        meta.update(saved)
+        page.get_by_role('button', name='Try again').click()
+        expect(sign_in).to_be_visible()
+        capture('community')
+        create.press('Enter')
         expect(password).to_be_visible()
         expect(password).to_have_attribute('autocomplete', 'new-password')
         expect(password).to_have_attribute('minlength', '8')
+        assert not errors
         page.close()
         return
 
+    page.goto(base, wait_until='domcontentloaded')
+    page.get_by_role('link', name='Create account', exact=True).click()
     expect(submit).to_have_text('Email me a setup link')
     expect(password).to_have_count(0)
     page.locator('#name').fill('Avery')
@@ -118,4 +152,4 @@ with sync_playwright() as p:
         for cloud in (True, False):
             exercise(browser, cloud)
         browser.close()
-        print('PASS', engine.name, 'Cloud signup feedback, custom domain, email setup and Community password')
+        print('PASS', engine.name, 'Community entry, private preview, retry, Cloud signup feedback, custom domain and email setup')

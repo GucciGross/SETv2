@@ -1,10 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import {
   forceCenter,
   forceCollide,
   forceLink,
   forceManyBody,
   forceSimulation,
+  forceX,
+  forceY,
   type Simulation,
 } from 'd3-force';
 import { Viewport, type EdgeHit } from '../../lib/graph/viewport';
@@ -108,6 +110,7 @@ export default function GraphCanvas({
   onOpen,
 }: GraphCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const instructions = useId();
   const miniRef = useRef<HTMLCanvasElement>(null);
   const simRef = useRef<Simulation<GraphNode, GraphEdge> | null>(null);
   const viewportRef = useRef<Viewport<GraphNode> | null>(null);
@@ -180,7 +183,13 @@ export default function GraphCanvas({
     prevByIdRef.current = new Map(data.nodes.map((n) => [n.id, n]));
 
     const centerForce = forceCenter<GraphNode>(canvas.clientWidth / 2, canvas.clientHeight / 2);
+    // Unlinked pages have no springs. Keep them near the map instead of
+    // letting their repulsion shrink every connected group on Fit.
+    const horizontal = forceX<GraphNode>();
+    const vertical = forceY<GraphNode>();
     const sim = forceSimulation<GraphNode>(data.nodes)
+      .force('horizontal', horizontal)
+      .force('vertical', vertical)
       .force('charge', forceManyBody<GraphNode>().strength(-160))
       .force('link', forceLink<GraphNode, GraphEdge>(data.edges).id((d) => d.id).distance(90).strength(0.35))
       .force('center', centerForce)
@@ -281,6 +290,7 @@ export default function GraphCanvas({
     };
 
     const draw = () => {
+      const light = document.documentElement.classList.contains('light');
       ctx.save();
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.scale(dpr, dpr);
@@ -318,9 +328,9 @@ export default function GraphCanvas({
         let alpha: number;
         if (incident) alpha = 0.9;
         else if (focus) alpha = 0.06;
-        else alpha = 0.22;
+        else alpha = light ? 0.58 : 0.38;
         ctx.globalAlpha = alpha;
-        ctx.strokeStyle = incident ? 'rgba(140,130,255,0.9)' : 'rgba(120,130,170,1)';
+        ctx.strokeStyle = incident ? (light ? '#b7460a' : '#ffad75') : (light ? '#687690' : '#8593b2');
         ctx.fillStyle = ctx.strokeStyle;
         ctx.lineWidth = incident ? 1.6 : 0.8;
 
@@ -352,6 +362,9 @@ export default function GraphCanvas({
       }
       ctx.globalAlpha = 1;
 
+      // Reserve screen space for readable labels. Keep the dots interactive
+      // when the map is too dense to print every title.
+      const labels: DOMRect[] = [];
       for (const n of data.nodes) {
         if (!vis.has(n.id) || !born(n) || n.x == null || n.y == null) continue;
         const r = radius(n);
@@ -365,7 +378,7 @@ export default function GraphCanvas({
         ctx.fillStyle = nodeFill(n, hovered, selected);
         ctx.fill();
         if (selected) {
-          ctx.strokeStyle = '#dee4f0';
+          ctx.strokeStyle = light ? '#253247' : '#dee4f0';
           ctx.lineWidth = 1.5 / k;
           ctx.beginPath();
           ctx.arc(n.x, n.y, r + 4 / k, 0, Math.PI * 2);
@@ -375,12 +388,24 @@ export default function GraphCanvas({
         // semantic zoom: at low magnification only label what matters
         const labeled = !dimmed && (k >= 0.7 || hovered || selected || (n.deg ?? 0) >= 4 || n.is_daily);
         if (labeled) {
-          ctx.font = `${11 / k}px sans-serif`;
-          ctx.fillStyle = hovered || selected ? '#ffffff' : '#c7cddc';
+          const offset = r + 15 / k;
+          const px = x + n.x * k, py = y + (n.y + offset) * k;
+          if (px < 0 || px > canvas.width / dpr || py < 12 || py > canvas.height / dpr - 4) continue;
+          ctx.font = `${hovered || selected ? 600 : 500} ${12 / k}px system-ui, sans-serif`;
+          ctx.fillStyle = light ? '#283347' : '#e1e4ec';
           ctx.textAlign = 'center';
           const label = (n.icon ? n.icon + ' ' : '') + n.title;
           const shown = label.length > 24 ? label.slice(0, 23) + '…' : label;
-          ctx.fillText(shown, n.x, n.y + r + 12);
+          const width = ctx.measureText(shown).width * k + 8;
+          const left = Math.max(0, Math.min(canvas.width / dpr - width, px - width / 2));
+          const labelX = (left + width / 2 - x) / k;
+          if (!hovered && !selected && labels.some(b => Math.abs(b.y - py) < 17 && b.left < left + width && b.right > left)) continue;
+          labels.push(new DOMRect(left, py, width, 17));
+          ctx.strokeStyle = light ? '#f6f7f9' : '#121316';
+          ctx.lineWidth = 3 / k;
+          ctx.lineJoin = 'round';
+          ctx.strokeText(shown, labelX, n.y + offset);
+          ctx.fillText(shown, labelX, n.y + offset);
         }
       }
       ctx.globalAlpha = 1;
@@ -408,10 +433,14 @@ export default function GraphCanvas({
     drawRef.current = draw;
 
     const resize = () => {
+      const { clientWidth: width, clientHeight: height } = canvas;
+      if (!width || !height) return;
       canvas.width = canvas.clientWidth * dpr;
       canvas.height = canvas.clientHeight * dpr;
-      centerForce.x(canvas.clientWidth / 2);
-      centerForce.y(canvas.clientHeight / 2);
+      centerForce.x(width / 2).y(height / 2);
+      horizontal.x(width / 2).strength(width < 560 ? 0.12 : 0.022);
+      vertical.y(height / 2).strength(height < 440 ? 0.12 : 0.032);
+      sim.alpha(Math.max(0.3, sim.alpha())).restart();
       draw();
     };
     const observer = new ResizeObserver(resize);
@@ -521,6 +550,24 @@ export default function GraphCanvas({
       onChange: () => draw(),
     });
     viewport.attach();
+    const pan = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const step = e.shiftKey ? 96 : 32;
+      const bounds = canvas.getBoundingClientRect();
+      switch (e.key) {
+        case 'ArrowLeft': viewport.transform.x += step; break;
+        case 'ArrowRight': viewport.transform.x -= step; break;
+        case 'ArrowUp': viewport.transform.y += step; break;
+        case 'ArrowDown': viewport.transform.y -= step; break;
+        case '=': case '+': case '-':
+          viewport.zoomAt(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2, e.key === '-' ? 1 / 1.2 : 1.2);
+          break;
+        default: return;
+      }
+      e.preventDefault();
+      draw();
+    };
+    canvas.addEventListener('keydown', pan);
     viewportRef.current = viewport;
 
     // minimap: click or drag to move the main camera there
@@ -570,7 +617,8 @@ export default function GraphCanvas({
     // Rebuilt here because it closes over the current dataset and viewport.
     let flightRaf = 0;
     const flyToIds = (ids: string[]) => {
-      const pts = data.nodes.filter((n) => ids.includes(n.id) && n.x != null && n.y != null);
+      const targets = new Set(ids);
+      const pts = data.nodes.filter((n) => targets.has(n.id) && n.x != null && n.y != null);
       if (pts.length === 0) return;
       const bounds = {
         minX: Math.min(...pts.map((n) => n.x!)),
@@ -579,7 +627,7 @@ export default function GraphCanvas({
         maxY: Math.max(...pts.map((n) => n.y!)),
       };
       const start = { ...viewport.transform };
-      viewport.fit(bounds); // reuse fit's math, then treat its result as the target
+      viewport.fit(bounds, canvas.clientWidth < 560 ? 36 : 80);
       if (viewport.transform.k > FLY_MAX_K) {
         // fit() clamps at MAX_K; for small targets land at a reading-friendly zoom
         const rect = canvas.getBoundingClientRect();
@@ -589,12 +637,13 @@ export default function GraphCanvas({
         viewport.transform.x = rect.width / 2 - cx * FLY_MAX_K;
         viewport.transform.y = rect.height / 2 - cy * FLY_MAX_K;
       }
+      cancelAnimationFrame(flightRaf);
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { draw(); return; }
       const target = { ...viewport.transform };
       Object.assign(viewport.transform, start);
       const t0 = performance.now();
       const dur = 550;
       const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-      cancelAnimationFrame(flightRaf);
       const step = (now: number) => {
         const p = Math.min(1, (now - t0) / dur);
         const e = ease(p);
@@ -623,6 +672,7 @@ export default function GraphCanvas({
       sim.stop();
       observer.disconnect();
       viewport.detach();
+      canvas.removeEventListener('keydown', pan);
       mini?.removeEventListener('pointerdown', onMiniDown);
       mini?.removeEventListener('pointermove', onMiniMove);
       mini?.removeEventListener('pointerup', onMiniUp);
@@ -668,14 +718,15 @@ export default function GraphCanvas({
     const sim = simRef.current;
     if (sim) sim.alpha(1).restart();
     const all = dataRef.current.nodes.map((n) => n.id);
-    window.setTimeout(() => flyFnRef.current(all), 900); // once the layout has spread again
+    const timer = window.setTimeout(() => flyFnRef.current(all), 900);
+    return () => window.clearTimeout(timer);
   }, [resetSignal, pinsKey]);
 
   // drive the ripple animation with its own rAF heartbeat — the sim's tick
   // loop is asleep once the layout settles, so nothing else would redraw
   const pulseKey = pulseIds.join(',');
   useEffect(() => {
-    if (!pulseIds.length) return;
+    if (!pulseIds.length || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const start = performance.now();
     pulseRef.current = { ids: new Set(pulseIds), start, end: start + 8000 };
     let raf = 0;
@@ -699,9 +750,11 @@ export default function GraphCanvas({
 
   return (
     <>
+      <span id={instructions} className="sr-only">Use the arrow keys to pan, plus and minus to zoom. Search the map to open a page.</span>
       <canvas
         ref={canvasRef}
-        className="h-full w-full cursor-grab active:cursor-grabbing"
+        tabIndex={0} aria-label="Page connections" aria-describedby={instructions}
+        className="block h-full w-full cursor-grab active:cursor-grabbing focus-visible:-outline-offset-2"
         style={{ touchAction: 'none' }}
       />
       <canvas

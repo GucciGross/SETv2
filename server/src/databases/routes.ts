@@ -125,8 +125,22 @@ export async function databaseRoutes(app: FastifyInstance) {
     const ctx = await requireResourceSpace(req, reply, 'databases', id, 'editor', 'databases');
     if (!ctx) return;
     const body = z
-      .object({ name: z.string().optional(), icon: z.string().optional(), schema: z.array(columnSchema).optional() })
+      .object({ name: z.string().optional(), icon: z.string().optional(), schema: z.array(columnSchema).optional(),
+        addColumn: columnSchema.extend({ id: z.string().uuid(), name: z.string().trim().min(1) }).optional() })
       .parse(req.body);
+    if (body.addColumn) {
+      if (body.schema || body.name !== undefined || body.icon !== undefined)
+        return reply.code(400).send({ error: 'Add one column at a time.' });
+      // Append on the server. Sending a stale copy of the entire schema can
+      // silently drop a column another editor just created.
+      const result = await one(`UPDATE databases SET schema = schema || $2::jsonb WHERE id = $1
+        AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(schema) c
+          WHERE c->>'id' = $3 OR lower(c->>'name') = lower($4)) RETURNING id`,
+        [id, JSON.stringify([body.addColumn]), body.addColumn.id, body.addColumn.name]);
+      if (!result) return reply.code(409).send({ error: 'A column with this name or ID already exists.' });
+      notify(ctx.spaceId, id);
+      return { ok: true };
+    }
     const sets: string[] = [];
     const vals: any[] = [id];
     if (body.name !== undefined) { vals.push(body.name); sets.push(`name = $${vals.length}`); }
@@ -539,6 +553,7 @@ export async function pathRoutes(app: FastifyInstance) {
     if (!path) return reply.code(404).send({ error: 'Path not found' });
     if (path.unchanged) return { ok: true };
     if (!path.saved) return reply.code(409).send({ error: 'This assignment changed. Refresh the roster before saving again.' });
+    bus.publish({ spaceId: ctx.spaceId, type: 'training_changed', payload: {} });
     for (const uid of path.recipients) {
       void notifyUser(uid, {
         title: `${req.user!.name} assigned you a learning path`,

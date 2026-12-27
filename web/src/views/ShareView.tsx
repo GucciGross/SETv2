@@ -1,58 +1,37 @@
-import { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { marked } from 'marked';
-import { Compass } from 'lucide-react';
-import { api } from '../lib/api';
+import { Link, useParams } from 'react-router-dom';
+import { ApiError } from '../lib/api';
+import { useApiResource } from '../lib/useApiResource';
+import SetMark, { SetWordmark } from '../components/SetMark';
+import { sharedPageBody } from '../components/TrainingPreview';
 
-/**
- * Public read-only page for a share link — no account required.
- * Renders exactly the title + markdown the server returns for the token.
- */
-
-const md = (s: string) => ({ __html: marked.parse(s ?? '', { async: false }) as string });
+type SharedPage = { title: string; icon?: string; markdown?: string; updated_at: string };
 
 export default function ShareView() {
   const { token } = useParams();
-  const [page, setPage] = useState<any>(null);
-  const [error, setError] = useState('');
+  const { data, error, reload } = useApiResource<{ page: SharedPage }>(token ? '/share/' + encodeURIComponent(token) : null);
+  const unavailable = error instanceof ApiError && [403, 404, 410].includes(error.status);
+  const page = data?.page;
 
-  useEffect(() => {
-    if (!token) return;
-    api.get(`/share/${token}`)
-      .then((r) => setPage(r.page))
-      .catch((e) => setError(e.message));
-  }, [token]);
-
-  if (error) {
-    return (
-      <div className="h-screen flex flex-col items-center justify-center gap-3 text-center p-6">
-        <Compass size={40} className="text-set-accent" strokeWidth={1.5} />
-        <h1 className="text-xl font-semibold text-set-text">This link isn't available</h1>
-        <p className="text-sm text-set-dim max-w-xs">{error}</p>
-      </div>
-    );
-  }
-  if (!page) return <div className="h-screen flex items-center justify-center text-set-dim">Loading…</div>;
-
-  return (
-    <div className="min-h-screen bg-set-bg">
-      <div className="max-w-3xl mx-auto px-4 sm:px-8 py-10">
-        <div className="flex items-start gap-3 mb-6">
-          <span className="text-4xl">{page.icon ?? ''}</span>
-          <div className="flex-1">
-            <h1 className="set-display text-4xl sm:text-5xl break-words">{page.title}</h1>
-            <div className="text-xs text-set-dim mt-1">
-              shared read-only · updated {new Date(page.updated_at).toLocaleDateString()}
-            </div>
-          </div>
-        </div>
-        <div className="set-card p-6">
-          <div className="prose-set max-w-none" dangerouslySetInnerHTML={md(page.markdown)} />
-        </div>
-        <div className="text-center mt-8 text-xs text-set-dim">
-          Published with <Link to="/" className="text-set-accent hover:underline">SET</Link> — the Knowledge + Learning OS
-        </div>
-      </div>
-    </div>
-  );
+  return <main className="mx-auto max-w-[46rem] px-5 pb-16 pt-6 [overflow-wrap:anywhere] sm:px-8 sm:pt-10">
+    <header className="mb-8 flex items-center justify-between gap-3 border-b border-set-border pb-4 sm:mb-12">
+      <Link to="/" aria-label="SET" className="inline-flex min-h-11 items-center gap-2">
+        <SetMark size={28}/><SetWordmark height={16}/>
+      </Link>
+      <span className="text-sm text-set-dim">Read only</span>
+    </header>
+    {error ? <section role="alert">
+      <h1 className="set-display text-3xl">{unavailable ? 'This link is no longer available' : 'Couldn’t load the shared page'}</h1>
+      {unavailable ? <p className="mt-3 text-set-dim">Ask the person who shared this page for a new link.</p> :
+        <button type="button" className="set-btn mt-5 min-h-11" onClick={reload}>Retry</button>}
+    </section> : !page ? <p className="text-set-dim" role="status">Loading shared page…</p> :
+      <article>
+        <h1 className="set-display text-4xl sm:text-5xl">
+          {page.icon && <span aria-hidden className="mr-3">{page.icon}</span>}{page.title || 'Untitled'}
+        </h1>
+        <p className="mb-8 mt-3 text-sm text-set-dim">Updated <time dateTime={page.updated_at}>
+          {new Date(page.updated_at).toLocaleDateString(undefined, { dateStyle: 'long' })}
+        </time></p>
+        <div className="prose-set max-w-none text-base leading-relaxed">{sharedPageBody(page.markdown ?? '')}</div>
+      </article>}
+  </main>;
 }

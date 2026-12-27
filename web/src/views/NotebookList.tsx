@@ -10,12 +10,8 @@ export default function NotebookList() {
   if (search.get('teach') === '1') return <SkillLabView key={spaceId} />;
   return <div className="set-view !max-w-[64rem]">
     <NotebookCollection key={userId + '/' + spaceId} />
-    <section className="mt-8 flex flex-wrap items-center justify-between gap-3">
-      <div className="min-w-0 flex-1 basis-80">
-        <h2 className="font-semibold">Agent skills</h2>
-        <p className="mt-1 text-sm leading-relaxed text-set-dim">Create and review Codex skills from notebook sources.</p>
-      </div>
-      <Link className="set-btn inline-flex min-h-11 items-center" to="?teach=1">Teach AI</Link>
-    </section>
+    <Link className="mt-4 inline-flex min-h-11 items-center text-sm font-medium text-set-accent hover:underline" to="?teach=1">
+      Teach AI
+    </Link>
   </div>;
 }

@@ -6,6 +6,7 @@ import { config } from '../config.js';
 import { saveAttachment } from '../files/attachments.js';
 import { bus } from '../lib/events.js';
 import { ingestSource } from '../rag/search.js';
+import { extractPdfText } from '../rag/ocr.js';
 import { getProvider, ensureBootstrapProvider } from '../llm/router.js';
 
 const HF = 'https://huggingface.co';
@@ -75,7 +76,7 @@ export async function importModel(spaceId: string, name: string, ext: string, bu
   const stored = `${crypto.randomUUID()}${ext}`;
   fs.writeFileSync(path.join(dir, stored), buf);
   const kind =
-    ext === '.urdf' ? 'urdf' : ext === '.step' || ext === '.stp' ? 'step' : ['.stl', 'obj'].includes(ext.slice(1)) ? ext.slice(1) : 'gltf';
+    ext === '.urdf' ? 'urdf' : ext === '.step' || ext === '.stp' ? 'step' : ['.stl', '.obj'].includes(ext) ? ext.slice(1) : 'gltf';
   let parts: any = [];
   if (kind === 'urdf') {
     const { parseUrdf } = await import('../models3d/routes.js');
@@ -105,6 +106,23 @@ export async function importNotebookSource(
   buf: Buffer,
   notebookId?: string
 ) {
+  // Read the document before creating a destination. Invalid files must
+  // not leave empty notebooks behind.
+  let text = '';
+  let kind = 'txt';
+  if (PDF_EXT.includes(ext)) {
+    text = await extractPdfText(buf);
+    kind = 'pdf';
+  } else if (ext === '.parquet') {
+    text = await parquetToMarkdown(buf);
+  } else if (ext === '.json') {
+    text = jsonToMarkdown(JSON.parse(buf.toString('utf8')));
+  } else {
+    text = buf.toString('utf8');
+    kind = ext === '.md' || ext === '.markdown' ? 'md' : 'txt';
+  }
+  text = text.slice(0, 2_000_000);
+
   let nbId = notebookId;
   if (nbId) {
     const nb = await one<any>(`SELECT id FROM notebooks WHERE id = $1 AND space_id = $2`, [nbId, spaceId]);
@@ -126,22 +144,6 @@ export async function importNotebookSource(
       nbId = nb!.id;
     }
   }
-
-  let text = '';
-  let kind = 'txt';
-  if (PDF_EXT.includes(ext)) {
-    const pdfParse = (await import('pdf-parse')).default as any;
-    text = await pdfParse(buf);
-    kind = 'pdf';
-  } else if (ext === '.parquet') {
-    text = await parquetToMarkdown(buf);
-  } else if (ext === '.json') {
-    text = jsonToMarkdown(JSON.parse(buf.toString('utf8')));
-  } else {
-    text = buf.toString('utf8');
-    kind = ext === '.md' || ext === '.markdown' ? 'md' : 'txt';
-  }
-  text = text.slice(0, 2_000_000);
 
   const source = await one<any>(
     `INSERT INTO sources (notebook_id, kind, name, text_content, status, meta) VALUES ($1, $2, $3, $4, 'pending', $5) RETURNING id`,

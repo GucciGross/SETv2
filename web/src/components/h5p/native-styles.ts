@@ -3,6 +3,11 @@
  * are tagged. React/Copilot/SET style elements are never adopted or rewritten.
  */
 export const nativeScope = '@scope (.set-h5p-native, .set-h5p-native-portal)';
+export function scopeEditorCSS(css: string) {
+  // CKEditor declares its toolbar dimensions and colors on :root. Inside
+  // @scope the document root is out of reach, so define them on the editor.
+  return `${nativeScope} {\n${css.replace(/:root(?=\s*\{)/g, ':scope')}\n}`;
+}
 let installed = false;
 export function installNativeStyleScope() {
   if (installed) return;
@@ -18,7 +23,7 @@ export function installNativeStyleScope() {
     const style = node instanceof HTMLStyleElement ? node : node?.parentElement;
     if (!(style instanceof HTMLStyleElement) || style.dataset.setH5pNativeStyle !== 'true') return;
     const css = style.textContent ?? '';
-    if (css.trim() && !css.startsWith(nativeScope)) style.textContent = `${nativeScope} {\n${css}\n}`;
+    if (css.trim() && !css.startsWith(nativeScope)) style.textContent = scopeEditorCSS(css);
   };
   const append = head.appendChild, insert = head.insertBefore;
   head.appendChild = function<T extends Node>(node: T): T { mark(node); const result = append.call(this, node) as T; scope(node); return result; };

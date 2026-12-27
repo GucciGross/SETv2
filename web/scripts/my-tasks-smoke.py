@@ -212,6 +212,8 @@ with sync_playwright() as p:
     expect(complete).to_have_count(0)
     resume = editor.get_by_role('link', name='Resume Lab notes')
     expect(resume).to_have_attribute('href', f'{workspace}/page/{page_id}?path=course&step=1')
+    meter = editor.get_by_role('progressbar', name=assignment['title'])
+    expect(meter).to_have_attribute('aria-valuetext', '1 of 2 lessons complete')
     resume.click()
     expect(editor.locator('[data-fixture-route]')).to_contain_text(f'/page/{page_id}')
     editor.evaluate("window.controlsFixture.nextRun = 'my-tasks'")
@@ -401,8 +403,14 @@ with sync_playwright() as p:
     dashboard.route('**/mytasks', lambda route: route.fulfill(json={
         'paths': [{**assignment, 'done': 2, 'nextPageId': None, 'nextIndex': None, 'nextPageTitle': None}],
         'tasks': [], 'completedToday': 0}))
+    dashboard.route('**/procedure-tasks', lambda r: r.fulfill(status=503, json={'error': 'Unavailable'}))
     dashboard.goto(fixture.replace('tasks=1', 'dashboard=1&viewer=1'), wait_until='domcontentloaded')
     completed_work = dashboard.get_by_role('link', name='View completed assignments')
+    expect(dashboard.get_by_text('Some required work may be missing.', exact=False)).to_be_visible()
+    expect(dashboard.get_by_role('heading', name='Required work complete')).to_have_count(0)
+    expect(completed_work).to_have_count(0)
+    dashboard.route('**/procedure-tasks', lambda r: r.fulfill(json={'tasks': []}))
+    dashboard.get_by_role('button', name='Retry', exact=True).click()
     expect(completed_work).to_have_attribute('href', workspace + '/tasks')
     completed_work.click()
     expect(dashboard.locator('[data-fixture-route]')).to_have_text(workspace + '/tasks')

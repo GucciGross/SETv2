@@ -18,7 +18,7 @@ interface Progress {
   onboarding?: { checklistHidden?: boolean };
 }
 
-export default function Checklist({ spaceId, role }: { spaceId: string; role?: string }) {
+export default function Checklist({ spaceId, role, expanded = false }: { spaceId: string; role?: string; expanded?: boolean }) {
   const user = useApp(s => s.user);
   const enabled = !!user && !user.onboarding?.checklistHidden && (role === 'owner' || role === 'editor');
   const { data, loading, reload } = useApiResource<Progress>(enabled ? `/users/onboarding?spaceId=${spaceId}` : null);
@@ -74,7 +74,7 @@ export default function Checklist({ spaceId, role }: { spaceId: string; role?: s
   if ((!data && loading) || meta.loading) return null;
   if (!items.length) return <div data-tour="checklist">{actions}</div>;
 
-  return <details data-tour="checklist" className="group">
+  return <details data-tour="checklist" className="group" open={expanded}>
     <summary className="flex min-h-11 cursor-pointer list-none select-none items-center gap-2 text-sm">
       <span className="font-medium">Getting started</span>
       <span aria-hidden className="ml-auto h-1 w-16 overflow-hidden rounded-full bg-set-panel2">

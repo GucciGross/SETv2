@@ -1,0 +1,39 @@
+.db-workspace { container-type: inline-size; }
+.db-grid { border-block: 1px solid rgb(var(--set-border)); }
+.db-grid :is(th, td) { border-bottom: 1px solid rgb(var(--set-border)); }
+.db-grid td:not(:first-child) { min-width: 9rem; }
+.db-grid td:nth-child(2) { min-width: 15rem; }
+.db-input {
+  min-height: 44px;
+  padding-inline: .5rem;
+  min-width: 0;
+  width: 100%;
+  border-radius: .375rem;
+  background-color: transparent;
+}
+.db-input:where(:hover, :focus), .db-input option { background-color: rgb(var(--set-panel)); }
+.db-input:focus-visible { outline-offset: -2px; }
+.db-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr));
+  gap: .75rem;
+  align-items: start;
+}
+.db-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .25rem; }
+.db-day {
+  display: flex;
+  flex-direction: column;
+  gap: .375rem;
+  min-height: 5.25rem;
+  border-top: 1px solid rgb(var(--set-border));
+  padding: .375rem .125rem;
+}
+.db-compact, .db-day time span, .db-empty-month { display: none; }
+@container (max-width: 40rem) {
+  .db-grid, .db-month [aria-hidden=true], .db-month .db-vacant { display: none; }
+  .db-compact, .db-month, .db-empty-month { display: block; }
+  .db-day { flex-direction: row; align-items: baseline; min-height: auto; }
+  .db-day time { width: 3.75rem; }
+  .db-day time span { display: inline; }
+  .db-day button { min-height: 44px; font-size: .875rem; }
+}

@@ -21,6 +21,7 @@ function sourceSummary(s: Record<string, unknown>) {
   return {
     id: s.id, name: s.name, kind: s.kind, status: s.status, mime: s.mime,
     size_bytes: s.size_bytes, created_at: s.created_at, chunk_count: s.chunk_count,
+    ...(typeof s.retryable === 'boolean' && { retryable: s.retryable }),
   };
 }
 
@@ -65,7 +66,8 @@ export const knowledgeActions: Action[] = [
   { name: 'list_trashed_pages', title: 'List pages in trash', method: 'GET', path: '/spaces/:spaceId/trash' },
   {
     name: 'restore_trashed_page', title: 'Restore a page from trash', method: 'POST', path: '/pages/:id/restore',
-    write: true, description: 'Use an ID from list_trashed_pages. The restored page appears at the top level.',
+    input: z.object({ keepParent: z.boolean().optional() }).strict().optional(),
+    write: true, description: 'Use an ID from list_trashed_pages. Restores to the top level by default. Set body.keepParent to true to keep the original parent.',
   },
   {
     name: 'get_daily_note', title: 'Open or create the daily note', method: 'POST', path: '/spaces/:spaceId/daily',
@@ -159,6 +161,11 @@ export const knowledgeActions: Action[] = [
   {
     name: 'delete_source', title: 'Delete a notebook source and its chunks', method: 'DELETE', path: '/sources/:id',
     write: true, destructive: true,
+  },
+  {
+    name: 'retry_source_index', title: 'Retry indexing a failed notebook source', method: 'POST', path: '/sources/:id/retry',
+    write: true, external: true,
+    description: 'Use only for a failed source marked retryable in get_notebook_details. Sends saved text to the configured embedding provider if present. Check the source status before reporting success or retrying.',
   },
   { name: 'list_source_chunks', title: 'Read indexed chunks of a source', method: 'GET', path: '/sources/:id/chunks' },
   {

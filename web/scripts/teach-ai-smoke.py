@@ -39,6 +39,8 @@ def transport(route):
         if mode['offline']:
             return route.fulfill(status=503, json={'error': 'Offline'})
         if request.method == 'POST':
+            if mode.pop('failed_create', False):
+                return route.fulfill(status=409, json={'error': 'Check your provider.'})
             creates.append(request.post_data_json)
             return route.fulfill(status=201, json={'draft': draft})
         return route.fulfill(json={'drafts': [{'id': 'skill', 'name': 'shift-handover', 'status': 'draft' if mode['edit'] else 'approved'}] if creates else [],
@@ -101,9 +103,15 @@ with sync_playwright() as pw:
         assert not creates
         create.scroll_into_view_if_needed()
         capture('teach-setup')
+        mode['failed_create'] = True
+        create.click()
+        expect(main.get_by_role('alert')).to_be_in_viewport()
+        expect(source_control).to_be_checked()
+        expect(main.get_by_label('Skill name')).to_have_value('Shift handover')
         create.click()
         preview = main.get_by_role('article', name='shift-handover')
         expect(preview).to_be_focused()
+        expect(preview.get_by_role('heading', name='shift-handover')).to_be_in_viewport()
         assert len(creates) == 1
         assert creates[0]['sourceIds'] == ['how-to'] and creates[0]['name'] == 'shift-handover'
         assert creates[0]['mcpRequirements'] == [{'server': 'notes', 'purpose': 'Read the shift log'}]

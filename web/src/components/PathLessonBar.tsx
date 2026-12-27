@@ -208,7 +208,7 @@ function LessonProgress({ spaceId, pageId, pathId, index, onProgress, noteGuard 
         </span>
         {completed && path.items[index].recall && !busy && <Link
           className="inline-flex min-h-11 items-center gap-1.5 font-medium hover:underline underline-offset-4"
-          to={practiceUrl(spaceId, pathId)}>Open practice <ArrowRight size={15} aria-hidden /></Link>}
+          to={practiceUrl(spaceId, pathId)}>Practice this path <ArrowRight size={15} aria-hidden /></Link>}
         {next >= 0 && !busy && <Link to={lessonUrl(spaceId, pathId, path.items[next].pageId, next)}
           className="set-lesson-next inline-flex min-h-11 min-w-0 items-center gap-1.5 font-semibold underline-offset-4 hover:underline">
           {save === 'completed' && <LessonCheer spaceId={spaceId}/>}

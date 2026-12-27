@@ -3,22 +3,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useNavigate, useParams, Link, useLocation } from 'react-router-dom';
 import {
   FilePlus, CalendarDays, Network, Database, BookOpen, Boxes, Route, Settings, Plus,
-  LogOut, ChevronRight, ChevronDown, Trash2, Import, PenLine,
+  LogOut, ChevronRight, ChevronDown, MoreHorizontal, Import, PenLine,
   Code2, SquareTerminal, LibraryBig, Database as DatabaseIcon, Menu, X, ListTodo, Activity as ActivityIcon,
   PanelLeftOpen, PanelLeftClose, ChevronsUpDown, FileText, LayoutDashboard, Telescope,
   Mic, MessageCircle, Zap, Compass,
 } from 'lucide-react';
 import { useApp, type PageMeta } from '../stores/app';
+import { useNewPage } from '../lib/useNewPage';
+import PageActionsSheet, { type PageAccess } from './PageActionsSheet';
+import PageTrash from './PageTrash';
 import { api, ApiError } from '../lib/api';
 import { watchFolders } from '../lib/memoryFolder';
 import { canAddWorkspace } from '../lib/cloudPlans';
 import { isRunNotebook } from '../lib/utils';
 import { useApiResource } from '../lib/useApiResource';
-import type { NotebookList, SubjectList } from '../lib/notebookCatalog';
+import type { DatabaseList, NotebookList, SubjectList } from '../lib/notebookCatalog';
 import { Toasts } from './Toast';
 import { haptic } from '../lib/haptic';
 import { syncThemeFromAccount } from '../lib/theme';
-import { ConfirmHost, confirmDialog } from './Confirm';
+import { ConfirmHost } from './Confirm';
 import { SetCopilotProvider, useSetScreenContext } from '../lib/copilot';
 import SetMark, { SetWordmark } from './SetMark';
 import { useControlHints } from './useControlHints';
@@ -112,77 +115,63 @@ function NavGroup({ label, items, surfaces, railMode, onNavigate }: { label: str
   );
 }
 
-function PageTree({ canEdit, canTrash }: { canEdit: boolean; canTrash: boolean }) {
+function PageTree({ access, closeNav }: { access: PageAccess; closeNav: () => void }) {
   const { spaceId: routeSpaceId, pageId } = useParams();
   const pages = useApp((s) => s.pages);
-  const createPage = useApp((s) => s.createPage);
-  const deletePage = useApp((s) => s.deletePage);
   const currentSpaceId = useApp((s) => s.currentSpaceId);
-  const navigate = useNavigate();
   const spaceId = routeSpaceId ?? currentSpaceId ?? '';
+  const [actionId, setActionId] = useState('');
+  const selected = actionId && pages.find(page => page.id === actionId);
+  const hasActions = access.pages || access.trash || access.share;
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [menuFor, setMenuFor] = useState<string | null>(null);
-
-  const roots = useMemo(() => pages.filter((p) => !p.parent_id), [pages]);
-  const childrenOf = (id: string) => pages.filter((p) => p.parent_id === id);
+  const { roots, children } = useMemo(() => {
+    const ids = new Set(pages.map(p => p.id));
+    const children = new Map<string, PageMeta[]>();
+    const roots: PageMeta[] = [];
+    for (const page of pages) {
+      if (!page.parent_id || !ids.has(page.parent_id)) { roots.push(page); continue; }
+      const siblings = children.get(page.parent_id) ?? [];
+      siblings.push(page);
+      children.set(page.parent_id, siblings);
+    }
+    return { roots, children };
+  }, [pages]);
 
   const renderNode = (p: PageMeta, depth: number) => {
-    const kids = childrenOf(p.id);
-    const isCollapsed = collapsed[p.id];
+    const kids = children.get(p.id) ?? [];
+    const folded = collapsed[p.id];
     const active = p.id === pageId;
-    return (
-      <div key={p.id}>
-        <div
-          className={`group flex items-center gap-1 rounded-md pr-1 cursor-pointer text-sm ${active ? 'bg-set-accent/15 text-set-accent' : 'hover:bg-set-panel2 text-set-text'}`}
-          style={{ paddingLeft: depth * 14 + 4 }}
-          onClick={() => navigate(`/app/space/${spaceId}/page/${p.id}`)}
-        >
-          {kids.length ? (
-            <button
-              className="p-0.5 text-set-dim hover:text-set-text"
-              onClick={(e) => { e.stopPropagation(); setCollapsed((c) => ({ ...c, [p.id]: !c[p.id] })); }}
-            >
-              {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-            </button>
-          ) : (
-            <span className="w-[18px] text-center text-[10px] text-set-dim">•</span>
-          )}
-          <span className="truncate py-1 flex-1 flex items-center gap-1.5">
-            <span>{p.icon ?? ''}</span>
-            <span className={`truncate ${p.is_daily ? 'text-set-warn' : ''}`}>{p.title}</span>
-          </span>
-          {canEdit && <button
-            className="opacity-0 group-hover:opacity-100 p-1 text-set-dim hover:text-set-accent"
-            title="Add subpage"
-            onClick={async (e) => {
-              e.stopPropagation();
-              const page = await createPage({ spaceId: currentSpaceId!, parentId: p.id, title: 'Untitled' });
-              setCollapsed((c) => ({ ...c, [p.id]: false }));
-              navigate(`/app/space/${spaceId}/page/${page.id}`);
-            }}
-          >
-            <FilePlus size={13} />
-          </button>}
-          {canTrash && <button
-            className="opacity-0 group-hover:opacity-100 p-1 text-set-dim hover:text-set-err"
-            title="Delete"
-            onClick={async (e) => {
-              e.stopPropagation();
-              if (await confirmDialog({ title: `Move "${p.title}" to trash?`, body: 'It stays in Trash and can be restored.', confirmLabel: 'Trash', danger: true })) {
-                await deletePage(p.id);
-                if (active) navigate(`/app/space/${spaceId}`);
-              }
-            }}
-          >
-            <Trash2 size={13} />
-          </button>}
-        </div>
-        {!isCollapsed && kids.map((k) => renderNode(k, depth + 1))}
+    const title = p.title || 'Untitled';
+    return <li key={p.id}>
+      <div className={'group flex min-h-9 items-center rounded-md text-sm ' + (active ? 'bg-set-accent/15 text-set-accent' : 'hover:bg-set-panel2')}
+        style={{ paddingLeft: Math.min(depth, 4) * 12 }}>
+        {kids.length ? <button type="button" className="grid size-7 shrink-0 place-items-center text-set-dim max-md:size-10"
+          aria-expanded={!folded} aria-label={(folded ? 'Expand ' : 'Collapse ') + title}
+          onClick={() => setCollapsed(current => ({ ...current, [p.id]: !folded }))}>
+          {folded ? <ChevronRight size={14} aria-hidden/> : <ChevronDown size={14} aria-hidden/>}
+        </button> : <span className="w-7 shrink-0 text-center text-set-dim max-md:w-10" aria-hidden>·</span>}
+        <Link to={'/app/space/' + spaceId + '/page/' + p.id} onClick={closeNav} aria-current={active ? 'page' : undefined} title={title}
+          className={'flex min-h-8 min-w-0 flex-1 items-center gap-1.5 max-md:min-h-11 ' + (p.is_daily ? 'text-set-warn' : '')}>
+          {p.icon && <span aria-hidden>{p.icon}</span>}<span className="line-clamp-2 py-1 leading-snug [overflow-wrap:anywhere]">{title}</span>
+        </Link>
+        {hasActions && <button type="button" className="grid size-8 shrink-0 place-items-center rounded-md text-set-dim hover:text-set-text max-md:size-11 [@media(hover:hover)]:opacity-0 group-hover:!opacity-100 group-focus-within:!opacity-100"
+          aria-label={'Actions for ' + title} aria-haspopup="dialog"
+          onClick={e => { e.currentTarget.focus({ preventScroll: true }); setActionId(p.id); }}>
+          <MoreHorizontal size={16} aria-hidden/>
+        </button>}
       </div>
-    );
+      {!folded && !!kids.length && <ul>{kids.map(k => renderNode(k, depth + 1))}</ul>}
+    </li>;
   };
 
-  return <div className="space-y-0.5">{roots.map((r) => renderNode(r, 0))}</div>;
+  return <>
+    <ul aria-label="Page tree">{roots.map(r => renderNode(r, 0))}</ul>
+    {hasActions && selected && <PageActionsSheet page={selected} spaceId={spaceId} access={access}
+      onDone={() => setActionId('')} onChild={() => {
+        setCollapsed(current => ({ ...current, [selected.id]: false }));
+        closeNav();
+      }}/>}
+  </>;
 }
 
 function PageListStatus({ spaceId }: { spaceId: string }) {
@@ -238,8 +227,10 @@ export function AppShellInner() {
   const user = useApp((s) => s.user);
   useEffect(() => user?.id ? watchFolders(user.id) : undefined, [user?.id]);
   const presence = useApp((s) => s.presence);
+  // Presence tracks tabs. The sidebar lists people, including teammates with the same name.
+  const online = [...new Map(presence.filter(p => p.userId !== user?.id).map(p => [p.userId, p.name])).values()];
   const logout = useApp((s) => s.logout);
-  const createPage = useApp((s) => s.createPage);
+  const { creating, newPage } = useNewPage(currentSpaceId);
   const surfaces = useApp((s) => s.surfaces);
   const loadSurfaces = useApp((s) => s.loadSurfaces);
   const pages = useApp((s) => s.pages);
@@ -250,16 +241,13 @@ export function AppShellInner() {
   // A route change can precede the store switch. Hide the old titles during
   // that render and ignore any late responses from the previous workspace.
   const metaRoot = spaceId && spaceId === currentSpaceId ? '/spaces/' + spaceId : null;
-  const databases = useApiResource<{ databases: { id: string; name: string; row_count: number }[] }>(
-    metaRoot && metaRoot + '/databases');
+  const databases = useApiResource<DatabaseList>(metaRoot && metaRoot + '/databases');
   const notebooks = useApiResource<NotebookList>(metaRoot && metaRoot + '/notebooks');
   const topics = useApiResource<SubjectList>(metaRoot && metaRoot + '/subjects');
   const dbs = databases.data?.databases ?? [];
   const subjects = topics.data?.subjects ?? [];
   const nbs = useMemo(() => (notebooks.data?.notebooks ?? []).filter(n => !isRunNotebook(n)), [notebooks.data]);
   const [recordOpen, setRecordOpen] = useState(false);
-  const [trashOpen, setTrashOpen] = useState(false);
-  const [trash, setTrash] = useState<any[]>([]);
   useEffect(() => {
     void syncThemeFromAccount(); // the account's theme wins over this device's
   }, []);
@@ -386,12 +374,6 @@ export function AppShellInner() {
     }
   };
 
-  const openTrash = async () => {
-    if (!currentSpaceId) return;
-    setTrashOpen(true);
-    setTrash((await api.get(`/spaces/${currentSpaceId}/trash`)).pages);
-  };
-
   const importMd = async (files: FileList | null) => {
     if (!files?.length || !currentSpaceId) return;
     await api.upload(`/spaces/${currentSpaceId}/import-md`, Array.from(files));
@@ -404,6 +386,7 @@ export function AppShellInner() {
   const openCopilot = () => { setMobileNav(false); openSetCopilot(); };
 
   const mainRef = useRef<HTMLElement>(null);
+  const contentStart = useRef<HTMLSpanElement>(null);
   const spaceName = spaces.find(s => s.id === currentSpaceId)?.name ?? 'Workspace';
   const headerTitle = (subPath.startsWith('page/') && pages.find(pg => pg.id === subPath.split('/')[1])?.title)
     || workspaceTitle(subPath, location.search);
@@ -516,6 +499,9 @@ export function AppShellInner() {
       onTouchEnd={onTouchEnd}
       onTouchCancel={() => { drag.current = null; setDragOffset(null); }}
     >
+      {!mobileNav && !touring && <button type="button"
+        className="set-btn-primary fixed left-3 top-3 z-50 -translate-y-[200%] focus:translate-y-0"
+        onClick={() => contentStart.current?.focus()}>Skip to content</button>}
       {/* Sidebar scrim — follows the drag while the drawer tracks the finger */}
       {(mobileNav || dragOffset != null) && (
         <div
@@ -583,9 +569,9 @@ export function AppShellInner() {
                 </button>
               ))}
             </div>
-            {presence.length > 1 && <p className="mt-2 flex items-center gap-2 text-xs text-set-dim">
+            {online.length > 0 && <p className="mt-2 flex items-center gap-2 text-xs text-set-dim">
               <span className="size-2 shrink-0 rounded-full bg-set-ok" />
-              <span className="truncate">{presence.map(p => p.name).join(', ')} online</span>
+              <span className="truncate" title={online.join(', ')}>{online.length > 2 ? online.length + ' teammates' : online.join(', ')} online</span>
             </p>}
           </>}
         </div>
@@ -644,11 +630,8 @@ export function AppShellInner() {
 
           {canWritePages && <div className="set-quick-actions">
             <button className="set-btn" title="New page" aria-label="New page" data-tour="new-page"
-              onClick={async () => {
-                const page = await createPage({ spaceId: currentSpaceId!, title: 'Untitled' });
-                setMobileNav(false);
-                navigate(`/app/space/${currentSpaceId}/page/${page.id}`);
-              }}>
+              disabled={creating} aria-busy={creating}
+              onClick={async () => { if (await newPage()) setMobileNav(false); }}>
               <FilePlus size={15} /> {!railMode && 'Page'}
             </button>
             {canEdit && <><button className="set-btn" title="Today's daily note" aria-label="Today's daily note"
@@ -712,9 +695,9 @@ export function AppShellInner() {
           )}
 
           {pagesOpen && !railMode && !simple && (
-            <div onClick={() => mobileNav && setMobileNav(false)}>
-              <PageTree canEdit={canWritePages} canTrash={canTrash} />
-            </div>
+            <PageTree key={currentSpaceId} closeNav={() => setMobileNav(false)}
+              access={{ pages: canWritePages, trash: canTrash,
+                share: canEdit || (searchSpaceId === currentSpaceId && !!currentSpace?.permissions?.includes('share')) }}/>
           )}
 
           {!simple && (
@@ -725,9 +708,7 @@ export function AppShellInner() {
                 </button>
                 <input ref={fileRef} type="file" accept=".md,.markdown" multiple hidden onChange={(e) => importMd(e.target.files)} />
               </>}
-              <button aria-label="Trash" data-hint={railMode ? '' : undefined} data-hint-side="right" className="set-btn-ghost flex items-center gap-1" onClick={openTrash}>
-                <Trash2 size={13} /> {!railMode && 'Trash'}
-              </button>
+              {currentSpaceId && <PageTrash key={currentSpaceId} spaceId={currentSpaceId} canRestore={canTrash} rail={railMode}/>}
             </div>
           )}
         </div>
@@ -757,27 +738,6 @@ export function AppShellInner() {
         </div>
       </aside>
 
-      {/* Trash modal */}
-      {trashOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center" onClick={() => setTrashOpen(false)}>
-          <div className="set-card p-5 w-[420px] max-w-[calc(100vw-2rem)] max-h-[60vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
-            <h3 className="font-semibold text-white mb-3"> Trash</h3>
-            {trash.length === 0 && <p className="text-set-dim text-sm">Trash is empty.</p>}
-            {trash.map((p) => (
-              <div key={p.id} className="flex items-center gap-2 py-1.5 text-sm">
-                <span>{p.icon ?? ''}</span>
-                <span className="flex-1 truncate">{p.title}</span>
-                {canTrash && <button className="set-btn-ghost" onClick={async () => {
-                  await api.post(`/pages/${p.id}/restore`);
-                  openTrash();
-                  void useApp.getState().refreshPages(currentSpaceId!);
-                }}>Restore</button>}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* Main */}
       <main ref={mainRef} className="flex-1 overflow-hidden flex flex-col min-w-0 min-h-0">
         <header className="set-workspace-header relative z-20 flex h-14 shrink-0 items-center gap-2 border-b border-set-border bg-set-bg px-2 md:gap-3 md:px-6">
@@ -799,8 +759,10 @@ export function AppShellInner() {
         {currentSpaceId && <PageListStatus key={currentSpaceId} spaceId={currentSpaceId}/>}
         {user && currentSpace && currentSpace.id === currentSpaceId && <GuideSteps
           key={user.id + currentSpace.id} space={currentSpace} userId={user.id}/>}
-        <div data-scroll-root className="flex-1 min-h-0 overflow-y-auto">
-          <Outlet context={{ notebooks: nbs, allNotebooks: notebooks, topics,
+        {/* A focusable wrapper takes focus from popover buttons on pointer down in WebKit. */}
+        <span ref={contentStart} tabIndex={-1} className="sr-only peer">Workspace content</span>
+        <div data-scroll-root className="flex-1 min-h-0 overflow-y-auto peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-set-accent peer-focus-visible:-outline-offset-2">
+          <Outlet context={{ notebooks: nbs, allNotebooks: notebooks, topics, databases,
             databaseCount: databases.data?.databases?.length, refresh: loadMeta }} />
         </div>
 
@@ -935,7 +897,8 @@ export function AppShellInner() {
       {/* First-run welcome */}
       {user && guide?.userId === user.id && currentSpaceId && currentSpaceId === searchSpaceId && currentSpace && (
         <WelcomeModal key={`${user.id}:${currentSpaceId}:${role}`} user={user} space={currentSpace}
-          fromTasks={guide.tasksIn === currentSpaceId} onDone={() => useApp.setState({ guideOpenFor: null })} />
+          starterFrom={guide.starter?.spaceId === currentSpaceId ? guide.starter.from : undefined}
+          onDone={() => useApp.setState({ guideOpenFor: null })} />
       )}
     </div>
     </ApprovalProvider>

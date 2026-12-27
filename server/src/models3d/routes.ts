@@ -10,6 +10,7 @@ import { requireSurface } from '../surfaces.js';
 
 export interface UrdfLink {
   name: string;
+  linkedPageId?: string | null;
   visual?: { geometry: { type: 'box' | 'cylinder' | 'sphere'; size?: string; radius?: string; length?: string }; origin?: { xyz?: string; rpy?: string }; material?: { color?: string; name?: string } };
 }
 export interface UrdfJoint {
@@ -81,12 +82,16 @@ function attrs2(s: string) {
   );
 }
 
+// Older Library imports labeled every STL as glTF. Read the real format
+// without altering files or requiring operators to re-import their models.
+const modelKind = "CASE WHEN kind = 'gltf' AND lower(right(file_path, 4)) = '.stl' THEN 'stl' ELSE kind END AS kind";
+
 export async function modelsRoutes(app: FastifyInstance) {
   app.get('/spaces/:spaceId/models', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
     if (!(await requireSurface(reply, spaceId, 'threeD'))) return;
-    const rows = await q(`SELECT id, name, kind, file_size, parts, created_at FROM models3d WHERE space_id = $1 ORDER BY created_at DESC`, [spaceId]);
+    const rows = await q(`SELECT id, name, ${modelKind}, file_size, parts, created_at FROM models3d WHERE space_id = $1 ORDER BY created_at DESC`, [spaceId]);
     return { models: rows };
   });
 
@@ -122,7 +127,7 @@ export async function modelsRoutes(app: FastifyInstance) {
     const ctx = await requireResourceSpace(req, reply, 'models3d', id);
     if (!ctx) return;
     if (!(await requireSurface(reply, ctx.spaceId, 'threeD'))) return;
-    const model = await one<any>(`SELECT id, space_id, name, kind, file_size, parts, created_at FROM models3d WHERE id = $1`, [id]);
+    const model = await one<any>(`SELECT id, space_id, name, ${modelKind}, file_size, parts, created_at FROM models3d WHERE id = $1`, [id]);
     return { model };
   });
 
@@ -133,14 +138,32 @@ export async function modelsRoutes(app: FastifyInstance) {
     if (!(await requireSurface(reply, ctx.spaceId, 'threeD'))) return;
     const body = z
       .object({
-        name: z.string().optional(),
+        name: z.string().trim().min(1).optional(),
         parts: z
-          .array(z.object({ node: z.string(), name: z.string().optional(), linkedPageId: z.string().nullable().optional() }))
+          .array(z.object({ node: z.string(), name: z.string().optional(), linkedPageId: z.string().uuid().nullable().optional() }))
           .optional(),
       })
       .parse(req.body);
-    if (body.name !== undefined) await q(`UPDATE models3d SET name = $2 WHERE id = $1`, [id, body.name]);
-    if (body.parts !== undefined) await q(`UPDATE models3d SET parts = $2 WHERE id = $1`, [id, JSON.stringify(body.parts)]);
+    let parts: typeof body.parts | ReturnType<typeof parseUrdf> = body.parts;
+    if (body.parts) {
+      const targets = new Set(body.parts.flatMap(part => part.linkedPageId ? [part.linkedPageId] : []));
+      if (targets.size) {
+        const pages = await q('SELECT id FROM pages WHERE space_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL',
+          [ctx.spaceId, [...targets]]);
+        if (pages.length !== targets.size) return reply.code(400).send({ error: 'Choose pages in this workspace.' });
+      }
+      // The same flat editor payload describes links for every file type.
+      // A robot's geometry and joints always come from the stored model.
+      const robot = await one<{ parts: ReturnType<typeof parseUrdf> }>(
+        "SELECT parts FROM models3d WHERE id = $1 AND kind = 'urdf'", [id]);
+      if (robot && Array.isArray(robot.parts?.links)) {
+        const links = new Map(body.parts.map(part => [part.node, part.linkedPageId]));
+        parts = { ...robot.parts, links: robot.parts.links.map(link => links.has(link.name)
+          ? { ...link, linkedPageId: links.get(link.name) ?? null } : link) };
+      }
+    }
+    await q('UPDATE models3d SET name = COALESCE($2, name), parts = COALESCE($3::jsonb, parts) WHERE id = $1',
+      [id, body.name ?? null, parts ? JSON.stringify(parts) : null]);
     return { ok: true };
   });
 

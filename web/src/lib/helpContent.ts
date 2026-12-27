@@ -186,7 +186,9 @@ Assignment is optional. Choose **Assign**, select up to 100 members and set a du
 
 Choose **Review matches**. Check any missing addresses, then add matches to your selection. Only current workspace members can be added. Matching happens in your browser and sends no invitations. Choose **Save assignment** to confirm. If another editor already changed the roster or date, reload and check the latest selection.
 
-Open **Assign → Team progress** to see completed lessons for the saved roster. Choose **By learner** to filter a group by completion status or **By lesson** to see how many assigned members have completed each step. Unsaved changes to your selection do not affect these counts. A count of zero means no lessons have been marked complete. Learners can use **Calendar** in Learning Paths to download assignment deadlines.
+Open **Team progress** on the path or inside **Assign**. The report uses the saved roster. Unsaved changes to your selection do not affect the counts. Choose **By learner** to filter by completion status. Choose **By lesson** to see how many assigned members completed each step. A count of zero means no one has marked that step complete.
+
+Learners can use **Calendar** in Learning Paths to download assignment deadlines.
 
 ### Complete a lesson
 
@@ -206,7 +208,7 @@ Open **My Tasks → Study notes** to search your 100 most recent notes by text, 
 
 ### Practice from memory
 
-As soon as you complete a lesson with a recall question, choose **Open practice** to work on that path. **All practice** and **My Tasks → Practice now** include every path in the workspace. Try typing your answer from memory. Your response stays in this tab and clears when you move on. Choose **Show answer**, compare your response and rate your recall.
+After you complete a lesson with a recall question, choose **Practice this path** to review that path. **All practice** and **My Tasks → Practice now** include every path in the workspace. Try typing your answer from memory. Your response stays in this tab and clears when you move on. Choose **Show answer**, compare your response and rate your recall.
 
 - **Again** brings the question back in 10 minutes.
 - **Good** doubles the previous interval, with a minimum of one day.
@@ -290,7 +292,7 @@ To start from scratch or use a package, open **H5P Studio**. Choose **Create act
     id: 'pages',
     title: 'Pages & the editor',
     md: `
-Use **Pages** to write, link and organize documents. Export saved pages as Markdown if your role allows it.
+Choose **Pages → New page**. Type a title and press Enter to start writing. To find an existing page, filter by title or change the sort order.
 
 ### Saving your work
 
@@ -305,12 +307,12 @@ If someone else changed the page, download your draft first. Choose **Load lates
 - **Tables** — type \`/table\` and use the toolbar to add rows or columns.
 - **Images** — paste or drag a file straight into the page. SET uploads it automatically. \`/image\` opens a picker.
 - **Video** — use the YouTube button to embed a tutorial or lecture in a note.
-- **Code blocks** — with language tags.
+- **Code blocks** — type \`/code\` and select **Code block**.
 
 ### Links and references
 
 - **Wiki links** — type \`[[\` and a page title. Choose a match or use **Link to** to insert a link to a future page. Opening that link as an editor creates the page if it is still missing.
-- **Backlinks** — every page shows who links *to* it and what it links to, in the right panel.
+- **Backlinks** — open **Page details** to see which pages link here. **Version history** shows earlier edits.
 - **Unlinked mentions** — find pages that mention this title without linking to it.
 - **Block references** — use **Copy block id** on a paragraph or heading. Type \`/block\`, choose **Block reference** and paste the ID. The embed shows the live source text and links back.
 
@@ -320,7 +322,12 @@ If someone else changed the page, download your draft first. Choose **Load lates
 - **Daily notes** — the **Today** button creates or opens today's journal. Set a template in Settings → Workspace.
 - **Templates** — save a page as a template to reuse its layout.
 - **Import/Export** — import Markdown files or export saved pages.
-- **Trash** — deleted pages rest in the sidebar trash until restored.
+- **Trash** — open the actions beside a page and choose **Move to trash**. Restore it from **Trash** in the sidebar.
+- **Knowledge health** — choose **Pages → Tools → Knowledge health** to find broken links, duplicate titles, failed sources and older pages.
+
+### Share a page
+
+Open the actions beside a page and choose **Share page**. **Create public link** lets anyone with the link see the saved page and future edits without signing in. Revoke each public link separately to stop access.
 
 ### Template kits
 
@@ -335,7 +342,11 @@ Open **Notebooks** to read sources, study material or ask questions about a coll
 
 ### Adding sources
 
-If you can add sources, upload PDFs, Markdown or text, or paste a transcript. On a self-hosted server you can also fetch a web page by URL. Notebook titles, subjects, source editing and study generation have separate permissions.
+Choose **Upload files** for PDF, Markdown or plain text. Choose **Paste text** for notes or a transcript. Self-hosted workspaces can also fetch a **Web page**. Your role determines which actions are available.
+
+### Retry indexing
+
+If indexing fails, choose **Retry** beside the source. SET uses the saved text and keeps your corrections. A configured embedding provider may charge for indexing. If SET found no readable text, paste the text or upload a readable copy.
 
 ### Ask about a page or notebook
 
@@ -375,7 +386,7 @@ Open **Chunks** to see the excerpts SET uses for search. With source editing acc
 
 ### Knowledge views
 
-The **Knowledge views** tab compiles your sources into browsable structures: a mind-map tree of sections, a timeline of every date found, and a page index.
+Open **Views**. Choose **Outline** to browse sections, **Timeline** to see dates in context or **Page index** to find excerpts by source.
 
 ### Study materials
 
@@ -428,28 +439,31 @@ Turn off **Show bot** to hide it. Copilot still works. Open **Settings → Bot &
     id: 'databases',
     title: 'Databases',
     md: `
-Each row has a page. Open the row title to add notes and links.
+Choose **Databases → New database**. Enter a name and choose **Create database**.
 
 ### Add rows and columns
 
-Choose **Databases → +** in the sidebar. Select **New** to add a row. For each column, choose text, number, select, multi-select, date, checkbox, person or URL. Select columns can use custom options and colors.
+Choose **New row**. Leave **Create a linked page** selected if you need space for notes. Choose **Add row**.
+
+Open **Database tools → Add column**. For a list of options, separate the choices with commas.
 
 ### Switch views
 
-- **Table** lets you edit cells directly.
-- **Board** groups rows by a select column. Drag a card between groups.
+Choose **Database tools → Add view** to add a layout. Switching views keeps the same rows.
+
+- **Table** lets you edit cells on a computer. Press Enter to save a text edit or Escape to cancel. On a phone, open a row to edit it.
+- **Board** groups rows by a select column. Drag a card between groups or open it and change the selection.
 - **Calendar** uses a date column to place rows on a monthly grid.
-- **Gallery** shows cards with cover art.
+- **Gallery** shows each row as a card with its field values.
 `,
   },
   {
     id: 'graph',
     title: 'Knowledge graph',
     md: `
-The **Graph** shows how pages link to one another. Larger dots have more connections. Daily notes appear in amber.
+The **Graph** shows links between pages. Enter a title in **Search the map**. Press the Down arrow to reach a match and Enter to select it.
 
-- Use **Filter** to see a page and its direct links.
-- Drag a dot to move it, scroll to zoom or double-click to open the page.
+Choose **Open page** to read the document. For a connected page, choose **Show only nearby pages** to focus on its links. **Reset layout** unpins all pages.
 
 To arrange pages on a board, enable **Canvas** under **Settings → Work surfaces**.
 `,
@@ -469,7 +483,11 @@ Open **Settings → Work surfaces** to see which tools your workspace uses. A wo
 | **Library** | Browse public datasets and import files into the workspace. |
 | **Canvas** | Arrange linked pages on a board (experimental) |
 
-A disabled tool is also unavailable through the API.
+A disabled work surface is also unavailable through the API.
+
+### Print a research report
+
+Open a completed run in **Deep research** and choose **Read as paper**. Follow a numbered citation to check the evidence. Choose **Print / PDF** and select a printer or save a PDF. The report includes the source links.
 `,
   },
   {

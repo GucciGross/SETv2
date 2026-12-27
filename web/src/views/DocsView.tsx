@@ -98,6 +98,7 @@ export default function DocsView({ standalone = false }: { standalone?: boolean 
             // a consistent return target before handing focus to the dialog.
             e.currentTarget.focus({ preventScroll: true });
             menu.current?.showModal();
+            menu.current?.querySelector('input')?.focus();
           }}>
           <Search size={17} aria-hidden /> Search help
         </button>

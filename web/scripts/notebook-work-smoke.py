@@ -241,8 +241,17 @@ def exercise(browser, width):
     button('Edit').click()
     text = main.get_by_label('Chunk 1')
     text.fill('Check the blue return tray.')
+    button('Sources').click()
+    button('Read Desk notes').click()
+    expect(reader.get_by_text('Check the return tray.', exact=True)).to_be_visible()
+    tab.keyboard.press('Escape')
+    button('Return to edit').click()
+    expect(text).to_have_value('Check the blue return tray.')
+    assert not writes
     button('Save').click()
     expect(main.get_by_role('alert')).to_contain_text('Couldn’t save')
+    button('Study').click()
+    button('Chunks').click()
     expect(text).to_have_value('Check the blue return tray.')
     button('Save').click()
     expect(main.get_by_text('Saved. Re-embed', exact=False)).to_be_visible()
@@ -304,7 +313,9 @@ def exercise(browser, width):
     assert tab.evaluate("key => localStorage.getItem(key)", 'set_recent:reader:' + space) is None
 
     open_url(team + '/notebooks')
+    button('New notebook').press('Enter')
     title = main.get_by_label('New notebook title')
+    expect(title).to_be_focused()
     title.fill('Book cart')
     button('Create').click()
     expect(main.get_by_role('alert')).to_contain_text('Couldn’t confirm notebook creation.')

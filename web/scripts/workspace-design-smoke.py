@@ -1,4 +1,5 @@
 """Full workspace and learning dashboard. All network data is synthetic."""
+import json
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -81,6 +82,8 @@ def transport(route):
                 'practice': {'due': 3, 'upcoming': 5, 'nextDueAt': None}}
     if url.path.endswith('/graph'):
         data = {'nodes': pages, 'edges': [{'source': 'page-0', 'target': 'page-1'}]}
+    if url.path.endswith('/activity/heatmap'):
+        data = {'days': [{'date': now.date().isoformat(), 'events': 17}], 'currentStreak': 1, 'longestStreak': 3}
     if url.path.endswith('/connect'):
         data = {'pending': False, 'online': False, 'server': {'local': '', 'remote': '', 'relay': ''}, 'devices': []}
     if url.path.endswith('/brief'):
@@ -97,7 +100,9 @@ with sync_playwright() as p:
         page = browser.new_page(viewport={'width': 1440, 'height': 960}, service_workers='block',
                                 reduced_motion='reduce' if fail else 'no-preference')
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.route_web_socket('**/*', lambda socket: None)
+        sockets, reads = [], []
+        page.route_web_socket('**/*', lambda socket: sockets.append(socket) if '/ws?' in socket.url else None)
+        page.on('request', lambda request: reads.append(urlparse(request.url).path))
         page.route('**/*', transport)
         page.add_init_script(f"""localStorage.setItem('set_token','fixture-only');
             localStorage.setItem('set_theme','{theme}');""")
@@ -105,6 +110,15 @@ with sync_playwright() as p:
         main = page.locator('[data-scroll-root]')
         sidebar = page.locator('#workspace-sidebar')
         expect(main.get_by_role('heading', level=1)).to_be_visible(timeout=60000)
+        page.keyboard.press('Tab')
+        skip = page.get_by_role('button', name='Skip to content')
+        expect(skip).to_be_focused()
+        expect(skip).to_be_in_viewport()
+        page.keyboard.press('Enter')
+        expect(page.get_by_text('Workspace content', exact=True)).to_be_focused()
+        expect(page).to_have_url(root)
+        page.keyboard.press('Tab')
+        expect(main.locator(':focus')).to_have_count(1)
         if fail:
             retry = main.get_by_role('button', name='Retry', exact=True)
             try:
@@ -121,6 +135,25 @@ with sync_playwright() as p:
         lesson = main.get_by_role('link', name='Resume Shift handover')
         expect(lesson).to_have_attribute('href', f'/app/space/{space}/page/page-0?path=welcome&step=2')
         expect(main.get_by_role('link', name='Import training')).to_have_count(int(role == 'editor'))
+        expect(main.get_by_role('link', name='Alignment overview')).to_have_count(int(role == 'editor'))
+        # Multiple tabs for one person must not inflate the teammate count.
+        users = [{'userId': 'demo', 'name': 'Alex'}, {'userId': 'second', 'name': 'Robin'}]
+        sockets[-1].send(json.dumps({'type': 'event', 'event': {'type': 'presence', 'payload': {'users': users * 2}}}))
+        expect(sidebar.get_by_text('Robin online', exact=True)).to_be_visible()
+        reads.clear()
+        with page.expect_request('**/api/spaces/*/mytasks'):
+            sockets[-1].send(json.dumps({'type': 'event', 'event': {'type': 'training_changed', 'payload': {}}}))
+        expect(lesson).to_be_visible()
+        assert not any(path.endswith(('/notebooks', '/databases', '/subjects')) for path in reads)
+        activity = main.locator('summary', has_text='Workspace activity')
+        assert not any(path.endswith(('/activity/heatmap', '/mcp/stats')) for path in reads)
+        activity.press('Enter')
+        expect(main.get_by_text('17', exact=True)).to_be_visible()
+        assert not any(path.endswith('/mcp/stats') for path in reads)
+        activity.press('Space')
+        shortcuts = main.get_by_role('navigation', name='Workspace shortcuts')
+        expect(shortcuts.get_by_role('link', name='Pages 4', exact=True)).to_be_visible()
+        expect(main.locator(f'a[href="/app/space/{space}/pages"]')).to_have_count(1)
         expect(sidebar.get_by_role('link', name='Home', exact=True)).to_have_attribute('aria-current', 'page')
         expect(sidebar.get_by_role('link', name='Learning Paths')).to_be_visible()
         expect(main.get_by_text('Before opening')).to_be_visible()
@@ -170,6 +203,26 @@ with sync_playwright() as p:
         expect(main.get_by_role('link', name=action).first).to_have_attribute(
             'href', f'/app/space/{space}{target}', timeout=30000)
         expect(main.locator('.set-scenery')).to_have_attribute('data-scene', 'orbit')
+        if role == 'viewer':
+            # Page task editing and training imports can be delegated independently.
+            for grant in ('tasks', 'training'):
+                page.route('**/api/spaces', lambda r: r.fulfill(json={'spaces': [
+                    {'id': space, 'kind': 'team', 'name': 'Field Guide', 'role': role, 'permissions': [grant]}
+                ]}))
+                page.goto(root, wait_until='domcontentloaded')
+                expect(main.get_by_role('link', name='Import training' if grant == 'training' else 'Browse paths')).to_be_visible()
+                page.goto(root + '/tasks', wait_until='domcontentloaded')
+                expect(main.get_by_text('No open page tasks in this workspace.')).to_be_visible()
+                expect(main.get_by_role('link', name='Import training')).to_have_count(int(grant == 'training'))
+                page.unroute('**/api/spaces')
+            # A shared workspace can have pages but no paths or notebooks.
+            page.route('**/api/spaces/*/settings', lambda r: r.fulfill(json={'settings': {'surfaces': {'paths': False}}}))
+            page.goto(root, wait_until='domcontentloaded')
+            recent = main.locator('.set-scenery')
+            expect(recent.get_by_role('link', name='Shift handover')).to_have_attribute('href', f'/app/space/{space}/page/page-0')
+            expect(main.get_by_role('heading', name='Recent pages')).to_have_count(1)
+            expect(main.get_by_role('link', name='Open notebooks')).to_have_count(0)
+            page.unroute('**/api/spaces/*/settings')
         page.goto(root + '/settings?tab=mcp', wait_until='domcontentloaded')
         memory = main.get_by_role('region', name='Workspace memory')
         memory.locator('summary').click(timeout=30000)

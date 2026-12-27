@@ -43,7 +43,7 @@ def transport(route):
                  'onboarding': {'welcomed': True}, 'mascot': {'enabled': False}},
         'spaces': [{'id': space, 'name': 'Course', 'kind': 'team', 'role': 'editor'}],
         'settings': {'surfaces': {'coding': True, 'threeD': True}},
-        'files': [{'path': 'lesson.js'}], 'models': [{'id': model, 'name': 'Sample cube', 'kind': 'glb', 'file_size': 1024}],
+        'files': [{'path': 'lesson.js'}], 'models': [{'id': model, 'name': 'Sample cube', 'kind': 'glb', 'file_size': 1024, 'parts': []}],
         'tasks': [], 'paths': [], 'completedToday': 0, 'pages': [], 'notebooks': [], 'databases': [], 'subjects': [],
         'notifications': [], 'providers': [], 'presets': [], 'available': False, 'activities': [], 'total': 0,
         'agents': {'set_guide': {'name': 'set_guide', 'description': 'Guide'}}, 'version': '1.0',
@@ -78,11 +78,11 @@ with sync_playwright() as p:
     with context.expect_page() as retry:
         page.get_by_role('link', name='Open in new tab', exact=True).click()
     page = retry.value
-    page.get_by_role('button', name='lesson.js').click(timeout=60000)
+    page.get_by_role('link', name='lesson.js').click(timeout=60000)
     expect(page.locator('.cm-content')).to_have_text('// Read the lesson')
 
     page.get_by_role('link', name='3D & CAD').click()
-    cube = page.get_by_role('button', name='Sample cube')
+    cube = page.get_by_role('link', name='Sample cube')
     expect(cube).to_be_visible()
     assert modules == [coding, coding], modules
     pending[viewer] = None
@@ -92,8 +92,10 @@ with sync_playwright() as p:
     with page.expect_request(f'**/api/models/{model}', timeout=60000) as request:
         pending.pop(viewer).continue_()
     assert request.value.method == 'GET' and not writes, writes
-    expect(page.get_by_text('Loading 3D model…', exact=True)).to_be_visible()
+    expect(page.get_by_text('Loading model…', exact=True)).to_be_visible()
     for route in metadata:
         route.fulfill(json={'model': None})
+    expect(page.get_by_role('alert').filter(has_text='Couldn’t open this model')).to_be_visible()
+    expect(page.get_by_role('button', name='Retry', exact=True)).to_be_visible()
     browser.close()
     print('PASS workspace and optional views survive failed imports and open mocked code and model data')

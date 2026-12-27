@@ -10,11 +10,13 @@ export function useScheduleRefresh(reload: () => void, rows?: { checks: Procedur
     const timer = Number.isFinite(wait) ? window.setTimeout(reload, Math.min(2_000_000_000, wait + 500)) : undefined;
     const changed = (event: Event) => { if ((event as CustomEvent).detail?.pathId) reload(); };
     window.addEventListener('set:remote-page-update', changed);
+    window.addEventListener('set:training-changed', reload);
     window.addEventListener('set:space-meta-changed', reload);
     window.addEventListener('focus', reload);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener('set:remote-page-update', changed);
+      window.removeEventListener('set:training-changed', reload);
       window.removeEventListener('set:space-meta-changed', reload);
       window.removeEventListener('focus', reload);
     };

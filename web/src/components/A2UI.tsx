@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { marked } from 'marked';
 import { api, ApiError, getToken } from '../lib/api';
@@ -234,54 +234,74 @@ export function InlineQuiz({ props, lessons }: { props: any; lessons?:ProcedureL
   );
 }
 
-export function InlineFlashcards({ props,lessons }: { props: any; lessons?:ProcedureLesson[] }) {
+export function InlineFlashcards({ props, lessons, standalone }: {
+  props: { cards?: { front: string; back: string }[]; title?: string; deckId?: string };
+  lessons?: ProcedureLesson[]; standalone?: boolean;
+}) {
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [closed, setClosed] = useState(false);
-  const cards: any[] = props.cards ?? [];
+  const next = useRef<HTMLButtonElement>(null);
+  const focusNext = useRef(false);
+  const cards = props.cards ?? [];
+
+  useEffect(() => {
+    if (focusNext.current) next.current?.focus();
+    focusNext.current = false;
+  }, [idx]);
+
   if (closed) return <p role="alert">This card is no longer available. Check My Tasks for current work.</p>;
-  if (!cards.length) return null;
+  if (!cards.length) return <p className="text-sm text-set-dim">No cards in this deck.</p>;
   const card = cards[idx];
-  const grade = async (g: number) => {
+  const grade = async (rating: number) => {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
-      if (props.deckId) await api.post(`/decks/${props.deckId}/review`, { itemIndex: idx, grade: g });
+      if (props.deckId) await api.post('/decks/' + props.deckId + '/review', { itemIndex: idx, grade: rating });
+      focusNext.current = true;
       setFlipped(false);
-      setIdx((i) => (i + 1) % cards.length);
+      setIdx(i => i + 1);
     } catch (err) {
-      if (err instanceof ApiError && [403,404,409].includes(err.status)) setClosed(true);
-      else setError('Couldn’t confirm your rating. Check your connection before trying again.');
+      if (err instanceof ApiError && [403, 404, 409].includes(err.status)) setClosed(true);
+      else setError('Couldn’t confirm your rating. Check your connection and try again.');
     } finally { setBusy(false); }
   };
-  return (
-    <div className="set-card p-4 fadein">
-      <h4 className="font-semibold text-set-text text-sm mb-2"> {props.title ?? 'Flashcards'} <span className="text-set-dim font-normal">{idx + 1}/{cards.length}</span></h4>
-      <button
-        disabled={busy}
-        className="w-full min-h-24 p-4 rounded-xl bg-set-panel2 border border-set-border text-left hover:border-set-accent/40 transition-colors"
-        onClick={() => setFlipped((f) => !f)}
-      >
-        <div className="text-[10px] uppercase tracking-wider text-set-dim mb-1">{flipped ? 'Answer' : 'Question'}</div>
-        <div className="whitespace-pre-line text-sm [overflow-wrap:anywhere]">{flipped ? card.back : card.front}</div>
-      </button>
-      {flipped ? (
-        <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 gap-1.5 mt-2 sm:grid-cols-4">
-          <button className="set-btn text-xs text-set-err" onClick={() => grade(0)}>Again</button>
-          <button className="set-btn text-xs" onClick={() => grade(1)}>Hard</button>
-          <button className="set-btn text-xs" onClick={() => grade(2)}>Good</button>
-          <button className="set-btn text-xs text-set-ok" onClick={() => grade(3)}>Easy</button>
-        </fieldset>
-      ) : (
-        <div className="text-center text-xs text-set-dim mt-2">Click card to flip</div>
-      )}
-      {flipped && <ReviewedLesson key={idx} lesson={lessons?.[idx]} />}
-      {error && <p role="alert" className="mt-2 text-sm text-set-err">{error}</p>}
+
+  return <section aria-label="Flashcards" className="space-y-3 [overflow-wrap:anywhere]">
+    <div className="flex flex-wrap items-baseline justify-between gap-1 text-sm">
+      {!standalone && <h4 className="font-semibold">{props.title || 'Flashcards'}</h4>}
+      <p role="status" className="tabular-nums text-set-dim">
+        {card ? 'Card ' + (idx + 1) + ' of ' + cards.length : cards.length + (cards.length === 1 ? ' card reviewed' : ' cards reviewed')}
+        {busy && ' · Saving…'}
+      </p>
     </div>
-  );
+    <div aria-hidden className="h-1 overflow-hidden rounded-full bg-set-panel2">
+      <div className="h-full bg-set-accent" style={{ width: 100 * idx / cards.length + '%' }}/>
+    </div>
+    {card ? <>
+      <button type="button" ref={next} disabled={busy} aria-expanded={flipped} onClick={() => setFlipped(f => !f)}
+        className="set-card flex min-h-48 w-full flex-col items-start gap-5 p-5 text-left hover:border-set-accent/60 sm:p-6">
+        <span className="text-sm text-set-dim">{flipped ? 'Answer' : 'Question'}</span>
+        <span className="my-auto whitespace-pre-line text-lg font-medium leading-relaxed">{flipped ? card.back : card.front}</span>
+        <span className="text-sm font-medium text-set-accent">{flipped ? 'Show question' : 'Show answer'}</span>
+      </button>
+      {flipped && <>
+        <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
+          <legend className="sr-only">Rate your recall</legend>
+          {['Again', 'Hard', 'Good', 'Easy'].map((label, rating) =>
+            <button type="button" className="set-btn min-h-11 text-sm" key={label} onClick={() => grade(rating)}>{label}</button>)}
+        </fieldset>
+        <ReviewedLesson key={idx} lesson={lessons?.[idx]}/>
+      </>}
+      {error && <p role="alert" className="text-sm text-set-err">{error}</p>}
+    </> : <button type="button" className="set-btn min-h-11" ref={next} onClick={() => {
+      focusNext.current = true;
+      setIdx(0);
+    }}>Review again</button>}
+  </section>;
 }
 
 function SavedStudy({ id, spaceId }: { id: string; spaceId?: string }) {

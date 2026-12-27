@@ -9,7 +9,9 @@ import NodeCard from '../components/graph/NodeCard';
 import { filterGraph } from '../lib/graph/filter';
 import { edgeIds } from '../lib/graph/types';
 import { useGraphData } from '../lib/graph/useGraphData';
-import { api } from '../lib/api';
+import { useApp } from '../stores/app';
+import WorkspaceDialog from '../components/WorkspaceDialog';
+import { api, ApiError } from '../lib/api';
 import { MASTERY_LEGEND, masteryReason, type PageMastery } from '../lib/mastery';
 import { assignmentUrl, reviewPlanUrl } from '../lib/learningPaths';
 import { useApiResource } from '../lib/useApiResource';
@@ -67,8 +69,12 @@ function MasteryNote({ entry, spaceId }: { entry?: PageMastery; spaceId: string 
 /** Knowledge graph: force-directed canvas with pan/zoom, hover, click-to-inspect. */
 export default function GraphView() {
   const { spaceId } = useParams();
+  return spaceId ? <MapView key={spaceId} spaceId={spaceId} /> : null;
+}
+
+function MapView({ spaceId }: { spaceId: string }) {
   const navigate = useNavigate();
-  const { data, error, loading, refresh, cliques } = useGraphData(spaceId);
+  const { data, error, refresh, cliques } = useGraphData(spaceId);
   const [filter, setFilter] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [colorMode, setColorMode] = useState<GraphColorMode>(
@@ -169,45 +175,32 @@ export default function GraphView() {
 
   // — loose pages —
   const loose = useMemo(() => data?.nodes.filter((n) => (n.deg ?? 0) === 0) ?? [], [data]);
-  const [looseOpen, setLooseOpen] = useState(false);
-
-  // the neighborhoods legend is a desktop luxury: on a phone it starts
-  // collapsed to a count chip so it stops landing on top of the search box
-  const [legendOpen, setLegendOpen] = useState(
-    () => typeof window === 'undefined' || window.matchMedia('(min-width: 768px)').matches
+  const [panel, setPanel] = useState<'groups' | 'loose' | 'suggestions'>();
+  const [linkError, setLinkError] = useState<string | LinkSuggestion>('');
+  const space = useApp(s => s.spaces.find(item => item.id === spaceId));
+  const canLink = space?.role === 'owner' || space?.role === 'editor' || !!space?.permissions?.includes('pages');
+  const { data: links, update, reload: reloadSuggestions } = useApiResource<{ suggestions: LinkSuggestion[] }>(
+    canLink ? '/spaces/' + spaceId + '/link-suggestions' : null
   );
-
-  // — link suggestions: the map can grow itself —
-  const [suggestions, setSuggestions] = useState<LinkSuggestion[]>([]);
-  const [suggestOpen, setSuggestOpen] = useState(false);
+  const suggestions = links?.suggestions ?? [];
   const [applying, setApplying] = useState<string | null>(null);
-  const loadSuggestions = useCallback(async () => {
-    if (!spaceId) return;
+  async function applySuggestion(s: LinkSuggestion) {
+    if (!canLink || applying) return;
+    setLinkError('');
+    setApplying(s.sourceId + '→' + s.targetId);
     try {
-      const r = await api.get<{ suggestions: LinkSuggestion[] }>(`/spaces/${spaceId}/link-suggestions`);
-      setSuggestions(r.suggestions ?? []);
-    } catch {
-      /* suggestions are garnish — never block the map on them */
-    }
-  }, [spaceId]);
-  useEffect(() => {
-    loadSuggestions();
-  }, [loadSuggestions]);
-
-  const applySuggestion = async (s: LinkSuggestion) => {
-    if (!spaceId) return;
-    const key = `${s.sourceId}→${s.targetId}`;
-    setApplying(key);
-    try {
-      await api.post(`/spaces/${spaceId}/link-suggestions/apply`, { sourceId: s.sourceId, targetId: s.targetId });
-      setSuggestions((list) => list.filter((x) => !(x.sourceId === s.sourceId && x.targetId === s.targetId)));
-      refresh(); // the new edge lands on the map immediately
-    } catch {
-      /* leave the row; the user can retry */
-    } finally {
-      setApplying(null);
-    }
-  };
+      await api.post('/spaces/' + spaceId + '/link-suggestions/apply', { sourceId: s.sourceId, targetId: s.targetId });
+      update(prev => ({ suggestions: prev.suggestions.filter(other => other !== s) }));
+      if (suggestions.length === 1) setPanel(undefined);
+      refresh();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 422) setLinkError(s);
+      else if (error instanceof ApiError && [404, 409].includes(error.status)) {
+        setLinkError('The page changed. Check the latest suggestions.');
+        reloadSuggestions();
+      } else setLinkError('Couldn’t confirm this link. Check the page before trying again.');
+    } finally { setApplying(null); }
+  }
 
   const revealedCount =
     playhead == null ? (data?.nodes.length ?? 0) : births.filter((b) => b <= playhead).length;
@@ -233,8 +226,9 @@ export default function GraphView() {
     ? Object.fromEntries(Object.entries(evidence.mastery).map(([id, v]) => [id, v.state])) : null, [evidence]);
   const refreshAll = useCallback(() => {
     refresh();
+    reloadSuggestions();
     loadMastery();
-  }, [refresh, loadMastery]);
+  }, [refresh, reloadSuggestions, loadMastery]);
 
   const filtered = useMemo(() => (data ? filterGraph(data, filter) : null), [data, filter]);
   const visibleIds = useMemo(() => new Set(filtered?.nodes.map((n) => n.id) ?? []), [filtered]);
@@ -268,15 +262,27 @@ export default function GraphView() {
   }, [data, selectedId]);
 
   const flyToNode = (id: string) => {
+    setSearchOpen(false);
+    setPlaying(false);
+    setPlayhead(null);
     setSelectedId(id);
     setFlyTo({ ids: [id], nonce: Date.now() });
   };
 
+  function closePage() {
+    setSelectedId(null);
+    searchWrapRef.current?.querySelector('input')?.focus({ preventScroll: true });
+    setSearchOpen(false);
+  }
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (searchOpen) setSearchOpen(false);
-        else setSelectedId(null);
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        if (searchOpen) {
+          searchWrapRef.current?.querySelector('input')?.focus();
+          setSearchOpen(false);
+        }
+        else if (selectedId) closePage();
       }
     };
     const onPointerDown = (e: PointerEvent) => {
@@ -288,7 +294,7 @@ export default function GraphView() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [searchOpen]);
+  }, [searchOpen, selectedId]);
 
   const openPage = (id: string) => {
     if (spaceId) navigate(`/app/space/${spaceId}/page/${id}`);
@@ -326,9 +332,8 @@ export default function GraphView() {
         <div>
           <p className="text-sm text-set-text">Nothing to graph yet</p>
           <p className="mt-1 max-w-sm text-xs leading-relaxed text-set-dim">
-            Pages show up here as nodes. Link them with{' '}
-            <code className="rounded bg-set-panel2 px-1 py-0.5">[[wiki links]]</code> and the connections appear as
-            edges.
+            Link pages with{' '}
+            <code className="rounded bg-set-panel2 px-1 py-0.5">[[wiki links]]</code> to see their connections.
           </p>
         </div>
         <button className="set-btn-primary" onClick={() => spaceId && navigate(`/app/space/${spaceId}/pages`)}>
@@ -342,168 +347,78 @@ export default function GraphView() {
 
   return (
     <PullToRefresh onRefresh={refreshAll} stretch>
-    <div className="relative h-full">
-      <div className="absolute top-3 left-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2">
-        <div ref={searchWrapRef} className="relative">
-          <input
-            className="set-input w-56 max-w-[calc(100vw-3rem)] shadow-sm"
-            aria-label="Search the map"
-            placeholder="Search the map…"
-            value={filter}
-            autoComplete="off"
-            onChange={(e) => {
+    <div className="relative flex h-full flex-col">
+      <h1 className="sr-only">Graph</h1>
+      <div className="relative z-30 flex shrink-0 flex-wrap items-center gap-2 border-b border-set-border bg-set-panel p-2 sm:px-4">
+        <div ref={searchWrapRef} className="relative z-10 min-w-0 flex-1 basis-40 sm:max-w-72"
+          onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setSearchOpen(false); }}>
+          <input className="set-input min-h-11 w-full pr-11"
+            aria-label="Search the map" placeholder="Search the map" value={filter} autoComplete="off"
+            onChange={e => {
               setFilter(e.target.value);
+              setSelectedId(null);
               setSearchOpen(true);
             }}
             onFocus={() => setSearchOpen(true)}
-            onKeyDown={(e) => {
+            onKeyDown={e => {
+              if (e.nativeEvent.isComposing) return;
               if (e.key === 'Enter' && matches.length > 0) {
+                e.preventDefault();
                 flyToNode(matches[0].id);
-                setSearchOpen(false);
-                (e.target as HTMLInputElement).blur();
+              }
+              if (e.key === 'ArrowDown' && matches.length > 0) {
+                e.preventDefault();
+                searchWrapRef.current?.querySelector<HTMLButtonElement>('[data-match]')?.focus();
               }
             }}
           />
-          {focused && (
-            <button
-              className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-0.5 text-set-dim hover:text-set-text"
-              onClick={() => setFilter('')}
-              aria-label="Clear search"
-            >
-              <X size={14} />
-            </button>
-          )}
-          {searchOpen && matches.length > 0 && (
-            <div className="absolute top-full left-0 mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-set-border bg-set-panel shadow-pop">
-              <div className="px-3 pt-2 pb-1 text-[10px] tracking-[0.15em] text-set-dim uppercase">
-                Jump to a page
-              </div>
-              {matches.map((n) => (
-                <button
-                  key={n.id}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-set-dim hover:bg-set-panel2 hover:text-set-text"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    flyToNode(n.id);
-                    setSearchOpen(false);
-                  }}
-                >
-                  <span>{n.icon || '📄'}</span>
-                  <span className="truncate">{n.title}</span>
-                  <span className="ml-auto shrink-0 text-[10px] opacity-70">zoom there</span>
-                </button>
-              ))}
-            </div>
-          )}
+          {focused && <button className="absolute right-0 top-0 grid size-11 place-items-center text-set-dim hover:text-set-text"
+            aria-label="Clear search" onClick={() => { setFilter(''); searchWrapRef.current?.querySelector('input')?.focus(); }}>
+            <X size={16} aria-hidden />
+          </button>}
+          {searchOpen && matches.length > 0 && <div className="absolute left-0 top-full mt-1 max-h-[45dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-set-border bg-set-panel shadow-pop">
+            {matches.map(n => <button type="button" key={n.id} data-match
+              className="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-set-panel2"
+              onMouseDown={e => e.preventDefault()} onClick={() => flyToNode(n.id)}>
+              <span className="break-words">{n.title}</span>
+            </button>)}
+          </div>}
         </div>
-        <div role="group" aria-label="Color pages by" className="flex rounded-lg border border-set-border bg-set-panel p-0.5">
-          {COLOR_MODES.map((m) => (
-            <button
-              key={m.id}
-              onClick={() => pickColorMode(m.id)}
-              aria-pressed={colorMode === m.id}
-              className="group relative min-h-8 rounded-md px-2.5 text-xs font-medium text-set-dim hover:text-set-text aria-pressed:text-set-text"
-            >
-              <span aria-hidden className="absolute inset-0 rounded-md bg-set-panel2 [clip-path:inset(0_50%)] group-aria-pressed:[clip-path:inset(0)] motion-safe:transition-[clip-path] duration-150 ease-out" />
-              <span className="relative">{m.label}</span>
-            </button>
-          ))}
+        {colorMode === 'clique' && !!cliques?.cliques.length && <button className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5 text-sm"
+          onClick={() => setPanel('groups')} aria-haspopup="dialog" aria-label="Neighborhoods" title="Neighborhoods">
+          <Network size={17} aria-hidden /><span className="max-lg:hidden">Neighborhoods</span><span aria-hidden>{cliques.cliques.length}</span>
+        </button>}
+        <div role="group" aria-label="Color pages by" className="flex w-full items-center sm:w-auto">
+          {COLOR_MODES.map(m => <button key={m.id} onClick={() => pickColorMode(m.id)} aria-pressed={colorMode === m.id}
+            className="min-h-11 flex-1 rounded-lg px-1.5 text-sm font-medium text-set-dim hover:bg-set-panel2 aria-pressed:bg-set-accent/10 aria-pressed:text-set-accent sm:px-3">
+            {m.label}
+          </button>)}
         </div>
-        {colorMode === 'mastery' && masteryError && (
-          <div className="flex items-center gap-2 rounded-lg border border-set-border bg-set-panel px-2 text-xs" role="alert">
-            {evidence ? 'Couldn’t refresh mastery.' : 'Couldn’t load mastery.'}
-            <button className="min-h-8 px-1 font-medium underline underline-offset-2" onClick={loadMastery}>Retry</button>
-          </div>
-        )}
-        {colorMode === 'mastery' && !masteryError && !evidence && (
-          <span role="status" className="rounded-lg border border-set-border bg-set-panel px-2 py-1.5 text-xs text-set-dim">Loading mastery…</span>
-        )}
-        {colorMode === 'mastery' && evidence && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-set-border bg-set-panel px-2.5 py-1.5 text-xs text-set-dim tabular-nums">
-            {MASTERY_LEGEND.map((l) => (
-              <span key={l.state} className="flex items-center gap-1">
-                <span className="size-2 rounded-full" style={{ backgroundColor: MASTERY_COLORS[l.state] }} aria-hidden />
-                {l.label} <span className="text-set-text">{masteryCounts[l.state]}</span>
-              </span>
-            ))}
-          </div>
-        )}
-        {focused ? (
-          <span className="flex items-center gap-2 self-center rounded-lg border border-set-accent/40 bg-set-panel px-2 py-1 text-xs text-set-text">
-            showing {filtered.nodes.length} pages near “{filter.trim()}”
-            <button
-              className="rounded p-0.5 text-set-dim hover:text-set-text"
-              onClick={() => setFilter('')}
-              aria-label="Show everything"
-              title="Show everything"
-            >
-              <X size={13} />
-            </button>
-          </span>
-        ) : (
-          <span className="hidden md:inline-block self-center rounded-lg border border-set-border bg-set-panel px-2 py-1 text-xs text-set-dim">
-            {filtered.nodes.length} pages · {filtered.edges.length} links · drag nodes, scroll to zoom, click to
-            inspect, double-click to open
-          </span>
-        )}
+        <span className="ml-auto hidden text-xs tabular-nums text-set-dim xl:inline">
+          {filtered.nodes.length} {filtered.nodes.length === 1 ? 'page' : 'pages'} · {filtered.edges.length} {filtered.edges.length === 1 ? 'link' : 'links'}
+        </span>
+        {colorMode === 'mastery' && masteryError && <p className="w-full text-sm text-set-err" role="alert">
+          {evidence ? 'Couldn’t refresh mastery.' : 'Couldn’t load mastery.'}{' '}
+          <button className="min-h-11 underline" onClick={loadMastery}>Retry</button>
+        </p>}
+        {colorMode === 'mastery' && !masteryError && !evidence && <span role="status" className="text-sm text-set-dim">Loading mastery…</span>}
+        {colorMode === 'mastery' && evidence && <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs tabular-nums text-set-dim">
+          {MASTERY_LEGEND.map(l => <span key={l.state} className="flex items-center gap-1">
+            <span className="size-2 rounded-full" style={{ backgroundColor: MASTERY_COLORS[l.state] }} aria-hidden />
+            {l.label} <span className="text-set-text">{masteryCounts[l.state]}</span>
+          </span>)}
+        </div>}
+        {colorMode === 'recency' && <div className="flex w-full flex-wrap gap-x-3 gap-y-1 px-1 text-xs text-set-dim">
+          {['Today', 'This week', 'This month', 'Older'].map((label, index) => <span key={label} className="flex items-center gap-1">
+            <span className="size-2 rounded-full" style={{ background: ['#8affc1','#7ee2a8','#6c8cff','#8b93a5'][index] }} aria-hidden />{label}
+          </span>)}
+        </div>}
       </div>
-      {colorMode === 'clique' && cliques && cliques.cliques.length > 0 && (
-        <div className="absolute top-16 sm:top-3 right-3 z-10 w-44 rounded-xl border border-set-border bg-set-panel/95 p-2 shadow-pop backdrop-blur">
-          <button
-            className="flex w-full items-center gap-1.5 px-1 pb-1 text-[10px] tracking-[0.15em] text-set-dim uppercase"
-            onClick={() => setLegendOpen((o) => !o)}
-            aria-expanded={legendOpen}
-          >
-            Neighborhoods
-            <span className="ml-auto normal-case tracking-normal opacity-70">{legendOpen ? 'hide' : cliques.cliques.length}</span>
-          </button>
-          {legendOpen && cliques.cliques.map((c) => (
-            <button
-              key={c.id}
-              className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-xs text-set-dim hover:bg-set-panel2 hover:text-set-text"
-              onClick={() => setFlyTo({ ids: c.memberIds, nonce: Date.now() })}
-              title="Zoom to this neighborhood"
-            >
-              <span
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{ background: `hsl(${c.hue} 75% 62%)` }}
-                aria-hidden
-              />
-              <span className="truncate">{c.name}</span>
-              <span className="ml-auto shrink-0 text-[10px] opacity-70">{c.memberIds.length}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {colorMode === 'recency' && data && data.nodes.length > 0 && (
-        <div className="absolute top-3 right-3 z-10 hidden flex-col gap-1 rounded-xl border border-set-border bg-set-panel/95 p-2 text-[11px] text-set-dim backdrop-blur md:flex">
-          <span className="px-1 pb-0.5 text-[10px] tracking-[0.15em] uppercase">Edited</span>
-          {(
-            [
-              ['#8affc1', 'today'],
-              ['#7ee2a8', 'this week'],
-              ['#6c8cff', 'this month'],
-              ['#8b93a5', 'older'],
-            ] as const
-          ).map(([color, label]) => (
-            <span key={label} className="flex items-center gap-2 px-1">
-              <span className="h-2 w-2 rounded-full" style={{ background: color }} aria-hidden />
-              {label}
-            </span>
-          ))}
-        </div>
-      )}
-      {filtered.nodes.length === 0 && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-          <div className="rounded-xl border border-set-border bg-set-panel px-4 py-3 text-center text-sm text-set-dim">
-            No pages match “{filter.trim()}”
-          </div>
-        </div>
-      )}
-      {/* camera helpers — one click each, nothing to learn */}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+      {filtered.nodes.length === 0 && <p role="status" className="pointer-events-none absolute inset-0 z-10 m-auto h-fit text-center text-sm text-set-dim">No matching pages.</p>}
       <div className="absolute right-3 bottom-24 z-10 flex flex-col gap-1.5">
         <button
-          className="rounded-xl border border-set-border bg-set-panel/95 p-2 text-set-dim shadow-pop backdrop-blur hover:text-set-text"
+          className="set-btn grid size-11 place-items-center p-0 text-set-dim hover:text-set-text"
           onClick={() => setFlyTo({ ids: [...visibleIds], nonce: Date.now() })}
           title="Fit everything on screen"
           aria-label="Fit everything on screen"
@@ -511,110 +426,70 @@ export default function GraphView() {
           <Frame size={16} />
         </button>
         <button
-          className="rounded-xl border border-set-border bg-set-panel/95 p-2 text-set-dim shadow-pop backdrop-blur hover:text-set-text"
+          className="set-btn grid size-11 place-items-center p-0 text-set-dim hover:text-set-text"
           onClick={() => setResetSignal((n) => n + 1)}
-          title="Shake it up — release all pinned nodes"
+          title="Reset layout and unpin all pages"
           aria-label="Reset layout"
         >
           <RotateCcw size={16} />
         </button>
         {range && playhead == null && (
           <button
-            className="rounded-xl border border-set-border bg-set-panel/95 p-2 text-set-dim shadow-pop backdrop-blur hover:text-set-text"
+            className="set-btn grid size-11 place-items-center p-0 text-set-dim hover:text-set-text"
             onClick={() => {
               setPlayhead(range.t0);
               setPlaying(true);
             }}
-            title="Watch it grow — replay how this space was built, page by page"
+            title="Replay page history"
             aria-label="Watch it grow"
           >
             <Play size={16} />
           </button>
         )}
       </div>
-      {/* link suggestions: pages that mention other pages, one tap to connect */}
-      {suggestions.length > 0 && playhead == null && (
-        <div className="absolute bottom-[3.25rem] left-3 z-10 md:bottom-[11.75rem]">
-          <button
-            className="flex items-center gap-1.5 rounded-xl border border-set-border bg-set-panel/95 px-2.5 py-1.5 text-xs text-set-dim shadow-pop backdrop-blur hover:text-set-text"
-            onClick={() => setSuggestOpen((o) => !o)}
-            title="Pages that mention other pages — connect them in one tap"
-          >
-            <Sparkles size={13} /> Suggestions · {suggestions.length}
-          </button>
-          {suggestOpen && (
-            <div className="absolute bottom-full left-0 mb-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-set-border bg-set-panel shadow-pop">
-              <div className="px-3 pt-2 pb-1 text-[10px] tracking-[0.15em] text-set-dim uppercase">
-                The map can grow itself
-              </div>
-              {suggestions.map((s) => {
-                const key = `${s.sourceId}→${s.targetId}`;
-                return (
-                  <div key={key} className="flex items-center gap-2 px-3 py-2 text-xs text-set-dim">
-                    <span className="min-w-0 flex-1 truncate" title={`${s.sourceTitle} mentions ${s.targetTitle}`}>
-                      <span className="text-set-text">{s.sourceTitle}</span> mentions {s.targetTitle}
-                    </span>
-                    <button
-                      className="shrink-0 rounded-md border border-set-border px-1.5 py-0.5 text-[10px] text-set-dim hover:bg-set-panel2 hover:text-set-text disabled:opacity-50"
-                      disabled={applying === key}
-                      onClick={() => void applySuggestion(s)}
-                    >
-                      {applying === key ? '…' : 'Link'}
-                    </button>
-                  </div>
-                );
-              })}
-              <p className="px-3 py-2 text-[10px] leading-relaxed text-set-dim opacity-80">
-                Linking wraps the mention in{' '}
-                <code className="rounded bg-set-panel2 px-1 py-0.5">[[brackets]]</code> — the map draws the connection
-                instantly.
-              </p>
-            </div>
-          )}
-        </div>
-      )}
-      {/* loose pages: on the map but connected to nothing */}
-      {loose.length > 0 && playhead == null && (
-        <div className="absolute bottom-3 left-3 z-10 md:bottom-[8.25rem]">
-          <button
-            className="flex items-center gap-1.5 rounded-xl border border-set-border bg-set-panel/95 px-2.5 py-1.5 text-xs text-set-dim shadow-pop backdrop-blur hover:text-set-text"
-            onClick={() => setLooseOpen((o) => !o)}
-            title="Pages nothing links to yet"
-          >
-            <Link2Off size={13} /> Loose pages · {loose.length}
-          </button>
-          {looseOpen && (
-            <div className="absolute bottom-full left-0 mb-1 w-60 overflow-hidden rounded-xl border border-set-border bg-set-panel shadow-pop">
-              <div className="px-3 pt-2 pb-1 text-[10px] tracking-[0.15em] text-set-dim uppercase">
-                Not linked to anything yet
-              </div>
-              {loose.map((n) => (
-                <button
-                  key={n.id}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-set-dim hover:bg-set-panel2 hover:text-set-text"
-                  onClick={() => {
-                    flyToNode(n.id);
-                    setLooseOpen(false);
-                  }}
-                >
-                  <span>{n.icon || '📄'}</span>
-                  <span className="truncate">{n.title}</span>
-                </button>
-              ))}
-              <p className="px-3 py-2 text-[10px] leading-relaxed text-set-dim opacity-80">
-                Mention them with <code className="rounded bg-set-panel2 px-1 py-0.5">[[their title]]</code> anywhere
-                to pull them into the map.
-              </p>
-            </div>
-          )}
-        </div>
-      )}
+      {playhead == null && <div className="absolute bottom-3 left-3 z-10 flex flex-col items-start gap-1 md:bottom-[8.25rem]">
+        {canLink && suggestions.length > 0 && <button className="set-btn inline-flex min-h-11 items-center gap-2 text-sm"
+          aria-haspopup="dialog" onClick={() => { setLinkError(''); setPanel('suggestions'); }}>
+          <Sparkles size={15} aria-hidden /> Suggestions · {suggestions.length}
+        </button>}
+        {loose.length > 0 && <button className="set-btn inline-flex min-h-11 items-center gap-2 text-sm"
+          aria-haspopup="dialog" onClick={() => setPanel('loose')}>
+          <Link2Off size={15} aria-hidden /> Loose pages · {loose.length}
+        </button>}
+      </div>}
+      {panel && <WorkspaceDialog title={{ groups: 'Neighborhoods', suggestions: 'Suggested links', loose: 'Loose pages' }[panel]}
+        close={() => setPanel(undefined)} busy={!!applying}>
+        {panel === 'groups' && cliques?.cliques.map(c => <button type="button" key={c.id}
+          className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left text-sm hover:bg-set-panel2"
+          onClick={() => { setPanel(undefined); setFilter(''); setFlyTo({ ids: c.memberIds, nonce: Date.now() }); }}>
+          <span className="size-2 shrink-0 rounded-full" style={{ background: 'hsl(' + c.hue + ' 75% 62%)' }} aria-hidden />
+          {c.name}<span className="ml-auto text-set-dim">{c.memberIds.length}</span>
+        </button>)}
+        {panel === 'loose' && loose.map(n => <button key={n.id} className="block min-h-11 w-full break-words rounded-lg px-2 py-1.5 text-left text-sm hover:bg-set-panel2"
+          onClick={() => { setPanel(undefined); setFilter(''); flyToNode(n.id); }}>{n.title}</button>)}
+        {panel === 'suggestions' && canLink && <>
+          <p className="mb-2 text-sm text-set-dim">Adding a link edits the page that mentions the title.</p>
+          {linkError && <p role="alert" className="mb-2 text-sm text-set-err">
+            {typeof linkError === 'string' ? linkError : <>To keep the formatting, add this link on the page.{' '}
+              <Link className="inline-flex min-h-11 items-center font-medium underline"
+                to={'/app/space/' + spaceId + '/page/' + linkError.sourceId}>Open page</Link></>}
+          </p>}
+          {suggestions.map(s => {
+            const key = s.sourceId + '→' + s.targetId;
+            return <div key={key} className="flex items-center gap-3 border-t border-set-border py-2 text-sm">
+              <span className="min-w-0 flex-1 break-words"><strong>{s.sourceTitle}</strong> mentions {s.targetTitle}</span>
+              <button className="set-btn min-h-11" disabled={!!applying} onClick={() => void applySuggestion(s)}
+                aria-label={'Link ' + s.sourceTitle + ' to ' + s.targetTitle}>{applying === key ? 'Adding…' : 'Add link'}</button>
+            </div>;
+          })}
+        </>}
+      </WorkspaceDialog>}
       {/* growth playback bar (the corner play button opens it) */}
       {range && playhead != null && (
-        <div className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2">
-          <div className="flex items-center gap-2 rounded-full border border-set-border bg-set-panel/95 px-3 py-2 shadow-pop backdrop-blur">
+        <div className="absolute inset-x-2 bottom-3 z-20 mx-auto max-w-md">
+          <div className="flex items-center gap-2 rounded-xl border border-set-border bg-set-panel shadow-pop">
               <button
-                className="rounded-full p-1 text-set-dim hover:text-set-text"
+                className="grid size-11 shrink-0 place-items-center text-set-dim hover:text-set-text"
                 onClick={() => setPlaying((p) => !p)}
                 aria-label={playing ? 'Pause' : 'Play'}
               >
@@ -629,17 +504,17 @@ export default function GraphView() {
                   setPlaying(false);
                   setPlayhead(range.t0 + ((range.t1 - range.t0) * Number(e.target.value)) / 1000);
                 }}
-                className="w-40 accent-[#8c8cff]"
+                className="min-h-11 min-w-0 flex-1 accent-set-accent"
                 aria-label="Scrub through time"
               />
-              <span className="w-36 text-center text-[11px] whitespace-nowrap text-set-dim">
-                {revealedCount} pages ·{' '}
+              <span className="shrink-0 text-center text-xs whitespace-nowrap text-set-dim">
+                {revealedCount} {revealedCount === 1 ? 'page' : 'pages'} ·{' '}
                 {playhead != null
                   ? new Date(playhead).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
                   : ''}
               </span>
               <button
-                className="rounded-full p-1 text-set-dim hover:text-set-text"
+                className="grid size-11 shrink-0 place-items-center text-set-dim hover:text-set-text"
                 onClick={() => {
                   setPlaying(false);
                   setPlayhead(null);
@@ -655,7 +530,7 @@ export default function GraphView() {
       {celebrate && (
         <div className="absolute bottom-[4.25rem] left-1/2 z-20 -translate-x-1/2">
           <div className="rounded-full border border-set-accent/40 bg-set-panel/95 px-3.5 py-1.5 text-xs text-set-text shadow-pop backdrop-blur">
-            ✦ New neighborhood formed — <span className="font-medium">{celebrate.name}</span>
+            New neighborhood · <span className="font-medium">{celebrate.name}</span>
           </div>
         </div>
       )}
@@ -674,13 +549,14 @@ export default function GraphView() {
         onSelect={setSelectedId}
         onOpen={openPage}
       />
+      </div>
       <AnimatePresence>
         {selected && (
           <NodeCard
             node={selected}
             neighbors={neighbors}
             clique={selectedClique}
-            onClose={() => setSelectedId(null)}
+            onClose={closePage}
             onOpen={openPage}
             onSelect={(id) => flyToNode(id)}
             onFocusNeighborhood={() => {

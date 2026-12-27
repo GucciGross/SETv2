@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent as ReactPointerEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type MouseEvent as ReactMouseEvent } from 'react';
 
 /**
  * Long-press (hold ~480ms without moving) for touch + mouse; right-click on
@@ -18,9 +18,16 @@ export function useLongPress(onLongPress: () => void, ms = 480) {
     start.current = null;
   };
 
+  useEffect(() => clear, []);
+
   return {
+    onClick: (e: ReactMouseEvent) => {
+      if (fired.current && e.detail) e.preventDefault();
+      fired.current = false;
+    },
     onPointerDown: (e: ReactPointerEvent) => {
       fired.current = false;
+      if (e.button !== 0) return;
       start.current = { x: e.clientX, y: e.clientY };
       timer.current = window.setTimeout(() => {
         timer.current = null;
@@ -36,6 +43,8 @@ export function useLongPress(onLongPress: () => void, ms = 480) {
     onPointerLeave: clear,
     onPointerCancel: clear,
     onContextMenu: (e: ReactMouseEvent) => {
+      if (e.shiftKey) return;
+      clear();
       e.preventDefault();
       if (!fired.current) {
         fired.current = true;

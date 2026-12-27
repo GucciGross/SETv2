@@ -5,7 +5,7 @@ import { useNotebookCatalog } from '../lib/notebookCatalog';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
-import { lessonUrl, pageTaskUrl, type TaskList } from '../lib/learningPaths';
+import { canImportTraining, lessonUrl, pageTaskUrl, type TaskList } from '../lib/learningPaths';
 import { useProcedureSchedule, useScheduleRefresh } from '../lib/procedureSchedule';
 import { homeAgenda } from '../lib/homeAgenda';
 import HomeAgenda from '../components/HomeAgenda';
@@ -23,15 +23,16 @@ import { useOfferShortcut } from '../lib/homeShortcut';
 import AskAgent from '../components/AskAgent';
 import { useTaskBrief } from '../components/connections/MyTaskBrief';
 import { botGreeting, chooseFocus } from '../lib/nextLearningTask';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, DitherHeatmap } from '../components/DitherChart';
+import { DitherHeatmap } from '../components/dither-kit/heatmap';
 import { weeklyActivity, type ActivityDay } from '../lib/workspaceActivity';
 import { useApiResource } from '../lib/useApiResource';
 import { Landscape, ScenePicker, useHomeScene } from '../components/scenery/Landscape';
 import ErrorBoundary from '../components/ErrorBoundary';
 import Checklist from '../components/onboarding/Checklist';
+import { canPreviewStarter, openStarter } from '../components/onboarding/StarterTaskLink';
 import { openGuide } from '../components/onboarding/QuickGuide';
 import {
-  Plug, Send, ListChecks, Activity, FileText, BookOpen, Database, ArrowRight, TrendingUp, Zap, NotebookPen, Square, Flame, Wrench,
+  Plug, Send, ListChecks, Activity, FileText, BookOpen, Database, ArrowRight, Route, ChevronDown, Zap, NotebookPen, Square,
 } from 'lucide-react';
 
 interface Suggestion {
@@ -50,6 +51,35 @@ interface Brief {
 }
 interface Heatmap { days: ActivityDay[]; currentStreak: number; longestStreak: number }
 interface Usage { perTool: { tool: string; calls: number; success_rate: number }[] }
+
+function ActivityHistory({ heatmap }: { heatmap: Heatmap }) {
+  if (!heatmap.days?.length) return <p className="text-set-dim">No recent workspace activity.</p>;
+  const week = weeklyActivity(heatmap.days);
+  const peak = Math.max(1, ...week.map(day => day.events));
+  return <div className="grid min-w-0 gap-6 sm:grid-cols-2 sm:gap-10">
+    <section className="min-w-0">
+      <h3 className="font-semibold">Events in the past 7 days <span className="font-normal text-set-dim">· UTC</span></h3>
+      <ol className="mt-3 grid grid-cols-7 gap-2 text-center text-xs tabular-nums">
+        {week.map(({ day, events }) => <li key={day} className="flex flex-col gap-1">
+          <span className="text-set-dim">{day}</span>
+          <span aria-hidden className="flex h-14 items-end justify-center border-b border-set-border">
+            <span className="w-2/3 max-w-6 rounded-t-sm bg-set-accent" style={{ height: 100 * events / peak + '%' }} />
+          </span>
+          <span className="font-medium">{events}</span>
+        </li>)}
+      </ol>
+    </section>
+    <section className="min-w-0">
+      <h3 className="mb-3 font-semibold">Past 26 weeks <span className="font-normal text-set-dim">· UTC</span></h3>
+      <ErrorBoundary>
+        <DitherHeatmap days={heatmap.days} weeks={26} color="orange" bloom="off" />
+      </ErrorBoundary>
+      <p className="mt-2 text-xs text-set-dim">
+        {heatmap.currentStreak ? `${heatmap.currentStreak}-day streak` : 'No active streak'} · Longest streak {heatmap.longestStreak} {heatmap.longestStreak === 1 ? 'day' : 'days'}
+      </p>
+    </section>
+  </div>;
+}
 
 function BriefCard({ spaceId, canWrite, brief }: { spaceId: string; canWrite: boolean; brief?: Brief }) {
   const navigate = useNavigate();
@@ -144,12 +174,16 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   const brief = useApiResource<{ brief: Brief }>(`/spaces/${spaceId}/brief`);
   const reloadLearning = useCallback(() => { reload(); brief.reload(); }, [reload, brief.reload]);
   useScheduleRefresh(reloadLearning);
-  const canAudit = spaces.some(s => s.id === spaceId && (s.role === 'owner' || s.permissions?.includes('mcpAudit')));
-  const usage = useApiResource<Usage>(canAudit ? `/spaces/${spaceId}/mcp/stats` : null);
-  const activity = useApiResource<Heatmap>(`/spaces/${spaceId}/activity/heatmap`);
-  const heatmap = activity.data;
   const space = spaces.find((s) => s.id === spaceId);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const canAudit = space?.role === 'owner' || space?.permissions?.includes('mcpAudit');
+  const usage = useApiResource<Usage>(activityOpen && canAudit ? `/spaces/${spaceId}/mcp/stats` : null);
+  const activity = useApiResource<Heatmap>(activityOpen ? `/spaces/${spaceId}/activity/heatmap` : null);
   const canWrite = space?.role === 'owner' || space?.role === 'editor';
+  const importReady = pathsEnabled && canImportTraining(space);
+  const notebookCount = catalog.allNotebooks.data ? catalog.notebooks.length : undefined;
+  const offerStarter = !pathsEnabled && pageCount === 0 && notebookCount === 0 &&
+    user?.onboarding?.welcomed && space && canPreviewStarter(user, space);
   const base = '/app/space/' + spaceId;
   const current = useApp(s => s.currentSpaceId === spaceId && s.user?.id === userId);
   const agentPreview = useAgentPreview(current && hasAgentWork(space) ? spaceId : null);
@@ -172,7 +206,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   const agenda = homeAgenda(spaceId, list, pathsEnabled ? schedule.data?.tasks : undefined, today);
   const waiting = (loading && !tasks) || (schedule.loading && !schedule.data);
   const incomplete = !!(error || schedule.error);
-  const focus = !waiting && list ? chooseFocus(spaceId, list, agenda) : null;
+  const focus = waiting ? null : chooseFocus(spaceId, list ?? { paths: [], tasks: [], completedToday: 0 }, agenda);
   const scenery = useHomeScene(userId, spaceId);
   const history = useRecentWork(userId, spaceId);
   const returning = history.items.length > 0;
@@ -184,9 +218,11 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   const practice = focus?.source === 'practice' ? undefined : list?.practice;
   const hasLearning = !!(focus || agenda.finished || started.length);
   const greeting = !waiting && !incomplete && list
-    ? returning && !hasLearning ? 'Here’s what you opened last on this device.' : botGreeting(focus, agenda, list, pathsEnabled, canWrite)
+    ? returning && !hasLearning ? 'Here’s what you opened last on this device.' : botGreeting(focus, agenda, list, pathsEnabled, pathsEnabled ? importReady : canWrite)
     : undefined;
-  const compact = hasLearning && !agentPreview.items.length && !practice && !started.length && !taskItems.length && !returning && !history.paused;
+  const firstVisit = tasks && !waiting && !incomplete && !hasLearning && !returning;
+  const showWelcome = firstVisit && (pathsEnabled || offerStarter || !!notebookCount);
+  const pagesFirst = firstVisit && !pathsEnabled && notebookCount === 0 && !!pageCount;
   // A daily suggestion can point straight back to the lesson already in focus.
   // Preserve another occurrence of the same page on a different path or step.
   const daily = brief.data?.brief;
@@ -221,14 +257,20 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
     if (d < 7) return `${d}d ago`;
     return new Date(ts).toLocaleDateString();
   };
-  const chartData = weeklyActivity(heatmap?.days ?? [], today);
-  // mcp tool calls data
-  const mcpData = (usage.data?.perTool ?? []).slice(0, 8).map(t => ({
-    tool: t.tool.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()).slice(0, 14),
-    calls: t.calls,
-    success: t.success_rate,
-  }));
-  const importReady = canWrite && pathsEnabled;
+  const recent = <section>
+    <h2 className="mb-2 text-lg font-semibold">Recent pages</h2>
+    {recentPages.length === 0 && (
+      <p className="text-sm text-set-dim">Pages will appear here as your team updates them.</p>
+    )}
+    {recentPages.map(p => (
+      <Link key={p.id} className="flex min-h-12 items-center gap-2 border-t border-set-border py-2 text-sm hover:underline"
+        to={base + '/page/' + p.id}>
+        <span aria-hidden className="shrink-0 text-set-dim">{p.icon || <FileText size={15} />}</span>
+        <span className="min-w-0 flex-1 truncate">{p.title || 'Untitled'}</span>
+        {p.updated_at && <time className="shrink-0 text-xs text-set-dim" dateTime={p.updated_at}>{ago(p.updated_at)}</time>}
+      </Link>
+    ))}
+  </section>;
   return (
     <PullToRefresh onRefresh={refresh}>
       <div className="set-view">
@@ -239,7 +281,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
           </Link>}
           {pathsEnabled && <AskAgent spaceId={spaceId} label={hasAgentWork(space) ? 'Ask about learning' : undefined}/>}
           {pathsEnabled && (canWrite || space?.procedureManager) && <Link className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
-            to={base + '/paths?alignment'}>Team follow-up</Link>}
+            to={base + '/paths?alignment'}>{canWrite ? 'Alignment overview' : 'Team follow-up'}</Link>}
           <Link className="set-btn inline-flex min-h-11 items-center gap-3 text-sm" to={base + '/tasks'}>
             My Tasks <ArrowRight size={16} aria-hidden />
           </Link>
@@ -266,34 +308,38 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
             : 'Couldn’t load procedure updates. Some required work may be missing.'}</span>
           <button type="button" className="set-btn min-h-11" onClick={() => { reload(); schedule.reload(); }}>Retry</button>
         </div>}
-        {!waiting && <HomeAgenda agenda={agenda} spaceId={spaceId} focus={focus} scene={scenery.scene}
+        {(focus || (!loading && !schedule.loading && !incomplete)) && <HomeAgenda agenda={agenda} spaceId={spaceId} focus={focus} scene={scenery.scene}
           due={list?.practice?.due} brief={taskBrief.button}/>}
         {taskBrief.dialog}
-        {tasks && !waiting && !incomplete && !hasLearning && !returning && (
+        {pagesFirst && <div className="mb-7"><Landscape scene={scenery.scene}>{recent}</Landscape></div>}
+        {showWelcome && (
           <section className="mb-7">
             <Landscape scene={scenery.scene}>
-              <h2 className="text-2xl font-semibold tracking-tight">{importReady ? 'Create a learning path' : pathsEnabled ? 'Explore learning paths' : 'Explore your notebooks'}</h2>
-              <p className="mb-5 mt-2 max-w-sm text-sm leading-relaxed text-set-dim">
-                {importReady ? 'Import notes, slides or a document. Review the lessons before assigning them.'
-                  : pathsEnabled ? 'Choose a path to study at your own pace.' : 'Find notes and study material by subject.'}
-              </p>
-              <Link className="set-btn-primary inline-flex min-h-11 items-center gap-3"
-                to={base + (importReady ? '/paths?import' : pathsEnabled ? '/paths' : '/notebooks')}>
-                {importReady ? 'Import training' : pathsEnabled ? 'Browse paths' : 'Open notebooks'} <ArrowRight size={16} aria-hidden />
-              </Link>
+              {offerStarter ? <>
+                <h2 className="text-2xl font-semibold tracking-tight">Your first pages</h2>
+                <p className="mb-5 mt-2 max-w-sm text-sm leading-relaxed text-set-dim">
+                  Preview three linked pages and a notebook or database. Nothing is shared until you add the set.
+                </p>
+                <button type="button" className="set-btn-primary inline-flex min-h-11 items-center gap-3" aria-haspopup="dialog"
+                  onClick={() => openStarter(spaceId, 'home')}>
+                  Preview starter pages <ArrowRight size={16} aria-hidden />
+                </button>
+              </> : <>
+                <h2 className="text-2xl font-semibold tracking-tight">{importReady ? 'Create a learning path' : pathsEnabled ? 'No assignments yet' : 'Explore your notebooks'}</h2>
+                {importReady && <p className="mt-2 max-w-sm text-sm leading-relaxed text-set-dim">
+                  Preview lessons and questions from your files or try the library handover example.
+                </p>}
+                <Link className="set-btn-primary mt-5 inline-flex min-h-11 items-center gap-3"
+                  to={base + (importReady ? '/paths?import' : pathsEnabled ? '/paths' : '/notebooks')}>
+                  {importReady ? 'Import training' : pathsEnabled ? 'Browse paths' : 'Open notebooks'} <ArrowRight size={16} aria-hidden />
+                </Link>
+              </>}
             </Landscape>
           </section>
         )}
-        <nav aria-label="Workspace shortcuts" className="set-home-actions">
-          <Link to={base+'/pages'}><FileText size={19}/>Pages</Link>
-          <Link to={base+'/activity'}><Activity size={19}/>Activity</Link>
-          {hasAgentWork(space)
-            ? <Link to={base + agentTaskPath}><Send size={19} aria-hidden/>Assign to agent</Link>
-            : <Link to={base+'/settings?tab=mcp'}><Plug size={19}/>Connections</Link>}
-          <Link to={base+(pathsEnabled?'/paths':'/notebooks')}><BookOpen size={19}/>{pathsEnabled?'Training':'Notebooks'}</Link>
-        </nav>
         <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1.9fr)_minmax(16rem,1fr)] xl:gap-12">
-          <div className="min-w-0 empty:hidden">
+          <div className="min-w-0 space-y-7">
+            <RecentWork history={history} base={base} scene={!hasLearning && !waiting ? scenery.scene : undefined}/>
             {practice && <PracticeLink spaceId={spaceId} practice={practice} />}
             {!!started.length && <section className="mt-7 first:mt-0">
               <h2 className="border-b border-set-border pb-2 text-lg font-semibold">Continue learning</h2>
@@ -324,120 +370,76 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
               </section>
             )}
             <AgentMailbox preview={agentPreview} base={base} artwork={scenery.scene !== 'off'} ago={ago}/>
-            <RecentWork history={history} base={base} scene={!hasLearning && !waiting ? scenery.scene : undefined}/>
-          </div>
-          <div className={compact
-            ? 'col-span-full grid min-w-0 items-start gap-7 lg:grid-cols-2 xl:gap-x-12'
-            : 'min-w-0 space-y-7'}>
             <BriefCard spaceId={spaceId} canWrite={canWrite} brief={daily && { ...daily, next: suggestions }} />
-            {(!returning || recentPages.length > 0) && <section>
-              <h2 className="mb-2 text-lg font-semibold">Recent pages</h2>
-              {recentPages.length === 0 && (
-                <p className="text-sm text-set-dim">Pages will appear here as your team updates them.</p>
-              )}
-              {recentPages.map(p => (
-                <Link key={p.id} className="flex min-h-12 items-center gap-2 border-t border-set-border py-2 text-sm hover:underline"
-                  to={base + '/page/' + p.id}>
-                  <span aria-hidden className="shrink-0 text-set-dim">{p.icon || <FileText size={15} />}</span>
-                  <span className="min-w-0 flex-1 truncate">{p.title || 'Untitled'}</span>
-                  {p.updated_at && <time className="shrink-0 text-xs text-set-dim" dateTime={p.updated_at}>{ago(p.updated_at)}</time>}
-                </Link>
-              ))}
-            </section>}
-            <section>
+            {offerStarter && <Checklist spaceId={spaceId} role={space?.role} expanded />}
+            {!pagesFirst && !offerStarter && (!returning || recentPages.length > 0) && recent}
+          </div>
+          <div className="min-w-0 space-y-5">
+            <nav aria-label="Workspace shortcuts">
               <h2 className="mb-2 text-lg font-semibold">Workspace</h2>
-              {[
-                { Icon: FileText, label: 'Pages', count: pageCount, path: '/pages' },
-                { Icon: BookOpen, label: 'Notebooks', count: catalog.allNotebooks.data ? catalog.notebooks.length : undefined, path: '/notebooks' },
-                { Icon: Database, label: 'Databases', count: catalog.databaseCount, path: '/databases' },
-              ].map(({ Icon, label, count, path }) => (
-                <Link key={path} to={base + path} className="flex min-h-11 items-center gap-3 border-t border-set-border text-sm hover:underline">
-                  <Icon size={16} aria-hidden className="text-set-dim" /> {label}
-                  <span className="ml-auto tabular-nums text-set-dim">{count ?? <ArrowRight aria-hidden size={15} />}</span>
-                </Link>
-              ))}
+              <div className="grid gap-x-5 sm:grid-cols-2 lg:grid-cols-1">
+                {[
+                  { Icon: FileText, label: 'Pages', count: pageCount, path: '/pages' },
+                  { Icon: BookOpen, label: 'Notebooks', count: notebookCount, path: '/notebooks' },
+                  { Icon: Database, label: 'Databases', count: catalog.databaseCount, path: '/databases' },
+                  ...(pathsEnabled ? [{ Icon: Route, label: 'Learning Paths', path: '/paths' }] : []),
+                  { Icon: Activity, label: 'Activity', path: '/activity' },
+                  hasAgentWork(space)
+                    ? { Icon: Send, label: 'Assign to agent', path: agentTaskPath }
+                    : { Icon: Plug, label: 'Connections', path: '/settings?tab=mcp' },
+                ].map(({ Icon, label, count, path }) => (
+                  <Link key={path} to={base + path} className="group flex min-h-11 items-center gap-3 border-t border-set-border text-sm font-medium hover:text-set-accent">
+                    <Icon size={17} aria-hidden className="shrink-0 text-set-accent" /> {label}
+                    <span className="ml-auto tabular-nums text-set-dim">{count ?? <ArrowRight aria-hidden size={15}
+                      className="motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />}</span>
+                  </Link>
+                ))}
+              </div>
               {importReady && (hasLearning || returning) && <Link className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-set-accent hover:underline" to={base + '/paths?import'}>
                 Import training <ArrowRight size={15} aria-hidden />
               </Link>}
-            </section>
-            <Checklist spaceId={spaceId} role={space?.role} />
+            </nav>
+            {!offerStarter && <Checklist spaceId={spaceId} role={space?.role} />}
           </div>
         </div>
-        <div className="mt-7">
-          <Intelligence key={"intel"+spaceId} spaceId={spaceId}/>
-          <ConnectDevices key={spaceId} spaceId={spaceId} workspace={space?.name||"this workspace"}/>
+        <div className="mt-7 flex flex-wrap items-baseline gap-2 [&>div]:mb-0">
+          <Intelligence spaceId={spaceId} />
+          <ConnectDevices spaceId={spaceId} workspace={space?.name || 'this workspace'} />
         </div>
-        {(heatmap?.days?.length || mcpData.length) ? (
-          <div className="mt-10 border-t border-set-border pt-6">
-            <h2 className="mb-5 text-xl font-semibold">Workspace activity</h2>
-            {chartData.some((d) => d.events > 0) && (
-              <div className="set-card p-4 mb-6">
-                <div className="flex items-center gap-2 mb-3">
-                  <TrendingUp size={15} className="text-set-dim" />
-                  <h3 className="text-sm font-medium">Events in the past week</h3>
-                </div>
-                <ErrorBoundary>
-                  <div className="rounded-xl border border-set-border overflow-hidden h-56">
-                    <BarChart data={chartData} config={{ events: { label: 'Events', color: 'blue' } }} bloom="low">
-                      <XAxis dataKey="day" />
-                      <YAxis />
-                      <Tooltip />
-                      <Bar dataKey="events" variant="gradient" />
-                    </BarChart>
-                  </div>
-                </ErrorBoundary>
-              </div>
-            )}
-
-            {/* Streak heatmap — the year of work, in dither */}
-            {heatmap?.days?.some((d: any) => d.events > 0) && (
-              <div className="set-card p-4 mb-6">
-                <div className="flex flex-wrap items-center gap-2 mb-3">
-                  <Flame size={15} className="text-set-accent" />
-                  <h3 className="text-sm font-medium">Activity in the past six months</h3>
-                  <span className="ml-auto flex items-center gap-3 text-xs">
-                    <span className="text-set-text font-semibold inline-flex items-center gap-1">
-                      {heatmap.currentStreak > 0 ? (
-                        <><Flame size={13} className="text-set-accent" /> {heatmap.currentStreak}-day streak</>
-                      ) : 'no active streak'}
-                    </span>
-                    <span className="text-set-dim">best {heatmap.longestStreak}</span>
-                  </span>
-                </div>
-                <ErrorBoundary>
-                  <DitherHeatmap days={heatmap.days} weeks={26} color="green" bloom="low" />
-                  <div className="flex items-center justify-end gap-1.5 mt-2 text-[10px] text-set-dim">
-                    <span>quiet</span>
-                    {[0.15, 0.4, 0.62, 0.82, 1].map((a) => (
-                      <span key={a} className="w-2.5 h-2.5 rounded-[2px] bg-green-400" style={{ opacity: a }} />
-                    ))}
-                    <span>busy</span>
-                  </div>
-                </ErrorBoundary>
-              </div>
-            )}
-
-            {mcpData.length > 0 && (
-              <div className="set-card p-4 mb-6">
-                <div className="flex items-center gap-2 mb-3">
-                  <Wrench size={15} className="text-set-dim" />
-                  <h3 className="text-sm font-medium">Agent tool usage</h3>
-                </div>
-                <ErrorBoundary>
-                  <div className="rounded-xl border border-set-border overflow-hidden h-56">
-                    <BarChart data={mcpData} config={{ calls: { label: 'Calls', color: 'green' }, success: { label: 'Success %', color: 'blue' } }} bloom="low">
-                      <XAxis dataKey="tool" />
-                      <YAxis />
-                      <Tooltip />
-                      <Bar dataKey="calls" variant="gradient" />
-                      <Bar dataKey="success" variant="dotted" />
-                    </BarChart>
-                  </div>
-                </ErrorBoundary>
-              </div>
-            )}
-          </div>
-        ) : null}
+        <details className="group mt-6 border-y border-set-border"
+          onToggle={event => setActivityOpen(event.currentTarget.open)}>
+          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 font-semibold">
+            Workspace activity
+            <ChevronDown size={17} aria-hidden className="text-set-dim motion-safe:transition-transform group-open:rotate-180" />
+          </summary>
+          {activityOpen && <div className="space-y-5 pb-5 pt-2 text-sm">
+            {(activity.loading || usage.loading) && <p role="status">Loading activity…</p>}
+            {activity.error && <p role="alert">Couldn’t load workspace activity.{' '}
+              <button type="button" className="min-h-11 underline" onClick={activity.reload}>Retry</button>
+            </p>}
+            {activity.data && <ActivityHistory heatmap={activity.data} />}
+            {usage.error && <p role="alert">Couldn’t load agent tool usage.{' '}
+              <button type="button" className="min-h-11 underline" onClick={usage.reload}>Retry</button>
+            </p>}
+            {!!usage.data?.perTool?.length && <table className="w-full table-fixed text-left tabular-nums">
+              <caption className="pb-2 text-left font-semibold">Agent tool usage in the past 7 days</caption>
+              <thead className="text-xs text-set-dim">
+                <tr>
+                  <th scope="col" className="py-2 font-medium">Tool</th>
+                  <th scope="col" className="w-16 text-right font-medium">Calls</th>
+                  <th scope="col" className="w-20 text-right font-medium">Success</th>
+                </tr>
+              </thead>
+              <tbody>
+                {usage.data.perTool.map(row => <tr key={row.tool} className="border-t border-set-border">
+                  <th scope="row" className="py-2 font-normal [overflow-wrap:anywhere]"><code>{row.tool}</code></th>
+                  <td className="text-right">{row.calls}</td>
+                  <td className="text-right">{row.success_rate}%</td>
+                </tr>)}
+              </tbody>
+            </table>}
+          </div>}
+        </details>
       </div>
     </PullToRefresh>
   );

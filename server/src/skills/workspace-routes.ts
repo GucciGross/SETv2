@@ -3,6 +3,13 @@ import { z } from 'zod';
 import { one, q } from '../db.js';
 import { requireSpace, requireResourceSpace, rid } from '../lib/http.js';
 
+const skillInput = z.object({
+  name: z.string().min(1).max(60).regex(/^[a-z0-9-]+$/, 'Use lowercase letters, numbers and hyphens.'),
+  description: z.string().max(200).default(''),
+  content: z.string().max(20000),
+  active: z.boolean().default(true),
+});
+
 /** Copilot skills: SKILL.md-style capability documents that extend the agent. */
 
 const BUILT_IN_SKILLS = [
@@ -104,17 +111,15 @@ export async function skillsRoutes(app: FastifyInstance) {
   app.post('/spaces/:spaceId/skills', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'editor', 'skills'))) return;
-    const body = z
-      .object({
-        name: z.string().min(1).max(60).regex(/^[a-z0-9-]+$/, 'lowercase-kebab only'),
-        description: z.string().max(200).default(''),
-        content: z.string().max(20000),
-      })
-      .parse(req.body);
-    const skill = await one<any>(
-      `INSERT INTO skills (space_id, name, description, content, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-      [spaceId, body.name, body.description, body.content, req.user!.id]
+    const parsed = skillInput.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0].message });
+    const { name, description, content, active } = parsed.data;
+    const skill = await one(
+      `INSERT INTO skills (space_id, name, description, content, active, created_by) VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (space_id, name) DO NOTHING RETURNING *`,
+      [spaceId, name, description, content, active, req.user!.id]
     );
+    if (!skill) return reply.code(409).send({ error: 'A skill with that name already exists.' });
     return { skill };
   });
 
@@ -122,23 +127,28 @@ export async function skillsRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'skills', id, 'editor', 'skills');
     if (!ctx) return;
-    const body = z
-      .object({
-        name: z.string().min(1).max(60).regex(/^[a-z0-9-]+$/).optional(),
-        description: z.string().max(200).optional(),
-        content: z.string().max(20000).optional(),
-        active: z.boolean().optional(),
-      })
-      .parse(req.body);
+    const parsed = skillInput.partial().safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0].message });
+    const body = parsed.data;
     const sets: string[] = [];
     const vals: any[] = [id];
     for (const [key, col] of [['name', 'name'], ['description', 'description'], ['content', 'content'], ['active', 'active']] as const) {
-      if ((body as any)[key] !== undefined) {
-        vals.push((body as any)[key]);
+      if (body[key] !== undefined) {
+        vals.push(body[key]);
         sets.push(`${col} = $${vals.length}`);
       }
     }
-    if (sets.length) await q(`UPDATE skills SET ${sets.join(', ')} WHERE id = $1`, vals);
+    if (sets.length) {
+      try {
+        const skill = await one(`UPDATE skills SET ${sets.join(', ')} WHERE id = $1 RETURNING id`, vals);
+        if (!skill) return reply.code(404).send({ error: 'Skill no longer available.' });
+      } catch (error) {
+        if ((error as { code?: string }).code === '23505') {
+          return reply.code(409).send({ error: 'A skill with that name already exists.' });
+        }
+        throw error;
+      }
+    }
     return { ok: true };
   });
 

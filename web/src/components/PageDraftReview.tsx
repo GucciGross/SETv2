@@ -63,7 +63,7 @@ export default function PageDraftReview(props: Props & { onClosed?: () => void }
     <button type="button" className="set-btn-ghost inline-flex items-center gap-1.5" aria-haspopup="dialog"
       disabled={props.disabled} title={props.disabled ? 'Save your current edits first.' : 'Work on a private copy'}
       onClick={e => { e.currentTarget.focus({ preventScroll: true }); setOpen(true); }}>
-      <PenLine size={15} aria-hidden /> Draft &amp; review
+      <PenLine size={15} aria-hidden /> <span>Draft<span className={props.pageId ? 'max-sm:sr-only' : ''}> &amp; review</span></span>
     </button>
     {open && createPortal(<Workspace {...props} close={() => { setOpen(false); props.onClosed?.(); }} />, document.body)}
   </>;

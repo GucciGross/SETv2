@@ -50,6 +50,8 @@ export default function SkillLabView() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [feedbackAt, setFeedbackAt] = useState<'top' | 'source' | 'form' | 'draft'>('top');
+  const feedbackRef = useRef<HTMLParagraphElement>(null);
   const live = useRef(true), inFlight = useRef(false);
   const base = `/spaces/${spaceId}/skill-drafts`;
   const linkedDraft = search.get('draft');
@@ -71,11 +73,17 @@ export default function SkillLabView() {
   }, [checking, sourceList.loading, sourceList.error, refreshSources]);
   useEffect(() => {
     if (!draft?.id) return;
-    document.getElementById('skill-preview')?.focus();
-  }, [draft?.id]);
+    const article = document.getElementById('skill-preview');
+    article?.focus({ preventScroll: true });
+    article?.scrollIntoView({ block: 'start' });
+  }, [draft?.id, loading]);
+  useEffect(() => {
+    if (error || notice) feedbackRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [error, notice]);
 
-  const run = async (label: string, action: () => Promise<void>) => {
+  const run = async (label: string, action: () => Promise<void>, at: typeof feedbackAt = 'draft') => {
     if (inFlight.current) return;
+    setFeedbackAt(at);
     inFlight.current = true; setBusy(label); setError(''); setNotice('');
     try { await action(); }
     catch (e) { if (live.current) setError(e instanceof Error ? e.message : 'Request failed'); }
@@ -100,7 +108,7 @@ export default function SkillLabView() {
     if (!linkedDraft) return;
     let cancelled = false;
     api.get<{ draft: Draft }>(`${base}/${encodeURIComponent(linkedDraft)}`).then(r => { if (!cancelled) showDraft(r.draft); })
-      .catch(e => { if (!cancelled) setError(e.message || 'Could not open skill'); });
+      .catch(e => { if (!cancelled) { setFeedbackAt('top'); setError(e.message || 'Could not open skill'); } });
     return () => { cancelled = true; };
   }, [linkedDraft, spaceId, attempt]);
 
@@ -122,20 +130,22 @@ export default function SkillLabView() {
   };
   const bullets = (items: string[]) => items.length ? <ul className="list-disc pl-5 space-y-1">{items.map((item, i) => <li key={i}>{item}</li>)}</ul> : <p className="text-set-dim">None documented.</p>;
 
+  const area = feedbackAt === 'draft' && !draft ? 'top' : feedbackAt;
+  const feedback = (error || busy || notice) && <p ref={feedbackRef} role={error ? 'alert' : 'status'}
+    className={'scroll-my-4 text-sm ' + (error ? 'text-set-err' : 'text-set-dim')}>{error || busy || notice}</p>;
+
   return <div className="set-view !max-w-6xl space-y-5 [overflow-wrap:anywhere]">
     <header className="flex flex-wrap justify-between items-center gap-3">
       <h1 className="set-display text-4xl text-set-text">Teach AI</h1>
       <Link className="set-btn inline-flex min-h-11 items-center" to={`/app/space/${spaceId}/notebooks`}>Notebooks</Link>
     </header>
-    {error && <div role="alert" className="text-sm text-set-err">{error}</div>}
-    {notice && <p role="status" className="text-sm">{notice}</p>}
-    {busy && <p role="status" className="text-sm text-set-dim">{busy}</p>}
+    {area === 'top' && feedback}
     {loading ? <p role="status">Loading skills…</p> : loadError ? <p role="alert">
       Couldn’t load skills and notebooks. <button className="set-btn min-h-11" onClick={() => setAttempt(n => n + 1)}>Try again</button>
     </p> : <>
       {canRecord && notebooks.length > 0 && <section className="flex flex-wrap items-center gap-3 justify-between text-sm">
         <p className="min-w-[12rem] flex-1 text-set-dim">Build a skill from notebook sources or selected stills of one window.</p>
-        <button className="set-btn min-h-11" disabled={!!busy} onClick={() => record(true)}>Record a demonstration</button>
+        <button className="set-btn min-h-11" disabled={!!busy} onClick={() => { setNotice(''); setError(''); record(true); }}>Record a demonstration</button>
         {recording && <DemonstrationRecorder<Draft> key={spaceId} base={base} notebooks={notebooks} notebook={notebookId}
           close={() => record(false)} saved={value => {
             record(false); showDraft(value);
@@ -163,7 +173,7 @@ export default function SkillLabView() {
               Couldn’t load sources. <button className="set-btn min-h-11" onClick={refreshSources}>Try again</button>
             </p> : !sourceList.data ? <p role="status" className="text-sm">Loading sources…</p> : <>
               <div className="flex items-center justify-between gap-2 text-sm">
-                <span role="status" className="text-set-dim">{selected.length} of 12 selected{checking ? ' · Indexing…' : ''}</span>
+                <span role="status" className="text-set-dim">{selected.length} selected · 12 max{checking ? ' · Indexing…' : ''}</span>
                 <button className="set-btn min-h-11" disabled={!!busy || sourceList.loading} onClick={refreshSources}>Refresh</button>
               </div>
               {!sources.length ? <p className="text-sm text-set-dim">No sources in this notebook.</p> : <>
@@ -188,18 +198,19 @@ export default function SkillLabView() {
                 <button className="set-btn min-h-11" disabled={!notes.trim() || !noteName.trim()} onClick={() => void run('Saving source…', async () => {
                   await api.post(`/notebooks/${notebookId}/sources`, { name: noteName.trim(), text: notes, kind: 'txt' });
                   if (live.current) { setNotes(''); setNotice('Source saved to the notebook.'); refreshSources(); }
-                })}>Save source</button>
+                }, 'source')}>Save source</button>
                 <label className="block">Upload files
                   <input className="block w-full min-h-11 mt-2" type="file" multiple accept=".pdf,.md,.markdown,.txt,.srt,.vtt,.csv,.json" onChange={e => {
                     const files = Array.from(e.target.files ?? []); e.target.value = '';
                     if (!files.length) return;
-                    if (files.length > 12 || files.some(f => f.size > 20 * 1024 * 1024 || !/\.(pdf|md|markdown|txt|srt|vtt|csv|json)$/i.test(f.name))) { setError('Choose up to 12 PDFs or text files, each 20 MB or smaller.'); return; }
+                    if (files.length > 12 || files.some(f => f.size > 20 * 1024 * 1024 || !/\.(pdf|md|markdown|txt|srt|vtt|csv|json)$/i.test(f.name))) { setFeedbackAt('source'); setNotice(''); setError('Choose up to 12 PDFs or text files, each 20 MB or smaller.'); return; }
                     void run('Uploading…', async () => {
                       await api.upload(`/notebooks/${notebookId}/sources`, files);
                       if (live.current) { refreshSources(); setNotice('Files uploaded to the notebook.'); }
-                    });
+                    }, 'source');
                   }} />
                 </label>
+                {area === 'source' && feedback}
                 <p className="text-xs text-set-dim">Up to 12 PDFs or text files, 20 MB each. For video, upload a transcript with timestamps and observations.</p>
               </fieldset>
             </details>}
@@ -207,18 +218,6 @@ export default function SkillLabView() {
           {notebookId && <fieldset disabled={!!busy} className="min-w-0 border-t border-set-border pt-4 space-y-3 text-sm">
             <div className="flex flex-wrap justify-between items-center gap-2">
               <h3 className="font-semibold">Skill details</h3>
-              <button className="set-btn-ghost min-h-11 text-sm" onClick={async () => {
-                if ((name || goal || requirements.length) && !await confirmDialog({
-                  title: 'Use the robotics example?', body: 'This replaces the name, goal and MCP requirements. Your selected sources stay the same.',
-                  confirmLabel: 'Use example',
-                })) return;
-                setName('robotic-part-blender-to-unreal'); setGoal(ROBOT_GOAL);
-                setServers([
-                  { server: 'blender', purpose: 'Inspect and author the demonstrated robotic part, then export the agreed asset format' },
-                  { server: 'unreal', purpose: 'Import and inspect the asset in a disposable Unreal simulation project' },
-                ]);
-                if (aliasPanel.current) aliasPanel.current.open = true;
-              }}>Use robotics example</button>
             </div>
             <label className="block">Skill name
               <input className="set-input mt-1 min-h-11" maxLength={60} value={name} aria-describedby="skill-name-hint"
@@ -236,6 +235,18 @@ export default function SkillLabView() {
             </p>
             <details ref={aliasPanel}>
               <summary className="cursor-pointer py-3 font-medium">MCP requirements {requirements.length ? '(' + requirements.length + ')' : '(optional)'}</summary>
+              <button className="set-btn-ghost min-h-11 text-sm" onClick={async () => {
+                if ((name || goal || requirements.length) && !await confirmDialog({
+                  title: 'Use the robotics example?', body: 'This replaces the name, goal and MCP requirements. Your selected sources stay the same.',
+                  confirmLabel: 'Use example',
+                })) return;
+                setName('robotic-part-blender-to-unreal'); setGoal(ROBOT_GOAL);
+                setServers([
+                  { server: 'blender', purpose: 'Inspect and author the demonstrated robotic part, then export the agreed asset format' },
+                  { server: 'unreal', purpose: 'Import and inspect the asset in a disposable Unreal simulation project' },
+                ]);
+                if (aliasPanel.current) aliasPanel.current.open = true;
+              }}>Use robotics example</button>
               <p className="text-set-dim">List the servers the skill needs. This won’t install, connect or authorize them.</p>
               {servers.map((s, i) => <div key={i} className="my-3 space-y-2 rounded-lg border border-set-border p-3">
                 <label className="block">Server name
@@ -260,7 +271,8 @@ export default function SkillLabView() {
                   notebookId, sourceIds: selected, name: skillName, goal: goal.trim(), mcpRequirements: requirements,
                 });
                 showDraft(result.draft); await refreshDrafts();
-              })}>Create skill draft</button>
+              }, 'form')}>Create skill draft</button>
+            {area === 'form' && feedback}
           </fieldset>}
         </section>}
         <section className="min-w-0 space-y-4" aria-labelledby="reviewed-skills">
@@ -271,9 +283,10 @@ export default function SkillLabView() {
                 <span className="break-all">{d.name}{d.parent_id ? ' · revision' : ''}{d.demonstration_id ? ' · demonstration' : ''}</span><span className="text-xs text-set-dim shrink-0">{d.status}</span></button>)}</div>}
           </div>
           {draft && <article id="skill-preview" tabIndex={-1} aria-labelledby="skill-title" className="set-card scroll-mt-4 p-4 md:p-5 space-y-4 text-sm break-words">
-            <header><p className="set-mono text-xs text-set-dim">{draft.status.toUpperCase()} / EXECUTION NOT TESTED</p>
+            <header><p className="text-xs font-medium text-set-dim"><span className="capitalize">{draft.status}</span> · Execution untested</p>
               <h2 id="skill-title" className="text-lg font-semibold mt-1">{draft.input.name}</h2><p className="text-set-dim mt-2">{draft.plan.description}</p></header>
-            <div><h3 className="font-semibold mb-2">Prerequisites</h3>{bullets(draft.plan.prerequisites)}</div>
+            {area === 'draft' && notice && feedback}
+            {!!draft.plan.prerequisites.length && <div><h3 className="font-semibold mb-2">Prerequisites</h3>{bullets(draft.plan.prerequisites)}</div>}
             {draft.demonstration_id ? <DemonstrationReview key={draft.id} path={base + '/' + draft.id}
               steps={draft.plan.steps} editable={canRecord} busy={!!busy} reviewed={reviewedFrames}
               review={value => { setReviewedFrames(value); setAcknowledged(false); }} editing={edit}
@@ -292,7 +305,7 @@ export default function SkillLabView() {
             </section>)}
             <div><h3 className="font-semibold mb-2">Required artifacts</h3>{bullets(draft.plan.outputs)}</div>
             <div><h3 className="font-semibold mb-2">Acceptance checks — not run</h3>{bullets(draft.plan.checks)}</div>
-            <div><h3 className="font-semibold mb-2">Pitfalls and recovery</h3>{bullets(draft.plan.pitfalls)}</div>
+            {!!draft.plan.pitfalls.length && <div><h3 className="font-semibold mb-2">Pitfalls and recovery</h3>{bullets(draft.plan.pitfalls)}</div>}
             <div><h3 className="font-semibold mb-2">Evidence gaps</h3>{bullets(draft.plan.gaps)}</div>
             {canEdit && !draft.demonstration_id && <details className="border-t border-set-border pt-3"><summary className="cursor-pointer">Edit procedure as a new revision</summary>
               <label className="block mt-3 text-xs">Structured procedure JSON<textarea className="set-input w-full min-h-64 mt-2 font-mono text-xs" aria-label="Structured procedure JSON" maxLength={90000} value={planJson} disabled={!!busy} onChange={e => setPlanJson(e.target.value)} /></label>
@@ -302,6 +315,7 @@ export default function SkillLabView() {
                 showDraft(result.draft); await refreshDrafts();
               })}>Save as new draft</button>
             </details>}
+            {area === 'draft' && !notice && feedback}
             {canEdit && !editing && draft.status === 'draft' && <div className="border-t border-set-border pt-4 space-y-3">
               {draft.demonstration_id && <p className="text-set-dim">{reviewedFrames.length} of {draft.plan.steps.length} frames reviewed</p>}
               <label className="flex gap-3 items-start"><input type="checkbox" className="mt-1" disabled={!!busy || (!!draft.demonstration_id && reviewedFrames.length !== draft.plan.steps.length)} checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />
@@ -315,10 +329,10 @@ export default function SkillLabView() {
             </div>}
             <div className="flex flex-wrap gap-2">
               {!editing && draft.status === 'approved' && <button className="set-btn-primary" disabled={!!busy} onClick={() => void run('Checking sources and exporting skill…', download)}>Download Codex skill ZIP</button>}
-              {canEdit && draft.status !== 'revoked' && <button className="set-btn" disabled={!!busy} onClick={() => void run('Revoking future exports…', async () => {
+              {canEdit && draft.status !== 'revoked' && <button className="set-btn min-h-11" disabled={!!busy} onClick={() => void run('Revoking future exports…', async () => {
                 showDraft((await api.post<{ draft: Draft }>(`${base}/${draft.id}/revoke`)).draft); await refreshDrafts();
               })}>Revoke</button>}
-              {canEdit && <button className="set-btn" disabled={!!busy} onClick={async () => {
+              {canEdit && <button className="set-btn min-h-11" disabled={!!busy} onClick={async () => {
                 if (!await confirmDialog({ title: 'Delete this draft?', body: 'Downloaded copies cannot be recalled.', confirmLabel: 'Delete draft', danger: true })) return;
                 void run('Deleting draft…', async () => { await api.del(`${base}/${draft.id}`); if (live.current) setDraft(null); await refreshDrafts(); });
               }}>Delete draft</button>}

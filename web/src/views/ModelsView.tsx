@@ -1,69 +1,94 @@
-import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Box, Upload } from 'lucide-react';
+import ListFilter from '../components/ListFilter';
 import { api } from '../lib/api';
+import { useApiResource } from '../lib/useApiResource';
+import { canEditModels, type Model } from '../lib/models3d';
 import { useApp } from '../stores/app';
-import { Plus } from 'lucide-react';
+
+const extensions = ['.glb', '.gltf', '.urdf', '.xml', '.stl', '.obj', '.step', '.stp'];
 
 export default function ModelsView() {
   const { spaceId } = useParams();
+  return spaceId ? <Models key={spaceId} spaceId={spaceId} /> : null;
+}
+
+function Models({ spaceId }: { spaceId: string }) {
   const navigate = useNavigate();
-  const [models, setModels] = useState<any[]>([]);
+  const space = useApp(s => s.currentSpaceId === spaceId ? s.spaces.find(item => item.id === spaceId) : undefined);
+  const [filter, setFilter] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [problem, setProblem] = useState('');
+  const picker = useRef<HTMLInputElement>(null);
+  const url = '/spaces/' + spaceId + '/models';
+  const { data, error, loading, reload } = useApiResource<{ models: Model[] }>(space ? url : null);
+  const models = data?.models ?? [];
+  const query = filter.trim().toLowerCase();
+  const visible = models.filter(m => (m.name + ' ' + m.kind).toLowerCase().includes(query));
 
-  const granted = useApp(s => s.spaces.find(item => item.id === spaceId)?.permissions?.includes('models3d'));
-  const role = useApp(s => s.spaces.find(space => space.id === spaceId)?.role);
-  const [error, setError] = useState('');
-  const [ready, setReady] = useState(false);
-  const load = async () => {
-    if (!spaceId) return;
-    setReady(false);
-    setError('');
-    try {
-      setModels((await api.get(`/spaces/${spaceId}/models`)).models);
-      setReady(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load models.');
+  async function upload(file: File) {
+    if (uploading || !canEditModels(space)) return;
+    if (!file.size || !extensions.some(ext => file.name.toLowerCase().endsWith(ext))) {
+      setProblem('Choose a non-empty GLB, glTF, URDF, XML, STL, OBJ or STEP file.');
+      return;
     }
-  };
-  useEffect(() => {
-    load();
-  }, [spaceId]);
+    setProblem('');
+    setUploading(true);
+    try {
+      const result = await api.upload<{ models: Model[] }>(url, [file]);
+      if (!result.models[0]) throw Error();
+      if (picker.current) navigate('/app/space/' + spaceId + '/model/' + result.models[0].id);
+    } catch {
+      setProblem('Couldn’t confirm the upload. Check the list before choosing the file again.');
+      reload();
+    } finally { setUploading(false); }
+  }
 
-  return (
-    <div className="set-view !max-w-[64rem]">
-      <h1 className="set-display text-4xl sm:text-[2.625rem] mb-3">3D Models</h1>
-      <p className="text-set-dim text-sm mb-5">
-        Interactive 3D learning environments — upload GLB/GLTF or URDF (robotics). Explode assemblies, click parts to see linked notes, animate joints, and ask the AI about any component.
-      </p>
-      {error && <div role="status" className="border-y border-set-border py-4"><p>{error}</p><button className="set-btn mt-3" onClick={load}>Try again</button></div>}
-      {ready && (role === 'owner' || role === 'editor' || !!granted) && <label className="set-btn cursor-pointer inline-flex items-center gap-1.5 mb-5">
-        <Plus size={14} /> Upload model (.glb / .gltf / .urdf / .stl / .obj / .step)
-        <input
-          type="file"
-          accept=".glb,.gltf,.urdf,.xml,.stl,.obj,.step,.stp"
-          hidden
-          onChange={async (e) => {
-            const f = e.target.files?.[0];
-            if (!f || !spaceId) return;
-            try {
-              await api.upload(`/spaces/${spaceId}/models`, [f]);
-              await load();
-            } catch (e) {
-              setError(e instanceof Error ? e.message : 'Upload failed.');
-            }
-          }}
-        />
-      </label>}
-      {ready && <div className="grid sm:grid-cols-2 gap-3">
-        {models.map((m) => (
-          <button key={m.id} className="set-card p-4 text-left hover:border-set-accent/40" onClick={() => navigate(`/app/space/${spaceId}/model/${m.id}`)}>
-            <div className="font-semibold text-set-text">{m.name}</div>
-            <div className="text-xs text-set-dim mt-0.5">
-              {m.kind} · {(m.file_size / 1024).toFixed(0)} KB · {(m.parts?.links?.length ?? m.parts?.length ?? 0)} parts
-            </div>
-          </button>
-        ))}
-        {models.length === 0 && <p className="text-sm text-set-dim">No models yet. Try a URDF robot arm or any GLB from your library.</p>}
-      </div>}
+  return <div className="set-view !max-w-[64rem]">
+    <header className="mb-5 flex flex-wrap items-center gap-3">
+      <h1 className="set-display mr-auto text-[2rem] min-[360px]:text-4xl sm:text-[2.625rem]">3D Models</h1>
+      {canEditModels(space) && data && <>
+        <button className="set-btn-primary inline-flex min-h-11 items-center gap-1.5 text-sm"
+          onClick={() => picker.current?.click()} disabled={uploading} aria-label="Upload model">
+          <Upload size={16} aria-hidden />
+          {uploading ? 'Uploading…' : <span>Upload<span className="max-sm:sr-only"> model</span></span>}
+        </button>
+        <input type="file" ref={picker} hidden accept={extensions.join(',')} onChange={e => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) void upload(file);
+        }} />
+      </>}
+    </header>
+    {models.length > 0 && <div className="mb-4 flex"><ListFilter label="Filter models" value={filter} change={setFilter} /></div>}
+    {error && <p role="alert" className="text-sm text-set-err">Couldn’t load the models.{' '}
+      <button className="min-h-11 underline" onClick={reload}>Retry</button></p>}
+    {problem && <p role="alert" className="mb-3 text-sm text-set-err">{problem}</p>}
+    <div role="status" className="text-sm text-set-dim">
+      {uploading && <p>Uploading model…</p>}
+      {loading && !data && <p>Loading models…</p>}
+      {data && !visible.length && !error && !problem && <p className="border-t border-set-border py-6">
+        {models.length ? 'No matching models.' : canEditModels(space) ? 'Upload a GLB, glTF, URDF, XML, STL, OBJ or STEP file.' : 'No models yet.'}
+      </p>}
     </div>
-  );
+    <ul className="divide-y divide-set-border border-y border-set-border empty:hidden">
+      {visible.map(model => {
+        const count = Array.isArray(model.parts) ? model.parts.length : model.parts.links.length;
+        return <li key={model.id}>
+          <Link className="flex min-h-16 items-center gap-3 rounded-lg px-2 py-3 hover:bg-set-panel2"
+            to={'/app/space/' + spaceId + '/model/' + model.id}>
+            <Box size={18} className="shrink-0 text-set-dim" aria-hidden />
+            <div className="min-w-0">
+              <span className="break-words font-medium">{model.name}</span>
+              <p className="mt-1 text-xs tabular-nums text-set-dim">
+                {model.kind === 'gltf' ? 'glTF' : model.kind.toUpperCase()} · {model.file_size < 1024 ? model.file_size + ' B' : Math.round(model.file_size / 1024) + ' KB'}
+                {count > 0 && (' · ' + count + (count === 1 ? ' part' : ' parts'))}
+              </p>
+            </div>
+          </Link>
+        </li>;
+      })}
+    </ul>
+  </div>;
 }

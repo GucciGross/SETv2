@@ -1,6 +1,6 @@
 import { useId, useState, type MutableRefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { Play, Puzzle, ExternalLink, X } from 'lucide-react';
+import { ChevronDown, Play, Puzzle, ExternalLink, X } from 'lucide-react';
 import { api } from '../../lib/api';
 import { activityApi, placementQuery, studioPath, type ActivityList, type Placement } from './api';
 import { GameBuilder } from './TrainingGame';
@@ -21,6 +21,8 @@ function Collection({ spaceId, placement, sources, leaveWarning }: CollectionPro
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const [building, setBuilding] = useState(false);
   const [picker, setPicker] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const page = placement.kind === 'page';
   const [search, setSearch] = useState(''), [selected, setSelected] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
@@ -39,9 +41,19 @@ function Collection({ spaceId, placement, sources, leaveWarning }: CollectionPro
   if (placement.kind === 'page' && !offset && data?.total === 0 && !data.canEdit && !error && !list.loading) return null;
   const act = async (operation: () => Promise<void>) => { setBusy(true); setError(''); try { await operation(); } catch (reason: any) { setError(reason.message); } finally { setBusy(false); } };
   return <section aria-labelledby={heading} className="mt-6 border-t border-set-border pt-4 min-w-0">
-    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-      <h2 id={heading} className="text-sm font-semibold flex items-center gap-2"><Puzzle size={16} /> {makingCards ? 'Make recall cards' : 'Interactive activities'}</h2>
-      {data?.canEdit && !makingCards && <div className="flex flex-wrap gap-2">
+    <div className="relative flex flex-wrap items-center justify-between gap-2 mb-3">
+      <h2 id={heading} className={page && !data?.total && !makingCards ? 'sr-only' : 'flex items-center gap-2 text-sm font-semibold'}>
+        <Puzzle size={16} aria-hidden/> {makingCards ? 'Make recall cards' : 'Interactive activities'}
+      </h2>
+      {page && data?.canEdit && !makingCards &&
+        <button type="button" className="inline-flex min-h-11 items-center gap-2 text-sm text-set-dim hover:text-set-text"
+          aria-expanded={adding} aria-controls={heading + '-actions'} disabled={busy}
+          onClick={() => { setPicker(false); setAdding(!adding); }}>
+          {!data.total && <Puzzle size={15} aria-hidden/>} Add activity
+          <ChevronDown size={14} className={adding ? 'rotate-180' : ''} aria-hidden/>
+        </button>}
+      {data?.canEdit && !makingCards && <div id={heading + '-actions'}
+        className={page && !adding ? 'hidden' : 'flex flex-wrap gap-2' + (page ? ' w-full' : '')}>
         <button type="button" aria-expanded={building} className="set-btn min-h-11 text-sm" disabled={busy}
           onClick={() => { setPicker(false); setBuilding(!building); }}>{placement.kind === 'path' ? 'Make a game' : 'Make recall cards'}</button>
         <button type="button" className="set-btn min-h-11 text-sm" disabled={busy} aria-expanded={picker}
@@ -61,6 +73,7 @@ function Collection({ spaceId, placement, sources, leaveWarning }: CollectionPro
       void act(async () => {
         await api.put(activityApi(selected, '/placements'), placement);
         setPicker(false);
+        setAdding(false);
         setSelected('');
         load();
       });

@@ -7,7 +7,7 @@ import PracticeLink from '../components/PracticeLink';
 import SavedPractice from '../components/SavedPractice';
 import { useProcedureSchedule, useScheduleRefresh, localTime } from '../lib/procedureSchedule';
 import { ProcedureTaskList } from '../components/ProcedureTasks';
-import { editionUrl, pageTaskUrl, partitionEditions, type PageTask, type TaskList, type TrainingCycle } from '../lib/learningPaths';
+import { canImportTraining, editionUrl, pageTaskUrl, partitionEditions, type PageTask, type TaskList, type TrainingCycle } from '../lib/learningPaths';
 import { useApiResource } from '../lib/useApiResource';
 import AssignmentLink from '../components/AssignmentLink';
 import { EditionAssignments } from '../components/EditionAssignmentLink';
@@ -59,7 +59,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState<PageTask>();
   const [undo, setUndo] = useState<PageTask>();
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<string | PageTask>('');
   const undoButton = useRef<HTMLButtonElement>(null);
   const nextFocus = useRef<string | null>(null);
   const filter = useRef<HTMLInputElement>(null);
@@ -70,7 +70,8 @@ function Tasks({ spaceId }: { spaceId: string }) {
   const training = pathsEnabled ? data?.training ?? [] : [];
   const editions = partitionEditions(pathsEnabled ? data?.editionAssignments?.filter(item =>
     !training.some(cycle => cycle.editionId === item.editionId && item.done < item.total)) : undefined);
-  const hasLearning = !!(training.length || schedule.data?.tasks?.some(t => t.active) || data?.paths.length || data?.started?.length || editions.pending.length || editions.completed.length);
+  const hasAssignments = !!(data?.paths.length || data?.started?.length || editions.pending.length || editions.completed.length);
+  const hasLearning = hasAssignments || training.length > 0 || schedule.data?.tasks?.some(t => t.active);
 
   useLayoutEffect(() => {
     if (pending || loading || !nextFocus.current) return;
@@ -105,7 +106,8 @@ function Tasks({ spaceId }: { spaceId: string }) {
       nextFocus.current = checked ? 'undo' : `task-${pageId}-${index}`;
     } catch (reason) {
       nextFocus.current = checked ? `task-${pageId}-${index}` : 'undo';
-      setProblem(reason instanceof ApiError && [404, 409].includes(reason.status)
+      setProblem(reason instanceof ApiError && reason.status === 422 ? task
+        : reason instanceof ApiError && [404, 409].includes(reason.status)
         ? 'The page changed. Refresh the list before checking this task.'
         : 'Could not confirm this change. Try again or refresh the list.');
     } finally {
@@ -117,7 +119,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
     <div className="set-view">
       <header className="mb-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:mb-7">
         <h1 className="set-display text-4xl sm:text-[2.625rem]">My Tasks</h1>
-        <div className="flex flex-wrap items-center gap-x-4">
+        <div className="grid w-full grid-cols-2 items-center justify-items-start gap-x-2 sm:flex sm:w-auto sm:flex-wrap sm:gap-x-4">
           <MyTaskBrief spaceId={spaceId} canWatch={canAsk} refreshPractice={() => refreshPractice(n => n + 1)}/>
           {pathsEnabled && <>
             <Link className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium hover:underline" to={'/app/space/' + spaceId + '/learning'}>
@@ -136,7 +138,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
       </p>}
       {data && <>
         {data.practice && <PracticeLink spaceId={spaceId} practice={data.practice} />}
-        {!hasLearning && !schedule.loading && !schedule.error && canEdit && (pathsEnabled || role === 'owner') &&
+        {!hasLearning && !schedule.loading && !schedule.error && !error && (pathsEnabled ? canImportTraining(space) : role === 'owner') &&
           <p className="flex flex-wrap items-center gap-x-3 border-y border-set-border py-2 text-sm text-set-dim">
             {pathsEnabled ? 'Turn your notes or slides into lessons. ' : 'To import materials and assign lessons, turn on Learning Paths in '}
             <Link className="inline-flex min-h-11 items-center gap-1 font-semibold text-set-text underline-offset-4 hover:underline"
@@ -145,7 +147,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
             </Link>
           </p>}
         <div className="mt-7 grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-8 sm:gap-12">
-          {hasLearning && <div className="min-w-0 space-y-8">
+          {hasAssignments && <div className="min-w-0 space-y-8">
             <EditionAssignments spaceId={spaceId} assignments={editions.pending} />
             {[
               { id: 'assignments', title: data.editionAssignments?.length ? 'Live assignments' : 'Assignments', paths: data.paths },
@@ -165,8 +167,9 @@ function Tasks({ spaceId }: { spaceId: string }) {
             <PrivateChecklists key={spaceId} spaceId={spaceId}/>
             <section aria-labelledby="open-tasks">
             <div className="flex flex-wrap items-baseline justify-between gap-1 border-b border-set-border pb-3">
-              <h2 className="text-lg font-semibold" id="open-tasks" tabIndex={-1}>Page tasks</h2>
-              <span className="text-xs text-set-dim tabular-nums" role="status">{data.tasks.length} open · {data.completedToday} completed</span>
+              <h2 className="text-lg font-semibold" id="open-tasks" tabIndex={-1}>Shared page tasks</h2>
+              {(data.tasks.length > 0 || data.completedToday > 0) &&
+                <span className="text-xs text-set-dim tabular-nums" role="status">{data.tasks.length} open · {data.completedToday} completed</span>}
             </div>
             {(data.tasks.length > 0 || query) && (
               <div className="relative mt-4">
@@ -175,9 +178,13 @@ function Tasks({ spaceId }: { spaceId: string }) {
                   placeholder="Filter by task or page" value={query} onChange={e => setQuery(e.target.value)} />
               </div>
             )}
-            {problem && <p role="alert" className="mt-3 text-sm">{problem}
-              <button className="set-btn-ghost underline ml-1" disabled={loading}
-                onClick={() => { setProblem(''); setUndo(undefined); reload(); }}>Refresh</button>
+            {problem && <p role="alert" className="mt-3 text-sm">
+              {typeof problem !== 'string' ? <>To keep the formatting, change this task on the page.{' '}
+                <Link className="inline-flex min-h-11 items-center font-medium underline" to={pageTaskUrl(spaceId, problem)}>Open page</Link>
+              </> : <>{problem}
+                <button className="set-btn-ghost underline ml-1" disabled={loading}
+                  onClick={() => { setProblem(''); setUndo(undefined); reload(); }}>Refresh</button>
+              </>}
             </p>}
             {undo && canEdit && <div className="flex gap-2 items-center justify-between text-sm py-1">
               <span className="truncate" role="status">Completed “{undo.text}”</span>

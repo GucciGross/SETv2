@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, CalendarPlus, Check, ClipboardList, Copy, Download, FileDiff, FileUp, Files, Loader2, Pencil, Plus, Puzzle, Search, Users } from 'lucide-react';
+import { ArrowRight, BarChart3, CalendarPlus, Check, ClipboardList, Copy, Download, FileDiff, FileUp, Files, Loader2, Pencil, Plus, Puzzle, Search, Users } from 'lucide-react';
 import LearnerFollowUp from '../components/LearnerFollowUp';
 import { GroupFollowUp, ProcedureGroups } from '../components/ProcedureGroups';
 import { useScheduleRefresh } from '../lib/procedureSchedule';
@@ -16,6 +16,7 @@ import TrainingImport from '../components/TrainingImport';
 import LessonMeter from '../components/LessonMeter';
 import { PathMilestone } from '../components/LearningMilestone';
 import PathAssignment from '../components/PathAssignment';
+import { TeamReport } from '../components/TeamProgress';
 import ProcedureUpdate from '../components/ProcedureUpdate';
 import PathEditions, { AssignedEdition } from '../components/PathEditions';
 import { EditionAssignments, type EditionAssignment } from '../components/EditionAssignmentLink';
@@ -23,7 +24,7 @@ import PathEditor, { type PathDraft } from '../components/PathEditor';
 import { toast } from '../components/Toast';
 import { api, ApiError } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
-import { dueInfo, editionUrl, lessonUrl, nextLesson, pathUrl, practiceUrl, saveStep, type LearningPath, type PathSummary } from '../lib/learningPaths';
+import { canImportTraining, dueInfo, editionUrl, lessonUrl, nextLesson, pathUrl, practiceUrl, saveStep, type LearningPath, type PathSummary } from '../lib/learningPaths';
 import { useApp } from '../stores/app';
 
 async function download(spaceId: string, file: 'gradebook.csv' | 'assignments.ics') {
@@ -75,21 +76,27 @@ function PathList({ spaceId, userId, pathsEnabled }: { spaceId: string; userId: 
   const navigate = useNavigate();
   const pages = useApp(s => s.pages);
   const titles = useMemo(() => new Map(pages.map(p => [p.id, p.title || 'Untitled'])), [pages]);
-  const role = useApp(s => s.spaces.find(s => s.id === spaceId)?.role);
+  const space = useApp(s => s.spaces.find(item => item.id === spaceId));
+  const role = space?.role;
   const builtIn = role === 'owner' || role === 'editor';
-  const manager = useApp(s => s.spaces.find(item => item.id === spaceId)?.procedureManager);
-  const grants = useApp(s => s.spaces.find(item => item.id === spaceId)?.permissions);
+  const manager = space?.procedureManager;
+  const grants = space?.permissions;
   const canManage = builtIn || !!grants?.includes('paths');
-  const canTrain = builtIn || !!grants?.includes('training');
+  const canAssign = grants?.includes('assign') ?? canManage;
+  const canReport = grants?.includes('progress') ?? canManage;
+  const canTrain = canImportTraining(space);
+  const access = { builtIn, canManage, canAssign, canReport, canPublish: grants?.includes('editions') ?? canManage };
   const { data, loading, error, reload, update } = useApiResource<{ paths: PathSummary[]; editionAssignments?: EditionAssignment[] }>(`/spaces/${spaceId}/paths`);
   useScheduleRefresh(reload);
   const [editing, setEditing] = useState<string | null>(null);
   const [gameResult, setGameResult] = useState<GameResult & { pathId: string }>();
-  const [assigning, setAssigning] = useState<string | null>(null);
+  const [panel, setPanel] = useState<{ id: string; view: AssignmentView } | null>(null);
   const [finishedPath, setFinishedPath] = useState<string>();
   const [mineOnly, setMineOnly] = useState(false);
   const [query, setQuery] = useState('');
   const paths = data?.paths ?? [];
+  const assigning = panel && (panel.view === 'assign' ? canAssign : canReport) &&
+    paths.some(p => p.id === panel.id && !p.procedure) ? panel : null;
   const mine = paths.filter(p => p.assignees.includes(userId));
   const pool = mineOnly ? mine : paths;
   const term = query.trim().toLowerCase();
@@ -169,6 +176,7 @@ function PathList({ spaceId, userId, pathsEnabled }: { spaceId: string; userId: 
           {available && <button type="button" className="ml-2 min-h-11 underline" onClick={request.reload}>Retry</button>}
         </div>}
       </> : <TrainingImport key={location.search} spaceId={spaceId} revision={revision.data} saved={saved.data?.draft}
+        canMakeGame={builtIn || !!grants?.includes('h5p')}
         compare={compareId && source ? { name: source.title, title: refresherTitle(source.title, paths.map(p => p.title)) } : undefined}
         onSaved={id => {
           navigate(pathUrl(spaceId) + '?saved=' + id, { replace: true });
@@ -178,8 +186,8 @@ function PathList({ spaceId, userId, pathsEnabled }: { spaceId: string; userId: 
         onCreated={(path, result) => {
           setGameResult({ pathId: path.id, ...result });
           showCreated(path);
-          setAssigning(path.id);
-          toast('Path created. You can assign it now or later.', 'ok');
+          setPanel(canAssign ? { id: path.id, view: 'assign' } : null);
+          toast(canAssign ? 'Path created. You can assign it now or later.' : 'Path created.', 'ok');
           void useApp.getState().loadPages(spaceId).catch(() => toast('Refresh to load lesson titles.', 'error'));
         }} />}
     </div>;
@@ -258,8 +266,8 @@ function PathList({ spaceId, userId, pathsEnabled }: { spaceId: string; userId: 
       <div className="space-y-4">
         {visible.map(path => (
           <PathCard key={path.id} path={path} gameResult={gameResult?.pathId === path.id ? gameResult : undefined} titles={titles} assigned={path.assignees.includes(userId)}
-            canManage={canManage} busy={!!editing || !!assigning || loading} assigning={assigning === path.id}
-            onAssign={open => setAssigning(open ? path.id : null)} onEdit={() => setEditing(path.id)}
+            access={access} busy={!!editing || !!assigning || loading} assigning={assigning?.id === path.id ? assigning.view : null}
+            onAssign={view => setPanel(view && { id: path.id, view })} onEdit={() => setEditing(path.id)}
             justFinished={finishedPath === path.id}
             onChange={patch => {
               setFinishedPath(patch.done_indices?.length === path.items.length ? path.id : undefined);
@@ -271,37 +279,39 @@ function PathList({ spaceId, userId, pathsEnabled }: { spaceId: string; userId: 
   );
 }
 
+type AssignmentView = 'assign' | 'progress';
+
 interface CardProps {
   justFinished: boolean;
   gameResult?: GameResult;
   path: PathSummary;
   titles: Map<string, string>;
   assigned: boolean;
-  canManage: boolean;
+  access: { builtIn: boolean; canManage: boolean; canAssign: boolean; canReport: boolean; canPublish: boolean };
   busy: boolean;
-  assigning: boolean;
-  onAssign: (open: boolean) => void;
+  assigning: AssignmentView | null;
+  onAssign: (view: AssignmentView | null) => void;
   onEdit: () => void;
   onChange: (patch: Partial<PathSummary>) => void;
   onClone: (copy: LearningPath) => void;
   reload: () => void;
 }
 
-function PathCard({ path, justFinished, gameResult, titles, assigned, canManage, busy, assigning, onAssign, onEdit, onChange, onClone, reload }: CardProps) {
+function PathCard({ path, justFinished, gameResult, titles, assigned, access, busy, assigning, onAssign, onEdit, onChange, onClone, reload }: CardProps) {
   const [saving, setSaving] = useState<number | 'clone' | null>(null);
   const [motion, setMotion] = useState(false);
   const [activitiesOpen, setActivitiesOpen] = useState(false);
   const [error, setError] = useState('');
   const { id, space_id: spaceId, items, due_date: due } = path;
-  const permissions = useApp(s => s.spaces.find(item => item.id === spaceId)?.permissions);
-  const role = useApp(s => s.spaces.find(item => item.id === spaceId)?.role);
-  const canPublish = permissions?.includes('editions') ?? canManage;
-  const canAssign = !path.procedure && (permissions?.includes('assign') ?? canManage);
-  const canReport = permissions?.includes('progress') ?? canManage;
+  const { builtIn, canManage, canAssign, canReport, canPublish } = access;
   const done = new Set(path.done_indices);
   const next = nextLesson(items, done, titles);
   const date = due && dueInfo(due, assigned && done.size < items.length);
   const disabled = busy || saving !== null;
+  function closeAssignment() {
+    onAssign(null);
+    document.getElementById('path-' + id)?.focus();
+  }
   // A newly created path or an older API may have no visibility hint.
   const showActivities = path.has_activities !== false || !items.length;
 
@@ -365,7 +375,7 @@ function PathCard({ path, justFinished, gameResult, titles, assigned, canManage,
           <LessonMeter title={path.title} count={done.size} total={items.length} />
           <span role="status" className="inline-flex items-center gap-1.5 text-xs tabular-nums text-set-dim">
             {done.size === items.length && <Check size={16} aria-hidden className="set-lesson-check text-set-ok" />}
-            {done.size}/{items.length} complete
+            {canReport && path.assignees.length > 0 && 'You · '}{done.size}/{items.length} complete
           </span>
         </div>
       )}
@@ -413,20 +423,26 @@ function PathCard({ path, justFinished, gameResult, titles, assigned, canManage,
         <PathMilestone spaceId={spaceId} pathId={id} count={done.size}/>}
       {items.some((step, index) => step.recall && done.has(index)) &&
         <Link className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium hover:underline underline-offset-4"
-          to={practiceUrl(spaceId, id)}>Open practice <ArrowRight size={14} aria-hidden /></Link>}
-      {(canAssign || canReport) && (
+          to={practiceUrl(spaceId, id)}>Practice this path <ArrowRight size={14} aria-hidden /></Link>}
+      {assigning === 'progress' ? <TeamReport path={path} onClose={closeAssignment} /> : (canAssign || canReport) && (
         <div className="mt-1 flex flex-wrap items-center gap-1 border-t border-set-border pt-2 text-sm">
-          {path.procedure ? path.procedure.releaseId && (role === 'owner' || role === 'editor') &&
+          {path.procedure ? path.procedure.releaseId && builtIn &&
             <Link className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5"
               to={pathUrl(spaceId) + '?alignment&learners=' + path.procedure.releaseId}>
               <Users size={15} aria-hidden />Follow up
-            </Link> :
-          <button className="set-btn-ghost flex items-center gap-1.5 min-h-11" disabled={disabled}
-            aria-expanded={assigning} onClick={() => onAssign(true)}>
-            <Users size={15} /> {canAssign ? 'Assign' : 'Team progress'}{path.assignees.length ? ` (${path.assignees.length})` : ''}
-          </button>}
+            </Link> : <>
+            {canAssign && <button className="set-btn-ghost flex items-center gap-1.5 min-h-11" disabled={disabled}
+              aria-expanded={assigning === 'assign'} onClick={() => onAssign('assign')}>
+              <Users size={15} aria-hidden /> Assign{path.assignees.length ? ` (${path.assignees.length})` : ''}
+            </button>}
+            {canReport && (!canAssign || path.assignees.length > 0) && assigning !== 'assign' &&
+              <button className="set-btn-ghost flex items-center gap-1.5 min-h-11" disabled={disabled}
+                onClick={() => onAssign('progress')}>
+                <BarChart3 size={15} aria-hidden /> Team progress{!canAssign && path.assignees.length ? ` (${path.assignees.length})` : ''}
+              </button>}
+          </>}
           {canManage && <>
-          {path.procedure?.editionId !== null && items.length >= 1 && items.length <= 40 && (role === 'editor' || role === 'owner') && <Link
+          {path.procedure?.editionId !== null && items.length >= 1 && items.length <= 40 && builtIn && <Link
             className="set-btn-ghost flex items-center gap-1.5 min-h-11 aria-disabled:opacity-50"
             aria-disabled={disabled} tabIndex={disabled ? -1 : undefined}
             onClick={e => { if (disabled) e.preventDefault(); }}
@@ -463,14 +479,13 @@ function PathCard({ path, justFinished, gameResult, titles, assigned, canManage,
       {(path.has_editions || (!path.procedure && canPublish && items.length > 0)) &&
         <PathEditions spaceId={spaceId} pathId={id} canManage={canPublish && !path.procedure}
           currentId={path.procedure?.editionId} onWorkChanged={reload} />}
-      {(canAssign || canReport) && assigning && (
-        <PathAssignment canAssign={canAssign} canReport={canReport} path={path} onCancel={() => onAssign(false)} onReload={() => {
-          onAssign(false);
+      {assigning === 'assign' && (
+        <PathAssignment canReport={canReport} path={path} onCancel={closeAssignment} onReload={() => {
+          closeAssignment();
           reload();
-          document.getElementById('path-' + id)?.focus();
         }} onSaved={(assignees, due_date) => {
           onChange({ assignees, due_date, can_edit_steps: false });
-          onAssign(false);
+          closeAssignment();
           if (!assignees.length) reload();
           toast('Assignment saved.', 'ok');
         }} />

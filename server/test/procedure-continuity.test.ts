@@ -90,7 +90,7 @@ test('one current procedure across study, retention and owner follow-up', async 
     user = learner,
     payload?: object,
     expected = 200,
-    method: 'PUT' | 'GET' | 'POST' | 'DELETE' = payload ? 'POST' : 'GET',
+    method: 'PUT' | 'GET' | 'POST' | 'PATCH' | 'DELETE' = payload ? 'POST' : 'GET',
   ) {
     const res = await app.inject({
       url,
@@ -821,5 +821,35 @@ test('one current procedure across study, retention and owner follow-up', async 
     const check = await call(url + '/preview', owner, clash);
     assert.equal(check.conflicts.length, 1);
     await call(url + '/activate', owner, { ...command, plan: clash, digest: check.digest }, 409);
+  });
+
+  await t.test('a resumed assessment keeps the original answers, deadline and attempt limit', async () => {
+    const deck = await createDeckRecord(space, null, 'quiz', 'Packing', { items: [
+      check, { type: 'open', question: 'Why?', points: 2, answerReference: 'Use the label.' },
+    ] });
+    const start = '/decks/' + deck.id + '/attempts';
+    await call('/decks/' + deck.id + '/settings', owner,
+      { attemptLimit: 1, timeLimitSec: 180, shuffleOptions: true }, 200, 'PATCH');
+    const first = (await call(start, learner, {})).attempt;
+    const url = '/attempts/' + first.id;
+    const answers = { 0: 0, 1: 'Check the label.' };
+    await call(url, peer, { answers }, 403, 'PATCH');
+    await call(url, learner, { answers }, 200, 'PATCH');
+    const again = (await call(start, learner, {})).attempt;
+    assert.deepEqual(again, { ...first, answers });
+    assert.doesNotMatch(JSON.stringify(again), /answerIndex|answerReference|explanation/);
+    assert.equal((await call(url + '/submit', learner, {})).attempt.status, 'submitted');
+    await call(url + '/submit', learner, {}, 409);
+    await call(url, learner, { answers: {} }, 409, 'PATCH');
+    await call(start, learner, {}, 403);
+    const grade = { index: 1, score: 2, feedback: 'Correct.' };
+    await call(url + '/grade', learner, { grades: [grade] }, 403);
+    await call(url + '/grade', owner, { grades: [grade, grade] }, 400);
+    await call(url + '/grade', owner, { grades: [{ ...grade, index: 0 }] }, 400);
+    await call(url + '/grade', owner, { grades: [grade] });
+    const graded = (await call(url, learner)).attempt;
+    assert.equal(graded.status, 'graded');
+    assert.deepEqual(graded.manual, [grade]);
+    assert.deepEqual(graded.answers, answers);
   });
 });

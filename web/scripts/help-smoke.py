@@ -56,6 +56,7 @@ def check(browser, width, inside=False):
     capture('connect')
     if phone:
         menu.click()
+        expect(search).to_be_focused()
     search.fill('not-in-this-guide-459')
     expect(nav.get_by_text('No matching topics.', exact=False)).to_be_visible()
     assert '459' not in page.url

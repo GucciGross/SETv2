@@ -12,8 +12,9 @@ export function runJs(code: string, timeoutMs = 3000): { ok: boolean; result: st
   // Guard every caller, not just the HTTP routes. node:vm is not an untrusted-code sandbox.
   if (!canRunInProcessJs()) return { ok: false, result: 'In-process JavaScript is disabled on public installations. An isolated execution service is required.', logs: [] };
   const logs: string[] = [];
-  const push = (level: string) => (...args: any[]) =>
+  const push = (level: string) => (...args: unknown[]) => {
     logs.push(`${level}: ${args.map((a) => (typeof a === 'object' ? safeJson(a) : String(a))).join(' ')}`);
+  };
   const sandbox = {
     console: { log: push('log'), info: push('info'), warn: push('warn'), error: push('error') },
     JSON,
@@ -42,7 +43,7 @@ export async function codeRoutes(app: FastifyInstance) {
     if (!(await requireSpace(req, reply, spaceId))) return;
     if (!(await requireSurface(reply, spaceId, 'coding'))) return;
     const rows = await q(`SELECT path, length(content) AS size, updated_at FROM code_files WHERE space_id = $1 ORDER BY path`, [spaceId]);
-    return { files: rows };
+    return { files: rows, runnerEnabled: canRunInProcessJs() };
   });
 
   app.get('/spaces/:spaceId/code/file', async (req, reply) => {
@@ -59,13 +60,15 @@ export async function codeRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'editor', 'code'))) return;
     if (!(await requireSurface(reply, spaceId, 'coding'))) return;
-    const body = z.object({ path: z.string().min(1).max(300), content: z.string().max(2_000_000) }).parse(req.body);
+    const body = z.object({ path: z.string().min(1).max(300), content: z.string().max(2_000_000), createOnly: z.boolean().optional() }).parse(req.body);
     if (!/^[\w./ -]+$/.test(body.path) || body.path.includes('..')) return reply.code(400).send({ error: 'Invalid path' });
-    await q(
+    const saved = await one(
       `INSERT INTO code_files (space_id, path, content, updated_by) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (space_id, path) DO UPDATE SET content = EXCLUDED.content, updated_at = now(), updated_by = EXCLUDED.updated_by`,
-      [spaceId, body.path, body.content, req.user!.id]
+       ON CONFLICT (space_id, path) DO UPDATE SET content = EXCLUDED.content, updated_at = now(), updated_by = EXCLUDED.updated_by
+       WHERE NOT $5::boolean RETURNING path`,
+      [spaceId, body.path, body.content, req.user!.id, !!body.createOnly]
     );
+    if (!saved) return reply.code(409).send({ error: 'A file with this path already exists.' });
     return { ok: true };
   });
 
@@ -100,17 +103,22 @@ export async function terminalRoutes(app: FastifyInstance) {
     if (!(await requireSpace(req, reply, body.spaceId))) return;
     if (!(await requireSurface(reply, body.spaceId, 'terminal'))) return;
     const userId = req.user!.id;
-    const [cmd, ...rest] = body.command.trim().split(/\s+/);
+    const [cmd] = body.command.trim().split(/\s+/);
     const arg = body.command.trim().slice(cmd.length).trim();
     const out: string[] = [];
     switch (cmd) {
       case 'help':
-        out.push('SET workspace console — commands:',
-          '  help                 this text', '  stat                 space statistics',
-          '  pages [filter]       list pages (optional filter)', '  open <title>         show a page (id + preview)',
-          '  new <title>          create a page', '  notebooks            list research notebooks',
-          '  find <query>         grounded search across all notebooks', '  models               list 3D models (3D & CAD surface)',
-          '  surfaces             show enabled work surfaces', '  runjs <code>         run JavaScript (trusted private installations only)');
+        out.push('stat           Workspace totals',
+          'pages [filter] List pages',
+          'open <title>   Preview a page',
+          'new <title>    Create a page (write access)',
+          'notebooks      List notebooks',
+          'find <query>   Search sources',
+          'models         List 3D models',
+          'surfaces       Work surfaces',
+          'clear          Clear the console',
+          'help           List commands');
+        if (canRunInProcessJs()) out.push('runjs <code>   Run trusted JavaScript on the server (run access)');
         break;
       case 'stat': {
         const [p, n, d] = await Promise.all([
@@ -179,7 +187,7 @@ export async function terminalRoutes(app: FastifyInstance) {
         if (!(await requireSpace(req, reply, body.spaceId, 'editor', 'runCode'))) return;
         if (!arg) { out.push('usage: runjs <javascript>'); break; }
         const r = runJs(arg);
-        out.push(...r.logs, ...(r.result ? [`=> ${r.result}`] : []), r.ok ? '' : `error: ${r.result}`);
+        out.push(...r.logs, r.ok ? (r.result ? `=> ${r.result}` : '') : `error: ${r.result}`);
         break;
       }
       default: out.push(`unknown command: ${cmd} — try "help"`);

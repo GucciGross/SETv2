@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ArrowRight, ArrowUpRight, Bot, BookOpen, Files, Route, Settings2 } from 'lucide-react';
 import { InstallCommands, pageWidth, PublicHeader, repository, textLink } from './PublicEntry';
 import TrailPreview from './TrailPreview';
@@ -27,24 +28,26 @@ const capabilities = [
   },
 ];
 
-export default function Landing() {
+export default function Landing({ actions }: { actions?: ReactNode }) {
   return (
     <div className="min-h-screen bg-set-bg text-set-text pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
-      <PublicHeader />
+      <PublicHeader installation={!!actions} />
       <main>
         <div className={pageWidth + ' grid items-center justify-items-center gap-11 pb-16 pt-9 sm:pb-24 sm:pt-14 lg:grid-cols-[1.06fr_1fr] lg:justify-items-start lg:gap-14 lg:pb-28 lg:pt-20'}>
           <div className="w-full max-w-[38rem]">
-            <h1 className="set-display text-[clamp(2.35rem,11.9vw,5rem)] !leading-[1.01] lg:text-[clamp(3.5rem,5.95vw,4.8rem)]">
-              Teach what<br />your team knows.
+            <h1 className="set-display text-balance text-[clamp(2.15rem,10.75vw,4.5rem)] !leading-[1.04] lg:text-[clamp(3rem,5.25vw,4.125rem)]">
+              Teach what your team knows.
             </h1>
             <p className="mt-5 max-w-[28rem] text-[1.0625rem] leading-relaxed text-set-dim sm:text-lg">
               Turn handbooks, slides and spreadsheets into lessons and recall questions. SET runs on your own server.
             </p>
-            <div className="mt-8 flex flex-wrap items-center gap-1 sm:gap-3">
-              <a href="/self-host" className="set-btn-primary inline-flex min-h-12 items-center gap-2.5 px-3 text-[.9375rem] sm:px-5">
-                Self-host SET <ArrowRight size={17} aria-hidden />
-              </a>
-              <a href="/docs" className="set-btn-ghost inline-flex min-h-12 items-center px-2 text-[.9375rem] text-set-text sm:px-3">Read the docs</a>
+            <div className="mt-8 flex flex-wrap items-center gap-2 sm:gap-3">
+              {actions ?? <>
+                <a href="/self-host" className="set-btn-primary inline-flex min-h-12 items-center gap-2.5 px-3 text-[.9375rem] sm:px-5">
+                  Self-host SET <ArrowRight size={17} aria-hidden />
+                </a>
+                <a href="/docs" className="set-btn-ghost inline-flex min-h-12 items-center px-2 text-[.9375rem] text-set-text sm:px-3">Read the docs</a>
+              </>}
             </div>
           </div>
           <div className="w-full min-w-0 max-w-[38rem]">

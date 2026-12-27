@@ -1,6 +1,7 @@
 // Disposable, locally isolated SET only. Never run against a shared instance.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 
 if (process.env.SET_DISPOSABLE_TEST !== '1') throw Error('Requires SET_DISPOSABLE_TEST=1 and an empty local test instance.');
 const port = Number(process.env.SET_TEST_PORT ?? 45849);
@@ -307,6 +308,69 @@ await checkPath(learner, path.id, [0], false);
   console.log('PASS: checklist membership, starter previews, editor retries, cross-kit isolation and indexed sample');
 }
 await call(manager, 'PATCH', space + '/members/' + learner.user.id, { role: 'viewer' });
+{
+  const { notebook } = await call(manager, 'POST', space + '/notebooks', { title: 'Proof revisions' });
+  const endpoint = '/notebooks/' + notebook.id + '/sources';
+  const upload = async (user, text, status) => {
+    const form = new FormData();
+    form.append('files', new Blob([text], { type: 'text/markdown' }), 'proof.md');
+    const result = await fetch(base + endpoint, {
+      method: 'POST', headers: { authorization: 'Bearer ' + user.token }, body: form, redirect: 'error',
+    });
+    assert.equal(result.status, status);
+    if (result.ok) return (await result.json()).sources[0];
+  };
+  await upload(learner, 'Viewer copy', 403);
+  const first = await upload(manager, 'Blue ink', 200);
+  const second = await upload(manager, 'Red ink', 200);
+  assert.equal(first.name, 'proof');
+  assert.equal(second.name, 'proof');
+  assert.ok(first.meta.storedFile && second.meta.storedFile);
+  assert.notEqual(first.meta.storedFile, second.meta.storedFile);
+  assert.equal((await call(learner, 'GET', '/notebooks/' + notebook.id)).sources.length, 2);
+  assert.equal((await call(learner, 'GET', '/sources/' + first.id)).source.text_content, 'Blue ink');
+  assert.equal((await call(learner, 'GET', '/sources/' + second.id)).source.text_content, 'Red ink');
+  const retry = '/sources/' + first.id + '/retry';
+  await call(learner, 'POST', retry, {}, 403);
+  await call(manager, 'POST', retry, {}, 409);
+  const blank = await upload(manager, '  \n', 200);
+  await call(manager, 'POST', '/sources/' + blank.id + '/retry', {}, 409);
+  console.log('PASS: same-name notebook uploads preserve separate originals and viewer read access');
+}
+{
+  const columns = [{ id: 'title', name: 'Name', type: 'text' }];
+  const { database } = await call(manager, 'POST', '/databases', { spaceId, columns, name: 'Schedule' });
+  const endpoint = '/databases/' + database.id;
+  const { row } = await call(manager, 'POST', endpoint + '/rows', { createPage: false, cells: { title: 'Print proof' } });
+  const add = (who, name, status = 200) => call(who, 'PATCH', endpoint,
+    { addColumn: { id: randomUUID(), name, type: 'text' } }, status);
+  await add(learner, 'Volume', 403);
+  await call(learner, 'PATCH', '/rows/' + row.id, { cells: { title: 'Replaced' } }, 403);
+  await Promise.all([add(manager, 'Paper'), add(manager, 'Ink')]);
+  await add(manager, 'ink', 409);
+  const saved = await call(learner, 'GET', endpoint);
+  assert.deepEqual(saved.database.schema.map(col => col.name).sort(), ['Ink', 'Name', 'Paper']);
+  assert.equal(saved.rows[0].cells.title, 'Print proof');
+  console.log('PASS: concurrent database columns preserve rows and reject duplicate names and viewer writes');
+}
+{
+  const endpoint = space + '/code/file';
+  const file = { path: 'proof.js', content: 'const sheets = 5;', createOnly: true };
+  await call(learner, 'PUT', endpoint, file, 403);
+  await call(manager, 'PUT', endpoint, file);
+  await call(manager, 'PUT', endpoint, { ...file, content: '' }, 409);
+  assert.equal((await call(learner, 'GET', endpoint + '?path=proof.js')).content, file.content);
+  await call(manager, 'PUT', endpoint, { path: file.path, content: 'const sheets = 6;' });
+  assert.equal((await call(learner, 'GET', endpoint + '?path=proof.js')).content, 'const sheets = 6;');
+  const run = space + '/code/run';
+  await call(learner, 'POST', run, { code: '1 + 2' }, 403);
+  const result = await call(manager, 'POST', run, { code: 'console.log(7 * 6)' });
+  assert.deepEqual(result, { logs: ['log: 42'], result: '', ok: true });
+  await call(learner, 'POST', '/terminal/exec', { spaceId, command: 'runjs 1 + 2' }, 403);
+  const failed = await call(manager, 'POST', '/terminal/exec', { spaceId, command: 'runjs throw Error("Check ink")' });
+  assert.equal(failed.output, 'error: Error: Check ink');
+  console.log('PASS: new files never overwrite existing ones, editors can still save and viewers can only read');
+}
 await call(manager, 'PATCH', '/paths/' + clone.id, { title: 'Onboarding v2', items: [{ pageId: v2 }] });
 const fresh = await call(learner, 'GET', '/paths/' + clone.id);
 assert.equal(fresh.progress.length, 0);
@@ -765,12 +829,29 @@ await checkPath(manager, clone.id, [], true);
   const edits = ['2031-03-10', '2031-03-11'].map(dueDate => ({
     assignees: [learner.user.id, manager.user.id], dueDate, expected,
   }));
+  // A learner with Home open needs a signal on both assignment and removal.
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/api/ws?token=${encodeURIComponent(learner.token)}`);
+  const changes = [];
+  let joined = false;
+  socket.onmessage = ({ data }) => {
+    const msg = JSON.parse(data);
+    if (msg.type === 'joined' && msg.spaceId === spaceId) joined = true;
+    if (msg.type === 'event' && msg.event.type === 'training_changed') changes.push(msg.event.payload);
+  };
+  async function waitForMessage(received) {
+    const signal = AbortSignal.timeout(5000);
+    while (!received()) await once(socket, 'message', { signal });
+  }
+  await once(socket, 'open', { signal: AbortSignal.timeout(5000) });
+  socket.send(JSON.stringify({ type: 'join', spaceId }));
+  await waitForMessage(() => joined);
   await call(learner, 'PATCH', endpoint, edits[0], 403);
   await call(manager, 'PATCH', endpoint, { ...edits[0], dueDate: '2031-02-29' }, 400);
   await call(manager, 'PATCH', endpoint, { ...edits[0], assignees: [randomUUID()] }, 400);
   const results = await Promise.all(edits.map(edit => call(manager, 'PATCH', endpoint, edit, [200, 409])));
   assert.equal(results.filter(r => r.ok).length, 1);
   const winner = edits[results.findIndex(r => r.ok)];
+  await waitForMessage(() => changes.length > 0);
   await call(manager, 'PATCH', endpoint, { ...winner, assignees: [...winner.assignees].reverse() });
   await call(manager, 'PATCH', endpoint, { ...winner, assignees: [manager.user.id] }, 409);
   const saved = (await call(manager, 'GET', '/paths/' + classPath.id)).path;
@@ -783,7 +864,10 @@ await checkPath(manager, clone.id, [], true);
   }
   await call(manager, 'PATCH', endpoint, { assignees: [], dueDate: null,
     expected: { assignees: [...winner.assignees].reverse(), dueDate: winner.dueDate } });
-  console.log('PASS: concurrent class assignments, stale edits and idempotent retries');
+  await waitForMessage(() => changes.length >= 2);
+  socket.close();
+  assert.deepEqual(changes, [{}, {}], 'Signal each saved change once without disclosing the roster');
+  console.log('PASS: concurrent class assignments, live updates, stale edits and idempotent retries');
 }
 // A draft stays private even when a second editor belongs to the same team.
 {

@@ -166,7 +166,7 @@ export default function AudioPlayer({
       </select>
       {voices.length > 1 && (
         <select
-          className="set-input min-h-11 min-w-0 max-w-full flex-1 truncate max-md:text-base"
+          className="set-input min-h-11 min-w-0 max-w-full flex-[1_1_15rem] truncate max-md:text-base"
           value={voice.voiceURI}
           aria-label="Device voice"
           onChange={(e) => {

@@ -7,7 +7,7 @@ type Reference = { ordinal:number; passage?:string; page?:number; seconds?:numbe
 type Evidence = { revision:string; sources:{ ordinal:number; name:string; uri:string; retrievedAt:string }[];
   claims:{ text:string; verdict:Support; evidence:Reference[] }[] };
 const label = {supported:'Supported',conflicting:'Conflicting',unsupported:'Unsupported'};
-const color = {supported:'text-green-500',conflicting:'text-set-warn',unsupported:'text-set-dim'};
+const color = {supported:'text-set-ok',conflicting:'text-set-warn',unsupported:'text-set-dim'};
 
 export function sourceUrl(uri:string,ref?:Reference) {
   try {
@@ -25,6 +25,7 @@ export function useResearchRun(id?:string) {
   const [item,setItem]=useState<any>(null);
   const [error,setError]=useState('');
   const generation=useRef(0);
+  const [attempt, setAttempt] = useState(0);
   useEffect(()=>{
     let active=true;
     setError('');
@@ -46,8 +47,8 @@ export function useResearchRun(id?:string) {
     const timer=window.setInterval(refresh,3000);
     window.addEventListener('focus',refresh);
     return ()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',refresh);};
-  },[id]);
-  return {run:item?.id===id?item:null,error,setRun:(next:any)=>{generation.current++;setItem(next);setError('');}};
+  },[id,attempt]);
+  return {run:item?.id===id?item:null,error,retry:()=>setAttempt(n=>n+1),setRun:(next:any)=>{generation.current++;setItem(next);setError('');}};
 }
 
 export function ResearchEvidence({id,revision}:{id:string;revision:string}) {

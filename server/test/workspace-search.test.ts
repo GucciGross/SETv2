@@ -14,6 +14,7 @@ const matches = {
   databases: [{ id: 'd', name: 'Solar inventory' }],
 };
 const updated_at = '2026-01-01T00:00:00.000Z';
+const source = { id: 's', title: 'Solar film', notebookId: 'n', notebookTitle: 'Solar notes', chunkId: null };
 
 test('memory rechecks membership on every lookup and shares the same read operation with Copilot', async t => {
   const pageId = crypto.randomUUID();
@@ -55,6 +56,14 @@ function mockSearch(t: TestContext, rows = matches) {
     if (sql.includes('FROM memberships')) {
       return { rows: params[0] === userId && params[1] === spaceId ? [{ role: 'viewer' }] : [] };
     }
+    if (sql.includes('FROM sources s')) {
+      assert.deepEqual(params, [spaceId, '%Solar%', 10, 'Solar']);
+      assert.match(sql, /n\.space_id = \$1/);
+      assert.match(sql, /hit\.notebook_id = n\.id/);
+      assert.match(sql, /s\.status = 'ready'/);
+      limits.sources = Number(params[2]);
+      return { rows: [source] };
+    }
     const table = /FROM (?:guidance_)?(pages|notebooks|databases)\b/.exec(sql)?.[1] as keyof typeof matches;
     assert.ok(table, sql);
     assert.match(sql, /space_id = \$1/);
@@ -86,8 +95,8 @@ test('workspace search requires membership, skips short terms and retains web me
   assert.deepEqual(short.json(), { pages: [], notebooks: [], databases: [] });
   assert.deepEqual(limits, {});
   const found = await app.inject({ url, headers, query: { q: ' Solar ' } });
-  assert.deepEqual(found.json(), { ...matches, pages: [{ ...matches.pages[0], updated_at }] });
-  assert.deepEqual(limits, { pages: 20, notebooks: 10, databases: 10 });
+  assert.deepEqual(found.json(), { ...matches, pages: [{ ...matches.pages[0], updated_at }], sources: [source] });
+  assert.deepEqual(limits, { pages: 20, notebooks: 10, databases: 10, sources: 10 });
 });
 
 test('Copilot and MCP use the authorized space, return all kinds and respect their own limits', async t => {

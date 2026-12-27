@@ -13,9 +13,9 @@ import {
 /** Deep research (PLAN.md Phase 1): launch CrewAI research runs, watch progress,
  *  open the resulting notebook + cited report. */
 const STATUS_STYLE: Record<string, string> = {
-  pending: 'text-set-dim', planning: 'text-blue-300', researching: 'text-set-accent',
-  synthesizing: 'text-amber-300', synthesized: 'text-amber-300', ingesting: 'text-cyan-300',
-  finished: 'text-green-400', error: 'text-red-400', cancelled: 'text-set-dim',
+  pending: 'text-set-dim', planning: 'text-set-accent', researching: 'text-set-accent',
+  synthesizing: 'text-set-warn', synthesized: 'text-set-warn', ingesting: 'text-set-accent',
+  finished: 'text-set-ok', error: 'text-set-err', cancelled: 'text-set-dim',
 };
 const ACTIVE = new Set(['pending', 'planning', 'researching', 'synthesizing', 'synthesized', 'ingesting']);
 
@@ -151,7 +151,7 @@ export function ResearchList() {
   }, [loading, error, reload]);
 
   return (
-    <div className="set-view !max-w-[60rem] pb-24">
+    <div className="set-view !max-w-[60rem] pb-24 [overflow-wrap:anywhere]">
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <Telescope size={20} className="text-set-accent" aria-hidden />
         <h1 className="set-display text-4xl sm:text-[2.625rem]">Deep research</h1>
@@ -177,8 +177,8 @@ export function ResearchList() {
             className="set-card p-3 flex items-center gap-3 hover:border-set-accent/40 transition-colors"
           >
             {ACTIVE.has(r.status) ? <Loader2 size={16} className="animate-spin text-set-accent shrink-0" /> :
-              r.status === 'finished' ? <CheckCircle2 size={16} className="text-green-400 shrink-0" /> :
-              r.status === 'error' ? <AlertTriangle size={16} className="text-red-400 shrink-0" /> :
+              r.status === 'finished' ? <CheckCircle2 size={16} className="text-set-ok shrink-0" /> :
+              r.status === 'error' ? <AlertTriangle size={16} className="text-set-err shrink-0" /> :
               <XCircle size={16} className="text-set-dim shrink-0" />}
             <span className="flex-1 min-w-0">
               <span className="block text-sm text-set-text truncate">{r.question}</span>
@@ -197,7 +197,7 @@ export function ResearchList() {
 export function ResearchRun() {
   const { spaceId, runId } = useParams();
   const navigate = useNavigate();
-  const {run,setRun,error}=useResearchRun(runId);
+  const {run,setRun,error,retry}=useResearchRun(runId);
   const [working, setWorking] = useState<'flashcards' | 'quiz' | 'simplify' | 'export'>();
   const [reportError, setReportError] = useState('');
   const [changing, setChanging] = useState(false);
@@ -254,14 +254,19 @@ export function ResearchRun() {
   const sources = useMemo(() => (run?.sources ?? []) as any[], [run?.sources]);
   const progress = run?.progress ?? {};
 
-  if (error) return <div role="alert" className="p-8 text-set-dim">{error}</div>;
+  if (error) return <div className="set-view">
+    <p role="alert">{error}</p>
+    <button className="set-btn mt-3 min-h-11" onClick={retry}>Retry</button>
+  </div>;
   if (!run) return <div role="status" className="p-8 text-set-dim">Loading research…</div>;
-  if (run.changed) return <div role="alert" className="p-8 text-set-dim">A source changed or was removed. Run the research again before using the report.</div>;
+  if (run.changed) return <div role="alert" className="p-8 text-set-dim">A source changed or was removed. Run the research again before using the report.{' '}
+    <Link to={`/app/space/${spaceId}/research`} className="underline">Deep research</Link>
+  </div>;
 
   return (
     <div className="set-view !max-w-[60rem] pb-24">
       <div className="flex items-start gap-3 mb-4">
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <h1 className="set-display text-3xl sm:text-4xl break-words">{run.question}</h1>
           <div className="text-xs text-set-dim mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className={STATUS_STYLE[run.status] ?? ''}>● {run.status}</span>
@@ -296,6 +301,50 @@ export function ResearchRun() {
       </div>}
       {actionError && <p role="alert" className="mb-3 text-sm text-set-err">{actionError}</p>}
 
+      {run.status === 'finished' && (
+        <div className="mb-5">
+          {run.audience === 'collection' && <p className="text-sm text-set-dim mb-2">Saved to a restricted collection.</p>}
+          {/* actions wrap on narrow screens; one primary (read), the rest secondary */}
+          <div className="flex flex-wrap gap-2">
+            {run.report_md && (
+              <Link to={`/app/space/${spaceId}/research/${runId}/paper`} className="set-btn-primary min-h-11 text-sm flex items-center gap-1.5">
+                <BookOpen size={13} /> Read as paper
+              </Link>
+            )}
+            {run.notebook_id && (
+              <Link to={`/app/space/${spaceId}/notebook/${run.notebook_id}`} className="set-btn min-h-11 text-sm flex items-center gap-1.5">
+                <BookOpen size={13} /> Open notebook
+              </Link>
+            )}
+            {run.progress?.auto_deck_id ? (
+              <Link to={`/app/space/${spaceId}/notebook/${run.notebook_id}/deck/${run.progress.auto_deck_id}`} className="set-btn min-h-11 text-sm flex items-center gap-1.5">
+                <Sparkles size={13} /> Open study deck
+              </Link>
+            ) : run.canManage && run.notebook_id && (
+              <button className="set-btn min-h-11 text-sm flex items-center gap-1.5" disabled={!!working} onClick={() => reportAction('flashcards')}>
+                <Sparkles size={13} /> {working === 'flashcards' ? 'Creating deck…' : 'Create study deck'}
+              </button>
+            )}
+            {run.canManage && run.notebook_id && <button className="set-btn min-h-11 text-sm flex items-center gap-1.5" disabled={!!working} onClick={() => reportAction('quiz')}>
+              <BookOpen size={13} /> {working === 'quiz' ? 'Creating quiz…' : 'Create quiz'}
+            </button>}
+            {run.progress?.auto_deck_id && (
+              <button className="set-btn min-h-11 text-sm flex items-center gap-1.5" disabled={!!working} onClick={() => reportAction('export')}>
+                <Package size={13} /> {working === 'export' ? 'Exporting…' : 'Export H5P'}
+              </button>
+            )}
+            {run.report_page_id && run.canManage && (
+              <button className="set-btn-ghost min-h-11 text-sm flex items-center gap-1.5" disabled={!!working} onClick={() => reportAction('simplify')} title="Rewrite the report page in Simplified Technical English">
+                {working === 'simplify' ? <Loader2 size={12} className="animate-spin" /> : <FileText size={12} />}
+                {working === 'simplify' ? 'Rewriting…' : 'Plain-English rewrite'}
+              </button>
+            )}
+          </div>
+          {reportError && <p role="alert" className="mt-3 text-sm text-set-err">{reportError}</p>}
+          {run.audience==='private' && run.canManage && run.revision && <SaveResearch key={run.id} space={spaceId!} id={run.id} revision={run.revision} onSave={setRun}/>}
+        </div>
+      )}
+
       <div className="grid md:grid-cols-2 gap-4">
         {/* outline — min-w-0: long source URLs elsewhere on mobile must not inflate the column */}
         <div className="set-card p-4 min-w-0">
@@ -305,7 +354,7 @@ export function ResearchRun() {
             {outline.map((sq: any) => (
               <div key={sq.id} className="flex items-start gap-2 text-sm min-w-0">
                 {sq.status === 'covered'
-                  ? <CheckCircle2 size={14} className="text-green-400 mt-0.5 shrink-0" />
+                  ? <CheckCircle2 size={14} className="text-set-ok mt-0.5 shrink-0" />
                   : <div className="w-3.5 h-3.5 rounded-full border border-set-dim/60 mt-1 shrink-0" />}
                 <span className={`min-w-0 ${sq.status === 'covered' ? 'text-set-text' : 'text-set-dim'}`}>{sq.question}</span>
               </div>
@@ -323,7 +372,7 @@ export function ResearchRun() {
                  className="block text-xs text-set-dim hover:text-set-text truncate min-w-0"
                  title={s.name}>
                 <span className={
-                  s.status === 'ready' ? 'text-green-400' : s.status === 'error' ? 'text-red-400' : 'text-amber-300'
+                  s.status === 'ready' ? 'text-set-ok' : s.status === 'error' ? 'text-set-err' : 'text-set-warn'
                 }>● </span>
                 S{s.ordinal} · {s.name}
               </a>
@@ -338,62 +387,14 @@ export function ResearchRun() {
         <div className="space-y-1 max-h-72 overflow-y-auto pr-1">
           {log.length === 0 && <p className="text-xs text-set-dim">{active ? 'Waiting for updates…' : 'No activity recorded.'}</p>}
           {log.map((e: any, i: number) => (
-            <div key={i} className="text-xs flex gap-2">
-              <span className="text-set-dim/70 shrink-0">{new Date(e.t).toLocaleTimeString()}</span>
+            <div key={i} className="text-sm flex gap-2">
+              <span className="text-set-dim shrink-0">{new Date(e.t).toLocaleTimeString()}</span>
               <span className="text-set-dim">{e.message}</span>
             </div>
           ))}
         </div>
       </div>
 
-      {run.status === 'finished' && (
-        <div className="set-card p-4 mt-4">
-          <div className="flex items-center gap-2.5 mb-3">
-            <CheckCircle2 className="text-green-400 shrink-0" size={18} />
-            <span className="text-sm text-set-text flex-1">
-              {run.audience==='collection' ? 'Saved to a restricted collection.' : 'Research complete.'} {sources.length} {sources.length === 1 ? 'source' : 'sources'}.
-            </span>
-          </div>
-          {/* actions wrap on narrow screens; one primary (read), the rest secondary */}
-          <div className="flex flex-wrap gap-2">
-            {run.report_md && (
-              <Link to={`/app/space/${spaceId}/research/${runId}/paper`} className="set-btn-primary text-xs flex items-center gap-1.5">
-                <BookOpen size={13} /> Read as paper
-              </Link>
-            )}
-            {run.notebook_id && (
-              <Link to={`/app/space/${spaceId}/notebook/${run.notebook_id}`} className="set-btn text-xs flex items-center gap-1.5">
-                <BookOpen size={13} /> Open notebook
-              </Link>
-            )}
-            {run.progress?.auto_deck_id ? (
-              <Link to={`/app/space/${spaceId}/notebook/${run.notebook_id}/deck/${run.progress.auto_deck_id}`} className="set-btn text-xs flex items-center gap-1.5">
-                <Sparkles size={13} /> Open study deck
-              </Link>
-            ) : run.canManage && run.notebook_id && (
-              <button className="set-btn text-xs flex items-center gap-1.5" disabled={!!working} onClick={() => reportAction('flashcards')}>
-                <Sparkles size={13} /> {working === 'flashcards' ? 'Creating deck…' : 'Create study deck'}
-              </button>
-            )}
-            {run.canManage && run.notebook_id && <button className="set-btn text-xs flex items-center gap-1.5" disabled={!!working} onClick={() => reportAction('quiz')}>
-              <BookOpen size={13} /> {working === 'quiz' ? 'Creating quiz…' : 'Create quiz'}
-            </button>}
-            {run.progress?.auto_deck_id && (
-              <button className="set-btn text-xs flex items-center gap-1.5" disabled={!!working} onClick={() => reportAction('export')}>
-                <Package size={13} /> {working === 'export' ? 'Exporting…' : 'Export H5P'}
-              </button>
-            )}
-            {run.report_page_id && run.canManage && (
-              <button className="set-btn-ghost text-xs flex items-center gap-1.5" disabled={!!working} onClick={() => reportAction('simplify')} title="Rewrite the report page in Simplified Technical English">
-                {working === 'simplify' ? <Loader2 size={12} className="animate-spin" /> : <FileText size={12} />}
-                {working === 'simplify' ? 'Rewriting…' : 'Plain-English rewrite'}
-              </button>
-            )}
-          </div>
-          {reportError && <p role="alert" className="mt-3 text-sm text-set-err">{reportError}</p>}
-          {run.audience==='private' && run.canManage && run.revision && <SaveResearch key={run.id} space={spaceId!} id={run.id} revision={run.revision} onSave={setRun}/>}
-        </div>
-      )}
       {run.revision && <ResearchEvidence key={run.revision} id={run.id} revision={run.revision}/>}
       {run.status==='finished' && !run.revision && <p className="mt-3 text-sm text-set-dim">This earlier report has no verified passage history.</p>}
     </div>

@@ -12,8 +12,8 @@ type PublicLink = {
 };
 type Request = { requestId: string } | { linkId: string };
 
-export default function ShareMenu({ pageId }: { pageId: string }) {
-  const [open, setOpen] = useState(false);
+export default function ShareMenu({ pageId, embedded = false }: { pageId: string; embedded?: boolean }) {
+  const [open, setOpen] = useState(embedded);
   const [message, notice] = useState('');
   const [error, warn] = useState('');
   const [pending, wait] = useState<Request>();
@@ -89,8 +89,7 @@ export default function ShareMenu({ pageId }: { pageId: string }) {
     } catch { select(link.id); }
   }
 
-  return <PageActionMenu title="Share page" width="w-80" open={open} setOpen={toggle}
-    trigger={<><Share2 size={15} aria-hidden/> Share</>}>
+  const controls = <>
     <p className="mb-3 text-sm leading-relaxed">Anyone with the link can read this page and future edits without signing in.</p>
     {list.loading && <p role="status" className="py-3 text-sm text-set-dim">Checking public links…</p>}
     {list.error && <p role="alert" className="text-sm">
@@ -142,7 +141,10 @@ export default function ShareMenu({ pageId }: { pageId: string }) {
         })}
       </div>
     </>}
-  </PageActionMenu>;
+  </>;
+  if (embedded) return controls;
+  return <PageActionMenu title="Share page" width="w-80" open={open} setOpen={toggle}
+    trigger={<><Share2 size={15} aria-hidden/> Share</>}>{controls}</PageActionMenu>;
 }
 
 export function DownloadPage({ id, title }: { id: string; title: string }) {

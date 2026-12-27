@@ -1,5 +1,8 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import type { LearningPath } from '../lib/learningPaths';
+import { useApiResource } from '../lib/useApiResource';
+import { useScheduleRefresh } from '../lib/procedureSchedule';
 import { useApp } from '../stores/app';
 
 interface Member {
@@ -9,7 +12,7 @@ interface Member {
   total: number;
 }
 
-export interface TeamProgressData {
+interface TeamProgressData {
   members: Member[];
   lessonCompletions?: number[];
 }
@@ -62,12 +65,34 @@ function LessonProgress({ path, totals }: { path: LearningPath; totals: number[]
   </>;
 }
 
-export default function TeamProgress({ path, members, lessonCompletions }: TeamProgressData & { path: LearningPath }) {
+/** Reading a report never mounts the form or requests the member directory. */
+export function TeamReport({ path, onClose }: { path: LearningPath; onClose: () => void }) {
+  const panel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: 'center' });
+  }, []);
+  return <section ref={panel} aria-label={`Team progress for ${path.title}`} tabIndex={-1}
+    className="mt-2 border-t border-set-border py-2 text-sm">
+    <div className="mb-2 flex items-center justify-between gap-2">
+      <h3 className="text-base font-semibold">Team progress</h3>
+      <button type="button" className="set-btn-ghost min-h-11" onClick={onClose}>Close</button>
+    </div>
+    {path.assignees.length ? <TeamProgress path={path} /> : <p>No members assigned.</p>}
+  </section>;
+}
+
+export default function TeamProgress({ path, conflict = false }: { path: LearningPath; conflict?: boolean }) {
+  const team = useApiResource<TeamProgressData>(`/paths/${path.id}/progress/all`);
+  useScheduleRefresh(team.reload);
   const [filter, setFilter] = useState<typeof filters[number][0]>('all');
   const [byLesson, setByLesson] = useState(false);
-  if (!members.length) return null;
+  if (!team.data) return team.loading ? <p role="status" className="text-set-dim">Loading team progress…</p> :
+    <p role="alert">Could not load team progress. <button type="button" className="underline" onClick={team.reload}>Retry</button></p>;
+  const { members, lessonCompletions } = team.data;
+  if (!members.length) return <p>No members assigned.</p>;
 
-  const supplied = path.items.length > 0 && lessonCompletions !== undefined;
+  const supplied = !conflict && path.items.length > 0 && lessonCompletions !== undefined;
   const totals = supplied && validTotals(path, members, lessonCompletions) ? lessonCompletions : undefined;
   const shown = byLesson ? totals : undefined;
   const counts = { all: members.length, none: 0, partial: 0, finished: 0 };
@@ -75,20 +100,28 @@ export default function TeamProgress({ path, members, lessonCompletions }: TeamP
   const active = members.length > 1 && counts[filter] ? filter : 'all';
   const visible = active === 'all' ? members : members.filter(member => progress(member) === active);
 
-  return <details className="min-w-0 border-y border-set-border text-sm open:pb-2">
-    <summary className="cursor-pointer py-3.5 font-semibold">Team progress ({members.length})</summary>
-    {totals ? (
-      <div role="group" aria-label="View team progress"
-        className="mb-1 grid max-w-64 grid-cols-2 rounded-lg bg-set-panel2 p-0.5">
-        {[false, true].map(lesson => (
-          <button key={String(lesson)} type="button" aria-pressed={byLesson === lesson} onClick={() => setByLesson(lesson)}
-            className="group relative min-h-11 rounded-md font-medium text-set-dim hover:text-set-text aria-pressed:text-set-text">
-            <span aria-hidden className="absolute inset-0 rounded-md border border-set-border bg-set-panel shadow-sm [clip-path:inset(0_50%)] group-aria-pressed:[clip-path:inset(0)] motion-safe:group-hover:transition-[clip-path] ease-out" />
-            <span className="relative">{lesson ? 'By lesson' : 'By learner'}</span>
-          </button>
-        ))}
-      </div>
-    ) : supplied && <p className="py-2 text-set-dim">Lesson counts unavailable. Refresh the path to check for changes.</p>}
+  return <>
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      {totals && (
+        <div role="group" aria-label="View team progress"
+          className="grid w-full max-w-64 grid-cols-2 rounded-lg bg-set-panel2 p-0.5">
+          {[false, true].map(lesson => (
+            <button key={String(lesson)} type="button" aria-pressed={byLesson === lesson} onClick={() => setByLesson(lesson)}
+              className="group relative min-h-11 rounded-md font-medium text-set-dim hover:text-set-text aria-pressed:text-set-text">
+              <span aria-hidden className="absolute inset-0 rounded-md border border-set-border bg-set-panel shadow-sm [clip-path:inset(0_50%)] group-aria-pressed:[clip-path:inset(0)] motion-safe:group-hover:transition-[clip-path] ease-out" />
+              <span className="relative">{lesson ? 'By lesson' : 'By learner'}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <button type="button" className="inline-flex min-h-11 items-center gap-2 font-medium hover:text-set-accent"
+        aria-label="Refresh team progress" disabled={team.loading} onClick={team.reload}>
+        <RefreshCw size={15} aria-hidden className={team.loading ? 'motion-safe:animate-spin' : ''} />
+        {team.loading ? 'Refreshing…' : 'Refresh'}
+      </button>
+    </div>
+    {team.error && <p role="alert" className="py-2">Could not refresh team progress. Showing the last saved results.</p>}
+    {supplied && !totals && <p className="py-2 text-set-dim">Lesson counts unavailable. Refresh the path to check for changes.</p>}
     {!shown && members.length > 1 && (
       <div role="group" aria-label="Filter team progress"
         className="mb-1 mt-2 grid grid-cols-2 gap-x-3 border-b border-set-border sm:flex sm:flex-wrap sm:gap-x-5">
@@ -114,5 +147,5 @@ export default function TeamProgress({ path, members, lessonCompletions }: TeamP
         ))}
       </ul>
     )}
-  </details>;
+  </>;
 }

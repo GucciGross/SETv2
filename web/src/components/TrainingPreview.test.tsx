@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { DraftLessonBody } from './TrainingPreview';
+import { DraftLessonBody, sharedPageBody } from './TrainingPreview';
 
 it('renders native import formatting without activating links, external media, or private files', () => {
   const url = 'https://example.invalid/';
@@ -29,4 +29,14 @@ it('keeps edited Markdown previews inert while displaying formatting', () => {
   const html = renderToStaticMarkup(<DraftLessonBody lesson={lesson} />);
   expect(html).toContain('<strong>Read</strong>');
   expect(html).not.toMatch(/<(?:img|video|a|iframe)\b|href=|src=/);
+});
+
+it('renders shared Markdown as text and links without loading other workspace records', () => {
+  const body = sharedPageBody('## Plan\n\nSee [[Stock|the list]] and [notes](https://example.test).\n\n- [x] Fold\n\n![Sheet](/api/files/40000000-0000-4000-8000-000000000001)');
+  const html = renderToStaticMarkup(<article>{body}</article>);
+  expect(html).toContain('<h2>Plan</h2>');
+  expect(html).toContain('the list');
+  expect(html).toContain('href="https://example.test"');
+  expect(html).toContain('type="checkbox"');
+  expect(html).not.toMatch(/\[\[|api\/files|<img/);
 });

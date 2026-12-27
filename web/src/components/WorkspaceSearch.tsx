@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookOpen, CornerDownLeft, Database, FileText, GraduationCap, Radar, Search, X } from 'lucide-react';
+import { BookOpen, CornerDownLeft, Database, FileSearch, FileText, GraduationCap, Radar, Search, X } from 'lucide-react';
 import { hasAgentWork } from '../lib/inbox';
 import { canFind } from '../lib/sourceQuestion';
 import { useApp } from '../stores/app';
@@ -11,7 +11,7 @@ import { useWorkspaceShortcuts, type Command } from './useWorkspaceShortcuts';
 import { toast } from './Toast';
 
 type Option = SearchResult | Command;
-const icons = { page: FileText, notebook: BookOpen, database: Database, course: GraduationCap, edition: GraduationCap };
+const icons = { page: FileText, notebook: BookOpen, source: FileSearch, database: Database, course: GraduationCap, edition: GraduationCap };
 const optionKey = (item: Option) => item.kind === 'command' ? item.title : `${item.kind}-${item.id}`;
 
 export function ResultLabel({ item, compact }: { item: Option; compact?: boolean }) {
@@ -22,6 +22,10 @@ export function ResultLabel({ item, compact }: { item: Option; compact?: boolean
     </span>
     <span className="min-w-0 flex-1">
       <span className="line-clamp-2 [overflow-wrap:anywhere]">{item.title || 'Untitled'}</span>
+      {item.kind === 'source' &&
+        <span className="mt-0.5 line-clamp-2 text-xs text-set-dim [overflow-wrap:anywhere]">
+          {item.chunkId ? 'Passage in ' : 'In '}{item.notebookTitle}
+        </span>}
       {(item.kind === 'course' || item.kind === 'edition') &&
         <span className="mt-0.5 line-clamp-2 text-xs text-set-dim [overflow-wrap:anywhere]">{learningLabel(item)}</span>}
     </span>

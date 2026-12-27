@@ -54,14 +54,16 @@ export function rrf(...lists: string[][]): Map<string, number> {
   return scores;
 }
 
-export async function ingestSource(sourceId: string, provider: Provider | null, options: { skipAutoNotes?: boolean } = {}): Promise<void> {
+export async function ingestSource(sourceId: string, provider: Provider | null, options: { skipAutoNotes?: boolean; retry?: boolean } = {}): Promise<void> {
   const source = await one<any>(`SELECT * FROM sources WHERE id = $1`, [sourceId]);
   if (!source) return;
   const notebook = await one<any>(`SELECT * FROM notebooks WHERE id = $1`, [source.notebook_id]);
   if (!notebook || !(await spaceActive(notebook.space_id))) return;
   try {
     await q(`UPDATE sources SET status = 'chunking' WHERE id = $1`, [sourceId]);
-    await q(`DELETE FROM chunks WHERE source_id = $1`, [sourceId]);
+    // A failed import may have saved a prefix. Keep those IDs, citations and
+    // any manual corrections when filling in the missing chunks.
+    if (!options.retry) await q(`DELETE FROM chunks WHERE source_id = $1`, [sourceId]);
     const raw = chunkText(source.text_content);
     if (!raw.length) throw new Error('No extractable text in source');
     await q(`UPDATE sources SET status = 'embedding' WHERE id = $1`, [sourceId]);
@@ -81,7 +83,8 @@ export async function ingestSource(sourceId: string, provider: Provider | null, 
     for (const c of raw) {
       await q(
         `INSERT INTO chunks (source_id, notebook_id, idx, heading, content, page_label, embedding, meta)
-         VALUES ($1, $2, $3, $4, $5, $6, $7,$8)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7,$8)
+         ON CONFLICT (source_id, idx) DO NOTHING`,
         [sourceId, source.notebook_id, c.idx, c.heading, c.content, c.pageLabel, JSON.stringify(vectors[c.idx]),JSON.stringify({embedding:provider?.embed_model?fingerprint(provider):"hash"})]
       );
     }

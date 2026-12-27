@@ -9,7 +9,7 @@ import { confirmDialog } from '../components/Confirm';
 import { Scene, Presentation } from '../components/canvas/Scene';
 import { Inspector } from '../components/canvas/Inspector';
 import {
-  bounds, clamp, colorStudy, fit, frameBox, intersects, label, pageCards, putItem, zoom,
+  bounds, clamp, colorStudy, fit, frameBox, intersects, label, openSpot, pageCards, putItem, zoom,
   type Board, type Frame, type Graph, type Item, type Point, type Snapshot, type View,
 } from '../components/canvas/model';
 import '../components/canvas/canvas.css';
@@ -76,7 +76,7 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
   const [cards] = useState(() => {
     let raw = null;
     try { raw = localStorage.getItem('set_canvas_' + spaceId); } catch { /* optional legacy positions */ }
-    return pageCards(graph.nodes, initial, raw);
+    return pageCards(graph.nodes, initial, raw, window.matchMedia('(max-width: 600px)').matches ? 2 : 4);
   });
   const { objects, links, unplaced } = useMemo(() => {
     const ids = new Set(board.objects.map(o => o.id));
@@ -99,15 +99,28 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
   // The inspector takes up part of the viewport. Fit after it has opened,
   // without repeatedly recentering while a creator types or drags the frame.
   const pendingFit = useRef<string>();
+  const previousCenter = useRef<Point>();
   useLayoutEffect(() => {
+    const next = center();
+    const before = previousCenter.current;
+    previousCenter.current = next;
     if (selected && pendingFit.current === selected.id) {
       pendingFit.current = undefined;
       locate(selected);
+    } else if (before && (next.x !== before.x || next.y !== before.y)) {
+      // Opening or closing properties must not move the subject out of the next frame.
+      setView(v => ({ ...v, x: v.x + next.x - before.x, y: v.y + next.y - before.y }));
     }
   });
   useLayoutEffect(() => {
     const el = stage.current!;
-    locate(board.frames[0] || all);
+    if (board.frames.length) locate(board.frames[0]);
+    else if (board.objects.length) locate(bounds(board.objects));
+    else {
+      const start = fit(all, el.clientWidth, el.clientHeight, 16, 1.15);
+      // Keep the first rows readable even in a large workspace. Fit all is always available.
+      setView(start.k >= 0.8 ? start : { k: 0.8, x: 16 - all.x * 0.8, y: 16 - all.y * 0.8 });
+    }
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       const rect = el.getBoundingClientRect();
@@ -192,11 +205,11 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
       } catch { setError('Could not add the ' + kind + '. Check your workspace and try again.'); return; }
       finally { setBusy(''); }
     } else if (kind === 'text') {
-      item = { id, kind, ...position(300, 96), width: 300, height: 96, color: '#223850', size: 32, text: 'Add text' };
+      item = { id, kind, ...position(320, 160), width: 320, height: 160, color: '#223850', size: 24, text: 'Add text' };
     } else if (kind === 'rectangle' || kind === 'ellipse') {
       item = { id, kind, ...position(160, 160), width: 160, height: 160, color: kind === 'ellipse' ? '#db5238' : '#f8be42' };
     } else return;
-    edit(putItem(board, item)); pendingFit.current = id; select(id);
+    edit(putItem(board, { ...item, ...openSpot(item, objects) })); pendingFit.current = id; select(id);
   }
 
   function moved(base: Board, item: Item | Frame, dx: number, dy: number) {
@@ -303,7 +316,7 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
         </div>
         <footer className="canvas-tools border-t bg-set-panel">
           <select aria-label="Find a frame or object" className="set-input min-w-0 flex-1" value={selection} onChange={e => jump(e.target.value)}>
-            <option value="" disabled>{board.frames.length ? `${board.frames.length} frames` : 'Find object'}</option>
+            <option value="" disabled>{board.frames.length ? board.frames.length + (board.frames.length === 1 ? ' frame' : ' frames') : 'Find object'}</option>
             {!!board.frames.length && <optgroup label="Frames">{board.frames.map((f, i) => <option key={f.id} value={f.id}>{i + 1}. {f.title || 'Untitled frame'}</option>)}</optgroup>}
             <optgroup label="Objects">{objects.map((o, i) => <option key={o.id} value={o.id}>{i + 1}. {label(o, pages).slice(0, 80)}</option>)}</optgroup>
           </select>

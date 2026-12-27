@@ -6,9 +6,13 @@ import AskAgent from '../components/AskAgent';
 import { PageStepsButton } from '../components/PageChecklist';
 import { useEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { taskFragment } from '../lib/pageTask';
-import { Link2, ArrowUpRight, MailQuestion, History, RotateCcw, Rocket, GraduationCap, Flag, Play, Waypoints } from 'lucide-react';
+import { Link2, MoreHorizontal, PanelRight, ArrowUpRight, MailQuestion, History, RotateCcw, Rocket, GraduationCap, Flag, Play, Waypoints } from 'lucide-react';
+import type { Editor as TiptapEditor } from '@tiptap/react';
+import { useApiResource } from '../lib/useApiResource';
+import WorkspaceDialog from '../components/WorkspaceDialog';
+import DocumentTitle from '../components/DocumentTitle';
 import Editor from '../components/Editor';
 import { lessonBody } from '../components/TrainingPreview';
 import { uuid } from '../lib/utils';
@@ -42,23 +46,40 @@ function renderBody(body: string) {
 }
 
 function Comments({ pageId, canEdit, moderate }: { pageId: string; canEdit: boolean; moderate: boolean }) {
-  const [comments, setComments] = useState<any[]>([]);
   const [body, setBody] = useState('');
   const [open, setOpen] = useState(false);
-  const { user } = useApp();
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const user = useApp(s => s.user);
+  const url = '/pages/' + pageId + '/comments';
+  const thread = useApiResource<{ comments: {
+    id: string; author_name: string; author_id: string; created_at: string; body: string;
+  }[] }>(url);
+  const comments = thread.data?.comments ?? [];
 
-  const load = () => api.get(`/pages/${pageId}/comments`).then((r) => setComments(r.comments)).catch(() => {});
-  useEffect(() => {
-    load();
-  }, [pageId]);
+  async function submit() {
+    if (sending || !canEdit || !body.trim()) return;
+    setSending(true);
+    setError('');
+    try {
+      await api.post(url, { body });
+      setBody('');
+    } catch {
+      setError('Couldn’t confirm the comment. Check the discussion before posting again.');
+    } finally {
+      setSending(false);
+      thread.reload();
+    }
+  }
 
-  const submit = async () => {
-    if (!canEdit || !body.trim()) return;
-    await api.post(`/pages/${pageId}/comments`, { body });
-    setBody('');
-    load();
-  };
-
+  async function remove(id: string) {
+    if (sending || !await confirmDialog({ title: 'Delete this comment?', danger: true, confirmLabel: 'Delete' })) return;
+    setSending(true);
+    setError('');
+    try { await api.del('/comments/' + id); }
+    catch { setError('Couldn’t confirm deletion. Check the discussion before trying again.'); }
+    finally { setSending(false); thread.reload(); }
+  }
   return (
     <div className="mt-8 border-t border-set-border pt-4">
       <button className="mb-3 flex min-h-11 items-center gap-2 text-sm font-medium text-set-dim hover:text-set-text" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -66,6 +87,11 @@ function Comments({ pageId, canEdit, moderate }: { pageId: string; canEdit: bool
       </button>
       {open && (
         <>
+          {thread.loading && !thread.data && <p role="status" className="text-sm text-set-dim">Loading comments…</p>}
+          {thread.error && <p role="alert" className="text-sm text-set-err">Couldn’t load comments.{' '}
+            <button type="button" className="min-h-11 underline" onClick={thread.reload}>Retry</button>
+          </p>}
+          {error && <p role="alert" className="mb-3 text-sm text-set-err">{error}</p>}
           <div className="space-y-3 mb-3">
             {comments.map((c) => (
               <div key={c.id} className="flex gap-2.5">
@@ -77,14 +103,10 @@ function Comments({ pageId, canEdit, moderate }: { pageId: string; canEdit: bool
                     {c.author_name} · {new Date(c.created_at).toLocaleString()}
                     {(c.author_id === user?.id || moderate) && (
                       <button
-                        className="ml-2 hover:text-set-err"
-                        onClick={async () => {
-                          if (c.author_id !== user?.id && !await confirmDialog({ title: 'Delete this comment?', danger: true, confirmLabel: 'Delete' })) return;
-                          await api.del(`/comments/${c.id}`);
-                          load();
-                        }}
+                        className="ml-2 min-h-10 hover:text-set-err" disabled={sending}
+                        onClick={() => remove(c.id)}
                       >
-                        delete
+                        Delete
                       </button>
                     )}
                   </div>
@@ -92,7 +114,7 @@ function Comments({ pageId, canEdit, moderate }: { pageId: string; canEdit: bool
                 </div>
               </div>
             ))}
-            {comments.length === 0 && <p className="text-xs text-set-dim">No comments yet.</p>}
+            {thread.data && !thread.error && comments.length === 0 && <p className="text-xs text-set-dim">No comments yet.</p>}
           </div>
           {canEdit && <div className="flex gap-2">
             <textarea
@@ -100,13 +122,13 @@ function Comments({ pageId, canEdit, moderate }: { pageId: string; canEdit: bool
               aria-label="Add a comment"
               rows={2}
               placeholder="Add a comment…"
-              value={body}
+              value={body} readOnly={sending}
               onChange={(e) => setBody(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit();
+                if (!e.nativeEvent.isComposing && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void submit(); }
               }}
             />
-            <button aria-label="Post comment" className="set-btn-primary size-11 flex items-center justify-center shrink-0 self-end" onClick={submit} disabled={!body.trim()}>
+            <button aria-label="Post comment" className="set-btn-primary size-11 flex items-center justify-center shrink-0 self-end" onClick={submit} disabled={sending || !body.trim()} aria-busy={sending}>
               <Send size={14} />
             </button>
           </div>}
@@ -124,13 +146,31 @@ function VersionHistory({ pageId, currentMarkdown, baseId, onRestored }: { pageI
     base_snapshot?: PageSnapshot; result_snapshot?: PageSnapshot } | null>(null);
   const [restoring, setRestoring] = useState(false);
 
-  const [more,setMore]=useState(false);
-  const load = (offset=0) => api.get(`/pages/${pageId}/versions?offset=${offset}`).then((r) => {
-    setMore(r.versions.length===100);
-    setVersions(previous=>offset?[...previous,...r.versions]:r.versions);
-  }).catch(()=>{});
+  const [more, setMore] = useState(false);
+  const [pending, setPending] = useState(true);
+  const [failed, setFailed] = useState<number>();
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const request = useRef<AbortController>();
+  async function load(offset = 0) {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(true);
+    setFailed(undefined);
+    try {
+      const { versions } = await api.get(`/pages/${pageId}/versions?offset=${offset}`, controller.signal);
+      if (controller.signal.aborted) return;
+      setMore(versions.length === 100);
+      setVersions(previous => offset ? [...previous, ...versions] : versions);
+    } catch {
+      if (!controller.signal.aborted) setFailed(offset);
+    } finally {
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
   useEffect(() => {
     load();
+    return () => request.current?.abort();
   }, [pageId, baseId]);
 
   const selection = useRef('');
@@ -140,7 +180,10 @@ function VersionHistory({ pageId, currentMarkdown, baseId, onRestored }: { pageI
     setCompareNow(false);
     setSelected({ ...v, baseId, requestId: uuid() });
     setPreview(null);
-    api.get(`/pages/${pageId}/versions/${v.id}`).then((r) => { if (selection.current === v.id) setPreview(r.version); }).catch(() => {});
+    setPreviewFailed(false);
+    api.get(`/pages/${pageId}/versions/${v.id}`).then((r) => {
+      if (selection.current === v.id) setPreview(r.version);
+    }).catch(() => { if (selection.current === v.id) setPreviewFailed(true); });
   };
 
   const restore = async () => {
@@ -159,8 +202,8 @@ function VersionHistory({ pageId, currentMarkdown, baseId, onRestored }: { pageI
     }
   };
 
-  if (versions.length === 0) {
-    return <p className="p-2 text-sm leading-relaxed text-set-dim">No history yet — it fills in as the page is edited.</p>;
+  if (versions.length === 0 && failed === undefined && !pending) {
+    return <p className="p-2 text-sm leading-relaxed text-set-dim">No earlier versions.</p>;
   }
   return (
     <div className="p-2 space-y-1">
@@ -180,7 +223,13 @@ function VersionHistory({ pageId, currentMarkdown, baseId, onRestored }: { pageI
               : v.rich_changed ? 'Document edited' : 'Page details changed'}</div>
         </button>
       ))}
-      {more&&<button className="set-btn w-full" onClick={()=>load(versions.length)}>Load older revisions</button>}
+      {pending && <p role="status" className="text-sm text-set-dim">Loading versions…</p>}
+      {failed !== undefined && <p role="alert" className="text-sm">Couldn’t load versions.{' '}
+        <button className="min-h-11 underline" onClick={() => load(failed)}>Retry</button></p>}
+      {more && !pending && failed === undefined && <button className="set-btn w-full" onClick={() => load(versions.length)}>Load older revisions</button>}
+      {selected && !preview && (previewFailed ? <p role="alert" className="text-sm">Couldn’t load this version.{' '}
+        <button className="min-h-11 underline" onClick={() => open(selected)}>Retry</button></p>
+        : <p role="status" className="text-sm text-set-dim">Loading version…</p>)}
       {selected && preview && onRestored && (
         <div className="pt-2 mt-2 border-t border-set-border">
           {selected.baseId !== baseId && <p role="alert" className="p-1 text-sm">The page changed. Reopen the edit to compare.</p>}
@@ -442,7 +491,12 @@ export default function PageView() {
 
 function PageContent() {
   const { spaceId, pageId } = useParams();
-  const task = taskFragment(useLocation().hash);
+  const location = useLocation();
+  const task = taskFragment(location.hash);
+  const creating = useNavigationType() === 'PUSH' && location.state?.newPage === true;
+  const writer = useRef<TiptapEditor | null>(null);
+  const [tools, setTools] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const navigate = useNavigate();
   const { pages, createPage, surfaces, spaces } = useApp();
   const space = spaces.find(s => s.id === spaceId);
@@ -457,10 +511,23 @@ function PageContent() {
     page.id === pageId && page.space_id === spaceId ? page : undefined;
   useRememberVisit(spaceId, 'page', currentPage?.id);
   const [tab, setTab] = useState<'backlinks' | 'mentions' | 'history' | 'checkpoints' | 'map'>('backlinks');
-  const [backlinks, setBacklinks] = useState<any[]>([]);
-  const [outgoing, setOutgoing] = useState<any[]>([]);
-  const [mentions, setMentions] = useState<any[]>([]);
-  const [checkpoints, setCheckpoints] = useState<any[]>([]);
+  type Related = { id: string; icon?: string; title: string };
+  const links = useApiResource<{ backlinks: Related[]; outgoing: Related[] }>(page ? '/pages/' + page.id + '/backlinks' : null);
+  const references = useApiResource<{ mentions: Related[] }>(page ? '/pages/' + page.id + '/mentions' : null);
+  const checks = useApiResource<{ checkpoints: { passed: boolean }[] }>(page ? '/pages/' + page.id + '/checkpoints' : null);
+  const backlinks = links.data?.backlinks ?? [];
+  const outgoing = links.data?.outgoing ?? [];
+  const mentions = references.data?.mentions ?? [];
+  const checkpoints = checks.data?.checkpoints ?? [];
+  const lastText = useRef<string>();
+  useEffect(() => {
+    if (page && lastText.current !== undefined && page.markdown !== lastText.current) {
+      links.reload();
+      references.reload();
+      checks.reload();
+    }
+    lastText.current = page?.markdown;
+  }, [page?.markdown, links.reload, references.reload, checks.reload]);
 
   const notice = page?.superseded ? 'This page is superseded. Do not follow these instructions.'
     : page?.workingCopy ? 'This working copy differs from the approved procedure.' : null;
@@ -471,6 +538,7 @@ function PageContent() {
   });
 
   const onPassed = () => {
+    checks.reload();
     setProgressRevision(value => value + 1);
     void load();
   };
@@ -479,25 +547,17 @@ function PageContent() {
     load();
   }, [load]);
 
-  useEffect(() => {
-    if (!pageId) return;
-    api.get(`/pages/${pageId}/backlinks`).then((r) => {
-      setBacklinks(r.backlinks);
-      setOutgoing(r.outgoing);
-    }).catch(() => {});
-    api.get(`/pages/${pageId}/mentions`).then((r) => setMentions(r.mentions)).catch(() => {});
-    api.get(`/pages/${pageId}/checkpoints`).then((r) => setCheckpoints(r.checkpoints ?? [])).catch(() => {});
-  }, [pageId, page?.markdown]);
-
   // page shortcuts: Cmd/Ctrl+B start a build (when the surface is on),
   // Cmd/Ctrl+J jump to checkpoints — desktop's native-feel equivalent of the
   // mobile action row
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey ||
+          (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable=true], dialog'))) return;
       const key = e.key.toLowerCase();
       if (key === 'b' && builds && surfaces.wandgx) {
         e.preventDefault();
+        setTools(true);
         window.dispatchEvent(new CustomEvent('set:open-build'));
       } else if (key === 'j') {
         e.preventDefault();
@@ -534,6 +594,7 @@ function PageContent() {
   // word count + reading time — prose words (code blocks collapse to one word each)
   const prose = page.markdown.replace(/```[\s\S]*?```/g, ' code ').replace(/[#>*_\-\[\]()`|]/g, ' ');
   const wordCount = prose.trim().split(/\s+/).filter(Boolean).length;
+  const saved = status === 'idle' || status === 'saved';
   const readMinutes = Math.max(1, Math.round(wordCount / 220));
 
   const openWikiLink = async (target: string) => {
@@ -546,6 +607,72 @@ function PageContent() {
   };
 
   const linkify = (pageId: string) => () => navigate(`/app/space/${spaceId}/page/${pageId}`);
+
+  const related = tab === 'backlinks' ? links : tab === 'mentions' ? references : undefined;
+  const labels = { backlinks: 'Backlinks', mentions: 'Unlinked mentions', history: 'Version history', checkpoints: 'Checkpoints', map: 'Local graph' };
+  const details = <>
+      <div role="group" aria-label="Page details" className="grid grid-cols-5 border-b border-set-border px-2 pt-2 text-sm">
+        {(['backlinks', 'mentions', 'map', 'history', 'checkpoints'] as const).map((t) => (
+          <button
+            key={t}
+            aria-pressed={tab === t}
+            aria-label={labels[t]}
+            className="group relative min-h-11 rounded-t-md text-set-dim hover:bg-set-panel2 hover:text-set-text aria-pressed:text-set-text"
+            onClick={() => setTab(t)}
+            title={labels[t]}
+          >
+            <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-set-accent [clip-path:inset(0_100%_0_0)] group-aria-pressed:[clip-path:inset(0)] motion-safe:group-hover:transition-[clip-path] ease-out" />
+            {t === 'backlinks' ? <span className="flex items-center justify-center gap-1"><Link2 size={15} /> {backlinks.length}</span> : t === 'mentions' ? <span className="flex items-center justify-center gap-1"><MailQuestion size={15} /> {mentions.length}</span> : t === 'map' ? <span className="flex items-center justify-center"><Waypoints size={15} /></span> : t === 'history' ? <span className="flex items-center justify-center gap-1"><History size={15} /></span> : <span className="flex items-center justify-center gap-1"><Flag size={15} /> {checkpoints.length}</span>}
+          </button>
+        ))}
+      </div>
+      <div className="space-y-1 p-3">
+        <h2 className="px-2 pb-1 pt-2 text-sm font-semibold">{labels[tab]}</h2>
+        {related?.loading && !related.data && <p role="status" className="p-2 text-sm text-set-dim">Loading…</p>}
+        {related?.error && <p role="alert" className="p-2 text-sm">Couldn’t load {labels[tab].toLowerCase()}.{' '}
+          <button type="button" className="min-h-11 underline" onClick={related.reload}>Retry</button>
+        </p>}
+        {tab === 'backlinks' && links.data && !links.error && (
+          <>
+            {backlinks.map((b) => (
+              <button key={b.id} onClick={linkify(b.id)} className="flex min-h-10 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-set-panel2">
+                <span>{b.icon ?? ''}</span>
+                <span className="min-w-0 flex-1 break-words">{b.title}</span>
+                <ArrowUpRight size={12} className="text-set-dim" />
+              </button>
+            ))}
+            {backlinks.length === 0 && <p className="p-2 text-sm leading-relaxed text-set-dim">No other pages link here yet.</p>}
+            {outgoing.length > 0 && (
+              <>
+                <div className="set-kicker px-2 pb-1 pt-3">Outgoing</div>
+                {outgoing.map((b) => (
+                  <button key={b.id} onClick={linkify(b.id)} className="flex min-h-10 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-set-panel2 opacity-70">
+                    <span>{b.icon ?? ''}</span>
+                    <span className="min-w-0 flex-1 break-words">{b.title}</span>
+                  </button>
+                ))}
+              </>
+            )}
+          </>
+        )}
+        {tab === 'mentions' && references.data && !references.error && (
+          <>
+            {mentions.map((m) => (
+              <button key={m.id} onClick={linkify(m.id)} className="flex min-h-10 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-set-panel2">
+                <span>{m.icon ?? ''}</span>
+                <span className="min-w-0 flex-1 break-words">{m.title}</span>
+
+              </button>
+            ))}
+            {mentions.length === 0 && <p className="p-2 text-sm leading-relaxed text-set-dim">No unlinked mentions found.</p>}
+          </>
+        )}
+        {tab === 'history' && <VersionHistory pageId={page.id} currentMarkdown={page.markdown} baseId={page.history_id}
+          onRestored={canEdit && (status === 'saved' || status === 'idle') ? load : undefined} />}
+        {tab === 'checkpoints' && <CheckpointsPanel pageId={page.id} onPassed={onPassed} />}
+        {tab === 'map' && spaceId && <LocalGraph spaceId={spaceId} pageId={page.id} onOpen={(id) => navigate(`/app/space/${spaceId}/page/${id}`)} />}
+      </div>
+  </>;
 
   return (
     <div className="relative flex h-full min-w-0">
@@ -562,49 +689,56 @@ function PageContent() {
           </p>}
           {spaceId && pageId === page.id && <PathLessonBar spaceId={spaceId} pageId={page.id} noteGuard={noteGuard}
             progressRevision={progressRevision} lessons={surfaces.paths ? page.lessons : undefined} onProgress={updateLesson} />}
-          <header className="border-b border-set-border pb-3">
+          <header className="border-b border-set-border pb-1">
             <div className="flex min-w-0 items-start gap-3">
               {page.icon && <span className="mt-0.5 shrink-0 text-3xl">{page.icon}</span>}
-              {canEdit ? <input
-                aria-label="Page title"
-                className="set-display min-w-0 flex-1 bg-transparent py-0.5 !text-[2rem] text-set-text outline-none placeholder:text-set-dim focus:shadow-[inset_0_-1px_rgb(var(--set-accent))] sm:!text-[2.625rem]"
-                value={title}
-                placeholder="Untitled"
-                onChange={(e) => changeTitle(e.target.value)}
-                onBlur={saveTitle}
-                onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-              /> : <h1 className="set-display min-w-0 break-words text-[2rem] sm:text-[2.625rem]">{page.title || 'Untitled'}</h1>}
+              {canEdit ? <DocumentTitle label="Page title" value={title} change={changeTitle}
+                className="set-display flex-1 py-0.5 !text-[2rem] sm:!text-[2.625rem]" placeholder="Untitled"
+                selectOnOpen={creating} onBlur={saveTitle}
+                onKeyDown={e => {
+                  if (e.key !== 'Enter') return;
+                  if (writer.current && !writer.current.isDestroyed) writer.current.commands.focus('start');
+                  else e.currentTarget.blur();
+                }} /> : <h1 className="set-display min-w-0 break-words text-[2rem] sm:text-[2.625rem]">{page.title || 'Untitled'}</h1>}
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-set-dim">
-                {page.is_daily && <span className="font-medium text-set-warn">daily note</span>}
-                {status === 'idle' ? <>
-                  <span className="hidden sm:inline">Updated {new Date(page.updated_at).toLocaleString()}</span>
-                  <span className="sm:hidden">Updated {new Date(page.updated_at).toLocaleDateString()}</span>
-                </> : <span className="min-w-20 font-medium text-set-text" role="status">
+                {page.is_daily && <span className="font-medium text-set-warn">Daily note</span>}
+                {status === 'idle' ? <time dateTime={page.updated_at} title={new Date(page.updated_at).toLocaleString()}>
+                  Updated {new Date(page.updated_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                </time> : <span className="min-w-20 font-medium text-set-text" role="status">
                   {status === 'saved' ? 'Saved' : status === 'saving' ? 'Saving…' : 'Unsaved'}
                 </span>}
-                {wordCount > 0 && (
-                  <span title="prose words · at a 220 wpm reading pace" className="whitespace-nowrap">
-                    {wordCount.toLocaleString()} words · ~{readMinutes} min read
-                  </span>
-                )}
+                {wordCount > 0 && <span className="whitespace-nowrap">
+                  {wordCount.toLocaleString()} {wordCount === 1 ? 'word' : 'words'} · {readMinutes} min read
+                </span>}
               </div>
               <div role="group" aria-label="Page actions"
                 className="-mx-2 flex min-w-0 flex-wrap items-center text-sm [&>button]:min-h-11 max-sm:[&>button]:px-2">
-                <div className="contents max-sm:flex max-sm:w-full max-sm:flex-wrap max-sm:items-center">
-                  <ReadingPreferences />
-                  {currentPage && spaceId && (status === 'idle' || status === 'saved') &&
-                    <AskAgent key={page.id} spaceId={spaceId} source={{ kind: 'page', id: page.id, title: page.title }} />}
-                  {currentPage && spaceId && !page.richLesson && !page.activeReleaseId && (status === 'idle' || status === 'saved') &&
-                    <PageStepsButton key={page.history_id} spaceId={spaceId} pageId={page.id} markdown={page.markdown} history={page.history_id}/>}
-                  {(space?.role === 'owner' || !space?.permissions || space.permissions.includes('export')) &&
-                    <DownloadPage id={page.id} title={page.title}/>}
-                </div>
-                {(editor || space?.permissions?.includes('drafts')) && page.revision !== null && spaceId && <PageDraftReview spaceId={spaceId} pageId={page.id}
-                  guard={noteGuard} disabled={status !== 'idle' && status !== 'saved'} />}
+                <ReadingPreferences />
+                {currentPage && spaceId && saved &&
+                  <AskAgent key={page.id} spaceId={spaceId} source={{ kind: 'page', id: page.id, title: page.title }} />}
+                {currentPage && spaceId && !page.richLesson && !page.activeReleaseId && saved &&
+                  <PageStepsButton key={page.history_id} spaceId={spaceId} pageId={page.id} markdown={page.markdown} history={page.history_id}/>}
+                {(editor || space?.permissions?.includes('drafts')) && page.revision !== null && spaceId &&
+                  <PageDraftReview spaceId={spaceId} pageId={page.id} guard={noteGuard} disabled={!saved} />}
                 {(editor || space?.permissions?.includes('share')) && <ShareMenu pageId={page.id} />}
-                {(editor || space?.permissions?.includes('generate')) && <QuizButton pageId={page.id} disabled={!currentPage || (status !== 'idle' && status !== 'saved')} onDeck={(deckId) => spaceId && navigate(`/app/space/${spaceId}/notebook/none/deck/${deckId}`)} />}
+                <button type="button" aria-label="Page tools" title="Page tools" aria-expanded={tools} aria-controls="page-more"
+                  className="set-btn-ghost grid size-11 place-items-center" onClick={() => setTools(v => !v)}>
+                  <MoreHorizontal size={18} aria-hidden />
+                </button>
+              </div>
+            </div>
+            <div id="page-more" hidden={!tools}>
+              <div className="-mx-2 flex flex-wrap items-center gap-x-1 border-t border-set-border px-1 py-1 text-sm">
+                <button type="button" className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5 xl:hidden"
+                  aria-haspopup="dialog" onClick={e => { e.currentTarget.focus(); setDetailsOpen(true); }}>
+                  <PanelRight size={15} aria-hidden /> Page details
+                </button>
+                {(space?.role === 'owner' || !space?.permissions || space.permissions.includes('export')) &&
+                  <DownloadPage id={page.id} title={page.title}/>}
+                {(editor || space?.permissions?.includes('generate')) && <QuizButton pageId={page.id} disabled={!currentPage || !saved}
+                  onDeck={deckId => spaceId && navigate('/app/space/' + spaceId + '/notebook/none/deck/' + deckId)} />}
                 {builds && surfaces.wandgx && spaceId && (
                   <BuildMenu spaceId={spaceId} pageId={page.id} pageTitle={page.title} onStarted={load} />
                 )}
@@ -623,7 +757,7 @@ function PageContent() {
               </div>
             </div>
           )}
-          <div data-reading-body className="mt-3 sm:mt-5">
+          <div data-reading-body className="mt-1">
             {page.richLesson && page.content && (!canEdit || !editingText) ? <>
               {canEdit && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-set-border pb-2 text-sm text-set-dim">
                 <p>Saving edits in Markdown removes formatting it can’t represent.</p>
@@ -635,7 +769,10 @@ function PageContent() {
             </> : <Editor key={canEdit ? 'editor' : 'reader'} readOnly={!canEdit} markdown={page.markdown}
               taskIndex={taskMoved ? undefined : task?.index}
               content={page.richLesson && editingText ? undefined : page.content}
-              onSave={saveMarkdown} onTyping={onTyping} onWikiClick={openWikiLink} onReady={canEdit ? registerEditor : undefined} />}
+              onSave={saveMarkdown} onTyping={onTyping} onWikiClick={openWikiLink} onReady={canEdit ? editor => {
+                writer.current = editor;
+                registerEditor(editor);
+              } : undefined} />}
           </div>
           {/* checkpoints on small screens: the side panel is xl-only, so stack
               the same panel under the editor where phones/tablets can reach it */}
@@ -655,65 +792,9 @@ function PageContent() {
         </div>
       </div>
 
-      {/* Linked mentions side panel */}
-      <div className="hidden w-64 shrink-0 overflow-y-auto border-l border-set-border bg-set-panel/50 xl:block 2xl:w-72">
-        <div role="group" aria-label="Page details" className="grid grid-cols-5 border-b border-set-border px-2 pt-2 text-sm">
-          {(['backlinks', 'mentions', 'map', 'history', 'checkpoints'] as const).map((t) => (
-            <button
-              key={t}
-              aria-pressed={tab === t}
-              className="group relative min-h-11 rounded-t-md text-set-dim hover:bg-set-panel2 hover:text-set-text aria-pressed:text-set-text"
-              onClick={() => setTab(t)}
-              title={t === 'map' ? 'Local graph — this page’s neighborhood' : t}
-            >
-              <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-set-accent [clip-path:inset(0_100%_0_0)] group-aria-pressed:[clip-path:inset(0)] motion-safe:group-hover:transition-[clip-path] ease-out" />
-              {t === 'backlinks' ? <span className="flex items-center justify-center gap-1"><Link2 size={15} /> {backlinks.length}</span> : t === 'mentions' ? <span className="flex items-center justify-center gap-1"><MailQuestion size={15} /> {mentions.length}</span> : t === 'map' ? <span className="flex items-center justify-center"><Waypoints size={15} /></span> : t === 'history' ? <span className="flex items-center justify-center gap-1"><History size={15} /></span> : <span className="flex items-center justify-center gap-1"><Flag size={15} /> {checkpoints.length}</span>}
-            </button>
-          ))}
-        </div>
-        <div className="space-y-1 p-3">
-          <p className="set-kicker px-2 pb-1 pt-2 capitalize">{tab}</p>
-          {tab === 'backlinks' && (
-            <>
-              {backlinks.map((b) => (
-                <button key={b.id} onClick={linkify(b.id)} className="flex min-h-10 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-set-panel2">
-                  <span>{b.icon ?? ''}</span>
-                  <span className="truncate flex-1">{b.title}</span>
-                  <ArrowUpRight size={12} className="text-set-dim" />
-                </button>
-              ))}
-              {backlinks.length === 0 && <p className="p-2 text-sm leading-relaxed text-set-dim">No backlinks yet. Add [[links]] in other pages.</p>}
-              {outgoing.length > 0 && (
-                <>
-                  <div className="set-kicker px-2 pb-1 pt-3">Outgoing</div>
-                  {outgoing.map((b) => (
-                    <button key={b.id} onClick={linkify(b.id)} className="flex min-h-10 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-set-panel2 opacity-70">
-                      <span>{b.icon ?? ''}</span>
-                      <span className="truncate flex-1">{b.title}</span>
-                    </button>
-                  ))}
-                </>
-              )}
-            </>
-          )}
-          {tab === 'mentions' && (
-            <>
-              {mentions.map((m) => (
-                <button key={m.id} onClick={linkify(m.id)} className="flex min-h-10 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-set-panel2">
-                  <span>{m.icon ?? ''}</span>
-                  <span className="truncate flex-1">{m.title}</span>
-                  <span className="text-[10px] text-set-dim">unlinked</span>
-                </button>
-              ))}
-              {mentions.length === 0 && <p className="p-2 text-sm leading-relaxed text-set-dim">No unlinked mentions found.</p>}
-            </>
-          )}
-          {tab === 'history' && <VersionHistory pageId={page.id} currentMarkdown={page.markdown} baseId={page.history_id}
-            onRestored={canEdit && (status === 'saved' || status === 'idle') ? load : undefined} />}
-          {tab === 'checkpoints' && <CheckpointsPanel pageId={page.id} onPassed={onPassed} />}
-          {tab === 'map' && spaceId && <LocalGraph spaceId={spaceId} pageId={page.id} onOpen={(id) => navigate(`/app/space/${spaceId}/page/${id}`)} />}
-        </div>
-      </div>
+      {detailsOpen
+        ? <WorkspaceDialog title="Page details" close={() => setDetailsOpen(false)}>{details}</WorkspaceDialog>
+        : <aside className="hidden w-64 shrink-0 overflow-y-auto border-l border-set-border bg-set-panel/50 xl:block 2xl:w-72">{details}</aside>}
     </div>
   );
 }

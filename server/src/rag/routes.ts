@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { isCloud } from '../lib/cloud-access.js';
-import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { one, q } from '../db.js';
@@ -17,12 +18,6 @@ import { retrieve } from './provider.js';
 import { extractDates } from './chunker.js';
 import { sourcesToBibTeX } from './cite.js';
 import { extractPdfWithOcr } from './ocr.js';
-
-async function extractPdfText(buf: Buffer): Promise<string> {
-  const pdfParse = (await import('pdf-parse')).default as any;
-  const result = await pdfParse(buf);
-  return result.text as string;
-}
 
 export async function extractWebText(url: string): Promise<{ title: string; text: string }> {
   if (isCloud()) throw new Error('URL imports are disabled in SET Cloud. Paste text or upload a file.');
@@ -86,6 +81,7 @@ export async function ragRoutes(app: FastifyInstance) {
     const notebook = await one<any>(`SELECT * FROM notebooks WHERE id = $1`, [id]);
     const sources = await q(
       `SELECT id, kind, name, uri, mime, size_bytes, status, error, meta, created_at,
+        CASE WHEN status = 'error' THEN coalesce(text_content, '') ~ '[^[:space:]]' END AS retryable,
         (SELECT count(*) FROM chunks c WHERE c.source_id = sources.id) AS chunk_count
        FROM sources WHERE notebook_id = $1 ORDER BY created_at`,
       [id]
@@ -226,7 +222,7 @@ export async function ragRoutes(app: FastifyInstance) {
           kind = 'pdf';
           // scanned PDFs have no text layer — fall back to Firecrawl AnyDoc OCR
           // (Settings → Deep Research) instead of failing the upload
-          const out = await extractPdfWithOcr(ctx.spaceId, buf, file.filename, extractPdfText);
+          const out = await extractPdfWithOcr(ctx.spaceId, buf, file.filename);
           text = out.text;
           pdfMeta = out.ocr ? { ocr: true } : out.scanned ? { scanned: true } : {};
         } else if (lower.endsWith('.md') || lower.endsWith('.markdown')) {
@@ -235,15 +231,16 @@ export async function ragRoutes(app: FastifyInstance) {
         } else {
           text = buf.toString('utf8');
         }
-        // persist original file for source viewer / highlight
+        // Revisions often arrive with the same filename. The display name
+        // belongs to the source, never to the storage key of another upload.
         const dir = path.join(config.dataDir, 'sources', id);
-        fs.mkdirSync(dir, { recursive: true });
-        const safe = file.filename.replace(/[^\w.\- ]/g, '_');
-        fs.writeFileSync(path.join(dir, safe), buf);
+        await mkdir(dir, { recursive: true });
+        const storedFile = randomUUID() + '.' + kind;
+        await writeFile(path.join(dir, storedFile), buf, { flag: 'wx' });
         await makeSource(kind, file.filename.replace(/\.[^.]+$/, ''), text, {
           mime: file.mimetype,
           size: buf.length,
-          meta: { storedFile: safe, ...pdfMeta },
+          meta: { storedFile, ...pdfMeta },
         });
       }
     } else {
@@ -270,6 +267,23 @@ export async function ragRoutes(app: FastifyInstance) {
     if (!ctx) return;
     const source = await one<any>(`SELECT * FROM sources WHERE id = $1`, [id]);
     return { source };
+  });
+
+  app.post('/sources/:id/retry', async (req, reply) => {
+    const id = rid((req.params as any).id);
+    const ctx = await requireResourceSpace(req, reply, 'sources', id, 'editor', 'sources');
+    if (!ctx) return;
+    const provider = await getProvider(ctx.spaceId);
+    // Claim a failed upload once. A late retry must never restart a ready or busy index.
+    const claimed = await one(
+      `UPDATE sources SET status='pending', error=NULL
+       WHERE id=$1 AND status='error' AND text_content ~ '[^[:space:]]' RETURNING id`, [id]
+    );
+    if (!claimed) return reply.code(409).send({ error: 'Only failed sources with saved text can be retried.' });
+    void ingestSource(id, provider, { retry: true, skipAutoNotes: true }).catch(async () => {
+      await q("UPDATE sources SET status='error' WHERE id=$1 AND status='pending'", [id]);
+    });
+    return reply.code(202).send({ id, status: 'pending' });
   });
 
   app.delete('/sources/:id', async (req, reply) => {

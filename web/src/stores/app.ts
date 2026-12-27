@@ -68,7 +68,7 @@ interface AppState {
   pageListError: 'network' | 'access' | null;
   currentSpaceId: string | null;
   /** Keep the guide open while switching workspaces remounts the Copilot provider. */
-  guideOpenFor: { userId: string; tasksIn?: string } | null;
+  guideOpenFor: { userId: string; starter?: { spaceId: string; from: 'home' | 'tasks' } } | null;
   /** Session-scoped Codex voice choice, keyed by user id: in-memory only, never persisted. */
   codexVoiceChoice: { userId: string; voice: string | null };
   setCodexVoiceChoice: (userId: string, voice: string | null) => void;
@@ -87,7 +87,7 @@ interface AppState {
   loadSurfaces: (spaceId: string) => Promise<void>;
   setCurrentSpace: (spaceId: string) => void;
   connectWs: (spaceId: string, pageId?: string) => void;
-  createPage: (opts: { spaceId: string; parentId?: string | null; title?: string; markdown?: string; templateId?: string }) => Promise<any>;
+  createPage: (opts: { spaceId: string; parentId?: string | null; title?: string; markdown?: string; templateId?: string; requestId?: string }) => Promise<PageMeta>;
   deletePage: (id: string) => Promise<void>;
   logout: () => void;
   setCopilotOpen: (v: boolean) => void;
@@ -237,7 +237,7 @@ export const useApp = create<AppState>((set, get) => ({
             void get().loadSpaces().catch(() => {});
             window.dispatchEvent(new CustomEvent('set:space-meta-changed'));
           } else if (ev.type === 'training_changed') {
-            window.dispatchEvent(new CustomEvent('set:space-meta-changed'));
+            window.dispatchEvent(new Event('set:training-changed'));
           } else if (['page_created', 'page_deleted', 'db_updated'].includes(ev.type)) {
             const { currentSpaceId } = get();
             if (currentSpaceId) void get().refreshPages(currentSpaceId);

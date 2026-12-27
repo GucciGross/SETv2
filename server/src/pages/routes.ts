@@ -13,6 +13,7 @@ import { activeSpaceSql } from '../lib/cloud-access.js';
 import { requireResourceSpace, requireSpace, rid } from '../lib/http.js';
 import { docToMd, extractWikiTargets, mdToDoc, nodeToMd, type TNode } from '../lib/markdown.js';
 import { applySuggestion, findSuggestions } from './suggest.js';
+import { inlineEdit, type InlinePage } from './inline-edit.js';
 import { bus } from '../lib/events.js';
 import { recordActivity } from '../team/activity.js';
 import { searchWorkspace } from '../spaces/search.js';
@@ -307,8 +308,13 @@ export async function pageRoutes(app: FastifyInstance) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'pages', id, 'editor', 'trash');
     if (!ctx) return;
-    await q(`UPDATE pages SET deleted_at = NULL, parent_id = NULL WHERE id = $1`, [id]);
-    bus.publish({ spaceId: ctx.spaceId, type: 'page_created', payload: { pageId: id } });
+    // Older clients explicitly expect a top-level restore. Never reparent
+    // a live page on retry, even if its location has since changed.
+    const { keepParent } = z.object({ keepParent: z.boolean().optional() }).parse(req.body ?? {});
+    const restored = await one(`UPDATE pages SET deleted_at = NULL,
+      parent_id = CASE WHEN $2::boolean THEN parent_id ELSE NULL END
+      WHERE id = $1 AND deleted_at IS NOT NULL RETURNING id`, [id, !!keepParent]);
+    if (restored) bus.publish({ spaceId: ctx.spaceId, type: 'page_created', payload: { pageId: id } });
     return { ok: true };
   });
 
@@ -467,20 +473,20 @@ export async function pageRoutes(app: FastifyInstance) {
     const { sourceId, targetId } = z
       .object({ sourceId: z.string().uuid(), targetId: z.string().uuid() })
       .parse(req.body);
-    const src = await one<{ id: string; markdown: string }>(
-      `SELECT id, markdown FROM pages WHERE id::text = $1 AND space_id = $2 AND deleted_at IS NULL`,
+    const src = await one<InlinePage & { id: string }>(
+      `SELECT id, markdown, content, history_id FROM pages WHERE id::text = $1 AND space_id = $2 AND deleted_at IS NULL AND NOT is_template`,
       [sourceId, spaceId]
     );
     const tgt = await one<{ title: string }>(
       `SELECT title FROM pages WHERE id::text = $1 AND space_id = $2 AND deleted_at IS NULL`,
       [targetId, spaceId]
     );
-    if (!src || !tgt) return { ok: false, error: 'Page not found' };
+    if (!src || !tgt) return reply.code(404).send({ error: 'Page not found' });
     const next = applySuggestion(src.markdown ?? '', tgt.title);
-    if (next === null) return { ok: false, error: 'No plain mention left to link' };
-    if (!await savePageContent(src.id, spaceId, { markdown: next, expectedMarkdown: src.markdown }, req.user!.id)) {
-      return reply.code(409).send({ error: 'Page changed. Review the suggestion again.' });
-    }
+    if (next === null) return reply.code(409).send({ error: 'No plain mention left to link' });
+    const content = inlineEdit(src, next, { link: tgt.title });
+    if (!content) return reply.code(422).send({ error: 'Open the page to add this link without losing formatting.' });
+    await editPage(spaceId, req.user!.id, src.id, { baseId: src.history_id, markdown: next, content });
     return { ok: true, sourceId: src.id, targetId };
   });
 

@@ -1,88 +1,129 @@
-import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, Link2, Pencil } from 'lucide-react';
 import { api } from '../lib/api';
+import { useApiResource } from '../lib/useApiResource';
+import { canEditModels, matchParts, modelParts, type Model, type Part } from '../lib/models3d';
 import { useApp } from '../stores/app';
 import Viewer3D from '../components/Viewer3D';
-import { Wand2, Save } from 'lucide-react';
+import WorkspaceDialog from '../components/WorkspaceDialog';
+import { toast } from '../components/Toast';
 
 export default function ModelView() {
   const { spaceId, modelId } = useParams();
+  return spaceId && modelId ? <ModelDetails key={spaceId + '/' + modelId} spaceId={spaceId} modelId={modelId} /> : null;
+}
+
+function ModelDetails({ spaceId, modelId }: { spaceId: string; modelId: string }) {
   const navigate = useNavigate();
-  const { pages } = useApp();
-  const [model, setModel] = useState<any>(null);
-  const [editParts, setEditParts] = useState<any[] | null>(null);
+  const space = useApp(s => s.currentSpaceId === spaceId ? s.spaces.find(item => item.id === spaceId) : undefined);
+  const pages = useApp(s => s.pages);
+  const url = '/models/' + modelId;
+  const { data, error, reload, update } = useApiResource<{ model: Model }>(space ? url : null);
+  const model = data?.model?.space_id === spaceId ? data.model : undefined;
+  const [names, setNames] = useState<string[]>([]);
+  const parts = useMemo<Part[]>(() => {
+    const stored = model ? modelParts(model.parts) : [];
+    const ids = new Set(stored.map(part => part.node));
+    return [...stored, ...names.filter(name => !ids.has(name)).map(node => ({ node, name: node }))];
+  }, [model, names]);
+  const [edited, setEdited] = useState<Part[]>();
+  const [name, setName] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [matched, setMatched] = useState<number>();
+  const editable = canEditModels(space);
+  const back = <Link to={'/app/space/' + spaceId + '/models'} aria-label="All models" title="All models"
+    className="set-btn-ghost grid size-11 shrink-0 place-items-center p-0"><ArrowLeft size={17} aria-hidden /></Link>;
 
-  useEffect(() => {
-    if (!modelId) return;
-    api.get(`/models/${modelId}`).then((r) => setModel(r.model));
-  }, [modelId]);
+  if (!model) return error || data ? <div role="alert" className="flex flex-wrap items-center gap-2 p-4 text-sm">
+    {back} Couldn’t open this model in this workspace. <button className="min-h-11 underline" onClick={reload}>Retry</button>
+  </div> : <p role="status" className="p-4 text-sm text-set-dim">Loading model…</p>;
 
-  if (!model) return <div className="p-8 text-set-dim">Loading 3D model…</div>;
+  function close() {
+    setName(undefined);
+    setEdited(undefined);
+    setProblem('');
+    setMatched(undefined);
+  }
 
-  // URDF models keep {links, joints}; expose links as editable parts
-  const editableParts: any[] =
-    model.parts?.links
-      ? model.parts.links.map((l: any) => ({ node: l.name, name: l.name, linkedPageId: (l as any).linkedPageId ?? null }))
-      : (model.parts ?? []);
+  async function save() {
+    if (!editable || saving || !model) return;
+    setSaving(true);
+    setProblem('');
+    try {
+      if (edited) {
+        const changes = edited.filter((part, i) => part.linkedPageId !== parts[i]?.linkedPageId);
+        const robot = !Array.isArray(model.parts);
+        await api.patch(url, { parts: robot ? changes : edited });
+        const byNode = new Map(edited.map(part => [part.node, part.linkedPageId]));
+        update(({ model: m }) => ({ model: { ...m, parts: Array.isArray(m.parts) ? edited : {
+          ...m.parts, links: m.parts.links.map(link => ({ ...link, linkedPageId: byNode.get(link.name) })),
+        } } }));
+        toast('Part links saved', 'ok');
+      } else if (name?.trim()) {
+        await api.patch(url, { name: name.trim() });
+        update(({ model: m }) => ({ model: { ...m, name: name.trim() } }));
+        toast('Model renamed', 'ok');
+      }
+      close();
+    } catch {
+      setProblem('Couldn’t save these changes. Your edits are still here.');
+    } finally { setSaving(false); }
+  }
 
-  const saveParts = async (parts: any[]) => {
-    const full = model.parts?.links
-      ? { ...model.parts, links: model.parts.links.map((l: any) => ({ ...l, linkedPageId: parts.find((p) => p.node === l.name)?.linkedPageId ?? null })) }
-      : parts;
-    await api.patch(`/models/${model.id}`, { parts: full });
-    setModel({ ...model, parts: full });
-    setEditParts(null);
-  };
-
-  return (
-    <div className="h-full flex flex-col">
-      <div className="p-3 bg-set-panel border-b border-set-border flex flex-wrap items-center gap-2">
-        <span className="text-xs tracking-wide uppercase text-set-dim">{model.kind}</span>
-        <input
-          className="min-w-0 flex-1 basis-48 text-xl font-semibold bg-transparent text-set-text"
-          value={model.name}
-          onChange={(e) => setModel({ ...model, name: e.target.value })}
-          onBlur={() => api.patch(`/models/${model.id}`, { name: model.name })}
-        />
-        <button className="set-btn ml-auto flex items-center gap-1 text-xs" onClick={async () => {
-          const r = await api.post(`/models/${model.id}/autolink`);
-          setModel({ ...model, parts: r.parts });
-        }}>
-          <Wand2 size={13} /> Auto-link parts
-        </button>
-        <button className="set-btn flex items-center gap-1 text-xs" onClick={() => setEditParts(editableParts)}>
-          <Save size={13} /> Edit links
-        </button>
-      </div>
-      <div className="flex-1 overflow-hidden">
-        <Viewer3D model={model} onPartLink={(pageId) => navigate(`/app/space/${spaceId}/page/${pageId}`)} />
-      </div>
-
-      {editParts && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center" onClick={() => setEditParts(null)}>
-          <div className="set-card p-5 w-[440px] max-h-[70vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
-            <h3 className="font-semibold text-white mb-3"> Link parts to workspace pages</h3>
-            <div className="space-y-2">
-              {editParts.map((p, i) => (
-                <label key={p.node} className="flex items-center gap-2 text-sm">
-                  <span className="w-36 truncate">{p.name ?? p.node}</span>
-                  <select
-                    className="set-input flex-1"
-                    value={p.linkedPageId ?? ''}
-                    onChange={(e) => setEditParts(editParts.map((x, j) => (j === i ? { ...x, linkedPageId: e.target.value || null } : x)))}
-                  >
-                    <option value="">— none —</option>
-                    {pages.map((pg) => (
-                      <option key={pg.id} value={pg.id}>{pg.title}</option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
-            <button className="set-btn-primary mt-4" onClick={() => saveParts(editParts)}>Save links</button>
-          </div>
-        </div>
-      )}
+  return <div className="flex h-full min-h-0 flex-col">
+    <header className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-set-border bg-set-panel px-2 py-1.5">
+      {back}
+      <h1 className="min-w-0 flex-1 basis-32 truncate text-lg font-semibold" title={model.name}>{model.name}</h1>
+      {editable && <>
+        <button className="set-btn-ghost grid size-11 place-items-center p-0" aria-label="Rename model" title="Rename model"
+          aria-haspopup="dialog" onClick={() => setName(model.name)}><Pencil size={16} aria-hidden /></button>
+        {!!parts.length && <button className="set-btn inline-flex min-h-11 items-center gap-1.5 text-sm"
+          aria-haspopup="dialog" onClick={() => setEdited(parts)}><Link2 size={16} aria-hidden /> Edit links</button>}
+      </>}
+    </header>
+    <div className="min-h-0 flex-1">
+      <Viewer3D model={model} parts={parts} onNames={setNames}
+        onPartLink={pageId => navigate('/app/space/' + spaceId + '/page/' + pageId)} />
     </div>
-  );
+    {editable && (name !== undefined || edited) && <WorkspaceDialog title={edited ? 'Link parts to pages' : 'Rename model'}
+      busy={saving} close={close}>
+      <form className="space-y-3 text-sm" onSubmit={e => { e.preventDefault(); void save(); }}>
+        {edited ? <>
+          <button type="button" className="set-btn min-h-11" disabled={saving || !pages.length}
+            onClick={() => {
+              const proposed = matchParts(edited, pages);
+              setMatched(proposed.filter((part, i) => part !== edited[i]).length);
+              setEdited(proposed);
+            }}>Auto-link parts</button>
+          {matched !== undefined && <p role="status" className="text-set-dim">
+            {matched ? (matched === 1 ? '1 new match.' : matched + ' new matches.') + ' Review before saving.' : 'No more exact matches.'}
+          </p>}
+          {edited.map((part, index) => <label key={part.node} className="block break-words font-medium">{part.name || part.node}
+            <select className="set-input mt-1 min-h-11" value={part.linkedPageId ?? ''} disabled={saving}
+              onChange={e => {
+                setMatched(undefined);
+                setEdited(edited.map((p, i) => i === index ? { ...p, linkedPageId: e.target.value || null } : p));
+              }}>
+              <option value="">No linked page</option>
+              {part.linkedPageId && !pages.some(page => page.id === part.linkedPageId) &&
+                <option value={part.linkedPageId} disabled>Page unavailable</option>}
+              {pages.map(page => <option key={page.id} value={page.id}>{page.title}</option>)}
+            </select>
+          </label>)}
+        </> : <label className="block font-medium">Model name
+          <input className="set-input mt-1 min-h-11" required data-initial-focus disabled={saving} value={name} onChange={e => setName(e.target.value)} />
+        </label>}
+        {problem && <p role="alert" className="text-set-err">{problem}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className="set-btn-ghost min-h-11" disabled={saving} onClick={close}>Cancel</button>
+          <button className="set-btn-primary min-h-11"
+            disabled={saving || (edited ? !edited.some((p, i) => p.linkedPageId !== parts[i]?.linkedPageId) : !name?.trim() || name.trim() === model.name)}>
+            {saving ? 'Saving…' : edited ? 'Save links' : 'Save name'}
+          </button>
+        </div>
+      </form>
+    </WorkspaceDialog>}
+  </div>;
 }

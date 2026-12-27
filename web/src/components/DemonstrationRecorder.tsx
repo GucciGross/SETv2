@@ -18,6 +18,7 @@ const labels: Record<RecorderState, string> = {
 export default function DemonstrationRecorder<T>({ base, notebooks, notebook, close, saved }: Props<T>) {
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  const issue = useRef<HTMLParagraphElement>(null);
   const recorder = useRef<WindowRecorder | null>(null);
   const [requestId] = useState(uuid);
   const [phase, setPhase] = useState<RecorderState>('idle');
@@ -35,6 +36,9 @@ export default function DemonstrationRecorder<T>({ base, notebooks, notebook, cl
   const active = phase === 'recording', stopped = phase === 'stopped';
   const ready = !!selected.length && selected.every(f => f.action.trim().length >= 3 && f.result.trim().length >= 3);
   const timeline = stopped ? recorder.current?.timeline() : undefined;
+  useEffect(() => {
+    if (error) issue.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -104,13 +108,14 @@ export default function DemonstrationRecorder<T>({ base, notebooks, notebook, cl
       saved(draft);
     } catch (e) {
       setBusy(false);
-      report((e as Error).message + ' Your selections are still here. Retry the same selection if the connection was lost.');
+      report((e as Error).message + ' Your selections are still here. If the connection failed, save again without changing them.');
     }
   }
 
+  const message = error && <p ref={issue} role="alert" className="scroll-mt-36 scroll-mb-14 text-set-err">{error}</p>;
   return <dialog ref={dialog} aria-labelledby="demo-title" onCancel={e => { e.preventDefault(); discard(); }}
-    className="set-card m-auto text-set-text w-[min(92vw,56rem)] max-h-[92dvh] overflow-y-auto p-0 shadow-pop backdrop:bg-black/55">
-    <header className="sticky top-0 z-10 flex flex-wrap gap-3 justify-between items-center bg-set-panel border-b border-set-border px-5 py-4">
+    className="set-card m-auto text-set-text w-[min(92vw,56rem)] max-h-[92dvh] overflow-y-auto overscroll-contain p-0 shadow-pop [&_button]:min-h-11 [&_button]:inline-flex [&_button]:items-center [&_button]:justify-center [&_button]:gap-1.5 backdrop:bg-black/55">
+    <header className="sticky top-0 z-10 flex flex-wrap gap-2 justify-between items-center bg-set-panel border-b border-set-border px-4 py-3">
       <div>
         <h2 id="demo-title" className="font-semibold">Human demonstration</h2>
         <p className={'text-xs flex items-center gap-2 mt-1 ' + (active ? 'text-set-accent' : 'text-set-dim')} role="status">
@@ -125,8 +130,8 @@ export default function DemonstrationRecorder<T>({ base, notebooks, notebook, cl
         <button type="button" className="set-btn" disabled={busy} onClick={discard}><Trash2 size={15}/> Discard</button>
       </div>
     </header>
-    <div className="p-5 space-y-5 text-sm">
-      {error && <p role="alert" className="text-set-err">{error}</p>}
+    <div className="p-4 sm:p-5 space-y-5 text-sm">
+      {!stopped && phase !== 'idle' && message}
       {phase === 'idle' ? <>
         <p className="text-set-dim">Choose one application window. Take up to eight stills by hand. SET captures no sound, typing or mouse events. You can hide private details and choose which frames to save after stopping.</p>
         <label className="block">Save evidence with this notebook
@@ -146,8 +151,9 @@ export default function DemonstrationRecorder<T>({ base, notebooks, notebook, cl
           <input type="checkbox" className="mt-1" checked={permission} onChange={e => permit(e.target.checked)}/>
           I have permission to show this window and record the selected steps.
         </label>
+        {message}
         <button className="set-btn-primary" disabled={!permission || !app.trim() || !version.trim() || !notebookId}
-          onClick={pick}><Camera size={16}/> Choose window</button>
+          onClick={pick}><Camera size={16} aria-hidden/> Choose window</button>
       </> : <p className="text-set-dim">{app} {version} · {notebooks.find(n => n.id === notebookId)?.title} · {frames.length} of {MAX_STILLS} stills</p>}
       <video ref={video} muted playsInline disablePictureInPicture aria-label="Live window preview"
         className={'w-full object-contain max-h-[48vh] rounded-lg bg-black ' + (!active ? 'hidden' : '')} />
@@ -162,7 +168,7 @@ export default function DemonstrationRecorder<T>({ base, notebooks, notebook, cl
           <figcaption className="text-xs mt-1 text-set-dim">{timecode(still.atMs)}</figcaption>
         </figure>)}
       </div>}
-      {stopped && !frames.length && <p>No frames kept. Discard to start a new demonstration.</p>}
+      {stopped && !frames.length && <>{message}<p>No frames kept. Discard to start a new demonstration.</p></>}
       {stopped && !!frames.length && <fieldset disabled={busy} className="space-y-5 min-w-0" onChange={() => confirm(false)}>
         <p className="text-set-dim">Select only frames you want to share. Add the action you observed and its visible result. Each transcript excerpt uses the time of its frame.</p>
         {timeline?.gaps.map(gap => <p className="text-set-warn" key={gap.fromMs}>
@@ -206,6 +212,7 @@ export default function DemonstrationRecorder<T>({ base, notebooks, notebook, cl
           disabled={!ready || !confirmed || busy || goal.trim().length < 10 || !name.trim()}>
           {busy ? 'Saving…' : 'Save draft with ' + selected.length + (selected.length === 1 ? ' frame' : ' frames')}
         </button>
+        {message}
       </div>}
     </div>
   </dialog>;

@@ -12,6 +12,7 @@ import { useInboxRefresh } from '../lib/useInboxRefresh';
 import { useProcedureSchedule, useScheduleRefresh } from '../lib/procedureSchedule';
 import { type TaskList } from '../lib/learningCalendar';
 import { type AgendaItem } from '../lib/homeAgenda';
+import { LessonAction } from '../components/AssignmentLink';
 import { inboxChanged, notificationLabel, notificationTarget, type Notification } from '../lib/notifications';
 import { agentTaskPath, groupInbox, hasAgentWork, inboxLearning, needsAttention, receiptText, type ActionReceipt } from '../lib/inbox';
 import { openSetCopilot } from '../lib/copilotLauncher';
@@ -110,8 +111,8 @@ function Lesson({ item, notice }: { item: AgendaItem; notice?: Notification }) {
   return <Row icon={item.when ? CalendarClock : BookOpen} title={item.title} url={item.url} notice={notice}
     detail={<>{item.kind}{item.timeLabel && <> · <span className={item.late ? 'font-medium text-set-err' : ''}>{item.timeLabel}</span></>}
       {' · '}{item.detail}{notice?.payload.fromName && <> · Assigned by {notice.payload.fromName}</>}</>}>
-    <span className="mt-2 inline-flex items-center gap-2 text-sm font-medium text-set-accent">
-      {item.action}<ArrowRight size={14} aria-hidden/>
+    <span className="mt-2 inline-flex max-w-full items-center gap-2 text-sm">
+      <LessonAction action={item.action} destination={item.destination} />
     </span>
   </Row>;
 }

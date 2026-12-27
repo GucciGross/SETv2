@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { CalendarDays, CloudSun, Dices, FilePlus, Search, type LucideIcon } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../stores/app';
+import { useNewPage } from '../lib/useNewPage';
 import WorkspaceSearch from './WorkspaceSearch';
 import type { Command } from './useWorkspaceShortcuts';
 
@@ -39,7 +40,7 @@ function PaletteDialog({ spaceId, close }: { spaceId: string; close: () => void 
   const space = useApp(s => s.spaces.find(space => space.id === spaceId));
   const role = space?.role;
   const pages = useApp(s => s.pages);
-  const createPage = useApp(s => s.createPage);
+  const { newPage } = useNewPage(spaceId);
 
   // Native modal focus scope also restores the previous field on dismissal.
   useLayoutEffect(() => {
@@ -57,10 +58,7 @@ function PaletteDialog({ spaceId, close }: { spaceId: string; close: () => void 
 
   const grantedPages = space?.permissions?.includes('pages');
   if (grantedPages || role === 'owner' || role === 'editor') {
-    add(FilePlus, 'New page', async () => {
-      const page = await createPage({ spaceId, title: 'Untitled' });
-      openPage(page.id);
-    });
+    add(FilePlus, 'New page', async () => { await newPage(); });
   }
   if (role === 'owner' || role === 'editor') {
     add(CalendarDays, "Today's note", async () => {

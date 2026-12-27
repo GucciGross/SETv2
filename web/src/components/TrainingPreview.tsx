@@ -104,8 +104,8 @@ function EditableRun({ node, change }: { node: TNode; change: RunEdit }) {
 
 // Only a server-reviewed snapshot may activate workspace files and links.
 // Drafts can render bundled bytes only. No editor plugin or frame is mounted.
-function renderNode(node: TNode, source?: 'reviewed' | LocalMedia, edit?: RunEdit): ReactNode {
-  const reviewed = source === 'reviewed';
+function renderNode(node: TNode, source?: 'reviewed' | 'shared' | LocalMedia, edit?: RunEdit): ReactNode {
+  const links = source === 'reviewed' || source === 'shared';
   const children = node.content?.map((child, i) => <Fragment key={i}>{renderNode(child, source, edit)}</Fragment>);
   switch (node.type) {
     case 'text': {
@@ -119,17 +119,17 @@ function renderNode(node: TNode, source?: 'reviewed' | LocalMedia, edit?: RunEdi
         if (mark.type === 'superscript') text = <sup>{text}</sup>;
         if (mark.type === 'highlight') text = <mark>{text}</mark>;
         if (mark.type === 'code') text = <code>{text}</code>;
-        if (!reviewed && mark.type === 'link') text = <span className="underline decoration-dotted underline-offset-4">{text}</span>;
-        if (reviewed && mark.type === 'link') {
+        if (!links && mark.type === 'link') text = <span className="underline decoration-dotted underline-offset-4">{text}</span>;
+        if (links && mark.type === 'link') {
           const href = String(mark.attrs?.href ?? '');
           if (externalAddress(href) || (/^(?:mailto:|tel:|#|\/(?!\/)|\.{1,2}\/)/i.test(href) && !/[\x00-\x1f\\]/.test(href)))
             text = <a href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{text}</a>;
         }
-        if (reviewed && mark.type === 'wikiLink') text = <span className="font-medium" title={mark.attrs?.target}>{text}</span>;
+        if (links && mark.type === 'wikiLink') text = <span className="font-medium" title={mark.attrs?.target}>{text}</span>;
       }
       return text;
     }
-    case 'heading': return node.attrs?.level === 1 ? <h2>{children}</h2> : <h3>{children}</h3>;
+    case 'heading': return node.attrs?.level === 1 || (source === 'shared' && node.attrs?.level === 2) ? <h2>{children}</h2> : <h3>{children}</h3>;
     case 'paragraph': return <p className="whitespace-pre-wrap">{children}</p>;
     case 'blockquote': return <blockquote>{children}</blockquote>;
     case 'horizontalRule': return <hr />;
@@ -140,8 +140,8 @@ function renderNode(node: TNode, source?: 'reviewed' | LocalMedia, edit?: RunEdi
     case 'listItem': return <li>{children}</li>;
     case 'taskList': return <ul data-type="taskList">{children}</ul>;
     case 'taskItem': return <li>
-      <input type="checkbox" disabled checked={!!node.attrs?.checked} className="mt-3"
-        aria-label={node.content?.[0]?.content?.map(item => item.text).join('') || 'Task'} />
+      <label><input type="checkbox" disabled checked={!!node.attrs?.checked}
+        aria-label={node.content?.[0]?.content?.map(item => item.text).join('') || 'Task'} /></label>
       <div>{children}</div>
     </li>;
     case 'table': return <div className="overflow-x-auto"><table><tbody>{children}</tbody></table></div>;
@@ -151,9 +151,12 @@ function renderNode(node: TNode, source?: 'reviewed' | LocalMedia, edit?: RunEdi
       return <Cell colSpan={node.attrs?.colspan} rowSpan={node.attrs?.rowspan}
         style={{textAlign:node.attrs?.alignment ?? undefined}}>{children}</Cell>;
     }
-    case 'blockRef': return <p className="text-set-dim">Referenced content is hidden in preview.</p>;
+    case 'blockRef': return <p className="text-set-dim">{source === 'shared'
+      ? 'The referenced text isn’t part of this shared page.' : 'Referenced content is hidden in preview.'}</p>;
     case 'image': case 'youtube': case 'audio': case 'video': {
-      if (reviewed) return <LessonMedia key={node.attrs?.src} node={node} />;
+      if (source === 'shared' && !externalAddress(String(node.attrs?.src ?? '')))
+        return <span className="text-set-dim">{node.attrs?.alt || 'Workspace attachment'} (private)</span>;
+      if (links) return <LessonMedia key={node.attrs?.src} node={node} />;
       const asset = source?.get(node.attrs?.src);
       const label = String(node.attrs?.alt || node.attrs?.title || 'Lesson ' + node.type);
       if (!asset || asset.kind !== node.type) return <span className="text-set-dim">[{label} unavailable]</span>;
@@ -162,6 +165,16 @@ function renderNode(node: TNode, source?: 'reviewed' | LocalMedia, edit?: RunEdi
       return node.type === 'audio' ? <audio {...props} /> : <video {...props} playsInline />;
     }
     default: return children;
+  }
+}
+
+/** Public links contain Markdown only. Never load the workspace document or its attachments. */
+export function sharedPageBody(markdown: string) {
+  if (!markdown.trim()) return <p className="text-set-dim">This page is empty.</p>;
+  try {
+    return renderNode(mdToDoc(markdown), 'shared');
+  } catch {
+    return <p className="whitespace-pre-wrap">{markdown}</p>;
   }
 }
 

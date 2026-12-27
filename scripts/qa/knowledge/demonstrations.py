@@ -121,7 +121,8 @@ def run(t):
             image = part.get_by_role("img")
             image.scroll_into_view_if_needed()
             rect = image.bounding_box()
-            tab.mouse.move(rect["x"] + 1, rect["y"] + 1)
+            # Begin inside the image, clear of the rounded corner, then drag beyond its edge.
+            tab.mouse.move(rect["x"] + 8, rect["y"] + 8)
             tab.mouse.down()
             tab.mouse.move(rect["x"] + rect["width"] + 8, rect["y"] + rect["height"] * .24, steps=4)
             tab.mouse.up()

@@ -335,7 +335,8 @@ def exercise(browser, role, *, combine=False):
         route.fulfill(json={
             'user': {'id': role, 'name': 'Tester', 'email': 'tester@example.invalid',
                      'onboarding': {'welcomed': True}, 'mascot': {'enabled': False}},
-            'spaces': [{'id': space, 'name': 'Course', 'kind': 'team', 'role': role}],
+            'spaces': [{'id': space, 'name': 'Course', 'kind': 'team',
+                        **({'role': 'viewer', 'permissions': ['training']} if role == 'trainer' else {'role': role})}],
             'settings': {'surfaces': {'paths': enabled}}, 'paths': [], 'tasks': [], 'completedToday': 0,
             'practice': summary if learner else None,
             'pages': [{'id': lesson, 'title': 'Arrival'}, {'id': tour, 'title': 'Tour'}] if learner or len(imports) >= 2 else [],
@@ -400,6 +401,21 @@ def exercise(browser, role, *, combine=False):
         dialog.get_by_role('button', name='Delete draft').press('Enter')
         expect(resume).to_be_focused()
         assert len(drafts) == 1 and not imports
+    elif role == 'trainer':
+        page.get_by_role('link', name='Import training').press('Enter')
+        form = page.get_by_role('form', name='Import training')
+        form.get_by_role('button', name='Try an example').click()
+        form.get_by_role('button', name='Preview lessons').click()
+        expect(form.get_by_label('Path title')).to_have_value('First week')
+        expect(form.get_by_label('Practice game')).to_have_count(0)
+        form.get_by_role('button', name='Create path').press('Enter')
+        form.get_by_role('button', name='Retry import').press('Enter')
+        expect(page).to_have_url(app + '/paths#' + course)
+        expect(page.get_by_role('button', name='Import training')).to_be_enabled()
+        expect(page.get_by_role('button', name='Step 1 complete, Arrival')).to_be_enabled()
+        expect(page.get_by_role('form', name='Assign First week')).to_have_count(0)
+        expect(page.get_by_text('Path created.', exact=True)).to_be_visible()
+        assert len(imports) == 2 and imports[0] == imports[1] and 'activity' not in imports[1]
     elif not learner:
         start = page.get_by_role('button', name='Import training')
         expect(start).to_be_enabled(timeout=60000)
@@ -470,7 +486,7 @@ def exercise(browser, role, *, combine=False):
         page.get_by_role('button', name='Keep question').press('Enter')
         expect(page.get_by_role('heading', name='Review question 2 of 2')).to_be_focused()
         expect(page.get_by_role('textbox', name='Question', exact=True)).to_have_value('Which color?')
-        page.get_by_role('button', name='Skip').press('Enter')
+        page.get_by_role('button', name='Skip', exact=True).press('Enter')
         expect(revision.get_by_text('2 of 4 lessons have a recall question')).to_be_focused()
         revision.get_by_role('button', name='Preview as learner').press('Enter')
         preview = page.get_by_role('dialog', name='Learner preview')
@@ -578,6 +594,7 @@ with sync_playwright() as p:
         exercise(browser, 'owner')
         exercise(browser, 'editor')
         exercise(browser, 'editor', combine=True)
+        exercise(browser, 'trainer')
         exercise(browser, 'viewer')
         browser.close()
         print('PASS', engine.name, 'multi-document import, private drafts, revision, recall review, assignment, mobile and extra practice, calendar and retries')

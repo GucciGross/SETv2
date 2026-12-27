@@ -50,7 +50,8 @@ function Recommendation({ item, spaceId, due, scene, brief }: {
         <span>{item.detail}</span>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-        <Link className="set-btn-primary group inline-flex min-h-11 max-w-full items-center gap-3 py-2.5" to={item.url}
+        {/* Keep the main action in the Tab order when WebKit skips ordinary links. */}
+        <Link tabIndex={0} className="set-btn-primary group inline-flex min-h-11 max-w-full items-center gap-3 py-2.5" to={item.url}
           aria-label={item.destination ? item.action : undefined}>
           <span className="min-w-0 whitespace-normal">{item.destination?.verb ?? item.action}</span>
           <ArrowRight aria-hidden className="shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" size={17} />
@@ -107,7 +108,7 @@ export default function HomeAgenda({ agenda, spaceId, focus, scene, due = 0, bri
         <Landscape scene={scene} progress={[1, 1]}>
           <CheckCircle2 className="mb-3 text-set-ok" aria-hidden size={24} />
           <h2 className="text-2xl font-semibold tracking-tight">Required work complete</h2>
-          <Link to={`/app/space/${spaceId}/tasks`} className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-set-accent hover:underline">
+          <Link tabIndex={0} to={`/app/space/${spaceId}/tasks`} className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-set-accent hover:underline">
             View completed assignments <ArrowRight size={15} aria-hidden />
           </Link>
         </Landscape>

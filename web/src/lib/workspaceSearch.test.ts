@@ -22,6 +22,16 @@ describe('workspace shortcuts', () => {
 });
 
 describe('personal search results', () => {
+  it('opens a named source or its matching passage without changing tool results', () => {
+    const source = { id: page, title: 'Desk checklist', notebookId: path, notebookTitle: 'Intake', chunkId: null };
+    const response = { ...content, sources: [source, { ...source, chunkId: edition }] };
+    const [, match, passage] = searchResults(response);
+    expect(searchDestination('s', match)).toBe(`/app/space/s/notebook/${path}?source=${page}`);
+    expect(searchDestination('s', passage)).toBe(`/app/space/s/notebook/${path}?source=${page}&chunk=${edition}`);
+    expect(workspaceResults.parse(response)).toEqual(searchResults(content));
+    expect(() => searchResults({ ...content, sources: [{ ...source, notebookId: '../elsewhere' }] })).toThrow();
+  });
+
   it('keeps web-only learning matches out of restored tool results', () => {
     const response = { ...content, learning: [course, frozen] };
     expect(searchResults(response).map(item => item.kind)).toEqual(['course', 'edition', 'page']);

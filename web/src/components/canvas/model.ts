@@ -33,7 +33,7 @@ export function intersects(a: Box, b: Box) {
 
 // The old browser layout is a private hint for the first view. Never submit
 // localStorage data as board content. Only a placed card becomes shared.
-export function pageCards(pages: Page[], { board, version }: Snapshot, legacy: string | null): Item[] {
+export function pageCards(pages: Page[], { board, version }: Snapshot, legacy: string | null, columns = 4): Item[] {
   let stored: Record<string, Point> = {};
   if (!version && legacy) {
     try { stored = JSON.parse(legacy) ?? {}; } catch { /* ignore damaged browser storage */ }
@@ -46,9 +46,22 @@ export function pageCards(pages: Page[], { board, version }: Snapshot, legacy: s
     const hint = stored[p.id];
     const position = Number.isFinite(hint?.x) && Number.isFinite(hint?.y)
       ? { x: clamp(hint.x, -1e6, 1e6), y: clamp(hint.y, -1e6, 1e6) }
-      : { x: (i % 4) * 234, y: Math.round(top) + Math.floor(i / 4) * 94 };
+      : { x: (i % columns) * 234, y: Math.round(top) + Math.floor(i / columns) * 94 };
     return { kind: 'page', id: ids.has(p.id) ? uuid() : p.id, pageId: p.id, ...position, width: 204, height: 60 };
   });
+}
+
+/** Only new objects get an open spot. Dragging still allows intentional layering. */
+export function openSpot(box: Box, occupied: Box[]): Point {
+  const gap = 20;
+  const area = { ...box, x: box.x - gap, y: box.y - gap, width: box.width + gap * 2, height: box.height + gap * 2 };
+  // Search the strip under the cursor, skipping whole occupied intervals.
+  const strip = occupied.filter(item => item.x < area.x + area.width && item.x + item.width > area.x)
+    .sort((a, b) => a.y - b.y);
+  for (const item of strip) {
+    if (intersects(item, area)) area.y = item.y + item.height;
+  }
+  return { x: box.x, y: clamp(area.y + gap, -1e6, 1e6) };
 }
 
 export function bounds(boxes: Box[]): Box {

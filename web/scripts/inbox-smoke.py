@@ -375,8 +375,11 @@ def exercise(browser, width, owner):
     expect(main.get_by_text('First week in the lab', exact=False)).to_have_count(1, timeout=45000)
     expect(main.get_by_role('link', name='Quick captures')).to_have_attribute('href', root + '/page/quick')
     expect(main.get_by_text('Prototype checklist', exact=False)).to_be_visible()
-    expect(main.get_by_role('link').filter(has_text='Safety and supplies')).to_have_attribute('href',
-        root + '/page/materials?path=lesson&step=1')
+    resume = main.get_by_role('link').filter(has_text='Safety and supplies')
+    expect(resume).to_have_attribute('href', root + '/page/materials?path=lesson&step=1')
+    # overflow-wrap can split the verb into letters without horizontal overflow.
+    assert resume.get_by_text('Resume', exact=True).evaluate(
+        'el => el.offsetHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1')
     if owner:
         expect(main).to_contain_text('lost confirmation')
         expect(main).to_contain_text('Return to the tab or device')

@@ -1,3 +1,7 @@
+import { api, getToken } from './api';
+
+export const THEME_CHANGED = 'set:theme-changed';
+let choiceRevision = 0;
 export type Theme = 'dark' | 'light' | 'system';
 const scheme = window.matchMedia('(prefers-color-scheme: light)');
 
@@ -13,12 +17,14 @@ export function applyTheme(theme: Theme) {
   } catch {
     /* private mode */
   }
+  document.documentElement.dataset.setTheme = theme;
+  window.dispatchEvent(new Event(THEME_CHANGED));
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', light ? '#f6f7f9' : '#121316');
 }
 
 export function currentTheme(): Theme {
   try {
-    const stored = localStorage.getItem('set_theme');
+    const stored = document.documentElement.dataset.setTheme ?? localStorage.getItem('set_theme');
     return stored === 'light' || stored === 'dark' ? stored : 'system';
   } catch {
     return 'dark';
@@ -32,28 +38,22 @@ scheme.addEventListener('change', () => {
 });
 
 /** Persist the choice to the account so it follows the user across devices. */
-export function saveThemePreference(theme: Theme) {
-  try {
-    const token = localStorage.getItem('set_token');
-    if (token) {
-      void fetch('/api/users/preferences', {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-        body: JSON.stringify({ theme }),
-      });
-    }
-  } catch {
-    /* device-local is fine */
-  }
+export async function saveThemePreference(theme: Theme) {
+  choiceRevision++;
+  applyTheme(theme);
+  const result = await api.put('/users/preferences', { theme });
+  return result?.preferences?.theme === theme;
 }
 
 /** Pull the account's theme (cross-device sync); applies it when present. */
 export async function syncThemeFromAccount() {
   try {
-    const token = localStorage.getItem('set_token');
+    const token = getToken();
     if (!token) return;
-    const res = await fetch('/api/users/preferences', { headers: { authorization: `Bearer ${token}` } });
-    const data = await res.json();
+    const whenRequested = choiceRevision;
+    const data = await api.get('/users/preferences');
+    // A slow initial read must not undo a newer choice or follow a sign-out.
+    if (token !== getToken() || choiceRevision !== whenRequested) return;
     const theme = data?.preferences?.theme;
     if (theme === 'light' || theme === 'dark' || theme === 'system') applyTheme(theme);
   } catch {

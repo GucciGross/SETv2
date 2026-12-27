@@ -1,3 +1,4 @@
+import { pdf } from './fixtures/pdf.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import AdmZip from 'adm-zip';
@@ -302,28 +303,6 @@ test('PPTX rejects excessive XML, text and lesson counts without a partial previ
   await assert.rejects(preview('Long.pptx', deck([text, text])), /200,000/);
   await assert.rejects(preview('Long.pptx', deck(Array(41).fill(slide(shape(run('Read.')))))), /40 readable slides/);
 });
-
-// A small valid PDF with one built-in font and a page per supplied text string.
-function pdf(...pages: string[]) {
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Count ' + pages.length + ' /Kids [' + pages.map((_, i) => (4 + i * 2) + ' 0 R').join(' ') + '] >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-  ];
-  for (const text of pages) {
-    const stream = text ? 'BT /F1 12 Tf 10 100 Td (' + text + ') Tj ET\n' : '\n';
-    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 3 0 R >> >> /Contents ' +
-      (objects.length + 2) + ' 0 R >>', '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream');
-  }
-  let body = '%PDF-1.4\n', refs = '0000000000 65535 f \n';
-  for (const [i, object] of objects.entries()) {
-    refs += String(body.length).padStart(10, '0') + ' 00000 n \n';
-    body += (i + 1) + ' 0 obj\n' + object + '\nendobj\n';
-  }
-  const count = objects.length + 1;
-  return Buffer.from(body + 'xref\n0 ' + count + '\n' + refs +
-    'trailer\n<< /Size ' + count + ' /Root 1 0 R >>\nstartxref\n' + body.length + '\n%%EOF\n');
-}
 
 test('PDF text stays in order, missing text is flagged, and scans require local OCR', async () => {
   const result = await preview('Guide.pdf', pdf('First.', '', 'Then.'));

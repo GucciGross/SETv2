@@ -1,22 +1,23 @@
 import H5PCollection from '../components/h5p/H5PCollection';
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { SourceCards } from '../components/h5p/SourceCards';
-import { confirmDialog } from '../components/Confirm';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import NotebookCitations, { type Citation } from '../components/NotebookCitations';
-import { api, sse } from '../lib/api';
+import { api, ApiError, sse } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
 import { useApp } from '../stores/app';
 import { notebookAccess } from '../lib/notebookAccess';
-import NotebookDetails from '../components/NotebookDetails';
+import NotebookSources from '../components/NotebookSources';
+import './NotebookView.css';
+import NotebookDetails, { type ChunkDraft } from '../components/NotebookDetails';
 import NotebookReader from '../components/NotebookReader';
 import { isRunNotebook } from '../lib/utils';
 import { useRememberVisit } from '../lib/useRecentWork';
 import AskAgent from '../components/AskAgent';
 import { useAgentContext } from '@copilotkit/react-core/v2';
 import {
-  Upload, Link as LinkIcon, ClipboardPaste, RefreshCw, Trash2, Layers, MessageSquare,
-  Network, Clock, BookOpen, GraduationCap, ChevronDown, Mic, BookMarked,
+  Puzzle, RefreshCw, Layers, MessageSquare,
+  Network, Clock, BookOpen, GraduationCap, ChevronDown, BookMarked,
 } from 'lucide-react';
 import RecorderModal from '../components/Recorder';
 
@@ -34,25 +35,33 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
   const space = useApp(s => s.currentSpaceId === spaceId ? s.spaces.find(item => item.id === spaceId) : undefined);
   const access = notebookAccess(space);
   const cloud = !!space?.cloud;
-  const navigate = useNavigate();
   const [notebook, setNotebook] = useState<any>(null);
   const [unavailable, setUnavailable] = useState(false);
   useRememberVisit(spaceId, 'notebook', !unavailable && !isRunNotebook(notebook) ? notebook?.id : undefined);
   const request = useRef<AbortController>();
   const [sources, setSources] = useState<any[]>([]);
   const cardWarning = useRef('');
-  const [requestedTab, setTab] = useState<'sources' | 'chunks' | 'chat' | 'views' | 'study' | 'h5p'>('sources');
-  const tab = requestedTab === 'chat' && !access.chat ? 'sources' : requestedTab;
+  const [chunkDraft, setChunkDraft] = useState<ChunkDraft>();
   const [selectedSource, setSelectedSource] = useState<string | null>(null);
   const [reading, setReading] = useState<string | null>(null);
   const [params, setParams] = useSearchParams();
   const linkedSource = params.get('source');
   const linkedChunk = linkedSource && params.get('chunk');
   const linkedBook = sources.some(s => s.id === linkedSource);
+  const requestedTab = linkedChunk && linkedBook ? 'chunks' : params.get('tab');
+  const tab = requestedTab && ['chunks', 'views', 'study', 'h5p', ...(access.chat ? ['chat'] : [])].includes(requestedTab)
+    ? requestedTab : 'sources';
+  function setTab(id: string) {
+    const next = new URLSearchParams(params);
+    next.delete('source');
+    next.delete('chunk');
+    if (id === 'sources') next.delete('tab');
+    else next.set('tab', id);
+    setParams(next, { replace: true });
+  }
   useEffect(() => {
     if (!linkedChunk || !linkedBook) return;
     setSelectedSource(linkedSource);
-    setTab('chunks');
   }, [linkedSource, linkedChunk, linkedBook]);
   // Resolve the link against the list already authorized for this notebook.
   // Never fetch an arbitrary source ID from a prompt or query string.
@@ -66,12 +75,9 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
       setParams(next, { replace: true });
     }
   }
-  const [urlInput, setUrlInput] = useState('');
-  const [textInput, setTextInput] = useState('');
-  const [showPaste, setShowPaste] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
-  const [sourceError, setSourceError] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
 
   useAgentContext({
     description: 'The research notebook on screen',
@@ -95,8 +101,13 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
       setNotebook(r.notebook);
       setSources(r.sources);
       setSelectedSource(id => r.sources.some((s: { id: string }) => s.id === id) ? id : r.sources[0]?.id ?? null);
-    } catch {
-      if (!controller.signal.aborted) setUnavailable(true);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+        setNotebook(null);
+        setSources([]);
+      }
+      setUnavailable(true);
     } finally {
       if (request.current === controller) request.current = undefined;
     }
@@ -117,198 +128,91 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
     <p role="alert">This notebook is unavailable in this workspace.</p>
     <button type="button" className="set-btn mt-3" onClick={load}>Retry</button>
   </div>;
-  if (!notebook) return <div className="p-8 text-set-dim">Loading notebook…</div>;
+  if (!notebook) return <div className="p-8 text-set-dim" role="status">Loading notebook…</div>;
 
-  const uploadFiles = async (files: FileList | null) => {
-    if (!files?.length || !nbId) return;
-    setBusy(true);
+  async function exportCitations() {
+    if (exporting || !sources.length) return;
+    setExporting(true);
+    setExportError('');
     try {
-      await api.upload(`/notebooks/${nbId}/sources`, Array.from(files));
-      load();
-    } catch (e: any) {
-      alert(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const addUrl = async () => {
-    if (!urlInput.trim() || !nbId) return;
-    setBusy(true);
-    try {
-      await api.post(`/notebooks/${nbId}/sources`, { url: urlInput.trim() });
-      setUrlInput('');
-      load();
-    } catch (e: any) {
-      alert(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const addText = async () => {
-    if (!textInput.trim() || !nbId) return;
-    setBusy(true);
-    try {
-      await api.post(`/notebooks/${nbId}/sources`, { text: textInput, kind: 'transcript' });
-      setTextInput('');
-      setShowPaste(false);
-      load();
-    } catch (e: any) {
-      alert(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
+      const res = await api.raw('/notebooks/' + nbId + '/export.bib');
+      if (!res.ok) throw Error();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(await res.blob());
+      link.download = (notebook.title || 'notebook').replace(/[^\w.-]+/g, '_') + '.bib';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch {
+      setExportError('Couldn’t export citations.');
+    } finally { setExporting(false); }
+  }
 
   const tabs = [
-    { id: 'sources', label: 'Sources', icon: <BookOpen size={14} /> },
-    { id: 'chunks', label: 'Chunks', icon: <Layers size={14} /> },
-    { id: 'chat', label: 'Chat', icon: <MessageSquare size={14} /> },
-    { id: 'views', label: 'Knowledge views', icon: <Network size={14} /> },
-    { id: 'study', label: 'Study', icon: <GraduationCap size={14} /> },
-    { id: 'h5p', label: 'Interactive', icon: <Layers size={14} /> },
+    { id: 'sources', label: 'Sources', icon: BookOpen },
+    { id: 'chunks', label: 'Chunks', icon: Layers },
+    { id: 'chat', label: 'Chat', icon: MessageSquare },
+    { id: 'views', label: 'Knowledge views', icon: Network },
+    { id: 'study', label: 'Study', icon: GraduationCap },
+    { id: 'h5p', label: 'Interactive', icon: Puzzle },
   ] as const;
+  const indexed = sources.some(s => s.status === 'ready' && Number(s.chunk_count) > 0);
 
   return (
-    <div className="h-full flex flex-col">
-      <div className="p-3 sm:p-4 border-b border-set-border">
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          <div className="min-w-0 flex-1">
-            <NotebookDetails cardWarning={cardWarning} notebook={notebook} canEdit={access.notebooks} onSaved={saved => {
-              request.current?.abort();
-              request.current = undefined;
-              setNotebook(saved);
-            }}>
-            <div className="text-xs text-set-dim flex flex-wrap items-center gap-x-2">
-              <span>{sources.length} {sources.length === 1 ? 'source' : 'sources'}</span>
-              {!isRunNotebook(notebook) && sources.some(s => s.status === 'ready' && Number(s.chunk_count) > 0) &&
-                <AskAgent spaceId={spaceId} source={{ kind: 'notebook', id: nbId, title: notebook.title }} />}
-              <button
-                className="set-btn-ghost inline-flex items-center gap-1"
-                title="Download every source as a .bib file"
-                onClick={async () => {
-                  const res = await api.raw(`/notebooks/${nbId}/export.bib`);
-                  if (!res.ok) return alert('BibTeX export failed');
-                  const blob = await res.blob();
-                  const a = document.createElement('a');
-                  a.href = URL.createObjectURL(blob);
-                  a.download = `${(notebook.title || 'notebook').replace(/[^\w.-]+/g, '_')}.bib`;
-                  a.click();
-                  URL.revokeObjectURL(a.href);
-                }}
-              >
-                <BookMarked size={12} /> Export citations
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto">
+      <div className="shrink-0 border-b border-set-border">
+        <header className="notebook-header mx-auto w-full max-w-[60rem] px-4 pt-4 sm:px-8 sm:pt-7">
+          <NotebookDetails cardWarning={cardWarning} chunkDraft={chunkDraft} notebook={notebook} canEdit={access.notebooks} onSaved={saved => {
+            request.current?.abort();
+            request.current = undefined;
+            setNotebook(saved);
+          }}>
+            {sources.length > 0 && <span className="text-xs tabular-nums max-[359px]:sr-only">{sources.length} {sources.length === 1 ? 'source' : 'sources'}</span>}
+            {!isRunNotebook(notebook) && indexed &&
+              <AskAgent spaceId={spaceId} source={{ kind: 'notebook', id: nbId, title: notebook.title }} />}
+            {sources.length > 0 && <button type="button" className="set-btn-ghost inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 px-1"
+              disabled={exporting} onClick={exportCitations} title="Download every source as a .bib file">
+              <BookMarked size={16} aria-hidden /> <span className="max-sm:sr-only">{exporting ? 'Exporting…' : 'Export citations'}</span>
+            </button>}
+          </NotebookDetails>
+          {exportError && <p className="text-sm text-set-err" role="alert">{exportError}{' '}
+            <button type="button" className="min-h-11 underline" onClick={exportCitations}>Retry</button>
+          </p>}
+          {unavailable && <p className="text-sm text-set-err" role="alert">Couldn’t refresh this notebook.{' '}
+            <button type="button" className="min-h-11 underline" onClick={load}>Retry</button>
+          </p>}
+          <div role="group" aria-label="Notebook sections" className="notebook-sections">
+            {tabs.filter(t => t.id !== 'chat' || access.chat).map(({ id, icon: Icon, label }) => (
+              <button type="button" key={id} aria-label={label} aria-pressed={tab === id}
+                className="flex min-h-11 items-center justify-center gap-2 text-sm font-medium text-set-dim hover:text-set-text aria-pressed:text-set-accent"
+                onClick={() => { if (id !== tab) setTab(id); }}>
+                <Icon size={15} aria-hidden />
+                {id === 'views' ? <span><span>Knowledge </span>views</span> : label}
               </button>
-            </div>
-            </NotebookDetails>
+            ))}
           </div>
-        </div>
-        <div className="mt-3 flex gap-1 overflow-x-auto p-1" role="group" aria-label="Notebook sections">
-          {tabs.filter(t => t.id !== 'chat' || access.chat).map((t) => (
-            <button
-              key={t.id}
-              aria-pressed={tab === t.id}
-              className="set-format-button relative shrink-0 flex items-center gap-2 min-h-11 px-3 rounded-lg text-sm font-medium text-set-dim hover:text-set-text aria-pressed:text-set-accent"
-              onClick={() => {
-                if (t.id !== tab && (!cardWarning.current || confirm(cardWarning.current))) setTab(t.id);
-              }}
-            >
-              {t.icon} {t.label}
-            </button>
-          ))}
-        </div>
+        </header>
       </div>
 
-      <div className="flex-1 overflow-hidden">
-        {tab === 'sources' && (
-          <div className="h-full overflow-y-auto p-5 max-w-3xl mx-auto w-full">
-            {access.sources && <div className="set-card p-4 mb-4">
-              <div className="text-sm font-medium text-set-text mb-3">Add sources</div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button className="set-btn-primary flex items-center gap-1.5" onClick={() => setRecording(true)} disabled={busy}>
-                  <Mic size={14} /> Record
-                </button>
-                <label className="set-btn cursor-pointer flex items-center gap-1.5">
-                  <Upload size={14} /> Upload files
-                  <input type="file" multiple hidden accept=".pdf,.md,.markdown,.txt" onChange={(e) => uploadFiles(e.target.files)} disabled={busy} />
-                </label>
-                <div className="flex items-center gap-1.5 flex-1 min-w-52">
-                  <LinkIcon size={14} className="text-set-dim" />
-                  <input className="set-input" placeholder="https://example.com/article" value={urlInput} onChange={(e) => setUrlInput(e.target.value)} />
-                  <button className="set-btn" onClick={addUrl} disabled={busy}>Fetch</button>
-                </div>
-                <button className="set-btn flex items-center gap-1.5" onClick={() => setShowPaste((s) => !s)}>
-                  <ClipboardPaste size={14} /> Paste text
-                </button>
-              </div>
-              {showPaste && (
-                <div className="mt-3">
-                  <textarea className="set-input h-32" placeholder="Paste notes or a transcript…" value={textInput} onChange={(e) => setTextInput(e.target.value)} />
-                  <button className="set-btn-primary mt-2" onClick={addText} disabled={busy}>Add as source</button>
-                </div>
-              )}
-            </div>}
-            {sourceError && <p role="alert" className="mb-3 text-sm text-set-err">{sourceError}</p>}
-
-            <div className="space-y-2">
-              {sources.map((s) => (
-                <div key={s.id} className="set-card p-3 flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <BookOpen size={16} className="text-set-dim" aria-hidden />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm text-set-text truncate">{s.name}</div>
-                    <div className="text-xs text-set-dim">
-                      {s.chunk_count} chunks · {s.status === 'ready' ? <span className="text-set-ok">ready</span> : s.status === 'error' ? <span className="text-set-err" title={s.error}>error</span> : <span className="text-set-warn animate-pulse">{s.status}…</span>}
-                      {s.meta?.ocr && <span className="ml-1 text-set-accent" title="No text layer — extracted via Firecrawl AnyDoc OCR">· OCR</span>}
-                      {s.meta?.scanned && <span className="ml-1 text-set-warn" title="This PDF is a scan with no text layer">· scanned, no text{!cloud && ' — add a Firecrawl key in Settings → Deep Research for OCR'}</span>}
-                    </div>
-                  </div>
-                  {s.meta?.notes_page_id && (
-                    <button
-                      className="set-btn-ghost text-xs text-set-accent"
-                      title="Open the auto-generated notes page"
-                      onClick={() => navigate(`/app/space/${spaceId}/page/${s.meta.notes_page_id}`)}
-                    >
-                      notes
-                    </button>
-                  )}
-                  <button type="button" className="set-btn-ghost min-h-11 text-sm" aria-haspopup="dialog"
-                    aria-label={'Read ' + s.name} onClick={event => {
-                      // WebKit leaves tapped buttons unfocused. Give the native
-                      // dialog a concrete return target before showModal().
-                      event.currentTarget.focus({ preventScroll: true });
-                      setSelectedSource(s.id);
-                      setReading(s.id);
-                    }}>Read</button>
-                  {access.sources && <button className="set-btn-ghost grid size-11 shrink-0 place-items-center p-0 hover:text-set-err" aria-label={'Remove ' + s.name} disabled={busy} onClick={async () => {
-                    if (!(await confirmDialog({ title: `Remove source "${s.name}"?`, body: 'Its indexed chunks are removed too.', danger: true, confirmLabel: 'Remove' }))) return;
-                    setSourceError('');
-                    setBusy(true);
-                    try { await api.del(`/sources/${s.id}`); }
-                    catch { setSourceError('Couldn’t confirm removal. Check the sources before trying again.'); }
-                    finally { await load(); setBusy(false); }
-                  }}><Trash2 size={15} /></button>}
-                </div>
-              ))}
-              {sources.length === 0 && <p className="text-sm text-set-dim">{access.sources
-                ? 'Add PDFs, Markdown files, web pages or pasted text. SET indexes them for search.'
-                : 'This notebook has no sources yet.'}</p>}
-            </div>
-          </div>
-        )}
-
-        {tab === 'chunks' && <ChunkInspector canEdit={access.sources} key={selectedSource + '/' + access.sources}
-          sourceLink={linkedSource === selectedSource ? linkedChunk : null}
-          cards={access.h5p && !isRunNotebook(notebook) ? { spaceId, nbId, cardWarning } : undefined}
-          sources={sources} selectedSource={selectedSource} setSelectedSource={setSelectedSource} />}
+      <div className="min-h-48 flex-1 overflow-hidden">
+        <div hidden={tab !== 'sources'} className="h-full overflow-y-auto">
+          <NotebookSources spaceId={spaceId} nbId={nbId} cloud={cloud} canEdit={access.sources}
+            sources={sources} reload={load} onRead={id => { if (!chunkDraft) setSelectedSource(id); setReading(id); }}
+            draftSource={chunkDraft?.sourceId} returnToEdit={() => setTab('chunks')} onRecord={() => setRecording(true)} />
+        </div>
+        {(tab === 'chunks' || chunkDraft) && <div hidden={tab !== 'chunks'} className="h-full">
+          <ChunkInspector canEdit={access.sources} key={selectedSource + '/' + access.sources} onDraft={setChunkDraft}
+            sourceLink={linkedSource === selectedSource ? linkedChunk : null}
+            cards={access.h5p && !isRunNotebook(notebook) ? { spaceId, nbId, cardWarning } : undefined}
+            sources={sources} selectedSource={selectedSource} setSelectedSource={setSelectedSource} />
+        </div>}
         {access.chat && <div hidden={tab !== 'chat'} className="h-full">
           <NotebookChat notebookId={nbId} spaceId={spaceId} sources={sources} />
         </div>}
-        {tab === 'views' && <KnowledgeViews notebookId={nbId!} spaceId={spaceId!} />}
+        {tab === 'views' && <KnowledgeViews notebookId={nbId} />}
         {tab === 'h5p' && <div className="h-full overflow-y-auto px-4 pb-8 max-w-4xl mx-auto">
           <H5PCollection leaveWarning={cardWarning} spaceId={spaceId} placement={{ kind: 'notebook', id: nbId }} sources={sources} />
         </div>}
-        {tab === 'study' && <div className="h-full overflow-y-auto"><StudyGenerator canGenerate={access.generate} notebookId={nbId} spaceId={spaceId} /></div>}
+        {tab === 'study' && <div className="h-full overflow-y-auto"><StudyGenerator indexed={indexed} canGenerate={access.generate} notebookId={nbId} spaceId={spaceId} /></div>}
       </div>
 
       {linkedSource && !linkedBook && !selectedText && <div role="alert" className="flex items-center justify-between gap-2 border-t border-set-border px-4 text-sm">
@@ -334,8 +238,9 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
 
 type NotebookChunk = { id: string; idx: number; heading: string | null; page_label?: string; content: string };
 
-function ChunkInspector({ canEdit, sources, selectedSource, setSelectedSource, sourceLink, cards }: {
+function ChunkInspector({ canEdit, sources, selectedSource, setSelectedSource, sourceLink, cards, onDraft }: {
   canEdit: boolean; sources: { id: string; name: string; kind: string; status: string }[];
+  onDraft: (draft?: ChunkDraft) => void;
   sourceLink: string | null;
   cards?: { spaceId: string; nbId: string; cardWarning: MutableRefObject<string> };
   selectedSource: string | null; setSelectedSource: (id: string) => void;
@@ -351,6 +256,13 @@ function ChunkInspector({ canEdit, sources, selectedSource, setSelectedSource, s
   const entry = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLButtonElement>();
   const source = sources.find(row => row.id === selectedSource);
+  const changed = !!editing && chunks.data?.chunks.find(row => row.id === editing)?.content !== text;
+  const saving = !!editing && busy === editing;
+  useLayoutEffect(() => {
+    if (!selectedSource || !(changed || saving)) return;
+    onDraft({ sourceId: selectedSource, saving });
+    return () => onDraft(undefined);
+  }, [changed, saving, onDraft, selectedSource]);
   const found = !!sourceLink && chunks.data?.chunks.some(row => row.id === sourceLink);
   useEffect(() => {
     if (found && jump.current) {
@@ -540,61 +452,58 @@ function NotebookChat({ notebookId, spaceId, sources }: {
   );
 }
 
-/** Wiki / mind map / timeline / page index knowledge organization. */
-function KnowledgeViews({ notebookId }: { notebookId: string; spaceId: string }) {
-  const [views, setViews] = useState<any>(null);
+type Knowledge = {
+  tree: { id: string; name: string; children: { heading: string; items: { text: string }[] }[] }[];
+  timeline: { date: string; sourceName: string; context: string }[];
+  index: { source: { id: string; name: string }; entries: { heading: string; page?: string; preview: string }[] }[];
+};
+
+function KnowledgeViews({ notebookId }: { notebookId: string }) {
+  const { data: views, error, reload } = useApiResource<Knowledge>('/notebooks/' + notebookId + '/views');
   const [mode, setMode] = useState<'tree' | 'timeline' | 'index'>('tree');
-
-  useEffect(() => {
-    api.get(`/notebooks/${notebookId}/views`).then(setViews).catch(() => {});
-  }, [notebookId]);
-
-  if (!views) return <div className="p-8 text-set-dim">Compiling knowledge views…</div>;
+  if (error) return <p className="p-6 text-sm" role="alert">Couldn’t load knowledge views.{' '}
+    <button type="button" className="min-h-11 underline" onClick={reload}>Retry</button></p>;
+  if (!views) return <p role="status" className="p-6 text-sm text-set-dim">Loading knowledge views…</p>;
+  if (!views.tree.length) return <p className="mx-auto max-w-[60rem] p-6 text-sm text-set-dim">This notebook has no sources yet.</p>;
 
   return (
-    <div className="h-full overflow-y-auto p-5">
-      <div className="flex gap-1 mb-4">
-        {([['tree', ' Mind map / tree'], ['timeline', ' Timeline'], ['index', ' Page index']] as const).map(([id, label]) => (
-          <button key={id} className={`px-3 py-1.5 rounded-lg text-sm ${mode === id ? 'bg-set-accent/20 text-set-accent' : 'text-set-dim hover:text-set-text'}`} onClick={() => setMode(id)}>
+    <div className="mx-auto h-full max-w-[60rem] overflow-y-auto break-words px-4 py-5 sm:px-8">
+      <div className="mb-4 flex flex-wrap gap-1" role="group" aria-label="Knowledge views">
+        {([['tree', 'Outline'], ['timeline', 'Timeline'], ['index', 'Page index']] as const).map(([id, label]) => (
+          <button type="button" key={id} aria-pressed={mode === id} onClick={() => setMode(id)}
+            className="set-format-button relative min-h-11 rounded-lg px-2 text-sm text-set-dim aria-pressed:text-set-accent sm:px-3">
             {label}
           </button>
         ))}
       </div>
-
-      {mode === 'tree' && (
-        <div className="max-w-3xl">
-          {views.tree.map((src: any) => (
-            <details key={src.id} className="set-card p-3 mb-2" open>
-              <summary className="cursor-pointer text-sm font-medium text-white flex items-center gap-2">
-                <ChevronDown size={14} className="text-set-dim" />
-                {src.kind === 'pdf' ? '' : src.kind === 'web' ? '' : ''} {src.name}
-                <span className="text-xs text-set-dim font-normal">{src.children.length} sections</span>
-              </summary>
-              <div className="ml-5 mt-1 border-l border-set-border pl-3">
-                {src.children.map((sec: any, i: number) => (
-                  <details key={i} className="my-1">
-                    <summary className="cursor-pointer text-sm text-set-accent"> {sec.heading}</summary>
-                    <ul className="ml-4 my-1 space-y-0.5">
-                      {sec.items.map((it: any, j: number) => (
-                        <li key={j} className="text-xs text-set-dim">• {it.text}</li>
-                      ))}
-                    </ul>
-                  </details>
-                ))}
-              </div>
-            </details>
-          ))}
-        </div>
-      )}
+      {mode === 'tree' && views.tree.map(src => (
+        <details key={src.id} className="group border-t border-set-border py-1" open>
+          <summary className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold">
+            <ChevronDown size={15} aria-hidden className="shrink-0 -rotate-90 text-set-dim group-open:rotate-0" />
+            <span className="min-w-0 flex-1">{src.name}</span>
+            <span className="shrink-0 text-xs font-normal text-set-dim">{src.children.length} {src.children.length === 1 ? 'section' : 'sections'}</span>
+          </summary>
+          <div className="ml-5 border-l border-set-border pl-3">
+            {src.children.map((sec, i) => (
+              <details key={i}>
+                <summary className="min-h-11 cursor-pointer py-2.5 text-sm text-set-accent">{sec.heading === '(body)' ? 'Text' : sec.heading}</summary>
+                <ul className="mb-4 ml-4 list-disc space-y-1">
+                  {sec.items.map((it, j) => <li key={j} className="text-sm leading-relaxed text-set-dim">{it.text}</li>)}
+                </ul>
+              </details>
+            ))}
+          </div>
+        </details>
+      ))}
 
       {mode === 'timeline' && (
         <div className="max-w-2xl">
           {views.timeline.length === 0 && <p className="text-sm text-set-dim">No dates detected in sources.</p>}
-          {views.timeline.map((t: any, i: number) => (
+          {views.timeline.map((t, i: number) => (
             <div key={i} className="flex gap-3 mb-3">
               <div className="w-24 shrink-0 text-right text-xs text-set-accent pt-1">{t.date}</div>
               <div className="w-px bg-set-border" />
-              <div className="set-card p-2.5 flex-1">
+              <div className="min-w-0 flex-1 p-2.5">
                 <div className="text-xs text-set-dim mb-0.5">{t.sourceName}</div>
                 <div className="text-sm">{t.context}</div>
               </div>
@@ -605,11 +514,11 @@ function KnowledgeViews({ notebookId }: { notebookId: string; spaceId: string })
 
       {mode === 'index' && (
         <div className="max-w-3xl space-y-3">
-          {views.index.map((src: any) => (
+          {views.index.map((src) => (
             <div key={src.source.id} className="set-card p-3">
-              <div className="text-sm font-medium text-white mb-1">{src.source.name}</div>
+              <div className="text-sm font-medium text-set-text mb-1">{src.source.name}</div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4">
-                {src.entries.map((e: any, i: number) => (
+                {src.entries.map((e, i: number) => (
                   <div key={i} className="text-xs text-set-dim py-0.5 border-b border-set-border/40">
                     <span className="text-set-accent">{e.heading}</span> {e.page ? <span className="text-[10px]">({e.page})</span> : ''} — {e.preview}
                   </div>
@@ -623,79 +532,81 @@ function KnowledgeViews({ notebookId }: { notebookId: string; spaceId: string })
   );
 }
 
-function StudyGenerator({ notebookId, spaceId, canGenerate }: { notebookId: string; spaceId: string; canGenerate: boolean }) {
+type StudyDeck = { id: string; title: string; kind: string; item_count: string | number };
+const formats = { flashcards: 'Flashcards', quiz: 'Quiz', studyguide: 'Study guide', audio: 'Audio overview' };
+
+function StudyGenerator({ notebookId, spaceId, canGenerate, indexed }: {
+  notebookId: string; spaceId: string; canGenerate: boolean; indexed: boolean;
+}) {
   const navigate = useNavigate();
   const [topic, setTopic] = useState('');
-  const [openCount, setOpenCount] = useState(0);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [decks, setDecks] = useState<any[]>([]);
-
-  const load = useCallback(async () => {
-    setDecks((await api.get(`/spaces/${spaceId}/decks?notebookId=${notebookId}`)).decks);
-  }, [spaceId, notebookId]);
+  const [kind, setKind] = useState('flashcards');
+  const [openCount, setOpenCount] = useState('0');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const list = useApiResource<{ decks: StudyDeck[] }>('/spaces/' + spaceId + '/decks?notebookId=' + notebookId);
+  const decks = list.data?.decks ?? [];
+  const destination = (id: string) => '/app/space/' + spaceId + '/notebook/' + notebookId + '/deck/' + id;
+  const current = useRef(true);
   useEffect(() => {
-    load();
-  }, [load]);
+    current.current = true;
+    return () => { current.current = false; };
+  }, []);
 
-  const generate = async (kind: string) => {
-    setBusy(kind);
+  async function generate() {
+    if (!canGenerate || !indexed || busy) return;
+    setBusy(true);
+    setError('');
     try {
-      const { deck } = await api.post(`/notebooks/${notebookId}/generate`, {
-        kind,
-        topic: topic || undefined,
-        openCount: kind === 'quiz' ? openCount || undefined : undefined,
+      const { deck } = await api.post('/notebooks/' + notebookId + '/generate', {
+        kind, topic: topic.trim() || undefined,
+        openCount: kind === 'quiz' ? Number(openCount) || undefined : undefined,
       });
-      navigate(`/app/space/${spaceId}/notebook/${notebookId}/deck/${deck.id}`);
-    } catch (e: any) {
-      alert(e.message);
-    } finally {
-      setBusy(null);
-    }
-  };
+      if (current.current) navigate(destination(deck.id));
+    } catch {
+      setError('Couldn’t confirm generation. Check your decks and AI settings before trying again.');
+      list.reload();
+    } finally { setBusy(false); }
+  }
 
-  const kinds = [
-    ['flashcards', ' Flashcards', 'Spaced-repetition cards'],
-    ['quiz', ' Quiz', 'Multiple choice + explanations'],
-    ['studyguide', ' Study guide', 'Structured markdown guide'],
-    ['audio', ' Audio overview', 'Two-host script, playable'],
-  ];
-
-  return (
-    <div className="p-5 max-w-2xl mx-auto">
-      {canGenerate && <div className="set-card p-4 mb-4">
-        <div className="text-sm font-medium text-set-text mb-2">Generate study material from this notebook</div>
-        <input className="set-input mb-3" placeholder="Optional topic focus (e.g. 'actuator torque limits')" value={topic} onChange={(e) => setTopic(e.target.value)} />
-        <label className="flex items-center gap-2 text-xs text-set-dim mb-3" title="Short-answer questions graded manually by an editor — for assessed quizzes">
-          open-answer questions:
-          <input
-            className="set-input w-16"
-            type="number"
-            min={0}
-            max={10}
-            value={openCount}
-            onChange={(e) => setOpenCount(Math.max(0, Math.min(10, Number(e.target.value) || 0)))}
-          />
-          <span>(quiz only — graded manually)</span>
+  return <div className="mx-auto max-w-[60rem] px-4 pb-24 pt-5 sm:px-8">
+    {canGenerate && indexed && <form aria-label="Study material" className="mb-6 max-w-2xl" onSubmit={e => { e.preventDefault(); void generate(); }}>
+      <fieldset disabled={busy} className="flex min-w-0 flex-wrap gap-3">
+        <label className="block min-w-0 flex-1 basis-44 text-sm font-medium">Format
+          <select className="set-input mt-1 min-h-11" value={kind} onChange={e => setKind(e.target.value)}>
+            {Object.entries(formats).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
         </label>
-        <div className="grid grid-cols-2 gap-2">
-          {kinds.map(([kind, label, desc]) => (
-            <button key={kind} className="set-card p-3 text-left hover:border-set-accent/50" onClick={() => generate(kind)} disabled={!!busy}>
-              <div className="text-sm text-white">{label}</div>
-              <div className="text-xs text-set-dim">{desc}</div>
-              {busy === kind && <div className="text-xs text-set-warn mt-1 animate-pulse">generating…</div>}
-            </button>
-          ))}
+        <label className="block min-w-0 flex-[2] basis-52 text-sm font-medium">Topic <span className="font-normal text-set-dim">(optional)</span>
+          <input className="set-input mt-1 min-h-11" value={topic} onChange={e => setTopic(e.target.value)} />
+        </label>
+        {kind === 'quiz' && <label className="flex basis-full items-center gap-3 text-sm">
+          <input className="set-input min-h-11 !w-20" type="number" inputMode="numeric" min={0} max={10}
+            value={openCount} onChange={e => setOpenCount(e.target.value)} />
+          <span>Short-answer questions <span className="text-set-dim">(graded by an editor)</span></span>
+        </label>}
+        <div className="flex basis-full flex-wrap items-center gap-3">
+          <button className="set-btn-primary min-h-11" aria-describedby="generation-terms">{busy ? 'Generating…' : 'Generate with AI'}</button>
+          <p id="generation-terms" className="min-w-0 flex-1 basis-60 text-xs leading-relaxed text-set-dim">
+            SET sends source excerpts to your workspace AI provider. Charges may apply.
+          </p>
         </div>
-      </div>}
-      <h2 className="text-base font-semibold mb-2">Existing decks</h2>
-      {decks.map((d) => (
-        <button key={d.id} className="set-card p-3 w-full text-left mb-2 hover:border-set-accent/40 flex items-center justify-between"
-          onClick={() => navigate(`/app/space/${spaceId}/notebook/${notebookId}/deck/${d.id}`)}>
-          <span className="text-sm text-set-text">{d.title}</span>
-          <span className="text-xs text-set-dim">{d.kind} · {d.item_count} items</span>
-        </button>
-      ))}
-      {decks.length === 0 && <p className="text-sm text-set-dim">Nothing generated yet.</p>}
-    </div>
-  );
+      </fieldset>
+      {error && <p className="mt-3 text-sm text-set-err" role="alert">{error}</p>}
+    </form>}
+    <h2 className="border-b border-set-border pb-3 text-base font-semibold">Study decks</h2>
+    {list.loading && !list.data && <p role="status" className="py-4 text-sm text-set-dim">Loading decks…</p>}
+    {list.error && <p role="alert" className="text-sm">Couldn’t load decks.{' '}
+      <button className="min-h-11 underline" onClick={list.reload}>Retry</button></p>}
+    {decks.map(d => (
+      <Link key={d.id} className="flex min-h-14 items-center justify-between gap-3 border-b border-set-border py-3 hover:bg-set-panel2/60"
+        to={destination(d.id)}>
+        <span className="min-w-0 break-words text-sm font-medium">{d.title}</span>
+        <span className="shrink-0 text-xs text-set-dim">{formats[d.kind as keyof typeof formats] ?? d.kind} · {d.item_count} {Number(d.item_count) === 1 ? 'item' : 'items'}</span>
+      </Link>
+    ))}
+    {!list.error && list.data && decks.length === 0 && <p className="py-4 text-sm text-set-dim">
+      {canGenerate && !indexed ? 'Study material needs a source with indexed text.' : 'No decks in this notebook yet.'}
+    </p>}
+  </div>;
 }

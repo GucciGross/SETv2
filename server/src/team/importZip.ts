@@ -191,21 +191,29 @@ export async function importZipRoutes(app: FastifyInstance) {
     if (!(await requireSpace(req, reply, spaceId, 'viewer', 'export'))) return;
 
     const zip = new AdmZip();
-    const safe = (s: string) => (s || 'untitled').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120);
+    const safe = (s: string) => s.normalize().replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 120).replace(/[ .]+$/, '') || 'untitled';
+    // ZIP entries share a name on common case-insensitive filesystems.
+    // Keep revisions distinct within each folder, including after sanitizing.
+    const next = new Map<string, number>();
+    function unique(folder: string, title: string) {
+      const stem = folder + '/' + safe(title || '');
+      const key = stem.toLowerCase();
+      let n = next.get(key) ?? 1;
+      let name = stem;
+      while (next.has(name.toLowerCase())) name = stem + ' (' + ++n + ')';
+      next.set(key, n);
+      if (name !== stem) next.set(name.toLowerCase(), 1);
+      return name;
+    }
 
     // pages as markdown — [[wiki links]] stay intact, so a re-import round-trips
     const pages = await q<{ title: string; markdown: string; is_daily: boolean; daily_date: string | null }>(
       `SELECT title, markdown, is_daily, daily_date FROM pages WHERE space_id = $1 AND deleted_at IS NULL AND is_template = false ORDER BY created_at`,
       [spaceId]
     );
-    const used = new Set<string>();
     for (const p of pages) {
-      let name = safe(p.title);
-      let n = 2;
-      while (used.has(name.toLowerCase())) name = `${safe(p.title)} (${n++})`;
-      used.add(name.toLowerCase());
       const front = p.is_daily ? `daily: ${p.daily_date ?? ''}\n\n` : '';
-      zip.addFile(`pages/${name}.md`, Buffer.from(front + (p.markdown ?? '') + '\n'));
+      zip.addFile(unique('pages', p.title) + '.md', Buffer.from(front + (p.markdown ?? '') + '\n'));
     }
 
     // databases as CSV (schema order preserved)
@@ -222,7 +230,7 @@ export async function importZipRoutes(app: FastifyInstance) {
       const rows = await q<{ cells: any }>(`SELECT cells FROM db_rows WHERE database_id = $1 ORDER BY created_at`, [db.id]);
       const lines = [columns.map((c) => csvCell(c.name)).join(',')];
       for (const r of rows) lines.push(columns.map((c) => csvCell(r.cells?.[c.id])).join(','));
-      zip.addFile(`databases/${safe(db.name)}.csv`, Buffer.from(lines.join('\n') + '\n'));
+      zip.addFile(unique('databases', db.name) + '.csv', Buffer.from(lines.join('\n') + '\n'));
     }
 
     // notebooks: source texts + a .bib for citations
@@ -233,9 +241,9 @@ export async function importZipRoutes(app: FastifyInstance) {
         `SELECT id, name, uri, kind, text_content, created_at FROM sources WHERE notebook_id = $1 ORDER BY created_at`,
         [nb.id]
       );
-      const dir = `notebooks/${safe(nb.title)}`;
+      const dir = unique('notebooks', nb.title);
       for (const s of sources) {
-        zip.addFile(`${dir}/sources/${safe(s.name)}.txt`, Buffer.from(s.text_content ?? ''));
+        zip.addFile(unique(dir + '/sources', s.name) + '.txt', Buffer.from(s.text_content ?? ''));
       }
       if (sources.length) zip.addFile(`${dir}/sources.bib`, Buffer.from(sourcesToBibTeX(sources as any)));
     }

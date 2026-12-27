@@ -1,419 +1,269 @@
-import { useCallback, useEffect, useState } from 'react';
-import { confirmDialog } from '../components/Confirm';
-import { useParams, useNavigate } from 'react-router-dom';
-import { api } from '../lib/api';
+import { useEffect, useState } from 'react';
+import { useBlocker, useParams, useSearchParams } from 'react-router-dom';
 import { useAgentContext } from '@copilotkit/react-core/v2';
-import { Plus, Trash2, Sparkles, Loader2 } from 'lucide-react';
+import { CalendarDays, Columns3, LayoutGrid, MoreHorizontal, Pencil, Plus, Sparkles, Table2 } from 'lucide-react';
+import { Board, Calendar, Gallery, Table, type Change } from '../components/database/DatabaseViews';
+import { RowDialog, type RowDraft } from '../components/database/RowDialog';
+import WorkspaceDialog from '../components/WorkspaceDialog';
+import ListFilter from '../components/ListFilter';
+import { uuid } from '../lib/utils';
+import { api } from '../lib/api';
+import { useApiResource } from '../lib/useApiResource';
+import { databaseAccess, displayCell, rowTitle, starterColumns, type Column, type DatabaseData, type Row, type View } from '../lib/database';
+import { useApp } from '../stores/app';
+import { useNotebookCatalog } from '../lib/notebookCatalog';
+import { toast } from '../components/Toast';
 
-/** Databases: table / kanban / calendar / gallery views. */
-
-const OPTION_COLORS: Record<string, string> = {
-  amber: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-  blue: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
-  green: 'bg-green-500/15 text-green-300 border-green-500/30',
-  red: 'bg-red-500/15 text-red-300 border-red-500/30',
-  violet: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
-  grey: 'bg-slate-500/15 text-slate-300 border-slate-500/30',
+const views = {
+  table: { label: 'Table', icon: Table2, render: Table },
+  kanban: { label: 'Board', icon: Columns3, render: Board },
+  calendar: { label: 'Calendar', icon: CalendarDays, render: Calendar },
+  gallery: { label: 'Gallery', icon: LayoutGrid, render: Gallery },
 };
-const colorFor = (c?: string) => OPTION_COLORS[c ?? 'grey'] ?? OPTION_COLORS.grey;
-
-interface Column { id: string; name: string; type: string; config?: { options?: { value: string; color?: string }[] } }
 
 export default function DatabaseView() {
   const { spaceId, dbId } = useParams();
-  const navigate = useNavigate();
-  const [db, setDb] = useState<any>(null);
-  const [views, setViews] = useState<any[]>([]);
-  const [rows, setRows] = useState<any[]>([]);
-  const [viewId, setViewId] = useState<string | null>(null);
-  const [fillOpen, setFillOpen] = useState(false);
-  const [fillCount, setFillCount] = useState(5);
-  const [fillHint, setFillHint] = useState('');
-  const [fillBusy, setFillBusy] = useState(false);
-  const [fillMsg, setFillMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const user = useApp(s => s.user?.id);
+  if (!spaceId || !dbId || !user) return null;
+  return <Database key={user + '/' + spaceId + '/' + dbId} spaceId={spaceId} dbId={dbId} />;
+}
 
+type Write = Change & { failed?: boolean };
+const fieldKey = (row: Row, column: Column) => row.id + '/' + column.id;
+
+function Database({ spaceId, dbId }: { spaceId: string; dbId: string }) {
+  const space = useApp(s => s.currentSpaceId === spaceId ? s.spaces.find(item => item.id === spaceId) : undefined);
+  const access = databaseAccess(space);
+  const { databases } = useNotebookCatalog();
+  const url = '/databases/' + dbId;
+  const { data, error, loading, reload, update } = useApiResource<DatabaseData>(space ? url : null);
+  const db = data?.database.id === dbId && data.database.space_id === spaceId ? data.database : null;
+  const [params, setParams] = useSearchParams();
+  const [filter, setFilter] = useState('');
+  const [draft, setDraft] = useState<RowDraft>();
+  const [tool, setTool] = useState<'newView' | 'rename' | 'fill' | 'column'>();
+  const [tools, setTools] = useState(false);
+  const [title, setTitle] = useState('');
+  const [hint, setHint] = useState('');
+  const [count, setCount] = useState('5');
+  const [kind, setKind] = useState<Column['type']>('text');
+  const [choices, setChoices] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [writes, setWrites] = useState<Record<string, Write>>({});
+  const changes = Object.values(writes);
+  const failed = changes.filter(w => w.failed);
+  const active = changes.some(w => !w.failed);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => currentLocation.pathname !== nextLocation.pathname && !!changes.length);
+  useEffect(() => {
+    if (blocker.state !== 'blocked' || active) return;
+    if (failed.length) blocker.reset();
+    else blocker.proceed();
+  }, [active, failed.length, blocker]);
+  useEffect(() => {
+    if (!changes.length) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [changes.length]);
+
+  // Live changes arrive from SET's workspace socket. Refresh again on return
+  // to this tab in case the client missed events while it was suspended.
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) reload(); };
+    window.addEventListener('set:space-meta-changed', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('set:space-meta-changed', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [reload]);
+
+  const current = data?.views.find(view => view.id === params.get('view')) ?? data?.views[0];
   useAgentContext({
-    description: 'The database on screen',
-    value: db ? JSON.stringify({ id: db.id, name: db.name, columns: db.schema }) : '(no database open)',
+    description: 'Current database, columns and selected view',
+    value: db ? JSON.stringify({ id: db.id, name: db.name, columns: db.schema, view: current?.name }) : '(no database open)',
   });
+  if (!db || !data || !space) return loading ? <p role="status" className="p-6 text-set-dim">Loading database…</p>
+    : <p role="alert" className="p-6 text-sm">Couldn’t open this database in this workspace.{' '}
+      <button type="button" className="min-h-11 underline" onClick={reload}>Retry</button></p>;
 
-  const load = useCallback(async () => {
-    if (!dbId) return;
-    const r = await api.get(`/databases/${dbId}`);
-    setDb(r.database);
-    setViews(r.views);
-    setRows(r.rows);
-    setViewId((v) => v ?? r.views[0]?.id ?? null);
-  }, [dbId]);
+  const columns = db.schema.length ? db.schema : starterColumns.slice(0, 1);
+  const available = (Object.keys(views) as View['type'][]).filter(key => !data.views.some(view => view.type === key));
+  const Render = views[current?.type ?? 'table'].render;
+  const query = filter.trim().toLocaleLowerCase();
+  const rows = data.rows.map(row => {
+    const edits = changes.filter(edit => edit.row.id === row.id);
+    if (!edits.length) return row;
+    const cells = { ...row.cells };
+    for (const change of edits) cells[change.column.id] = change.value;
+    return { ...row, cells };
+  }).filter(row => !query || [row.page_title, ...Object.values(row.cells)].some(v => displayCell(v).toLocaleLowerCase().includes(query)));
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  function selectView(id: string) {
+    const next = new URLSearchParams(params);
+    next.set('view', id);
+    setParams(next, { replace: true });
+  }
 
-  useEffect(() => {
-    const t = setInterval(load, 4000); // light live-sync until ws db events land in UI store
-    return () => clearInterval(t);
-  }, [load]);
-
-  if (!db) return <div className="p-8 text-set-dim">Loading database…</div>;
-
-  const columns: Column[] = db.schema ?? [];
-  const view = views.find((v) => v.id === viewId) ?? views[0];
-  const viewConfig = view?.config ?? {};
-
-  const setCell = async (rowId: string, colId: string, value: any) => {
-    setRows((rs) => rs.map((r) => (r.id === rowId ? { ...r, cells: { ...r.cells, [colId]: value } } : r)));
-    await api.patch(`/rows/${rowId}`, { cells: { [colId]: value } });
-  };
-
-  const addRow = async () => {
-    await api.post(`/databases/${db.id}/rows`, { title: 'New item' });
-    load();
-  };
-
-  const removeRow = async (rowId: string) => {
-    if (!(await confirmDialog({ title: 'Delete this row?', body: 'Its linked page (if any) is deleted too.', danger: true, confirmLabel: 'Delete' }))) return;
-    await api.del(`/rows/${rowId}`);
-    load();
-  };
-
-  const autofill = async () => {
-    setFillBusy(true);
-    setFillMsg(null);
-    try {
-      const res = await api.post(`/databases/${db.id}/autofill`, { count: fillCount, hint: fillHint.trim() || undefined });
-      setFillMsg({ ok: true, text: `Added ${res.created} row${res.created === 1 ? '' : 's'}` });
-      setFillOpen(false);
-      load();
-    } catch (e: any) {
-      setFillMsg({ ok: false, text: e.message });
-    } finally {
-      setFillBusy(false);
-    }
-  };
-
-  const CellEditor = ({ row, col }: { row: any; col: Column }) => {
-    const value = row.cells?.[col.id];
-    switch (col.type) {
-      case 'checkbox':
-        return (
-          <input
-            type="checkbox"
-            checked={!!value}
-            onChange={(e) => setCell(row.id, col.id, e.target.checked)}
-            className="accent-set-accent"
-          />
-        );
-      case 'select':
-        return (
-          <select
-            className="bg-transparent text-xs outline-none cursor-pointer"
-            value={value ?? ''}
-            onChange={(e) => setCell(row.id, col.id, e.target.value)}
-          >
-            <option value="">—</option>
-            {(col.config?.options ?? []).map((o) => (
-              <option key={o.value} value={o.value}>{o.value}</option>
-            ))}
-          </select>
-        );
-      case 'date':
-        return (
-          <input
-            type="date"
-            className="bg-transparent text-xs outline-none"
-            value={value ?? ''}
-            onChange={(e) => setCell(row.id, col.id, e.target.value)}
-          />
-        );
-      case 'number':
-        return (
-          <input
-            type="number"
-            className="bg-transparent text-xs outline-none w-20"
-            value={value ?? ''}
-            onChange={(e) => setCell(row.id, col.id, e.target.value === '' ? null : Number(e.target.value))}
-          />
-        );
-      default:
-        return (
-          <input
-            className="bg-transparent text-sm outline-none w-full focus:bg-set-panel2 rounded px-1"
-            value={value ?? ''}
-            placeholder="Empty"
-            onChange={(e) => setCell(row.id, col.id, e.target.value)}
-          />
-        );
-    }
-  };
-
-  const SelectChip = ({ value, col }: { value: any; col: Column }) => {
-    const opt = (col.config?.options ?? []).find((o) => o.value === value);
-    return <span className={`set-chip ${colorFor(opt?.color)}`}>{value ?? '—'}</span>;
-  };
-
-  return (
-    <div className="h-full flex flex-col relative">
-      <div className="p-3 sm:p-4 border-b border-set-border flex flex-wrap items-center gap-2 sm:gap-3">
-        <span className="text-2xl">{db.icon}</span>
-        <input
-          className="min-w-0 flex-1 basis-44 text-2xl font-semibold bg-transparent text-set-text focus-visible:outline-set-accent"
-          value={db.name}
-          onChange={(e) => setDb({ ...db, name: e.target.value })}
-          onBlur={async () => {
-            await api.patch(`/databases/${db.id}`, { name: db.name });
-          }}
-        />
-        <div className="flex max-w-full overflow-x-auto gap-1 bg-set-panel2 rounded-xl p-1">
-          {views.map((v) => (
-            <button
-              key={v.id}
-              className={`px-2.5 py-1 rounded-md text-sm ${viewId === v.id ? 'bg-set-accent/20 text-blue-200' : 'text-set-dim hover:text-set-text'}`}
-              onClick={() => setViewId(v.id)}
-            >
-              {v.type === 'table' ? '' : v.type === 'kanban' ? '' : v.type === 'calendar' ? '' : ''} {v.name}
-            </button>
-          ))}
-          {(['kanban', 'calendar', 'gallery', 'table'] as const)
-            .filter((t) => !views.some((v) => v.type === t))
-            .map((t) => (
-              <button
-                key={t}
-                className="px-2 py-1 rounded-md text-xs text-set-dim hover:text-set-text border border-dashed border-set-border"
-                onClick={async () => {
-                  const { view } = await api.post(`/databases/${db.id}/views`, {
-                    name: t[0].toUpperCase() + t.slice(1),
-                    type: t,
-                    config: t === 'kanban' ? { groupBy: columns.find((c) => c.type === 'select')?.id } : t === 'calendar' ? { dateColumn: columns.find((c) => c.type === 'date')?.id } : {},
-                  });
-                  load();
-                  setViewId(view.id);
-                }}
-              >
-                + {t}
-              </button>
-            ))}
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          <button
-            className="set-btn flex items-center gap-1"
-            title="Generate rows with your AI provider"
-            onClick={() => {
-              setFillOpen((o) => !o);
-              setFillMsg(null);
-            }}
-          >
-            <Sparkles size={14} /> Auto-fill
-          </button>
-          <button className="set-btn flex items-center gap-1" onClick={addRow}><Plus size={14} /> New</button>
-        </div>
-        {fillOpen && (
-          <div className="absolute right-3 top-14 z-20 set-card p-3 w-80 max-w-[calc(100%-1.5rem)] space-y-2 shadow-xl">
-            <div className="text-sm font-medium text-white">Auto-fill with AI</div>
-            <p className="text-xs text-set-dim">Generates rows that match your columns (select options, dates, numbers). Uses this workspace's default AI provider.</p>
-            <label className="flex items-center gap-2 text-xs text-set-dim">
-              Rows
-              <input
-                type="number"
-                min={1}
-                max={25}
-                className="set-input w-16"
-                value={fillCount}
-                onChange={(e) => setFillCount(Math.max(1, Math.min(25, Number(e.target.value) || 1)))}
-              />
-            </label>
-            <input
-              className="set-input"
-              placeholder="Optional: what should the rows be about?"
-              value={fillHint}
-              onChange={(e) => setFillHint(e.target.value)}
-              maxLength={500}
-            />
-            <button className="set-btn-primary w-full flex items-center justify-center gap-1.5 text-sm" disabled={fillBusy} onClick={autofill}>
-              {fillBusy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-              {fillBusy ? 'Generating…' : 'Generate rows'}
-            </button>
-          </div>
-        )}
-      </div>
-      {fillMsg && (
-        <div className={`px-4 pt-2 text-xs ${fillMsg.ok ? 'text-green-400' : 'text-red-400'}`}>{fillMsg.text}</div>
-      )}
-
-      <div className="flex-1 overflow-auto p-4">
-        {view?.type === 'kanban' && <KanbanView {...{ columns, rows, viewConfig, setCell, addRow, removeRow, spaceId, dbId: db.id }} />}
-        {view?.type === 'calendar' && <CalendarView {...{ columns, rows, viewConfig, setCell, addRow, spaceId, dbId: db.id }} />}
-        {view?.type === 'gallery' && <GalleryView {...{ columns, rows, spaceId, dbId: db.id, removeRow }} />}
-        {(!view || view.type === 'table') && (
-          <div className="set-card overflow-hidden">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-set-panel2 text-left">
-                  {columns.map((c) => (
-                    <th key={c.id} className="sticky top-0 bg-set-panel px-3 py-3 font-medium text-set-dim border-b border-set-border">{c.name}</th>
-                  ))}
-                  <th className="w-8 border-b border-set-border" />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id} className="hover:bg-set-panel2/50 group border-b border-set-border/40">
-                    {columns.map((c) => (
-                      <td key={c.id} className="px-3 py-1.5">
-                        {c.id === columns[0]?.id && row.page_id ? (
-                          <button className="hover:text-set-accent text-left w-full" onClick={() => navigate(`/app/space/${spaceId}/page/${row.page_id}`)}>
-                            <CellEditor row={row} col={c} />
-                          </button>
-                        ) : (
-                          <CellEditor row={row} col={c} />
-                        )}
-                      </td>
-                    ))}
-                    <td>
-                      <button className="opacity-0 group-hover:opacity-100 text-set-dim hover:text-red-400 p-1" onClick={() => removeRow(row.id)}>
-                        <Trash2 size={13} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {rows.length === 0 && <div className="p-6 text-center text-set-dim text-sm">No rows yet.</div>}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function KanbanView({ columns, rows, viewConfig, setCell, addRow, spaceId, dbId }: any) {
-  const groupCol: Column | undefined = columns.find((c: Column) => c.id === viewConfig.groupBy) ?? columns.find((c: Column) => c.type === 'select');
-  const groups = groupCol?.config?.options ?? [];
-  const [dragId, setDragId] = useState<string | null>(null);
-
-  return (
-    <div className="flex gap-3 overflow-x-auto h-full items-start pb-4">
-      {groups.map((g: any) => {
-        const groupRows = rows.filter((r: any) => (r.cells?.[groupCol!.id] ?? '') === g.value);
-        return (
-          <div
-            key={g.value}
-            className="w-64 shrink-0 set-card p-2 min-h-40"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={async () => {
-              if (dragId) {
-                setDragId(null);
-                setCell(dragId, groupCol!.id, g.value);
-              }
-            }}
-          >
-            <div className="flex items-center justify-between px-1 pb-2">
-              <span className={`set-chip ${colorFor(g.color)}`}>{g.value}</span>
-              <span className="text-xs text-set-dim">{groupRows.length}</span>
-            </div>
-            <div className="space-y-1.5">
-              {groupRows.map((r: any) => (
-                <div
-                  key={r.id}
-                  draggable
-                  onDragStart={() => setDragId(r.id)}
-                  className="bg-set-panel2 border border-set-border rounded-lg p-2.5 cursor-grab hover:border-set-accent/40"
-                >
-                  <div className="text-sm text-white truncate">{r.page_title ?? r.cells?.title ?? 'Untitled'}</div>
-                  <div className="flex gap-1 mt-1.5 flex-wrap">
-                    {columns.filter((c: Column) => ['select', 'date'].includes(c.type) && c.id !== groupCol?.id).map((c: Column) =>
-                      r.cells?.[c.id] ? (
-                        <span key={c.id} className="text-[10px] text-set-dim bg-set-panel rounded px-1.5 py-0.5">
-                          {r.cells[c.id]}
-                        </span>
-                      ) : null
-                    )}
-                  </div>
-                </div>
-              ))}
-              <button className="w-full text-xs text-set-dim hover:text-set-text p-1 rounded border border-dashed border-set-border" onClick={async () => {
-                await api.post(`/databases/${dbId}/rows`, { cells: { [groupCol!.id]: g.value } });
-                window.location.reload();
-              }}>+ New</button>
-            </div>
-          </div>
-        );
-      })}
-      {groups.length === 0 && (
-        <div className="text-sm text-set-dim p-4">Add a <b>select</b> column with options to use the board view.</div>
-      )}
-    </div>
-  );
-}
-
-function CalendarView({ columns, rows, viewConfig, setCell, dbId }: any) {
-  const dateCol = columns.find((c: Column) => c.id === viewConfig.dateColumn) ?? columns.find((c: Column) => c.type === 'date');
-  const [cursor, setCursor] = useState(() => {
-    const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth(), 1);
-  });
-  const year = cursor.getFullYear();
-  const month = cursor.getMonth();
-  const first = new Date(year, month, 1);
-  const startPad = (first.getDay() + 6) % 7; // Monday first
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const cells: (number | null)[] = [...Array(startPad).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
-  const rowsForDay = (day: number) =>
-    rows.filter((r: any) => {
-      const v = dateCol ? r.cells?.[dateCol.id] : null;
-      return v && new Date(v).toDateString() === new Date(year, month, day).toDateString();
+  function clear(key: string) {
+    setWrites(old => {
+      const next = { ...old };
+      delete next[key];
+      return next;
     });
+  }
 
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-3">
-        <button className="set-btn-ghost" onClick={() => setCursor(new Date(year, month - 1, 1))}></button>
-        <div className="font-semibold text-white">{cursor.toLocaleString('en', { month: 'long', year: 'numeric' })}</div>
-        <button className="set-btn-ghost" onClick={() => setCursor(new Date(year, month + 1, 1))}></button>
-      </div>
-      <div className="grid grid-cols-7 gap-1 text-xs text-set-dim mb-1">
-        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="text-center">{d}</div>)}
-      </div>
-      <div className="grid grid-cols-7 gap-1">
-        {cells.map((day, i) => (
-          <div key={i} className="min-h-24 set-card p-1.5 border-set-border/60">
-            {day && (
-              <>
-                <div className={`text-xs mb-1 ${new Date().toDateString() === new Date(year, month, day).toDateString() ? 'text-set-accent font-bold' : 'text-set-dim'}`}>{day}</div>
-                <div className="space-y-1">
-                  {rowsForDay(day).map((r: any) => (
-                    <div key={r.id} className="bg-set-accent/15 text-blue-200 text-[11px] rounded px-1.5 py-0.5 truncate" title={r.page_title ?? ''}>
-                      {r.page_title ?? r.cells?.title ?? 'Untitled'}
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        ))}
+  async function change(edit: Change) {
+    const { row, column, value } = edit;
+    const key = fieldKey(row, column);
+    if (!access.rows || (writes[key] && !writes[key].failed)) return;
+    setWrites(old => ({ ...old, [key]: { row, column, value } }));
+    try {
+      await api.patch('/rows/' + row.id, { cells: { [column.id]: value } });
+      update(previous => ({ ...previous, rows: previous.rows.map(item => item.id === row.id
+        ? { ...item, cells: { ...item.cells, [column.id]: value } } : item) }));
+      clear(key);
+    } catch {
+      setWrites(old => ({ ...old, [key]: { ...edit, failed: true } }));
+    }
+  }
+
+  function refresh() { reload(); databases.reload(); }
+  function open(next: NonNullable<typeof tool>) {
+    setProblem('');
+    setTitle(next === 'rename' ? db!.name : '');
+    setTool(next);
+  }
+  async function run(type?: View['type']) {
+    if (busy) return;
+    setBusy(true);
+    setProblem('');
+    try {
+      if (tool === 'newView' && type && access.views) {
+        const { view } = await api.post(url + '/views', { name: views[type].label, type,
+          config: type === 'kanban' ? { groupBy: columns.find(c => c.type === 'select')?.id }
+            : type === 'calendar' ? { dateColumn: columns.find(c => c.type === 'date')?.id } : {},
+        });
+        selectView(view.id);
+      } else if (tool === 'fill' && access.fill) {
+        const { created } = await api.post(url + '/autofill', { count: Number(count), hint: hint.trim() || undefined });
+        toast('Added ' + created + (created === 1 ? ' row' : ' rows'), 'ok');
+        setFilter('');
+      } else if (tool === 'rename' && access.database && title.trim()) {
+        await api.patch(url, { name: title.trim() });
+      } else if (tool === 'column' && access.database && title.trim()) {
+        const options = Array.from(new Set(choices.split(',').map(v => v.trim()).filter(Boolean))).map(value => ({ value }));
+        const optionField = kind === 'select' || kind === 'multiSelect';
+        if (optionField && !options.length) { setProblem('Enter at least one option.'); return; }
+        if (columns.some(c => c.name.toLocaleLowerCase() === title.trim().toLocaleLowerCase())) {
+          setProblem('A column has this name. Choose another.'); return;
+        }
+        await api.patch(url, { addColumn: { id: uuid(), name: title.trim(), type: kind, config: optionField ? { options } : undefined } });
+        setChoices('');
+        setKind('text');
+      }
+      setTool(undefined);
+    } catch {
+      setProblem(tool === 'fill' ? 'Couldn’t confirm the new rows. Check the table and AI settings before trying again.'
+        : 'Couldn’t confirm the change. Check this database before trying again.');
+    } finally { refresh(); setBusy(false); }
+  }
+
+  return <div className="set-view db-workspace !max-w-[86rem]">
+    <header className="mb-4 flex flex-wrap items-center gap-2">
+      <h1 className="set-display mr-auto min-w-0 break-words text-[2rem] sm:text-[2.625rem]">{db.icon && db.icon + ' '}{db.name}</h1>
+      {(access.database || access.fill || (access.views && !!available.length)) &&
+        <button aria-label="Database tools" title="Database tools" aria-controls="database-tools" aria-expanded={tools}
+          className="set-btn-ghost grid size-11 place-items-center" onClick={() => setTools(v => !v)}><MoreHorizontal size={19} aria-hidden /></button>}
+      {access.rows && <button type="button" aria-haspopup="dialog" className="set-btn-primary inline-flex min-h-11 items-center gap-1.5"
+        onClick={e => { e.currentTarget.focus(); setDraft({}); }}><Plus size={16} aria-hidden /> New row</button>}
+    </header>
+    <div hidden={!tools} id="database-tools">
+      <div className="mb-3 flex flex-wrap items-center gap-x-2 border-y border-set-border py-1">
+        {access.database && <>
+          <button type="button" className="set-btn-ghost inline-flex min-h-11 items-center gap-2" onClick={() => open('rename')}><Pencil size={15} aria-hidden /> Rename</button>
+          <button type="button" className="set-btn-ghost inline-flex min-h-11 items-center gap-2" onClick={() => open('column')}><Plus size={15} aria-hidden /> Add column</button>
+        </>}
+        {access.views && available.length > 0 && <button type="button" className="set-btn-ghost inline-flex min-h-11 items-center gap-2"
+          onClick={() => open('newView')}><Plus size={15} aria-hidden /> Add view</button>}
+        {access.fill && <button type="button" className="set-btn-ghost inline-flex min-h-11 items-center gap-2"
+          onClick={() => open('fill')}><Sparkles size={15} aria-hidden /> Auto-fill</button>}
       </div>
     </div>
-  );
-}
-
-function GalleryView({ rows, spaceId, removeRow }: any) {
-  const navigate = useNavigate();
-  return (
-    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
-      {rows.map((r: any) => (
-        <div key={r.id} className="set-card overflow-hidden group hover:border-set-accent/40 transition-colors">
-          <div className="h-24 bg-gradient-to-br from-set-panel2 to-[#1c2130] flex items-center justify-center text-3xl cursor-pointer"
-            onClick={() => r.page_id && navigate(`/app/space/${spaceId}/page/${r.page_id}`)}>
-            {r.cells?.icon ?? ''}
-          </div>
-          <div className="p-2.5">
-            <div className="text-sm text-white truncate">{r.page_title ?? r.cells?.title ?? 'Untitled'}</div>
-            <div className="text-xs text-set-dim truncate mt-0.5">{Object.entries(r.cells ?? {}).filter(([k, v]) => k !== 'title' && v).slice(0, 2).map(([k, v]) => `${v}`).join(' · ')}</div>
-            <button className="opacity-0 group-hover:opacity-100 text-set-dim hover:text-red-400 text-xs mt-1" onClick={() => removeRow(r.id)}>delete</button>
-          </div>
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 flex-wrap gap-1" role="group" aria-label="Database views">
+        {data.views.map(view => {
+          const Icon = views[view.type].icon;
+          return <button key={view.id} type="button" className="set-format-button relative inline-flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-2 text-sm font-medium text-set-dim aria-pressed:text-set-accent sm:px-3"
+            aria-pressed={current?.id === view.id} onClick={() => selectView(view.id)}>
+            <Icon size={15} aria-hidden className="shrink-0 max-md:hidden" />
+            <span className="break-words">{view.name}</span>
+          </button>;
+        })}
+      </div>
+      {data.rows.length > 0 && <div className="flex min-w-0 flex-1 basis-48 md:max-w-72">
+        <ListFilter label="Filter rows" value={filter} change={setFilter} />
+      </div>}
+    </div>
+    {error && <p className="mb-2 text-sm text-set-err" role="alert">Couldn’t refresh this database.{' '}
+      <button className="min-h-11 underline" onClick={reload}>Retry</button></p>}
+    {active && <span className="sr-only" role="status">Saving changes…</span>}
+    {failed.map(edit => {
+      const key = fieldKey(edit.row, edit.column);
+      return <div role="alert" key={key} className="mb-2 flex flex-wrap items-center gap-x-3 text-sm">
+        <span className="break-words text-set-err">Couldn’t save {edit.column.name} for “{rowTitle(edit.row, columns)}”.</span>
+        {access.rows && <button className="min-h-11 font-medium underline" onClick={() => change(edit)}>Retry save</button>}
+        <button className="min-h-11 underline" onClick={() => { clear(key); reload(); }}>Discard change</button>
+      </div>;
+    })}
+    {!rows.length && query ? <p role="status" className="border-t border-set-border py-6 text-set-dim">No matching rows.</p>
+      : !rows.length && current?.type !== 'calendar' && current?.type !== 'kanban'
+        ? <p className="border-t border-set-border py-6 text-set-dim">No rows yet.</p>
+        : <Render columns={columns} rows={rows} spaceId={spaceId} view={current} editable={access.rows}
+            pending={(row, col) => !!writes[fieldKey(row, col)]} open={setDraft} change={change} />}
+    {draft && <RowDialog columns={columns} spaceId={spaceId} dbId={dbId} draft={draft} close={() => setDraft(undefined)}
+      editable={access.rows} linkPage={access.pages} refresh={refresh} />}
+    {tool && <WorkspaceDialog title={{ newView: 'Add view', column: 'Add column', rename: 'Rename database', fill: 'Auto-fill with AI' }[tool]}
+      close={() => setTool(undefined)} busy={busy}>
+      {tool === 'newView' ? available.map(type => {
+        const { label, icon: Icon } = views[type];
+        return <button type="button" key={type} className="set-btn-ghost flex min-h-11 w-full items-center gap-2" disabled={busy}
+          onClick={() => run(type)}><Icon size={16} aria-hidden />{label}</button>;
+      }) : <form onSubmit={e => { e.preventDefault(); void run(); }} className="space-y-3 text-sm">
+        {tool === 'fill' ? <>
+          <p className="leading-relaxed text-set-dim">SET sends column names, sample rows and your instructions to the workspace AI provider. Charges may apply.</p>
+          <label className="block font-medium">Rows
+            <input className="set-input mt-1 min-h-11" type="number" min={1} max={25} required disabled={busy}
+              value={count} onChange={e => setCount(e.target.value)} />
+          </label>
+          <label className="block font-medium">Instructions (optional)
+            <input className="set-input mt-1 min-h-11" value={hint} disabled={busy} maxLength={500} onChange={e => setHint(e.target.value)} />
+          </label>
+        </> : <>
+          <label className="block font-medium">{tool === 'rename' ? 'Database name' : 'Column name'}
+            <input className="set-input mt-1 min-h-11" required data-initial-focus disabled={busy} value={title} onChange={e => setTitle(e.target.value)}/>
+          </label>
+          {tool === 'column' && <>
+            <label className="block font-medium">Type
+              <select className="set-input mt-1 min-h-11" disabled={busy} value={kind} onChange={e => setKind(e.target.value as Column['type'])}>
+                {Object.entries({ text: 'Text', select: 'Select', multiSelect: 'Multiple select', date: 'Date', number: 'Number', checkbox: 'Checkbox', url: 'URL', person: 'Person' })
+                  .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            {(kind === 'select' || kind === 'multiSelect') && <label className="block font-medium">Options, separated by commas
+              <input className="set-input mt-1 min-h-11" required disabled={busy} value={choices} onChange={e => setChoices(e.target.value)} />
+            </label>}
+          </>}
+        </>}
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className="set-btn-ghost min-h-11" disabled={busy} onClick={() => setTool(undefined)}>Cancel</button>
+          <button className="set-btn-primary min-h-11" disabled={busy || (tool !== 'fill' && !title.trim())}>
+            {busy ? (tool === 'fill' ? 'Generating…' : 'Saving…') : tool === 'fill' ? 'Generate rows' : tool === 'rename' ? 'Save name' : 'Add column'}
+          </button>
         </div>
-      ))}
-      {rows.length === 0 && <div className="text-sm text-set-dim">No rows yet.</div>}
-    </div>
-  );
+      </form>}
+      {problem && <p role="alert" className="mt-3 text-sm text-set-err">{problem}</p>}
+    </WorkspaceDialog>}
+  </div>;
 }

@@ -16,7 +16,8 @@ missing = '30000000-0000-4000-8000-000000000003'
 pages = [{'id': intro, 'title': 'Orientation'}, {'id': lab, 'title': 'Lab checklist'}]
 path = {
     'id': course, 'space_id': space, 'title': 'First week',
-    'items': [{'pageId': intro, 'note': 'Read before your first shift.'}, {'pageId': missing},
+    'items': [{'pageId': intro, 'note': 'Read before your first shift.',
+               'recall': {'question': 'When?', 'answer': 'Before your first shift.'}}, {'pageId': missing},
               {'pageId': lab}, {'pageId': intro, 'note': 'Review the introduction.'}],
 }
 plain = f'{base}/app/space/{space}/page/{intro}'
@@ -198,6 +199,8 @@ def exercise(browser, role, width):
     expect(mark).to_be_disabled()
     expect(bar.get_by_role('status')).to_have_text('Saving progress…')
     next_link = bar.get_by_role('link', name='Next lesson Lab checklist')
+    practice = bar.get_by_role('link', name='Practice this path', exact=True)
+    expect(practice).to_have_count(0)
     expect(next_link).to_have_count(0)
     expect(meter).to_have_attribute('aria-valuenow', '0')
     waiting.pop().fulfill(status=503, json={'error': 'Offline'})
@@ -216,6 +219,7 @@ def exercise(browser, role, width):
     expect(meter).to_have_attribute('aria-valuenow', '1')
     assert meter.evaluate("el => !el.getAnimations({subtree: true}).length")
     expect(next_link).to_have_attribute('href', f'/app/space/{space}/page/{lab}?path={course}&step=2')
+    expect(practice).to_have_attribute('href', f'/app/space/{space}/practice?path={course}')
     expect(next_link.locator('svg[role=img]')).to_have_count(1 if role == 'viewer' else 0)
     assert not task_reads, 'Do not refresh all assignments for an intermediate step'
 

@@ -415,7 +415,7 @@ This snapshot covers all 223 names in the self-hosted registry. Cloud editions, 
 | `replace_page_markdown` | W | Replace page Markdown | `id`, `body` |
 | `trash_page` | W | Move a page to trash | `id` |
 | `list_trashed_pages` | R | List pages in trash | — |
-| `restore_trashed_page` | W | Restore a page from trash | `id` |
+| `restore_trashed_page` | W | Restore a page from trash | `id`, optional `body.keepParent` |
 | `get_daily_note` | W | Open or create the daily note | — |
 | `get_page_graph` | R | Read the workspace page graph | — |
 | `get_page_block` | R | Read a referenced page block | `blockId` |
@@ -487,6 +487,7 @@ This snapshot covers all 223 names in the self-hosted registry. Cloud editions, 
 | `delete_notebook` | W | Delete a notebook and all its sources | `id` |
 | `get_source` | R | Read notebook source text and metadata | `id` |
 | `delete_source` | W | Delete a notebook source and its chunks | `id` |
+| `retry_source_index` | W | Retry indexing a failed notebook source | `id` |
 | `list_source_chunks` | R | Read indexed chunks of a source | `id` |
 | `update_source_chunk` | W | Correct an indexed chunk | `chunkId`, `body` |
 | `reembed_source_chunk` | W | Rebuild the search embedding for a chunk | `chunkId` |

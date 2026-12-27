@@ -3,7 +3,7 @@ import { ResearchEvidence, sourceUrl, useResearchRun } from '../components/Resea
 import { useParams, Link } from 'react-router-dom';
 import { marked } from 'marked';
 import { api } from '../lib/api';
-import { ArrowLeft, Printer, BookOpen } from 'lucide-react';
+import { ArrowLeft, Printer } from 'lucide-react';
 
 /**
  * Formatted paper view for a deep-research report: title block, abstract
@@ -14,7 +14,7 @@ import { ArrowLeft, Printer, BookOpen } from 'lucide-react';
 
 // Keep document structure, text and safe links. Images may only reference this
 // run's authenticated assets and never load straight from imported HTML.
-function render(text:string,id:string) {
+function render(text:string,id:string,hasEvidence:boolean) {
   const template=document.createElement('template');
   template.innerHTML=marked.parse(text,{async:false}) as string;
   for (const node of template.content.querySelectorAll('*')) {
@@ -33,7 +33,8 @@ function render(text:string,id:string) {
     if (tag==='sup') {
       node.className='cite';
       const jump=document.createElement('a');
-      jump.textContent=node.textContent; jump.href='#research-evidence'; jump.title='Check source passages';
+      jump.textContent=node.textContent; jump.href=hasEvidence?'#research-evidence':'#research-references';
+      jump.title=hasEvidence?'Check source passages':'Check references';
       node.replaceChildren(jump);
     }
     if (tag==='img') {
@@ -48,7 +49,7 @@ function render(text:string,id:string) {
 
 export default function PaperView() {
   const { spaceId, runId } = useParams();
-  const {run,error}=useResearchRun(runId);
+  const {run,error,retry}=useResearchRun(runId);
   const body=useRef<HTMLDivElement>(null);
   const paper=useMemo(()=>buildPaper(run),[run?.id,run?.report_md,run?.revision]);
 
@@ -66,20 +67,19 @@ export default function PaperView() {
     return ()=>{closed=true;urls.forEach(url=>URL.revokeObjectURL(url));};
   },[paper]);
 
-  if (error) return (
-    <div className="p-8 text-set-dim">
-      <p className="text-red-300 text-sm mb-2">Couldn&apos;t load this paper — {error}.</p>
-      <div className="flex gap-2">
-        <button className="set-btn text-xs" onClick={() => location.reload()}>Retry</button>
-        <Link className="set-btn-ghost text-xs underline underline-offset-2" to={`/app/space/${spaceId}/research/${runId}`}>back to the run</Link>
+  if (!run && !error) return <p role="status" className="set-view text-set-dim">Loading paper…</p>;
+  if (error || run?.changed || !run?.report_md) return (
+    <div className="set-view">
+      <p role={error || run?.changed ? 'alert' : 'status'} className="mb-4">
+        {error || (run?.changed ? 'A source changed or was removed. Run the research again before using the report.' : 'No report yet.')}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {error && <button className="set-btn min-h-11" onClick={retry}>Retry</button>}
+        <Link className="set-btn-ghost inline-flex min-h-11 items-center underline underline-offset-2"
+          to={`/app/space/${spaceId}/research` + (run?.changed || error ? '' : '/' + runId)}>
+          {run?.changed || error ? 'Deep research' : 'View research run'}
+        </Link>
       </div>
-    </div>
-  );
-  if (!run) return <div className="p-8 text-set-dim">Loading paper…</div>;
-  if (run.changed) return <p className="p-8 text-set-dim" role="alert">A source changed or was removed. Run the research again before using the report.</p>;
-  if (!run.report_md) return (
-    <div className="p-8 text-set-dim">
-      No report yet — <Link className="underline" to={`/app/space/${spaceId}/research/${runId}`}>view the run</Link>.
     </div>
   );
 
@@ -88,35 +88,35 @@ export default function PaperView() {
       {/* Screen chrome (hidden on print) */}
       <div className="print:hidden sticky top-0 z-10 bg-set-panel/95 backdrop-blur border-b border-set-border">
         <div className="max-w-3xl mx-auto px-4 py-2.5 flex items-center gap-3">
-          <Link to={`/app/space/${spaceId}/research/${runId}`} className="set-btn-ghost text-xs flex items-center gap-1">
-            <ArrowLeft size={13} /> Run
+          <Link to={`/app/space/${spaceId}/research/${runId}`} className="set-btn-ghost min-h-11 text-sm flex items-center gap-1">
+            <ArrowLeft size={15} /> Research
           </Link>
-          <span className="set-mono set-mono-dim flex-1 truncate">
-            {paper.wordCount} words · {run.source_count} sources · {run.style}
+          <span className="set-mono set-mono-dim flex-1 text-center">
+            <span className="hidden sm:inline">{paper.wordCount.toLocaleString()} words · {run.source_count} {run.source_count === 1 ? 'source' : 'sources'} · {run.style}</span>
           </span>
-          <button className="set-btn text-xs flex items-center gap-1" onClick={() => window.print()}>
-            <Printer size={12} /> PDF
+          <button className="set-btn min-h-11 text-sm flex items-center gap-1.5" onClick={() => window.print()}>
+            <Printer size={15} /> Print / PDF
           </button>
         </div>
       </div>
 
-      <article className="paper-body max-w-3xl mx-auto px-6 py-10 sm:py-14">
+      <article className="paper-body max-w-3xl mx-auto px-4 py-6 sm:px-6 sm:py-12 [overflow-wrap:anywhere]">
         {/* Title block */}
         <header className="border-b border-set-border pb-6 mb-8">
           <div className="set-mono set-mono-dim mb-3">
-            SET Deep Research · {new Date(run.created_at).toLocaleDateString()} · {paper.duration}
+            SET Deep Research · {new Date(run.created_at).toLocaleDateString()}{paper.duration && ' · ' + paper.duration}
           </div>
           <h1 className="set-display text-3xl sm:text-[2.625rem] break-words">
             {paper.title}
           </h1>
-          <p className="mt-3 text-sm text-set-dim leading-relaxed italic">{run.question}</p>
+          {run.question !== paper.title && <p className="mt-3 text-base text-set-dim leading-relaxed italic">{run.question}</p>}
         </header>
 
         {/* Abstract */}
         {paper.abstract && (
           <section className="mb-8">
             <div className="set-mono set-mono-dim mb-2">Abstract</div>
-            <div className="text-sm text-set-text/90 leading-relaxed border-l-2 border-set-accent/50 pl-4" dangerouslySetInnerHTML={{ __html: paper.abstract }} />
+            <div className="text-base leading-relaxed border-l-2 border-set-accent/50 pl-4" dangerouslySetInnerHTML={{ __html: paper.abstract }} />
           </section>
         )}
 
@@ -126,14 +126,14 @@ export default function PaperView() {
         {run.revision && <ResearchEvidence key={run.revision} id={run.id} revision={run.revision}/>}
         {/* References */}
         {paper.references.length > 0 && (
-          <section className="mt-10 pt-6 border-t border-set-border">
-            <div className="set-mono set-mono-dim mb-3">References</div>
+          <section id="research-references" className="mt-10 scroll-mt-20 pt-6 border-t border-set-border">
+            <h2 className="font-semibold text-lg mb-3">References</h2>
             <ol className="space-y-1.5">
               {paper.references.map((ref: any, i: number) => (
-                <li key={i} className="text-xs text-set-dim leading-relaxed flex gap-2">
+                <li key={i} className="text-sm text-set-dim leading-relaxed flex gap-2">
                   <span className="set-mono-num text-set-accent/80 shrink-0">[{ref.ordinal}]</span>
                   <span className="min-w-0">
-                    <a href={sourceUrl(ref.uri)} target="_blank" rel="noreferrer" className="text-set-text/80 hover:text-set-accent break-all">
+                    <a href={sourceUrl(ref.uri)} target="_blank" rel="noreferrer" className="text-set-text hover:text-set-accent underline underline-offset-2">
                       {ref.name || ref.uri}
                     </a>
                   </span>
@@ -143,9 +143,6 @@ export default function PaperView() {
           </section>
         )}
 
-        <footer className="mt-10 pt-4 border-t border-set-border/60 text-[10px] text-set-dim/60 set-mono">
-          Generated by SET deep research · {run.source_count} sources · {run.style} style · {paper.wordCount} words
-        </footer>
       </article>
     </div>
   );
@@ -175,46 +172,32 @@ function buildPaper(run: any) {
       buf.push(lines[i]);
     }
     abstract = buf.join('\n').trim();
+    lines.splice(tldrIdx, buf.length + 1);
   }
 
-  // references: map [S#] indices to the run's sources in order
+  // Remap the abstract and body together so every visible citation uses the same numbering.
   const sources = (run.sources ?? []).filter(Boolean);
+  const ordinals = new Set(sources.map((source: { ordinal: number }) => source.ordinal));
   const used = new Set<number>();
-  const bodyMd = mdText.replace(/\[S(\d+)\]/g, (_m, n) => {
-    const idx = parseInt(n, 10) - 1;
-    if (sources.some((s:any)=>s.ordinal===idx+1)) {
-      used.add(idx);
-      return `<sup class="cite">[${idx + 1}]</sup>`;
-    }
-    return '[S' + n + ' missing]';
-  });
-
-  // strip the TL;DR block from body (it's the abstract now)
-  let body = bodyMd;
-  if (tldrIdx >= 0) {
-    const before = lines.slice(0, tldrIdx);
-    let end = lines.length;
-    for (let i = tldrIdx + 1; i < lines.length; i++) {
-      if (/^##\s/.test(lines[i])) { end = i; break; }
-    }
-    body = [...before, ...lines.slice(end)].join('\n').replace(/^#\s+.+$/m, '').trim();
-    // re-apply citation remap for this path
-    body = body.replace(/\[S(\d+)\]/g, (_m, n) => {
-      const idx = parseInt(n, 10) - 1;
-      return sources.some((s:any)=>s.ordinal===idx+1) ? `<sup class="cite">[${idx + 1}]</sup>` : '[S' + n + ' missing]';
-    });
+  function section(markdown: string) {
+    return render(markdown.replace(/\[S(\d+)\]/g, (_, n) => {
+      const ordinal = Number(n);
+      if (!ordinals.has(ordinal)) return '[S' + n + ' missing]';
+      used.add(ordinal);
+      return '<sup>[' + ordinal + ']</sup>';
+    }), run.id, !!run.revision);
   }
-
-  // references list: sources actually cited (or all, if few)
-  const references = sources.filter((s:any)=>!used.size || used.has(s.ordinal-1));
+  const summary = section(abstract);
+  const body = section(lines.join('\n'));
+  const references = sources.filter((source: { ordinal: number }) => !used.size || used.has(source.ordinal));
 
   const wordCount = mdText.split(/\s+/).filter(Boolean).length;
   const mins = run.progress?.pages_budget ? `${run.progress.pages_visited ?? 0} pages read` : '';
 
   return {
     title,
-    abstract: abstract ? render(abstract,run.id) : '',
-    body: render(body,run.id),
+    abstract: summary,
+    body,
     references,
     wordCount,
     duration: mins,

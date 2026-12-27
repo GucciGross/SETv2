@@ -5,6 +5,7 @@ Use only a fresh disposable loopback stack from the [contributor guide](../../..
 ```sh
 export SET_DISPOSABLE_TEST=1 SET_TEST_PORT=24694
 curl -fsS "http://127.0.0.1:$SET_TEST_PORT/api/ready"
+python3 -B scripts/qa/knowledge/workspace.py
 python3 -B scripts/qa/knowledge/history.py
 python3 -B scripts/qa/knowledge/merges.py
 ```

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from './api';
+import { api, ApiError } from './api';
 
 interface Snapshot<T> {
   key: string;
@@ -9,7 +9,7 @@ interface Snapshot<T> {
 }
 
 /** Route-scoped reads. Hide the previous workspace immediately on navigation.
- * A failed refresh keeps the last confirmed data visible with a retry. */
+ * Transient failures keep the last confirmed data. A denial clears it. */
 export function useApiResource<T>(url: string | null, post?: Record<string, unknown>) {
   // Read-only searches can keep sensitive terms out of URLs. Treat a new
   // request body like a new route, including abort and stale-response guards.
@@ -35,7 +35,8 @@ export function useApiResource<T>(url: string | null, post?: Record<string, unkn
     read.then(data => {
       if (!signal.aborted) setSnapshot({ key, data, loading: false });
     }).catch(error => {
-      if (!signal.aborted) setSnapshot(s => ({ key, data: s?.data, loading: false, error }));
+      const denied = error instanceof ApiError && [401, 403, 404].includes(error.status);
+      if (!signal.aborted) setSnapshot(s => ({ key, data: denied ? undefined : s?.data, loading: false, error }));
     });
     return () => controller.abort();
   }, [url, key, body, revision]);

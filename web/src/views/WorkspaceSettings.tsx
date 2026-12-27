@@ -22,7 +22,7 @@ import Mascot from '../components/Mascot';
 import { activeBot } from '../lib/botLooks';
 import { customizeBot } from '../components/BotCustomizer';
 import { toast } from '../components/Toast';
-import { applyTheme, saveThemePreference, currentTheme, type Theme } from '../lib/theme';
+import { THEME_CHANGED, saveThemePreference, currentTheme, type Theme } from '../lib/theme';
 import McpSettings from '../components/McpSettings';
 import SkillsSettings from '../components/SkillsSettings';
 import LocalGameBuilder from '../components/LocalGameBuilder';
@@ -153,7 +153,8 @@ export default function SettingsView() {
           </div>
           {tab === 'surfaces' && <SurfacesTab spaceId={spaceId!} />}
           {tab === 'appearance' && <AppearanceTab />}
-          {tab === 'skills' && <SkillsSettings />}
+          {tab === 'skills' && <SkillsSettings key={settingsKey} spaceId={spaceId!}
+            canEdit={owner || currentSpace?.role === 'editor' || !!grants?.includes('skills')} />}
           {tab === 'mcp' && <McpSettings />}
           {tab === 'channels' && <ChannelsTab key={spaceId} spaceId={spaceId!} canLinkDm={owner || !!grants?.includes('slackWorkspace')} />}
           {tab === 'mascot' && <MascotTab />}
@@ -316,27 +317,33 @@ function MascotTab() {
 
 /** Light/dark toggle — device-instant, persisted to the account. */
 function AppearanceTab() {
-  const [theme, setTheme] = useState<Theme>(currentTheme());
+  const [theme, setTheme] = useState(currentTheme);
+  const [sync, setSync] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  useEffect(() => {
+    const refresh = () => setTheme(currentTheme());
+    window.addEventListener(THEME_CHANGED, refresh);
+    refresh();
+    return () => window.removeEventListener(THEME_CHANGED, refresh);
+  }, []);
 
-  const pick = (t: Theme) => {
-    setTheme(t);
-    applyTheme(t);
-    saveThemePreference(t);
-    toast(`${t[0].toUpperCase()+t.slice(1)} theme on`, 'ok');
-  };
+  async function pick(t: Theme) {
+    if (sync === 'saving') return;
+    setSync('saving');
+    const saved = await saveThemePreference(t).catch(() => false);
+    setSync(saved ? 'saved' : 'failed');
+  }
 
   return (
     <div>
-      <p className="text-sm text-set-dim mb-4">The choice follows your account across devices.</p>
       <div className="grid grid-cols-3 gap-2 max-w-lg">
         {([
-          { id: 'system', label: 'System', swatch: 'bg-set-bg text-set-text', accent: 'bg-set-accent' },
+          { id: 'system', label: 'System', swatch: 'bg-[#f6f7f9] text-[#1c1e22] [@media(prefers-color-scheme:dark)]:bg-[#121316] [@media(prefers-color-scheme:dark)]:text-[#f7f7f9]', accent: 'bg-[#ad3912] [@media(prefers-color-scheme:dark)]:bg-[#ff9c64]' },
           { id: 'dark', label: 'Dark', swatch: 'bg-[#121316] text-[#f7f7f9]', accent: 'bg-[#ff9c64]' },
           { id: 'light', label: 'Light', swatch: 'bg-[#f6f7f9] text-[#1c1e22]', accent: 'bg-[#ad3912]' },
         ] as const).map((opt) => (
           <button
             key={opt.id}
-            onClick={() => pick(opt.id)} aria-pressed={theme === opt.id}
+            type="button" aria-disabled={sync === 'saving'} onClick={() => pick(opt.id)} aria-pressed={theme === opt.id}
             className={`set-card p-2.5 text-left sm:p-3 ${theme === opt.id ? 'ring-2 ring-set-accent' : 'hover:border-set-accent/40'}`}
           >
             <div aria-hidden className={'mb-3 rounded-md border border-set-border px-1 sm:px-4 py-6 ' + opt.swatch}>
@@ -352,6 +359,12 @@ function AppearanceTab() {
           </button>
         ))}
       </div>
+      {sync === 'failed' ? <p role="alert" className="mt-3 text-sm text-set-err">
+        Theme applied here. Couldn’t sync it to your account.{' '}
+        <button type="button" className="min-h-11 underline underline-offset-2" onClick={() => pick(theme)}>Retry</button>
+      </p> : <p role="status" className="mt-4 text-sm text-set-dim">
+        {sync === 'saving' ? 'Saving theme…' : sync === 'saved' ? 'Theme saved to your account.' : 'The choice follows your account across devices.'}
+      </p>}
     </div>
   );
 }

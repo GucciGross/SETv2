@@ -143,10 +143,19 @@ def exercise(browser, width):
       writeText: async text => { if (window.deny) throw Error(); window.copied = text; }
     }});""")
     page.goto(fixture, wait_until='domcontentloaded')
-    expect(page.get_by_role('link', name='Resume Shift handover')).to_have_attribute('href', lesson, timeout=50000)
+    resume = page.get_by_role('link', name='Resume Shift handover')
+    expect(resume).to_have_attribute('href', lesson, timeout=50000)
     expect(page.get_by_text('Duplicate lesson')).to_have_count(0)
-    expect(page.get_by_role('link', name='Resume Shift handover')).to_have_text('Resume')
+    expect(resume).to_have_text('Resume')
     expect(page.get_by_role('region', name='Next required task').get_by_text('Shift handover', exact=True)).to_be_visible()
+    page.keyboard.press('Tab')
+    expect(button('Skip to content')).to_be_focused()
+    page.keyboard.press('Enter')
+    for _ in range(8):
+        page.keyboard.press('Tab')
+        if resume.evaluate('el => el === document.activeElement'):
+            break
+    expect(resume).to_be_focused()
     assert not calls and not home_briefs
     state.update(viewerBrief=True, denyBrief=True)
     show = button('Task brief')

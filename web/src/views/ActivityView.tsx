@@ -1,14 +1,19 @@
-import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Fragment, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
 import MergeReview from '../components/MergeReview';
 import { AgentReview } from '../components/RevisionComparison';
+import { useApiResource } from '../lib/useApiResource';
 import { api } from '../lib/api';
 import {
-  Activity as ActivityIcon, FileText, MessageSquare, Users, BookOpen, Boxes, GraduationCap, UserPlus,
+  Activity as ActivityIcon, FileText, MessageSquare, BookOpen, Boxes, GraduationCap, UserPlus,
   Share2, Ban, Scissors, Download, ClipboardList, RotateCcw, Shield, Copy, Coins,
 } from 'lucide-react';
 
-const ICONS: Record<string, any> = {
+type ActivityItem = {
+  id: string; type: string; created_at: string; actor_name: string; payload: Record<string, any>;
+};
+
+const ICONS: Record<string, typeof ActivityIcon> = {
   page_created: FileText,
   page_updated: FileText,
   agent_edit: FileText,
@@ -55,7 +60,7 @@ const FILTERS: [string, string][] = [
   ['gradebook_exported', 'Gradebook exports'],
 ];
 
-function describe(a: any): string {
+function describe(a: ActivityItem): string {
   const p = a.payload ?? {};
   switch (a.type) {
     case 'training_imported': return `imported a learning path with ${p.lessons} ${p.lessons === 1 ? 'lesson' : 'lessons'}`;
@@ -65,8 +70,8 @@ function describe(a: any): string {
     case 'page_updated': return `updated "${p.title}"`;
     case 'page_restored': return `restored an older version of "${p.title ?? 'a page'}"`;
     case 'comment': return `commented on "${p.pageTitle}"`;
-    case 'assigned': return `assigned ${p.assignees} member(s) to "${p.title}"${p.dueDate ? ` (due ${String(p.dueDate).slice(0, 10)})` : ''}`;
-    case 'source_added': return `added ${p.count} source(s) to a notebook${p.names?.length ? `: ${p.names.join(', ')}` : ''}`;
+    case 'assigned': return `assigned ${p.assignees} member${p.assignees === 1 ? '' : 's'} to "${p.title}"${p.dueDate ? ` (due ${String(p.dueDate).slice(0, 10)})` : ''}`;
+    case 'source_added': return `added ${p.count} source${p.count === 1 ? '' : 's'} to a notebook${p.names?.length ? `: ${p.names.join(', ')}` : ''}`;
     case 'member_joined': return `invited ${p.email} as ${p.role}`;
     case 'member_suspended': return 'suspended ' + (p.email ?? p.userId);
     case 'member_restored': return 'restored access for ' + (p.email ?? p.userId);
@@ -88,73 +93,86 @@ function describe(a: any): string {
     case 'roster_imported': return `imported a roster (${p.added} added, ${p.invited} invited, ${p.already ?? 0} already members)`;
     case 'credits_purchased': return `bought $${(p.amountCents / 100).toFixed(0)} of SET Cloud credit`;
     case 'credits_granted': return `granted $${(p.amountCents / 100).toFixed(2)} of SET Cloud credit`;
-    default: return a.type;
+    default: return a.type.replaceAll('_', ' ');
   }
 }
 
-/** Per-space activity feed + audit trail: who did what, when — filterable, exportable. */
 export default function ActivityView() {
   const { spaceId } = useParams();
-  const [items, setItems] = useState<any[] | null>(null);
-  const [refresh, setRefresh] = useState(0);
-  const [type, setType] = useState('');
+  return spaceId ? <Activity key={spaceId} spaceId={spaceId} /> : null;
+}
 
-  useEffect(() => {
-    if (!spaceId) return;
-    setItems(null);
-    api.get(`/spaces/${spaceId}/activity?limit=100${type ? `&type=${type}` : ''}`)
-      .then((r) => setItems(r.activities))
-      .catch(() => setItems([]));
-  }, [spaceId, type, refresh]);
+function Activity({ spaceId }: { spaceId: string }) {
+  const [params, setParams] = useSearchParams();
+  const type = FILTERS.find(([id]) => id === params.get('type'))?.[0] ?? '';
+  const [downloading, setDownloading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const path = '/spaces/' + spaceId + '/activity';
+  const { data, error, reload } = useApiResource<{ activities: ActivityItem[] }>(path + '?limit=100' + (type ? '&type=' + type : ''));
+  const items = data?.activities;
+  const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+  const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
 
-  const exportCsv = async () => {
-    if (!spaceId) return;
-    const res = await api.raw(`/spaces/${spaceId}/activity.csv`);
-    if (!res.ok) return alert('Export failed');
-    const blob = await res.blob();
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'activity.csv';
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
+  async function exportCsv() {
+    if (downloading) return;
+    setDownloading(true);
+    setFailed(false);
+    try {
+      const res = await api.raw(path + '.csv' + (type ? '?type=' + type : ''));
+      if (!res.ok) throw Error();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await res.blob());
+      a.download = type ? 'activity-' + type + '.csv' : 'activity.csv';
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch { setFailed(true); }
+    finally { setDownloading(false); }
+  }
 
-  return (
-    <div className="set-view !max-w-[64rem]">
-      <h1 className="set-display text-4xl sm:text-[2.625rem] mb-3">Activity</h1>
-      <p className="text-set-dim text-sm mb-4">Review changes by teammates and agents, or export the activity log.</p>
-      {spaceId && <MergeReview key={spaceId} spaceId={spaceId} onChange={() => setRefresh(v=>v+1)} />}
-      <div className="flex flex-wrap items-center gap-2 mb-6 border-y border-set-border py-3">
-        <select aria-label="Filter activity" className="set-input text-sm flex-1 min-w-36" value={type} onChange={(e) => setType(e.target.value)}>
-          {FILTERS.map(([id, label]) => (
-            <option key={id} value={id}>{label}</option>
-          ))}
-        </select>
-        <button className="set-btn text-sm flex items-center gap-1.5" onClick={exportCsv}>
-          <Download size={13} /> CSV
-        </button>
-      </div>
-      {!items && <p className="text-set-dim text-sm">Loading…</p>}
-      {items?.length === 0 && <p className="text-set-dim text-sm set-card p-4">No activity yet — start writing, commenting or assigning.</p>}
-      <div className="space-y-2">
-        {items?.map((a) => {
-          const Icon = ICONS[a.type] ?? ActivityIcon;
-          return (
-            <div key={a.id} className="set-card p-3 flex items-start gap-3">
-              <span className="w-7 h-7 rounded-full bg-set-panel2 border border-set-border flex items-center justify-center text-set-dim shrink-0">
-                <Icon size={13} />
-              </span>
-              <div className="flex-1 min-w-0">
-                <div className="text-sm">
-                  <span className="text-set-text font-medium">{a.payload?.agentName ? `${a.payload.agentName} (via ${a.actor_name})` : a.actor_name}</span> <span className="text-set-dim">{describe(a)}</span>
-                </div>
-                <div className="text-[11px] text-set-dim mt-0.5">{new Date(a.created_at).toLocaleString()}</div>
-                {a.type === 'agent_edit' && <AgentReview pageId={a.payload.pageId} versionId={a.payload.versionId} />}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+  return <div className="set-view !max-w-[64rem]">
+    <h1 className="set-display mb-5 text-4xl sm:text-[2.625rem]">Activity</h1>
+    <MergeReview spaceId={spaceId} onChange={reload} />
+    <div className="mb-4 flex flex-wrap items-center gap-2">
+      <select aria-label="Filter activity" className="set-input min-h-11 min-w-0 flex-1 text-sm sm:max-w-xs"
+        disabled={downloading} value={type} onChange={e => {
+          const next = new URLSearchParams(params);
+          if (e.target.value) next.set('type', e.target.value); else next.delete('type');
+          setFailed(false);
+          setParams(next, { replace: true });
+        }}>
+        {FILTERS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+      <button className="set-btn ml-auto inline-flex min-h-11 items-center gap-1.5 text-sm"
+        onClick={exportCsv} disabled={downloading} aria-label="Export CSV">
+        <Download size={15} aria-hidden />
+        {downloading ? 'Exporting…' : <span><span className="max-sm:sr-only">Export </span>CSV</span>}
+      </button>
     </div>
-  );
+    {failed && <p className="mb-2 text-sm text-set-err" role="alert">Couldn’t download the CSV. Try exporting again.</p>}
+    {error && <p className="text-sm text-set-err" role="alert">Couldn’t load activity.{' '}
+      <button className="min-h-11 underline" onClick={reload}>Retry</button></p>}
+    {!items && !error && <p className="py-4 text-sm text-set-dim" role="status">Loading activity…</p>}
+    {items?.length === 0 && !error && <p className="border-t border-set-border py-6 text-sm text-set-dim" role="status">
+      {type ? 'No events match this filter.' : 'No activity yet.'}
+    </p>}
+    {items?.map((item, index) => {
+      const Icon = ICONS[item.type] ?? ActivityIcon;
+      const when = new Date(item.created_at);
+      const day = date.format(when);
+      const agent = item.payload?.agentName;
+      return <Fragment key={item.id}>
+        {(!index || day !== date.format(new Date(items[index - 1].created_at))) &&
+          <h2 className="mt-6 border-b border-set-border pb-2 text-sm font-semibold">{day}</h2>}
+        <article className="flex items-start gap-3 border-b border-set-border/70 py-3 text-sm">
+          <Icon size={16} aria-hidden className="mt-0.5 shrink-0 text-set-dim" />
+          <div className="min-w-0 flex-1 break-words">
+            <p className="text-set-dim"><span className="font-medium text-set-text">{agent ? agent + ' (via ' + item.actor_name + ')' : item.actor_name}</span> {describe(item)}</p>
+            {item.type === 'agent_edit' && <AgentReview pageId={item.payload.pageId} versionId={item.payload.versionId} />}
+          </div>
+          <time dateTime={item.created_at} title={when.toLocaleString()} className="mt-0.5 shrink-0 text-xs tabular-nums text-set-dim">{time.format(when)}</time>
+        </article>
+      </Fragment>;
+    })}
+    {items?.length === 100 && <p className="py-4 text-sm text-set-dim">Showing the latest 100 events. Export up to 5,000 matching events as CSV.</p>}
+  </div>;
 }

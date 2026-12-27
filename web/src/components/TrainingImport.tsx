@@ -23,6 +23,7 @@ import { appendSourceLabels } from '../lib/trainingSources';
 
 interface Props {
   spaceId: string;
+  canMakeGame: boolean;
   revision?: TrainingPreview;
   compare?: { name: string; title: string };
   saved?: SavedTrainingDraft;
@@ -46,9 +47,10 @@ const discard = (saved: boolean) => confirmDialog({
   confirmLabel: saved ? 'Discard changes' : 'Discard import', cancelLabel: 'Keep editing', danger: true,
 });
 
-export default function TrainingImport({ spaceId, revision: source, compare, saved, onSaved, onCreated, onCancel }: Props) {
+export default function TrainingImport({ spaceId, canMakeGame, revision: source, compare, saved, onSaved, onCreated, onCancel }: Props) {
   const revision = (!!source && !compare) || !!saved?.revision;
-  const [gameChoice, setGameChoice] = useState<GameChoice>('auto');
+  const [selectedGame, setGameChoice] = useState<GameChoice>('auto');
+  const gameChoice = canMakeGame ? selectedGame : 'none';
   const [transfer,setTransfer]=useState<{file:File;summary:PracticeSummary;draft:TrainingDraft;warnings:string[]}>();
   const [adding, setAdding] = useState(false);
   const [selecting, setSelecting] = useState(false);
@@ -425,7 +427,7 @@ export default function TrainingImport({ spaceId, revision: source, compare, sav
                 {notice && <p role="status" className="w-full text-set-dim">{notice}</p>}
               </div>
               <div className="mt-4 border-t border-set-border pt-4">
-                <GamePicker spaceId={spaceId} choice={gameChoice} onChange={setGameChoice} optional />
+                {canMakeGame && <GamePicker spaceId={spaceId} choice={gameChoice} onChange={setGameChoice} optional />}
               </div>
             </div>
             <div className="min-w-0 space-y-4 border-t border-set-border pt-3 md:border-l md:border-t-0 md:pl-7 md:pt-0">

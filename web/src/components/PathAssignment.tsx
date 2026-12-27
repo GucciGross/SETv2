@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
-import TeamProgress, { type TeamProgressData } from './TeamProgress';
+import TeamProgress from './TeamProgress';
 import AssignmentRoster from './AssignmentRoster';
 import { api, ApiError } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
@@ -9,30 +9,30 @@ import type { LearningPath } from '../lib/learningPaths';
 interface Member { id: string; name: string; role: string; email?: string }
 interface Props {
   path: LearningPath;
-  canAssign: boolean;
   canReport: boolean;
   onCancel: () => void;
   onReload: () => void;
   onSaved: (assignees: string[], due: string | null) => void;
 }
 
-/** Mount only when a manager opens Assign. Team progress is for the saved
- * roster, independent of unsaved changes to the selection. */
-export default function PathAssignment({ path, canAssign, canReport, onCancel, onReload, onSaved }: Props) {
+export default function PathAssignment({ path, canReport, onCancel, onReload, onSaved }: Props) {
   const panel = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => {
     panel.current?.focus({ preventScroll: true });
     panel.current?.scrollIntoView({ block: 'nearest' });
   }, []);
-  const people = useApiResource<{ members: Member[] }>(canAssign ? `/spaces/${path.space_id}/members` : null);
-  const team = useApiResource<TeamProgressData>(canReport && path.assignees.length ? `/paths/${path.id}/progress/all` : null);
-  const [assignees, setAssignees] = useState(path.assignees);
-  const [due, setDue] = useState(path.due_date ?? '');
+  const people = useApiResource<{ members: Member[] }>(`/spaces/${path.space_id}/members`);
+  // A background refresh can replace path while this editor is still working.
+  // Compare against the roster they opened, including on a lost-response retry.
+  const [expected] = useState(() => ({ assignees: path.assignees, dueDate: path.due_date ?? null }));
+  const [assignees, setAssignees] = useState(expected.assignees);
+  const [due, setDue] = useState(expected.dueDate ?? '');
   const [query, setQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   const [conflict, setConflict] = useState(false);
+  const [showProgress, setShowProgress] = useState(false);
   const [matching, setMatching] = useState(false);
   const rosterButton = useRef<HTMLButtonElement>(null);
   const members = people.data?.members ?? [];
@@ -40,28 +40,17 @@ export default function PathAssignment({ path, canAssign, canReport, onCancel, o
   const matches = members.filter(m => m.name.toLowerCase().includes(term) || m.email?.toLowerCase().includes(term));
   const departed = assignees.filter(id => !members.some(m => id === m.id));
   const save = async () => {
-    if (!canAssign || saving || matching || conflict || !people.data || departed.length || assignees.length > 100) return;
+    if (saving || matching || conflict || !people.data || departed.length || assignees.length > 100) return;
     setSaving(true);
     setError('');
     try {
-      await api.patch(`/paths/${path.id}/assign`, {
-        assignees, dueDate: due || null,
-        expected: { assignees: path.assignees, dueDate: path.due_date ?? null },
-      });
+      await api.patch(`/paths/${path.id}/assign`, { assignees, dueDate: due || null, expected });
       onSaved(assignees, due || null);
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 409) setConflict(true);
       else setError('Could not confirm the assignment. Check the selection and try saving again.');
     } finally { setSaving(false); }
   };
-
-  if (!canAssign) return <div className="mt-3 text-sm">
-    {team.loading && <p role="status">Loading progress…</p>}
-    {team.error && <button className="set-btn" onClick={team.reload}>Retry loading progress</button>}
-    {!path.assignees.length && <p>No members assigned.</p>}
-    {team.data && <TeamProgress path={path} {...team.data} />}
-    <button className="set-btn-ghost min-h-11" onClick={onCancel}>Close</button>
-  </div>;
 
   return (
     <form ref={panel} tabIndex={-1} className="mt-4 scroll-mb-4 border-t border-set-border pt-5 text-sm focus:outline-none" aria-label={`Assign ${path.title}`}
@@ -86,6 +75,7 @@ export default function PathAssignment({ path, canAssign, canReport, onCancel, o
               <div className="relative min-w-0 flex-[1_1_14rem]">
                 <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-set-dim" aria-hidden />
                 <input type="search" aria-label="Find a member" placeholder="Find by name or email"
+                  onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
                   className="set-input min-h-11 !pl-10 max-md:text-base" value={query} onChange={e => setQuery(e.target.value)} />
               </div>
               <span className="set-kicker mr-auto tabular-nums" role="status">{assignees.length} selected</span>
@@ -97,10 +87,13 @@ export default function PathAssignment({ path, canAssign, canReport, onCancel, o
                 <label key={m.id} className="flex min-h-12 min-w-0 cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-set-panel2 has-[:checked]:bg-set-accent/[.07]">
                   <input type="checkbox" className="size-4 shrink-0 accent-set-accent" checked={assignees.includes(m.id)}
                     onChange={e => setAssignees(e.target.checked ? [...assignees, m.id] : assignees.filter(id => id !== m.id))} />
-                  <span className="min-w-0 break-words font-medium">{m.name}
-                    {m.email && <span className="mt-0.5 block text-xs font-normal text-set-dim">{m.email}</span>}
+                  <span className="min-w-0 flex-1 break-words">
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className="min-w-0 font-medium">{m.name}</span>
+                      <span className="shrink-0 text-xs text-set-dim">{m.role}</span>
+                    </span>
+                    {m.email && <span className="mt-0.5 block text-xs text-set-dim">{m.email}</span>}
                   </span>
-                  <span className="ml-auto text-xs text-set-dim">{m.role}</span>
                 </label>
               ))}
               {!matches.length && <p className="text-set-dim py-2">No matching members.</p>}
@@ -116,10 +109,11 @@ export default function PathAssignment({ path, canAssign, canReport, onCancel, o
               <input className="set-input min-h-11 max-w-48 font-normal max-md:text-base" type="date" value={due} onChange={e => setDue(e.target.value)} />
             </label>
           </>}
-          {team.loading && <p role="status" className="text-set-dim">Loading team progress…</p>}
-          {team.error && <p role="alert">Could not load team progress. <button type="button" className="underline" onClick={team.reload}>Retry</button></p>}
-          {!!team.data?.members.length && <TeamProgress path={path} members={team.data.members}
-            lessonCompletions={conflict ? undefined : team.data.lessonCompletions} />}
+          {canReport && path.assignees.length > 0 && <details className="min-w-0 border-y border-set-border open:pb-2"
+            onToggle={event => setShowProgress(event.currentTarget.open)}>
+            <summary className="min-h-11 cursor-pointer content-center font-semibold">Team progress ({path.assignees.length})</summary>
+            {showProgress && <TeamProgress path={path} conflict={conflict} />}
+          </details>}
           {conflict && <p role="alert">
             This assignment changed. Your edits haven’t been saved. Reload to discard these edits and see the current roster.{' '}
             <button type="button" className="min-h-11 underline" onClick={onReload}>Discard and reload</button>

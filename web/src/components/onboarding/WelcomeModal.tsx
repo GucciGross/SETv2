@@ -13,16 +13,18 @@ import { guideGoals, type GuideGoal } from '../../lib/guideGoals';
 import CodexSettings from '../copilot/CodexSettings';
 import LocalSetup from './LocalSetup';
 import StarterShelf, { type StarterChoice } from './StarterShelf';
+import { canPreviewStarter } from './StarterTaskLink';
 
 type Step = 'guide' | 'starter' | 'choose' | 'chatgpt' | 'local';
-interface Props { user: User; space: Space; fromTasks?: boolean; onDone: () => void }
+interface Props { user: User; space: Space; starterFrom?: 'home' | 'tasks'; onDone: () => void }
 
-export default function WelcomeModal({ user, space, fromTasks = false, onDone }: Props) {
+export default function WelcomeModal({ user, space, starterFrom, onDone }: Props) {
   const { id: spaceId, role } = space;
   const navigate = useNavigate();
   const canEdit = role === 'owner' || role === 'editor';
-  const offerStarter = (canEdit || space.permissions?.includes('onboarding')) && !user.onboarding?.seededSpaces?.includes(spaceId);
-  const [step, setStep] = useState<Step>(fromTasks && offerStarter ? 'starter' : 'guide');
+  const offerStarter = canPreviewStarter(user, space);
+  const fromTasks = starterFrom === 'tasks';
+  const [step, setStep] = useState<Step>(starterFrom && offerStarter ? 'starter' : 'guide');
   const [guided, setGuided] = useState(true);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<'starter' | 'welcome'>();
@@ -104,7 +106,7 @@ export default function WelcomeModal({ user, space, fromTasks = false, onDone }:
     }
   }
 
-  const back = () => fromTasks && step === 'starter' ? onDone() : setStep(step === 'starter' || step === 'choose' ? 'guide' : 'choose');
+  const back = () => starterFrom && step === 'starter' ? onDone() : setStep(step === 'starter' || step === 'choose' ? 'guide' : 'choose');
   const heading = 'set-display text-[1.75rem] sm:text-[2rem] focus:outline-none';
   const choice = 'group flex w-full items-center gap-3 rounded-xl border border-set-border p-3.5 text-left motion-safe:transition-colors hover:border-set-accent/70 hover:bg-set-panel2/60';
   const options = [
@@ -170,7 +172,7 @@ export default function WelcomeModal({ user, space, fromTasks = false, onDone }:
         <div className="flex flex-wrap gap-2">
           <button ref={retry} type="button" className="set-btn-primary min-h-11" onClick={() => void finish(pending.current.destination, pending.current.starter)}>Try again</button>
           {failed === 'welcome' && <button type="button" className="set-btn min-h-11" onClick={() => leave(pending.current.destination)}>Continue for now</button>}
-          {failed === 'starter' && <button type="button" className="set-btn min-h-11" onClick={() => { setFailed(undefined); back(); }}>{fromTasks ? 'Close' : 'Back to guide'}</button>}
+          {failed === 'starter' && <button type="button" className="set-btn min-h-11" onClick={() => { setFailed(undefined); back(); }}>{starterFrom ? 'Close' : 'Back to guide'}</button>}
         </div>
       </div>}
     </div>

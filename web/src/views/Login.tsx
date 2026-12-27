@@ -103,8 +103,8 @@ export default function Login() {
       setRegistration(r.registrationOpen === true);
       setCloud(r.deployment?.edition === 'cloud');
       setPreview(!!r.privatePreview);
-      if (r.privatePreview || !r.registrationOpen) setMode('login');
-      else if (r.deployment?.edition === 'cloud' && params.get('signup') === '1') setMode('register');
+      if (r.privatePreview || r.registrationOpen !== true) setMode('login');
+      else if (params.get('signup') === '1') setMode('register');
     }).catch(() => setPreview(false));
   }, []);
 

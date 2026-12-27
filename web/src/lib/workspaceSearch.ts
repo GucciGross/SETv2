@@ -33,14 +33,26 @@ const learningResult = z.discriminatedUnion('kind', [
   }),
 ]);
 export type LearningResult = z.output<typeof learningResult>;
-export type SearchResult = WorkspaceMatch | LearningResult;
+const source = z.object({
+  id: z.string().uuid(), title: z.string(), notebookId: z.string().uuid(),
+  notebookTitle: z.string(), chunkId: z.string().uuid().nullable(),
+});
+type SourceResult = z.output<typeof source> & { kind: 'source' };
+export type SearchResult = WorkspaceMatch | LearningResult | SourceResult;
 
 export function searchResults(response: unknown): SearchResult[] {
-  const { learning = [] } = z.object({ learning: z.array(learningResult).optional() }).parse(response);
-  return [...learning, ...workspaceResults.parse(response)];
+  const { learning = [], sources = [] } = z.object({
+    learning: z.array(learningResult).optional(), sources: z.array(source).optional(),
+  }).parse(response);
+  return [...learning, ...workspaceResults.parse(response), ...sources.map(s => ({ ...s, kind: 'source' as const }))];
 }
 
 export function searchDestination(spaceId: string, item: SearchResult) {
+  if (item.kind === 'source') {
+    const params = new URLSearchParams({ source: item.id });
+    if (item.chunkId) params.set('chunk', item.chunkId);
+    return workspaceItemPath(spaceId, 'notebook', item.notebookId) + '?' + params;
+  }
   if (item.kind === 'edition') return editionUrl(spaceId, item.pathId, item.id);
   if (item.kind === 'course') return item.nextPageId && item.nextIndex != null
     ? lessonUrl(spaceId, item.id, item.nextPageId, item.nextIndex) : pathUrl(spaceId, item.id);
