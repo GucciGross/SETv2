@@ -14,7 +14,9 @@ npm run export:ios
 
 Run the project checks on Linux or macOS with Python 3. `check:ios` generates a temporary iOS project and checks the phone and tablet targets, embedded share extension, App Group, permission prompts, push entitlement, SQLCipher and native modules. When `swiftc` is available it also tests the shared inbox against Expo's payload format. The export checks the JavaScript bundle. Neither check launches iOS.
 
-On a Mac, install Xcode, a compatible iOS simulator runtime and CocoaPods. Use a new output directory for each run.
+For a hosted Mac, choose **Actions → iOS release checks → Run workflow** on the revision to test. Check the commit and Xcode version in the run. Download **ios-screenshots** within seven days. This uses a fresh runner without signing credentials.
+
+To run locally on a Mac, install Xcode, a compatible iOS simulator runtime and CocoaPods. Use a new output directory for each run.
 
 ```sh
 npm run check:ios -- --simulators "$HOME/SET-sim-$(date +%s)"

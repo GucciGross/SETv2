@@ -1,0 +1,37 @@
+name: iOS release checks
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulators:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_NO_DOTENV: '1'
+      COCOAPODS_DISABLE_STATS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Record the toolchain and simulator runtimes
+        run: |
+          git rev-parse HEAD
+          xcodebuild -version
+          xcrun simctl list runtimes
+          pod --version
+      - name: Build Release and launch on iPhone and iPad
+        working-directory: mobile
+        run: python3 -u check-ios.py --simulators "$RUNNER_TEMP/set-ios"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screenshots
+          path: ${{ runner.temp }}/set-ios/*.png
+          if-no-files-found: error
+          retention-days: 7
