@@ -7,7 +7,7 @@ import { PageBody } from './PageBody';
 import { demoOrigin, finishDemoLesson } from './demo';
 import { useWorkspace, useTheme } from './session';
 import {
-  acknowledge, assignmentAction, browserTarget, checkLabels, loadHome, loadLesson, loadPreview, localTime, receipt,
+  acknowledge, assignmentAction, browserTarget, checkLabels, completeStep, loadHome, loadLesson, loadPreview, localTime, receipt,
   type AssignmentRow, type AssignmentWork, type ProcedureTask,
 } from './learning';
 
@@ -15,39 +15,6 @@ type Home = Awaited<ReturnType<typeof loadHome>>;
 type Reading = Awaited<ReturnType<typeof loadLesson>>;
 const offlineLabel = (at: number) => 'Offline · copy saved ' + localTime(new Date(at).toISOString()) +
   '. The assignment or deadline may have changed. Reconnect to confirm.';
-
-function LiveLesson({ id, close }: { id: string; close: () => void }) {
-  const { session, space } = useWorkspace();
-  const s = useTheme();
-  const demo = session.origin === demoOrigin;
-  const [preview, show] = useState<Awaited<ReturnType<typeof loadPreview>>>();
-  const [attempt, read] = useState(0);
-  const [failed, fail] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    loadPreview(session, space.id, id).then(value => {
-      if (active) show(value);
-    }).catch(() => { if (active) fail(true); });
-    return () => { active = false; };
-  }, [attempt, session, space.id, id]);
-
-  if (failed) return <>
-    <Notice error>Could not open the lesson.</Notice>
-    <Action label="Try again" icon="arrow.clockwise" onPress={() => { fail(false); read(n => n + 1); }} />
-  </>;
-  if (!preview) return <Notice busy>Opening lesson…</Notice>;
-  return <>
-    <View style={{ height: 1, backgroundColor: s.row.borderColor }} />
-    <Text accessibilityRole="header" style={s.title}>{preview.title}</Text>
-    {preview.offlineAt != null && <Notice icon="icloud.slash">{offlineLabel(preview.offlineAt)}</Notice>}
-    <PageBody content={preview.content} text={preview.text} />
-    {demo && <Action label="Complete demo lesson" primary icon="checkmark" onPress={() => {
-      finishDemoLesson(id);
-      close();
-    }} />}
-  </>;
-}
 
 function CheckSchedule({ task }: { task: ProcedureTask }) {
   const s = useTheme();
@@ -68,46 +35,63 @@ function Assignment({ work, offlineAt, close }: {
 }) {
   const s = useTheme();
   const { session, space } = useWorkspace();
-  const { item, procedure, schedule, livePage } = work;
+  const { item, procedure, schedule, step } = work;
   const demo = session.origin === demoOrigin;
   const target = browserTarget(session, space.id, item);
   const [error, report] = useState('');
   const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
+  const [preview, show] = useState<Awaited<ReturnType<typeof loadPreview>>>();
+  const [attempt, retry] = useState(0);
   const [reading, setReading] = useState<Reading>();
   const needsReading = procedure && !procedure.acknowledgedAt;
   useEffect(() => {
-    if (!needsReading) return;
+    if (!step && !needsReading) return;
     let active = true;
-    loadLesson(session, space.id, procedure).then(value => {
-      if (active) setReading(value);
-    }).catch(() => {
-      if (active) report('Could not confirm this lesson. Return to Home to refresh the assignment.');
-    });
+    async function open() {
+      try {
+        if (step) {
+          const result = await loadPreview(session, space.id, step);
+          if (active) show(result);
+        } else if (procedure) {
+          const result = await loadLesson(session, space.id, procedure);
+          if (active) setReading(result);
+        }
+      } catch {
+        if (active) report(step ? 'Could not open the lesson.' : 'Could not confirm this lesson. Return to Home to refresh the assignment.');
+      }
+    }
+    void open();
     return () => { active = false; };
-  }, [needsReading, procedure, session, space.id]);
+  }, [step, needsReading, procedure, session, space.id, attempt]);
 
-  const savedAt = reading?.offlineAt ?? offlineAt;
-  const canConfirm = reading?.plain && !session.connection && session.origin.startsWith('https://') &&
-    savedAt == null && !error;
+  const savedAt = preview?.offlineAt ?? reading?.offlineAt ?? offlineAt;
+  const personal = !session.connection && session.origin.startsWith('https://');
+  const canConfirm = personal && savedAt == null && !error && !!(reading?.plain || preview?.completion);
   async function confirm() {
-    if (!procedure || !reading || !canConfirm || saving) return;
+    if (!canConfirm || submitting.current) return;
+    submitting.current = true;
     setSaving(true);
     try {
-      await acknowledge(session, space.id, procedure, reading);
+      if (step && preview) await completeStep(session, space.id, preview);
+      else if (procedure && reading) await acknowledge(session, space.id, procedure, reading);
       close();
-    } catch {
-      report('Acknowledgement unconfirmed. Reopen the assignment to check your progress. No response was queued.');
+    } catch (e) {
+      if (step) report((e as { status?: number })?.status === 409
+        ? 'This lesson changed. Reopen the assignment to read the latest version.'
+        : 'Completion unconfirmed. Close this lesson and refresh Home to check your progress.');
+      else report('Acknowledgement unconfirmed. Reopen the assignment to check your progress. No response was queued.');
       setSaving(false);
     }
   }
-  const personal = !session.connection && session.origin.startsWith('https://');
-  const handoff = !reading?.plain || !personal || !needsReading;
+  const loading = !error && ((step && !preview) || (needsReading && !reading));
+  const handoff = step ? !preview?.completion : !reading?.plain || !personal || !needsReading;
   return <Modal visible presentationStyle="pageSheet" onRequestClose={() => { if (!saving) close(); }}>
     <SafeAreaView style={s.screen}>
       <View style={[s.column, s.bar, { paddingVertical: 4 }]}>
         <Text style={[s.caption, { flex: 1 }]}>{schedule ? 'Check schedule' : demo && item.progress
           ? 'Demo · Lesson ' + (item.progress[0] + 1) + ' of ' + item.progress[1]
-          : livePage ? 'Lesson preview' : item.kind}</Text>
+          : step && item.progress ? 'Lesson ' + (step.index + 1) + ' of ' + item.progress[1] : item.kind}</Text>
         <TextAction label="Close" onPress={close} disabled={saving} />
       </View>
       <ScrollView contentContainerStyle={[s.column, { paddingTop: 12, gap: 14, paddingBottom: 44 }]}>
@@ -120,7 +104,7 @@ function Assignment({ work, offlineAt, close }: {
         </View>
         {savedAt != null && <Notice icon="icloud.slash">{offlineLabel(savedAt)}</Notice>}
         {schedule && <CheckSchedule task={schedule} />}
-        {!!needsReading && !reading && !error && <Notice busy>Checking your assigned lesson…</Notice>}
+        {loading && <Notice busy>{step ? 'Opening lesson…' : 'Checking your assigned lesson…'}</Notice>}
         {reading?.plain && <View style={{ gap: 14, marginTop: 6 }}>
           {(procedure?.lessonCount ?? 1) > 1 && <Text style={s.note}>Lesson {reading.index + 1} of {procedure?.lessonCount}</Text>}
           {reading.lesson.title !== item.title && <Text accessibilityRole="header" style={s.title}>{reading.lesson.title}</Text>}
@@ -129,12 +113,23 @@ function Assignment({ work, offlineAt, close }: {
             primary disabled={saving} onPress={confirm} />}
           {session.connection && <Notice>Use your personal browser to acknowledge this lesson.</Notice>}
         </View>}
+        {step && preview && <>
+          <View style={{ height: 1, backgroundColor: s.row.borderColor }} />
+          {preview.title !== item.title && <Text accessibilityRole="header" style={s.title}>{preview.title}</Text>}
+          <PageBody content={preview.content} text={preview.text} />
+          {demo ? <Action label="Complete demo lesson" primary icon="checkmark" onPress={() => {
+            finishDemoLesson(step.pageId);
+            close();
+          }} /> : canConfirm && <Action label={saving ? 'Saving progress…' : 'Mark complete'}
+            primary icon={saving ? undefined : 'checkmark'} disabled={saving} onPress={confirm} />}
+        </>}
         {!!error && <Notice error>{error}</Notice>}
-        {!!livePage && <LiveLesson id={livePage} close={close} />}
-        {!demo && !schedule && (!needsReading || reading || error) && <View style={{ gap: 2 }}>
+        {step && !preview && !!error && <Action label="Try again" icon="arrow.clockwise"
+          onPress={() => { report(''); retry(n => n + 1); }} />}
+        {!demo && !schedule && !loading && <View style={{ gap: 2 }}>
           {reading && !reading.plain && <Text style={s.body}>This lesson needs the web reader.</Text>}
           {target ? <>
-            {handoff && <Text style={s.note}>{livePage
+            {handoff && <Text style={s.note}>{step
               ? 'To record completion, finish this lesson on the web with the same account.'
               : 'Sign in with the same account to continue on the web.'}</Text>}
             <TextAction label="Open assignment in browser" link disabled={saving} onPress={() =>

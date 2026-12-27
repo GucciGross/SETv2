@@ -1,23 +1,25 @@
 import { homeAgenda, type AgendaItem } from '../web/src/lib/homeAgenda';
-import { checkLabels, localTime, nextTransition, procedureApi, type ProcedureTask, type TaskList } from '../web/src/lib/learningCalendar';
+import { checkLabels, localTime, nextTransition, procedureApi, type PageLesson, type ProcedureTask, type TaskList } from '../web/src/lib/learningCalendar';
 import { cached } from './offline';
+import { readingBlocks } from './reading';
 import { request, type Session } from './session';
 
 export type { ProcedureTask, AgendaItem };
 export { checkLabels, localTime };
 
+type LiveStep = { pathId: string; pageId: string; index: number };
 export type AssignmentWork = {
-  kind: 'work'; item: AgendaItem; procedure?: ProcedureTask; schedule?: ProcedureTask; livePage?: string;
+  kind: 'work'; item: AgendaItem; procedure?: ProcedureTask; schedule?: ProcedureTask; step?: LiveStep;
 };
 export type AssignmentRow =
   | { kind: 'heading'; text: string }
   | AssignmentWork
   | { kind: 'record'; title: string; detail: string };
 
-export function assignmentAction({ item, procedure, schedule, livePage }: AssignmentWork, demo: boolean, readOnly: boolean) {
+export function assignmentAction({ item, procedure, schedule, step }: AssignmentWork, demo: boolean, readOnly: boolean) {
   if (schedule) return 'View schedule';
-  if (livePage) {
-    if (!demo) return 'Preview lesson';
+  if (step) {
+    if (!demo) return readOnly ? 'Preview lesson' : 'Open lesson';
     const done = item.progress?.[0] ?? 0;
     return done ? 'Continue to lesson ' + (done + 1) : 'Start lesson 1';
   }
@@ -39,7 +41,11 @@ export function receipt(task: ProcedureTask) {
 export function assignments(space: string, list: TaskList | undefined, procedures: ProcedureTask[], now = new Date()) {
   const agenda = homeAgenda(space, list, procedures, now);
   const rows: AssignmentRow[] = [];
-  const live = new Map(list?.paths.map(p => [p.id, p.nextPageId]));
+  const live = new Map<string, LiveStep>();
+  for (const p of list?.paths ?? []) {
+    if (p.nextPageId && p.nextIndex != null && p.nextIndex >= 0 && p.nextIndex < p.total)
+      live.set(p.id, { pathId: p.id, pageId: p.nextPageId, index: p.nextIndex });
+  }
   const current = new Map(procedures.filter(p => p.active).map(p => [p.releaseId, p]));
   const inAgenda = new Set<string>();
   function group(text: string, items: AgendaItem[], scheduleOnly = false) {
@@ -49,7 +55,7 @@ export function assignments(space: string, list: TaskList | undefined, procedure
       // The same release can have a required lesson and a future or missed check.
       // Only the required row can open the reader and submit an acknowledgement.
       rows.push(scheduleOnly ? { kind: 'work', item, schedule: current.get(item.id) }
-        : { kind: 'work', item, procedure: current.get(item.id), livePage: live.get(item.id) ?? undefined });
+        : { kind: 'work', item, procedure: current.get(item.id), step: live.get(item.id) });
     }
   }
   group('Required', agenda.required);
@@ -94,17 +100,36 @@ export function browserTarget(s: Session, space: string, item: AgendaItem) {
 }
 
 type Lesson = { pageId: string; title: string; markdown: string; content?: unknown };
-// A live path previews the editable page. Its assignment URL, including
-// the lesson index, stays on the assignment and is the only way to finish.
-export async function loadPreview(s: Session, space: string, id: string) {
-  const { page, savedAt, offline } = await cached(s, '/pages/' + id);
-  if (page?.space_id !== space || page.id !== id) throw Error('This lesson is unavailable.');
+// Only a fresh personal read can offer completion. Older servers, paired
+// devices and lessons that need the web reader keep the exact browser link.
+export async function loadPreview(s: Session, space: string, step: LiveStep) {
+  const personal = !s.connection && !!s.userId && s.origin.startsWith('https://');
+  const { page, savedAt, offline } = await cached(s, '/pages/' + step.pageId + (personal ? '?lesson=1' : ''));
+  if (page?.space_id !== space || page.id !== step.pageId) throw Error('This lesson is unavailable.');
+  const text: string = page.markdown ?? '';
+  const lessons: (PageLesson & { textStep?: boolean })[] = page.lessons ?? [];
+  const eligible = personal && !offline && page.history_id && !page.richLesson && !page.workingCopy &&
+    !page.superseded && !page.activeReleaseId && text.trim() && !/!\[|@\[|<\w|\]\(|~{3}|`{3}/.test(text) &&
+    (!page.content || readingBlocks(page.content)) && lessons.some(l =>
+      l.pathId === step.pathId && l.index === step.index && l.assigned && !l.done && l.textStep === true);
   return {
     title: page.title as string,
     content: page.content as unknown,
-    text: (page.markdown ?? '') as string,
+    text,
     offlineAt: offline ? savedAt as number : undefined,
+    completion: eligible ? { ...step, space, origin: s.origin, userId: s.userId, historyId: page.history_id as string } : undefined,
   };
+}
+
+export async function completeStep(s: Session, space: string, shown: Awaited<ReturnType<typeof loadPreview>>) {
+  const step = shown.completion;
+  if (!step || shown.offlineAt != null || s.connection || !s.origin.startsWith('https://') ||
+      step.origin !== s.origin || step.space !== space || !s.userId || step.userId !== s.userId)
+    throw Error('Reopen the assignment online in your personal SET session.');
+  const result = await request(s, '/paths/' + step.pathId + '/progress', {
+    pageId: step.pageId, itemIndex: step.index, expectedHistoryId: step.historyId, done: true,
+  });
+  if (result?.ok !== true) throw Error('Completion unconfirmed.');
 }
 
 type ReadTask = ProcedureTask & { lessons?: Lesson[] };

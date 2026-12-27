@@ -34,7 +34,7 @@ function fixture(callback) {
   });
   const learning = load('../learning.ts', {
     '../web/src/lib/homeAgenda': agenda, '../web/src/lib/learningCalendar': calendar,
-    './session': session, './offline': offline,
+    './session': session, './offline': offline, './reading': load('../reading.ts', {}),
   });
   return { ...offline, ...learning, calls, sql };
 }
@@ -163,7 +163,7 @@ test('web ordering and deadlines are identical, retired releases have receipts w
   assert.equal(api.assignmentAction(required, false, true), 'Read lesson');
   for (const row of [upcoming, missed]) {
     assert.equal(row.procedure, undefined);
-    assert.equal(row.livePage, undefined);
+    assert.equal(row.step, undefined);
     assert.equal(row.schedule, current);
     assert.equal(api.assignmentAction(row, false, false), 'View schedule');
   }
@@ -181,21 +181,87 @@ test('live lesson previews keep the assignment destination and only read the exp
   const s = account();
   let offline = false;
   const api = fixture(path => {
-    assert.equal(path, '/pages/source');
+    assert.equal(path, '/pages/source?lesson=1');
     if (offline) network();
     return { page: { ...page(), title: 'Checking margins' } };
   });
   const list = { paths: [{ id: 'print', title: 'Print', done: 1, total: 3, nextPageId: 'source', nextIndex: 1 }] };
   const work = api.assignments('desk', list, []).rows.find(r => r.kind === 'work');
-  assert.equal(api.assignmentAction(work, false, false), 'Preview lesson');
+  assert.equal(api.assignmentAction(work, false, false), 'Open lesson');
+  assert.equal(api.assignmentAction(work, false, true), 'Preview lesson');
   assert.equal(api.assignmentAction(work, true, false), 'Continue to lesson 2');
-  const preview = await api.loadPreview(s, 'desk', work.livePage);
+  const preview = await api.loadPreview(s, 'desk', work.step);
+  assert.equal(preview.completion, undefined);
   assert.equal(preview.text, 'Before');
   assert.equal(preview.offlineAt, undefined);
   assert.equal(api.browserTarget(s, 'desk', work.item), s.origin + '/app/space/desk/page/source?path=print&step=1');
   offline = true;
-  assert.ok((await api.loadPreview(s, 'desk', work.livePage)).offlineAt > 0);
-  await assert.rejects(api.loadPreview(s, 'other', work.livePage), /unavailable/);
+  assert.ok((await api.loadPreview(s, 'desk', work.step)).offlineAt > 0);
+  await assert.rejects(api.loadPreview(s, 'other', work.step), /unavailable/);
+  assert.ok(api.calls.every(c => c.method === 'GET'));
+});
+
+test('only the signed-in reader can complete the exact online step they opened', async () => {
+  const s = account();
+  const list = { paths: [{ id: 'print', title: 'Print', done: 1, total: 4, nextPageId: 'source', nextIndex: 2 }] };
+  const lesson = { pathId: 'print', index: 2, assigned: true, done: false, textStep: true };
+  const current = { ...page(), activeReleaseId: null, title: 'Press setup', lessons: [lesson] };
+  let offline = false, uncertain = true;
+  const api = fixture((path, body, method) => {
+    if (offline) network();
+    if (method === 'GET') return { page: current };
+    assert.equal(path, '/paths/print/progress');
+    assert.deepEqual(body, { pageId: 'source', itemIndex: 2, expectedHistoryId: 'one', done: true });
+    if (uncertain) return {};
+    return { ok: true };
+  });
+  const work = api.assignments('desk', list, []).rows.find(row => row.kind === 'work');
+  const shown = await api.loadPreview(s, 'desk', work.step);
+  assert.equal(shown.completion.index, 2);
+  for (const other of [{ connection: {} }, { userId: 'other' }, { origin: 'https://other.example.test' }])
+    await assert.rejects(api.completeStep({ ...s, ...other }, 'desk', shown));
+  await assert.rejects(api.completeStep(s, 'other', shown));
+  offline = true;
+  const cached = await api.loadPreview(s, 'desk', work.step);
+  assert.equal(cached.completion, undefined);
+  await assert.rejects(api.completeStep(s, 'desk', cached));
+  assert.equal((await api.cached(s, '/pages/source')).page.markdown, shown.text);
+  offline = false;
+  current.markdown = 'New copy from Library';
+  await api.cached(s, '/pages/source');
+  offline = true;
+  assert.equal((await api.loadPreview(s, 'desk', work.step)).text, current.markdown);
+  assert.equal(api.sql.prepare('SELECT count(*) AS n FROM cache').get().n, 1);
+  offline = false;
+  assert.ok(api.calls.every(c => c.method === 'GET'));
+  await assert.rejects(api.completeStep(s, 'desk', shown), /unconfirmed/);
+  uncertain = false;
+  await api.completeStep(s, 'desk', shown);
+  assert.equal(api.calls.filter(c => c.method === 'POST').length, 2);
+  assert.equal(await api.flush(s, 'desk'), 0);
+});
+
+test('a preview never offers completion for another step, unsupported content or a paired device', async () => {
+  const s = account();
+  const step = { pathId: 'print', index: 1, pageId: 'source' };
+  const lesson = { ...step, assigned: true, done: false, textStep: true };
+  const current = { ...page(), activeReleaseId: null, lessons: [lesson] };
+  let source = current;
+  const api = fixture(() => ({ page: source }));
+  assert.equal((await api.loadPreview({ ...s, connection: {} }, 'desk', step)).completion, undefined);
+  assert.equal(api.calls[0].path, '/pages/source');
+  for (const change of [
+    { activeReleaseId: 'managed' }, { superseded: true }, { workingCopy: true }, { richLesson: true },
+    { history_id: null }, { content: { type: 'doc', content: [{ type: 'image' }] } },
+    { markdown: '```js\n// checkpoint\n```' }, { markdown: '[See file](/api/files/example)' },
+    ...[{ index: 0 }, { pathId: 'another' }, { assigned: false }, { done: true }, { textStep: false },
+      { textStep: undefined }].map(update => ({ lessons: [{ ...lesson, ...update }] })),
+  ]) {
+    source = { ...current, ...change };
+    const shown = await api.loadPreview(s, 'desk', step);
+    assert.equal(shown.completion, undefined, JSON.stringify(change));
+    await assert.rejects(api.completeStep(s, 'desk', shown));
+  }
   assert.ok(api.calls.every(c => c.method === 'GET'));
 });
 

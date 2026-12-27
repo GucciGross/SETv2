@@ -36,7 +36,8 @@ This reads the packaged app and extension, verifies their signatures, team, bund
 
 Home uses the same assignment order and deadlines as web Home. Pull down to refresh assignments and recent pages together. **View schedule** shows when checks open and close. Completed work and previous releases have separate sections. Each score or acknowledgement stays with its release.
 
-- For a live path, choose **Preview lesson** to read the next page. Choose **Open assignment in browser** and sign in with the same account to finish it. Return to Home to see your progress.
+- For a live path, choose **Open lesson**. With a personal sign-in, tap **Mark complete** after reading an eligible text lesson online. If the page changes, reopen the assignment and read the latest version. If SET cannot confirm the save, close the lesson and refresh Home before trying again.
+- Paired phones and offline copies offer **Preview lesson**. If a lesson needs the web reader or the server predates phone completion, choose **Open assignment in browser** and sign in with the same account.
 - For an assigned text lesson, **I have read this lesson** records your acknowledgement after SET rechecks the release, edition and lesson online. Opening a lesson or reconnecting leaves your record unchanged.
 - Use the web client for interactive activities, rich lessons and exams. On a paired phone, use your personal browser for decisions and confirmations. If the phone has no direct HTTPS address, open My Tasks on the workspace computer.
 

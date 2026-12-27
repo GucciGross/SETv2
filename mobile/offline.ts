@@ -108,6 +108,9 @@ export async function closeOfflineSession(s: Session) {
 
 export async function cached(s: Session, path: string, project: (data: any) => any = data => data) {
   if (go) return { ...project(await request(s, path)), offline: false };
+  // Lesson eligibility only applies online. Keep a single page copy so
+  // opening or editing it in Library also refreshes the offline reader.
+  const cachePath = path.replace(/^(\/pages\/[\w-]+)\?lesson=1$/, '$1');
   const start = generation.get(owner(s));
   const stale = () => closed.has(s) || start !== generation.get(owner(s));
   if (stale()) throw Error('Session closed.');
@@ -116,7 +119,7 @@ export async function cached(s: Session, path: string, project: (data: any) => a
     if (s.userId) {
       const db = await database().catch(() => undefined);
       if (db && !stale()) await db.runAsync('INSERT OR REPLACE INTO cache VALUES(?,?,?,?)',
-        owner(s), path, JSON.stringify(data), Date.now()).catch(() => {});
+        owner(s), cachePath, JSON.stringify(data), Date.now()).catch(() => {});
     }
     if (closed.has(s)) throw Error('Session closed.');
     return { ...data, offline: false };
@@ -134,7 +137,7 @@ export async function cached(s: Session, path: string, project: (data: any) => a
     const row = await db.getFirstAsync<{ value: string; stamp: number }>(
       'SELECT value,stamp FROM cache WHERE account=? AND path=? AND stamp>?',
       owner(s),
-      path,
+      cachePath,
       Date.now() - 86400000,
     );
     if (!row || stale()) throw e;

@@ -30,6 +30,7 @@ async function request(user, path, body, method = body ? 'POST' : 'GET') {
 const intelligence = load('../intelligence.ts', {});
 const mobile = load('../learning.ts', {
   '../web/src/lib/homeAgenda': agenda, '../web/src/lib/learningCalendar': calendar, './session': { request },
+  './reading': load('../reading.ts', {}),
   './offline': { cached: async (s, path, project = x => x) => project(await request(s, path)) },
 });
 const register = name => request(null, '/auth/register', { name, email: randomUUID() + '@example.test', password: randomUUID() });
@@ -88,6 +89,20 @@ async function checkLiveLesson(prefix, owner, learner, paired) {
   assert.equal((await step()).done, 1);
   assert.equal((await step()).nextIndex, 1);
   assert.equal((await read()).lessons.find(l => l.index === 0).textStep, false);
+  const space = path.space_id;
+  const openNext = async user => {
+    const home = await mobile.loadHome(user, space);
+    const work = home.rows.find(row => row.step?.pathId === path.id);
+    return mobile.loadPreview(user, space, work.step);
+  };
+  assert.equal((await openNext(paired)).completion, undefined);
+  const next = await openNext(learner);
+  assert.equal(next.completion.index, 1);
+  assert.match(next.text, /right tray/);
+  assert.equal((await step()).done, 1);
+  await mobile.completeStep(learner, space, next);
+  assert.equal((await step()).done, 2);
+  assert.equal((await openNext(learner)).completion, undefined);
   console.log('PASS Personal text step, stale page, repeated page, duplicate request and paired restrictions.');
 }
 
@@ -148,7 +163,7 @@ async function run() {
   assert.equal((await request(reader, detail)).task.lessonsDone, 0);
   console.log('PASS Encrypted phone reads its assigned lesson. Reports, writes and other workspaces denied.');
   // Use the same learner with an independent, direct synthetic login.
-  const learner = { ...reader, origin: 'https://workspace.example.test' };
+  const learner = { ...reader, origin: 'https://workspace.example.test', userId: reader.user.id };
   const reading = await mobile.loadLesson(learner, space.id, selected.procedure);
   await mobile.acknowledge(learner, space.id, selected.procedure, reading);
   assert.ok((await request(reader, detail)).task.form);

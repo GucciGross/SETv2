@@ -8,8 +8,8 @@ Active · Gucci + SET copilot · Updated December 27, 2026
 | --- | --- | --- |
 | Web workspace | Verified locally | Resume the same lesson from Home, My Tasks or Inbox. Check a shared task without losing page formatting. Find notebook sources by title and retry failed indexing when the source text is available. |
 | H5P authoring | Checked at phone width | Save lesson metadata after a validation error. Publish becomes available once the draft is saved and stays disabled during unsaved edits. |
-| Mobile preview | Verified in Expo Go on Android 13 and 15 | Finish both demo lessons on the phone. For a live path, preview the next lesson, finish it in the browser and return to updated progress. View scheduled checks separately. |
-| Live lessons on the phone | In progress | Let a signed-in learner mark an assigned text lesson complete on the phone. Check that the page and step still match before saving. Keep activities, checks and paired-device decisions in the browser. |
+| Mobile preview | Verified in Expo Go on Android 13 and 15 | Finish both demo lessons on the phone. Preview a live lesson, open the same step in the browser and return to updated progress. View scheduled checks separately. |
+| Live lessons on the phone | In verification | With a personal sign-in, mark an assigned text lesson complete online. SET checks the page version and step before saving. Activities, checks and paired-device decisions stay in the browser. |
 | Native iOS acceptance (MOBILE-02) | Open | Verify sharing, offline drafts, access changes and notifications on an authorized signed build and a physical iPhone. |
 
 **Next step for iOS.** Run the [iPhone and iPad simulator and archive checks](mobile/README.md#ios-release-checks), then the [physical device checklist](mobile/README.md#device-acceptance). Record the build, device, OS and result for each workflow. Keep MOBILE-02 open until those checks pass.
