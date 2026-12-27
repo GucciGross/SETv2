@@ -13,7 +13,9 @@ December 27, 2026 · [Product roadmap](../PLAN.md#learning-and-authoring)
 
 **Live text lessons on the phone.** The [client and server check](../mobile/learning-smoke.cjs) at `c0aa61fb6f6991af717fa60dde281aebd40315bc` rejected a changed page and a paired write. Retrying a completion counted once. Completing another step on the same page advanced only that step. A step with extra instructions stayed in the browser.
 
-In a React Native Web preview with synthetic responses, the reviewer could reopen the old step during a slow refresh. Home now disables that action until the next lesson arrives. The preview also exercised lost replies, failed loads and older servers. This change still needs a native device run.
+A reviewer could reopen a completed step during a slow refresh. At `86a6e3071d6851901458c480ee8ac9edd3aace9f`, Home kept that step disabled until the next title arrived. In Chromium and WebKit at 390 pixels wide, the pages below the card stayed in place. Repeated taps sent one request. A lost reply left the result unconfirmed until Home refreshed.
+
+These checks used React Native Web with synthetic responses. Both browsers completed a three-lesson course at 320, 390, 820 and 844 pixels wide. Expo SDK 59 bundled the changes for iOS and Android. The [native lesson checks](../mobile/README.md#live-lesson-progress) remain open.
 
 **H5P authoring.** At 390 × 844, the draft toolbar intercepted taps on **Save metadata** after a validation error. An isolated browser check reproduced the overlap in Chromium and WebKit. With the dialog above the toolbar, both buttons worked in sequence at 320, 390 and 1280 pixels wide.
 
@@ -21,11 +23,11 @@ The [deployment test](../server/h5p-deployment-smoke.py) checks that the first d
 
 **Cloud workspace access.** The [browser check](../web/scripts/cloud-smoke.py) verifies the workspace URL and the destination of the Pages shortcut after switching workspaces or adding one to a plan. This works with an empty workspace before anyone has created a page.
 
-**Local checks.** The review used Node 22, committed lockfiles and synthetic data. Across the server, web and mobile runs, 588 server tests, 443 web tests and 62 mobile tests passed. The [learning path](../server/learning-path-smoke.mjs), [paired phone](../mobile/learning-smoke.cjs) and [procedure replacement](../scripts/qa/procedure-change/lessons.py) checks passed on a disposable instance.
+**Automated checks.** The review used Node 22, committed lockfiles and synthetic data. Across the server, web and mobile runs, 588 server tests, 443 web tests and 64 mobile tests passed. The [learning path](../server/learning-path-smoke.mjs), [paired phone](../mobile/learning-smoke.cjs) and [procedure replacement](../scripts/qa/procedure-change/lessons.py) checks passed on a disposable instance.
 
 **Release boundary.** Expo Go ran on Android 13 and 15 emulators with SDK 59. The generated iOS project, JavaScript export and Swift inbox tests passed. [MOBILE-02](#external-trials) remains open. The [device checks](../mobile/README.md#device-acceptance) still require a signed build and a physical iPhone.
 
-**Known limits.** The demo can display literal Markdown after an edit. To reread a completed demo lesson, open its page in Library. At 320 × 640 with 160% text, Android shortened two tab labels and wrapped the time suffix.
+**Known limits.** If the browser fails to open, close and reopen the lesson to restore **Mark complete**. The demo can display literal Markdown after an edit. To reread a completed demo lesson, open its page in Library. At 320 × 640 with 160% text, Android shortened two tab labels and wrapped the time suffix.
 
 ## Original roadmap queue
 

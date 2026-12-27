@@ -106,4 +106,14 @@ Test the distribution build with synthetic data on iPhone and iPad. Verify passw
 
 Share text from another app with SET closed, with a reader open and with a draft in Create. Each message must appear once. Add two links in succession and open each one from the saved page. Share a PDF, add more text, then upload the file and save the page. Compare the filename and downloaded bytes. Share as a viewer, sign out and verify that a different account starts with an empty draft.
 
-Test both appearance modes, large type and safe areas. In Create and Edit Markdown, paste a long note, then type on a new line at the end. Check that the caret and Save stay above the keyboard. Preview a live lesson and check that its browser link retains the path and step. Test cold and warm share launches, airplane mode, app restart, duplicate retries, a second editor changing the same note, role loss, sign-out and workspace switching. On an explicitly approved test installation verify permission denial and revocation, foreground and background notification delivery, and the absence of page content on the lock screen. A successful prebuild cannot establish any of these outcomes.
+Test both appearance modes, large type and safe areas. In Create and Edit Markdown, paste a long note, then type on a new line at the end. Check that the caret and Save stay above the keyboard. Test cold and warm share launches, airplane mode, app restart, duplicate retries, a second editor changing the same note, role loss, sign-out and workspace switching. On an explicitly approved test installation verify permission denial and revocation, foreground and background notification delivery, and the absence of page content on the lock screen. A successful prebuild cannot establish any of these outcomes.
+
+### Live lesson progress
+
+On the isolated HTTPS test server, assign two plain text pages in order to two synthetic learners. Use a live path without activities or extra instructions.
+
+1. Sign in with the first learner’s password. On Home, open lesson 1 and tap **Close**. Progress must stay at zero.
+2. Reopen it. Have a test editor change the page before you tap **Mark complete**. Expect a message to reopen the assignment. Check that progress is still zero.
+3. Reopen the revised lesson. Tap **Mark complete** twice quickly. While Home updates, the old lesson must stay unavailable. Check that Home names lesson 2 and shows one completion. Verify the same result in My Tasks on the web.
+4. Open lesson 2. Check that **Open assignment in browser** lands on the same page, path and step. Return to SET and complete it on the phone. Restart the app. The course must appear under Completed with two lessons. The second learner must still have zero completions.
+5. Preview lesson 1 on a device paired to the second learner. Then sign in with that learner’s password, open the lesson online and close it. Turn on airplane mode, refresh Home and reopen the saved copy. Both the paired and offline previews must hide **Mark complete**. Reconnect and verify that progress is unchanged.

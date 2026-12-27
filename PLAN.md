@@ -10,7 +10,7 @@ Active · Gucci + SET copilot · Updated December 27, 2026
 | H5P authoring | Checked at phone width | Save lesson metadata after a validation error. Publish becomes available once the draft is saved and stays disabled during unsaved edits. |
 | Mobile preview | Verified in Expo Go on Android 13 and 15 | Finish both demo lessons on the phone. Preview a live lesson, open the same step in the browser and return to updated progress. View scheduled checks separately. |
 | Live lessons on the phone | Verified on a disposable server and in a browser preview | With a personal sign-in, mark an assigned text lesson complete online. Home shows the next lesson by name. Activities, checks and paired-device decisions stay in the browser. |
-| Native iOS acceptance (MOBILE-02) | Open | Verify sharing, offline drafts, access changes and notifications on an authorized signed build and a physical iPhone. |
+| Native iOS acceptance (MOBILE-02) | Open | Verify [lesson completion and recovery](mobile/README.md#live-lesson-progress), sharing, offline drafts, access changes and notifications on a signed build with a physical iPhone. |
 
 **Next step for iOS.** Run the [iPhone and iPad simulator and archive checks](mobile/README.md#ios-release-checks), then the [physical device checklist](mobile/README.md#device-acceptance). Record the build, device, OS and result for each workflow. Keep MOBILE-02 open until those checks pass.
 
