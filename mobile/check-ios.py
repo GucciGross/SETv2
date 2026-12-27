@@ -19,6 +19,9 @@ VERSION = "CFBundleShortVersionString"
 BUILD = "CFBundleVersion"
 IDENTIFIER = "CFBundleIdentifier"
 PRIVACY = "PrivacyInfo.xcprivacy"
+# Apple's iPhone Software Submission Signing extension. A valid local
+# signature alone does not establish a distribution signing identity.
+DISTRIBUTION = "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.4] exists"
 
 
 def require(condition, message):
@@ -152,6 +155,21 @@ def prepare(folder, native):
         print("SKIP  Swift inbox tests require swiftc.")
 
 
+def signing_team(path, identifier, group, *, push):
+    try:
+        run("codesign", "--verify", "--strict", "-R=" + DISTRIBUTION, path)
+        signed = plistlib.loads(run("codesign", "-d", "--entitlements", ":-", path, capture=True))
+    except (subprocess.CalledProcessError, plistlib.InvalidFileException):
+        raise SystemExit(f"Check the Apple distribution signature and entitlements on {path.name}.") from None
+    team = signed.get("com.apple.developer.team-identifier")
+    require(team and signed.get("application-identifier", "").endswith("." + identifier)
+            and group in signed.get(GROUP, []) and not signed.get("get-task-allow"),
+            f"Check the signed team, app ID, App Group and debugging entitlement on {path.name}.")
+    if push:
+        require(signed.get("aps-environment") == "production", "Check production APNs signing.")
+    return team
+
+
 def check_product(app, *, simulator=False, distribution=False):
     extensions = list((app / "PlugIns").glob("*.appex"))
     require(len(extensions) == 1, "Expected one embedded share extension.")
@@ -170,18 +188,11 @@ def check_product(app, *, simulator=False, distribution=False):
         require(executable.is_file(), "Missing native executable.")
         if not simulator:
             run("xcrun", "lipo", executable, "-verify_arch", "arm64")
-        if distribution:
-            run("codesign", "--verify", "--strict", path)
-            signed = plistlib.loads(run("codesign", "-d", "--entitlements", ":-", path, capture=True))
-            team = signed["com.apple.developer.team-identifier"]
-            require(signed["application-identifier"].endswith("." + info[IDENTIFIER])
-                    and group in signed.get(GROUP, []) and not signed.get("get-task-allow"),
-                    "Check distribution signing and the signed App Group.")
-            if path == app:
-                app_team = team
-                require(signed.get("aps-environment") == "production", "Check production APNs signing.")
-            else:
-                require(team == app_team, "The extension must use the same signing team.")
+    if distribution:
+        app_team = signing_team(app, main[IDENTIFIER], group, push=True)
+        share_team = signing_team(ext, share[IDENTIFIER], group, push=False)
+        require(share_team == app_team, "The extension must use the same signing team.")
+        print("PASS  Distribution signatures, team, App Group and APNs entitlement")
     print(f"PASS  {platform} app and extension {main[VERSION]} ({main[BUILD]})")
     return main[IDENTIFIER]
 
@@ -190,10 +201,8 @@ def check_archive(archive, *, distribution):
     apps = list((archive / "Products/Applications").glob("*.app"))
     require(len(apps) == 1, "Select an archive containing a single iOS app.")
     check_product(apps[0], distribution=distribution)
-    if distribution:
-        print("PASS  Distribution signatures, team, App Group and APNs entitlement")
-    else:
-        print("PASS  Unsigned arm64 archive. Distribution signing still needs --archive.")
+    if not distribution:
+        print("PASS  Unsigned arm64 archive. Distribution signing still needs --archive or --signed-app.")
 
 
 def build(folder, destination, *args):
@@ -265,12 +274,19 @@ def main():
                      help="Build and inspect a temporary unsigned arm64 archive on macOS")
     mode.add_argument("--archive", type=Path, metavar="PATH.xcarchive",
                      help="Read an existing distribution archive and verify both signatures on macOS")
+    mode.add_argument("--signed-app", type=Path, metavar="Payload/SET.app",
+                      help="Check the final distribution signatures after exporting and unpacking an IPA")
     args = parser.parse_args()
     require(sys.platform != "win32", "Use Linux or macOS for the iOS prebuild.")
-    if args.simulators or args.device_build or args.archive:
+    if args.simulators or args.device_build or args.archive or args.signed_app:
         require(sys.platform == "darwin", "This check needs macOS and Xcode.")
+    if args.signed_app:
+        require(args.signed_app.is_dir() and args.signed_app.suffix == ".app",
+                "Select the .app directory inside the unpacked IPA's Payload folder.")
+        check_product(args.signed_app.resolve(), distribution=True)
+        return
     if args.archive:
-        check_archive(args.archive, distribution=True)
+        check_archive(args.archive.resolve(), distribution=True)
         return
     output = args.simulators.resolve() if args.simulators else None
     original = Path.cwd()

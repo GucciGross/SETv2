@@ -44,6 +44,7 @@ jobs:
           npm ci
           npm run typecheck
           node --test test/*.test.cjs
+          python3 -B -m unittest discover -s test
           npm run check:ios
           npm run export:ios -- --max-workers 2
       - run: node --test examples/content/google-*.test.mjs

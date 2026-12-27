@@ -5,6 +5,7 @@ Use Node 22.13 or later in the 22 series and the committed lockfile. Keep the fu
 ```sh
 npm ci
 node --test test/*.test.cjs
+python3 -B -m unittest discover -s test
 npm run typecheck
 npm run check:ios
 npm run export:ios
@@ -34,13 +35,14 @@ Run `npm run check:ios -- --device-build` on a Mac to build a temporary unsigned
 
 For a signed build, configure your bundle identifier, development team and provisioning privately. Use the same App Group for SET and its share extension. Enable push for the app target. Generate the project with `npx expo prebuild --platform ios` in a clean checkout. Use `npx expo run:ios --device` for development testing. Keep signing material outside the repository.
 
-Check an existing distribution-signed archive on the Mac before release. Replace the path with the local archive path.
+Check the final signatures on the Mac. If Xcode signs during export, unpack a private copy of the exported IPA as a ZIP and select its app in **Payload**. If the archive already carries the final distribution signatures, check the archive directly. Use the command for your build.
 
 ```sh
+npm run check:ios -- --signed-app /path/to/Payload/SET.app
 npm run check:ios -- --archive /path/to/SET.xcarchive
 ```
 
-This reads the packaged app and extension, verifies their signatures, team, bundle IDs, versions and App Group, and checks the production APNs entitlement and embedded JavaScript. A development signature cannot pass this check. The command does not sign or submit a build.
+Both commands check the packaged app and extension, Apple distribution identities, team, bundle IDs, versions, App Group, production APNs entitlement and embedded JavaScript. [Export can change the signed entitlements](https://developer.apple.com/library/archive/qa/qa1798/_index.html). Repeat the check after any re-signing. Neither command signs, uploads or submits a build. Keep Apple’s distribution validation and [device acceptance](#device-acceptance) as separate release steps.
 
 ## Learning and recovery
 
