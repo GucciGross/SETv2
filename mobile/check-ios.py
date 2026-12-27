@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import platform
 import plistlib
 import shutil
 import subprocess
@@ -210,7 +211,10 @@ def simulators(folder, output):
     shutil.copy2(ROOT / "test/ReleaseUITests.swift", "ios")
     with Path("ios/Podfile").open("a") as podfile:
         podfile.write("\n" + (ROOT / "test/ios-ui.rb").read_text())
-    build(folder, "iOS Simulator", "build")
+    # Build the simulator slice we can launch here. The separate iPhoneOS
+    # archive always checks arm64, including on an Intel host.
+    arch = "ARCHS=" + platform.machine()
+    build(folder, "iOS Simulator", arch, "build")
     bundle = folder / "DerivedData/Build/Products/Release-iphonesimulator/SET.app"
     identifier = check_product(bundle, simulator=True)
     sim = ("xcrun", "simctl")
@@ -243,7 +247,7 @@ def simulators(folder, output):
             def test():
                 run("xcodebuild", "test", "-workspace", "ios/SET.xcworkspace", "-scheme", "SETUITests",
                     "-configuration", "Release", "-destination", f"platform=iOS Simulator,id={udid}",
-                    "-derivedDataPath", folder / "DerivedData", "-parallel-testing-enabled", "NO")
+                    "-derivedDataPath", folder / "DerivedData", "-parallel-testing-enabled", "NO", arch)
 
             serve_test(folder, udid, output, family, test)
         finally:

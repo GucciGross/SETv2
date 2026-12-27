@@ -1,12 +1,18 @@
 name: iOS release checks
+run-name: iOS · Xcode ${{ inputs.xcode }} · ${{ inputs.checks }}
 on:
   workflow_dispatch:
     inputs:
       xcode:
         description: Xcode version
         type: choice
-        options: ['27', '26']
+        options: ['27', '26', '26-intel']
         default: '27'
+      checks:
+        description: Release checks
+        type: choice
+        options: [all, simulators, archive]
+        default: all
       expo_go:
         description: Also test the SDK 59 Expo Go demo on iPhone
         type: boolean
@@ -15,8 +21,8 @@ permissions:
   contents: read
 jobs:
   release:
-    runs-on: ${{ inputs.xcode == '26' && 'macos-26' || 'xcode-27' }}
-    timeout-minutes: 45
+    runs-on: ${{ inputs.xcode == '26-intel' && 'macos-26-intel' || inputs.xcode == '26' && 'macos-26' || 'xcode-27' }}
+    timeout-minutes: 90
     env:
       EXPO_NO_TELEMETRY: '1'
       EXPO_NO_DOTENV: '1'
@@ -37,7 +43,7 @@ jobs:
           xcrun simctl list runtimes
           pod --version
       - name: Prepare the Expo Go simulator client
-        if: inputs.expo_go
+        if: inputs.expo_go && inputs.checks != 'archive'
         working-directory: ${{ runner.temp }}
         run: |
           curl -fsSL --retry 2 -o go.tar.gz https://github.com/expo/expo-go-releases/releases/download/Expo-Go-59.0.3/Expo-Go-59.0.3.tar.gz
@@ -46,16 +52,18 @@ jobs:
           tar -xzf go.tar.gz -C ExpoGo.app
           echo "SET_IOS_EXPO_GO=$RUNNER_TEMP/ExpoGo.app" >> "$GITHUB_ENV"
       - name: Test Release on iPhone and iPad
+        if: inputs.checks != 'archive'
+        id: simulators
         working-directory: mobile
         run: python3 -u check-ios.py --simulators "$RUNNER_TEMP/set-ios"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ !cancelled() && steps.simulators.outcome != 'skipped' }}
         with:
           name: ios-screenshots
           path: ${{ runner.temp }}/set-ios/*.png
-          if-no-files-found: error
+          if-no-files-found: ${{ steps.simulators.outcome == 'success' && 'error' || 'warn' }}
           retention-days: 7
       - name: Build and inspect an unsigned device archive
-        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' && inputs.checks != 'simulators' }}
         working-directory: mobile
         run: python3 -u check-ios.py --device-build

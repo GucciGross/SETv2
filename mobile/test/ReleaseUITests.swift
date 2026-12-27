@@ -3,6 +3,17 @@ import XCTest
 final class ReleaseUITests: XCTestCase {
   private var info: [String: Any] { Bundle(for: Self.self).infoDictionary ?? [:] }
 
+  override func tearDown() async throws {
+    let demo = name.contains("testExpoGoDemo")
+    if (testRun?.totalFailureCount ?? 0) > 0 {
+      try? await fixture(demo ? "demo-failure" : "failure")
+    }
+    if demo && info["ExpoURL"] != nil {
+      await MainActor.run { XCUIApplication(bundleIdentifier: "host.exp.Exponent").terminate() }
+    }
+    try await super.tearDown()
+  }
+
   private func fixture(_ action: String) async throws {
     let origin = try XCTUnwrap(info["FixtureOrigin"] as? String)
     let url = try XCTUnwrap(URL(string: origin + "/test/" + action))
@@ -25,7 +36,6 @@ final class ReleaseUITests: XCTestCase {
     continueAfterFailure = false
     let go = XCUIApplication(bundleIdentifier: "host.exp.Exponent")
     go.open(try XCTUnwrap(URL(string: link)))
-    defer { go.terminate() }
     let demo = go.buttons["Explore demo workspace"]
     for _ in 0..<30 {
       if demo.waitForExistence(timeout: 2) { break }

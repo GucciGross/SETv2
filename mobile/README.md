@@ -14,7 +14,9 @@ npm run export:ios
 
 Run the project checks on Linux or macOS with Python 3. `check:ios` generates a temporary iOS project and checks the phone and tablet targets, embedded share extension, App Group, permission prompts, push entitlement, SQLCipher and native modules. When `swiftc` is available it also tests the shared inbox against Expo's payload format. The export checks the JavaScript bundle. Neither check launches iOS.
 
-For a hosted Mac, choose **Actions → iOS release checks → Run workflow** and select the branch and Xcode version. Check the commit in the run. Download **ios-screenshots** within seven days. The runner uses no signing credentials and keeps no archive.
+For a hosted Mac, choose **Actions → iOS release checks → Run workflow**. Select the branch and check the commit in the run. Use **all** for release checks. To retry one stage, select **simulators** or **archive**. If a job expires in the queue, **26-intel** uses a separate Mac pool with Xcode 26. Record the actual Xcode and OS versions for each run.
+
+Download **ios-screenshots** within seven days. Look for a failure screenshot if a UI test stops early. The runner uses no signing credentials and keeps no archive.
 
 Select **Also test the SDK 59 Expo Go demo on iPhone** to open the project in Expo Go on the simulator. This check closes a lesson without recording progress, completes both lessons, saves a page and reopens it from Activity. It runs separately from the installed SET app.
 
