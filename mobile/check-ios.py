@@ -1,4 +1,4 @@
-"""Check a fresh iOS project, a local simulator build, or a signed archive."""
+"""Check a fresh iOS project, simulator launches, device build or signed archive."""
 import argparse
 import json
 import os
@@ -151,7 +151,7 @@ def prepare(folder, native):
         print("SKIP  Swift inbox tests require swiftc.")
 
 
-def check_product(app, distribution=False):
+def check_product(app, *, simulator=False, distribution=False):
     extensions = list((app / "PlugIns").glob("*.appex"))
     require(len(extensions) == 1, "Expected one embedded share extension.")
     ext = extensions[0]
@@ -159,10 +159,16 @@ def check_product(app, distribution=False):
     group = check_pair(main, share)
     check_privacy(app)
     check_privacy(ext, share=True)
-    require((app / "main.jsbundle").stat().st_size > 0, "Missing release bundle.")
+    bundle = app / "main.jsbundle"
+    require(bundle.is_file() and bundle.stat().st_size > 0, "Missing release bundle.")
     require(set(main["UIDeviceFamily"]) == {1, 2}, "Missing phone or tablet support.")
+    platform = "iPhoneSimulator" if simulator else "iPhoneOS"
     for path, info in [(app, main), (ext, share)]:
-        require((path / info["CFBundleExecutable"]).is_file(), "Missing native executable.")
+        require(platform in info.get("CFBundleSupportedPlatforms", []), f"Expected {platform} in {path.name}.")
+        executable = path / info["CFBundleExecutable"]
+        require(executable.is_file(), "Missing native executable.")
+        if not simulator:
+            run("xcrun", "lipo", executable, "-verify_arch", "arm64")
         if distribution:
             run("codesign", "--verify", "--strict", path)
             signed = plistlib.loads(run("codesign", "-d", "--entitlements", ":-", path, capture=True))
@@ -175,18 +181,32 @@ def check_product(app, distribution=False):
                 require(signed.get("aps-environment") == "production", "Check production APNs signing.")
             else:
                 require(team == app_team, "The extension must use the same signing team.")
-    print(f"PASS  Packaged app and extension {main[VERSION]} ({main[BUILD]})")
+    print(f"PASS  {platform} app and extension {main[VERSION]} ({main[BUILD]})")
     return main[IDENTIFIER]
+
+
+def check_archive(archive, *, distribution):
+    apps = list((archive / "Products/Applications").glob("*.app"))
+    require(len(apps) == 1, "Select an archive containing a single iOS app.")
+    check_product(apps[0], distribution=distribution)
+    if distribution:
+        print("PASS  Distribution signatures, team, App Group and APNs entitlement")
+    else:
+        print("PASS  Unsigned arm64 archive. Distribution signing still needs --archive.")
+
+
+def build(folder, destination, *args):
+    run("pod", "install", "--project-directory=ios")
+    run("xcodebuild", "-quiet", "-workspace", "ios/SET.xcworkspace", "-scheme", "SET",
+        "-configuration", "Release", "-destination", "generic/platform=" + destination,
+        "-derivedDataPath", folder / "DerivedData", *args)
 
 
 def simulators(folder, output):
     output.mkdir(parents=True, exist_ok=False)
-    run("pod", "install", "--project-directory=ios")
-    derived = folder / "DerivedData"
-    run("xcodebuild", "-workspace", "ios/SET.xcworkspace", "-scheme", "SET", "-configuration", "Release",
-        "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", derived, "build")
-    bundle = derived / "Build/Products/Release-iphonesimulator/SET.app"
-    identifier = check_product(bundle)
+    build(folder, "iOS Simulator", "build")
+    bundle = folder / "DerivedData/Build/Products/Release-iphonesimulator/SET.app"
+    identifier = check_product(bundle, simulator=True)
     sim = ("xcrun", "simctl")
     runtimes = json.loads(run(*sim, "list", "runtimes", "--json", capture=True))["runtimes"]
     ios = [r for r in runtimes if r["isAvailable"] and ".iOS-" in r["identifier"]]
@@ -221,26 +241,29 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--simulators", type=Path, metavar="NEW_OUTPUT_DIR",
                      help="Build Release on macOS and capture fresh iPhone and iPad launches")
+    mode.add_argument("--device-build", action="store_true",
+                     help="Build and inspect a temporary unsigned arm64 archive on macOS")
     mode.add_argument("--archive", type=Path, metavar="PATH.xcarchive",
                      help="Read an existing distribution archive and verify both signatures on macOS")
     args = parser.parse_args()
     require(sys.platform != "win32", "Use Linux or macOS for the iOS prebuild.")
-    if args.simulators or args.archive:
+    if args.simulators or args.device_build or args.archive:
         require(sys.platform == "darwin", "This check needs macOS and Xcode.")
     if args.archive:
-        apps = list((args.archive / "Products/Applications").glob("*.app"))
-        require(len(apps) == 1, "Select an archive containing a single iOS app.")
-        check_product(apps[0], distribution=True)
-        print("PASS  Distribution signatures, team, App Group and APNs entitlement")
+        check_archive(args.archive, distribution=True)
         return
     output = args.simulators.resolve() if args.simulators else None
     original = Path.cwd()
     with TemporaryDirectory(prefix="set-ios-") as scratch:
         try:
             folder = Path(scratch).resolve()
-            prepare(folder, bool(output))
+            prepare(folder, bool(output or args.device_build))
             if output:
                 simulators(folder, output)
+            elif args.device_build:
+                archive = folder / "SET.xcarchive"
+                build(folder, "iOS", "-archivePath", archive, "CODE_SIGNING_ALLOWED=NO", "archive")
+                check_archive(archive, distribution=False)
             else:
                 print("Project check only. Run --simulators and --archive on macOS before release.")
         finally:

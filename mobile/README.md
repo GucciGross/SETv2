@@ -14,7 +14,7 @@ npm run export:ios
 
 Run the project checks on Linux or macOS with Python 3. `check:ios` generates a temporary iOS project and checks the phone and tablet targets, embedded share extension, App Group, permission prompts, push entitlement, SQLCipher and native modules. When `swiftc` is available it also tests the shared inbox against Expo's payload format. The export checks the JavaScript bundle. Neither check launches iOS.
 
-For a hosted Mac, choose **Actions → iOS release checks → Run workflow** on the revision to test. Check the commit and Xcode version in the run. Download **ios-screenshots** within seven days. This uses a fresh runner without signing credentials.
+For a hosted Mac, choose **Actions → iOS release checks → Run workflow** and select the branch and Xcode version. Check the commit in the run. Download **ios-screenshots** within seven days. The runner uses no signing credentials and keeps no archive.
 
 To run locally on a Mac, install Xcode, a compatible iOS simulator runtime and CocoaPods. Use a new output directory for each run.
 
@@ -24,7 +24,9 @@ npm run check:ios -- --simulators "$HOME/SET-sim-$(date +%s)"
 
 This builds Release in a temporary directory and starts it on fresh iPhone and iPad simulators. Inspect all four launch screenshots in light and dark mode, including enlarged text. The script checks the process and removes only its own simulators. Run the [device checks](#device-acceptance) separately.
 
-For a device build, configure your bundle identifier, development team and provisioning privately. Use the same App Group for SET and its share extension. Enable push for the app target. Generate the project with `npx expo prebuild --platform ios` in a clean checkout. Use `npx expo run:ios --device` for development testing. Keep signing material outside the repository.
+Run `npm run check:ios -- --device-build` on a Mac to build a temporary unsigned archive. The check requires arm64 device executables for SET and its extension, the embedded JavaScript and both privacy manifests. The hosted run includes this check. An unsigned archive cannot run on your iPhone.
+
+For a signed build, configure your bundle identifier, development team and provisioning privately. Use the same App Group for SET and its share extension. Enable push for the app target. Generate the project with `npx expo prebuild --platform ios` in a clean checkout. Use `npx expo run:ios --device` for development testing. Keep signing material outside the repository.
 
 Check an existing distribution-signed archive on the Mac before release. Replace the path with the local archive path.
 

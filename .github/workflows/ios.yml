@@ -1,11 +1,17 @@
 name: iOS release checks
 on:
   workflow_dispatch:
+    inputs:
+      xcode:
+        description: Xcode version
+        type: choice
+        options: ['27', '26']
+        default: '27'
 permissions:
   contents: read
 jobs:
-  simulators:
-    runs-on: macos-26
+  release:
+    runs-on: ${{ inputs.xcode == '26' && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 45
     env:
       EXPO_NO_TELEMETRY: '1'
@@ -35,3 +41,6 @@ jobs:
           path: ${{ runner.temp }}/set-ios/*.png
           if-no-files-found: error
           retention-days: 7
+      - name: Build and inspect an unsigned device archive
+        working-directory: mobile
+        run: python3 -u check-ios.py --device-build
