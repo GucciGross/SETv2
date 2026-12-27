@@ -26,12 +26,13 @@ jobs:
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       - name: Record the toolchain and simulator runtimes
+        id: tools
         run: |
           git rev-parse HEAD
           xcodebuild -version
           xcrun simctl list runtimes
           pod --version
-      - name: Build Release and launch on iPhone and iPad
+      - name: Test Release on iPhone and iPad
         working-directory: mobile
         run: python3 -u check-ios.py --simulators "$RUNNER_TEMP/set-ios"
       - uses: actions/upload-artifact@v4
@@ -42,5 +43,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Build and inspect an unsigned device archive
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         working-directory: mobile
         run: python3 -u check-ios.py --device-build

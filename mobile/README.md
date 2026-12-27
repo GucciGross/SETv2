@@ -22,7 +22,9 @@ To run locally on a Mac, install Xcode, a compatible iOS simulator runtime and C
 npm run check:ios -- --simulators "$HOME/SET-sim-$(date +%s)"
 ```
 
-This builds Release in a temporary directory and starts it on fresh iPhone and iPad simulators. Inspect all four launch screenshots in light and dark mode, including enlarged text. The script checks the process and removes only its own simulators. Run the [device checks](#device-acceptance) separately.
+This builds Release in a temporary directory and starts it on fresh iPhone and iPad simulators. Inspect the light and dark launches, enlarged text and workspace screenshots. XCTest signs in to a fictional workspace, recovers from a changed lesson, reopens a draft offline, syncs it once and checks viewer access.
+
+The HTTPS fixture listens on loopback. Only the disposable simulators trust its temporary certificate. The script removes those simulators and its test files when it exits. Run the [device checks](#device-acceptance) separately.
 
 Run `npm run check:ios -- --device-build` on a Mac to build a temporary unsigned archive. The check requires arm64 device executables for SET and its extension, the embedded JavaScript and both privacy manifests. The hosted run includes this check. An unsigned archive cannot run on your iPhone.
 

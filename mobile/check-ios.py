@@ -203,7 +203,13 @@ def build(folder, destination, *args):
 
 
 def simulators(folder, output):
+    sys.path.insert(0, str(ROOT / "test"))
+    from ios_fixture import serve_test
+
     output.mkdir(parents=True, exist_ok=False)
+    shutil.copy2(ROOT / "test/ReleaseUITests.swift", "ios")
+    with Path("ios/Podfile").open("a") as podfile:
+        podfile.write("\n" + (ROOT / "test/ios-ui.rb").read_text())
     build(folder, "iOS Simulator", "build")
     bundle = folder / "DerivedData/Build/Products/Release-iphonesimulator/SET.app"
     identifier = check_product(bundle, simulator=True)
@@ -230,10 +236,20 @@ def simulators(folder, output):
                 os.kill(pid, 0)  # A successful launch request alone misses a startup crash.
                 run(*sim, "io", udid, "screenshot", output / f"{family}-{appearance}.png")
             print(f"PASS  Launched on {device['name']} with {runtime['name']}")
+            run(*sim, "terminate", udid, identifier)
+            run(*sim, "ui", udid, "appearance", "light")
+            run(*sim, "ui", udid, "content_size", "large")
+
+            def test():
+                run("xcodebuild", "test", "-workspace", "ios/SET.xcworkspace", "-scheme", "SETUITests",
+                    "-configuration", "Release", "-destination", f"platform=iOS Simulator,id={udid}",
+                    "-derivedDataPath", folder / "DerivedData", "-parallel-testing-enabled", "NO")
+
+            serve_test(folder, udid, output, family, test)
         finally:
             subprocess.run([*sim, "shutdown", udid], check=False)
             run(*sim, "delete", udid)
-    print("Inspect the four screenshots and run the device checklist in mobile/README.md.")
+    print("Inspect the screenshots and run the device checklist in mobile/README.md.")
 
 
 def main():

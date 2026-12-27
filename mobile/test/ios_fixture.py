@@ -1,0 +1,143 @@
+"""Loopback-only HTTPS workspace for the disposable iOS Simulator."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import plistlib
+import ssl
+import subprocess
+import threading
+
+
+class Workspace(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass  # Never log headers, form data or credentials.
+
+    def send(self, code=200, **payload):
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(json.dumps(payload).encode())
+
+    def do_GET(self):
+        state = self.server
+        if self.path.startswith("/test/"):
+            action = self.path[6:]
+            if action in ("offline", "online"):
+                state.offline = action == "offline"
+            elif action == "viewer":
+                state.role = "viewer"
+            elif action in ("lesson", "writing", "restored", "finished"):
+                state.snapshot(action)
+            else:
+                return self.send(404)
+            return self.send()
+        if state.offline:
+            return  # Drop the transport, not an HTTP error.
+        if self.path == "/api/meta":
+            return self.send(version="0.1.0", registrationOpen=False, deployment={"edition": "self-hosted"})
+        if self.headers.get("Authorization") != "Bearer fixture":
+            return self.send(401)
+        if self.path == "/api/spaces":
+            return self.send(spaces=[dict(id="studio", name="Map studio", role=state.role)])
+        if self.path == "/api/spaces/studio/pages":
+            return self.send(pages=state.pages)
+        if self.path == "/api/spaces/studio/mytasks":
+            index = state.progress
+            path = dict(id="course", title="Lead a map workshop", done=index, total=2, due_date=None)
+            if index < 2:
+                page = state.pages[index]
+                path.update(nextIndex=index, nextPageId=page["id"], nextPageTitle=page["title"])
+            return self.send(paths=[path])
+        if self.path == "/api/spaces/studio/procedure-tasks":
+            return self.send(tasks=[])
+        for index, page in enumerate(state.pages):
+            if self.path == "/api/pages/" + page["id"]:
+                return self.send(page=page)
+            if self.path == "/api/pages/" + page["id"] + "?lesson=1" and index < 2:
+                step = dict(pathId="course", index=index, assigned=True, done=index < state.progress, textStep=True)
+                return self.send(page=dict(page, lessons=[step]))
+        return self.send(404)
+
+    def do_POST(self):
+        state = self.server
+        if state.offline:
+            return
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/api/auth/login" and body.get("email") == "reader@example.test":
+            state.signins += 1
+            return self.send(user={"id": "reader"}, token="fixture")
+        if self.headers.get("Authorization") != "Bearer fixture":
+            return self.send(401)
+        if self.path == "/api/auth/logout":
+            return self.send(ok=True)
+        if self.path == "/api/paths/course/progress" and state.progress < 2:
+            page = state.pages[state.progress]
+            if body != dict(pageId=page["id"], itemIndex=state.progress,
+                            expectedHistoryId=page["history_id"], done=True):
+                return self.send(400)
+            if page["history_id"] == "original":
+                page.update(history_id="revised", markdown="Stack the new maps by the door.")
+                return self.send(409)
+            state.progress += 1
+            return self.send(ok=True)
+        if self.path == "/api/spaces/studio/capture" and state.role == "editor" and body.get("requestId"):
+            state.pages.append(make_page("note", body["title"], body["markdown"]))
+            return self.send(page=state.pages[-1])
+        return self.send(403)
+
+
+def make_page(key, title, text):
+    return dict(id=key, title=title, markdown=text, space_id="studio", revision="1",
+                activeReleaseId=None, history_id=key, updated_at="2026-01-01T12:00:00Z")
+
+
+def serve_test(folder, udid, output, family, test):
+    # Trust the short-lived fixture root only in the simulator created for this run.
+    ca, key, cert = folder / "root.pem", folder / "key.pem", folder / "server.pem"
+    config = folder / "openssl.cnf"
+    config.write_text("""[req]
+distinguished_name=subject
+[subject]
+[root]
+basicConstraints=critical,CA:TRUE
+keyUsage=critical,keyCertSign,cRLSign
+[server]
+basicConstraints=critical,CA:FALSE
+extendedKeyUsage=serverAuth
+keyUsage=critical,digitalSignature,keyEncipherment
+subjectAltName=IP:127.0.0.1
+""")
+
+    def openssl(*args):
+        subprocess.run(["openssl", *args], cwd=folder, check=True, stderr=subprocess.PIPE)
+
+    openssl("req", "-new", "-x509", "-sha256", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=SET fixture",
+            "-config", config, "-extensions", "root", "-keyout", "root.key", "-out", ca, "-days", "1")
+    openssl("req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=127.0.0.1",
+            "-config", config, "-keyout", key, "-out", "server.csr")
+    openssl("x509", "-req", "-sha256", "-in", "server.csr", "-CA", ca, "-CAkey", "root.key", "-CAcreateserial",
+            "-days", "1", "-extfile", config, "-extensions", "server", "-out", cert)
+    sim = ["xcrun", "simctl"]
+    subprocess.run([*sim, "keychain", udid, "add-root-cert", ca], check=True)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Workspace) as server:
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        server.role, server.progress, server.signins, server.offline = "editor", 0, 0, False
+        server.pages = [make_page("original", "Set up the tables", "Stack the maps by the door."),
+                        make_page("round", "Lead the first round", "Leave the route cards face down.")]
+        server.snapshot = lambda label: subprocess.run(
+            [*sim, "io", udid, "screenshot", output / f"{family}-{label}.png"], check=True)
+        origin = f"https://127.0.0.1:{server.server_port}"
+        Path("ios/UITestInfo.plist").write_bytes(plistlib.dumps({"FixtureOrigin": origin}))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            test()
+            if (server.signins, server.progress, len(server.pages), server.role) != (1, 2, 3, "viewer"):
+                raise SystemExit("Expected one sign-in, two completions, one new page and a final viewer session.")
+            print(f"PASS  {family} sign-in, changed lesson, offline restart, draft sync and viewer access")
+        finally:
+            server.shutdown()
+            thread.join()
