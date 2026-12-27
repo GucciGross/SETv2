@@ -1,6 +1,7 @@
 """Exercise page saves, navigation and remote edits with synthetic HTTP and WebSocket traffic."""
 import json
 import os
+import re
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -94,7 +95,7 @@ with sync_playwright() as p:
     title = page.get_by_label('Page title', exact=True)
     next_page = page.get_by_role('button', name='Second lesson', exact=True)
     saving = page.get_by_role('status').filter(has_text='Saving…')
-    saved = page.get_by_role('status').filter(has_text='Saved')
+    saved = page.get_by_role('status').filter(has_text=re.compile('^Saved$'))
     alert = page.get_by_role('alert')
     expect(body).to_have_text(note['markdown'], timeout=60000)
 

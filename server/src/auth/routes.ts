@@ -57,9 +57,6 @@ async function createPersonalSpace(userId: string, name: string, database: Pick<
       : `INSERT INTO spaces (name, kind, icon, owner_id) VALUES ($1, 'personal', '', $2) RETURNING id`,
     [isCloud() ? `${name}'s workspace` : `${name}'s Vault`, userId])).rows[0];
   await database.query(`INSERT INTO memberships (user_id, space_id, role) VALUES ($1, $2, 'owner')`, [userId, space.id]);
-  await database.query(
-    `INSERT INTO pages (space_id, title, icon, markdown) VALUES ($1, 'Welcome to SET', '', $2)`,
-    [space.id, `# Welcome to SET\n\nYour **Strategic Enablement Toolkit** — pages, databases, knowledge graph, grounded research, AI copilots and 3D learning.\n\n- Type [[wiki links]] to connect pages\n- Open **Graph** to see your knowledge graph\n- Create a **Notebook** and chat with your sources\n- Configure an LLM provider in Settings (Ollama or any OpenAI-compatible endpoint)`]);
   return space.id as string;
 }
 

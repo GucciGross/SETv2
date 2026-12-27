@@ -119,7 +119,7 @@ with sync_playwright() as p:
     route = pending.pop()
     assert route.request.post_data_json == {'markdown': '**Start here.**', 'revision': note['revision']}
     route.fulfill(json={'page': {**note, 'markdown': '**Start here.**', 'revision': 'b' * 32}})
-    expect(page.get_by_role('status').filter(has_text='Saved')).to_be_visible()
+    expect(page.get_by_role('status').filter(has_text='Saved')).to_have_text('Saved')
     expect(italic).to_be_focused()
     page.close()
 
@@ -161,7 +161,7 @@ with sync_playwright() as p:
     markdown = saved_image.request.post_data_json['markdown']
     assert '/api/files/' + asset in markdown
     saved_image.fulfill(json={'page': {**note, 'markdown': markdown, 'revision': 'c' * 32}})
-    expect(page.get_by_role('status').filter(has_text='Saved')).to_be_visible()
+    expect(page.get_by_role('status').filter(has_text='Saved')).to_have_text('Saved')
     assert not pending and not errors, (pending, errors)
     browser.close()
     print('PASS toolbar keyboard navigation, tooltip timing, selected text, save focus, touch controls and image retry')

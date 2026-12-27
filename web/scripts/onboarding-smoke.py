@@ -45,6 +45,8 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         spaces[0]['procedureManager'] = True
     if flow == 'delegated':
         spaces[0]['permissions'] = ['onboarding']
+    if flow == 'writer':
+        spaces[0]['permissions'] = ['pages']
     account = {'connected': False, 'selected': False, 'busy': False, 'account': None,
                'login': None, 'error': None, 'selectedModel': None, 'selectedEffort': None}
     saved = []
@@ -144,7 +146,8 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             return route.fulfill(json={'models': [], 'selectedModel': None})
         route.fulfill(json={
             'user': user, 'spaces': spaces,
-            'settings': {'surfaces': {'paths': flow != 'bot'}}, 'paths': [], 'tasks': [], 'completedToday': 0,
+            'settings': {'surfaces': {'paths': flow not in ('bot', 'writer', 'reader', 'delegated')}},
+            'paths': [], 'tasks': [], 'completedToday': 0,
             'page': dict(id=opened, space_id=space, title='Team handbook', updated_at='2026-01-01T12:00:00Z',
                          content={'type': 'doc', 'content': []}, markdown='', is_template=False, lessons=[]),
             'backlinks': [], 'outgoing': [], 'mentions': [], 'comments': [], 'checkpoints': [],
@@ -174,6 +177,26 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
     expect(button('AI setup')).to_be_visible()
     assert not writes and '/api/codex/capabilities' not in reads
     fits()
+
+    def check_first_page():
+        choose('Skip for now')
+        expect(dialog).to_have_count(0)
+        main = page.locator('[data-scroll-root]')
+        expect(main.get_by_role('link', name='Pages 0', exact=True)).to_be_visible()
+        if flow == 'reader':
+            expect(main.get_by_role('heading', name='Recent pages')).to_be_visible()
+        elif flow == 'writer':
+            expect(main.get_by_text('Everyone in Library can read the page as you write.')).to_be_visible()
+        else:
+            expect(main.get_by_role('button', name='Preview starter pages')).to_be_in_viewport()
+        expect(main.get_by_role('button', name='New page', exact=True)).to_have_count(int(flow == 'writer'))
+        expect(main.get_by_role('button', name='Preview starter pages')).to_have_count(int(flow == 'delegated'))
+        assert writes == [('PUT', welcome, {'welcomed': True})] and not errors
+
+    if flow in ('writer', 'reader'):
+        check_first_page()
+        page.close()
+        return
     if flow in ('guide', 'bot', 'manager', 'assign'):
         if flow == 'guide':
             expect(dialog.get_by_text('Write a page', exact=True)).to_be_visible()
@@ -308,6 +331,7 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             page.keyboard.press('Escape')
             expect(dialog.get_by_role('heading', name='Welcome to SET')).to_be_focused()
             assert not writes
+            check_first_page()
             page.close()
             return
         choose('Team onboarding')
@@ -638,6 +662,8 @@ with sync_playwright() as p:
     exercise(browser, 'editor', flow='assign', mobile=True)
     exercise(browser, 'owner', flow='bot', mobile=True)
     exercise(browser, 'owner', flow='team')
+    exercise(browser, 'viewer', flow='writer', mobile=True)
+    exercise(browser, 'viewer', flow='reader')
     exercise(browser, 'viewer', flow='delegated', mobile=True)
     exercise(browser, 'owner', mobile=True, flow='codex')
     exercise(browser, 'editor', flow='local')

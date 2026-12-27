@@ -26,13 +26,14 @@ import { botGreeting, chooseFocus } from '../lib/nextLearningTask';
 import { DitherHeatmap } from '../components/dither-kit/heatmap';
 import { weeklyActivity, type ActivityDay } from '../lib/workspaceActivity';
 import { useApiResource } from '../lib/useApiResource';
+import { useNewPage } from '../lib/useNewPage';
 import { Landscape, ScenePicker, useHomeScene } from '../components/scenery/Landscape';
 import ErrorBoundary from '../components/ErrorBoundary';
 import Checklist from '../components/onboarding/Checklist';
 import { canPreviewStarter, openStarter } from '../components/onboarding/StarterTaskLink';
 import { openGuide } from '../components/onboarding/QuickGuide';
 import {
-  Plug, Send, ListChecks, Activity, FileText, BookOpen, Database, ArrowRight, Route, ChevronDown, Zap, NotebookPen, Square,
+  Plug, Send, ListChecks, Activity, FileText, BookOpen, Database, ArrowRight, Route, ChevronDown, Zap, NotebookPen, Square, Plus,
 } from 'lucide-react';
 
 interface Suggestion {
@@ -180,10 +181,13 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   const usage = useApiResource<Usage>(activityOpen && canAudit ? `/spaces/${spaceId}/mcp/stats` : null);
   const activity = useApiResource<Heatmap>(activityOpen ? `/spaces/${spaceId}/activity/heatmap` : null);
   const canWrite = space?.role === 'owner' || space?.role === 'editor';
+  const canWritePages = canWrite || !!space?.permissions?.includes('pages');
+  const { creating, newPage } = useNewPage(spaceId);
   const importReady = pathsEnabled && canImportTraining(space);
   const notebookCount = catalog.allNotebooks.data ? catalog.notebooks.length : undefined;
-  const offerStarter = !pathsEnabled && pageCount === 0 && notebookCount === 0 &&
-    user?.onboarding?.welcomed && space && canPreviewStarter(user, space);
+  const offerStarter = user && space && canPreviewStarter(user, space);
+  const firstPage = !pathsEnabled && pageCount === 0 && notebookCount === 0 &&
+    user?.onboarding?.welcomed && (canWritePages || offerStarter);
   const base = '/app/space/' + spaceId;
   const current = useApp(s => s.currentSpaceId === spaceId && s.user?.id === userId);
   const agentPreview = useAgentPreview(current && hasAgentWork(space) ? spaceId : null);
@@ -218,10 +222,10 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   const practice = focus?.source === 'practice' ? undefined : list?.practice;
   const hasLearning = !!(focus || agenda.finished || started.length);
   const greeting = !waiting && !incomplete && list
-    ? returning && !hasLearning ? 'Here’s what you opened last on this device.' : botGreeting(focus, agenda, list, pathsEnabled, pathsEnabled ? importReady : canWrite)
+    ? returning && !hasLearning ? 'Here’s what you opened last on this device.' : botGreeting(focus, agenda, list, pathsEnabled, pathsEnabled ? importReady : canWritePages)
     : undefined;
   const firstVisit = tasks && !waiting && !incomplete && !hasLearning && !returning;
-  const showWelcome = firstVisit && (pathsEnabled || offerStarter || !!notebookCount);
+  const showWelcome = firstVisit && (pathsEnabled || firstPage || !!notebookCount);
   const pagesFirst = firstVisit && !pathsEnabled && notebookCount === 0 && !!pageCount;
   // A daily suggestion can point straight back to the lesson already in focus.
   // Preserve another occurrence of the same page on a different path or step.
@@ -315,15 +319,24 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
         {showWelcome && (
           <section className="mb-7">
             <Landscape scene={scenery.scene}>
-              {offerStarter ? <>
-                <h2 className="text-2xl font-semibold tracking-tight">Your first pages</h2>
-                <p className="mb-5 mt-2 max-w-sm text-sm leading-relaxed text-set-dim">
-                  Preview three linked pages and a notebook or database. Nothing is shared until you add the set.
+              {firstPage ? <>
+                <h2 className="text-2xl font-semibold tracking-tight">{canWritePages ? 'Your first page' : 'Starter pages'}</h2>
+                <p className="mt-2 max-w-sm text-sm leading-relaxed text-set-dim">
+                  {!canWritePages ? 'Preview three linked pages before adding them to the workspace.'
+                    : space?.kind === 'personal' ? 'Your changes save automatically as you write.'
+                    : <>Everyone in <strong className="font-medium text-set-text">{space?.name}</strong> can read the page as you write.</>}
                 </p>
-                <button type="button" className="set-btn-primary inline-flex min-h-11 items-center gap-3" aria-haspopup="dialog"
-                  onClick={() => openStarter(spaceId, 'home')}>
-                  Preview starter pages <ArrowRight size={16} aria-hidden />
-                </button>
+                <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1">
+                  {canWritePages && <button type="button" className="set-btn-primary inline-flex min-h-11 items-center gap-2"
+                    disabled={creating} aria-busy={creating} onClick={() => void newPage()}>
+                    <Plus size={17} aria-hidden /> {creating ? 'Creating…' : 'New page'}
+                  </button>}
+                  {offerStarter && <button type="button" aria-haspopup="dialog" disabled={creating}
+                    className="inline-flex min-h-11 items-center gap-2 text-sm font-medium hover:underline underline-offset-4"
+                    onClick={() => openStarter(spaceId, 'home')}>
+                    <BookOpen size={16} aria-hidden /> Preview starter pages
+                  </button>}
+                </div>
               </> : <>
                 <h2 className="text-2xl font-semibold tracking-tight">{importReady ? 'Create a learning path' : pathsEnabled ? 'No assignments yet' : 'Explore your notebooks'}</h2>
                 {importReady && <p className="mt-2 max-w-sm text-sm leading-relaxed text-set-dim">
@@ -371,8 +384,8 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
             )}
             <AgentMailbox preview={agentPreview} base={base} artwork={scenery.scene !== 'off'} ago={ago}/>
             <BriefCard spaceId={spaceId} canWrite={canWrite} brief={daily && { ...daily, next: suggestions }} />
-            {offerStarter && <Checklist spaceId={spaceId} role={space?.role} expanded />}
-            {!pagesFirst && !offerStarter && (!returning || recentPages.length > 0) && recent}
+            {firstPage && <Checklist spaceId={spaceId} role={space?.role} />}
+            {!pagesFirst && !firstPage && (!returning || recentPages.length > 0) && recent}
           </div>
           <div className="min-w-0 space-y-5">
             <nav aria-label="Workspace shortcuts">
@@ -399,7 +412,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
                 Import training <ArrowRight size={15} aria-hidden />
               </Link>}
             </nav>
-            {!offerStarter && <Checklist spaceId={spaceId} role={space?.role} />}
+            {!firstPage && <Checklist spaceId={spaceId} role={space?.role} />}
           </div>
         </div>
         <div className="mt-7 flex flex-wrap items-baseline gap-2 [&>div]:mb-0">

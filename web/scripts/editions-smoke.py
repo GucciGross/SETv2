@@ -171,7 +171,7 @@ def exercise(browser, owner, learner, peer, call):
     with editor.expect_response(lambda r: r.request.method == 'PATCH' and '/api/pages/' in r.url) as saved:
         editor.keyboard.insert_text(updated)
     assert saved.value.status == 200
-    expect(editor.get_by_role('status').filter(has_text='Saved')).to_be_visible()
+    expect(editor.get_by_role('status').filter(has_text='Saved')).to_have_text('Saved')
     button(editor, 'Check training impact').tap()
     expect(editor.get_by_text('Saved text differs from edition 1', exact=False)).to_be_visible()
     button(author, 'Review changes').press('Enter')
