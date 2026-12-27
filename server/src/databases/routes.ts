@@ -6,6 +6,8 @@ import { bus } from '../lib/events.js';
 import { requireSurface } from '../surfaces.js';
 import { assignedEditions } from '../learning/assignments.js';
 import { livePath, procedurePaths } from '../learning/procedureScope.js';
+import { textStep } from '../learning/textStep.js';
+import { human } from '../mcp/personal.js';
 import { studyLinks } from '../learning/procedureStudy.js';
 import { recallSchema } from '../learning/practice.js';
 import { recordActivity } from '../team/activity.js';
@@ -572,13 +574,20 @@ export async function pathRoutes(app: FastifyInstance) {
     if (!(await requireSurface(reply, ctx.spaceId, 'paths'))) return;
     const body = z.object({
       itemIndex: z.number().int().min(0).max(2147483647), done: z.boolean(), pageId: z.string().uuid().optional(),
+      expectedHistoryId: z.string().uuid().optional(),
     }).parse(req.body);
+    if (body.expectedHistoryId) {
+      if (!human(req)) return reply.code(403).send({ error: 'Sign in to complete this lesson.' });
+      if (!body.pageId || !body.done) return reply.code(400).send({ error: 'Choose the page you just read.' });
+    }
     const saved = await one(
       `WITH current_path AS (SELECT * FROM learning_paths WHERE id = $2 FOR SHARE)
        INSERT INTO path_progress (user_id, path_id, item_index, done, updated_at)
        SELECT $1, lp.id, $3::int, $4, now() FROM current_path lp
        JOIN pages p ON p.space_id = lp.space_id AND p.id::text = (lp.items -> $3::int ->> 'pageId')
        WHERE p.deleted_at IS NULL AND ($5::uuid IS NULL OR p.id = $5) AND ${livePath}
+         ${body.expectedHistoryId ? `AND p.history_id = $6 AND lp.assignees ? $1::uuid::text
+           AND ${textStep('lp.items -> $3::int')}` : ''}
        ON CONFLICT (user_id, path_id, item_index) DO UPDATE SET done = EXCLUDED.done, updated_at = now(),
          practice_due_at = CASE WHEN EXCLUDED.done THEN path_progress.practice_due_at END,
          practice_minutes = CASE WHEN EXCLUDED.done THEN path_progress.practice_minutes END,
@@ -586,7 +595,7 @@ export async function pathRoutes(app: FastifyInstance) {
          practice_repeated = EXCLUDED.done AND path_progress.practice_repeated,
          practice_last_rating = CASE WHEN EXCLUDED.done THEN path_progress.practice_last_rating END
        RETURNING item_index`,
-      [req.user!.id, id, body.itemIndex, body.done, body.pageId]
+      [req.user!.id, id, body.itemIndex, body.done, body.pageId, ...(body.expectedHistoryId ? [body.expectedHistoryId] : [])]
     );
     if (!saved) return reply.code(409).send({ error: 'Step unavailable or changed. Refresh the path before retrying.' });
     return { ok: true };

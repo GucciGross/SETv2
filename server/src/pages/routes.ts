@@ -1,5 +1,7 @@
 import { assertEdit } from '../spaces/resource-rules.js';
 import { livePath } from '../learning/procedureScope.js';
+import { textStep } from '../learning/textStep.js';
+import { human } from '../mcp/personal.js';
 import { hasRichLesson } from '../learning/trainingSchema.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -212,6 +214,7 @@ export async function pageRoutes(app: FastifyInstance) {
     if (!ctx) return;
     // Only authenticated reads include personal lesson positions. The same
     // page can occur more than once, even within a single path.
+    const checkTextStep = (req.query as { lesson?: string }).lesson === '1' && human(req);
     const page = await one(
       `SELECT p.*, CASE WHEN NOT p.is_template THEN md5(p.markdown) END AS revision,
        (SELECT pg.release_id FROM procedure_guidance pg WHERE pg.space_id=p.space_id AND pg.page_id=p.id) AS "activeReleaseId",
@@ -224,6 +227,8 @@ export async function pageRoutes(app: FastifyInstance) {
          FROM (
            SELECT lp.id AS "pathId", lp.title, (step.pos - 1)::int AS "index", jsonb_array_length(lp.items) AS total,
              lp.assignees ? m.user_id::text AS assigned, COALESCE(pp.done, false) AS done
+             ${checkTextStep ? `, (lp.assignees ? m.user_id::text AND NOT COALESCE(pp.done, false)
+               AND ${textStep('step.item')}) AS "textStep"` : ''}
            FROM learning_paths lp
            JOIN memberships m ON m.space_id = lp.space_id AND m.user_id = $3
            CROSS JOIN LATERAL jsonb_array_elements(lp.items) WITH ORDINALITY AS step(item, pos)

@@ -60,6 +60,37 @@ async function checkUploads(prefix, owner, reader) {
   assert.equal((await request(owner, prefix + '/files')).files.length, 2);
 }
 
+async function checkLiveLesson(prefix, owner, learner, paired) {
+  const pages = '/v1' + prefix + '/documents';
+  const { id: pageId } = await request(owner, pages, { title: 'Press setup', markdown: 'Use the left tray.' });
+  const { path } = await request(owner, prefix + '/paths', {
+    title: 'Print a test sheet', items: [{ pageId }, { pageId }, { pageId, note: 'Compare the two prints.' }],
+  });
+  const base = '/paths/' + path.id;
+  const step = async () => (await request(learner, prefix + '/mytasks')).paths.find(p => p.id === path.id);
+  await request(owner, base + '/assign', { assignees: [learner.user.id] }, 'PATCH');
+  const read = async () => (await request(learner, '/pages/' + pageId + '?lesson=1')).page;
+  const first = await read();
+  assert.deepEqual(first.lessons.map(l => l.textStep), [true, true, false]);
+  const progress = base + '/progress';
+  const body = { itemIndex: 0, pageId, expectedHistoryId: first.history_id, done: true };
+  await assert.rejects(request(paired, progress, body), { status: 403 });
+  await assert.rejects(request(owner, progress, body), { status: 409 });
+  await assert.rejects(request(learner, progress, { ...body, itemIndex: 2 }), { status: 409 });
+  const original = await request(owner, pages + '/' + pageId);
+  await request(owner, pages + '/' + pageId, { revision: original.revision, markdown: 'Use the right tray.' }, 'PATCH');
+  await assert.rejects(request(learner, progress, body), { status: 409 });
+  assert.equal((await step()).done, 0);
+  const revised = await read();
+  assert.notEqual(revised.history_id, first.history_id);
+  const save = { ...body, expectedHistoryId: revised.history_id };
+  for (let i = 0; i < 2; i++) assert.equal((await request(learner, progress, save)).ok, true);
+  assert.equal((await step()).done, 1);
+  assert.equal((await step()).nextIndex, 1);
+  assert.equal((await read()).lessons.find(l => l.index === 0).textStep, false);
+  console.log('PASS Personal text step, stale page, repeated page, duplicate request and paired restrictions.');
+}
+
 async function run() {
   assert.equal((await request(null, '/ready')).ok, true);
   assert.equal((await request(null, '/meta')).mobilePush, false, 'Use a test stack with push off.');
@@ -136,6 +167,7 @@ async function run() {
   const { rows } = await mobile.loadHome(paired, space.id);
   assert.equal(rows.find(row => row.kind === 'work').procedure.releaseId, replacement.id);
   assert.ok(rows.some(row => row.kind === 'record' && row.detail.includes('Acknowledged')));
+  await checkLiveLesson(prefix, owner, learner, paired);
   await request(reader, connect + '/devices/' + paired.connection.device, undefined, 'DELETE');
   await assert.rejects(request(paired, tasks), { status: 401 });
   await assert.rejects(intelligence.citedPage(call, updated), { status: 401 });
