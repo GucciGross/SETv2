@@ -159,15 +159,15 @@ test('web ordering and deadlines are identical, retired releases have receipts w
   const [required, upcoming, missed] = rows.filter(r => r.kind === 'work' && r.item.id === current.releaseId);
   assert.equal(required.procedure, current);
   assert.equal(required.schedule, undefined);
-  assert.equal(api.assignmentAction(required, false, false), 'Read and acknowledge');
-  assert.equal(api.assignmentAction(required, false, true), 'Read lesson');
+  assert.equal(api.assignmentAction(required), 'Read and acknowledge');
+  assert.equal(api.assignmentAction(required, { readOnly: true }), 'Read lesson');
   for (const row of [upcoming, missed]) {
     assert.equal(row.procedure, undefined);
     assert.equal(row.step, undefined);
     assert.equal(row.schedule, current);
-    assert.equal(api.assignmentAction(row, false, false), 'View schedule');
+    assert.equal(api.assignmentAction(row), 'View schedule');
   }
-  assert.equal(api.assignmentAction(rows.find(r => r.item?.id === 'rule'), false, false), 'View assignment');
+  assert.equal(api.assignmentAction(rows.find(r => r.item?.id === 'rule')), 'View assignment');
   assert.equal(items[0].late, true);
   assert.equal(items[1].url, '/app/space/desk/tasks?release=first');
   assert.match(rows.at(-1).detail, /Acknowledged.*\nFirst decisions · 2 of 3 correct/);
@@ -187,9 +187,9 @@ test('live lesson previews keep the assignment destination and only read the exp
   });
   const list = { paths: [{ id: 'print', title: 'Print', done: 1, total: 3, nextPageId: 'source', nextIndex: 1 }] };
   const work = api.assignments('desk', list, []).rows.find(r => r.kind === 'work');
-  assert.equal(api.assignmentAction(work, false, false), 'Open lesson');
-  assert.equal(api.assignmentAction(work, false, true), 'Preview lesson');
-  assert.equal(api.assignmentAction(work, true, false), 'Continue to lesson 2');
+  assert.equal(api.assignmentAction(work), 'Open lesson 2');
+  assert.equal(api.assignmentAction(work, { readOnly: true }), 'Preview lesson 2');
+  assert.equal(api.assignmentAction(work, { demo: true }), 'Continue to lesson 2');
   const preview = await api.loadPreview(s, 'desk', work.step);
   assert.equal(preview.completion, undefined);
   assert.equal(preview.text, 'Before');
@@ -203,7 +203,7 @@ test('live lesson previews keep the assignment destination and only read the exp
 
 test('only the signed-in reader can complete the exact online step they opened', async () => {
   const s = account();
-  const list = { paths: [{ id: 'print', title: 'Print', done: 1, total: 4, nextPageId: 'source', nextIndex: 2 }] };
+  const list = { paths: [{ id: 'print', title: 'Print', done: 1, total: 4, nextPageId: 'source', nextIndex: 2, nextPageTitle: 'Press setup' }] };
   const lesson = { pathId: 'print', index: 2, assigned: true, done: false, textStep: true };
   const current = { ...page(), activeReleaseId: null, title: 'Press setup', lessons: [lesson] };
   let offline = false, uncertain = true;
@@ -216,6 +216,9 @@ test('only the signed-in reader can complete the exact online step they opened',
     return { ok: true };
   });
   const work = api.assignments('desk', list, []).rows.find(row => row.kind === 'work');
+  assert.equal(api.assignmentAction(work, { pending: work.item.url }), null);
+  assert.equal(api.assignmentAction(work, { pending: 'another' }), 'Open lesson 3 · Press setup');
+  assert.equal(api.assignmentAction(work, { readOnly: true }), 'Preview lesson 3 · Press setup');
   const shown = await api.loadPreview(s, 'desk', work.step);
   assert.equal(shown.completion.index, 2);
   for (const other of [{ connection: {} }, { userId: 'other' }, { origin: 'https://other.example.test' }])

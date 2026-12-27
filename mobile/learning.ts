@@ -16,12 +16,15 @@ export type AssignmentRow =
   | AssignmentWork
   | { kind: 'record'; title: string; detail: string };
 
-export function assignmentAction({ item, procedure, schedule, step }: AssignmentWork, demo: boolean, readOnly: boolean) {
+export function assignmentAction({ item, procedure, schedule, step }: AssignmentWork,
+  { demo, readOnly, pending }: { demo?: boolean; readOnly?: boolean; pending?: string } = {}) {
+  if (pending === item.url) return null;
   if (schedule) return 'View schedule';
   if (step) {
-    if (!demo) return readOnly ? 'Preview lesson' : 'Open lesson';
-    const done = item.progress?.[0] ?? 0;
-    return done ? 'Continue to lesson ' + (done + 1) : 'Start lesson 1';
+    const number = step.index + 1;
+    if (demo) return number > 1 ? 'Continue to lesson ' + number : 'Start lesson 1';
+    const action = readOnly ? 'Preview lesson' : 'Open lesson';
+    return action + ' ' + number + (item.destination ? ' · ' + item.destination.title : '');
   }
   if (procedure && !procedure.acknowledgedAt) return readOnly ? 'Read lesson' : item.action;
   return 'View assignment';
@@ -65,7 +68,7 @@ export function assignments(space: string, list: TaskList | undefined, procedure
   for (const p of current.values()) if (!inAgenda.has(p.releaseId))
     completed.push({ kind: 'record', title: p.title, detail: receipt(p) });
   for (const p of list?.paths ?? []) if (p.total > 0 && p.done >= p.total)
-    completed.push({ kind: 'record', title: p.title, detail: p.total + ' lessons completed' });
+    completed.push({ kind: 'record', title: p.title, detail: p.total === 1 ? '1 lesson completed' : p.total + ' lessons completed' });
   for (const e of list?.editionAssignments ?? []) if (e.done >= e.total)
     completed.push({ kind: 'record', title: e.title, detail: 'Edition ' + e.number + ' · ' + e.total + ' lessons acknowledged' });
   if (completed.length) rows.push({ kind: 'heading', text: 'Completed' }, ...completed);

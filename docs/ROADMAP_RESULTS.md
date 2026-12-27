@@ -11,6 +11,10 @@ December 27, 2026 · [Product roadmap](../PLAN.md#learning-and-authoring)
 
 **Live assignments.** On an isolated SET server, the browser opened the page, path and step shown in the mobile preview. Completing three lessons updated one learner's Home after each return. The second learner stayed at zero. A paired viewer could read an assigned procedure. Only a personal sign-in could acknowledge it on the phone. After a lost reply, reopening showed one receipt. Viewing the schedule never submitted an acknowledgement.
 
+**Live text lessons on the phone.** The [client and server check](../mobile/learning-smoke.cjs) at `c0aa61fb6f6991af717fa60dde281aebd40315bc` rejected a changed page and a paired write. Retrying a completion counted once. Completing another step on the same page advanced only that step. A step with extra instructions stayed in the browser.
+
+In a React Native Web preview with synthetic responses, the reviewer could reopen the old step during a slow refresh. Home now disables that action until the next lesson arrives. The preview also exercised lost replies, failed loads and older servers. This change still needs a native device run.
+
 **H5P authoring.** At 390 × 844, the draft toolbar intercepted taps on **Save metadata** after a validation error. An isolated browser check reproduced the overlap in Chromium and WebKit. With the dialog above the toolbar, both buttons worked in sequence at 320, 390 and 1280 pixels wide.
 
 The [deployment test](../server/h5p-deployment-smoke.py) checks that the first draft request includes the source URL entered in the dialog. **Publish saved draft** appears after the first save. Editing the title disables it until the next save.

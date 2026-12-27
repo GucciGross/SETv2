@@ -31,7 +31,7 @@ function CheckSchedule({ task }: { task: ProcedureTask }) {
 }
 
 function Assignment({ work, offlineAt, close }: {
-  work: AssignmentWork; offlineAt?: number; close: () => void;
+  work: AssignmentWork; offlineAt?: number; close: (submitted: boolean) => void;
 }) {
   const s = useTheme();
   const { session, space } = useWorkspace();
@@ -75,7 +75,7 @@ function Assignment({ work, offlineAt, close }: {
     try {
       if (step && preview) await completeStep(session, space.id, preview);
       else if (procedure && reading) await acknowledge(session, space.id, procedure, reading);
-      close();
+      close(true);
     } catch (e) {
       if (step) report((e as { status?: number })?.status === 409
         ? 'This lesson changed. Reopen the assignment to read the latest version.'
@@ -86,21 +86,23 @@ function Assignment({ work, offlineAt, close }: {
   }
   const loading = !error && ((step && !preview) || (needsReading && !reading));
   const handoff = step ? !preview?.completion : !reading?.plain || !personal || !needsReading;
-  return <Modal visible presentationStyle="pageSheet" onRequestClose={() => { if (!saving) close(); }}>
+  const title = preview?.title || item.destination?.title || item.title;
+  const dismiss = () => { if (!saving) close(submitting.current); };
+  return <Modal visible presentationStyle="pageSheet" onRequestClose={dismiss}>
     <SafeAreaView style={s.screen}>
       <View style={[s.column, s.bar, { paddingVertical: 4 }]}>
-        <Text style={[s.caption, { flex: 1 }]}>{schedule ? 'Check schedule' : demo && item.progress
-          ? 'Demo · Lesson ' + (item.progress[0] + 1) + ' of ' + item.progress[1]
-          : step && item.progress ? 'Lesson ' + (step.index + 1) + ' of ' + item.progress[1] : item.kind}</Text>
-        <TextAction label="Close" onPress={close} disabled={saving} />
+        <Text style={[s.caption, { flex: 1 }]}>{schedule ? 'Check schedule' : step && item.progress
+          ? (demo ? 'Demo · ' : '') + 'Lesson ' + (step.index + 1) + ' of ' + item.progress[1] : item.kind}</Text>
+        <TextAction label="Close" onPress={dismiss} disabled={saving} />
       </View>
       <ScrollView contentContainerStyle={[s.column, { paddingTop: 12, gap: 14, paddingBottom: 44 }]}>
         <View style={{ gap: 7 }}>
-          <Text accessibilityRole="header" style={s.heading}>{item.title}</Text>
-          {!schedule && !!item.timeLabel && <Text style={[s.note, item.late && { color: s.action.color }]}>{item.timeLabel}</Text>}
+          {title !== item.title && <Text style={s.note}>{item.title}</Text>}
+          <Text accessibilityRole="header" style={s.heading}>{title}</Text>
+          {!step && !schedule && !!item.timeLabel && <Text style={[s.note, item.late && { color: s.action.color }]}>{item.timeLabel}</Text>}
           {procedure && <Text style={s.note}>{needsReading && procedure.active
             ? 'Assigned ' + localTime(procedure.assignedAt) : receipt(procedure)}</Text>}
-          {!!item.progress && !procedure && !demo && <Text style={s.note}>{item.detail}</Text>}
+          {!!item.progress && !procedure && !step && <Text style={s.note}>{item.detail}</Text>}
         </View>
         {savedAt != null && <Notice icon="icloud.slash">{offlineLabel(savedAt)}</Notice>}
         {schedule && <CheckSchedule task={schedule} />}
@@ -114,12 +116,9 @@ function Assignment({ work, offlineAt, close }: {
           {session.connection && <Notice>Use your personal browser to acknowledge this lesson.</Notice>}
         </View>}
         {step && preview && <>
-          <View style={{ height: 1, backgroundColor: s.row.borderColor }} />
-          {preview.title !== item.title && <Text accessibilityRole="header" style={s.title}>{preview.title}</Text>}
           <PageBody content={preview.content} text={preview.text} />
           {demo ? <Action label="Complete demo lesson" primary icon="checkmark" onPress={() => {
-            finishDemoLesson(step.pageId);
-            close();
+            close(finishDemoLesson(step.pageId));
           }} /> : canConfirm && <Action label={saving ? 'Saving progress…' : 'Mark complete'}
             primary icon={saving ? undefined : 'checkmark'} disabled={saving} onPress={confirm} />}
         </>}
@@ -153,7 +152,9 @@ export function LearningHome({ header, footer, refreshPages, refreshingPages }: 
   const [error, report] = useState('');
   const [busy, setBusy] = useState(false);
   const [selected, select] = useState<AssignmentWork>();
-  const refresh = useRef(() => {});
+  const [pending, setPending] = useState<string>();
+  const [version, setVersion] = useState(0);
+  const refresh = () => setVersion(n => n + 1);
   useFocusEffect(useCallback(() => {
     let active = true, loading = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -186,12 +187,12 @@ export function LearningHome({ header, footer, refreshPages, refreshingPages }: 
       } finally {
         loading = false;
         if (active) {
+          setPending(undefined);
           setBusy(false);
           timer = setTimeout(() => { if (AppState.currentState === 'active') void reload(); }, delay);
         }
       }
     }
-    refresh.current = reload;
     const event = AppState.addEventListener('change', state => { if (state === 'active') void reload(); });
     void reload();
     return () => {
@@ -199,7 +200,7 @@ export function LearningHome({ header, footer, refreshPages, refreshingPages }: 
       clearTimeout(timer);
       event.remove();
     };
-  }, [space.id, session]));
+  }, [space.id, session, version]));
 
   const p = usePalette();
   const first = data?.rows[0]?.kind === 'heading' && data.rows[0].text === 'Required' ? data.rows[1] : null;
@@ -216,8 +217,9 @@ export function LearningHome({ header, footer, refreshPages, refreshingPages }: 
     const { item } = row;
     const primary = row === first;
     const readOnly = !!session.connection || data?.offlineAt != null || !session.origin.startsWith('https://');
-    const action = assignmentAction(row, demo, readOnly);
-    return <Pressable accessibilityRole="button" onPress={() => select(row)}
+    const action = assignmentAction(row, { demo, readOnly, pending });
+    return <Pressable accessibilityRole="button" disabled={!action}
+      accessibilityState={{ disabled: !action, busy: !action }} onPress={() => select(row)}
       style={({ pressed }) => [primary ? { backgroundColor: p.surface, borderRadius: 16, padding: 16, marginTop: 6 }
         : s.row, { gap: 6, opacity: pressed ? 0.65 : 1 }]}>
       <Text style={[s.note, primary && { color: p.accent, fontWeight: '600' }]}>{item.kind}</Text>
@@ -228,8 +230,10 @@ export function LearningHome({ header, footer, refreshPages, refreshingPages }: 
         <View style={{ height: 4, borderRadius: 2, backgroundColor: p.accent, width: (100 * item.progress[0] / item.progress[1]) + '%' as `${number}%` }} />
       </View>}
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: primary ? 8 : 2 }}>
-        <Text style={[s.caption, { flexShrink: 1, color: p.accent, fontSize: 16 }]}>{action}</Text>
-        <Icon name="arrow.right" size={18} color={p.accent} />
+        <Text accessibilityLiveRegion="polite" style={[s.caption, { flexShrink: 1, color: p.accent, fontSize: 16 }]}>
+          {action ?? 'Updating progress…'}
+        </Text>
+        {action && <Icon name="arrow.right" size={18} color={p.accent} />}
       </View>
     </Pressable>;
   }
@@ -240,14 +244,14 @@ export function LearningHome({ header, footer, refreshPages, refreshingPages }: 
       keyExtractor={(r, i) => r.kind === 'work' ? [r.item.id, r.item.kind, r.item.detail].join('/') : r.kind + i}
       contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled"
       contentContainerStyle={[s.column, { paddingTop: 16, paddingBottom: 64 }]}
-      onRefresh={() => { refresh.current(); refreshPages(); }} refreshing={(busy && !!data) || refreshingPages}
+      onRefresh={() => { refresh(); refreshPages(); }} refreshing={(busy && !!data) || refreshingPages}
       ListHeaderComponent={<View>
         <Header workspace={space.name} title="Home">{header}</Header>
         {data?.offlineAt != null && <Notice icon="icloud.slash">{offlineLabel(data.offlineAt)}</Notice>}
         {!!error && <Notice error>{error}</Notice>}
         {(!!error || data?.offlineAt != null) && <TextAction label="Refresh assignments" icon="arrow.clockwise"
-          disabled={busy} onPress={() => refresh.current()} />}
-        {data && !demo && data.total > 0 && <View style={[s.bar, { gap: 14, paddingVertical: 8 }]}>
+          disabled={busy} onPress={refresh} />}
+        {data && data.total > 1 && <View style={[s.bar, { gap: 14, paddingVertical: 8 }]}>
           <Image source={require('./icon.png')} accessible={false} style={{ height: 52, width: 52, borderRadius: 13 }} />
           <View style={{ flex: 1, gap: 9 }}>
             <Text style={s.caption}>{data.finished} of {data.total} assignments complete</Text>
@@ -270,6 +274,10 @@ export function LearningHome({ header, footer, refreshPages, refreshingPages }: 
       </View>}
     />
     {selected && <Assignment work={selected} offlineAt={data?.offlineAt}
-      close={() => { select(undefined); refresh.current(); }} />}
+      close={submitted => {
+        if (submitted) setPending(selected.item.url);
+        select(undefined);
+        refresh();
+      }} />}
   </SafeAreaView>;
 }
