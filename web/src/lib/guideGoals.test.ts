@@ -16,6 +16,14 @@ describe('Quick guide destinations', () => {
     expect(ids({ permissions: ['training'] })).toEqual(['tasks', 'read', 'train', 'access']);
   });
 
+  it('leaves page creation to the writer and explains team visibility before writing', () => {
+    const writer = { ...member, permissions: ['pages'] };
+    const prompt = (space: Space) => guideGoals(space, false).find(g => g.id === 'write')!.steps;
+    expect(prompt(writer)).toMatchObject([{ to: '/pages', continueInView: true }]);
+    expect(prompt(writer)[0].hint).toContain('Everyone in this workspace');
+    expect(prompt({ ...writer, kind: 'personal' })[0].hint).toContain('press Enter');
+  });
+
   it('keeps setup through activation only while the member can manage learning tools', () => {
     const manager = { ...member, permissions: ['surfaces'] };
     const setup = (space: Space, paths: boolean) =>

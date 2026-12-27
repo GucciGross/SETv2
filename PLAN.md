@@ -6,7 +6,8 @@ Active · Gucci + SET copilot · Updated December 27, 2026
 
 | Milestone | Status | What users can do |
 | --- | --- | --- |
-| First workspace | Checked in the browser | Start with an empty workspace. Create a page from Home or preview a set before adding it. Recover the same page if the first reply is lost. |
+| First workspace | Verified on a disposable server | Start with an empty workspace. Create a page from Home or preview a set before adding it. Recover the same page if the first reply is lost. |
+| Guided writing | Checked in the browser | Choose Write a page, then New page. See who can read a team page before creating it. The guide closes when the editor opens. |
 | Training setup | Checked in the browser | Turn on Learning Paths from Quick guide. Retry a failed change, preview lesson text and save a private draft before sharing. |
 | Web workspace | Verified locally | Resume the same lesson from Home, My Tasks or Inbox. Check a shared task without losing page formatting. Find notebook sources by title and retry failed indexing when the source text is available. |
 | H5P authoring | Checked at phone width | Save lesson metadata after a validation error. Publish becomes available once the draft is saved and stays disabled during unsaved edits. |

@@ -1,5 +1,6 @@
 """Create a synthetic Community account and verify its first page on a disposable stack."""
 import os
+import re
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -63,12 +64,16 @@ with sync_playwright() as pw:
     title.press('Enter')
     body = root.get_by_role('textbox', name='Page content')
     expect(body).to_be_focused()
+
+    def write_and_save(text):
+        with page.expect_response(lambda r: r.request.method == 'PATCH' and '/api/pages/' in r.url
+                                  and text in r.request.post_data_json.get('markdown', '')) as save:
+            page.keyboard.insert_text(text)
+        assert save.value.ok
+        expect(root.get_by_role('status').filter(has_text=re.compile('^Saved$'))).to_be_visible()
+
     text = 'Check the margins on the first proof.'
-    with page.expect_response(lambda r: r.request.method == 'PATCH' and '/api/pages/' in r.url
-                              and text in r.request.post_data_json.get('markdown', '')) as save:
-        page.keyboard.insert_text(text)
-    assert save.value.ok
-    expect(root.get_by_role('status').filter(has_text='Saved')).to_have_text('Saved')
+    write_and_save(text)
 
     page.set_viewport_size({'width': 1280, 'height': 820})
     page.goto(home)
@@ -76,6 +81,26 @@ with sync_playwright() as pw:
     root.get_by_role('link', name='Reopen page Friday print run').click()
     expect(title).to_have_value('Friday print run')
     expect(body).to_have_text(text)
+
+    # Choosing a goal must not create anything. Only New page can do that.
+    page.get_by_role('button', name='Quick guide', exact=True).press('Enter')
+    page.get_by_role('dialog').get_by_role('button', name='Write a page').press('Enter')
+    steps = page.get_by_role('complementary', name='Step-by-step guide')
+    expect(steps).to_contain_text('Choose New page')
+    expect(steps.get_by_role('link')).to_have_count(0)
+    expect(create).to_be_enabled()
+    assert len(attempts) == 2
+    create.press('Enter')
+    expect(title).to_be_focused()
+    expect(steps).to_have_count(0)
+    assert len(attempts) == 3 and attempts[-1] != attempts[0]
+    title.fill('Second proof')
+    title.press('Enter')
+    expect(body).to_be_focused()
+    write_and_save('Check the trim.')
+    page.go_back()
+    expect(root.get_by_text('Second proof', exact=True).first).to_be_visible()
+    expect(steps).to_have_count(0)
     assert not errors, errors
     browser.close()
-    print('PASS first workspace, starter preview, lost creation reply, one saved page and desktop reopen')
+    print('PASS first workspace, starter preview, lost reply, desktop reopen and guided page creation')

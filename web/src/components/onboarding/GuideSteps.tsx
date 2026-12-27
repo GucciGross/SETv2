@@ -22,7 +22,8 @@ export default function GuideSteps({ space, userId }: { space: Space; userId: st
   const [id, setId] = useState(() => { try { return sessionStorage.getItem(key); } catch { return null; } });
   const [collapsed, collapse] = useState(false);
   const paths = useApp(s => s.surfaces.paths);
-  const { pathname, search } = useLocation();
+  const { pathname, search, state } = useLocation();
+  const base = '/app/space/' + space.id;
   useEffect(() => {
     const changed = (e: Event) => {
       const detail = (e as CustomEvent).detail;
@@ -33,10 +34,14 @@ export default function GuideSteps({ space, userId }: { space: Space; userId: st
     window.addEventListener(event, changed);
     return () => window.removeEventListener(event, changed);
   }, [key]);
+  useEffect(() => {
+    if (id === 'write' && state?.newPage === true && pathname.startsWith(base + '/page/')) {
+      setGuideGoal(userId, space.id);
+    }
+  }, [id, state, pathname, base, userId, space.id]);
   if (!id) return null;
   const goal = guideGoals(space, paths, id).find(item => item.id === id);
   if (!goal) return null;
-  const base = '/app/space/' + space.id;
   const index = activeGuideStep(goal.steps, pathname.slice(base.length).replace(/\/$/, ''), search);
   // Reading a page, taking a lesson, or editing a draft gets the full screen.
   if (index < 0 || (id === 'enable' && index > 0 && !paths)) return null;
@@ -49,7 +54,7 @@ export default function GuideSteps({ space, userId }: { space: Space; userId: st
           className="set-guide-progress inline-flex min-h-11 min-w-0 items-center gap-2 text-left text-sm font-semibold">
           <GuideMark goal={goal.id}/>
           <span className="truncate">{goal.label}</span>
-          <span className="shrink-0 text-xs font-normal text-set-dim">Step {index + 1} of {goal.steps.length}</span>
+          {goal.steps.length > 1 && <span className="shrink-0 text-xs font-normal text-set-dim">Step {index + 1} of {goal.steps.length}</span>}
           <ChevronDown aria-hidden size={15} className={'shrink-0 ' + (collapsed ? '' : 'rotate-180')}/>
         </button>
         <button type="button" onClick={stop} aria-label="Stop guide" title="Stop guide" className="set-btn-ghost -mr-2 grid size-11 shrink-0 place-items-center p-0">

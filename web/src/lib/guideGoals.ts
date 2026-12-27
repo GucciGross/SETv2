@@ -7,7 +7,7 @@ export type GuideStep = { title: string; to: string; hint?: string; continueInVi
 export type GuideGoal = {
   id: 'tasks' | 'manage' | 'write' | 'read' | 'train' | 'study' | 'enable' | 'notebooks' | 'agent' | 'api' | 'access' | 'assign';
   label: string;
-  steps: [GuideStep, GuideStep, ...GuideStep[]];
+  steps: [GuideStep, ...GuideStep[]];
 };
 
 export function guideGoals(space: Space, paths: boolean, activeId?: string): GuideGoal[] {
@@ -28,9 +28,9 @@ export function guideGoals(space: Space, paths: boolean, activeId?: string): Gui
   const list: GuideGoal[] = [{ id: 'tasks', label: 'Find my work', steps: [tasks, inbox, home] }];
   if (paths && space.procedureManager) list.push({ id: 'manage', label: 'Team follow-up', steps: [alignment, inbox, home] });
   if (editor || can('pages')) list.push({ id: 'write', label: 'Write a page', steps: [
-    { title: 'Pages', to: '/pages', hint: 'Choose New page. Type [[ to link to another page.' },
-    { title: 'Knowledge health', to: '/knowledge-health', hint: 'Review broken links and duplicate titles before you edit.' },
-    { title: 'Graph', to: '/graph', hint: 'Follow a link to a related page.' },
+    { title: 'Write a page', to: '/pages', continueInView: true, hint: space.kind === 'team'
+      ? 'Choose New page. Everyone in this workspace can read it as you write.'
+      : 'Choose New page, type a title and press Enter to write.' },
   ] });
   else list.push({ id: 'read', label: 'Read a page', steps: [read, books, home] });
   // Keep setup open across the setting change, but never after losing access.
