@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { stripe } from './dist/billing/subscriptions.js';
-import { one, pool } from './dist/db.js';
+import { one, pool, q } from './dist/db.js';
 
 const env = process.env;
 assert.equal(env.SET_DISPOSABLE_TEST, '1');
@@ -103,6 +103,9 @@ await Promise.all([send(paid), send(paid)]);
 assert.equal((await status()).active, true);
 assert.equal((await status()).plan, 'team');
 assert.equal((await status()).workspaceLimit, 1);
+assert.deepEqual((await api(owner, 'GET', path + '/pages')).pages, []);
+const proof = { title: 'Print check', markdown: 'Keep the first sheet in the blue folder.' };
+const { page: firstPage } = await api(owner, 'POST', '/pages', { spaceId: lockedId, ...proof });
 assert.equal((await one('SELECT count(*)::int n FROM cloud_billing_events WHERE event_id=$1', [paid.id])).n, 1);
 await api(owner, 'POST', bill + '/checkout', {}, 409);
 await api(owner, 'DELETE', '/users/me', undefined, 409);
@@ -336,6 +339,7 @@ await api(owner, 'POST', bill + '/checkout', {}, 409);
 state(lockedId);
 await send(event('invoice.paid', paid.data.object));
 assert.equal((await status()).active, true);
+assert.equal((await api(owner, 'GET', '/pages/' + firstPage.id)).page.markdown, proof.markdown);
 state(lockedId, { status: 'canceled' });
 await send(event('customer.subscription.deleted', { object: 'subscription', customer: 'cus_' + lockedId }));
 await send(event('invoice.paid', paid.data.object)); // stale delivery
@@ -347,7 +351,9 @@ assert.match((await api(owner, 'POST', bill + '/portal', {})).url, /^https:\/\/b
 await api(owner, 'GET', path + '/members', undefined, 402);
 await api(member, 'GET', path + '/members', undefined, 402);
 await api(member, 'GET', second + '/members');
-assert.equal((await one('SELECT count(*)::int n FROM pages WHERE space_id=$1', [lockedId])).n, 1);
+await api(owner, 'GET', path + '/pages', undefined, 402);
+assert.deepEqual(await q('SELECT id, title, markdown FROM pages WHERE space_id=$1 AND deleted_at IS NULL', [lockedId]),
+  [{ id: firstPage.id, ...proof }]);
 writeFileSync('/tmp/cloud-browser.json', JSON.stringify({
   owner, member, lockedId, lockedName: locked.name, activeId: active.id, activeName: active.name,
   targetId: target.id, targetName: target.name, pendingId: extra.id,
