@@ -38,6 +38,15 @@ def heading(page, label):
     return page.get_by_role('heading', name=label, exact=True)
 
 
+def expect_workspace_home(page, workspace):
+    expect(page).to_have_url(workspace)
+    expect(heading(page, 'Workspace subscription required')).to_have_count(0)
+    shortcuts = page.get_by_role('navigation', name='Workspace shortcuts', exact=True)
+    pages = shortcuts.get_by_role('link', name='Pages')
+    expect(pages).to_be_visible()
+    expect(pages).to_have_attribute('href', urlparse(workspace).path + '/pages')
+
+
 def exercise(browser, role, width, meta):
     owner = role == 'owner'
     context = browser.new_context(ignore_https_errors=True, service_workers='block', reduced_motion='reduce',
@@ -122,9 +131,7 @@ def exercise(browser, role, width, meta):
         switch.press('Enter')
     else:
         switch.tap()
-    expect(page).to_have_url(active)
-    expect(heading(page, 'Recent pages')).to_be_visible()
-    expect(gate).to_have_count(0)
+    expect_workspace_home(page, active)
     expect(page.get_by_role('link', name='Deep Research', exact=True)).to_have_count(0)
     billing = active + '/settings?tab=billing'
     page.goto(billing, wait_until='domcontentloaded')
@@ -191,7 +198,7 @@ def exercise(browser, role, width, meta):
         page.goto(target, wait_until='domcontentloaded')
         expect(gate).to_be_visible()
         button(page, 'Use plan from ' + fixture['activeName']).click()
-        expect(heading(page, 'Recent pages')).to_be_visible()
+        expect_workspace_home(page, target)
 
     # The invited viewer can read the covered workspace without any billing controls.
     page.goto(target + '/settings?tab=billing', wait_until='domcontentloaded')

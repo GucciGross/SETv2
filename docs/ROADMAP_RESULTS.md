@@ -15,6 +15,8 @@ December 27, 2026 · [Product roadmap](../PLAN.md#learning-and-authoring)
 
 The [deployment test](../server/h5p-deployment-smoke.py) checks that the first draft request includes the source URL entered in the dialog. **Publish saved draft** appears after the first save. Editing the title disables it until the next save.
 
+**Cloud workspace access.** The [browser check](../web/scripts/cloud-smoke.py) verifies the workspace URL and the destination of the Pages shortcut after switching workspaces or adding one to a plan. This works with an empty workspace before anyone has created a page.
+
 **Local checks.** The review used Node 22, committed lockfiles and synthetic data. Across the server, web and mobile runs, 588 server tests, 443 web tests and 62 mobile tests passed. The [learning path](../server/learning-path-smoke.mjs), [paired phone](../mobile/learning-smoke.cjs) and [procedure replacement](../scripts/qa/procedure-change/lessons.py) checks passed on a disposable instance.
 
 **Release boundary.** Expo Go ran on Android 13 and 15 emulators with SDK 59. The generated iOS project, JavaScript export and Swift inbox tests passed. [MOBILE-02](#external-trials) remains open. The [device checks](../mobile/README.md#device-acceptance) still require a signed build and a physical iPhone.
