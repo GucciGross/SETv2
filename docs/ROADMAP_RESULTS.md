@@ -1,5 +1,17 @@
 # Roadmap execution record
 
+## iOS release checks
+
+December 27, 2026 · SET 0.1.0 (1) · [Run the checks](../mobile/README.md#ios-release-checks)
+
+| Check | Result |
+| --- | --- |
+| [Simulator launch](https://github.com/GucciGross/SETv2/actions/runs/52177507609/job/161346956692) · `0363bdcf4383e3863903c01ee2be69c2ae387efb` | Xcode 27.1 launched Release on iPhone 18 Pro and iPad mini (A20 Pro) with iOS 27.2. Sign-in controls fit in light mode and in dark mode with larger text. The job timed out during the subsequent archive step. |
+| [Unsigned archive](https://github.com/GucciGross/SETv2/actions/runs/52181012641) · `df55710e6866d71aba0cb6c388b2fc8316860232` | Xcode 26.6 built arm64 device executables for SET and its embedded share extension. Both privacy manifests, the shared group ID, matching versions and the JavaScript bundle passed inspection. |
+| [Mobile and server](https://github.com/GucciGross/SETv2/actions/runs/52180854153/job/161357714590) · `df55710e6866d71aba0cb6c388b2fc8316860232` | 64 mobile tests, three checks with synthetic signing data and the Swift inbox tests passed. The disposable server rejected stale lessons, paired completion and revoked access. |
+
+The archive check used no signing credentials. [MOBILE-02](#external-trials) requires separate proof from an Apple distribution build and physical devices.
+
 ## First workspace
 
 December 27, 2026 · [Product roadmap](../PLAN.md#learning-and-authoring) · [Checks for `524b25d1a952a6b7b9b778ed2bda09425031d41d`](https://github.com/GucciGross/SETv2/actions/runs/52172306768)
@@ -239,7 +251,7 @@ A reviewer working from a transcript alone cannot confirm what appeared on the s
 
 | Task | What is still needed |
 | --- | --- |
-| MOBILE-02 | Run the [simulator and signed archive checks](../mobile/README.md#ios-release-checks) on macOS. On an authorized physical iPhone, [verify](../mobile/README.md#device-acceptance) cold and warm shares, encrypted draft recovery, retries, revocation, accessibility and push delivery. Record the build, device and OS. |
+| MOBILE-02 | [Simulator launch and unsigned archive passed](#ios-release-checks). Verify [final distribution signatures](../mobile/README.md#ios-release-checks). On authorized physical devices, [check](../mobile/README.md#device-acceptance) cold and warm shares, encrypted draft recovery, retries, revocation, accessibility and push delivery. Record the build, device and OS. |
 | TEACH-03 | An approved isolated application and scoped adapters to test a reviewed skill on two inputs and inspect the resulting artifacts. |
 | CLOUD-01 | Authorized staging, test mail and sandbox billing to verify tenant limits, event ordering and paid-account recovery. Local signup fixtures cannot establish these results. |
 | PROC-02 | A separate evaluator controlling unseen synthetic material, independent labels and frozen scoring rules. The public cases were used in development. |

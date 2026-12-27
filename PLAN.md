@@ -14,9 +14,9 @@ Active · Gucci + SET copilot · Updated December 27, 2026
 | H5P authoring | Checked at phone width | Save lesson metadata after a validation error. Publish becomes available once the draft is saved and stays disabled during unsaved edits. |
 | Mobile preview | Verified in Expo Go on Android 13 and 15 | Finish both demo lessons on the phone. Preview a live lesson, open the same step in the browser and return to updated progress. View scheduled checks separately. |
 | Live lessons on the phone | Verified on a disposable server and in a browser preview | With a personal sign-in, mark an assigned text lesson complete online. Home shows the next lesson by name. Activities, checks and paired-device decisions stay in the browser. |
-| Native iOS acceptance (MOBILE-02) | Open | Verify [lesson completion and recovery](mobile/README.md#live-lesson-progress), sharing, offline drafts, access changes and notifications on a signed build with a physical iPhone. |
+| Native iOS acceptance (MOBILE-02) | [Simulator launch and unsigned archive passed](docs/ROADMAP_RESULTS.md#ios-release-checks) | Verify [lesson completion and recovery](mobile/README.md#live-lesson-progress), sharing, offline drafts, access changes and notifications with a signed build on iPhone and iPad. |
 
-**Next step for iOS.** Run the [iPhone and iPad simulator and archive checks](mobile/README.md#ios-release-checks), then the [physical device checklist](mobile/README.md#device-acceptance). Record the build, device, OS and result for each workflow. Keep MOBILE-02 open until those checks pass.
+**MOBILE-02 remains open.** Check [the final distribution signatures](mobile/README.md#ios-release-checks) and complete the [physical device checklist](mobile/README.md#device-acceptance). Record the build, device, OS and result for each workflow.
 
 See the [first workspace checks](docs/ROADMAP_RESULTS.md#first-workspace), [workspace and mobile results](docs/ROADMAP_RESULTS.md#workspace-and-mobile-checkpoint) and [six outstanding external trials](docs/ROADMAP_RESULTS.md#external-trials).
 
