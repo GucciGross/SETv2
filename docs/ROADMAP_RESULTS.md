@@ -1,10 +1,29 @@
 # Roadmap execution record
 
+## Workspace and mobile checkpoint
+
+December 27, 2026 · [Product roadmap](../PLAN.md#learning-and-authoring)
+
+| Revision | Verified behavior |
+| --- | --- |
+| Web and workspace · `b18fa891bc7e08ba9240fbf36a15b118e333060a` | Home, My Tasks and Inbox opened the same next lesson. Checking and undoing a shared task preserved unrelated formatting and list numbering. Notebook corrections survived navigation. Search found sources by title. |
+| Mobile and server · `30bc0471c4c6d54ce241a345cd233d9096963f7c` | The [Expo Go demo](../mobile/README.md#expo-go-preview) advanced once per completed lesson. Close left progress unchanged. Cancel kept the draft, saved page and progress. Leaving the demo cleared all three. |
+
+**Live assignments.** On an isolated SET server, the browser opened the page, path and step shown in the mobile preview. Completing three lessons updated one learner's Home after each return. The second learner stayed at zero. A paired viewer could read an assigned procedure. Only a personal sign-in could acknowledge it on the phone. After a lost reply, reopening showed one receipt. Viewing the schedule never submitted an acknowledgement.
+
+**Local checks.** The review used Node 22, committed lockfiles and synthetic data. Across the server, web and mobile runs, 588 server tests, 443 web tests and 62 mobile tests passed. The [learning path](../server/learning-path-smoke.mjs), [paired phone](../mobile/learning-smoke.cjs) and [procedure replacement](../scripts/qa/procedure-change/lessons.py) checks passed on a disposable instance.
+
+**Release boundary.** Expo Go ran on Android 13 and 15 emulators with SDK 59. The generated iOS project, JavaScript export and Swift inbox tests passed. [MOBILE-02](#external-trials) remains open. The [device checks](../mobile/README.md#device-acceptance) still require a signed build and a physical iPhone.
+
+**Known limits.** The demo can display literal Markdown after an edit. To reread a completed demo lesson, open its page in Library. At 320 × 640 with 160% text, Android shortened two tab labels and wrapped the time suffix.
+
+## Original roadmap queue
+
 Work follows [the proposed queue](ROADMAP_TASKS.json) from commit `d6f93691d56f255cb800fd60cf0faef37bafb597` with local changes. The earlier release tag `v2.2.0-rc.1` points to `0bcb35d55660382beb1892584555fef6c3746d13` and lacks parts of this workflow. These checks use isolated local fixtures. No publication, deployment or production acceptance is implied.
 
 ## Outcome
 
-All 21 tasks with local prerequisites passed their checks. The six [external trials](#external-trials) remain open. The original task file records the starting queue. This record describes the implementation and test results in that order.
+All 21 tasks with local prerequisites passed their checks. The six [external trials](#external-trials) remain open. The figures below describe the original run. The [workspace and mobile checkpoint](#workspace-and-mobile-checkpoint) records subsequent verification.
 
 | Clean Linux run | Passing tests | Other checks |
 | --- | ---: | --- |
@@ -190,7 +209,7 @@ A reviewer working from a transcript alone cannot confirm what appeared on the s
 
 | Task | What is still needed |
 | --- | --- |
-| MOBILE-02 | A signed test build and a physical device authorized for the [iOS acceptance checks](../mobile/README.md). |
+| MOBILE-02 | Run the [simulator and signed archive checks](../mobile/README.md#ios-release-checks) on macOS. On an authorized physical iPhone, [verify](../mobile/README.md#device-acceptance) cold and warm shares, encrypted draft recovery, retries, revocation, accessibility and push delivery. Record the build, device and OS. |
 | TEACH-03 | An approved isolated application and scoped adapters to test a reviewed skill on two inputs and inspect the resulting artifacts. |
 | CLOUD-01 | Authorized staging, test mail and sandbox billing to verify tenant limits, event ordering and paid-account recovery. Local signup fixtures cannot establish these results. |
 | PROC-02 | A separate evaluator controlling unseen synthetic material, independent labels and frozen scoring rules. The public cases were used in development. |

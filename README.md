@@ -366,6 +366,8 @@ With `SET_TLS=1`, generated certificates persist in the `web_certs` volume. If a
 
 ## Development
 
+The [product roadmap](PLAN.md) lists current milestones. The [verification record](docs/ROADMAP_RESULTS.md) tracks tested revisions and open release checks.
+
 See the [engineering ledger](docs/engineering/PROJECT_INFINITY.md) for migration coverage, disposable integration tests and remaining limitations.
 
 Use Node.js 22.12 or newer in the 22.x series. Install from the committed lockfiles. The following checks run from the repository root.

@@ -1,6 +1,18 @@
-# SET v2 — Product Roadmap: Deep Research & Show-Me Teaching
+# SET v2 product roadmap
 
-Status: active · Owner: Gucci + SET copilot · Last updated: 2026-08-26
+Active · Gucci + SET copilot · Updated December 27, 2026
+
+## Learning and authoring
+
+| Milestone | Status | What users can do |
+| --- | --- | --- |
+| Web workspace | Verified locally | Resume the same lesson from Home, My Tasks or Inbox. Check a shared task without losing page formatting. Find notebook sources by title and retry failed indexing when the source text is available. |
+| Mobile preview | Verified in Expo Go on Android 13 and 15 | Finish both demo lessons on the phone. For a live path, preview the next lesson, finish it in the browser and return to updated progress. View scheduled checks separately. |
+| Native iOS acceptance (MOBILE-02) | Open | Verify sharing, offline drafts, access changes and notifications on an authorized signed build and a physical iPhone. |
+
+**Next step for iOS.** Run the [iPhone and iPad simulator and archive checks](mobile/README.md#ios-release-checks), then the [physical device checklist](mobile/README.md#device-acceptance). Record the build, device, OS and result for each workflow. Keep MOBILE-02 open until those checks pass.
+
+See the [verified revisions and test results](docs/ROADMAP_RESULTS.md#workspace-and-mobile-checkpoint) and the [six outstanding external trials](docs/ROADMAP_RESULTS.md#external-trials).
 
 ---
 
