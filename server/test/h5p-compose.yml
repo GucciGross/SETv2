@@ -15,6 +15,7 @@ services:
     image: set-server
     volumes: ['h5p-data:/app/data']
     environment:
+      SET_DEPLOYMENT_MODE: self-hosted
       DATABASE_URL: postgres://set:set@db:5432/set
       DATA_DIR: /app/data
       JWT_SECRET: disposable-h5p-regression-only-not-production
