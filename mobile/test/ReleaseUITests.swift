@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class ReleaseUITests: XCTestCase {
   private let environment = ProcessInfo.processInfo.environment
@@ -10,6 +11,8 @@ final class ReleaseUITests: XCTestCase {
       await MainActor.run {
         let app = demo ? XCUIApplication(bundleIdentifier: "host.exp.Exponent") : XCUIApplication()
         if app.state == .runningForeground { print(app.debugDescription) }
+        let source = XCUIApplication(bundleIdentifier: "org.setknowledge.ShareSource")
+        if source.state == .runningForeground { print(source.debugDescription) }
       }
     }
     if demo && environment["ExpoURL"] != nil {
@@ -70,6 +73,36 @@ final class ReleaseUITests: XCTestCase {
     find(go.buttons.matching(NSPredicate(format: "label CONTAINS 'Boat house'")).firstMatch).tap()
     find(go.staticTexts["Return both maps."])
     try await fixture("demo-page")
+  }
+
+  @MainActor
+  private func checkShares(into app: XCUIApplication) async throws {
+    let source = XCUIApplication(bundleIdentifier: "org.setknowledge.ShareSource")
+    func send(_ action: String) {
+      find(source.buttons[action]).tap()
+      let sheet = source.descendants(matching: .any)
+      let destination = sheet.matching(NSPredicate(format: "label == 'SET'")).firstMatch
+      if !destination.waitForExistence(timeout: 6) {
+        find(sheet.matching(NSPredicate(format: "label == 'More'")).firstMatch).tap()
+      }
+      find(destination).tap()
+      find(source.alerts["Ready in SET"].buttons["Done"]).tap()
+    }
+
+    source.launch()
+    defer { source.terminate() }
+    send("Share a note")
+    app.launch()
+    let note = "Bring the paper maps."
+    find(app.textViews.matching(NSPredicate(format: "value == %@", note)).firstMatch)
+    source.activate()
+    send("Share a link")
+    app.activate()
+    let both = note + "\n\nhttps://maps.example.test/route"
+    find(app.textViews.matching(NSPredicate(format: "value == %@", both)).firstMatch)
+    XCTAssertEqual(find(app.textViews["Title"]).value as? String, note)
+    try await fixture("shared")
+    app.terminate()
   }
 
   @MainActor
@@ -154,6 +187,9 @@ final class ReleaseUITests: XCTestCase {
     find(app.staticTexts["2 lessons completed"])
     try await fixture("finished")
     app.terminate()
+    if UIDevice.current.userInterfaceIdiom == .phone {
+      try await checkShares(into: app)
+    }
     try await fixture("viewer")
     app.launch()
     find(app.staticTexts["2 lessons completed"])

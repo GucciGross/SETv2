@@ -76,7 +76,7 @@ class Workspace(BaseHTTPRequestHandler):
             elif action == "viewer":
                 state.role = "viewer"
             elif action in ("lesson", "writing", "restored", "finished", "demo", "demo-page",
-                            "failure", "demo-failure"):
+                            "shared", "failure", "demo-failure"):
                 state.snapshot(action)
             else:
                 return self.send(404)
@@ -186,6 +186,8 @@ subjectAltName=IP:127.0.0.1
                 test({"FixtureOrigin": origin, **options})
                 if options and not (output / f"{family}-demo-page.png").is_file():
                     raise SystemExit("Expo Go did not reopen the saved demo page.")
+                if family == "iPhone" and not (output / "iPhone-shared.png").is_file():
+                    raise SystemExit("Missing cold and warm share evidence.")
             if (server.signins, server.progress, len(server.pages), server.role) != (1, 2, 3, "viewer"):
                 raise SystemExit("Expected one sign-in, two completions, one new page and a final viewer session.")
             print(f"PASS  {family} sign-in, changed lesson, offline restart, draft sync and viewer access")

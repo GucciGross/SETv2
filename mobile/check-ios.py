@@ -217,7 +217,8 @@ def simulators(folder, output):
     from ios_fixture import runner_plan, serve_test
 
     output.mkdir(parents=True, exist_ok=False)
-    shutil.copy2(ROOT / "test/ReleaseUITests.swift", "ios")
+    for source in ("ReleaseUITests.swift", "ShareSource.swift"):
+        shutil.copy2(ROOT / "test" / source, "ios")
     with Path("ios/Podfile").open("a") as podfile:
         podfile.write("\n" + (ROOT / "test/ios-ui.rb").read_text())
     # Build the simulator slice we can launch here. The separate iPhoneOS
@@ -245,6 +246,8 @@ def simulators(folder, output):
         try:
             run(*sim, "bootstatus", udid, "-b")
             run(*sim, "install", udid, bundle)
+            if family == "iPhone":
+                run(*sim, "install", udid, bundle.with_name("ShareSource.app"))
             for appearance, size in [("light", "large"), ("dark", "accessibility-medium")]:
                 run(*sim, "ui", udid, "appearance", appearance)
                 run(*sim, "ui", udid, "content_size", size)

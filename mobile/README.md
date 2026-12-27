@@ -29,6 +29,8 @@ npm run check:ios -- --simulators "$HOME/SET-sim-$(date +%s)"
 
 This builds Release in a temporary directory and starts it on fresh iPhone and iPad simulators. Inspect the light and dark launches, enlarged text and workspace screenshots. XCTest signs in to a fictional workspace, recovers from a changed lesson, reopens a draft offline, syncs it once and checks viewer access.
 
+On iPhone a separate test app uses the system share sheet. It sends a note while SET is closed and a link while the draft is open. Check **iPhone-shared.png** for one copy of each item and the original title. The sender and test runner stay out of the device archive.
+
 The HTTPS fixture listens on loopback. Only the disposable simulators trust its temporary certificate. The script removes those simulators and its test files when it exits. Run the [device checks](#device-acceptance) separately.
 
 Run `npm run check:ios -- --device-build` on a Mac to build a temporary unsigned archive. The check requires arm64 device executables for SET and its extension, the embedded JavaScript and both privacy manifests. The hosted run includes this check. An unsigned archive cannot run on your iPhone.

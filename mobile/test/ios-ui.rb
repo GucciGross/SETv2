@@ -3,18 +3,24 @@
 post_integrate do
   project = Xcodeproj::Project.open(File.join(__dir__, 'SET.xcodeproj'))
   app = project.targets.find { |target| target.name == 'SET' }
+  source = project.new_target(:application, 'ShareSource', :ios, '16.4')
+  source.add_file_references([project.main_group.new_file('ShareSource.swift')])
   tests = project.new_target(:ui_test_bundle, 'SETUITests', :ios, '16.4')
   tests.add_dependency(app)
+  tests.add_dependency(source)
   tests.add_file_references([project.main_group.new_file('ReleaseUITests.swift')])
-  tests.build_configurations.each do |config|
-    config.build_settings.update(
-      'TEST_TARGET_NAME' => app.name,
-      'PRODUCT_NAME' => '$(TARGET_NAME)',
-      'PRODUCT_BUNDLE_IDENTIFIER' => 'org.setknowledge.mobile.UITests',
-      'SWIFT_VERSION' => '5.0',
-      'TARGETED_DEVICE_FAMILY' => '1,2',
-      'GENERATE_INFOPLIST_FILE' => 'YES'
-    )
+  [source, tests].each do |target|
+    target.build_configurations.each do |config|
+      config.build_settings.update(
+        'PRODUCT_NAME' => '$(TARGET_NAME)',
+        'PRODUCT_BUNDLE_IDENTIFIER' => "org.setknowledge.#{target.name}",
+        'SWIFT_VERSION' => '5.0',
+        'TARGETED_DEVICE_FAMILY' => '1,2',
+        'GENERATE_INFOPLIST_FILE' => 'YES'
+      )
+      config.build_settings['TEST_TARGET_NAME'] = app.name if target == tests
+      config.build_settings['INFOPLIST_KEY_UIApplicationSceneManifest_Generation'] = 'YES' if target == source
+    end
   end
   project.save
   scheme = Xcodeproj::XCScheme.new
