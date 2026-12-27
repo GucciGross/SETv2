@@ -6,10 +6,25 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
+from ios_fixture import runner_plan
+
 
 gate = runpy.run_path(str(Path(__file__).resolve().parents[1] / "check-ios.py"))
 group = "group.org.example.set"
 identifier = "org.example.set"
+
+
+class SimulatorChecks(unittest.TestCase):
+    def test_separate_runner_environment_for_each_device(self):
+        target = {"TestBundlePath": "runner", "EnvironmentVariables": {"existing": "keep"}}
+        for plan in ({"SETUITests": target, "__xctestrun_metadata__": {"FormatVersion": 1}},
+                     {"TestConfigurations": [{"TestTargets": [target]}]}):
+            template = plistlib.dumps(plan)
+            for options in ({"FixtureOrigin": "one", "ExpoURL": "demo"}, {"FixtureOrigin": "two"}):
+                updated = plistlib.loads(runner_plan(template, options))
+                result = (updated["SETUITests"] if "SETUITests" in plan
+                          else updated["TestConfigurations"][0]["TestTargets"][0])
+                self.assertEqual(result, dict(target, EnvironmentVariables={"existing": "keep", **options}))
 
 
 class DistributionChecks(unittest.TestCase):

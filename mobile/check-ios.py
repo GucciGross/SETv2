@@ -205,16 +205,16 @@ def check_archive(archive, *, distribution):
         print("PASS  Unsigned arm64 archive. Distribution signing still needs --archive or --signed-app.")
 
 
-def build(folder, destination, *args):
+def build(folder, destination, *args, scheme="SET"):
     run("pod", "install", "--project-directory=ios")
-    run("xcodebuild", "-quiet", "-workspace", "ios/SET.xcworkspace", "-scheme", "SET",
+    run("xcodebuild", "-quiet", "-workspace", "ios/SET.xcworkspace", "-scheme", scheme,
         "-configuration", "Release", "-destination", "generic/platform=" + destination,
         "-derivedDataPath", folder / "DerivedData", *args)
 
 
 def simulators(folder, output):
     sys.path.insert(0, str(ROOT / "test"))
-    from ios_fixture import serve_test
+    from ios_fixture import runner_plan, serve_test
 
     output.mkdir(parents=True, exist_ok=False)
     shutil.copy2(ROOT / "test/ReleaseUITests.swift", "ios")
@@ -223,9 +223,14 @@ def simulators(folder, output):
     # Build the simulator slice we can launch here. The separate iPhoneOS
     # archive always checks arm64, including on an Intel host.
     arch = "ARCHS=" + platform.machine()
-    build(folder, "iOS Simulator", arch, "build")
-    bundle = folder / "DerivedData/Build/Products/Release-iphonesimulator/SET.app"
+    build(folder, "iOS Simulator", arch, "build-for-testing", scheme="SETUITests")
+    products = folder / "DerivedData/Build/Products"
+    bundle = products / "Release-iphonesimulator/SET.app"
     identifier = check_product(bundle, simulator=True)
+    plans = list(products.glob("*.xctestrun"))
+    require(len(plans) == 1, "Expected a single SETUITests run configuration.")
+    plan = plans[0]
+    template = plan.read_bytes()
     sim = ("xcrun", "simctl")
     runtimes = json.loads(run(*sim, "list", "runtimes", "--json", capture=True))["runtimes"]
     ios = [r for r in runtimes if r["isAvailable"] and ".iOS-" in r["identifier"]]
@@ -240,23 +245,25 @@ def simulators(folder, output):
         try:
             run(*sim, "bootstatus", udid, "-b")
             run(*sim, "install", udid, bundle)
-            launch = run(*sim, "launch", udid, identifier, capture=True).decode()
-            pid = int(launch.rsplit(":", 1)[-1])
             for appearance, size in [("light", "large"), ("dark", "accessibility-medium")]:
                 run(*sim, "ui", udid, "appearance", appearance)
                 run(*sim, "ui", udid, "content_size", size)
+                mode = run(*sim, "ui", udid, "appearance", capture=True).decode().lower()
+                require(appearance in mode, f"Simulator did not switch to {appearance}.")
+                launch = run(*sim, "launch", udid, identifier, capture=True).decode()
+                pid = int(launch.rsplit(":", 1)[-1])
                 time.sleep(5)
                 os.kill(pid, 0)  # A successful launch request alone misses a startup crash.
                 run(*sim, "io", udid, "screenshot", output / f"{family}-{appearance}.png")
+                run(*sim, "terminate", udid, identifier)
             print(f"PASS  Launched on {device['name']} with {runtime['name']}")
-            run(*sim, "terminate", udid, identifier)
             run(*sim, "ui", udid, "appearance", "light")
             run(*sim, "ui", udid, "content_size", "large")
 
-            def test():
-                run("xcodebuild", "test", "-workspace", "ios/SET.xcworkspace", "-scheme", "SETUITests",
-                    "-configuration", "Release", "-destination", f"platform=iOS Simulator,id={udid}",
-                    "-derivedDataPath", folder / "DerivedData", "-parallel-testing-enabled", "NO", arch)
+            def test(options):
+                plan.write_bytes(runner_plan(template, options))
+                run("xcodebuild", "test-without-building", "-xctestrun", plan,
+                    "-destination", f"platform=iOS Simulator,id={udid}", "-parallel-testing-enabled", "NO")
 
             serve_test(folder, udid, output, family, test)
         finally:

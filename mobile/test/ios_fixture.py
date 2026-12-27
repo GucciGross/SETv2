@@ -3,7 +3,6 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
 import plistlib
 import socket
 import ssl
@@ -11,6 +10,19 @@ import subprocess
 import threading
 import time
 import urllib.request
+
+
+def runner_plan(template, options):
+    """Pass loopback addresses only to the UI runner, never the app under test."""
+    plan = plistlib.loads(template)
+    if "TestConfigurations" in plan:
+        targets = [target for config in plan["TestConfigurations"] for target in config["TestTargets"]]
+    else:
+        targets = [value for value in plan.values() if isinstance(value, dict) and "TestBundlePath" in value]
+    if len(targets) != 1:
+        raise SystemExit("Expected one UI test target.")
+    targets[0].setdefault("EnvironmentVariables", {}).update(options)
+    return plistlib.dumps(plan)
 
 
 @contextmanager
@@ -171,9 +183,7 @@ subjectAltName=IP:127.0.0.1
         thread.start()
         try:
             with preview(udid, family) as options:
-                info = {"FixtureOrigin": origin, **options}
-                Path("ios/UITestInfo.plist").write_bytes(plistlib.dumps(info))
-                test()
+                test({"FixtureOrigin": origin, **options})
                 if options and not (output / f"{family}-demo-page.png").is_file():
                     raise SystemExit("Expo Go did not reopen the saved demo page.")
             if (server.signins, server.progress, len(server.pages), server.role) != (1, 2, 3, "viewer"):

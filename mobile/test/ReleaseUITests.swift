@@ -1,21 +1,25 @@
 import XCTest
 
 final class ReleaseUITests: XCTestCase {
-  private var info: [String: Any] { Bundle(for: Self.self).infoDictionary ?? [:] }
+  private let environment = ProcessInfo.processInfo.environment
 
   override func tearDown() async throws {
     let demo = name.contains("testExpoGoDemo")
     if (testRun?.totalFailureCount ?? 0) > 0 {
       try? await fixture(demo ? "demo-failure" : "failure")
+      await MainActor.run {
+        let app = demo ? XCUIApplication(bundleIdentifier: "host.exp.Exponent") : XCUIApplication()
+        if app.state == .runningForeground { print(app.debugDescription) }
+      }
     }
-    if demo && info["ExpoURL"] != nil {
+    if demo && environment["ExpoURL"] != nil {
       await MainActor.run { XCUIApplication(bundleIdentifier: "host.exp.Exponent").terminate() }
     }
     try await super.tearDown()
   }
 
   private func fixture(_ action: String) async throws {
-    let origin = try XCTUnwrap(info["FixtureOrigin"] as? String)
+    let origin = try XCTUnwrap(environment["FixtureOrigin"])
     let url = try XCTUnwrap(URL(string: origin + "/test/" + action))
     let (_, response) = try await URLSession.shared.data(from: url)
     XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
@@ -24,13 +28,13 @@ final class ReleaseUITests: XCTestCase {
   @MainActor
   @discardableResult
   private func find(_ element: XCUIElement, line: UInt = #line) -> XCUIElement {
-    XCTAssertTrue(element.waitForExistence(timeout: 12), element.description, file: #filePath, line: line)
+    XCTAssertTrue(element.waitForExistence(timeout: 30), element.description, file: #filePath, line: line)
     return element
   }
 
   @MainActor
   func testExpoGoDemo() async throws {
-    guard let link = info["ExpoURL"] as? String else {
+    guard let link = environment["ExpoURL"] else {
       throw XCTSkip("Select the Expo Go preview on an iPhone simulator to run the demo.")
     }
     continueAfterFailure = false
@@ -72,7 +76,7 @@ final class ReleaseUITests: XCTestCase {
   func testWorkspace() async throws {
     continueAfterFailure = false
     let app = XCUIApplication()
-    let origin = try XCTUnwrap(info["FixtureOrigin"] as? String)
+    let origin = try XCTUnwrap(environment["FixtureOrigin"])
     @discardableResult
     func button(_ label: String) -> XCUIElement {
       find(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch)

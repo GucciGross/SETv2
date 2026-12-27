@@ -9,11 +9,11 @@ post_integrate do
   tests.build_configurations.each do |config|
     config.build_settings.update(
       'TEST_TARGET_NAME' => app.name,
+      'PRODUCT_NAME' => '$(TARGET_NAME)',
       'PRODUCT_BUNDLE_IDENTIFIER' => 'org.setknowledge.mobile.UITests',
       'SWIFT_VERSION' => '5.0',
       'TARGETED_DEVICE_FAMILY' => '1,2',
-      'GENERATE_INFOPLIST_FILE' => 'YES',
-      'INFOPLIST_FILE' => 'UITestInfo.plist'
+      'GENERATE_INFOPLIST_FILE' => 'YES'
     )
   end
   project.save
