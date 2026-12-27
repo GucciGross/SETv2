@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type TextareaHTMLAttributes } from 'react';
 
-type Props = Pick<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onBlur' | 'onKeyDown' | 'readOnly' | 'placeholder' | 'className'> & {
+type Props = Pick<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onBlur' | 'onKeyDown' | 'readOnly' | 'placeholder' | 'className' | 'aria-describedby'> & {
   label: string; value: string; change: (title: string) => void; selectOnOpen?: boolean;
 };
 

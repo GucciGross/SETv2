@@ -89,6 +89,7 @@ with sync_playwright() as pw:
     expect(steps).to_contain_text('Choose New page')
     expect(steps.get_by_role('link')).to_have_count(0)
     expect(create).to_be_enabled()
+    expect(create).to_have_accessible_description('')
     assert len(attempts) == 2
     create.press('Enter')
     expect(title).to_be_focused()

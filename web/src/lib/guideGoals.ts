@@ -28,9 +28,7 @@ export function guideGoals(space: Space, paths: boolean, activeId?: string): Gui
   const list: GuideGoal[] = [{ id: 'tasks', label: 'Find my work', steps: [tasks, inbox, home] }];
   if (paths && space.procedureManager) list.push({ id: 'manage', label: 'Team follow-up', steps: [alignment, inbox, home] });
   if (editor || can('pages')) list.push({ id: 'write', label: 'Write a page', steps: [
-    { title: 'Write a page', to: '/pages', continueInView: true, hint: space.kind === 'team'
-      ? 'Choose New page. Everyone in this workspace can read it as you write.'
-      : 'Choose New page, type a title and press Enter to write.' },
+    { title: 'Write a page', to: '/pages', continueInView: true, hint: 'Choose New page, type a title and press Enter to write.' },
   ] });
   else list.push({ id: 'read', label: 'Read a page', steps: [read, books, home] });
   // Keep setup open across the setting change, but never after losing access.

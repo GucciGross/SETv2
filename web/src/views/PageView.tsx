@@ -500,6 +500,7 @@ function PageContent() {
   const navigate = useNavigate();
   const { pages, createPage, surfaces, spaces } = useApp();
   const space = spaces.find(s => s.id === spaceId);
+  const newTeamPage = creating && space?.kind === 'team';
   const editor = space?.role === 'owner' || space?.role === 'editor';
   const builds = editor || !!space?.permissions?.includes('builds');
   const canEdit = editor || !!space?.permissions?.includes('pages');
@@ -693,6 +694,7 @@ function PageContent() {
             <div className="flex min-w-0 items-start gap-3">
               {page.icon && <span className="mt-0.5 shrink-0 text-3xl">{page.icon}</span>}
               {canEdit ? <DocumentTitle label="Page title" value={title} change={changeTitle}
+                aria-describedby={newTeamPage ? 'new-page-access' : undefined}
                 className="set-display flex-1 py-0.5 !text-[2rem] sm:!text-[2.625rem]" placeholder="Untitled"
                 selectOnOpen={creating} onBlur={saveTitle}
                 onKeyDown={e => {
@@ -704,9 +706,11 @@ function PageContent() {
             <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-set-dim">
                 {page.is_daily && <span className="font-medium text-set-warn">Daily note</span>}
-                {status === 'idle' ? <time dateTime={page.updated_at} title={new Date(page.updated_at).toLocaleString()}>
+                {newTeamPage && <span id="new-page-access" className="[overflow-wrap:anywhere]">Visible to everyone in {space.name}</span>}
+                {status === 'idle' && !newTeamPage && <time dateTime={page.updated_at} title={new Date(page.updated_at).toLocaleString()}>
                   Updated {new Date(page.updated_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
-                </time> : <span className="min-w-20 font-medium text-set-text" role="status">
+                </time>}
+                {status !== 'idle' && <span className="min-w-20 font-medium text-set-text" role="status">
                   {status === 'saved' ? 'Saved' : status === 'saving' ? 'Saving…' : 'Unsaved'}
                 </span>}
                 {wordCount > 0 && <span className="whitespace-nowrap">

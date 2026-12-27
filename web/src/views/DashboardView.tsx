@@ -321,14 +321,14 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
             <Landscape scene={scenery.scene}>
               {firstPage ? <>
                 <h2 className="text-2xl font-semibold tracking-tight">{canWritePages ? 'Your first page' : 'Starter pages'}</h2>
-                <p className="mt-2 max-w-sm text-sm leading-relaxed text-set-dim">
+                <p id="new-page-access" className="mt-2 max-w-sm text-sm leading-relaxed text-set-dim [overflow-wrap:anywhere]">
                   {!canWritePages ? 'Preview three linked pages before adding them to the workspace.'
                     : space?.kind === 'personal' ? 'Your changes save automatically as you write.'
                     : <>Everyone in <strong className="font-medium text-set-text">{space?.name}</strong> can read the page as you write.</>}
                 </p>
                 <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1">
                   {canWritePages && <button type="button" className="set-btn-primary inline-flex min-h-11 items-center gap-2"
-                    disabled={creating} aria-busy={creating} onClick={() => void newPage()}>
+                    aria-describedby="new-page-access" disabled={creating} aria-busy={creating} onClick={() => void newPage()}>
                     <Plus size={17} aria-hidden /> {creating ? 'Creating…' : 'New page'}
                   </button>}
                   {offerStarter && <button type="button" aria-haspopup="dialog" disabled={creating}

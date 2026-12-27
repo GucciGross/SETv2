@@ -65,6 +65,8 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         if req.method != 'GET':
             body = req.post_data_json
             writes.append((req.method, path, body))
+            if path == '/api/pages' and flow == 'writer':
+                return route.fulfill(json={'page': {'id': opened}})
             if path == mascot and flow == 'bot':
                 if sum(url == mascot for _, url, _ in writes) == 1:
                     return route.fulfill(status=503, json={'error': 'Retry bot save'})
@@ -149,7 +151,7 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             'user': user, 'spaces': spaces,
             'settings': {'surfaces': {'paths': flow not in ('bot', 'writer', 'reader', 'delegated')}},
             'paths': [], 'tasks': [], 'completedToday': 0,
-            'page': dict(id=opened, space_id=space, title='Team handbook', updated_at='2026-01-01T12:00:00Z',
+            'page': dict(id=opened, space_id=space, title='Untitled' if flow == 'writer' else 'Team handbook', updated_at='2026-01-01T12:00:00Z',
                          content={'type': 'doc', 'content': []}, markdown='', is_template=False, lessons=[]),
             'backlinks': [], 'outgoing': [], 'mentions': [], 'comments': [], 'checkpoints': [],
             'pages': [], 'members': [], 'activities': [], 'databases': [], 'notebooks': [], 'subjects': [],
@@ -197,6 +199,30 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
 
     if flow in ('writer', 'reader'):
         check_first_page()
+        main = page.locator('[data-scroll-root]')
+        create = main.get_by_role('button', name='New page', exact=True)
+        visibility = 'Everyone in Library can read new pages as you write.'
+        if flow == 'writer':
+            expect(create).to_have_accessible_description('Everyone in Library can read the page as you write.')
+            page.get_by_role('button', name='Open quick guide').tap()
+            dialog.get_by_role('checkbox', name='Show steps as I go').uncheck()
+            choose('Write a page')
+            expect(main.get_by_text(visibility, exact=True)).to_be_in_viewport()
+            expect(page.get_by_role('complementary', name='Step-by-step guide')).to_have_count(0)
+        page.goto(f'{base}/app/space/{space}/pages')
+        expect(main.get_by_role('heading', name='Pages', exact=True)).to_be_visible()
+        assert writes == [('PUT', welcome, {'welcomed': True})]
+        if flow == 'writer':
+            expect(create).to_have_accessible_description(visibility)
+            create.tap()
+            title = main.get_by_role('textbox', name='Page title')
+            expect(title).to_be_focused()
+            expect(title).to_have_accessible_description('Visible to everyone in Library')
+            assert len(writes) == 2 and writes[1][:2] == ('POST', '/api/pages')
+        else:
+            expect(create).to_have_count(0)
+            expect(main.get_by_text(visibility)).to_have_count(0)
+        assert not errors
         page.close()
         return
     if flow in ('guide', 'bot', 'manager', 'assign'):

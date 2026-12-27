@@ -107,6 +107,7 @@ function Pages({ spaceId }: { spaceId: string }) {
   const canEdit = space?.role === 'owner' || space?.role === 'editor';
   const granted = (permission: string) => canEdit || !!space?.permissions?.includes(permission);
   const access = { pages: granted('pages'), share: granted('share'), trash: granted('trash') };
+  const teamWriter = access.pages && space?.kind === 'team';
   const [tools, setTools] = useState(false);
   const [importing, setImporting] = useState(false);
   const [codegraphOpen, setCodegraphOpen] = useState(false);
@@ -155,9 +156,13 @@ function Pages({ spaceId }: { spaceId: string }) {
             Tools <ChevronDown size={15} aria-hidden className={'max-[359px]:hidden ' + (tools ? 'rotate-180' : '')} />
           </button>
           {access.pages && <button type="button" className="set-btn-primary flex min-h-11 items-center gap-1.5 max-sm:px-3"
+            aria-describedby={teamWriter ? 'new-page-access' : undefined}
             disabled={creating} aria-busy={creating} onClick={() => { haptic(10); void newPage(); }}>
             <Plus size={16} aria-hidden /> {creating ? 'Creating…' : 'New page'}
           </button>}
+          {teamWriter && <p id="new-page-access" className="basis-full text-balance text-sm leading-relaxed text-set-dim [overflow-wrap:anywhere]">
+            Everyone in <strong className="font-medium text-set-text">{space.name}</strong> can read new pages as you write.
+          </p>}
         </header>
         <div id="page-tools" hidden={!tools} className="mb-5 border-y border-set-border py-3">
           <div className="mb-3 flex flex-wrap items-center gap-2">

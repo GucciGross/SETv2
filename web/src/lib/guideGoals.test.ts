@@ -16,12 +16,12 @@ describe('Quick guide destinations', () => {
     expect(ids({ permissions: ['training'] })).toEqual(['tasks', 'read', 'train', 'access']);
   });
 
-  it('leaves page creation to the writer and explains team visibility before writing', () => {
+  it('leaves page creation to the writer and explains how to enter the editor', () => {
     const writer = { ...member, permissions: ['pages'] };
     const prompt = (space: Space) => guideGoals(space, false).find(g => g.id === 'write')!.steps;
     expect(prompt(writer)).toMatchObject([{ to: '/pages', continueInView: true }]);
-    expect(prompt(writer)[0].hint).toContain('Everyone in this workspace');
-    expect(prompt({ ...writer, kind: 'personal' })[0].hint).toContain('press Enter');
+    expect(prompt(writer)[0].hint).toContain('press Enter');
+    expect(prompt({ ...writer, kind: 'personal' })).toEqual(prompt(writer));
   });
 
   it('keeps setup through activation only while the member can manage learning tools', () => {
