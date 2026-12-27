@@ -10,6 +10,14 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
+      "privacyManifests": {
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": ["1C8F.1"]
+          }
+        ]
+      },
       "infoPlist": {
         "NSBonjourServices": ["_set-connect._tcp"],
         "NSLocalNetworkUsageDescription": "Find your SET server on this network.",

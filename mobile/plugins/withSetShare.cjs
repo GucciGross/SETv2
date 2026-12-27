@@ -3,6 +3,7 @@ const plist = require('@expo/plist').default;
 const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const extension = 'expo-sharing-extension';
+const privacy = 'PrivacyInfo.xcprivacy';
 
 // Keep Expo's target, shared payload format and App Group. Use a controller
 // that completes in the share sheet without trying to launch another app.
@@ -17,6 +18,17 @@ module.exports = config => {
     for (const [, { buildSettings }] of builds) {
       buildSettings.APPLICATION_EXTENSION_API_ONLY = 'YES';
       buildSettings.INFOPLIST_KEY_CFBundleDisplayName = 'SET';
+    }
+    // Expo names every extension phase "Embed Foundation Extensions".
+    // A lookup by "Resources" can silently attach the file to the app.
+    const phases = project.hash.project.objects.PBXResourcesBuildPhase;
+    const resources = share.buildPhases.map(phase => phases[phase.value]).find(Boolean);
+    if (!resources) throw Error('Missing share extension resources phase.');
+    const file = project.addFile(`${extension}/${privacy}`, project.getFirstProject().firstProject.mainGroup);
+    if (file) {
+      file.uuid = project.generateUuid();
+      project.addToPbxBuildFileSection(file);
+      resources.files.push({ value: file.uuid, comment: privacy });
     }
     return mod;
   });
@@ -34,5 +46,15 @@ async function installController(mod) {
   const values = plist.parse(readFileSync(info, 'utf8'));
   values.CFBundleDisplayName = 'SET';
   writeFileSync(info, plist.build(values));
+  // The extension uses shared defaults, expires old App Group files and
+  // reads the size of the specific file the user chose to share.
+  writeFileSync(join(directory, privacy), plist.build({
+    NSPrivacyAccessedAPITypes: [
+      { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults',
+        NSPrivacyAccessedAPITypeReasons: ['1C8F.1'] },
+      { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryFileTimestamp',
+        NSPrivacyAccessedAPITypeReasons: ['C617.1', '3B52.1'] },
+    ],
+  }));
   return mod;
 }

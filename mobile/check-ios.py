@@ -17,6 +17,7 @@ EXTENSION = "expo-sharing-extension"
 VERSION = "CFBundleShortVersionString"
 BUILD = "CFBundleVersion"
 IDENTIFIER = "CFBundleIdentifier"
+PRIVACY = "PrivacyInfo.xcprivacy"
 
 
 def require(condition, message):
@@ -30,6 +31,19 @@ def run(*args, capture=False):
 
 def plist(path):
     return plistlib.loads(path.read_bytes())
+
+
+def check_privacy(directory, share=False):
+    manifest = directory / PRIVACY
+    require(manifest.is_file(), f"Missing privacy manifest in {directory.name}.")
+    entries = plist(manifest).get("NSPrivacyAccessedAPITypes", [])
+    reasons = {entry["NSPrivacyAccessedAPIType"]: set(entry["NSPrivacyAccessedAPITypeReasons"])
+               for entry in entries}
+    require("1C8F.1" in reasons.get("NSPrivacyAccessedAPICategoryUserDefaults", set()),
+            f"Missing App Group defaults reason in {directory.name}.")
+    if share:
+        require({"C617.1", "3B52.1"} <= reasons.get("NSPrivacyAccessedAPICategoryFileTimestamp", set()),
+                "Missing share extension reasons for file metadata.")
 
 
 def check_pair(app, extension):
@@ -75,6 +89,13 @@ def check_project():
         require(settings["TARGETED_DEVICE_FAMILY"] == "1,2", "Enable both iPhone and iPad.")
         if target is ext:
             require(settings.get("APPLICATION_EXTENSION_API_ONLY") == "YES", "Enforce extension-safe APIs.")
+        resources = [objects["PBXBuildFile"][ref["value"]]["fileRef"]
+                     for phase in target["buildPhases"]
+                     for ref in objects["PBXResourcesBuildPhase"].get(phase["value"], {}).get("files", [])]
+        paths = [objects["PBXFileReference"].get(ref, {}).get("path", "").strip('"') for ref in resources]
+        manifest = Path(settings["INFOPLIST_FILE"]).with_name(PRIVACY)
+        require(paths.count(manifest.as_posix()) == 1, f"Check the resources phase for {manifest}.")
+        check_privacy(ios / manifest.parent, target is ext)
         info = plist(ios / settings["INFOPLIST_FILE"])
         for key in (VERSION, BUILD, IDENTIFIER):
             if info[key].startswith("$("):
@@ -136,6 +157,8 @@ def check_product(app, distribution=False):
     ext = extensions[0]
     main, share = plist(app / "Info.plist"), plist(ext / "Info.plist")
     group = check_pair(main, share)
+    check_privacy(app)
+    check_privacy(ext, share=True)
     require((app / "main.jsbundle").stat().st_size > 0, "Missing release bundle.")
     require(set(main["UIDeviceFamily"]) == {1, 2}, "Missing phone or tablet support.")
     for path, info in [(app, main), (ext, share)]:
