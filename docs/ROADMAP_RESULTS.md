@@ -11,7 +11,9 @@ December 27, 2026 · [Product roadmap](../PLAN.md#learning-and-authoring)
 
 **Live assignments.** On an isolated SET server, the browser opened the page, path and step shown in the mobile preview. Completing three lessons updated one learner's Home after each return. The second learner stayed at zero. A paired viewer could read an assigned procedure. Only a personal sign-in could acknowledge it on the phone. After a lost reply, reopening showed one receipt. Viewing the schedule never submitted an acknowledgement.
 
-**H5P authoring.** At 390 × 844, the draft toolbar intercepted taps on **Save metadata** after a validation error. An isolated browser check reproduced the overlap in Chromium and WebKit. With the dialog above the toolbar, both buttons worked in sequence at 320, 390 and 1280 pixels wide. The [deployment test](../server/h5p-deployment-smoke.py) also checks that the draft request includes the source URL entered in the dialog.
+**H5P authoring.** At 390 × 844, the draft toolbar intercepted taps on **Save metadata** after a validation error. An isolated browser check reproduced the overlap in Chromium and WebKit. With the dialog above the toolbar, both buttons worked in sequence at 320, 390 and 1280 pixels wide.
+
+The [deployment test](../server/h5p-deployment-smoke.py) checks that the first draft request includes the source URL entered in the dialog. **Publish saved draft** appears after the first save. Editing the title disables it until the next save.
 
 **Local checks.** The review used Node 22, committed lockfiles and synthetic data. Across the server, web and mobile runs, 588 server tests, 443 web tests and 62 mobile tests passed. The [learning path](../server/learning-path-smoke.mjs), [paired phone](../mobile/learning-smoke.cjs) and [procedure replacement](../scripts/qa/procedure-change/lessons.py) checks passed on a disposable instance.
 

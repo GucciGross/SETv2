@@ -143,7 +143,7 @@ with sync_playwright() as playwright:
         metadata.get_by_role("button", name="Save metadata", exact=True).click()
         expect(metadata).not_to_be_visible()
         publish = page.get_by_role("button", name="Publish saved draft", exact=True)
-        expect(publish).to_be_disabled()
+        expect(publish).to_have_count(0)
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/draft")) as saved:
             native.get_by_role("button", name="Save draft", exact=True).first.click()
         assert saved.value.status == 200, "First native save failed"
@@ -153,6 +153,7 @@ with sync_playwright() as playwright:
         expect(publish).to_be_enabled()
         expect(title).to_have_value("Deployed H5P lesson")
         title.fill("Deployed H5P lesson revised")
+        expect(publish).to_be_disabled()
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/draft")) as saved_again:
             native.get_by_role("button", name="Save draft", exact=True).first.click()
         assert saved_again.value.status == 200
