@@ -50,7 +50,11 @@ This setup is for a trusted local machine. Read [Operating SET](#operating-set) 
 
 New accounts start with an empty workspace. On Home, select **New page**, type a title and press Enter to write. SET saves your changes automatically. In a team workspace, other members can read the page as you write. Return to Home to reopen it.
 
-Open **Quick guide** from Home or the sidebar. Pick a workspace and a goal, then follow three steps on the actual screens. You can collapse the hints, stop at any time or turn off **Show steps as I go**. Return to **Quick guide** to repeat a goal or choose **Replay tour**.
+Open **Quick guide** from Home or the sidebar. Pick a workspace and a goal. You can collapse the hints, stop at any time or turn off **Show steps as I go**. Return to **Quick guide** to repeat a goal or choose **Replay tour**.
+
+If training is off, an owner or a member with **Manage learning tools** can choose **Set up training**. Turn on **Learning Paths** and select **Open Learning Paths**.
+
+Owners, editors and members with **Develop training** can use **Import training** to preview lessons. **Save draft** keeps them private. **Create path** shares the lesson pages with the workspace. Assignment is a separate action.
 
 Open **Quick guide → Starter pages** to preview three linked pages and a notebook or database. **Add set and open this page** adds all of them to the workspace. Everyone there can see the set. Members with permission to set up learning content can add one set per workspace.
 

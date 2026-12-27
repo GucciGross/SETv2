@@ -34,13 +34,13 @@ export default function GuideSteps({ space, userId }: { space: Space; userId: st
     return () => window.removeEventListener(event, changed);
   }, [key]);
   if (!id) return null;
-  const goal = guideGoals(space, paths).find(item => item.id === id);
+  const goal = guideGoals(space, paths, id).find(item => item.id === id);
   if (!goal) return null;
   const base = '/app/space/' + space.id;
   const index = activeGuideStep(goal.steps, pathname.slice(base.length).replace(/\/$/, ''), search);
   // Reading a page, taking a lesson, or editing a draft gets the full screen.
-  if (index < 0) return null;
-  const step = goal.steps[index], next = goal.steps[index + 1];
+  if (index < 0 || (id === 'enable' && index > 0 && !paths)) return null;
+  const step = goal.steps[index], next = goal.steps[index + 1], previous = goal.steps[index - 1];
   const stop = () => setGuideGoal(userId, space.id);
   return <aside aria-label="Step-by-step guide" className="max-h-[40dvh] shrink-0 overflow-auto border-b border-set-border bg-set-panel px-4 md:px-7">
     <div className="mx-auto max-w-[68rem]">
@@ -61,10 +61,9 @@ export default function GuideSteps({ space, userId }: { space: Space; userId: st
           {step.hint && <p className="min-w-0 flex-1 basis-80 text-sm leading-relaxed text-set-dim" aria-live="polite">
             {step.title !== goal.label && <strong className="font-medium text-set-text">{step.title} · </strong>}{step.hint}
           </p>}
-          {/* Sending the assignment advances to its receipt. A Next link
-              would discard an unfinished draft. */}
-          {!(id === 'assign' && index === 0) && <div className="flex flex-wrap items-center gap-x-4 text-sm">
-            {index > 0 && <Link className="inline-flex min-h-11 items-center gap-1 hover:underline" to={base + goal.steps[index-1].to}>
+          {/* The form or setting owns navigation until the user finishes it. */}
+          {!step.continueInView && <div className="flex flex-wrap items-center gap-x-4 text-sm">
+            {previous && !previous.continueInView && <Link className="inline-flex min-h-11 items-center gap-1 hover:underline" to={base + previous.to}>
               <ArrowLeft size={14} aria-hidden/>Back
             </Link>}
             {next ? <Link className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-set-accent hover:underline" to={base + next.to}>

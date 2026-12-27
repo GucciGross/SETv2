@@ -1,15 +1,16 @@
 import type { Space } from '../stores/app';
 import { agentTaskPath, hasAgentWork } from './inbox';
+import { canImportTraining } from './learningPaths';
 import { canUseMcp } from './workspaceNavigation';
 
-export type GuideStep = { title: string; to: string; hint?: string };
+export type GuideStep = { title: string; to: string; hint?: string; continueInView?: boolean };
 export type GuideGoal = {
   id: 'tasks' | 'manage' | 'write' | 'read' | 'train' | 'study' | 'enable' | 'notebooks' | 'agent' | 'api' | 'access' | 'assign';
   label: string;
-  steps: [GuideStep, GuideStep, GuideStep];
+  steps: [GuideStep, GuideStep, ...GuideStep[]];
 };
 
-export function guideGoals(space: Space, paths: boolean): GuideGoal[] {
+export function guideGoals(space: Space, paths: boolean, activeId?: string): GuideGoal[] {
   const editor = space.role === 'owner' || space.role === 'editor';
   const can = (permission: string) => space.role === 'owner' || !!space.permissions?.includes(permission);
   const inbox = { title: 'Inbox', to: '/inbox', hint: 'Mark updates unread to revisit them later.' };
@@ -32,23 +33,32 @@ export function guideGoals(space: Space, paths: boolean): GuideGoal[] {
     { title: 'Graph', to: '/graph', hint: 'Follow a link to a related page.' },
   ] });
   else list.push({ id: 'read', label: 'Read a page', steps: [read, books, home] });
-  if (paths && !space.procedureManager) {
-    list.push(editor ? { id: 'train', label: 'Create training', steps: [
-      { title: 'Import training', to: '/paths?import', hint: 'Review the imported lessons before you save a draft.' },
-      { title: 'Learning Paths', to: '/paths', hint: 'Check lesson order and audience before you assign the path.' },
-      alignment,
+  // Keep setup open across the setting change, but never after losing access.
+  if (can('surfaces') && (!paths || activeId === 'enable')) {
+    list.push({ id: 'enable', label: 'Set up training', steps: [
+      { title: 'Work surfaces', to: '/settings?tab=surfaces', continueInView: true, hint: paths
+        ? 'Learning Paths is on. Choose Open Learning Paths below.'
+        : 'Turn on Learning Paths for this workspace.' },
+      { title: 'Learning Paths', to: '/paths', hint: canImportTraining(space)
+        ? 'Use Import training to preview lessons before you share them.'
+        : can('paths') ? 'Choose New path to put pages in lesson order.' : 'Open a path to start a lesson.' },
+    ] });
+  } else if (paths && !space.procedureManager) {
+    list.push(canImportTraining(space) ? { id: 'train', label: 'Create training', steps: [
+      { title: 'Import training', to: '/paths?import', continueInView: true,
+        hint: 'Drafts are private. Creating a path shares its lesson pages with this workspace.' },
+      { title: 'Learning Paths', to: '/paths', hint: space.permissions?.includes('assign') ?? editor
+        ? 'Resume a draft to keep editing, or assign a path when it’s ready.'
+        : 'Resume a draft to keep editing, or open a path to review its lessons.' },
     ] } : { id: 'study', label: 'Explore learning paths', steps: [
       { title: 'Learning Paths', to: '/paths', hint: 'Start a lesson or resume one in progress.' },
       { title: 'My learning', to: '/learning', hint: 'Choose a study goal or review a topic.' }, tasks,
     ] });
   } else if (!paths) {
-    list.push(can('surfaces') ? { id: 'enable', label: 'Set up training', steps: [
-      { title: 'Work surfaces', to: '/settings?tab=surfaces', hint: 'Turn on Learning Paths for your team, then reopen Quick guide.' },
-      inbox, home,
-    ] } : { id: 'notebooks', label: 'Explore notebooks', steps: [books, read, home] });
+    list.push({ id: 'notebooks', label: 'Explore notebooks', steps: [books, read, home] });
   }
   if (hasAgentWork(space)) list.push({ id: 'assign', label: 'Use the SET agent', steps: [
-    { title: 'Use the SET agent', to: agentTaskPath + '&setup=set', hint: 'Choose a task. Turn on Inbox updates to follow changes.' },
+    { title: 'Use the SET agent', to: agentTaskPath + '&setup=set', continueInView: true, hint: 'Choose a task. Turn on Inbox updates to follow changes.' },
     { title: 'Agent work', to: '/inbox?view=agents', hint: 'Open a reply to save it or follow changes.' },
     { title: 'My access', to: access.to, hint: 'Review what the SET agent can do. You can disconnect it here.' },
   ] });
@@ -70,6 +80,7 @@ export function guideGoals(space: Space, paths: boolean): GuideGoal[] {
 // cannot supply its own destination or revive a goal that is no longer allowed.
 export function activeGuideStep(steps: GuideStep[], route: string, search: string) {
   const params = new URLSearchParams(search);
+  if (route === '/paths' && ['draft', 'revision', 'compare', 'procedure', 'edition'].some(k => params.has(k))) return -1;
   return steps.findIndex(step => {
     const [path, query] = step.to.split('?');
     if (path !== route) return false;

@@ -151,7 +151,7 @@ export default function SettingsView() {
                 Connect an agent with MCP <ArrowRight size={16} aria-hidden />
               </Link>}
           </div>
-          {tab === 'surfaces' && <SurfacesTab spaceId={spaceId!} />}
+          {tab === 'surfaces' && <SurfacesTab key={spaceId} spaceId={spaceId!} />}
           {tab === 'appearance' && <AppearanceTab />}
           {tab === 'skills' && <SkillsSettings key={settingsKey} spaceId={spaceId!}
             canEdit={owner || currentSpace?.role === 'editor' || !!grants?.includes('skills')} />}
@@ -188,9 +188,9 @@ export default function SettingsView() {
 
 const SURFACES: { key: string; name: string; description: string; core?: boolean }[] = [
   { key: 'core', name: 'Core tools', description: 'Pages, Graph, Databases, Notebooks and Copilot are always available.', core: true },
+  { key: 'paths', name: 'Learning Paths', description: 'Import documents and slides, assign lessons and schedule recall practice' },
   { key: 'coding', name: 'Coding', description: 'Code files with an editor and a sandboxed JavaScript runner' },
   { key: 'terminal', name: 'Terminal', description: 'Workspace console: search pages, query notebooks, run snippets' },
-  { key: 'paths', name: 'Learning Paths', description: 'Import documents and slides, assign lessons and schedule recall practice' },
   { key: 'threeD', name: '3D & CAD', description: 'Interactive 3D learning: GLB/STL/OBJ models, URDF robotics, STEP import' },
   { key: 'library', name: 'Library', description: 'Browse and import open datasets from the HuggingFace Hub (CAD corpora, textbooks, 3D models)' },
   { key: 'canvas', name: 'Canvas', description: 'Arrange pages and artwork on a shared canvas and present ordered frames' },
@@ -376,16 +376,19 @@ function SurfacesTab({ spaceId }: { spaceId: string }) {
   const manager = space?.permissions?.includes('surfaces');
   const development = space?.permissions?.includes('developmentTools');
   const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<{ key: string; message: string }>();
 
   const toggle = async (key: string) => {
     setBusy(key);
+    setError(undefined);
     try {
       const settings = owner ? (await api.get(`/spaces/${spaceId}/settings`)).settings : null;
       const next = { ...(settings?.surfaces ?? {}), [key]: !surfaces[key] };
       await api.patch(`/spaces/${spaceId}/settings`, { settings: { surfaces: next } });
       await loadSurfaces(spaceId);
-    } catch (e: any) {
-      toast(e.message, 'error');
+    } catch (e) {
+      setError({ key, message: e instanceof ApiError && e.status < 500
+        ? e.message : 'Couldn’t confirm the change. Check your connection and try again.' });
     } finally {
       setBusy(null);
     }
@@ -399,15 +402,17 @@ function SurfacesTab({ spaceId }: { spaceId: string }) {
       <div className="divide-y divide-set-border border-y border-set-border">
         {SURFACES.map(s => {
           const on = !!s.core || !!surfaces[s.key];
+          const failed = error?.key === s.key;
           return (
             <div key={s.key} className="flex items-center gap-5 py-4">
               <div className="min-w-0 flex-1">
                 <div className="font-medium">{s.name}</div>
                 <p id={'surface-' + s.key} className="mt-1 text-sm leading-relaxed text-set-dim">{s.description}</p>
+                {failed && <p id="surface-error" role="alert" className="mt-1 text-sm text-set-err">{error.message}</p>}
                 {s.key === 'paths' && on && <Link className="inline-flex min-h-11 items-center text-sm font-medium text-set-accent underline underline-offset-4"
                   to={`/app/space/${spaceId}/paths`}>Open Learning Paths</Link>}
               </div>
-              <button type="button" role="switch" aria-checked={on} aria-label={s.name} aria-describedby={'surface-' + s.key}
+              <button type="button" role="switch" aria-checked={on} aria-label={s.name} aria-describedby={'surface-' + s.key + (failed ? ' surface-error' : '')}
                 aria-busy={busy === s.key} disabled={(!owner && !(['paths','canvas','library','threeD'].includes(s.key) ? manager : development)) || s.core || busy !== null} onClick={() => toggle(s.key)}
                 className="flex min-h-11 shrink-0 items-center justify-end gap-3 rounded-lg disabled:cursor-default">
                 <span className="hidden text-sm text-set-dim sm:inline">{s.core ? 'Always on' : busy === s.key ? 'Saving…' : on ? 'On' : 'Off'}</span>

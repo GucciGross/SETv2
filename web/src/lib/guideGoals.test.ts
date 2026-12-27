@@ -13,6 +13,23 @@ describe('Quick guide destinations', () => {
     expect(ids({ procedureManager: true, permissions: ['mcpUse'] })).toEqual(['tasks', 'manage', 'read', 'agent']);
     expect(ids({ role: 'owner' }, false)).toEqual(['tasks', 'write', 'enable', 'assign', 'agent', 'api']);
     expect(ids({ role: 'editor' })).toEqual(['tasks', 'write', 'train', 'access']);
+    expect(ids({ permissions: ['training'] })).toEqual(['tasks', 'read', 'train', 'access']);
+  });
+
+  it('keeps setup through activation only while the member can manage learning tools', () => {
+    const manager = { ...member, permissions: ['surfaces'] };
+    const setup = (space: Space, paths: boolean) =>
+      guideGoals(space, paths, 'enable').find(g => g.id === 'enable');
+    expect(setup(manager, false)?.steps[0].to).toBe('/settings?tab=surfaces');
+    const enabled = setup(manager, true)!.steps;
+    expect(enabled.map(step => step.to)).toEqual(['/settings?tab=surfaces', '/paths']);
+    expect(enabled[1].hint).not.toContain('Import training');
+    expect(ids(manager)).not.toContain('enable');
+    expect(setup(member, true)).toBeUndefined();
+    expect(setup(member, false)).toBeUndefined();
+    const trainer = guideGoals({ ...member, permissions: ['training'] }, true).find(g => g.id === 'train')!;
+    expect(trainer.steps[1].hint).not.toContain('assign');
+    expect(guideGoals(member, true, 'train').some(g => g.id === 'train')).toBe(false);
   });
 
   it('guides eligible editors from a draft to the receipt without restoring access after a role change', () => {
@@ -64,7 +81,10 @@ describe('Quick guide destinations', () => {
     const training = goals.find(g => g.id === 'train')!.steps;
     expect(activeGuideStep(training, '/paths', '?import')).toBe(0);
     expect(activeGuideStep(training, '/paths', '')).toBe(1);
-    expect(activeGuideStep(training, '/paths', '?alignment')).toBe(2);
+    expect(activeGuideStep(training, '/paths', '?saved=id')).toBe(1);
+    for (const view of ['alignment', 'draft=id', 'revision=id', 'procedure=id', 'compare=id', 'edition=id']) {
+      expect(activeGuideStep(training, '/paths', '?' + view)).toBe(-1);
+    }
     expect(activeGuideStep(training, '/paths', '?import&alignment')).toBe(-1);
     expect(activeGuideStep(training, '/paths/editing', '')).toBe(-1);
   });

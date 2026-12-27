@@ -210,7 +210,7 @@ function PathList({ spaceId, userId, pathsEnabled }: { spaceId: string; userId: 
           {(builtIn || grants?.includes('grading')) && <button className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5" onClick={() => void download(spaceId, 'gradebook.csv')}>
               <Download size={15} /> Gradebook
             </button>}
-            {canManage && <button className="set-btn inline-flex min-h-11 items-center gap-1.5"
+            {canManage && <button className={`${canTrain ? 'set-btn' : 'set-btn-primary'} inline-flex min-h-11 items-center gap-1.5`}
               disabled={!data || !!editing || !!assigning} onClick={() => setEditing('new')}>
               <Plus size={16} /> New path
             </button>}
@@ -258,9 +258,12 @@ function PathList({ spaceId, userId, pathsEnabled }: { spaceId: string; userId: 
           {term || mineOnly ? (
             <button type="button" className="mt-2 min-h-11 text-sm font-medium underline underline-offset-4"
               onClick={() => { setMineOnly(false); setQuery(''); }}>Clear filters</button>
-          ) : <p className="mt-2 max-w-lg text-sm leading-relaxed text-set-dim">{canManage
-            ? 'Use Import training to turn documents and slides into lessons, or choose New path to start with pages in this workspace.'
-            : 'When a trainer adds a path, you can start lessons and track your progress here.'}</p>}
+          ) : <p className="mt-2 max-w-lg text-sm leading-relaxed text-set-dim">
+            {canTrain && 'Use Import training to turn documents, slides or pasted text into lessons.'}
+            {canTrain && canManage && ' '}
+            {canManage && 'Choose New path to arrange pages in lesson order.'}
+            {!canTrain && !canManage && 'When a trainer adds a path, you can start lessons and track your progress here.'}
+          </p>}
         </div>
       )}
       <div className="space-y-4">

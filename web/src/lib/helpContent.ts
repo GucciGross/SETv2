@@ -229,11 +229,11 @@ When you're caught up and have a future review, choose **Download one-time calen
     md: `
 ### Spaces & roles
 
-Invite members by email as **editors** or **viewers**. The workspace owner enables **Settings → Work surfaces → Learning Paths**. Open **Learning Paths** from the command palette (Ctrl / ⌘ K).
+The workspace owner or a member with **Manage learning tools** can turn on **Learning Paths** in **Settings → Work surfaces**. Then choose **Open Learning Paths**.
 
 ### Turn your materials into lessons
 
-Owners and editors can use **New path** to order existing pages and add notes. To start with notes, documents or slides, choose **Learning Paths → Import training**.
+Choose **New path** to arrange existing pages and add notes. To start with text, documents or slides, choose **Import training**. Owners and editors can do both. Other members see the actions their role allows.
 
 Choose **Try an example** to load a short library handover into the empty text box. You can edit it or go straight to **Preview lessons** and **Suggest questions**. Nothing is shared until you create the path.
 

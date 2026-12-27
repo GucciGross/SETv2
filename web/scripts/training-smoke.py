@@ -247,12 +247,14 @@ def exercise(browser, role, *, combine=False):
     page.route_web_socket('**/*', lambda socket: None)
 
     enabled = role != 'owner'
+    settings_attempts = 0
+    delegated = {'trainer': ['training'], 'planner': ['paths']}.get(role)
     trying_example = False
     revisions = []
     drafts, saves = {}, []
 
     def transport(route):
-        nonlocal enabled
+        nonlocal enabled, settings_attempts
         request = route.request
         url = urlparse(request.url)
         if url.netloc != urlparse(base).netloc:
@@ -265,6 +267,9 @@ def exercise(browser, role, *, combine=False):
             errors.append('Local answer sent to the API')
         if request.method == 'PATCH' and url.path == api + '/settings':
             assert role == 'owner' and request.post_data_json == {'settings': {'surfaces': {'paths': True}}}
+            settings_attempts += 1
+            if settings_attempts == 1:
+                return route.fulfill(status=503, json={'error': 'Try again'})
             enabled = True
             return route.fulfill(json={'ok': True})
         if url.path == api + '/training/drafts':
@@ -336,7 +341,7 @@ def exercise(browser, role, *, combine=False):
             'user': {'id': role, 'name': 'Tester', 'email': 'tester@example.invalid',
                      'onboarding': {'welcomed': True}, 'mascot': {'enabled': False}},
             'spaces': [{'id': space, 'name': 'Course', 'kind': 'team',
-                        **({'role': 'viewer', 'permissions': ['training']} if role == 'trainer' else {'role': role})}],
+                        **({'role': 'viewer', 'permissions': delegated} if delegated else {'role': role})}],
             'settings': {'surfaces': {'paths': enabled}}, 'paths': [], 'tasks': [], 'completedToday': 0,
             'practice': summary if learner else None,
             'pages': [{'id': lesson, 'title': 'Arrival'}, {'id': tour, 'title': 'Tour'}] if learner or len(imports) >= 2 else [],
@@ -346,7 +351,7 @@ def exercise(browser, role, *, combine=False):
         })
 
     page.route('**/*', transport)
-    page.goto(app + ('/paths' if role == 'editor' else '/tasks'), wait_until='domcontentloaded', timeout=60000)
+    page.goto(app + ('/paths' if role in ('editor', 'planner') else '/tasks'), wait_until='domcontentloaded', timeout=60000)
     if combine:
         combine_documents(page)
         assert not imports and not saves and not revisions
@@ -356,27 +361,49 @@ def exercise(browser, role, *, combine=False):
         setup.press('Enter')
         switch = page.get_by_role('switch', name='Learning Paths', exact=True)
         expect(switch).not_to_be_checked()
+        guide = page.get_by_role('button', name='Quick guide', exact=True)
+        guide.press('Enter')
+        dialog = page.get_by_role('dialog')
+        dialog.get_by_role('button', name='Set up training').press('Enter')
+        steps = page.get_by_role('complementary', name='Step-by-step guide')
+        expect(steps).to_contain_text('Step 1 of 2')
+        expect(steps.get_by_role('link')).to_have_count(0)
+        switch.press('Space')
+        expect(switch).to_have_accessible_description(re.compile('confirm the change'))
+        expect(switch).not_to_be_checked()
+        expect(page.get_by_role('link', name='Open Learning Paths')).to_have_count(0)
         switch.press('Space')
         expect(switch).to_be_checked()
+        expect(page.get_by_text(re.compile('confirm the change'))).to_have_count(0)
+        expect(steps).to_contain_text('Learning Paths is on')
         page.get_by_role('link', name='Open Learning Paths').press('Enter')
+        expect(steps).to_contain_text('Step 2 of 2')
+        steps.get_by_role('button', name='Finish guide').press('Enter')
         expect(page.get_by_role('button', name='Import training')).to_be_enabled()
         assert enabled and not uploads and not imports
-        page.get_by_role('button', name='Import training').press('Enter')
+        guide.press('Enter')
+        dialog.get_by_role('button', name='Create training').press('Enter')
         form = page.get_by_role('form', name='Import training')
         form.get_by_role('textbox', name='Paste text').fill(source)
+        expect(steps).to_contain_text('Drafts are private')
+        expect(steps.get_by_role('link')).to_have_count(0)
         form.get_by_role('button', name='Preview lessons').press('Enter')
         form.get_by_role('checkbox', name='Add recall question').check()
         form.get_by_role('textbox', name='Question', exact=True).fill('Where should you sign in?')
         save = form.get_by_role('button', name='Save draft')
         save.press('Enter')
         expect(form.get_by_role('alert')).to_contain_text('Could not confirm')
+        expect(steps).to_contain_text('Step 1 of 2')
         save.press('Enter')
         resume = page.get_by_role('link', name='Resume First week')
         expect(resume).to_be_focused()
+        expect(steps).to_contain_text('Step 2 of 2')
+        expect(steps.get_by_role('link')).to_have_count(0)
         assert saves[0] == saves[1] and not imports
         page.reload(wait_until='domcontentloaded')
         expect(resume).to_be_focused()
         resume.press('Enter')
+        expect(steps).to_have_count(0)
         expect(form.get_by_role('textbox', name='Question', exact=True)).to_have_value('Where should you sign in?')
         expect(form.get_by_role('textbox', name='Answer', exact=True)).to_have_value('')
         answer = form.get_by_role('textbox', name='Answer', exact=True)
@@ -401,7 +428,18 @@ def exercise(browser, role, *, combine=False):
         dialog.get_by_role('button', name='Delete draft').press('Enter')
         expect(resume).to_be_focused()
         assert len(drafts) == 1 and not imports
+    elif role == 'planner':
+        expect(page.get_by_text('Choose New path', exact=False)).to_be_visible()
+        expect(page.get_by_text('Import training', exact=False)).to_have_count(0)
+        page.get_by_role('button', name='New path').press('Enter')
+        expect(page.get_by_label('Path title')).to_be_focused()
+        page.get_by_role('button', name='Cancel', exact=True).press('Enter')
+        assert not uploads and not imports
     elif role == 'trainer':
+        page.goto(app + '/paths', wait_until='domcontentloaded')
+        expect(page.get_by_text('Use Import training', exact=False)).to_be_visible()
+        expect(page.get_by_text('New path', exact=False)).to_have_count(0)
+        page.goto(app + '/tasks', wait_until='domcontentloaded')
         page.get_by_role('link', name='Import training').press('Enter')
         form = page.get_by_role('form', name='Import training')
         form.get_by_role('button', name='Try an example').click()
@@ -594,6 +632,7 @@ with sync_playwright() as p:
         exercise(browser, 'owner')
         exercise(browser, 'editor')
         exercise(browser, 'editor', combine=True)
+        exercise(browser, 'planner')
         exercise(browser, 'trainer')
         exercise(browser, 'viewer')
         browser.close()
