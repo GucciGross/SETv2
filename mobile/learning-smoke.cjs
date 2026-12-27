@@ -23,7 +23,8 @@ async function request(user, path, body, method = body ? 'POST' : 'GET') {
     method, redirect: 'error', headers: { 'Content-Type': 'application/json',
       ...(user ? { Authorization: 'Bearer ' + user.token } : {}) }, body: JSON.stringify(body),
   });
-  if (!response.ok) throw Error(method + ' ' + path + ' returned ' + response.status);
+  if (!response.ok) throw Object.assign(Error(method + ' ' + path + ' returned ' + response.status),
+    { status: response.status });
   return response.json();
 }
 const intelligence = load('../intelligence.ts', {});
@@ -34,15 +35,46 @@ const mobile = load('../learning.ts', {
 const register = name => request(null, '/auth/register', { name, email: randomUUID() + '@example.test', password: randomUUID() });
 const question = question => [{ question, options: ['A', 'B'], answerIndex: 0, explanation: 'Use the assigned cart.' }];
 
+async function checkUploads(prefix, owner, reader) {
+  function send(user, name, id = randomUUID(), marked = true) {
+    const body = new FormData();
+    body.append('file', new Blob(['Press proof'], { type: 'text/plain' }), name);
+    return fetch(origin + '/api' + prefix + '/files', {
+      method: 'POST', redirect: 'error', body, headers: {
+        Authorization: 'Bearer ' + user.token, 'Idempotency-Key': id,
+        ...(marked ? { 'X-SET-Filename-Encoding': 'percent' } : {}),
+      },
+    });
+  }
+  const name = 'Épreuve 50% final%20.txt';
+  const encoded = encodeURIComponent(name);
+  assert.equal((await send(reader, encoded)).status, 403);
+  for (const invalid of ['bad%ZZ', 'bad%00.txt', '..%2Fproof', '..%5Cproof'])
+    assert.equal((await send(owner, invalid)).status, 400);
+  const key = randomUUID();
+  const first = (await (await send(owner, encoded, key)).json()).files[0];
+  assert.equal(first.name, name);
+  assert.equal((await (await send(owner, encoded, key)).json()).files[0].id, first.id);
+  const literal = (await (await send(owner, 'proof%20.txt', randomUUID(), false)).json()).files[0];
+  assert.equal(literal.name, 'proof%20.txt');
+  assert.equal((await request(owner, prefix + '/files')).files.length, 2);
+}
+
 async function run() {
   assert.equal((await request(null, '/ready')).ok, true);
+  assert.equal((await request(null, '/meta')).mobilePush, false, 'Use a test stack with push off.');
   const owner = await register('Phone manager'), reader = await register('Phone reader');
+  const token = 'ExpoPushToken[' + randomUUID() + ']';
+  await assert.rejects(request(owner, '/mobile/device', { token, enable: true }), { status: 409 });
+  assert.equal((await request(owner, '/mobile/device', { token, enable: false })).ok, true);
+  console.log('PASS Push off. Registration refused and revocation available.');
   const { space } = await request(owner, '/spaces', { name: 'Device workshop' });
   const prefix = '/spaces/' + space.id;
   const tasks = prefix + '/procedure-tasks';
   const connect = prefix + '/connect';
   await request(owner, prefix + '/settings', { settings: { surfaces: { paths: true } } }, 'PATCH');
   await request(owner, prefix + '/invite', { email: reader.user.email, role: 'viewer' });
+  await checkUploads(prefix, owner, reader);
   const doc = await request(owner, '/v1' + prefix + '/documents', { title: 'Cart choice', markdown: 'Check the cart.' });
   const { path } = await request(owner, prefix + '/paths', { title: 'Returns', items: [{ pageId: doc.id }] });
   const route = '/paths/' + path.id + '/procedure';

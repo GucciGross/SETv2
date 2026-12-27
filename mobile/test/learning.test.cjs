@@ -43,6 +43,96 @@ const network = () => { throw new TypeError('offline'); };
 const queue = (api, s, source = page()) =>
   api.queueEdit(s, 'desk', 'source', 'Checklist', 'My draft', api.editBase(source));
 
+test('Cloud inactivity pauses saves without consuming a retry key or publishing an unfinished note', async () => {
+  let active = false;
+  const paused = [];
+  const s = { ...account(), workspaceInactive: id => paused.push(id) };
+  const api = fixture(path => {
+    if (path === '/spaces') return { spaces: [{ id: 'desk', role: 'owner', cloud: { active } }] };
+    assert.equal(path, '/spaces/desk/capture');
+    assert.equal(active, true);
+    return {};
+  });
+  const id = await api.enqueue(s, 'desk', 'First proof', 'Send this one');
+  const note = { title: 'Second proof', body: 'Private', files: [] };
+  await api.rememberWriting(s, 'desk', '', note);
+  assert.equal(await api.flush(s, 'desk'), 1);
+  assert.deepEqual(paused, ['desk']);
+  assert.deepEqual(api.calls.map(c => c.path), ['/spaces']);
+  assert.equal((await api.drafts(s, 'desk'))[0].blocked, 0);
+  active = true;
+  assert.equal(await api.flush(s, 'desk'), 0);
+  assert.equal(await api.flush(s, 'desk'), 0);
+  assert.deepEqual(api.calls.filter(c => c.body).map(c => c.body.requestId), [id]);
+  assert.deepEqual((await api.restoreWriting(s, spaces('owner').spaces)).notes.get('desk'), note);
+});
+
+test('unfinished work belongs to one account and workspace and cannot sync by itself', async () => {
+  const api = fixture(network), s = account();
+  const note = { title: 'Cover', body: 'Black ink', files: [{ id: 'one', name: 'First proof' }],
+    attachment: { name: 'Press.pdf', requestId: randomUUID(), type: 'application/pdf' } };
+  const workspaces = [...spaces().spaces, { id: 'vault', role: 'owner' }];
+  const edit = { text: '', base: api.editBase(page()) };
+  await Promise.all([
+    api.rememberWriting(s, 'desk', '', { ...note, body: 'Old' }),
+    api.rememberWriting(s, 'desk', '', note),
+    api.rememberWriting(s, 'vault', '', { ...note, title: 'Private' }),
+    api.rememberWriting(s, 'desk', 'source', edit),
+  ]);
+  const restored = await api.restoreWriting(account(), workspaces);
+  assert.deepEqual(restored.notes.get('desk'), note);
+  assert.equal(restored.notes.get('vault').title, 'Private');
+  assert.deepEqual(restored.edits.get('desk/source'), edit);
+  assert.equal(await api.flush(s, 'desk'), 0);
+  assert.deepEqual(api.calls, []);
+  for (const other of [{ ...s, userId: 'other' }, { ...s, origin: 'https://other.example.test' }]) {
+    assert.deepEqual(await api.restoreWriting(other, workspaces), api.emptyWriting());
+  }
+  assert.deepEqual(await api.restoreWriting(s, spaces('viewer').spaces), api.emptyWriting());
+});
+
+test('each Save retires only its own snapshot, even when the last keystroke is still being written', async () => {
+  const api = fixture(network), s = account(), base = api.editBase(page());
+  const before = { text: 'Text', base };
+  await api.rememberWriting(s, 'desk', 'source', before);
+  const pending = api.rememberWriting(s, 'desk', '', { title: 'Note', body: '', files: [] });
+  await api.enqueue(s, 'desk', 'Note', '');
+  await pending;
+  const local = await api.restoreWriting(account(), spaces().spaces);
+  assert.equal(local.notes.size, 0);
+  assert.deepEqual(local.edits.get('desk/source'), before);
+  await queue(api, s);
+  assert.deepEqual(await api.restoreWriting(account(), spaces().spaces), api.emptyWriting());
+  const newer = { ...before, text: 'Another edit' };
+  await api.rememberWriting(s, 'desk', 'source', newer);
+  await assert.rejects(queue(api, s), /UNIQUE/);
+  assert.deepEqual((await api.restoreWriting(account(), spaces().spaces)).edits.get('desk/source'), newer);
+  await api.closeOfflineSession(s);
+  await api.rememberWriting(s, 'desk', 'source', before);
+  assert.deepEqual(await api.restoreWriting(account(), spaces().spaces), api.emptyWriting());
+  assert.equal((await api.drafts(account(), 'desk')).length, 2);
+});
+
+test('discard and sign-out win over an in-flight snapshot without erasing another account', async () => {
+  const api = fixture(network), s = account(), other = { ...account(), userId: 'other' };
+  const note = { title: 'Note', body: '', files: [] };
+  await api.rememberWriting(other, 'desk', '', note);
+  await Promise.all([api.rememberWriting(s, 'desk', '', note), api.rememberWriting(s, 'desk', '')]);
+  assert.equal((await api.restoreWriting(s, spaces().spaces)).notes.size, 0);
+  await Promise.all([api.rememberWriting(s, 'desk', '', note), api.closeOfflineSession(s)]);
+  assert.deepEqual(await api.restoreWriting(account(), spaces().spaces), api.emptyWriting());
+  assert.deepEqual((await api.restoreWriting(other, spaces().spaces)).notes.get('desk'), note);
+});
+
+test('resume an unfinished edit only against the same revision, history and release', () => {
+  const api = fixture(network), base = api.editBase(page()), edit = { text: 'New copy', base };
+  assert.equal(api.canResume(edit, { ...base }), true);
+  assert.equal(api.canResume(edit), false);
+  for (const key of ['baseId', 'revision', 'expectedReleaseId']) {
+    assert.equal(api.canResume(edit, { ...base, [key]: 'different' }), false);
+  }
+});
+
 test('web ordering and deadlines are identical, retired releases have receipts without actions', () => {
   const api = fixture(network);
   const now = new Date('2026-12-04T10:00:00Z');
@@ -66,6 +156,18 @@ test('web ordering and deadlines are identical, retired releases have receipts w
   const web = agenda.homeAgenda('desk', list, [retired, current], now);
   assert.deepEqual(items, [...web.required, ...web.upcoming, ...web.missed]);
   assert.deepEqual(items.map(i => i.id), ['rule', 'first', 'live', 'other', 'blocked', 'first', 'first']);
+  const [required, upcoming, missed] = rows.filter(r => r.kind === 'work' && r.item.id === current.releaseId);
+  assert.equal(required.procedure, current);
+  assert.equal(required.schedule, undefined);
+  assert.equal(api.assignmentAction(required, false, false), 'Read and acknowledge');
+  assert.equal(api.assignmentAction(required, false, true), 'Read lesson');
+  for (const row of [upcoming, missed]) {
+    assert.equal(row.procedure, undefined);
+    assert.equal(row.livePage, undefined);
+    assert.equal(row.schedule, current);
+    assert.equal(api.assignmentAction(row, false, false), 'View schedule');
+  }
+  assert.equal(api.assignmentAction(rows.find(r => r.item?.id === 'rule'), false, false), 'View assignment');
   assert.equal(items[0].late, true);
   assert.equal(items[1].url, '/app/space/desk/tasks?release=first');
   assert.match(rows.at(-1).detail, /Acknowledged.*\nFirst decisions · 2 of 3 correct/);
@@ -73,6 +175,28 @@ test('web ordering and deadlines are identical, retired releases have receipts w
   assert.equal(api.browserTarget(account(), 'desk', items[1]), account().origin + items[1].url);
   assert.equal(api.browserTarget({ connection: { relay: 'https://relay.example.test/private' } }, 'desk', items[1]), undefined);
   assert.equal(api.browserTarget(account(), 'different', items[0]), undefined);
+});
+
+test('live lesson previews keep the assignment destination and only read the expected page', async () => {
+  const s = account();
+  let offline = false;
+  const api = fixture(path => {
+    assert.equal(path, '/pages/source');
+    if (offline) network();
+    return { page: { ...page(), title: 'Checking margins' } };
+  });
+  const list = { paths: [{ id: 'print', title: 'Print', done: 1, total: 3, nextPageId: 'source', nextIndex: 1 }] };
+  const work = api.assignments('desk', list, []).rows.find(r => r.kind === 'work');
+  assert.equal(api.assignmentAction(work, false, false), 'Preview lesson');
+  assert.equal(api.assignmentAction(work, true, false), 'Continue to lesson 2');
+  const preview = await api.loadPreview(s, 'desk', work.livePage);
+  assert.equal(preview.text, 'Before');
+  assert.equal(preview.offlineAt, undefined);
+  assert.equal(api.browserTarget(s, 'desk', work.item), s.origin + '/app/space/desk/page/source?path=print&step=1');
+  offline = true;
+  assert.ok((await api.loadPreview(s, 'desk', work.livePage)).offlineAt > 0);
+  await assert.rejects(api.loadPreview(s, 'other', work.livePage), /unavailable/);
+  assert.ok(api.calls.every(c => c.method === 'GET'));
 });
 
 test('disabled learning stays hidden, offline snapshots carry times and never include scored forms', async () => {
@@ -222,4 +346,92 @@ test('old local drafts without a release binding are never automatically applied
   assert.equal(row.blocked, 3);
   assert.equal(row.markdown, 'My draft');
   assert.ok(api.calls.every(c => c.method === 'GET'));
+});
+
+test('a server outage retains offline launch data, an access denial removes it', async () => {
+  const s = account();
+  let status = 200;
+  const api = fixture(path => {
+    if (!status) network();
+    if (status >= 400) throw Object.assign(Error('Request failed'), { status });
+    return path === '/spaces' ? spaces() : { page: page() };
+  });
+  const open = () => api.cached(s, '/spaces');
+  const read = () => api.cached(s, '/pages/source');
+  for (const denial of [401, 403, 404]) {
+    status = 200;
+    await open();
+    await read();
+    status = 503;
+    await assert.rejects(read, { status });
+    status = 0;
+    assert.ok((await open()).offline);
+    assert.ok((await read()).offline);
+    status = denial;
+    await assert.rejects(read, { status });
+    status = 0;
+    await assert.rejects(open);
+    await assert.rejects(read);
+  }
+});
+
+test('only a workspace subscription denial identifies a workspace to pause', async () => {
+  const paused = [];
+  const session = { ...account(), workspaceInactive: id => paused.push(id) };
+  let status = 402;
+  const { request } = load('../session.tsx', {
+    './connect': {}, './paired': {}, './servers': {}, './demo': {},
+    react: { createContext: () => null }, 'react-native': { StyleSheet: { create: x => x } },
+  }, async () => new Response('', { status }));
+  await assert.rejects(request(session, '/spaces/desk/pages'), { status });
+  await assert.rejects(request(session, '/pages/other'), { status });
+  status = 403;
+  await assert.rejects(request(session, '/spaces/other/pages'), { status });
+  assert.deepEqual(paused, ['desk']);
+});
+
+test('native fetch interruptions reopen saved pages while HTTP denials and invalid responses clear them', async () => {
+  const s = account();
+  let response;
+  const { request } = load('../session.tsx', {
+    './connect': {}, './paired': {}, './servers': {}, './demo': {},
+    react: { createContext: () => null }, 'react-native': { StyleSheet: { create: x => x } },
+  }, async () => {
+    if (response instanceof Error) throw response;
+    return response;
+  });
+  const api = fixture((path, body, method, session) => request(session, path, body, method));
+  const read = () => api.cached(s, '/pages/source');
+  class FetchError extends Error {}
+  for (const invalid of [new Response('', { status: 403 }), new Response('invalid JSON')]) {
+    response = Response.json({ page: page() });
+    assert.equal((await read()).offline, false);
+    response = new FetchError('Network connection lost');
+    const copy = await read();
+    assert.equal(copy.offline, true);
+    assert.equal(copy.page.markdown, 'Before');
+    response = invalid;
+    await assert.rejects(read);
+    response = new FetchError('Network connection lost');
+    await assert.rejects(read);
+  }
+});
+
+test('one blocked edit does not turn a successful note into a pending one, even on retry', async () => {
+  const s = account(), sent = [];
+  const api = fixture((path, body) => {
+    if (path === '/spaces') return spaces();
+    if (path === '/pages/source') return { page: { ...page(), activeReleaseId: 'replaced' } };
+    assert.equal(path, '/spaces/desk/capture');
+    sent.push(body.requestId);
+    if (sent.length === 1) return network();
+    return {};
+  });
+  const edit = await queue(api, s);
+  const note = await api.enqueue(s, 'desk', 'Note', 'Keep one copy.');
+  assert.equal((await api.syncDraft(s, 'desk', note)).id, note);
+  assert.equal(await api.syncDraft(s, 'desk', note), undefined);
+  assert.deepEqual(sent, [note, note]);
+  assert.equal((await api.syncDraft(s, 'desk', edit)).blocked, 1);
+  assert.equal((await api.drafts(s, 'desk')).length, 1);
 });

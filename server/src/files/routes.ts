@@ -59,7 +59,21 @@ export async function fileRoutes(app: FastifyInstance) {
       const mime = file.mimetype || MIME_BY_EXT[ext] || 'application/octet-stream';
       if (parsed.data.requestId) {
         if (single) return reply.code(400).send({ error: 'Use one file per retry key.' });
-        single = { name: file.filename, mime, data: buf };
+        let name = file.filename;
+        // Expo percent-encodes multipart filenames. A browser can send literal
+        // percent signs, so decode only an explicitly marked mobile upload.
+        if (req.headers['x-set-filename-encoding'] === 'percent') {
+          try {
+            name = decodeURIComponent(name);
+          } catch {
+            return reply.code(400).send({ error: 'Invalid filename encoding.' });
+          }
+          const checked = upload.shape.name.safeParse(name);
+          if (!checked.success || /[/\\]/.test(checked.data) || checked.data === '.' || checked.data === '..')
+            return reply.code(400).send({ error: 'Invalid filename.' });
+          name = checked.data;
+        }
+        single = { name, mime, data: buf };
       } else created.push(await saveAttachment(spaceId, file.filename, mime, buf));
     }
     if (single && parsed.data.requestId)

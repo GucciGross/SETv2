@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Switch, Text, TextInput, View } from 'react-native';
-import { Action, Card, Label, Wrap, confirmAction, usePalette } from './IntelligenceUI';
+import { Action, Card, Label, Wrap, confirmAction, usePalette } from './ui';
 import { useTheme } from './session';
 import {
   choose,

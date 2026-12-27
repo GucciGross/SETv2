@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Keyboard, Modal, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { dashboardCode, manual, pair, readQR } from './connect';
 import { useTheme, type Session } from './session';
+import { Action, Notice, TextAction } from './ui';
 
 export function ConnectPhone({
   host,
@@ -36,6 +37,7 @@ export function ConnectPhone({
     show(true);
   }
   async function finish(call: () => Promise<Session>) {
+    Keyboard.dismiss();
     lock(true);
     fail('');
     try {
@@ -65,32 +67,23 @@ export function ConnectPhone({
     }
   }
   return (
-    <View style={{ gap: 6 }}>
-      <Pressable
-        accessibilityRole="button"
-        disabled={disabled || busy}
-        onPress={start}
-        style={[style.field, { alignItems: 'center' }]}
-      >
-        <Text style={[style.action, { paddingVertical: 0 }]}>{busy ? 'Pairing…' : 'Scan dashboard QR'}</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" disabled={disabled || busy}
-        onPress={() => { fail(''); toggle(true); }}>
-        <Text style={style.action}>Use dashboard code</Text>
-      </Pressable>
-      {!!error && !enter && <Text accessibilityRole="alert" style={style.note}>{error}</Text>}
+    <View style={{ gap: 12 }}>
+      <Action label={busy ? 'Pairing…' : 'Scan dashboard QR'} primary icon="qrcode.viewfinder"
+        disabled={disabled || busy} onPress={start} />
+      <Action label="Use dashboard code" icon="keyboard" disabled={disabled || busy}
+        onPress={() => { fail(''); toggle(true); }} />
+      {!!error && !enter && <Notice error>{error}</Notice>}
       {enter && <CodeEntry host={host} busy={busy || disabled} error={error} clear={() => fail('')}
         cancel={() => { fail(''); toggle(false); }}
         submit={(address, value) => void finish(() => manual(address, value))} />}
       <Modal visible={scan} onRequestClose={() => show(false)}>
         <SafeAreaView style={[style.screen, { padding: 20, gap: 20 }]}>
-          <Pressable accessibilityRole="button" onPress={() => show(false)}>
-            <Text style={style.action}>Cancel</Text>
-          </Pressable>
-          <Text style={style.title}>Scan your dashboard</Text>
+          <TextAction label="Cancel" onPress={() => show(false)} />
+          <Text accessibilityRole="header" style={style.title}>Scan your dashboard</Text>
           <Text style={style.body}>On Home, open Connect iPhone and select Show QR and code.</Text>
           {scan && (
             <CameraView
+              onMountError={() => { show(false); fail('Camera unavailable. Use a dashboard code over HTTPS.'); }}
               style={{ flex: 1 }}
               facing="back"
               barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
@@ -114,34 +107,33 @@ function CodeEntry({ host, busy, error, clear, cancel, submit }: {
   const style = useTheme();
   const [address, edit] = useState(() => /^https:\/\//i.test(host.trim()) ? host.trim() : '');
   const [code, setCode] = useState('');
+  const codeField = useRef<React.ComponentRef<typeof TextInput>>(null);
   const digits = dashboardCode(code);
   const ready = !busy && !!address.trim() && !!digits;
   return <Modal visible presentationStyle="pageSheet" onRequestClose={() => { if (!busy) cancel(); }}>
     <SafeAreaView style={style.screen}>
       <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: 20, gap: 14 }}>
-        <Pressable accessibilityRole="button" onPress={cancel} disabled={busy}>
-          <Text style={style.action}>Cancel</Text>
-        </Pressable>
-        <Text accessibilityRole="header" style={style.title}>Pair with a code</Text>
+        contentContainerStyle={[style.column, { paddingVertical: 12, maxWidth: 500, gap: 12 }]}>
+        <TextAction label="Cancel" onPress={cancel} disabled={busy} />
+        <Text accessibilityRole="header" style={style.heading}>Pair with a code</Text>
         <Text style={style.body}>On your SET dashboard, open Connect iPhone and choose Show QR and code.</Text>
-        <Text style={style.note}>Use your own dashboard and a trusted HTTPS address. Relay pairing needs the QR code.</Text>
-        <Text style={style.body}>Server address</Text>
+        <Text style={style.caption}>Server address</Text>
         <TextInput accessibilityLabel="Server address" value={address} editable={!busy} keyboardType="url"
           autoComplete="off" autoCapitalize="none" autoCorrect={false} placeholder="https://set.example.org"
+          placeholderTextColor={style.note.color} returnKeyType="next" submitBehavior="submit"
+          onSubmitEditing={() => codeField.current?.focus()}
           onChangeText={value => { edit(value); setCode(''); clear(); }} style={style.field} />
-        <Text style={style.body}>Eight-digit code</Text>
-        <TextInput accessibilityLabel="Eight-digit code" value={code} editable={!busy} keyboardType="number-pad"
+        <Text style={style.caption}>Eight-digit code</Text>
+        <TextInput ref={codeField} accessibilityLabel="Eight-digit code" value={code} editable={!busy} keyboardType="number-pad"
           autoComplete="off" onChangeText={value => { setCode(value); clear(); }}
-          placeholder="0000 0000" style={[style.field, { fontVariant: ['tabular-nums'] }]} />
+          placeholder="0000 0000" placeholderTextColor={style.note.color}
+          style={[style.field, { fontVariant: ['tabular-nums'], letterSpacing: 2 }]} />
+        <Text style={style.note}>Use only your own dashboard and a trusted HTTPS address. For Relay, scan the QR code.</Text>
         {!!code && !digits && code.trim().length >= 8 && !error &&
-          <Text accessibilityRole="alert" style={style.note}>Enter the eight digits shown on your dashboard.</Text>}
-        {!!error && <Text accessibilityRole="alert" style={style.note}>{error}</Text>}
-        <Pressable accessibilityRole="button" accessibilityState={{ disabled: !ready, busy }}
-          disabled={!ready} onPress={() => submit(address, digits)}
-          style={[style.field, { alignItems: 'center', opacity: ready || busy ? 1 : 0.55 }]}>
-          <Text style={[style.action, { paddingVertical: 0 }]}>{busy ? 'Pairing…' : 'Pair this iPhone'}</Text>
-        </Pressable>
+          <Notice error>Enter the eight digits shown on your dashboard.</Notice>}
+        {!!error && <Notice error>{error}</Notice>}
+        <Action label={busy ? 'Pairing…' : 'Pair this iPhone'} primary disabled={!ready}
+          onPress={() => submit(address, digits)} />
       </ScrollView>
     </SafeAreaView>
   </Modal>;

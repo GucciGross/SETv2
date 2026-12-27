@@ -114,19 +114,20 @@ async function main() {
     const hostedOnline = deployment.edition === 'cloud' ? undefined : (await import('./connect/routes.js')).connectRoutes(api);
     workspaceHealthRoutes(api, hostedOnline);
     await oidcRoutes(api);
+    const mobilePush = process.env.SET_MOBILE_PUSH === '1';
     api.get('/meta', async (_req, reply) => {
       reply.header('Cache-Control', 'no-store');
       const { oidcOptions } = await import('./auth/oidc.js');
       const { previewEnabled } = await import('./auth/preview.js');
       const { edition, exposure, revision } = deployment;
-      return { version: '2.2.0-rc.1', deployment: { edition, exposure, revision }, privatePreview: previewEnabled(),
+      return { version: '2.2.0-rc.1', deployment: { edition, exposure, revision }, privatePreview: previewEnabled(), mobilePush,
         resetEmail: !!(config.smtp.host || config.forwardEmail.apiKey), registrationOpen: config.registrationOpen && !previewEnabled(), sso: oidcOptions() };
     });
     await spaceRoutes(api);
     await (await import('./spaces/collections.js')).collectionRoutes(api);
     await onboardingRoutes(api);
     await pageRoutes(api);
-    (await import('./team/mobile.js')).mobileRoutes(api);
+    (await import('./team/mobile.js')).mobileRoutes(api, mobilePush);
     await pageDraftRoutes(api);
     await canvasRoutes(api);
     await databaseRoutes(api);

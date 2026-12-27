@@ -1,0 +1,228 @@
+"""Check a fresh iOS project, a local simulator build, or a signed archive."""
+import argparse
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+
+
+ROOT = Path(__file__).resolve().parent
+GROUP = "com.apple.security.application-groups"
+EXTENSION = "expo-sharing-extension"
+VERSION = "CFBundleShortVersionString"
+BUILD = "CFBundleVersion"
+IDENTIFIER = "CFBundleIdentifier"
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def run(*args, capture=False):
+    return subprocess.run(args, check=True, stdout=subprocess.PIPE if capture else None).stdout
+
+
+def plist(path):
+    return plistlib.loads(path.read_bytes())
+
+
+def check_pair(app, extension):
+    group = app.get("ExpoShareIntoAppGroupId")
+    require(group and group == extension.get("AppGroupId"), "The two App Group IDs must match.")
+    require(extension[IDENTIFIER].startswith(app[IDENTIFIER] + "."), "Wrong extension bundle ID.")
+    require(extension["CFBundleDisplayName"] == "SET", "The share sheet must identify SET.")
+    require(all(app[k] == extension[k] for k in (VERSION, BUILD)), "Extension version or build mismatch.")
+    require(app.get("NSCameraUsageDescription") and app.get("NSLocalNetworkUsageDescription")
+            and "_set-connect._tcp" in app.get("NSBonjourServices", []), "Missing pairing permissions.")
+    require(not any(k in app for k in ("NSMicrophoneUsageDescription", "NSFaceIDUsageDescription")),
+            "Remove unused audio or biometric permissions.")
+    require(not app.get("NSAppTransportSecurity", {}).get("NSAllowsArbitraryLoads"), "Unrestricted HTTP.")
+    service = extension["NSExtension"]
+    require(service["NSExtensionPointIdentifier"] == "com.apple.share-services", "Missing share service.")
+    rule = service["NSExtensionAttributes"]["NSExtensionActivationRule"]
+    require(rule.get("NSExtensionActivationSupportsText") is True and all(
+        rule.get("NSExtensionActivationSupports" + kind + "WithMaxCount") == 1
+        for kind in ("WebURL", "File", "Image", "Movie", "Attachments")), "Unexpected share types or counts.")
+    return group
+
+
+def check_project():
+    ios = Path("ios")
+    # Read the build graph with Expo's Xcode parser, including the actual
+    # Release settings. An appex file reference alone does not embed it.
+    script = """const { IOSConfig } = require('expo/config-plugins');
+      const project = IOSConfig.XcodeUtils.getPbxproj(process.cwd());
+      process.stdout.write(JSON.stringify(project.hash.project.objects));"""
+    objects = json.loads(run("node", "-e", script, capture=True))
+    targets = {t["name"]: t for t in objects["PBXNativeTarget"].values() if isinstance(t, dict)}
+    app, ext = targets["SET"], targets[EXTENSION]
+    embedded = [objects["PBXBuildFile"][ref["value"]]["fileRef"]
+                for phase in app["buildPhases"]
+                for ref in objects["PBXCopyFilesBuildPhase"].get(phase["value"], {}).get("files", [])]
+    require(ext["productReference"] in embedded, "The app does not embed the share extension.")
+
+    def target_info(target):
+        configs = objects["XCConfigurationList"][target["buildConfigurationList"]]["buildConfigurations"]
+        release = next(c for c in configs if c["comment"] == "Release")
+        settings = objects["XCBuildConfiguration"][release["value"]]["buildSettings"]
+        settings = {k: str(v).strip('"') for k, v in settings.items()}
+        require(settings["TARGETED_DEVICE_FAMILY"] == "1,2", "Enable both iPhone and iPad.")
+        if target is ext:
+            require(settings.get("APPLICATION_EXTENSION_API_ONLY") == "YES", "Enforce extension-safe APIs.")
+        info = plist(ios / settings["INFOPLIST_FILE"])
+        for key in (VERSION, BUILD, IDENTIFIER):
+            if info[key].startswith("$("):
+                info[key] = settings[info[key][2:-1]]
+        return info, plist(ios / settings["CODE_SIGN_ENTITLEMENTS"])
+
+    main, entitlements = target_info(app)
+    share, share_entitlements = target_info(ext)
+    group = check_pair(main, share)
+    require(all(group in obj.get(GROUP, []) for obj in [entitlements, share_entitlements]),
+            "App Group missing from entitlements.")
+    require(entitlements.get("aps-environment") == "development", "Missing development push entitlement.")
+    controller = (ios / EXTENSION / "ShareIntoViewController.swift").read_text()
+    require("ShareInbox" in controller and "UIApplication" not in controller, "Wrong share controller.")
+    props = json.loads((ios / "Podfile.properties.json").read_text())
+    require(props.get("expo.sqlite.useSQLCipher") == "true", "SQLCipher is disabled.")
+    linked = json.loads(run("node", "node_modules/expo-modules-autolinking/bin/expo-modules-autolinking.js",
+                            "resolve", "--platform", "apple", "--json", capture=True))
+    modules = {m["packageName"]: m for m in linked["modules"]}
+    for name in ("expo-sqlite", "expo-secure-store", "expo-sharing", "expo-notifications", "expo-camera"):
+        require(name in modules, f"Missing native module {name}.")
+    discovery = modules.get("set-discovery", {})
+    require(any(m["class"] == "SetDiscovery::SetDiscoveryModule" for m in discovery.get("modules", [])),
+            "Missing Bonjour discovery module.")
+    print(f"PASS  iOS project {main[VERSION]} ({main[BUILD]}), iPhone, iPad and {len(modules)} native packages")
+
+
+def prepare(folder, native):
+    # Never prebuild over a developer's signed project or read its .env files.
+    mobile = folder / "mobile"
+    mobile.mkdir()
+    for item in ROOT.iterdir():
+        if item.name in ("app", "modules", "plugins"):
+            shutil.copytree(item, mobile / item.name, ignore=shutil.ignore_patterns("node_modules", ".env*"))
+        elif item.is_file() and item.suffix in (".json", ".js", ".ts", ".tsx", ".png"):
+            shutil.copy2(item, mobile)
+    os.chdir(mobile)
+    os.environ.update(CI="1", EXPO_NO_TELEMETRY="1", EXPO_NO_DOTENV="1", EXPO_OFFLINE="1")
+    if native:
+        shutil.copytree(ROOT.parent / "web/src/lib", folder / "web/src/lib")
+        run("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund")
+    else:
+        require((ROOT / "node_modules/expo").exists(), "Run npm ci in mobile first.")
+        (mobile / "node_modules").symlink_to(ROOT / "node_modules", target_is_directory=True)
+    run("node", "node_modules/expo/bin/cli", "prebuild", "--platform", "ios", "--no-install")
+    check_project()
+    if shutil.which("swiftc"):
+        shared = Path("node_modules/expo-sharing/ios/shared")
+        run("swiftc", "-parse-as-library", shared / "Constants.swift", shared / "ShareProtocol.swift",
+            "plugins/ShareInbox.swift", ROOT / "test/ShareInboxTests.swift", "-o", folder / "inbox-test")
+        run(folder / "inbox-test")
+    else:
+        print("SKIP  Swift inbox tests require swiftc.")
+
+
+def check_product(app, distribution=False):
+    extensions = list((app / "PlugIns").glob("*.appex"))
+    require(len(extensions) == 1, "Expected one embedded share extension.")
+    ext = extensions[0]
+    main, share = plist(app / "Info.plist"), plist(ext / "Info.plist")
+    group = check_pair(main, share)
+    require((app / "main.jsbundle").stat().st_size > 0, "Missing release bundle.")
+    require(set(main["UIDeviceFamily"]) == {1, 2}, "Missing phone or tablet support.")
+    for path, info in [(app, main), (ext, share)]:
+        require((path / info["CFBundleExecutable"]).is_file(), "Missing native executable.")
+        if distribution:
+            run("codesign", "--verify", "--strict", path)
+            signed = plistlib.loads(run("codesign", "-d", "--entitlements", ":-", path, capture=True))
+            team = signed["com.apple.developer.team-identifier"]
+            require(signed["application-identifier"].endswith("." + info[IDENTIFIER])
+                    and group in signed.get(GROUP, []) and not signed.get("get-task-allow"),
+                    "Check distribution signing and the signed App Group.")
+            if path == app:
+                app_team = team
+                require(signed.get("aps-environment") == "production", "Check production APNs signing.")
+            else:
+                require(team == app_team, "The extension must use the same signing team.")
+    print(f"PASS  Packaged app and extension {main[VERSION]} ({main[BUILD]})")
+    return main[IDENTIFIER]
+
+
+def simulators(folder, output):
+    output.mkdir(parents=True, exist_ok=False)
+    run("pod", "install", "--project-directory=ios")
+    derived = folder / "DerivedData"
+    run("xcodebuild", "-workspace", "ios/SET.xcworkspace", "-scheme", "SET", "-configuration", "Release",
+        "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", derived, "build")
+    bundle = derived / "Build/Products/Release-iphonesimulator/SET.app"
+    identifier = check_product(bundle)
+    sim = ("xcrun", "simctl")
+    runtimes = json.loads(run(*sim, "list", "runtimes", "--json", capture=True))["runtimes"]
+    ios = [r for r in runtimes if r["isAvailable"] and ".iOS-" in r["identifier"]]
+    require(ios, "Install an iOS Simulator runtime in Xcode.")
+    runtime = max(ios, key=lambda r: tuple(map(int, r["version"].split("."))))
+    for family in ("iPhone", "iPad"):
+        devices = [d for d in runtime["supportedDeviceTypes"] if d["name"].startswith(family)]
+        require(devices, f"No compatible {family} in the selected runtime.")
+        device = devices[0]
+        udid = run(*sim, "create", "SET release check", device["identifier"], runtime["identifier"],
+                   capture=True).decode().strip()
+        try:
+            run(*sim, "bootstatus", udid, "-b")
+            run(*sim, "install", udid, bundle)
+            launch = run(*sim, "launch", udid, identifier, capture=True).decode()
+            pid = int(launch.rsplit(":", 1)[-1])
+            for appearance, size in [("light", "large"), ("dark", "accessibility-medium")]:
+                run(*sim, "ui", udid, "appearance", appearance)
+                run(*sim, "ui", udid, "content_size", size)
+                time.sleep(5)
+                os.kill(pid, 0)  # A successful launch request alone misses a startup crash.
+                run(*sim, "io", udid, "screenshot", output / f"{family}-{appearance}.png")
+            print(f"PASS  Launched on {device['name']} with {runtime['name']}")
+        finally:
+            subprocess.run([*sim, "shutdown", udid], check=False)
+            run(*sim, "delete", udid)
+    print("Inspect the four screenshots and run the device checklist in mobile/README.md.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--simulators", type=Path, metavar="NEW_OUTPUT_DIR",
+                     help="Build Release on macOS and capture fresh iPhone and iPad launches")
+    mode.add_argument("--archive", type=Path, metavar="PATH.xcarchive",
+                     help="Read an existing distribution archive and verify both signatures on macOS")
+    args = parser.parse_args()
+    require(sys.platform != "win32", "Use Linux or macOS for the iOS prebuild.")
+    if args.simulators or args.archive:
+        require(sys.platform == "darwin", "This check needs macOS and Xcode.")
+    if args.archive:
+        apps = list((args.archive / "Products/Applications").glob("*.app"))
+        require(len(apps) == 1, "Select an archive containing a single iOS app.")
+        check_product(apps[0], distribution=True)
+        print("PASS  Distribution signatures, team, App Group and APNs entitlement")
+        return
+    output = args.simulators.resolve() if args.simulators else None
+    original = Path.cwd()
+    with TemporaryDirectory(prefix="set-ios-") as scratch:
+        try:
+            folder = Path(scratch).resolve()
+            prepare(folder, bool(output))
+            if output:
+                simulators(folder, output)
+            else:
+                print("Project check only. Run --simulators and --archive on macOS before release.")
+        finally:
+            os.chdir(original)
+
+
+if __name__ == "__main__":
+    main()

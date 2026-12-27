@@ -1,424 +1,125 @@
-import IntelligenceEntry from './IntelligenceSheet';
-import {linkLabel} from './connect';
-import { phoneHost } from './servers';
-import { File } from 'expo-file-system';
-import { go, demoOrigin } from './demo';
-import { randomUUID } from 'expo-crypto';
-import { cached, editBase, enqueue, flush, queueEdit, drafts, draftStatus, type EditBase } from './offline';
-import { LearningHome } from './LearningHome';
-import { PushSettings } from './device';
-import { AppState, Share } from 'react-native';
-import * as Sharing from 'expo-sharing';
-import * as Picker from 'expo-document-picker';
-import { useEffect, useCallback, useMemo, useState, type ReactNode } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { FlatList, Keyboard, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Linking, Modal, Pressable, ScrollView, Text, TextInput } from 'react-native';
-import { request, useTheme, useWorkspace } from './session';
+import { useFocusEffect } from 'expo-router';
+import IntelligenceEntry from './IntelligenceSheet';
+import { linkLabel } from './connect';
+import { demoOrigin, go } from './demo';
+import { cached } from './offline';
+import { LearningHome } from './LearningHome';
+import { PageReader } from './PageReader';
+import { matchesTitle, pageList, type PageSummary } from './reading';
+import { PushSettings } from './device';
+import { Workspaces } from './Workspaces';
+import { useTheme, useWorkspace } from './session';
+import { Header, Icon, IconButton, Notice, TextAction, usePalette } from './ui';
 
-function Screen({ title, children }: { title: string; children: ReactNode }) {
-  const s = useTheme(),
-    { space } = useWorkspace();
-  return (
-    <SafeAreaView style={s.screen} edges={['top', 'left', 'right']}>
-      <ScrollView
-        automaticallyAdjustKeyboardInsets
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: 20, gap: 10, paddingBottom: 120 }}
-      >
-        <Text style={s.note}>{space.name}</Text>
-        <Text style={s.heading}>{title}</Text>
-        {children}
-      </ScrollView>
-    </SafeAreaView>
-  );
-}
-
-function useResource<T>(path: string) {
+function useResource<T>(path: string, name: string) {
   const { session, space } = useWorkspace();
-  const [data, setData] = useState<T>(),
-    [error, setError] = useState('');
-  const [version, reload] = useState(0);
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      setError('');
-      setData(undefined);
-      if (path)
-        cached(session, '/spaces/' + space.id + path)
-          .then((r) => {
-            if (active) {
-              setData(r);
-              if (r.offline) setError('Offline · copy saved ' + new Date(r.savedAt).toLocaleString() + ' · May be out of date');
-            }
-          })
-          .catch(() => {
-            if (active) setError('Could not load data. Tap to retry.');
-          });
-      return () => {
-        active = false;
-      };
-    }, [path, space.id, session, version]),
-  );
-  const s = useTheme();
-  return {
-    data,
-    status:
-      data && error ? (
-        <Text style={s.note}>{error}</Text>
-      ) : !data && path ? (
-        <Pressable onPress={() => reload(version + 1)} disabled={!error}>
-          <Text style={s.note}>{error || 'Loading…'}</Text>
-        </Pressable>
-      ) : null,
-  };
+  const [result, set] = useState<{ path: string; data?: T; offlineAt?: number; error?: string }>();
+  const [busy, loading] = useState(true);
+  const [version, bump] = useState(0);
+  const reload = useCallback(() => bump(n => n + 1), []);
+  useFocusEffect(useCallback(() => {
+    if (!path) return;
+    let active = true;
+    loading(true);
+    cached(session, '/spaces/' + space.id + path).then((data) => {
+      if (active) set({ path, data, offlineAt: data.offline ? data.savedAt : undefined });
+    }).catch((e) => {
+      if (active) set({ path, error: e?.status === 403 ? 'You don’t have access to ' + name + '.'
+        : 'Could not load ' + name + '. Check your connection and try again.' });
+    }).finally(() => { if (active) loading(false); });
+    return () => { active = false; };
+  }, [session, space.id, path, name, version]));
+  // Keep this list in place through refreshes, never show another filter's results.
+  const { data, offlineAt, error } = result?.path === path ? result : {};
+  const status = !path ? null : offlineAt || error ? <View>
+    {error ? <Notice error>{error}</Notice> : <Notice icon="icloud.slash">
+      Offline · Saved {new Date(offlineAt!).toLocaleString()}. This copy may be out of date.
+    </Notice>}
+    <TextAction label={error ? 'Try again' : 'Refresh ' + name} disabled={busy} icon="arrow.clockwise" onPress={reload} />
+  </View> : !data ? <Notice busy>Loading {name}…</Notice> : null;
+  return { data, status, reload, refreshing: busy && !!data };
 }
 
-type Page = { id: string; title: string; updated_at: string; is_template: boolean };
+function updated(stamp: string) {
+  const time = new Date(stamp);
+  const now = new Date();
+  return time.toDateString() === now.toDateString()
+    ? time.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    : time.toLocaleDateString(undefined, { day: 'numeric', month: 'short',
+      year: time.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+}
+
+type Selection = { id: string; title: string };
+
+function PageRow({ page, read }: { page: PageSummary; read: (id: string, title: string) => void }) {
+  const s = useTheme();
+  const title = page.title || 'Untitled';
+  return <Pressable accessibilityRole="button" onPress={() => read(page.id, title)}
+    accessibilityLabel={title + ', updated ' + new Date(page.updated_at).toLocaleString()}
+    style={({ pressed }) => [s.row, { flexDirection: 'row', gap: 12, alignItems: 'center', minHeight: 58,
+      opacity: pressed ? 0.58 : 1 }]}>
+    {page.icon ? <Text style={s.body}>{page.icon}</Text> : <Icon name="doc.text" size={21} color={s.note.color} />}
+    <Text style={[s.body, { flex: 1, fontWeight: '500' }]}>{title}</Text>
+    <Text style={[s.note, { maxWidth: '33%', textAlign: 'right' }]}>{updated(page.updated_at)}</Text>
+  </Pressable>;
+}
 
 export function Library({ home = false }: { home?: boolean }) {
-  const s = useTheme(),
-    { session, space } = useWorkspace();
-  const { data, status } = useResource<{ pages: Page[] }>('/pages');
-  const [query, search] = useState(''),
-    [selected, select] = useState<{ id: string; title: string; text: string; revision?: string; base?: EditBase; note?: string }>();
-  const [draft, setDraft] = useState<string>(),
-    [saving, setSaving] = useState(false),
-    [feedback, report] = useState('');
-  async function saveEdit() {
-    if (!selected?.revision || draft === undefined || saving) return;
-    setSaving(true);
-    try {
-      if (go) {
-        const { page } = await request(
-          session,
-          '/pages/' + selected.id + '?markdownOnly=1',
-          { markdown: draft, revision: selected.revision },
-          'PATCH',
-        );
-        select({ ...selected, text: page.markdown, revision: page.revision });
-        setDraft(undefined);
-        report('Saved.');
-        return;
-      }
-      if (!selected.base) throw Error('Reopen this page to review its release.');
-      await queueEdit(session, space.id, selected.id, selected.title, draft, selected.base);
-      setDraft(undefined);
-      select({ ...selected, text: draft, revision: undefined });
-      report('Saved on device.');
-      await flush(session, space.id).catch(() => {});
-      const job = (await drafts(session, space.id)).find(d => d.page === selected.id);
-      report(job ? draftStatus(job) + ' See Connect.' : 'Synced.');
-    } catch {
-      report(
-        go
-          ? 'Could not save. Check connectivity and the latest revision. Copy your draft before closing.'
-          : 'Unable to queue. Check Connect for a previous edit or copy this text before closing.',
-      );
-    } finally {
-      setSaving(false);
-    }
+  const s = useTheme();
+  const { space } = useWorkspace();
+  const { data, status, reload, refreshing } = useResource<{ pages: PageSummary[] }>('/pages', 'pages');
+  const [query, search] = useState('');
+  const [selected, select] = useState<Selection>();
+  const pages = useMemo(() => pageList(data?.pages ?? []), [data]);
+  const filtered = useMemo(() => query.trim() ? pages.filter(p => matchesTitle(p, query)) : pages, [pages, query]);
+  function read(id: string, title: string) {
+    Keyboard.dismiss();
+    select({ id, title });
   }
-  const pages = (data?.pages ?? [])
-    .filter((p) => !p.is_template && p.title.toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  async function read(id: string, title: string) {
-    setDraft(undefined);
-    report('');
-    select({ id, title, text: 'Loading…' });
-    try {
-      const { page, offline, savedAt } = await cached(session, '/pages/' + id);
-      if (page?.space_id !== space.id || page.id !== id) throw Error('Wrong workspace');
-      const job = !go && (await drafts(session, space.id).catch(() => [])).find(d => d.page === id);
-      const base = editBase(page);
-      select((prev) =>
-        prev?.id === id
-          ? {
-              id,
-              title: page.title,
-              text: page.markdown ?? '',
-              base,
-              note: [
-                offline && 'Offline · copy saved ' + new Date(savedAt).toLocaleString() + ' · May be out of date',
-                page.workingCopy && 'Working copy · See Home for your approved assignment.',
-                page.superseded && 'Replaced procedure · See Home for the current release.',
-                job && draftStatus(job) + ' Open Connect to review it.',
-                !base && !go && 'Reconnect to an updated server to edit safely.',
-              ].filter(Boolean).join('\n'),
-              revision: !job && (go || base) ? page.revision : undefined,
-            }
-          : prev,
-      );
-    } catch {
-      select((prev) => (prev?.id === id ? { id, title, text: 'Unable to open page.' } : prev));
-    }
-  }
-  const recent = (
-    <>
-      {status}
-      {data && !pages.length && <Text style={s.note}>No pages found.</Text>}
-      {(home ? pages.slice(0, 6) : pages).map((p) => (
-        <Pressable style={s.row} key={p.id} onPress={() => read(p.id, p.title)}>
-          <Text style={s.body}>{p.title || 'Untitled'}</Text>
-          <Text style={s.note}>{new Date(p.updated_at).toLocaleString()}</Text>
-        </Pressable>
-      ))}
-    </>
-  );
-  return (
-    <>
-      {home ? (
-        <LearningHome header={<IntelligenceEntry key={space.id} home />} footer={recent} read={read} />
-      ) : (
-        <Screen title="Library">
-          <TextInput
-            style={s.field}
-            accessibilityLabel="Search titles"
-            placeholder="Search titles"
-            value={query}
-            onChangeText={search}
-          />
-          <IntelligenceEntry key={space.id} initial="Search" query={query} />
-          {recent}
-        </Screen>
-      )}
-      <Modal
-        visible={!!selected}
-        presentationStyle="pageSheet"
-        onRequestClose={() => {
-          if (!saving && draft === undefined) select(undefined);
-        }}
-      >
-        <SafeAreaView style={s.screen}>
-          <ScrollView
-            automaticallyAdjustKeyboardInsets
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ padding: 22, gap: 14 }}
-          >
-            <Pressable
-              disabled={saving}
-              onPress={() => (draft === undefined ? select(undefined) : setDraft(undefined))}
-            >
-              <Text style={s.action}>{draft === undefined ? 'Done' : 'Cancel edit'}</Text>
-            </Pressable>
-            <Text style={s.heading}>{selected?.title}</Text>
-            {!!selected?.note && <Text style={s.note}>{selected.note}</Text>}
-            <Pressable
-              onPress={() => selected && Share.share({ message: selected.title + '\n\n' + selected.text })}
-            >
-              <Text style={s.action}>Share page</Text>
-            </Pressable>
-            {!!feedback && <Text style={s.note}>{feedback}</Text>}
-            {draft !== undefined ? (
-              <>
-                <TextInput
-                  accessibilityLabel="Edit Markdown"
-                  multiline
-                  style={[s.field, { minHeight: 180 }]}
-                  value={draft}
-                  editable={!saving}
-                  onChangeText={setDraft}
-                />
-                <Pressable disabled={saving || draft === selected?.text} onPress={saveEdit}>
-                  <Text style={s.action}>Save changes</Text>
-                </Pressable>
-              </>
-            ) : (
-              <>
-                {selected?.revision && space.role !== 'viewer' && (
-                  <Pressable onPress={() => setDraft(selected.text)}>
-                    <Text style={s.action}>Edit Markdown</Text>
-                  </Pressable>
-                )}
-                <Text selectable style={s.body}>
-                  {selected?.text || 'Empty page'}
-                </Text>
-              </>
-            )}
-          </ScrollView>
-        </SafeAreaView>
-      </Modal>
-    </>
-  );
-}
+  const empty = !!data && !filtered.length ? <View style={{ paddingVertical: 20, gap: 6 }}>
+    <Text accessibilityRole="header" style={s.subject}>
+      {query.trim() ? 'No matching titles' : 'No pages yet'}
+    </Text>
+    <Text style={s.note}>{query.trim() ? 'Try another title.'
+      : space.role === 'viewer' ? 'Shared pages will appear here.' : 'Open Create to write the first page.'}</Text>
+    {!!query.trim() && <TextAction label="Show all pages" onPress={() => search('')} />}
+  </View> : undefined;
 
-export function Create() {
-  const s = useTheme(),
-    { space, session } = useWorkspace();
-  const [title, setTitle] = useState(''),
-    [body, setBody] = useState(''),
-    [message, setMessage] = useState(''),
-    [busy, setBusy] = useState(false);
-  const [attachment, attach] = useState<{ uri: string; name: string; type: string }>();
-  async function receive() {
-    if (go) return;
-    try {
-      const item = Sharing.getSharedPayloads()[0];
-      if (!item) return;
-      if (item.shareType === 'url' || item.shareType === 'text') {
-        setBody((old) => [old, item.value].filter(Boolean).join('\n'));
-        setTitle((old) => old || item.value.slice(0, 80));
-        Sharing.clearSharedPayloads();
-      } else {
-        const [file] = await Sharing.getResolvedSharedPayloadsAsync();
-        if (file?.contentUri?.startsWith('file://'))
-          attach({
-            uri: file.contentUri,
-            name: file.contentUri.split('/').pop() || 'Shared file',
-            type: item.mimeType || 'application/octet-stream',
-          });
-      }
-    } catch {
-      setMessage('Could not read shared content.');
-    }
-  }
-  useEffect(() => {
-    void receive();
-    const event = AppState.addEventListener('change', (v) => {
-      if (v === 'active') void receive();
-    });
-    return () => event.remove();
-  }, []);
-  async function pick() {
-    const r = await Picker.getDocumentAsync({ copyToCacheDirectory: true });
-    if (!r.canceled) {
-      const file = r.assets[0];
-      attach({ uri: file.uri, name: file.name, type: file.mimeType || 'application/octet-stream' });
-    }
-  }
-  async function upload() {
-    if (!attachment || busy) return;
-    setBusy(true);
-    try {
-      const path = '/spaces/' + space.id + '/files';
-      let file;
-      if (session.connection || (phoneHost && session.origin === phoneHost)) {
-        const source = new File(attachment.uri);
-        if (source.size > 5 * 1024 * 1024) {
-          setMessage('Choose a test file up to 5 MiB.');
-          return;
-        }
-        file = (
-          await request(session, path, {
-            name: attachment.name,
-            type: attachment.type,
-            data: await source.base64(),
-          })
-        ).files[0];
-      } else {
-        const data = new FormData();
-        data.append('file', attachment as any);
-        const res = await fetch(session.origin + '/api' + path, {
-          method: 'POST',
-          headers: { Authorization: 'Bearer ' + session.token },
-          body: data,
-          redirect: 'error',
-        });
-        if (!res.ok) throw Error();
-        file = (await res.json()).files[0];
-      }
-      setTitle((old) => old || file.name);
-      setBody((old) => [old, '[Open attachment](/api/files/' + file.id + ')'].filter(Boolean).join('\n'));
-      attach(undefined);
-      if (!go) Sharing.clearSharedPayloads();
-      setMessage('File uploaded. Save the note separately.');
-    } catch {
-      setMessage('Upload unconfirmed. Check workspace files before retrying.');
-    } finally {
-      setBusy(false);
-    }
-  }
-  const requestId = useMemo(() => randomUUID(), [space.id, title, body]);
-  async function save() {
-    if (busy || !title.trim()) return;
-    setBusy(true);
-    setMessage('');
-    try {
-      if (title.trim().length > 300 || body.length > 120000) {
-        setMessage('Use up to 300 title characters and 120,000 note characters.');
-        return;
-      }
-      if (go) {
-        await request(session, '/spaces/' + space.id + '/capture', {
-          requestId,
-          title: title.trim(),
-          markdown: body,
-        });
-        setTitle('');
-        setBody('');
-        setMessage('Saved to Library.');
-        return;
-      }
-      await enqueue(session, space.id, title.trim(), body);
-      setTitle('');
-      setBody('');
-      setMessage(
-        (await flush(session, space.id).catch(() => 1))
-          ? 'Queued on this device. SET retries while open.'
-          : 'Saved to Library.',
-      );
-    } catch {
-      setMessage(
-        go
-          ? 'Save unconfirmed. Retry without changing the text to avoid duplicates.'
-          : 'Could not queue this note. Check encrypted storage and sign in again.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Screen title="Create">
-      {space.role === 'viewer' ? (
-        <Text style={s.note}>Editor access required.</Text>
-      ) : (
-        <>
-          <Text style={s.note}>This page and uploaded files will be visible to members of {space.name}.</Text>
-          <Pressable disabled={busy || session.origin === demoOrigin} onPress={pick}>
-            <Text style={s.action}>Choose file</Text>
-          </Pressable>
-          {attachment && (
-            <>
-              <Pressable disabled={busy} onPress={upload}>
-                <Text style={s.action}>Upload {attachment.name}</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  attach(undefined);
-                  if (!go) Sharing.clearSharedPayloads();
-                }}
-              >
-                <Text style={s.action}>Remove file</Text>
-              </Pressable>
-            </>
-          )}
-          <TextInput
-            style={s.field}
-            accessibilityLabel="Title"
-            placeholder="Title"
-            value={title}
-            editable={!busy}
-            onChangeText={setTitle}
-          />
-          <TextInput
-            multiline
-            style={[s.field, { minHeight: 210, textAlignVertical: 'top' }]}
-            accessibilityLabel="Page content"
-            placeholder="Write a note…"
-            value={body}
-            editable={!busy}
-            onChangeText={setBody}
-          />
-          <Pressable disabled={!title.trim() || busy} onPress={save}>
-            <Text style={[s.action, { opacity: title.trim() ? 1 : 0.45 }]}>
-              {busy ? 'Saving…' : 'Save page'}
-            </Text>
-          </Pressable>
-          <Text style={s.note}>{message}</Text>
-        </>
-      )}
-    </Screen>
-  );
+  return <>
+    {home ? <LearningHome header={<IntelligenceEntry home />} refreshPages={reload} refreshingPages={refreshing}
+      footer={<>{status}{empty}{pages.slice(0, 6).map(page => <PageRow key={page.id} page={page} read={read} />)}</>} />
+    : <SafeAreaView style={s.screen} edges={['top', 'left', 'right']}>
+      <FlatList
+        data={filtered} keyExtractor={p => p.id}
+        renderItem={({ item }) => <PageRow page={item} read={read} />}
+        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+        onRefresh={reload} refreshing={refreshing}
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={[s.column, { paddingTop: 16, paddingBottom: 64 }]}
+        ListHeaderComponent={<View>
+          <Header title="Library" workspace={space.name} />
+          <View style={[s.field, s.bar, { paddingVertical: 0, paddingRight: 0, gap: 10 }]}>
+            <Icon name="magnifyingglass" color={s.note.color} />
+            <TextInput style={[s.body, { flex: 1, paddingHorizontal: 0, minHeight: 48 }]}
+              accessibilityLabel="Search titles" placeholder="Search titles" placeholderTextColor={s.note.color}
+              returnKeyType="search" autoCapitalize="none" autoCorrect={false}
+              value={query} onChangeText={search} />
+            {!!query && <IconButton name="xmark.circle.fill" label="Clear search" onPress={() => search('')} />}
+          </View>
+          <View style={[s.bar, { flexWrap: 'wrap', minHeight: 46, paddingTop: 4 }]}>
+            <Text accessibilityLiveRegion="polite" style={s.note}>{data
+              ? filtered.length + (filtered.length === 1 ? ' page' : ' pages') : ''}</Text>
+            <IntelligenceEntry initial="Search" query={query} />
+          </View>
+          {status}
+        </View>}
+        ListEmptyComponent={empty} />
+    </SafeAreaView>}
+    {selected && <PageReader {...selected} close={() => select(undefined)} changed={reload} />}
+  </>;
 }
 
 type Event = {
@@ -426,91 +127,107 @@ type Event = {
   actor_name: string;
   type: string;
   created_at: string;
-  payload: { agentName?: string; title?: string };
+  payload?: { agentName?: string; title?: string; pageId?: string; pageTitle?: string };
 };
+
+const events: Record<string, string> = {
+  agent_edit: 'edited the page', page_created: 'created the page', page_updated: 'updated the page',
+  page_restored: 'restored a version', page_deleted: 'deleted the page', comment: 'commented',
+  assigned: 'assigned learning', training_imported: 'imported a path', source_added: 'added sources',
+  member_joined: 'invited a member', member_removed: 'removed a member',
+  share_created: 'published a public link', share_revoked: 'revoked a public link',
+};
+
 export function Activity() {
-  const s = useTheme(),
-    [agents, filter] = useState(false);
-  const { data, status } = useResource<{ activities: Event[] }>(
-    '/activity?limit=100' + (agents ? '&type=agent_edit' : ''),
+  const s = useTheme(), p = usePalette();
+  const { space } = useWorkspace();
+  const [agents, filter] = useState(false);
+  const [selected, select] = useState<Selection>();
+  const { data, status, reload, refreshing } = useResource<{ activities: Event[] }>(
+    '/activity?limit=100' + (agents ? '&type=agent_edit' : ''), 'activity',
   );
-  return (
-    <Screen title="Activity">
-      <Pressable onPress={() => filter(!agents)}>
-        <Text style={s.action}>{agents ? 'Show all events' : 'Show agent edits'}</Text>
-      </Pressable>
-      {status}
-      {data?.activities.length === 0 && <Text style={s.note}>No recent events.</Text>}
-      {data?.activities.map((a) => (
-        <SafeAreaView edges={[]} style={s.row} key={a.id}>
-          <Text style={s.body}>
-            {a.payload?.agentName || a.actor_name} ·{' '}
-            {a.type === 'agent_edit' ? 'Edited page' : a.type.replaceAll('_', ' ')}
-          </Text>
-          {!!a.payload?.title && <Text style={s.body}>{a.payload.title}</Text>}
-          <Text style={s.note}>
-            {a.payload?.agentName ? 'via ' + a.actor_name + ' · ' : ''}
-            {new Date(a.created_at).toLocaleString()}
-          </Text>
-        </SafeAreaView>
-      ))}
-    </Screen>
-  );
+
+  function event({ item: a }: { item: Event }) {
+    const title = a.payload?.title || a.payload?.pageTitle;
+    const agent = a.payload?.agentName;
+    const author = agent ? agent + ' via ' + a.actor_name : a.actor_name;
+    const description = author + (events[a.type] ? ' ' + events[a.type] : ' · ' + a.type.replaceAll('_', ' '));
+    const id = a.type !== 'page_deleted' && a.payload?.pageId;
+    const body = <View style={[s.row, { gap: 8, flexDirection: 'row', alignItems: 'center' }]}>
+      <View style={{ flex: 1, gap: 4 }}>
+        {!!title && <Text style={s.subject}>{title}</Text>}
+        <Text style={title ? s.note : s.body}>{description}</Text>
+      </View>
+      <Text style={[s.note, { maxWidth: '30%', textAlign: 'right' }]}>{updated(a.created_at)}</Text>
+      {!!id && <Icon name="chevron.right" size={17} color={s.note.color} />}
+    </View>;
+    return id ? <Pressable accessibilityRole="button" accessibilityHint="Opens the current page"
+      onPress={() => select({ id, title: title || 'Untitled' })}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>{body}</Pressable> : body;
+  }
+
+  return <SafeAreaView style={s.screen} edges={['top', 'left', 'right']}>
+    <FlatList data={data?.activities ?? []} keyExtractor={a => a.id} renderItem={event}
+      onRefresh={reload} refreshing={refreshing} contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={[s.column, { paddingTop: 16, paddingBottom: 64 }]}
+      ListHeaderComponent={<View>
+        <Header title="Activity" workspace={space.name} />
+        <View style={{ flexDirection: 'row', borderRadius: 14, padding: 4, backgroundColor: p.subtle, marginBottom: 8 }}>
+          {['All events', 'Agent edits'].map((label, index) => {
+            const selected = agents === (index === 1);
+            return <Pressable key={label} accessibilityRole="tab" accessibilityState={{ selected }}
+              onPress={() => filter(index === 1)}
+              style={({ pressed }) => ({ flex: 1, minHeight: 44, justifyContent: 'center',
+                borderRadius: 11, opacity: pressed ? 0.6 : 1, backgroundColor: selected ? p.surface : 'transparent' })}>
+              <Text style={[s.caption, { textAlign: 'center', color: selected ? p.accent : p.ink }]}>{label}</Text>
+            </Pressable>;
+          })}
+        </View>
+        {status}
+      </View>}
+      ListEmptyComponent={data ? <Text style={[s.body, { marginTop: 12 }]}>
+        {agents ? 'No recent agent edits.' : 'No recent activity.'}
+      </Text> : undefined} />
+    {selected && <PageReader {...selected} close={() => select(undefined)} changed={reload} />}
+  </SafeAreaView>;
 }
 
 type Agent = { id: string; client_name: string; label?: string; policy: string; sponsor: string };
+
 export function Connect() {
-  const s = useTheme(),
-    { space, spaces, session, switchTo, switchServer, logout } = useWorkspace();
-  const { data, status } = useResource<{ agents: Agent[] }>(space.role === 'owner' ? '/mcp/agents' : '');
-  return (
-    <Screen title="Connect">
-      <Text style={s.note}>{linkLabel(session)}</Text>
-      <IntelligenceEntry key={space.id} initial="Index"/>
-      <Text style={s.title}>Workspaces</Text>
-      {spaces.map((w) => (
-        <Pressable style={s.row} key={w.id} disabled={space.id === w.id} onPress={() => switchTo(w)}>
-          <Text style={s.body}>
-            {space.id === w.id ? '✓ ' : ''}
-            {w.name}
-          </Text>
-          <Text style={s.note}>{w.role}</Text>
-        </Pressable>
-      ))}
-      {space.role === 'owner' && <Text style={s.title}>Agents</Text>}
-      {status}
-      {data?.agents.map((a) => (
-        <SafeAreaView edges={[]} style={s.row} key={a.id}>
-          <Text style={s.body}>{a.label || a.client_name}</Text>
-          <Text style={s.note}>
-            {a.sponsor} ·{' '}
-            {a.policy === 'granted'
-              ? 'As authorized'
-              : a.policy === 'observe'
-                ? 'Read only'
-                : a.policy === 'pages'
-                  ? 'Read + page edits'
-                  : 'Paused'}
-          </Text>
-        </SafeAreaView>
-      ))}
-      {session.origin.startsWith('https://') && (
-        <Pressable
-          onPress={() => Linking.openURL(session.origin + '/app/space/' + space.id + '/settings?tab=mcp')}
-        >
-          <Text style={s.action}>Manage connections in browser ↗</Text>
-        </Pressable>
-      )}
-      {session.connection && <Text style={s.note}>Paired with this workspace. Sign out here or revoke access from Connect iPhone on the dashboard.</Text>}
-      {go ? (
-        <Text style={s.note}>Expo Go · Offline sync, push and incoming shares require a native build.</Text>
-      ) : (
-        <PushSettings />
-      )}
-      {session.connection&&<Pressable onPress={switchServer}><Text style={s.action}>Switch or add server</Text></Pressable>}
-      <Pressable onPress={logout}>
-        <Text style={s.action}>Sign out</Text>
-      </Pressable>
-    </Screen>
-  );
+  const s = useTheme();
+  const { space, session, switchServer, logout } = useWorkspace();
+  const demo = session.origin === demoOrigin;
+  const [error, fail] = useState('');
+  const { data, status } = useResource<{ agents: Agent[] }>(space.role === 'owner' ? '/mcp/agents' : '', 'agents');
+  return <SafeAreaView style={s.screen} edges={['top', 'left', 'right']}>
+    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[s.column, { paddingTop: 16, paddingBottom: 64 }]}>
+      <Header workspace={space.name} title="Connect" />
+      {demo ? <Text style={s.body}>Pages and progress stay on this device until you leave the demo or reload SET.</Text>
+        : <Text selectable style={s.note}>{linkLabel(session)}</Text>}
+      {session.connection && <Notice>Paired with this workspace. Sign out here or revoke access from Connect iPhone on the dashboard.</Notice>}
+      {!demo && <Workspaces />}
+      {go ? <Notice>Expo Go · Offline sync, push and incoming shares require a native build.</Notice> : <PushSettings />}
+      <IntelligenceEntry initial="Index" />
+      {space.role === 'owner' && <>
+        <Text accessibilityRole="header" style={s.title}>{demo ? 'Sample agents' : 'Agents'}</Text>
+        {status}
+        {data?.agents.length === 0 && <Notice>No connected agents.</Notice>}
+        {data?.agents.map(a => <View style={s.row} key={a.id}>
+          <Text style={s.subject}>{a.label || a.client_name}</Text>
+          <Text style={s.note}>{a.sponsor} · {a.policy === 'granted' ? 'As authorized'
+            : a.policy === 'observe' ? 'Read only' : a.policy === 'pages' ? 'Read + page edits' : 'Paused'}</Text>
+        </View>)}
+      </>}
+      {session.origin.startsWith('https://') && <TextAction label="Manage connections in browser" link
+        onPress={() => {
+          fail('');
+          Linking.openURL(session.origin + '/app/space/' + space.id + '/settings?tab=mcp')
+            .catch(() => fail('Could not open the browser. Open Settings on your SET dashboard.'));
+        }} />}
+      {!!error && <Notice error>{error}</Notice>}
+      {session.connection && <TextAction label="Switch or add server" onPress={switchServer} />}
+      <TextAction label={demo ? 'Leave demo' : 'Sign out'} danger onPress={logout} />
+    </ScrollView>
+  </SafeAreaView>;
 }

@@ -4,12 +4,26 @@ import { cached } from './offline';
 import { request, type Session } from './session';
 
 export type { ProcedureTask, AgendaItem };
-export { localTime };
+export { checkLabels, localTime };
 
+export type AssignmentWork = {
+  kind: 'work'; item: AgendaItem; procedure?: ProcedureTask; schedule?: ProcedureTask; livePage?: string;
+};
 export type AssignmentRow =
   | { kind: 'heading'; text: string }
-  | { kind: 'work'; item: AgendaItem; procedure?: ProcedureTask; livePage?: string }
+  | AssignmentWork
   | { kind: 'record'; title: string; detail: string };
+
+export function assignmentAction({ item, procedure, schedule, livePage }: AssignmentWork, demo: boolean, readOnly: boolean) {
+  if (schedule) return 'View schedule';
+  if (livePage) {
+    if (!demo) return 'Preview lesson';
+    const done = item.progress?.[0] ?? 0;
+    return done ? 'Continue to lesson ' + (done + 1) : 'Start lesson 1';
+  }
+  if (procedure && !procedure.acknowledgedAt) return readOnly ? 'Read lesson' : item.action;
+  return 'View assignment';
+}
 
 export function receipt(task: ProcedureTask) {
   const count = (task.lessonsDone ?? 0) + ' of ' + (task.lessonCount ?? 1) + ' lessons';
@@ -28,16 +42,19 @@ export function assignments(space: string, list: TaskList | undefined, procedure
   const live = new Map(list?.paths.map(p => [p.id, p.nextPageId]));
   const current = new Map(procedures.filter(p => p.active).map(p => [p.releaseId, p]));
   const inAgenda = new Set<string>();
-  function group(text: string, items: AgendaItem[]) {
+  function group(text: string, items: AgendaItem[], scheduleOnly = false) {
     if (items.length) rows.push({ kind: 'heading', text });
     for (const item of items) {
       inAgenda.add(item.id);
-      rows.push({ kind: 'work', item, procedure: current.get(item.id), livePage: live.get(item.id) ?? undefined });
+      // The same release can have a required lesson and a future or missed check.
+      // Only the required row can open the reader and submit an acknowledgement.
+      rows.push(scheduleOnly ? { kind: 'work', item, schedule: current.get(item.id) }
+        : { kind: 'work', item, procedure: current.get(item.id), livePage: live.get(item.id) ?? undefined });
     }
   }
   group('Required', agenda.required);
-  group('Coming up', agenda.upcoming);
-  group('Missed checks', agenda.missed);
+  group('Coming up', agenda.upcoming, true);
+  group('Missed checks', agenda.missed, true);
   const completed: AssignmentRow[] = [];
   for (const p of current.values()) if (!inAgenda.has(p.releaseId))
     completed.push({ kind: 'record', title: p.title, detail: receipt(p) });
@@ -77,6 +94,19 @@ export function browserTarget(s: Session, space: string, item: AgendaItem) {
 }
 
 type Lesson = { pageId: string; title: string; markdown: string; content?: unknown };
+// A live path previews the editable page. Its assignment URL, including
+// the lesson index, stays on the assignment and is the only way to finish.
+export async function loadPreview(s: Session, space: string, id: string) {
+  const { page, savedAt, offline } = await cached(s, '/pages/' + id);
+  if (page?.space_id !== space || page.id !== id) throw Error('This lesson is unavailable.');
+  return {
+    title: page.title as string,
+    content: page.content as unknown,
+    text: (page.markdown ?? '') as string,
+    offlineAt: offline ? savedAt as number : undefined,
+  };
+}
+
 type ReadTask = ProcedureTask & { lessons?: Lesson[] };
 const lessonPath = (space: string, task: ProcedureTask) => procedureApi(space) + '/' + task.releaseId;
 

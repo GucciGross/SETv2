@@ -1,21 +1,48 @@
 # SET on iOS
 
-Use Node 22.13 or later in the 22 series and the committed Expo SDK 58 lockfile. Keep the full checkout because Metro imports the same agenda and calendar functions as web Home. From this directory run the following checks.
+Use Node 22.13 or later in the 22 series and the committed lockfile. Keep the full checkout because Metro imports the same agenda and calendar functions as web Home. From this directory run the following checks.
 
 ```sh
 npm ci
 node --test test/*.test.cjs
 npm run typecheck
+npm run check:ios
 npm run export:ios
 ```
 
+## iOS release checks
+
+Run the project checks on Linux or macOS with Python 3. `check:ios` generates a temporary iOS project and checks the phone and tablet targets, embedded share extension, App Group, permission prompts, push entitlement, SQLCipher and native modules. When `swiftc` is available it also tests the shared inbox against Expo's payload format. The export checks the JavaScript bundle. Neither check launches iOS.
+
+On a Mac, install Xcode, a compatible iOS simulator runtime and CocoaPods. Use a new output directory for each run.
+
+```sh
+npm run check:ios -- --simulators "$HOME/SET-sim-$(date +%s)"
+```
+
+This builds Release in a temporary directory and starts it on fresh iPhone and iPad simulators. Inspect all four launch screenshots in light and dark mode, including enlarged text. The script checks the process and removes only its own simulators. Run the [device checks](#device-acceptance) separately.
+
+For a device build, configure your bundle identifier, development team and provisioning privately. Use the same App Group for SET and its share extension. Enable push for the app target. Generate the project with `npx expo prebuild --platform ios` in a clean checkout. Use `npx expo run:ios --device` for development testing. Keep signing material outside the repository.
+
+Check an existing distribution-signed archive on the Mac before release. Replace the path with the local archive path.
+
+```sh
+npm run check:ios -- --archive /path/to/SET.xcarchive
+```
+
+This reads the packaged app and extension, verifies their signatures, team, bundle IDs, versions and App Group, and checks the production APNs entitlement and embedded JavaScript. A development signature cannot pass this check. The command does not sign or submit a build.
+
 ## Learning and recovery
 
-Home orders required work, scheduled checks and missed windows using the same rules as web Home. Pull down to refresh. Completed work and previous releases have separate sections. A previous score or acknowledgement stays with that release. Only the learner can confirm a text lesson, after an online recheck of the assigned release, edition and lesson. Browsing or reconnecting never sends an acknowledgement. Interactive activities, rich lessons and exams open in the personal web client. Sign in to the same account. A paired phone can read the assignment. For decisions and confirmations use the web handoff. If there is no direct HTTPS address, open My Tasks on the workspace computer.
+Home uses the same assignment order and deadlines as web Home. Pull down to refresh assignments and recent pages together. **View schedule** shows when checks open and close. Completed work and previous releases have separate sections. Each score or acknowledgement stays with its release.
+
+- For a live path, choose **Preview lesson** to read the next page. Choose **Open assignment in browser** and sign in with the same account to finish it. Return to Home to see your progress.
+- For an assigned text lesson, **I have read this lesson** records your acknowledgement after SET rechecks the release, edition and lesson online. Opening a lesson or reconnecting leaves your record unchanged.
+- Use the web client for interactive activities, rich lessons and exams. On a paired phone, use your personal browser for decisions and confirmations. If the phone has no direct HTTPS address, open My Tasks on the workspace computer.
 
 Home and page copies show when they were saved. They can be up to 24 hours old. Open Connect to review pending notes, edits and conflicts for this workspace. When the phone reconnects, it checks membership before sending anything. The server also checks page access, the original revision, the current release and the retry key. If an edit is blocked, copy it, open the latest page, compare the two versions and apply the changes you want. Discard the local draft only after checking the result. Older queued edits without release information require the same manual review.
 
-With local signup open on a fresh disposable loopback stack, run `SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 node mobile/learning-smoke.cjs` from the repository root. Substitute the port for your test stack. It writes two synthetic accounts, pairs and revokes a test phone, creates two releases and tests a personal acknowledgement. It also checks a citation after an unpublished edit and after a new release. Run `scripts/qa/procedure-change/lessons.py` under the same conditions to exercise an unchanged offline source across release replacement. Never point either check at a shared or live instance. The Node tests exercise SQLite statements with a simulated key store. A real device is needed to validate SQLCipher, native controls and sharing.
+With local signup open on a fresh disposable loopback stack, run `SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 node mobile/learning-smoke.cjs` from the repository root. Substitute the port for your test stack. It creates two synthetic accounts, uploads two test files, checks names and retries, pairs and revokes a test phone, creates two releases and tests a personal acknowledgement. It also checks a citation after an unpublished edit and after a new release. Run `scripts/qa/procedure-change/lessons.py` under the same conditions to exercise an unchanged offline source across release replacement. Never point either check at a shared or live instance. The Node tests exercise SQLite statements with a simulated key store. A real device is needed to validate SQLCipher, native controls and sharing.
 
 ## Check a cited page
 
@@ -36,7 +63,9 @@ Without a camera, choose **Use dashboard code**. Enter your trusted direct HTTPS
 
 Set EXPO_PUBLIC_SET_CLOUD_URL to the official HTTPS origin for a cloud build. Cloud sign-in asks only for email and password. If the origin is missing or invalid, the app starts on Self-hosted and explains how to pair when someone selects Cloud. SET checks /api/meta for the selected edition before submitting a password. Browser SSO still requires the web client.
 
-For password sign-in, enter the self-host’s HTTPS origin or set `EXPO_PUBLIC_SET_SERVER_URL`. **Find a server nearby** checks the configured address and `https://set.local`. Native iOS builds also look for SET Connect services with Bonjour. Discovered HTTPS addresses must use a `.local` name and a trusted certificate. An HTTP listing prompts you to scan the dashboard QR code.
+If a Cloud workspace becomes inactive, SET pauses sync. You can copy local text or switch workspaces. Once access returns, select **Check again**. Saved changes resume syncing after SET checks permissions. Unsubmitted notes and edits still need an explicit save.
+
+Choose **Self-hosted** and **Sign in with password**. Enter the server’s HTTPS origin or set `EXPO_PUBLIC_SET_SERVER_URL`. **Find a server nearby** checks the configured address and `https://set.local`. Native iOS builds also look for SET Connect services with Bonjour. Discovered HTTPS addresses must use a `.local` name and a trusted certificate. An HTTP listing prompts you to scan the dashboard QR code.
 
 Use private HTTPS over a VPN for remote access. Never forward database, Expo or test ports to the Internet.
 
@@ -48,19 +77,32 @@ Tap **Show code on PC** on the phone. On the Windows desktop running the relay, 
 
 ## Expo Go preview
 
-Run `npx expo start --go --lan` and scan the QR code on the same trusted network. Choose **Explore demo workspace** for an in-memory example with synthetic notes, an assignment and agent activity. Sign out or reload to reset it. For online saves, sign in to a compatible HTTPS test server. Incoming shares, offline storage and push require the native app.
+Use Expo Go for **SDK 59**. During the beta, use the matching TestFlight build on iPhone. Run `npx expo start --go --lan` and scan the QR code on the same trusted network.
 
-The export checks the JavaScript bundle only. SQLCipher, notifications and the share extension require a native build. On macOS with Xcode, configure your own bundle identifier, development team, App Group and provisioning for both targets. Add your Expo project ID under expo.extra.eas.projectId for push. Generate with `npx expo prebuild --platform ios` in a clean checkout and run `npx expo run:ios --device`. Keep signing material outside the repository.
+Choose **Explore demo workspace** to try a two-lesson course without a server. **Close** leaves progress unchanged. Choose **Complete demo lesson** after each lesson and check Home for the result. Create a page, open it from Activity, then edit it. **Connect → Leave demo** or a reload clears demo pages, drafts and progress. Demo activity stays on the device and creates no training records.
 
-Use an isolated SET installation on the matching server revision with all migrations applied over trusted HTTPS. Enter its origin and a synthetic account. The native client uses password login. Browser SSO and agent management are separate.
+For online saves, sign in to a compatible HTTPS test server. Incoming shares, offline storage and push require the native app.
+
+When TestFlight moves to another SDK, check [Expo’s release notes](https://expo.dev/changelog) and compare `npm view expo dist-tags` with the SDK shown on the phone. During a beta, `next` can be ahead of `latest`. Install the matching version with `npx expo install expo@<version> --fix`, run `npx expo-doctor` and repeat the project checks above. Keep the updated lockfile and restart Metro before scanning again.
+
+## Native workflows
+
+Use an isolated SET installation on the matching server revision with all migrations applied over trusted HTTPS. Enter its origin and a synthetic account. Test password login and dashboard pairing separately. Browser SSO and agent management use the web client.
 
 - Home shows assignments, lesson progress and recent updates. Opening a lesson does not record completion.
-- Library searches titles. Share page exports text through iOS. Edit Markdown queues changes with a base revision. The server rejects stale changes and rich content that would be lost in conversion. Open Connect to copy and reconcile rejected drafts before discarding them.
-- Create accepts text, links or a single attachment from the share extension. File upload requires connectivity and shares the file with workspace members immediately. Saving the note is a separate action. A request ID protects against duplicate page creation on retry.
-- Connect switches workspaces and retries pending writes for the selected workspace. While active, the app also retries on foreground and every minute. Access revocations cannot take effect on a disconnected device immediately. Logout and server switching attempt to clear cached reads. Queued changes stay encrypted for the same server and account. Do not use a shared phone for sensitive data.
-- Activity shows agent changes. Use the web app to review proposals and administer collections.
-- Push is off by default. Enable SET_MOBILE_PUSH=1 on an approved server and configure Expo and APNs credentials privately. Opt in on the phone. Generic notices go through Expo and Apple. Delivery tickets are checked, final delivery receipts are not collected. Disable while connected before switching accounts.
+- **Search titles** filters Library on the device. Use **Search workspace** to search page content. **Share page** opens the system share sheet with the page title and Markdown. **Edit Markdown** queues changes with a base revision. The server rejects stale changes and rich content that would be lost in conversion. Open Connect to copy and reconcile rejected drafts before discarding them.
+- Share one item to **SET**. Tap **Done** in the share sheet, then open SET. **Create** adds text and links to the current draft as separate paragraphs. Review the workspace and note before saving. Open SET between shares. If an import fails, retry or dismiss the copy. Viewers must switch to a workspace with editor access and share again.
+- The native app keeps unsubmitted text and attachment details in encrypted local storage for each account and workspace. After a restart, check **Create** or reopen the page and choose **Resume edit**. If the page changed, compare the versions first. A confirmed sign-out or server switch discards unsubmitted drafts. SET also removes drafts when it detects lost editing access. **Save page** queues a note for sync. A request ID protects it from duplicate saves on retry.
+- Choose or share one attachment at a time. The temporary file is in the device cache. If the system removes it, choose the original again or remove the attachment. **Upload file** requires connectivity and immediately shares the file with workspace members. A direct HTTPS upload reuses its request ID when you retry the same selection. Removing the link leaves the uploaded file in the workspace.
+- Use **Open link** beside a standalone web address. **Share page** sends Markdown, including relative file links. To send the file itself, sign in directly over HTTPS and use **Share file** beside a standalone attachment. SET rechecks access with the server. For a paired session or a page with unsupported formatting, use the web app.
+- Connect shows each workspace and your role. SET reopens the last workspace if you still have access. Connect retries pending writes for the selected workspace. While active, the app also retries on foreground and every minute. Access revocations cannot take effect on a disconnected device immediately. Logout and server switching attempt to clear cached reads. Queued changes stay encrypted for the same server and account. Do not use a shared phone for sensitive data.
+- Activity opens on **All events**. Select **Agent edits** to filter the list. Open a linked event to read the current page. Use the web app to review proposals and administer collections.
+- Push is off by default. For an approved installation, configure Expo and APNs credentials privately, set `expo.extra.eas.projectId` in the build and enable `SET_MOBILE_PUSH=1` on the matching server. **Enable notifications** appears only when supported. Opt in on the phone. Generic notices go through Expo and Apple. SET checks delivery tickets but does not collect final delivery receipts. If registration is unconfirmed, disable notifications before retrying. Disable while connected before switching accounts.
 
 ## Device acceptance
 
-Test both appearance modes, keyboard and safe areas, cold and warm share launches, airplane mode, app restart, duplicate retries, a second editor changing the same note, role loss, sign-out and workspace switching. On an explicitly approved test installation verify permission denial and revocation, foreground and background notification delivery, and the absence of page content on the lock screen. A successful prebuild cannot establish any of these outcomes.
+Test the distribution build with synthetic data on iPhone and iPad. Verify password sign-in, Bonjour discovery, camera permission denial and recovery, dashboard pairing, secure session restore and revocation. Use VoiceOver to check navigation, action names, alerts and focus after dismissing the reader.
+
+Share text from another app with SET closed, with a reader open and with a draft in Create. Each message must appear once. Add two links in succession and open each one from the saved page. Share a PDF, add more text, then upload the file and save the page. Compare the filename and downloaded bytes. Share as a viewer, sign out and verify that a different account starts with an empty draft.
+
+Test both appearance modes, large type and safe areas. In Create and Edit Markdown, paste a long note, then type on a new line at the end. Check that the caret and Save stay above the keyboard. Preview a live lesson and check that its browser link retains the path and step. Test cold and warm share launches, airplane mode, app restart, duplicate retries, a second editor changing the same note, role loss, sign-out and workspace switching. On an explicitly approved test installation verify permission denial and revocation, foreground and background notification delivery, and the absence of page content on the lock screen. A successful prebuild cannot establish any of these outcomes.

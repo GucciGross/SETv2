@@ -139,6 +139,11 @@ export function installAssetAccess(app: FastifyInstance, store: AssetStore = def
       if (!userId && !(kind === 'file' && SHARE.test(share))) return reply.code(401).send({ error: 'Unauthorized' });
       const asset = await store.find(kind, key);
       if (!asset) return reply.code(404).send({ error: 'Not found' });
+      // A page link can point to a different workspace the reader also
+      // belongs to. Scope a native file handoff to the active workspace.
+      const requested = kind === 'file' ? (req.query as { spaceId?: string }).spaceId : undefined;
+      if (requested !== undefined && requested !== asset.spaceId)
+        return reply.code(404).send({ error: 'Not found' });
       const allowed = (userId && await store.member(userId, asset.spaceId)) ||
         (kind === 'file' && SHARE.test(share) && await store.shared(share, asset));
       if (!allowed) return reply.code(404).send({ error: 'Not found' });
@@ -148,7 +153,9 @@ export function installAssetAccess(app: FastifyInstance, store: AssetStore = def
       reply.header('X-Content-Type-Options', 'nosniff');
       reply.header('Content-Security-Policy', "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'");
       const name = encodeURIComponent(asset.name).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16)}`);
-      reply.header('Content-Disposition', SAFE_INLINE.has(mime) ? 'inline' : `attachment; filename*=UTF-8''${name}`);
+      if (requested !== undefined) reply.header('X-SET-File-Space', asset.spaceId);
+      reply.header('Content-Disposition', requested === undefined && SAFE_INLINE.has(mime)
+        ? 'inline' : `attachment; filename*=UTF-8''${name}`);
       return stream;
     });
   }

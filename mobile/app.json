@@ -19,8 +19,8 @@
     },
     "plugins": [
       "expo-router",
-      ["expo-camera",{"cameraPermission":"Scan a pairing QR from your SET dashboard.","recordAudioAndroid":false}],
-      "expo-secure-store",
+      ["expo-camera",{"cameraPermission":"Scan a pairing QR from your SET dashboard.","microphonePermission":false,"recordAudioAndroid":false}],
+      ["expo-secure-store",{"faceIDPermission":false}],
       "expo-notifications",
       [
         "expo-sqlite",
@@ -28,12 +28,14 @@
           "useSQLCipher": true
         }
       ],
+      "./plugins/withSetShare.cjs",
       [
         "expo-sharing",
         {
           "ios": {
             "enabled": true,
             "activationRule": {
+              "supportsAttachmentsWithMaxCount": 1,
               "supportsText": true,
               "supportsWebUrlWithMaxCount": 1,
               "supportsImageWithMaxCount": 1,

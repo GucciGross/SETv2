@@ -50,6 +50,15 @@ test('actual asset routes enforce tenants, HttpOnly read-only sessions, shares, 
     assert.equal(unauthorized.statusCode, 401);
     assert.equal(lookups, 0);
     assert.equal((await app.inject({ url: `/api/files/${fileId}`, headers: bearer(other) })).statusCode, 404);
+    const scoped = `/api/files/${fileId}?spaceId=space-a`;
+    const handoff = await app.inject({ url: scoped, headers: bearer(owner) });
+    assert.equal(handoff.body, 'test asset bytes');
+    assert.equal(handoff.headers['x-set-file-space'], 'space-a');
+    assert.equal(handoff.headers['content-disposition'], "attachment; filename*=UTF-8''sample.html");
+    assert.equal((await app.inject({ url: scoped, headers: bearer(other) })).statusCode, 404);
+    const wrongSpace = await app.inject({ url: `/api/files/${fileId}?spaceId=space-b`, headers: bearer(owner) });
+    assert.equal(wrongSpace.statusCode, 404);
+    assert.equal(wrongSpace.headers['x-set-file-space'], undefined);
     assert.equal((await app.inject({ url: `/api/captures/${fileId}.png`, headers: bearer(other) })).statusCode, 404);
     const session = await app.inject({ url: '/api/test', headers: bearer(owner) });
     const setCookie = String(session.headers['set-cookie']);

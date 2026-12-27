@@ -1,1 +1,1 @@
-export { Create as default } from '../screens';
+export { Create as default } from '../Create';

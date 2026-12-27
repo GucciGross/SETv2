@@ -2,7 +2,7 @@ import { go } from './demo';
 import * as SQLite from 'expo-sqlite';
 import * as Crypto from 'expo-crypto';
 import * as Secure from 'expo-secure-store';
-import { request, type Session, type Space } from './session';
+import { request, type ComposerDraft, type Session, type Space } from './session';
 
 let opened: Promise<SQLite.SQLiteDatabase> | undefined;
 async function init() {
@@ -24,6 +24,19 @@ async function init() {
   const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(pending)');
   if (!columns.some(c => c.name === 'blocked'))
     await db.execAsync('ALTER TABLE pending ADD COLUMN blocked INTEGER DEFAULT 0');
+  // Only explicit saves enter pending/edits. Retire the corresponding local
+  // text in the very same SQLite statement, including across a process exit.
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS writing(
+      account TEXT, space TEXT, page TEXT, value TEXT, PRIMARY KEY(account,space,page)
+    );
+    CREATE TRIGGER IF NOT EXISTS submit_note AFTER INSERT ON pending BEGIN
+      DELETE FROM writing WHERE account=NEW.account AND space=NEW.space AND page='';
+    END;
+    CREATE TRIGGER IF NOT EXISTS submit_edit AFTER INSERT ON edits BEGIN
+      DELETE FROM writing WHERE account=NEW.account AND space=NEW.space AND page=NEW.page;
+    END;
+  `);
   return db;
 }
 const database = () => (opened ??= init());
@@ -31,11 +44,66 @@ const owner = (s: Session) => s.origin + '|' + s.userId;
 const closed = new WeakSet<Session>();
 const generation = new Map<string, number>();
 
+export type LocalEdit = { text: string; base: EditBase };
+export function emptyWriting() {
+  return {
+    notes: new Map<string, ComposerDraft>(),
+    edits: new Map<string, LocalEdit>(),
+    restored: new Set<string>(),
+  };
+}
+export type Writing = ReturnType<typeof emptyWriting>;
+
+export async function restoreWriting(s: Session, spaces: Space[]) {
+  const writing = emptyWriting();
+  if (go || !s.userId || closed.has(s)) return writing;
+  const db = await database();
+  const rows = await db.getAllAsync<{ space: string; page: string; value: string }>(
+    'SELECT space,page,value FROM writing WHERE account=?', owner(s),
+  );
+  for (const { space, page, value } of rows) {
+    if (!spaces.some(t => t.id === space && (t.role === 'editor' || t.role === 'owner'))) {
+      await db.runAsync('DELETE FROM writing WHERE account=? AND space=?', owner(s), space);
+    } else if (page) {
+      writing.edits.set(space + '/' + page, JSON.parse(value));
+    } else {
+      writing.notes.set(space, JSON.parse(value));
+      writing.restored.add(space);
+    }
+  }
+  return writing;
+}
+
+// Serialize snapshots with other keystrokes, Save and sign-out. Native async
+// statements can otherwise finish in a different order than they were issued.
+const writes = new WeakMap<Session, Promise<void>>();
+export function rememberWriting(s: Session, space: string, page: string, value?: ComposerDraft | LocalEdit) {
+  if (go || !s.userId || closed.has(s)) return Promise.resolve();
+  const previous = writes.get(s);
+  const write = async () => {
+    const db = await database();
+    if (closed.has(s)) return;
+    if (value) {
+      await db.runAsync('INSERT OR REPLACE INTO writing VALUES(?,?,?,?)',
+        owner(s), space, page, JSON.stringify(value));
+    } else {
+      await db.runAsync('DELETE FROM writing WHERE account=? AND space=? AND page=?', owner(s), space, page);
+    }
+  };
+  const next = previous ? previous.then(write) : write();
+  writes.set(s, next.catch(() => {}));
+  return next;
+}
+
 // A late response from the last login must not repopulate a cleared cache
 // or start another queued mutation after switching accounts.
 export async function closeOfflineSession(s: Session) {
   closed.add(s);
-  if (!go) await clearCache(s);
+  if (go) return;
+  await writes.get(s);
+  const db = await database();
+  await db.runAsync('DELETE FROM writing WHERE account=?', owner(s));
+  await clearCache(s);
 }
 
 export async function cached(s: Session, path: string, project: (data: any) => any = data => data) {
@@ -53,9 +121,13 @@ export async function cached(s: Session, path: string, project: (data: any) => a
     if (closed.has(s)) throw Error('Session closed.');
     return { ...data, offline: false };
   } catch (e) {
-    if (stale()) throw e;
-    if (!s.userId || !(e instanceof TypeError || (e instanceof Error && e.name === 'AbortError'))) {
-      if (s.userId) await clearCache(s).catch(() => {});
+    if (stale() || !s.userId) throw e;
+    // Report a temporary server failure to the caller. It says nothing
+    // about access and must not erase /spaces needed for an offline launch.
+    const status = (e as { status?: number } | null)?.status ?? 0;
+    if (status >= 500 && status < 600) throw e;
+    if (!(e instanceof TypeError || (e instanceof Error && e.name === 'AbortError'))) {
+      await clearCache(s).catch(() => {});
       throw e;
     }
     const db = await database();
@@ -75,19 +147,27 @@ export async function clearCache(s: Session) {
   await db.runAsync('DELETE FROM cache WHERE account=?', owner(s));
 }
 export async function enqueue(s: Session, space: string, title: string, markdown: string) {
+  await writes.get(s);
   if (!s.userId || closed.has(s)) throw Error('Sign in again to save offline.');
   const db = await database();
+  const id = Crypto.randomUUID();
   await db.runAsync(
     'INSERT INTO pending(id,account,space,title,markdown) VALUES(?,?,?,?,?)',
-    Crypto.randomUUID(),
+    id,
     owner(s),
     space,
     title,
     markdown,
   );
+  return id;
 }
-type Draft = { id: string; page: string | null; title: string; markdown: string; revision: string | null; blocked: number };
+export type Draft = { id: string; page: string | null; title: string; markdown: string; revision: string | null; blocked: number };
 export type EditBase = { revision: string; baseId: string; expectedReleaseId: string | null };
+
+export function canResume(edit: LocalEdit, current?: EditBase) {
+  return !!current && edit.base.revision === current.revision && edit.base.baseId === current.baseId &&
+    edit.base.expectedReleaseId === current.expectedReleaseId;
+}
 
 export function editBase(page: any): EditBase | undefined {
   if (typeof page?.revision !== 'string' || !page.revision || typeof page.history_id !== 'string' ||
@@ -98,12 +178,15 @@ export function editBase(page: any): EditBase | undefined {
 export async function queueEdit(
   s: Session, space: string, page: string, title: string, markdown: string, base: EditBase,
 ) {
+  await writes.get(s);
   if (!s.userId || closed.has(s)) throw Error('Sign in again');
   const db = await database();
+  const id = Crypto.randomUUID();
   await db.runAsync(
     'INSERT INTO edits(id,account,space,page,title,markdown,revision) VALUES(?,?,?,?,?,?,?)',
-    Crypto.randomUUID(), owner(s), space, page, title, markdown, JSON.stringify(base),
+    id, owner(s), space, page, title, markdown, JSON.stringify(base),
   );
+  return id;
 }
 
 export async function drafts(s: Session, space: string) {
@@ -135,6 +218,14 @@ export function flush(s: Session, space: string) {
   return previous;
 }
 
+// A different page can be blocked while this write succeeds.
+export async function syncDraft(s: Session, space: string, id: string) {
+  await flush(s, space);
+  const remaining = await drafts(s, space);
+  if (closed.has(s)) throw Error('Session closed.');
+  return remaining.find(row => row.id === id);
+}
+
 async function sync(s: Session, space: string) {
   const jobs = await drafts(s, space);
   let pending = jobs.length;
@@ -151,6 +242,10 @@ async function sync(s: Session, space: string) {
     return pending;
   }
   const allowed = member?.role === 'owner' || member?.role === 'editor';
+  if (allowed && member?.cloud?.active === false) {
+    s.workspaceInactive?.(space);
+    return pending;
+  }
   if (!allowed) await clearCache(s);
   for (const job of jobs) {
     if (closed.has(s)) break;

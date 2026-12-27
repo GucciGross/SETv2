@@ -65,7 +65,7 @@ export async function deliver(send: typeof fetch = fetch) {
       await q('DELETE FROM mobile_devices WHERE token=$1 AND user_id=$2', [r.token, r.user_id]);
   }
 }
-export function mobileRoutes(app: FastifyInstance) {
+export function mobileRoutes(app: FastifyInstance, enabled: boolean) {
   app.post('/spaces/:spaceId/capture', async (req, reply) => {
     const { spaceId } = req.params as { spaceId: string };
     if (!(await requireSpace(req, reply, spaceId, 'editor', 'capture'))) return;
@@ -81,7 +81,6 @@ export function mobileRoutes(app: FastifyInstance) {
       reply.code(409).send({ error: 'Capture ID already used.' })
     );
   });
-  const enabled = process.env.SET_MOBILE_PUSH === '1';
   app.post('/mobile/device', async (req, reply) => {
     const user = await requireUser(req, reply);
     if (!user) return;

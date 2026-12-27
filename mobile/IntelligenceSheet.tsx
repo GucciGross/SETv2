@@ -12,16 +12,13 @@ import {
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { SymbolView } from 'expo-symbols';
-import { useFocusEffect } from 'expo-router';
 import { request, useTheme, useWorkspace } from './session';
 import { demoOrigin } from './demo';
 import { phoneHost } from './servers';
-import { Action, Card, Label, Wrap, usePalette, confirmAction } from './IntelligenceUI';
+import { Action, Card, TextAction, Label, Wrap, usePalette, confirmAction } from './ui';
 import { ModelSettings } from './IntelligenceModels';
 import {
   type Call,
-  type Catalog,
   type IndexInfo,
   type Result,
   type Queue,
@@ -40,6 +37,10 @@ function Progress({ info }: { info: IndexInfo }) {
   const s = useTheme(),
     p = usePalette(),
     v = info.state;
+  if (v.status === 'disabled') return <View style={{ gap: 4 }}>
+    <Text accessibilityRole="header" style={s.subject}>Keyword search</Text>
+    <Text style={s.note}>Semantic indexing is off. Ask and Search can still find matching text.</Text>
+  </View>;
   return (
     <Card>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -91,109 +92,18 @@ function Progress({ info }: { info: IndexInfo }) {
   );
 }
 export default function IntelligenceEntry({ query = '', initial = 'Ask', home = false }: Props) {
-  const { session, space } = useWorkspace(),
-    s = useTheme(),
-    p = usePalette();
-  const [open, present] = useState(false),
-    [info, update] = useState<IndexInfo>();
+  const { session, space } = useWorkspace();
+  const [open, present] = useState(false);
   const call = useCallback<Call>(
     (path, body) => request(session, '/spaces/' + space.id + path, body),
     [session, space.id],
   );
-  const [localReady, setLocalReady] = useState(false);
-  const supported = session.origin !== demoOrigin && session.origin !== phoneHost;
-  const refresh = useCallback(async () => {
-    update(await call<IndexInfo>('/intelligence'));
-  }, [call]);
-  useFocusEffect(
-    useCallback(() => {
-      if (!supported || !home || open) return;
-      let active = true;
-      setLocalReady(false);
-      call<IndexInfo>('/intelligence')
-        .then(async (v) => {
-          if (!active) return;
-          update(v);
-          if (v.fullAccess && v.owner && v.state.status === 'disabled') {
-            const catalog = await call<Catalog>('/intelligence/models').catch(() => null);
-            if (active) setLocalReady(!!catalog?.local);
-          }
-        })
-        .catch(() => {
-          if (active) update(undefined);
-        });
-      return () => {
-        active = false;
-      };
-    }, [call, home, supported, open]),
-  );
-  const [connecting, lock] = useState(false),
-    [message, notify] = useState('');
-  if (!supported) return null;
-  const offer = home && localReady && info?.fullAccess && info.owner && info.state.status === 'disabled';
+  if (session.origin === demoOrigin || session.origin === phoneHost) return null;
+  const label = home ? 'Ask SET' : initial === 'Index' ? 'Intelligence settings' : 'Search workspace';
   return (
     <>
-      <View style={{ borderRadius: 18, backgroundColor: p.surface, paddingHorizontal: 15 }}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => present(true)}
-          style={({ pressed }) => ({
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 13,
-            paddingVertical: 16,
-            opacity: pressed ? 0.65 : 1,
-          })}
-        >
-          <View style={{ padding: 10, borderRadius: 14, backgroundColor: p.tint }}>
-            <SymbolView
-              name={initial === 'Index' ? 'slider.horizontal.3' : 'sparkles'}
-              size={23}
-              tintColor={p.accent}
-            />
-          </View>
-          <View style={{ flex: 1, gap: 3 }}>
-            <Text style={[s.body, { fontWeight: '600' }]}>
-              {initial === 'Index'
-                ? 'Intelligence settings'
-                : query.trim()
-                  ? 'Search all workspace knowledge'
-                  : 'SET Intelligence'}
-            </Text>
-            <Text style={s.note}>
-              {home && info?.enabled ? info.state.indexingPercentage + '% indexed · ' : ''}
-              {initial === 'Index' ? 'Models, progress and usage' : 'Ask, find sources and review'}
-            </Text>
-          </View>
-          <SymbolView name="chevron.right" size={15} tintColor={p.accent} />
-        </Pressable>
-        {offer && (
-          <View style={{ gap: 8, paddingBottom: 15 }}>
-            <Text style={s.note}>
-              Index shared knowledge on your SET server. Local answers quote passages. Chat settings stay
-              separate.
-            </Text>
-            <Action
-              primary
-              disabled={connecting}
-              label={connecting ? 'Connecting…' : 'Enable SET Local'}
-              onPress={async () => {
-                lock(true);
-                notify('');
-                try {
-                  await call('/intelligence/configure', { preset: 'local' });
-                  await refresh();
-                } catch (e) {
-                  notify(issue(e));
-                } finally {
-                  lock(false);
-                }
-              }}
-            />
-            {!!message && <Text style={s.note}>{message}</Text>}
-          </View>
-        )}
-      </View>
+      <TextAction label={label} icon={initial === 'Index' ? 'slider.horizontal.3' : home ? 'sparkles' : undefined}
+        onPress={() => { Keyboard.dismiss(); present(true); }} />
       {open && (
         <Modal visible presentationStyle="pageSheet" onRequestClose={() => present(false)}>
           <WorkspaceSheet call={call} initial={initial} query={query} close={() => present(false)} />
@@ -287,6 +197,12 @@ function WorkspaceSheet({
     const answer = await lookup(call, mode, value);
     show(answer);
   }
+  // A title filter stays local until the reader explicitly taps Search workspace.
+  useEffect(() => {
+    if (initial === 'Search' && query.trim().length >= 2 && query.trim().length <= 500)
+      void run(() => search('Search', query));
+  }, []);
+
   function review(source: Source, decision: string) {
     const save = () =>
       run(async () => {
@@ -333,29 +249,27 @@ function WorkspaceSheet({
     if (canSubmit && (tab === 'Ask' || tab === 'Search')) void run(() => search(tab, text));
   };
   return (
-    <SafeAreaView style={s.screen} edges={['bottom', 'left', 'right']}>
-      <View style={{ paddingHorizontal: 18, paddingTop: 12, gap: 10, paddingBottom: 12 }}>
+    <SafeAreaView style={s.screen}>
+      <View style={[s.column, { paddingTop: 8, gap: 8, paddingBottom: 12 }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={s.note}>
               {space.name}
             </Text>
-            <Text style={[s.title, { marginTop: 0 }]}>SET Intelligence</Text>
+            <Text accessibilityRole="header" style={[s.title, { marginTop: 0 }]}>SET Intelligence</Text>
           </View>
-          <Pressable accessibilityRole="button" onPress={close}>
-            <Text style={s.action}>Done</Text>
-          </Pressable>
+          <TextAction label="Done" onPress={close} />
         </View>
-        <View style={{ flexDirection: 'row', borderRadius: 14, padding: 3, backgroundColor: p.subtle }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', borderRadius: 14, padding: 3, backgroundColor: p.subtle }}>
           {(['Ask', 'Search', 'Review', 'Index'] as const).map((t) => (
             <Pressable
               key={t}
               accessibilityRole="tab"
               disabled={busy}
-              accessibilityState={{ selected: t === tab }}
+              accessibilityState={{ selected: t === tab, disabled: busy }}
               onPress={() => change(t)}
               style={{
-                flex: 1,
+                flexGrow: 1, flexBasis: 64,
                 alignItems: 'center',
                 justifyContent: 'center',
                 minHeight: 44,
@@ -365,7 +279,7 @@ function WorkspaceSheet({
             >
               <Text
                 style={{
-                  fontSize: 15,
+                  textAlign: 'center', fontSize: 15,
                   fontWeight: t === tab ? '700' : '500',
                   color: t === tab ? p.accent : p.ink,
                 }}
@@ -381,7 +295,7 @@ function WorkspaceSheet({
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
-        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 70, gap: 14 }}
+        contentContainerStyle={[s.column, { paddingBottom: 48, gap: 14 }]}
         refreshControl={
           <RefreshControl
             refreshing={false}
@@ -397,6 +311,7 @@ function WorkspaceSheet({
             <TextInput
               style={[s.field, { backgroundColor: p.surface, minHeight: 60 }]}
               multiline
+              placeholderTextColor={s.note.color}
               submitBehavior="submit"
               returnKeyType="search"
               accessibilityLabel={tab === 'Ask' ? 'Ask a question' : 'Search knowledge'}
@@ -435,7 +350,7 @@ function WorkspaceSheet({
         )}
         {!!statusError && (
           <Card>
-            <Text style={s.note}>{statusError}</Text>
+            <Text accessibilityRole="alert" style={s.note}>{statusError}</Text>
             <Action label="Retry connection" onPress={refresh} />
           </Card>
         )}
@@ -467,9 +382,17 @@ function WorkspaceSheet({
               {!result.sources.length && !result.answer && (
                 <Text style={s.body}>No matching evidence. Try fewer keywords.</Text>
               )}
-              <Text style={[s.body, { fontWeight: '600' }]}>
-                {result.confidencePercentage}% evidence score · {result.confidence}
-              </Text>
+              {result.sources.length > 0 && <>
+                <Text style={s.subject}>
+                  {result.confidencePercentage}% evidence score · {result.confidence}
+                </Text>
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: details }}
+                  onPress={() => explain(!details)} style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}>
+                  <Text style={s.action}>{details ? 'Hide score details' : 'How is this scored?'}</Text>
+                </Pressable>
+              </>}
+              {details && <>
+              <Text style={s.note}>{result.confidenceBasis}</Text>
               <Text style={s.note}>
                 {result.sources.length} passages · {result.semantic ? 'Hybrid' : 'Keyword'}
                 {result.reranked ? ' + reranking' : ''} · {result.latencyMs} ms
@@ -480,15 +403,8 @@ function WorkspaceSheet({
               {result.distinctRelevantSources !== undefined && (
                 <Text style={s.note}>{result.distinctRelevantSources} distinct relevant sources</Text>
               )}
+              </>}
               {result.degraded && <Text style={s.note}>Model unavailable. Showing available evidence.</Text>}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: details }}
-                onPress={() => explain(!details)}
-              >
-                <Text style={s.action}>How is this scored?</Text>
-              </Pressable>
-              {details && <Text style={s.note}>{result.confidenceBasis}</Text>}
             </Card>
             {result.flags.map((f) => (
               <Card key={f.left + '-' + f.right}>
@@ -501,7 +417,7 @@ function WorkspaceSheet({
             {result.sources.map((h) => (
               <Card key={[h.id, h.revision, h.releaseId, h.marker].join(':')}>
                 <Label>
-                  {h.kind} {h.locator ? ' · ' + h.locator : ''}
+                  {h.kind}{h.locator && h.locator.toLowerCase() !== revisionLabel(h).toLowerCase() ? ' · ' + h.locator : ''}
                 </Label>
                 <Text style={[s.title, { marginTop: 0 }]}>
                   [{h.marker}] {h.title || 'Untitled'}
@@ -514,14 +430,14 @@ function WorkspaceSheet({
                     {revisionLabel(h)}
                   </Text>
                 )}
-                <Text selectable style={s.body}>
-                  {h.excerpt}
-                </Text>
-                <Text style={s.note}>{h.reasons.join(' · ')}</Text>
-                {h.kind === 'page' && !h.superseded && <Original read={() => citedPage(call, h)}
-                  label={h.releaseId ? 'Open approved source' : 'Open cited page'} />}
-                {h.kind === 'linked' && <Original label="Open current note"
-                  read={async () => (await call<{ markdown: string }>('/memory-notes/' + h.id)).markdown} />}
+                {h.kind === 'page' && !h.superseded
+                  ? <Original read={() => citedPage(call, h)} excerpt={h.excerpt}
+                      label={h.releaseId ? 'Open approved source' : 'Open cited page'} />
+                  : h.kind === 'linked'
+                    ? <Original label="Open current note" excerpt={h.excerpt}
+                        read={async () => (await call<{ markdown: string }>('/memory-notes/' + h.id)).markdown} />
+                    : <Text selectable style={s.body}>{h.excerpt}</Text>}
+                {details && <Text style={s.note}>{h.reasons.join(' · ')}</Text>}
                 {tab === 'Search' && info?.fullAccess && !['collection', 'linked'].includes(h.kind) && (
                   <Wrap>
                     {['useful', 'irrelevant', ...(info.owner || info.verifySources ? ['verified', 'superseded'] : [])].map((d) => (
@@ -538,6 +454,7 @@ function WorkspaceSheet({
             ))}
           </>
         )}
+        {tab === 'Index' && !info && !statusError && <ActivityIndicator color={p.accent} accessibilityLabel="Loading index status" />}
         {tab === 'Index' && info && (
           <>
             <Progress info={info} />
@@ -559,9 +476,9 @@ function WorkspaceSheet({
         )}
         {tab === 'Review' && (
           <>
-            <Text style={s.note}>
-              {queue?.guidance || 'Check pages for missing content, duplicates and older versions.'}
-            </Text>
+            {queue?.findings.some(f => f.compare) && <Text style={s.note}>
+              Compare both pages before merging. An older page may still be current.
+            </Text>}
             {!busy && <Action label="Refresh review queue" onPress={() => run(() => fetchQueue(0))} />}
             {queue?.findings.length === 0 && <Text style={s.body}>No page issues detected.</Text>}
             {queue?.findings.map((f) => (
@@ -606,7 +523,7 @@ function ReviewPage({ id }: { id: string }) {
   }} />;
 }
 
-function Original({ label, read }: { label: string; read: () => Promise<string> }) {
+function Original({ label, read, excerpt }: { label: string; read: () => Promise<string>; excerpt?: string }) {
   const s = useTheme();
   const [content, set] = useState<string>();
   const [busy, lock] = useState(false);
@@ -628,6 +545,7 @@ function Original({ label, read }: { label: string; read: () => Promise<string> 
   }
   return (
     <>
+      {content === undefined && !!excerpt && <Text selectable style={s.body}>{excerpt}</Text>}
       <Action
         label={busy ? 'Loading…' : content === undefined ? label : 'Close source'}
         onPress={open}

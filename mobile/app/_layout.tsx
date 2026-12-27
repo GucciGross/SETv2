@@ -1,26 +1,41 @@
 import { requireOptionalNativeModule } from 'expo-modules-core';
-import { AppState } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Image, Keyboard, Linking, Platform, Pressable, ScrollView, Text,
+  TextInput, View, useWindowDimensions } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { Action, Notice, TextAction, confirmAction, usePalette } from '../ui';
 import { ConnectPhone } from '../ConnectPhone';
 import { requestCode } from '../pairCode';
 import { phoneHost, cloudHost, configuredHost, checkServer, discover } from '../servers';
-import { Image, View, useWindowDimensions } from 'react-native';
 import { go, demoOrigin, demoSpace } from '../demo';
-import { cached, clearCache, closeOfflineSession } from '../offline';
-import { Sync, disable } from '../device';
+import { discardIncoming, endSharing, hasIncoming, recoverAttachments } from '../incoming';
+import { cached, closeOfflineSession, emptyWriting, restoreWriting } from '../offline';
+import { Sync } from '../device';
+import { InactiveWorkspace } from '../Workspaces';
+import { disable } from '../push';
 import { NativeTabs } from 'expo-router/native-tabs';
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, useColorScheme } from 'react-native';
+import { router } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
 import { Workspace, request, useTheme, type Space, type Session } from '../session';
 
 const key = 'set.session.v1';
+const workspaceKey = 'set.workspace.v1';
+const secure = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 export default function Layout() {
-  const artWidth = Math.min(useWindowDimensions().width, 740);
+  const { width, height } = useWindowDimensions();
+  const artWidth = Math.min(width, height * 0.7, 650);
+  const p = usePalette();
+  const [restoring, setRestoring] = useState(true);
+  const [passwordForm, setPasswordForm] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const emailField = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const passwordField = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [challenge, setChallenge] = useState<Awaited<ReturnType<typeof requestCode>>>();
-  const styles = useTheme(),
-    dark = useColorScheme() === 'dark';
+  const styles = useTheme();
   const [session, setSession] = useState<Session | null>(null);
+  const [writing, setWriting] = useState(emptyWriting);
+  const [shareSequence, signalShare] = useState(0);
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [space, setSpace] = useState<Space>();
   const [cloud, setCloud] = useState(!!cloudHost && !configuredHost);
@@ -33,6 +48,8 @@ export default function Layout() {
   const testServer = !!phoneHost && host === phoneHost && !cloud;
   const loginHost = cloud ? cloudHost : host;
   const cloudUnavailable = cloud && !cloudHost;
+  const credentials = !cloudUnavailable && (testServer ? !!challenge : passwordForm || cloud);
+  const ready = !busy && !!loginHost.trim() && (testServer ? password.length === 8 : !!email.trim() && !!password);
   async function showCode() {
     setBusy(true);
     setError('');
@@ -52,12 +69,32 @@ export default function Layout() {
     setEmail('');
     setError('');
     setMatches([]);
+    setPasswordForm(false);
     setCloud(isCloud);
     setHost(address);
   }
   const [remembered, remember] = useState<{ device: string; name: string }[]>([]);
   const indexKey = 'set.devices.v1';
-  const secure = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
+  function switchTo(next: Space) {
+    if (!session || next.id === space?.id) return;
+    setSpace(next);
+    if (!go && !session.connection) {
+      void SecureStore.setItemAsync(workspaceKey, JSON.stringify([session.origin, session.userId, next.id]), secure)
+        .catch(() => {});
+    }
+  }
+
+  function leave(run: () => Promise<void>) {
+    if (session?.origin === demoOrigin) {
+      return confirmAction('Leave the demo?', 'Your demo pages, drafts and lesson progress will be cleared.',
+        'Leave demo', () => void run(), true);
+    }
+    if (!writing.notes.size && !writing.edits.size) return void run();
+    Alert.alert('Discard unsaved drafts?', 'Unsubmitted notes and edits will be lost. Saved and queued pages stay on this device or in SET.', [
+      { text: 'Keep writing', style: 'cancel' },
+      { text: 'Discard and continue', style: 'destructive', onPress: () => void run() },
+    ]);
+  }
   async function updateDevices(device: string, name?: string) {
     const list: { device: string; name: string }[] = JSON.parse(
       (await SecureStore.getItemAsync(indexKey)) || '[]',
@@ -71,12 +108,56 @@ export default function Layout() {
   async function switchServer() {
     if (session) await closeOfflineSession(session).catch(() => {});
     await SecureStore.deleteItemAsync(key);
+    if (!go) endSharing(writing.notes);
+    setWriting(emptyWriting());
     setSession(null);
     setSpaces([]);
     setSpace(undefined);
     setPassword('');
     setError('');
   }
+  // Route changes and returning from the share sheet can arrive in either
+  // order. Listen once for the workspace, independent of the selected tab.
+  useEffect(() => {
+    if (go || !space) return;
+    const receive = () => {
+      if (space.cloud?.active === false) {
+        if (discardIncoming()) Alert.alert('Workspace inactive', 'Choose an active workspace, then share again.');
+        return;
+      }
+      if (space.role !== 'viewer') {
+        if (hasIncoming()) {
+          signalShare(n => n + 1);
+          // A share extension finishes in the source app. On iOS there may
+          // be no incoming URL when the user next opens SET.
+          if (Platform.OS === 'ios') router.navigate('/create');
+        }
+        return;
+      }
+      if (!discardIncoming()) return;
+      Alert.alert('Can’t create pages in ' + space.name, spaces.some(s => s.role !== 'viewer')
+        ? 'Switch to a workspace where you can create pages, then share again.'
+        : 'Ask the workspace owner for editor access, then share again.');
+    };
+    receive();
+    const resume = AppState.addEventListener('change', state => {
+      if (state === 'active') receive();
+    });
+    const link = Linking.addEventListener('url', ({ url }) => {
+      if (AppState.currentState === 'active' && url.includes('expo-sharing')) receive();
+    });
+    return () => { resume.remove(); link.remove(); };
+  }, [space, spaces]);
+  useEffect(() => {
+    if (!session || !space?.cloud?.active) return;
+    session.workspaceInactive = id => {
+      if (space.id !== id) return;
+      const inactive = { ...space, cloud: { active: false } };
+      setSpace(current => current === space ? inactive : current);
+      setSpaces(list => list.map(w => w.id === id ? inactive : w));
+    };
+    return () => { delete session.workspaceInactive; };
+  }, [session, space]);
   useEffect(() => {
     if (!session?.connection) return;
     let live = true;
@@ -96,6 +177,7 @@ export default function Layout() {
     };
   }, [session]);
   async function find() {
+    setSearching(true);
     setError('');
     setMatches([]);
     setBusy(true);
@@ -115,9 +197,11 @@ export default function Layout() {
         setError('No local SET server found. Enter its HTTPS address or connect to your VPN.');
     } finally {
       setBusy(false);
+      setSearching(false);
     }
   }
   async function connect(saved?: Session, pairing = false) {
+    Keyboard.dismiss();
     setBusy(true);
     setError('');
     try {
@@ -151,15 +235,25 @@ export default function Layout() {
         await SecureStore.setItemAsync('set.phone.' + next.connection.device, JSON.stringify(next), secure);
         await updateDevices(next.connection.device, available[0].name);
       }
+      const last = !go && !next.connection ? await SecureStore.getItemAsync(workspaceKey).catch(() => null) : null;
+      const current = available.find((s: Space) => JSON.stringify([next.origin, next.userId, s.id]) === last);
+      const local = await restoreWriting(next, available).catch(() => {
+        Alert.alert('Drafts unavailable', 'SET could not read local drafts. Copy any new text before closing the app.');
+        return undefined;
+      });
+      if (local && !go) recoverAttachments(local.notes);
+      setWriting(local ?? emptyWriting());
       setSpaces(available);
-      setSpace(available[0]);
+      setSpace(current ?? available[0]);
       setSession(next);
+      setPasswordForm(false);
       setPassword('');
     } catch (e) {
+      if (saved && !go) endSharing(writing.notes);
       if (saved?.connection && (e as { status?: number }).status === 401) {
         await SecureStore.deleteItemAsync(key);
         await updateDevices(saved.connection.device);
-        if (!go) await clearCache(saved);
+        await closeOfflineSession(saved).catch(() => {});
       }
       if (testServer) setPassword('');
       setError(e instanceof Error ? e.message : 'Unable to sign in.');
@@ -174,21 +268,27 @@ export default function Layout() {
         if (s) return connect(JSON.parse(s));
         setBusy(false);
       })
-      .catch(() => setBusy(false));
+      .catch(() => setBusy(false))
+      .finally(() => setRestoring(false));
   }, []);
   async function logout() {
     if (!session) return;
     const old = session;
+    if (!go) endSharing(writing.notes);
+    setWriting(emptyWriting());
     setSession(null);
     setPassword('');
     setSpaces([]);
     setSpace(undefined);
     setBusy(true);
     try {
-      await SecureStore.deleteItemAsync(key);
-      if (old.connection) await updateDevices(old.connection.device);
-      await closeOfflineSession(old).catch(() => {});
-      if (!go) await disable(old).catch(() => {});
+      if (old.origin !== demoOrigin) {
+        await SecureStore.deleteItemAsync(key);
+        await SecureStore.deleteItemAsync(workspaceKey).catch(() => {});
+        if (old.connection) await updateDevices(old.connection.device);
+        await closeOfflineSession(old).catch(() => {});
+        if (!go) await disable(old).catch(() => {});
+      }
       await request(old, '/auth/logout', {});
     } catch {
       setError('Could not confirm sign-out. Check your session before sharing this device.');
@@ -198,270 +298,183 @@ export default function Layout() {
   }
   return (
     <SafeAreaProvider>
+      <StatusBar style="auto" />
       {session && space ? (
         <Workspace.Provider
           key={JSON.stringify([session.origin, session.userId, session.connection?.device, space.id])}
-          value={{ space, spaces, session, switchTo: setSpace, switchServer, logout }}
+          value={{ space, spaces, session, writing, shareSequence, switchTo, switchServer: () => leave(switchServer), logout: () => leave(logout) }}
         >
-          {!go && <Sync />}
-          <NativeTabs tintColor={dark ? '#ff9c62' : '#ae440e'}>
-            <NativeTabs.Trigger name="index">
-              <NativeTabs.Trigger.Icon sf="house" />
-              <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
-            </NativeTabs.Trigger>
-            <NativeTabs.Trigger name="library">
-              <NativeTabs.Trigger.Icon sf="books.vertical" />
-              <NativeTabs.Trigger.Label>Library</NativeTabs.Trigger.Label>
-            </NativeTabs.Trigger>
-            <NativeTabs.Trigger name="create" hidden={space.role === 'viewer'}>
-              <NativeTabs.Trigger.Icon sf="plus.circle" />
-              <NativeTabs.Trigger.Label>Create</NativeTabs.Trigger.Label>
-            </NativeTabs.Trigger>
-            <NativeTabs.Trigger name="activity">
-              <NativeTabs.Trigger.Icon sf="clock" />
-              <NativeTabs.Trigger.Label>Activity</NativeTabs.Trigger.Label>
-            </NativeTabs.Trigger>
-            <NativeTabs.Trigger name="connect">
-              <NativeTabs.Trigger.Icon sf="link" />
-              <NativeTabs.Trigger.Label>Connect</NativeTabs.Trigger.Label>
-            </NativeTabs.Trigger>
-          </NativeTabs>
+          {space.cloud?.active === false ? <InactiveWorkspace resume={(latest, current) => {
+            setSpaces(list => list === spaces ? latest : list);
+            setSpace(previous => previous === space ? current : previous);
+          }} /> : <>
+            {!go && <Sync />}
+            <NativeTabs tintColor={p.accent} labelVisibilityMode="labeled"
+              indicatorColor={p.tint}
+              backgroundColor={Platform.OS === 'android' ? p.surface : undefined}
+              iconColor={{ default: styles.note.color, selected: p.accent }}
+              labelStyle={{ default: { color: styles.note.color }, selected: { color: p.accent } }}>
+              <NativeTabs.Trigger name="index">
+                <NativeTabs.Trigger.Icon sf="house" md="home" />
+                <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
+              </NativeTabs.Trigger>
+              <NativeTabs.Trigger name="library">
+                <NativeTabs.Trigger.Icon sf="books.vertical" md="library_books" />
+                <NativeTabs.Trigger.Label>Library</NativeTabs.Trigger.Label>
+              </NativeTabs.Trigger>
+              <NativeTabs.Trigger name="create" hidden={space.role === 'viewer'}>
+                <NativeTabs.Trigger.Icon sf="plus.circle" md="add_circle" />
+                <NativeTabs.Trigger.Label>Create</NativeTabs.Trigger.Label>
+              </NativeTabs.Trigger>
+              <NativeTabs.Trigger name="activity">
+                <NativeTabs.Trigger.Icon sf="clock" md="history" />
+                <NativeTabs.Trigger.Label>Activity</NativeTabs.Trigger.Label>
+              </NativeTabs.Trigger>
+              <NativeTabs.Trigger name="connect">
+                <NativeTabs.Trigger.Icon sf="link" md="link" />
+                <NativeTabs.Trigger.Label>Connect</NativeTabs.Trigger.Label>
+              </NativeTabs.Trigger>
+            </NativeTabs>
+          </>}
         </Workspace.Provider>
+      ) : restoring ? (
+        <SafeAreaView style={[styles.screen, { justifyContent: 'center', alignItems: 'center' }]}>
+          <ActivityIndicator accessibilityLabel="Opening SET" color={p.accent} />
+        </SafeAreaView>
       ) : (
         <SafeAreaView style={styles.screen}>
           <ScrollView
+            key={passwordForm ? 'credentials' : 'welcome'}
             automaticallyAdjustKeyboardInsets
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingBottom: 28 }}
+            contentContainerStyle={{ paddingBottom: 32 }}
           >
-            <Image
-              source={require('../lookout.png')}
-              accessibilityIgnoresInvertColors
-              resizeMode="contain"
-              style={{ width: artWidth, height: (artWidth * 846) / 1920, alignSelf: 'center' }}
-            />
-            <View
-              style={{
-                paddingHorizontal: 24,
-                gap: 14,
-                paddingTop: 22,
-                width: '100%',
-                maxWidth: 490,
-                alignSelf: 'center',
-              }}
-            >
-              <Text style={styles.heading}>Sign in to SET</Text>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  backgroundColor: dark ? '#302f2c' : '#eae8e2',
-                  padding: 4,
-                  borderRadius: 14,
-                }}
-              >
-                {['SET Cloud', 'Self-hosted'].map((label, i) => {
-                  const active = cloud === (i === 0);
-                  return (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      disabled={busy}
+            {!passwordForm && (
+              <Image
+                source={require('../lookout.png')}
+                accessible={false}
+                accessibilityIgnoresInvertColors
+                resizeMode="contain"
+                style={{ width: artWidth, height: (artWidth * 846) / 1920, alignSelf: 'center' }}
+              />
+            )}
+            <View style={[styles.column, { maxWidth: 490, gap: 16, paddingTop: passwordForm ? 4 : 24 }]}>
+              {passwordForm && <TextAction label="Other sign-in options" disabled={busy}
+                onPress={() => { setPasswordForm(false); choose(host); }} />}
+              <Text accessibilityRole="header" style={styles.heading}>Sign in to SET</Text>
+              {!passwordForm && (
+                <View style={{ flexDirection: 'row', backgroundColor: p.subtle, padding: 4, borderRadius: 14 }}>
+                  {['SET Cloud', 'Self-hosted'].map((label, i) => {
+                    const active = cloud === (i === 0);
+                    return <Pressable
                       key={label}
-                      onPress={() => {
-                        if (!active) choose(configuredHost, i === 0);
-                      }}
-                      style={{
-                        flex: 1,
-                        paddingVertical: 10,
-                        borderRadius: 11,
-                        backgroundColor: active ? (dark ? '#504d49' : 'white') : 'transparent',
-                      }}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active, disabled: busy }}
+                      disabled={busy}
+                      onPress={() => { if (!active) choose(configuredHost, i === 0); }}
+                      style={({ pressed }) => ({
+                        flex: 1, minHeight: 44, paddingVertical: 8, justifyContent: 'center',
+                        borderRadius: 11, opacity: pressed ? 0.68 : 1,
+                        backgroundColor: active ? p.surface : 'transparent',
+                      })}
                     >
-                      <Text
-                        style={[styles.body, { fontWeight: active ? '600' : '400', textAlign: 'center' }]}
-                      >
+                      <Text style={[styles.body, { fontWeight: active ? '600' : '400', textAlign: 'center' }]}>
                         {label}
                       </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              {!cloud &&
-                remembered.map((d) => (
-                  <Pressable
-                    key={d.device}
-                    disabled={busy}
-                    onPress={async () => {
-                      const data = await SecureStore.getItemAsync('set.phone.' + d.device);
-                      if (data) await connect(JSON.parse(data), true);
-                      else await updateDevices(d.device);
-                    }}
-                  >
-                    <Text style={styles.action}>Open {d.name}</Text>
-                  </Pressable>
-                ))}
-              {!cloud && (
-                <ConnectPhone key={host} host={host} disabled={busy} accept={(s) => connect(s, true)} />
-              )}
-              {!cloud && !testServer && (
-                <Pressable disabled={busy} onPress={find}>
-                  <Text style={[styles.action, { paddingVertical: 4 }]}>Find a server nearby</Text>
-                </Pressable>
-              )}
-              {matches.map((m) => (
-                <Pressable key={m} onPress={() => choose(m)} style={styles.row}>
-                  <Text style={styles.body}>{m === phoneHost ? 'Legacy phone test' : m}</Text>
-                  <Text style={styles.note}>{m === phoneHost ? m : 'Use this server'}</Text>
-                </Pressable>
-              ))}
-              {cloudUnavailable && (
-                <View style={{ gap: 6 }}>
-                  <Text style={styles.body}>SET Cloud isn’t available in this build.</Text>
-                  <Text style={styles.note}>
-                    To connect to your own server, open Connect iPhone on your SET dashboard and scan its QR
-                    code under Self-hosted.
-                  </Text>
-                  <Pressable accessibilityRole="button" disabled={busy} onPress={() => choose(configuredHost)}>
-                    <Text style={styles.action}>Use Self-hosted</Text>
-                  </Pressable>
+                    </Pressable>;
+                  })}
                 </View>
               )}
+              {cloudUnavailable && (
+                <View style={{ gap: 8 }}>
+                  <Text style={styles.body}>SET Cloud isn’t available in this build.</Text>
+                  <Text style={styles.note}>To pair with your server, open Connect iPhone on your SET dashboard.</Text>
+                  <Action label="Use Self-hosted" disabled={busy} onPress={() => choose(configuredHost)} />
+                </View>
+              )}
+              {!cloud && !passwordForm && !testServer && (
+                <>
+                  {remembered.map((d) => (
+                    <Action key={d.device} label={'Open ' + d.name} disabled={busy} onPress={async () => {
+                      try {
+                        const data = await SecureStore.getItemAsync('set.phone.' + d.device);
+                        if (data) await connect(JSON.parse(data), true);
+                        else await updateDevices(d.device);
+                      } catch {
+                        setError('Could not open this connection. Pair again from your dashboard.');
+                      }
+                    }} />
+                  ))}
+                  <ConnectPhone key={host} host={host} disabled={busy} accept={(s) => connect(s, true)} />
+                  <Action label="Sign in with password" icon="lock" disabled={busy}
+                    onPress={() => { setError(''); setPasswordForm(true); }} />
+                  <TextAction label={searching ? 'Looking for servers…' : 'Find a server nearby'}
+                    icon="magnifyingglass" disabled={busy} onPress={find} />
+                  {matches.map((m) => (
+                    <Action key={m} label={m === phoneHost ? 'Legacy phone test · ' + m : m}
+                      disabled={busy} onPress={() => { choose(m); setPasswordForm(m !== phoneHost); }} />
+                  ))}
+                </>
+              )}
               {testServer ? (
-                <View>
-                  <Text style={styles.body}>Legacy test pairing</Text>
+                <View style={{ gap: 8 }}>
+                  <Text style={styles.subject}>Legacy test pairing</Text>
                   <Text style={styles.note}>
-                    {challenge
-                      ? 'Enter the eight digits shown on your PC. The code expires in two minutes.'
+                    {challenge ? 'Enter the eight digits shown on your PC. The code expires in two minutes.'
                       : 'Show a one-time code on the computer running SET.'}
                   </Text>
-                  <Pressable onPress={() => choose('')} disabled={busy}>
-                    <Text style={[styles.action, { paddingVertical: 5 }]}>Use another server</Text>
-                  </Pressable>
+                  <TextAction label="Use another server" onPress={() => { setPasswordForm(false); choose(''); }} disabled={busy} />
+                  <Action label={busy ? 'Connecting…' : challenge ? 'Show a new code on PC' : 'Show code on PC'}
+                    primary={!challenge} onPress={showCode} disabled={busy} />
                 </View>
-              ) : !cloud && (
-                <TextInput
-                  style={styles.field}
-                  editable={!busy}
-                  accessibilityLabel="Server address"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="url"
-                  placeholder="https://set.example.org"
-                  value={host}
-                  onChangeText={(v) => {
-                    setHost(v);
-                    setPassword('');
-                    setError('');
-                  }}
-                />
+              ) : passwordForm && !cloud && (
+                <View style={{ gap: 7 }}>
+                  <Text style={styles.caption}>Server address</Text>
+                  <TextInput style={styles.field} editable={!busy} accessibilityLabel="Server address"
+                    autoCapitalize="none" autoCorrect={false} autoComplete="off" keyboardType="url"
+                    placeholder="https://set.example.org" placeholderTextColor={styles.note.color}
+                    value={host} returnKeyType="next" submitBehavior="submit"
+                    onSubmitEditing={() => emailField.current?.focus()}
+                    onChangeText={(v) => { setHost(v); setPassword(''); setError(''); }} />
+                </View>
               )}
-              {testServer ? (
-                <Pressable
-                  disabled={busy}
-                  accessibilityRole="button"
-                  onPress={showCode}
-                  style={
-                    challenge
-                      ? undefined
-                      : { backgroundColor: dark ? '#ffa06d' : '#ad430d', borderRadius: 14 }
-                  }
-                >
-                  <Text
-                    style={[
-                      styles.action,
-                      { textAlign: 'center' },
-                      !challenge && { color: dark ? '#171615' : 'white' },
-                    ]}
-                  >
-                    {busy ? 'Connecting...' : challenge ? 'Show a new code on PC' : 'Show code on PC'}
-                  </Text>
-                </Pressable>
-              ) : !cloudUnavailable && (
-                <TextInput
-                  style={styles.field}
-                  editable={!busy}
-                  placeholder="Email"
-                  accessibilityLabel="Email"
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  keyboardType="email-address"
-                  value={email}
-                  onChangeText={setEmail}
-                />
+              {(passwordForm || cloud) && !cloudUnavailable && !testServer && (
+                <View style={{ gap: 7 }}>
+                  <Text style={styles.caption}>Email</Text>
+                  <TextInput ref={emailField} style={styles.field} editable={!busy}
+                    accessibilityLabel="Email" autoCapitalize="none" autoComplete="email" autoCorrect={false}
+                    keyboardType="email-address" value={email} returnKeyType="next" submitBehavior="submit"
+                    onSubmitEditing={() => passwordField.current?.focus()}
+                    onChangeText={(v) => { setEmail(v); setError(''); }} />
+                </View>
               )}
-              {!cloudUnavailable && (!testServer || challenge) && (
-                <TextInput
-                  key={testServer ? 'fixture' : 'password'}
-                  style={[
-                    styles.field,
-                    testServer && {
-                      textAlign: 'center',
-                      letterSpacing: 5,
-                      fontSize: 24,
-                      fontVariant: ['tabular-nums'],
-                    },
-                  ]}
-                  keyboardType={testServer ? 'number-pad' : 'default'}
-                  autoFocus={testServer}
-                  maxLength={testServer ? 8 : undefined}
-                  placeholder={testServer ? '00000000' : 'Password'}
-                  autoCapitalize="none"
-                  accessibilityLabel={testServer ? 'Pairing code' : 'Password'}
-                  secureTextEntry={!testServer}
-                  editable={!busy}
-                  autoComplete={testServer ? 'off' : 'current-password'}
-                  textContentType={testServer ? 'none' : 'password'}
-                  value={password}
-                  onChangeText={(v) => setPassword(testServer ? v.replace(/\D/g, '').slice(0, 8) : v)}
-                  onSubmitEditing={() => {
-                    if (!busy && password) void connect();
-                  }}
-                />
+              {credentials && (
+                <View style={{ gap: 7 }}>
+                  <Text style={styles.caption}>{testServer ? 'Pairing code' : 'Password'}</Text>
+                  <TextInput ref={passwordField} key={testServer ? 'fixture' : 'password'}
+                    style={[styles.field, testServer && { textAlign: 'center', letterSpacing: 5, fontSize: 24,
+                      fontVariant: ['tabular-nums'] }]}
+                    keyboardType={testServer ? 'number-pad' : 'default'} autoFocus={testServer}
+                    maxLength={testServer ? 8 : undefined} autoCapitalize="none"
+                    accessibilityLabel={testServer ? 'Pairing code' : 'Password'}
+                    secureTextEntry={!testServer} editable={!busy}
+                    autoComplete={testServer ? 'off' : 'current-password'}
+                    textContentType={testServer ? 'none' : 'password'} value={password} returnKeyType="go"
+                    onChangeText={(v) => { setPassword(testServer ? v.replace(/\D/g, '').slice(0, 8) : v); setError(''); }}
+                    onSubmitEditing={() => { if (ready) void connect(); }} />
+                </View>
               )}
-              {!!error && (
-                <Text accessibilityRole="alert" style={styles.body}>
-                  {error}
-                </Text>
-              )}
-              {!cloudUnavailable && (!testServer || challenge) && (
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={
-                    busy || !password || !loginHost || (testServer ? password.length !== 8 : !email.trim())
-                  }
-                  style={{
-                    backgroundColor: dark ? '#ffa06d' : '#ad430d',
-                    padding: 14,
-                    borderRadius: 14,
-                    opacity: busy || !password || (testServer && password.length !== 8) ? 0.6 : 1,
-                  }}
-                  onPress={() => connect()}
-                >
-                  <Text
-                    style={{
-                      color: dark ? '#171615' : 'white',
-                      fontWeight: '600',
-                      fontSize: 17,
-                      textAlign: 'center',
-                    }}
-                  >
-                    {busy ? 'Connecting...' : testServer ? 'Pair and sign in' : 'Sign in'}
-                  </Text>
-                </Pressable>
-              )}
-              {go && (
-                <Pressable
-                  disabled={busy}
-                  onPress={() => {
-                    setError('');
-                    setPassword('');
-                    setSpaces([demoSpace]);
-                    setSpace(demoSpace);
-                    setSession({ origin: demoOrigin, token: '' });
-                  }}
-                >
-                  <Text style={[styles.action, { textAlign: 'center' }]}>Explore demo workspace</Text>
-                </Pressable>
+              {!!error && <Notice error>{error}</Notice>}
+              {credentials && <Action label={busy ? 'Signing in…' : testServer ? 'Pair and sign in' : 'Sign in'}
+                primary disabled={!ready} onPress={() => connect()} />}
+              {go && !passwordForm && (
+                <TextAction label="Explore demo workspace" disabled={busy} onPress={() => {
+                  setError('');
+                  setPassword('');
+                  setSpaces([demoSpace]);
+                  setSpace(demoSpace);
+                  setSession({ origin: demoOrigin, token: '' });
+                }} />
               )}
             </View>
           </ScrollView>
