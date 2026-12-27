@@ -12,6 +12,51 @@ if os.environ.get('SET_DISPOSABLE_TEST') != '1' or not port.isdigit() or not 1 <
 base = f'http://127.0.0.1:{int(port)}'
 
 
+def check_training(page):
+    page.get_by_role('button', name='Quick guide', exact=True).press('Enter')
+    page.get_by_role('dialog').get_by_role('button', name='Set up training').press('Enter')
+    switch = page.get_by_role('switch', name='Learning Paths', exact=True)
+    switch.press('Space')
+    expect(switch).to_be_checked()
+    expect(switch).to_be_focused()
+    page.keyboard.press('Tab')
+    expect(page.get_by_role('link', name='Open Learning Paths')).to_be_focused()
+    page.keyboard.press('Enter')
+    page.get_by_role('button', name='Finish guide').press('Enter')
+    page.get_by_role('button', name='Import training').press('Enter')
+    form = page.get_by_role('form', name='Import training')
+    form.get_by_role('button', name='Try an example').press('Enter')
+    form.get_by_role('button', name='Preview lessons').press('Enter')
+    expect(form.get_by_label('Path title')).to_have_value('Library desk handover')
+    preview = form.get_by_role('button', name='Preview as learner')
+    preview.press('Enter')
+    dialog = page.get_by_role('dialog', name='Learner preview')
+    dialog.get_by_role('button', name='Next lesson').press('Enter')
+    expect(dialog.get_by_text('A charging cable', exact=True)).to_be_visible()
+    dialog.get_by_role('button', name='Try question').press('Enter')
+    expect(dialog.get_by_role('heading', name=re.compile('complete loan kit'))).to_be_focused()
+    expect(dialog).not_to_contain_text('A charging cable')
+    dialog.get_by_role('textbox', name='Your answer').fill('Private practice response')
+    dialog.get_by_role('button', name='Show answer').press('Enter')
+    expect(dialog).to_contain_text('A charging cable')
+    dialog.get_by_role('button', name='Back to draft').press('Enter')
+    expect(preview).to_be_focused()
+
+    with page.expect_response(lambda r: r.request.method == 'PUT' and '/training/drafts/' in r.url) as save:
+        form.get_by_role('button', name='Save draft').press('Enter')
+    assert save.value.ok and b'Private practice response' not in save.value.request.post_data_buffer
+    resume = page.get_by_role('link', name='Resume Library desk handover')
+    expect(resume).to_be_focused()
+    page.reload()
+    resume.press('Enter')
+    expect(form.get_by_label('Path title')).to_have_value('Library desk handover')
+    preview.press('Enter')
+    dialog.get_by_role('button', name='Next lesson').press('Enter')
+    dialog.get_by_role('button', name='Try question').press('Enter')
+    expect(dialog.get_by_role('textbox', name='Your answer')).to_have_value('')
+    expect(dialog).not_to_contain_text('A charging cable')
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch()
     page = browser.new_page(viewport={'width': 390, 'height': 844}, has_touch=True,
@@ -133,6 +178,8 @@ with sync_playwright() as pw:
     expect(title).to_have_value('Friday print run')
     expect(body).to_have_text(text)
     assert len(attempts) == 3
+    check_training(page)
     assert not errors, errors
     browser.close()
     print('PASS first workspace, lost reply, guided page creation, linked starters, row count and task undo')
+    print('PASS keyboard setup, real sample import, separate practice and private draft recovery')

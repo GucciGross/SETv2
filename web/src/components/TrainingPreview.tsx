@@ -199,24 +199,24 @@ export function ReviewedLesson({lesson}:{lesson?:ProcedureLesson}) {
   </details>;
 }
 
-function RecallPreview({ recall }: { recall: Recall }) {
+function RecallPreview({ recall, read }: { recall: Recall; read: () => void }) {
   const [shown, setShown] = useState(false);
   const answer = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (shown) answer.current?.focus();
   }, [shown]);
 
-  if (!recall.question.trim() || !recall.answer.trim()) {
-    return <p className="text-set-dim">Finish the question and answer in your draft to try them here.</p>;
-  }
   return <>
-    <h3 className="set-display whitespace-pre-wrap text-[1.625rem] sm:text-[1.875rem]">{recall.question.trim()}</h3>
     <label className="mt-4 block">Your answer <span className="text-set-dim">(optional)</span>
       <textarea className="set-input mt-2 block resize-y text-base leading-relaxed" rows={3} maxLength={4000} autoComplete="off"
         placeholder="Try answering from memory." />
     </label>
-    <button type="button" aria-expanded={shown} className="set-btn mt-4 min-h-11"
-      onClick={() => setShown(!shown)}>{shown ? 'Hide answer' : 'Show answer'}</button>
+    <div className="mt-4 flex flex-wrap items-center gap-x-5">
+      <button type="button" aria-expanded={shown} className="set-btn min-h-11"
+        onClick={() => setShown(!shown)}>{shown ? 'Hide answer' : 'Show answer'}</button>
+      <button type="button" className="min-h-11 font-medium underline underline-offset-4"
+        onClick={() => { setShown(false); read(); }}>Read lesson</button>
+    </div>
     {shown && <div ref={answer} tabIndex={-1} className="mt-4 border-l-2 border-set-accent pl-4 focus:outline-none">
       <h4 className="set-kicker">Lesson answer</h4>
       <p className="mt-1 whitespace-pre-wrap text-base leading-relaxed">{recall.answer.trim()}</p>
@@ -245,11 +245,14 @@ export default function TrainingPreview({ draft, index }: Props) {
 
 function PreviewDialog({ draft, index, close }: Props & { close: () => void }) {
   const [step, setStep] = useState(index);
+  const [practicing, setPracticing] = useState(false);
   const [pointerTurn, setPointerTurn] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const lesson = draft.lessons[step];
+  const title = lesson.title.trim() || 'Untitled lesson';
+  const recall = lesson.recall?.question.trim() && lesson.recall.answer.trim() ? lesson.recall : undefined;
   const last = step === draft.lessons.length - 1;
   useLayoutEffect(() => {
     const element = dialog.current!;
@@ -265,9 +268,10 @@ function PreviewDialog({ draft, index, close }: Props & { close: () => void }) {
       { opacity: 1, transform: 'translateX(0)' },
     ], { duration: 150, easing: 'cubic-bezier(.23, 1, .32, 1)' });
     return () => animation.cancel();
-  }, [step, pointerTurn]);
+  }, [step, pointerTurn, practicing]);
 
   function turn(direction: -1 | 1, detail: number) {
+    setPracticing(false);
     setPointerTurn(detail ? direction : 0);
     setStep(step + direction);
   }
@@ -287,17 +291,23 @@ function PreviewDialog({ draft, index, close }: Props & { close: () => void }) {
         style={{ transform: `scaleX(${(step + 1) / draft.lessons.length})` }} />
     </div>
     <article ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-6 [overflow-wrap:anywhere] sm:px-12 sm:py-9">
-      <p className="set-kicker">{draft.title.trim() || 'Untitled path'}</p>
-      <h2 ref={heading} aria-describedby="preview-step" tabIndex={-1} className="set-display mt-2 text-3xl focus:outline-none sm:text-4xl">
-        {lesson.title.trim() || 'Untitled lesson'}
+      <p className="set-kicker">{practicing ? title : draft.title.trim() || 'Untitled path'}</p>
+      <h2 ref={heading} aria-describedby="preview-step" tabIndex={-1} className="set-display mt-2 whitespace-pre-wrap text-3xl focus:outline-none sm:text-4xl">
+        {practicing && recall ? recall.question.trim() : title}
       </h2>
-      {lesson.note?.trim() && <p className="mt-5 whitespace-pre-wrap border-l-2 border-set-accent pl-4 leading-relaxed">{lesson.note.trim()}</p>}
-      <div className="prose-set mt-5 text-base leading-relaxed">
-        <DraftLessonBody key={step} lesson={lesson} assets={draft.assets} />
-      </div>
-      {lesson.recall && <section key={step} className="mt-8 border-t border-set-border pt-6">
-        <RecallPreview recall={lesson.recall} />
-      </section>}
+      {!practicing && <>
+        {lesson.note?.trim() && <p className="mt-5 whitespace-pre-wrap border-l-2 border-set-accent pl-4 leading-relaxed">{lesson.note.trim()}</p>}
+        <div className="prose-set mt-5 text-base leading-relaxed">
+          <DraftLessonBody key={step} lesson={lesson} assets={draft.assets} />
+        </div>
+        {recall ? <button type="button" className="set-btn mt-6 inline-flex min-h-11 items-center gap-2"
+          onClick={() => { setPointerTurn(0); setPracticing(true); }}>Try question <ArrowRight size={15} aria-hidden /></button>
+          : lesson.recall && <p className="mt-6 text-set-dim">Finish the question and answer in your draft to try them here.</p>}
+      </>}
+      {/* Keep the local response when rereading, then clear it on the next lesson. */}
+      {recall && <div key={step} hidden={!practicing}>
+        <RecallPreview recall={recall} read={() => setPracticing(false)} />
+      </div>}
     </article>
     <footer className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-t border-set-border px-3 pt-2 sm:px-6 pb-[max(0.5rem,var(--set-safe-bottom))]">
       {step > 0 && <button type="button" className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5"

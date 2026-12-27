@@ -24,16 +24,15 @@ const example = `# Library desk handover
 
 ## Open the desk
 
-1. Count the loan kits on the shelf.
-2. Compare the count with the previous handover.
-3. Record any difference in the shift log.
+1. Count the complete loan kits on the shelf.
+2. Compare the count with the last entry in the shift log.
+3. Record any difference in the log.
 
-## Check returned kits
+## A complete loan kit
 
-Each kit needs a numbered case, a reading light and a charging cable.
-
-Q: A kit comes back without its cable. What should you do?
-A: Put the kit on the incomplete shelf and note the missing cable in the shift log.`;
+- A numbered case
+- A reading light
+- A charging cable`;
 
 export default function TrainingSources({ endpoint, existing, onChange, onReady, onCancel, onPractice }: Props) {
   const formatId = useId();

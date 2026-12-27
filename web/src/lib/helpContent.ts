@@ -235,13 +235,13 @@ The workspace owner or a member with **Manage learning tools** can turn on **Lea
 
 Choose **New path** to arrange existing pages and add notes. To start with text, documents or slides, choose **Import training**. Owners and editors can do both. Other members see the actions their role allows.
 
-Choose **Try an example** to load a short library handover into the empty text box. You can edit it or go straight to **Preview lessons** and **Suggest questions**. Nothing is shared until you create the path.
+Choose **Try an example** to load a short library handover. Edit the text or choose **Preview lessons** to review the lessons and their recall questions. Nothing is shared until you create the path.
 
 1. Choose one or more DOCX, PPTX, text-based PDF, Markdown, TXT, CSV or TSV files up to 10 MiB each, or paste text. For scanned PDFs, extract the text first. Move files up or down to set their order.
 2. Choose **Preview lessons**. Word documents keep simple headings, emphasis, lists, links, tables and embedded images. Check reading order and formatting against the original. PDF imports extract text only. The preview creates no pages.
 3. Check the path title, which starts with the first document's title. Use **Add documents** to append lessons to your draft. A failed or stopped preview leaves your existing lessons intact. Edit titles, reorder lessons or use **Split at cursor**. Use **Lesson note** for a tip or a workplace exercise. The whole path can have up to 40 lessons and 200,000 characters of lesson text.
 4. Use **Add recall question** to write a question and answer, or **Suggest questions** to find candidates in lessons without a question. Your browser looks for clear question-and-answer pairs, labeled fields and short lists. It uses the lesson text for answers and adds no advice. Check each suggestion against the source, edit it if needed, then choose **Keep question** or **Skip**.
-5. Choose **Preview as learner** to check included media and try the questions. Links stay inactive. Close the preview to continue editing. Previewing records no answers or progress.
+5. Choose **Preview as learner** to check the lessons and included media. **Try question** hides the lesson while you answer. **Read lesson** brings it back. Links stay inactive. Preview answers stay on this device and clear when you change lessons or close the preview. Previewing records no progress.
 6. Choose **Create path**. Each lesson becomes a page visible to everyone in the workspace. If the connection drops, use **Retry import** in the same draft.
 
 ### Teach from a PowerPoint presentation
