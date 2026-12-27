@@ -48,7 +48,7 @@ This setup is for a trusted local machine. Read [Operating SET](#operating-set) 
 
 ### Get oriented
 
-New accounts start with an empty workspace. On Home, select **New page**, type a title and press Enter to write. SET saves your changes automatically. In a team workspace, other members can read the page as you write. Return to Home to reopen it.
+New accounts start with an empty workspace. On Home, select **New page**, type a title and press Enter to write. SET saves your changes automatically. All workspace members can read the page as you write. This includes anyone you add to your Vault. Return to Home to reopen it.
 
 Open **Quick guide** from Home or the sidebar. Pick a workspace and a goal. You can collapse the hints, stop at any time or turn off **Show steps as I go**. Return to **Quick guide** to repeat a goal or choose **Replay tour**.
 

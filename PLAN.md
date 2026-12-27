@@ -7,9 +7,9 @@ Active · Gucci + SET copilot · Updated December 27, 2026
 | Milestone | Status | What users can do |
 | --- | --- | --- |
 | First workspace | Verified on a disposable server | Start with an empty workspace. Create a page from Home or preview a set before adding it. Recover the same page if the first reply is lost. |
-| Guided writing | Checked in the browser | Choose Write a page, then New page. See who can read a team page before creating it. The guide closes when the editor opens. |
-| Starter sets | Checked in the browser | See how many pages a set adds, including database rows. Keep Simple or Studio selected. Add sample tasks only when you choose to. |
-| Training setup | Checked in the browser | Turn on Learning Paths from Quick guide. Retry a failed change, preview lesson text and save a private draft before sharing. |
+| Guided writing | Verified on a disposable server and in browser role tests | Choose Write a page, then New page. See who can read a new page in a Vault or a team workspace, even with hints off. The guide closes when the editor opens. |
+| Starter sets | Verified on a disposable server and in browser tests | Preview all pages, including database rows. Keep Simple or Studio selected. Add optional tasks and undo a completion. |
+| Training setup | Verified on a disposable server | Turn on Learning Paths from Quick guide. Use the keyboard to open the path list. Try a question with the lesson hidden, then save and reopen a private draft. |
 | Web workspace | Verified locally | Resume the same lesson from Home, My Tasks or Inbox. Check a shared task without losing page formatting. Find notebook sources by title and retry failed indexing when the source text is available. |
 | H5P authoring | Checked at phone width | Save lesson metadata after a validation error. Publish becomes available once the draft is saved and stays disabled during unsaved edits. |
 | Mobile preview | Verified in Expo Go on Android 13 and 15 | Finish both demo lessons on the phone. Preview a live lesson, open the same step in the browser and return to updated progress. View scheduled checks separately. |
@@ -18,7 +18,7 @@ Active · Gucci + SET copilot · Updated December 27, 2026
 
 **Next step for iOS.** Run the [iPhone and iPad simulator and archive checks](mobile/README.md#ios-release-checks), then the [physical device checklist](mobile/README.md#device-acceptance). Record the build, device, OS and result for each workflow. Keep MOBILE-02 open until those checks pass.
 
-See the [verified revisions and test results](docs/ROADMAP_RESULTS.md#workspace-and-mobile-checkpoint) and the [six outstanding external trials](docs/ROADMAP_RESULTS.md#external-trials).
+See the [first workspace checks](docs/ROADMAP_RESULTS.md#first-workspace), [workspace and mobile results](docs/ROADMAP_RESULTS.md#workspace-and-mobile-checkpoint) and [six outstanding external trials](docs/ROADMAP_RESULTS.md#external-trials).
 
 ---
 

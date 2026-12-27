@@ -1,5 +1,23 @@
 # Roadmap execution record
 
+## First workspace
+
+December 27, 2026 · [Product roadmap](../PLAN.md#learning-and-authoring) · [Checks for `524b25d1a952a6b7b9b778ed2bda09425031d41d`](https://github.com/GucciGross/SETv2/actions/runs/52172306768)
+
+The [signup test](../web/scripts/first-page-smoke.py) used a fictional account on a [disposable Community server](https://github.com/GucciGross/SETv2/actions/runs/52172306768/job/161330032607). Existing accounts and pages needed no migration.
+
+| Workflow | Result |
+| --- | --- |
+| First page | The workspace started with zero pages. After the server created a page, the test dropped the reply. Retry recovered the same page. Text entered at phone width reopened at desktop width. |
+| Starter set | Adding Team onboarding to two existing pages produced seven pages, including two database rows. The test opened the selected page, followed a link and completed and undid a task. Simple stayed selected. |
+| Training | Pressing Space turned on Learning Paths. Tab reached the link and Enter opened it. The example produced two lessons. The practice response stayed out of the saved draft. After reload the question remained and the response was empty. |
+
+**Browser review.** Chromium and WebKit used synthetic data for [role and starter checks](../web/scripts/onboarding-smoke.py) and [training retries](../web/scripts/training-smoke.py). At 375 × 667, the two-workspace guide fit without scrolling at default text size. At 320 pixels wide, the controls remained reachable by scrolling. A failed settings save kept keyboard focus and a second press while saving sent no extra request.
+
+**Shared Vault follow-up.** Owners can add members to their first Vault. The workspace type alone cannot establish who has access. With hints off, a delegated author saw who could read new pages in both workspace types. A reader had no create action. These role checks used simulated memberships.
+
+**Remaining observations.** At 320 × 568 the first task could require scrolling to reach **Start**. In WebKit, opening a preview by touch and dismissing it with Escape could leave focus on the document. Opening it by keyboard restored focus to the trigger. In one automated run, typing immediately after Enter put two characters in the title. Ordinary typing passed.
+
 ## Workspace and mobile checkpoint
 
 December 27, 2026 · [Product roadmap](../PLAN.md#learning-and-authoring)

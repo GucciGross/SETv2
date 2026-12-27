@@ -23,7 +23,7 @@ mascot = '/api/users/mascot'
 verification = 'https://auth.openai.com/codex/device'
 
 
-def exercise(browser, role, *, flow='skip', available=True, mobile=False):
+def exercise(browser, role, *, flow='skip', available=True, mobile=False, kind='team'):
     page = browser.new_page(viewport={'width': 320 if mobile else 1280, 'height': 680},
                             is_mobile=mobile, has_touch=mobile, reduced_motion='reduce', service_workers='block')
     page.add_init_script("localStorage.setItem('set_token', 'fixture-only')")
@@ -33,7 +33,7 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
     page.on('pageerror', lambda error: errors.append(str(error)))
     user = {'id': 'tester', 'name': 'Tester', 'email': 'tester@example.invalid',
             'onboarding': {'welcomed': False}, 'mascot': {'enabled': False}}
-    spaces = [{'id': space, 'name': 'Library', 'kind': 'team', 'role': role}]
+    spaces = [{'id': space, 'name': 'Library', 'kind': kind, 'role': role}]
     if flow == 'guide':
         spaces.insert(0, {'id': 'personal', 'name': 'My notes', 'kind': 'personal', 'role': 'owner'})
         user['onboarding']['checklistHidden'] = True
@@ -198,12 +198,13 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         assert writes == [('PUT', welcome, {'welcomed': True})] and not errors
 
     if flow in ('writer', 'reader'):
+        expect(dialog).not_to_contain_text('Personal ·')
         check_first_page()
         main = page.locator('[data-scroll-root]')
         create = main.get_by_role('button', name='New page', exact=True)
         visibility = 'Everyone in Library can read new pages as you write.'
         if flow == 'writer':
-            expect(create).to_have_accessible_description('Everyone in Library can read the page as you write.')
+            expect(create).to_have_accessible_description(re.compile('Everyone in Library can read the page as you write'))
             page.get_by_role('button', name='Open quick guide').tap()
             dialog.get_by_role('checkbox', name='Show steps as I go').uncheck()
             choose('Write a page')
@@ -706,6 +707,8 @@ with sync_playwright() as p:
     exercise(browser, 'owner', flow='team')
     exercise(browser, 'owner', flow='team', mobile=True)
     exercise(browser, 'viewer', flow='writer', mobile=True)
+    # The first Vault keeps its kind after other members get access.
+    exercise(browser, 'viewer', flow='writer', kind='personal', mobile=True)
     exercise(browser, 'viewer', flow='reader')
     exercise(browser, 'viewer', flow='delegated', mobile=True)
     exercise(browser, 'owner', mobile=True, flow='codex')

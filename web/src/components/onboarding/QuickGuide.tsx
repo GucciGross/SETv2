@@ -36,8 +36,6 @@ export default function QuickGuide({ user, space, guided, setGuided, onSetup, on
     setStorageError(!ok);
   }
   const role = space.roleNames?.[0]?.name || (space.procedureManager ? 'Manager' : space.role);
-  const personal = space.kind === 'personal';
-  const teamAvailable = personal && spaces.some(s => s.kind === 'team');
   const goals = guideGoals(space, paths);
   const connections = goals.filter(g => g.id === 'agent' || g.id === 'api');
   const start = (goal: GuideGoal) => onFinish(goal.steps[0].to, guided ? goal.id : undefined);
@@ -57,7 +55,7 @@ export default function QuickGuide({ user, space, guided, setGuided, onSetup, on
       <div className="mb-1.5 flex items-baseline justify-between gap-2 text-sm">
         {spaces.length > 1 ? <label htmlFor="guide-workspace" className="shrink-0 font-semibold">Workspace</label>
           : <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{space.name}</span>}
-        <span className="truncate text-[13px] capitalize text-set-dim">{personal ? 'Personal · ' : ''}{role}</span>
+        <span className="truncate text-[13px] capitalize text-set-dim">{role}</span>
       </div>
       {spaces.length > 1 && <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <select id="guide-workspace" className="set-input min-h-11 min-w-0 flex-[1_1_12rem] truncate pr-6 text-base font-medium sm:text-sm"
@@ -77,9 +75,6 @@ export default function QuickGuide({ user, space, guided, setGuided, onSetup, on
           </button>}
       </div>}
       {storageError && <p className="mt-2 text-sm text-set-warn" role="alert">This browser couldn’t save your choice.</p>}
-      {teamAvailable && <p className="mt-2 text-sm leading-snug text-set-dim">
-        For assignments, choose your team.
-      </p>}
     </div>
 
     <div className="mb-1 mt-3 flex flex-wrap items-center gap-1.5 sm:mb-3 sm:mt-4 sm:gap-3">

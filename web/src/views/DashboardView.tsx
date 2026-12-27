@@ -193,7 +193,8 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   const agentPreview = useAgentPreview(current && hasAgentWork(space) ? spaceId : null);
   const taskBrief = useTaskBrief({ spaceId, canWatch: hasAgentWork(space), refreshPractice: reload,
     refreshWatches: agentPreview.reload });
-  const teams = space?.kind === 'personal' ? spaces.filter(s => s.kind === 'team' && (!s.cloud || s.cloud.active)) : [];
+  const otherSpaces = space?.kind === 'personal' && space.role === 'owner'
+    ? spaces.filter(s => s.id !== spaceId && (!s.cloud || s.cloud.active)) : [];
   const refresh = () => {
     reload();
     schedule.reload();
@@ -291,16 +292,16 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
           </Link>
         </HomeGreeting>
 
-        {teams.length > 0 && (
+        {otherSpaces.length > 0 && (
           <div className="mb-4 flex flex-wrap items-center gap-x-3 border-y border-set-border py-1 text-sm">
-            <p className="text-set-dim">You’re in your personal workspace. Looking for team assignments?</p>
-            {teams.length === 1 ? <Link to={'/app/space/' + teams[0].id}
+            <p className="text-set-dim">Looking for assignments in another workspace?</p>
+            {otherSpaces.length === 1 ? <Link to={'/app/space/' + otherSpaces[0].id}
               onClick={e => {
                 if (user && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey)
-                  rememberWorkspace(user.id, teams[0].id);
+                  rememberWorkspace(user.id, otherSpaces[0].id);
               }}
               className="inline-flex min-h-11 min-w-0 items-center gap-1.5 font-medium hover:underline">
-              <span className="break-words">Open {teams[0].name}</span> <ArrowRight size={15} className="shrink-0" aria-hidden />
+              <span className="break-words">Open {otherSpaces[0].name}</span> <ArrowRight size={15} className="shrink-0" aria-hidden />
             </Link> : <button type="button" onClick={openGuide} aria-haspopup="dialog" className="inline-flex min-h-11 items-center gap-1.5 font-medium hover:underline">
               Choose workspace <ArrowRight size={15} aria-hidden />
             </button>}
@@ -323,8 +324,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
                 <h2 className="text-2xl font-semibold tracking-tight">{canWritePages ? 'Your first page' : 'Starter pages'}</h2>
                 <p id="new-page-access" className="mt-2 max-w-sm text-sm leading-relaxed text-set-dim [overflow-wrap:anywhere]">
                   {!canWritePages ? 'Preview three linked pages before adding them to the workspace.'
-                    : space?.kind === 'personal' ? 'Your changes save automatically as you write.'
-                    : <>Everyone in <strong className="font-medium text-set-text">{space?.name}</strong> can read the page as you write.</>}
+                    : <>Changes save automatically. Everyone in <strong className="font-medium text-set-text">{space?.name}</strong> can read the page as you write.</>}
                 </p>
                 <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1">
                   {canWritePages && <button type="button" className="set-btn-primary inline-flex min-h-11 items-center gap-2"

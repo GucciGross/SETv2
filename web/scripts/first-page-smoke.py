@@ -92,6 +92,7 @@ with sync_playwright() as pw:
     root = page.locator('[data-scroll-root]')
     create = root.get_by_role('button', name='New page', exact=True)
     expect(create).to_be_in_viewport()
+    expect(create).to_have_accessible_description(re.compile("Everyone in Robin's Vault can read the page"))
     home = page.url
     shortcuts = root.get_by_role('navigation', name='Workspace shortcuts')
     expect(shortcuts.get_by_role('link', name='Pages 0', exact=True)).to_be_visible()
@@ -106,6 +107,7 @@ with sync_playwright() as pw:
     page.get_by_role('dialog').get_by_role('button', name='Retry', exact=True).tap()
     title = root.get_by_label('Page title', exact=True)
     expect(title).to_be_focused()
+    expect(title).to_have_accessible_description("Visible to everyone in Robin's Vault")
     assert len(attempts) == 2 and attempts[0] == attempts[1]
     title.fill('Friday print run')
     title.press('Enter')
@@ -136,7 +138,7 @@ with sync_playwright() as pw:
     expect(steps).to_contain_text('Choose New page')
     expect(steps.get_by_role('link')).to_have_count(0)
     expect(create).to_be_enabled()
-    expect(create).to_have_accessible_description('')
+    expect(create).to_have_accessible_description("Everyone in Robin's Vault can read new pages as you write.")
     assert len(attempts) == 2
     create.press('Enter')
     expect(title).to_be_focused()

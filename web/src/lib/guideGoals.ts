@@ -18,7 +18,7 @@ export function guideGoals(space: Space, paths: boolean, activeId?: string): Gui
   const read = { title: 'Pages', to: '/pages', hint: 'Use Search workspace to find a page by title.' };
   const books = { title: 'Notebooks', to: '/notebooks', hint: 'Open a notebook to read its sources. No AI connection required.' };
   const tasks = { title: 'My Tasks', to: '/tasks', hint: paths
-    ? 'Open an assignment to resume it. Missing one? Check your team workspace.'
+    ? 'Open an assignment to resume it. Missing one? Check your other workspaces.'
     : 'Open a task to see its page. Check Inbox for updates.' };
   const alignment = { title: 'Team follow-up', to: '/paths?alignment', hint: 'Choose an approved procedure to see who needs follow-up.' };
   const access = { title: 'My access', to: '/settings?tab=mcp&connect=access', hint: 'Match the installation ID in your app. Disconnect apps you no longer use.' };
