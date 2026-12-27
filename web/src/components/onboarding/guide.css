@@ -47,6 +47,21 @@ html.light .set-guide-heading::before { background-image: url('../scenery/guide-
 }
 .set-guide-choice:is(:hover,:focus-visible) { color: rgb(var(--set-accent)); }
 .set-guide-progress .set-guide-mark { width: 1.75rem; }
+.set-guide-tools {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+}
+.set-guide-tools button {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: .375rem;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.set-guide-tools button:is(:hover,:focus-visible) { color: rgb(var(--set-accent)); }
 @media (min-width: 40rem) {
   .set-guide-heading { --edge: 1.75rem; padding-block: 1.5rem 3.5rem; }
 }
@@ -60,6 +75,11 @@ html.light .set-guide-heading::before { background-image: url('../scenery/guide-
   .set-guide-heading h2 { font-size: clamp(1.1875rem, 6vw, 1.5rem); }
   .set-guide-choice { gap: .625rem; min-height: 3rem; }
   .set-guide-mark { width: 2rem; }
+  .set-guide-tools button { flex: 1 1 auto; flex-direction: column; gap: .25rem; padding-block: .25rem; }
+}
+@media (max-width: 32rem) and (max-height: 44rem) {
+  .set-guide-heading { padding-bottom: 3.5rem; }
+  .set-guide-choice { min-height: 2.75rem; }
 }
 @media (prefers-reduced-motion: no-preference) and (hover: hover) {
   .set-guide-choice .set-guide-mark { transition: transform 180ms ease-out; }

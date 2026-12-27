@@ -172,6 +172,7 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         assert dialog.evaluate('el => el.scrollWidth <= el.clientWidth + 1 && el.clientWidth <= innerWidth')
 
     expect(dialog.get_by_role('heading', name='Welcome to SET')).to_be_focused()
+    expect(button('Customize bot')).to_have_count(1)
     expect(button('Take the tour')).to_be_visible()
     expect(button('Starter pages')).to_have_count(int(role != 'viewer' or flow in ('guide', 'delegated')))
     expect(button('AI setup')).to_be_visible()
@@ -201,6 +202,13 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         if flow == 'guide':
             expect(dialog.get_by_text('Write a page', exact=True)).to_be_visible()
             expect(button('Use the SET agent')).to_be_visible()
+            if mobile:
+                page.set_viewport_size({'width': 375, 'height': 667})
+                expect(button('Starter pages')).to_be_in_viewport(ratio=1)
+                expect(button('AI setup')).to_be_in_viewport(ratio=1)
+                page.set_viewport_size({'width': 320, 'height': 680})
+            choose('Make default on this device')
+            expect(dialog.get_by_role('status')).to_have_text('Default on this device')
             dialog.get_by_label('Choose workspace').select_option(space)
             expect(button('Use the SET agent')).to_have_count(0)
             expect(dialog.get_by_text('Read a page', exact=True)).to_be_visible()
@@ -208,6 +216,8 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             expect(dialog.get_by_text('Create training', exact=True)).to_have_count(0)
             expect(button('Connect an MCP app')).to_be_in_viewport()
             expect(button('Set up an API key')).to_be_in_viewport()
+            expect(button('AI setup')).to_be_in_viewport(ratio=1)
+            expect(button('Search help')).to_be_in_viewport(ratio=1)
             expect(dialog.get_by_text('My Tasks → Inbox → Home', exact=True)).to_have_count(0)
             if folder := os.environ.get('SET_DESIGN_SCREENSHOTS'):
                 Path(folder).mkdir(parents=True, exist_ok=True)

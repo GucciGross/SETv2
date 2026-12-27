@@ -1,7 +1,8 @@
-import { BookOpen, Bot, ChevronRight, Compass, Files, KeyRound, Plug, Settings2, X } from 'lucide-react';
+import { BookOpen, Bot, Check, ChevronRight, Compass, Files, KeyRound, Plug, Settings2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, type Space, type User } from '../../stores/app';
+import { activeBot } from '../../lib/botLooks';
 import { rememberWorkspace, savedWorkspace } from '../../lib/workspaceNavigation';
 import { guideGoals, type GuideGoal } from '../../lib/guideGoals';
 import GuideMark from './GuideMark';
@@ -23,6 +24,7 @@ interface Props {
 
 export default function QuickGuide({ user, space, guided, setGuided, onSetup, onStarter, onFinish }: Props) {
   const spaces = useApp(s => s.spaces);
+  const botHidden = useApp(s => activeBot(s).enabled === false);
   const paths = useApp(s => s.surfaces.paths);
   const navigate = useNavigate();
   const first = !user.onboarding?.welcomed;
@@ -42,7 +44,7 @@ export default function QuickGuide({ user, space, guided, setGuided, onSetup, on
 
   return <>
     <div className="set-guide-heading">
-      <BotButton size={46} label="Edit bot appearance" />
+      <BotButton size={46} />
       <div className="min-w-0 flex-1">
         <h2 id="welcome-heading" tabIndex={-1} className="set-display text-[clamp(1.25rem,5.4vw,1.875rem)] focus:outline-none">
           {first ? 'Welcome to SET' : 'Quick guide'}
@@ -57,26 +59,30 @@ export default function QuickGuide({ user, space, guided, setGuided, onSetup, on
           : <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{space.name}</span>}
         <span className="truncate text-[13px] capitalize text-set-dim">{personal ? 'Personal · ' : ''}{role}</span>
       </div>
-      {spaces.length > 1 && <select id="guide-workspace" className="set-input min-h-11 truncate pr-6 text-base font-medium sm:text-sm"
-        aria-label="Choose workspace" value={space.id} onChange={e => {
-          choose(e.target.value);
-          navigate('/app/space/' + e.target.value);
-        }}>
-        {spaces.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-      </select>}
+      {spaces.length > 1 && <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <select id="guide-workspace" className="set-input min-h-11 min-w-0 flex-[1_1_12rem] truncate pr-6 text-base font-medium sm:text-sm"
+          aria-label="Choose workspace" value={space.id} onChange={e => {
+            choose(e.target.value);
+            navigate('/app/space/' + e.target.value);
+          }}>
+          {spaces.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+        {saved === space.id
+          ? <span role="status" className="text-center text-[.8125rem] leading-tight text-set-dim">
+            <span className="min-[360px]:block"><Check size={15} aria-hidden className="mr-1 inline align-text-bottom"/>Default</span> on this device
+          </span>
+          : <button type="button" className="min-h-11 text-[.8125rem] leading-tight text-set-accent hover:underline"
+            onClick={() => choose(space.id)}>
+            <span className="min-[360px]:block font-medium">Make default</span> on this device
+          </button>}
+      </div>}
+      {storageError && <p className="mt-2 text-sm text-set-warn" role="alert">This browser couldn’t save your choice.</p>}
       {teamAvailable && <p className="mt-2 text-sm leading-snug text-set-dim">
         For assignments, choose your team.
       </p>}
-      {spaces.length > 1 && <div className="mt-1 flex items-center text-sm" role="status">
-        {storageError ? <span className="text-set-warn">This browser couldn’t save your choice.</span>
-          : saved === space.id ? <span className="text-set-dim">Default on this device</span>
-          : <button type="button" className="min-h-11 font-medium text-set-accent hover:underline" onClick={() => choose(space.id)}>
-            Make default on this device
-          </button>}
-      </div>}
     </div>
 
-    <div className="mb-2 mt-4 flex flex-wrap items-center gap-1.5 sm:mb-3 sm:gap-3">
+    <div className="mb-1 mt-3 flex flex-wrap items-center gap-1.5 sm:mb-3 sm:mt-4 sm:gap-3">
       <button type="button" className="set-btn-primary inline-flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap px-2"
         onClick={() => onFinish('tour')}><Compass size={18} aria-hidden /> {first ? 'Take the tour' : 'Replay tour'}</button>
       <button type="button" className="set-btn-ghost min-h-11 px-2" onClick={() => onFinish()}>{first ? 'Skip for now' : 'Close'}</button>
@@ -94,7 +100,7 @@ export default function QuickGuide({ user, space, guided, setGuided, onSetup, on
           aria-describedby={goal.id === 'assign' ? 'set-agent-location' : undefined} onClick={() => start(goal)}>
           <GuideMark goal={goal.id}/>
           <span className="min-w-0 flex-1 text-sm font-semibold">{goal.label}
-            {goal.id === 'assign' && <span id="set-agent-location" className="block text-xs font-normal text-set-dim">
+            {goal.id === 'assign' && <span id="set-agent-location" className="block text-xs font-normal text-set-dim [@media(max-height:44rem)]:sr-only">
               Get replies with your browser closed
             </span>}
           </span>
@@ -110,17 +116,17 @@ export default function QuickGuide({ user, space, guided, setGuided, onSetup, on
         })}
       </div>}
     </div>
-    <div className="-mb-2 mt-2 flex flex-wrap items-center justify-between gap-x-2 text-[13px] font-medium text-set-dim">
-      <button type="button" onClick={customizeBot} aria-haspopup="dialog" className="inline-flex min-h-11 items-center gap-1.5 hover:text-set-text">
-        <Bot size={16} aria-hidden /> Customize bot
-      </button>
-      <button type="button" onClick={() => onFinish('/docs')} className="inline-flex min-h-11 items-center gap-1.5 hover:text-set-text">
-        <BookOpen size={16} aria-hidden /> Search help
-      </button>
-      {onStarter && <button type="button" onClick={onStarter} className="inline-flex min-h-11 items-center gap-1.5 hover:text-set-text">
+    <div className="set-guide-tools -mb-2 mt-2 text-[.8125rem] font-medium text-set-dim">
+      {onStarter && <button type="button" onClick={onStarter}>
         <Files size={16} aria-hidden /> Starter pages
       </button>}
-      <button type="button" onClick={onSetup} className="inline-flex min-h-11 items-center gap-1.5 hover:text-set-text">
+      {botHidden && <button type="button" onClick={customizeBot} aria-haspopup="dialog">
+        <Bot size={16} aria-hidden /> Customize bot
+      </button>}
+      <button type="button" onClick={() => onFinish('/docs')}>
+        <BookOpen size={16} aria-hidden /> Search help
+      </button>
+      <button type="button" onClick={onSetup}>
         <Settings2 size={16} aria-hidden /> AI setup
       </button>
     </div>
