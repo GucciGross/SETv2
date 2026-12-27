@@ -23,7 +23,7 @@ function Extra({ table, notebook }: Starter) {
   return <details className="text-sm">
     <summary className="flex min-h-11 cursor-pointer items-center gap-2 py-2 text-set-dim hover:text-set-text">
       {table ? <Table2 aria-hidden size={16} className="shrink-0"/> : <Notebook aria-hidden size={16} className="shrink-0"/>}
-      <span className="flex-1">{table ? `${table.name} · Database · ${table.rows.length} rows` : notebook?.title}</span>
+      <span className="flex-1">{table ? `${table.name} · Database · ${table.rows.length} ${table.rows.length === 1 ? 'row' : 'rows'}` : notebook?.title}</span>
       <ChevronRight size={16} aria-hidden className="shrink-0"/>
     </summary>
     {table && <table className="mb-2 w-full table-fixed text-left text-[13px]">
@@ -48,6 +48,7 @@ export default function StarterShelf({ space, onAdd, fromTasks }: {
     `/spaces/${space.id}/onboarding/starters`
   );
   const kit = data?.starters?.[persona];
+  const rows = kit?.table?.rows.length ?? 0;
   const page = kit?.pages[index];
   const samples = mayAddStarterTasks(space) ? data?.taskSamples?.[persona] : undefined;
   const withTasks = !!samples?.length && (includeTasks || fromTasks);
@@ -94,7 +95,9 @@ export default function StarterShelf({ space, onAdd, fromTasks }: {
         </>}
         <div className="flex items-center gap-2 border-t border-set-border py-3 text-[13px] leading-snug">
           {bot.enabled !== false && <span className="shrink-0" aria-hidden><Mascot config={bot} size={38} still/></span>}
-          <p>Everyone in <strong>{space.name}</strong> can see all {kit.pages.length} pages and the {kit.notebook ? 'notebook' : 'database'}.</p>
+          <p>Everyone in <strong>{space.name}</strong> can see {kit.pages.length + rows} pages{kit.table
+            ? `, including ${rows} database ${rows === 1 ? 'row' : 'rows'}.`
+            : ' and the notebook.'}</p>
         </div>
         <button type="button" className="set-btn-primary inline-flex min-h-11 w-full items-center justify-center gap-2 whitespace-normal"
           aria-description={fromTasks ? 'Opens My Tasks' : 'Opens ' + page.title}

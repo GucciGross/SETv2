@@ -109,7 +109,8 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
                 'study': ['Review the recall process', 'Find the reservation slip'],
             }, 'starters': {
                 'team': {'pages': [sample('Team Home'), sample('Onboarding Path'), sample('Team handbook')],
-                         'table': {'name': 'Team Tasks', 'columns': [{'name': 'Name'}], 'rows': [{'Name': 'Print newsletter'}]}},
+                         'table': {'name': 'Team Tasks', 'columns': [{'name': 'Name'}],
+                                   'rows': [{'Name': 'Check the proof'}, {'Name': 'Print newsletter'}]}},
                 'study': {'pages': [sample('Study Home'), sample('How I Study'), sample('Learning Log')],
                           'notebook': {'title': 'Sample Notebook', 'text': 'Sort the returns by call number.'}},
             }})
@@ -318,6 +319,7 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             choose('Retry preview')
         expect(dialog.get_by_role('heading', name='Team Home')).to_be_visible()
         expect(dialog).to_contain_text('Everyone in Library')
+        expect(dialog).to_contain_text('5 pages, including 2 database rows')
         sample = dialog.get_by_role('checkbox', name='Include 2 sample tasks')
         if flow == 'team':
             expect(sample).not_to_be_checked()
@@ -331,6 +333,7 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
             expect(sample).not_to_be_checked()
             expect(dialog.get_by_role('list', name='Sample tasks')).to_have_count(0)
         expect(dialog.get_by_role('heading', name='Study Home')).to_be_visible()
+        expect(dialog).to_contain_text('3 pages and the notebook')
         dialog.locator('summary').click()
         expect(dialog.get_by_text('Sort the returns by call number.')).to_be_visible()
         choose('Next page')
@@ -360,6 +363,9 @@ def exercise(browser, role, *, flow='skip', available=True, mobile=False):
         expect(dialog).to_be_hidden()
         expect(page).to_have_url(f'{base}/app/space/{space}/page/{opened}')
         expect(page.get_by_label('Page title', exact=True)).to_have_value('Team handbook')
+        if mobile:
+            page.get_by_role('button', name='Open navigation').tap()
+        expect(page.get_by_role('button', name='Simple', exact=True)).to_have_attribute('aria-pressed', 'true')
         page.get_by_role('link', name='Home', exact=True).filter(visible=True).first.click()
         expect(page.get_by_role('link', name='Pages 5', exact=True)).to_be_visible()
         expect(page.get_by_role('link', name='Databases 1', exact=True)).to_be_visible()
@@ -672,6 +678,7 @@ with sync_playwright() as p:
     exercise(browser, 'editor', flow='assign', mobile=True)
     exercise(browser, 'owner', flow='bot', mobile=True)
     exercise(browser, 'owner', flow='team')
+    exercise(browser, 'owner', flow='team', mobile=True)
     exercise(browser, 'viewer', flow='writer', mobile=True)
     exercise(browser, 'viewer', flow='reader')
     exercise(browser, 'viewer', flow='delegated', mobile=True)

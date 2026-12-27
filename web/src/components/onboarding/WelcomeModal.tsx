@@ -82,7 +82,6 @@ export default function WelcomeModal({ user, space, starterFrom, onDone }: Props
         pending.current = { destination };
         if (!pageId) toast('Starter pages were added earlier. Open them from Pages.');
         const app = useApp.getState();
-        if (!fromTasks && (seeded || pageId)) app.setShellMode(['study', 'personal'].includes(starter.persona) ? 'simple' : 'studio');
         void app.loadPages(spaceId).catch(() => {});
         window.dispatchEvent(new Event('set:space-meta-changed'));
         if (user.onboarding?.welcomed) {

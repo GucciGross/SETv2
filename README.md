@@ -56,7 +56,7 @@ If training is off, an owner or a member with **Manage learning tools** can choo
 
 Owners, editors and members with **Develop training** can use **Import training** to preview lessons. **Save draft** keeps them private. **Create path** shares the lesson pages with the workspace. Assignment is a separate action.
 
-Open **Quick guide → Starter pages** to preview three linked pages and a notebook or database. **Add set and open this page** adds all of them to the workspace. Everyone there can see the set. Members with permission to set up learning content can add one set per workspace.
+Open **Quick guide → Starter pages** to preview three linked pages and a notebook or database. Each database row also appears in Pages. **Add set and open this page** adds the entire set to the workspace. Everyone there can see it. Members with permission to set up learning content can add one set per workspace.
 
 To try a task brief, choose **Include 2 sample tasks** before adding the set. This also requires permission to update tasks. The checkboxes appear on the first page and in everyone’s **My Tasks**. If your page task list is empty, **Preview starter tasks** opens the same examples directly. No agent connects or runs when you add a set.
 
