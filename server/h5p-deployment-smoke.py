@@ -137,7 +137,8 @@ with sync_playwright() as playwright:
         native.get_by_role("button", name="Metadata", exact=True).first.click()
         metadata = native.locator('.h5p-metadata-popup-overlay')
         expect(metadata.locator('.field-name-source input')).to_be_visible()
-        metadata.locator('.field-name-source input').fill('https://example.org/lesson-source')
+        lesson_source = 'https://example.org/lesson-source'
+        metadata.locator('.field-name-source input').fill(lesson_source)
         page.screenshot(path=str(artifacts / "native-metadata-phone.png"), full_page=True, animations="disabled")
         metadata.get_by_role("button", name="Save metadata", exact=True).click()
         expect(metadata).not_to_be_visible()
@@ -147,6 +148,7 @@ with sync_playwright() as playwright:
             native.get_by_role("button", name="Save draft", exact=True).first.click()
         assert saved.value.status == 200, "First native save failed"
         assert saved.value.json()["activity"]["draftRevision"] == 1
+        assert saved.value.request.post_data_json["params"]["metadata"]["source"] == lesson_source, "Draft lost the metadata source"
         expect(page.get_by_role("heading", name="Deployed H5P lesson", exact=True)).to_be_visible()
         expect(publish).to_be_enabled()
         expect(title).to_have_value("Deployed H5P lesson")

@@ -17,6 +17,8 @@
   .set-h5p-native .h5peditor-form .field input[type="text"] { width: 100%; }
 }
 
+/* H5P mounts this dialog inside the form. Let it paint above the sticky draft toolbar until H5P detaches it. */
+.set-h5p-native:has(.h5p-metadata-popup-overlay) { isolation: auto; }
 .set-h5p-native .h5p-metadata-popup-overlay { position: fixed; inset: 0; z-index: 1200; overflow-y: auto; }
 .set-h5p-native .h5p-metadata-wrapper { width: min(700px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: 12px auto !important; }
 .set-h5p-native .h5p-metadata-wrapper .h5p-metadata-header { position: sticky; top: 0; background: white; z-index: 1; flex-wrap: wrap; gap: 12px; }

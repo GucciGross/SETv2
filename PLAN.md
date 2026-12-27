@@ -7,6 +7,7 @@ Active · Gucci + SET copilot · Updated December 27, 2026
 | Milestone | Status | What users can do |
 | --- | --- | --- |
 | Web workspace | Verified locally | Resume the same lesson from Home, My Tasks or Inbox. Check a shared task without losing page formatting. Find notebook sources by title and retry failed indexing when the source text is available. |
+| H5P authoring | Checked in Chromium and WebKit | After a validation error, save lesson metadata on a phone and return to the draft. |
 | Mobile preview | Verified in Expo Go on Android 13 and 15 | Finish both demo lessons on the phone. For a live path, preview the next lesson, finish it in the browser and return to updated progress. View scheduled checks separately. |
 | Native iOS acceptance (MOBILE-02) | Open | Verify sharing, offline drafts, access changes and notifications on an authorized signed build and a physical iPhone. |
 
