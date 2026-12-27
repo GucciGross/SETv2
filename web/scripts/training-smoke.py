@@ -351,7 +351,7 @@ def exercise(browser, role, *, combine=False):
         })
 
     page.route('**/*', transport)
-    page.goto(app + ('/paths' if role in ('editor', 'planner') else '/tasks'), wait_until='domcontentloaded', timeout=60000)
+    page.goto(app + ('/tasks' if role in ('owner', 'viewer') else '/paths'), wait_until='domcontentloaded', timeout=60000)
     if combine:
         combine_documents(page)
         assert not imports and not saves and not revisions
@@ -436,10 +436,9 @@ def exercise(browser, role, *, combine=False):
         page.get_by_role('button', name='Cancel', exact=True).press('Enter')
         assert not uploads and not imports
     elif role == 'trainer':
-        page.goto(app + '/paths', wait_until='domcontentloaded')
         expect(page.get_by_text('Use Import training', exact=False)).to_be_visible()
         expect(page.get_by_text('New path', exact=False)).to_have_count(0)
-        page.goto(app + '/tasks', wait_until='domcontentloaded')
+        page.get_by_role('link', name='My Tasks', exact=True).press('Enter')
         page.get_by_role('link', name='Import training').press('Enter')
         form = page.get_by_role('form', name='Import training')
         form.get_by_role('button', name='Try an example').click()
