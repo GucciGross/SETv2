@@ -379,6 +379,7 @@ function SurfacesTab({ spaceId }: { spaceId: string }) {
   const [error, setError] = useState<{ key: string; message: string }>();
 
   const toggle = async (key: string) => {
+    if (busy !== null) return;
     setBusy(key);
     setError(undefined);
     try {
@@ -403,23 +404,26 @@ function SurfacesTab({ spaceId }: { spaceId: string }) {
         {SURFACES.map(s => {
           const on = !!s.core || !!surfaces[s.key];
           const failed = error?.key === s.key;
+          const allowed = owner || (['paths', 'canvas', 'library', 'threeD'].includes(s.key) ? manager : development);
           return (
-            <div key={s.key} className="flex items-center gap-5 py-4">
-              <div className="min-w-0 flex-1">
+            <div key={s.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 py-4">
+              <div>
                 <div className="font-medium">{s.name}</div>
                 <p id={'surface-' + s.key} className="mt-1 text-sm leading-relaxed text-set-dim">{s.description}</p>
                 {failed && <p id="surface-error" role="alert" className="mt-1 text-sm text-set-err">{error.message}</p>}
-                {s.key === 'paths' && on && <Link className="inline-flex min-h-11 items-center text-sm font-medium text-set-accent underline underline-offset-4"
-                  to={`/app/space/${spaceId}/paths`}>Open Learning Paths</Link>}
               </div>
+              {/* Keep keyboard focus through the save, including a failed attempt. */}
               <button type="button" role="switch" aria-checked={on} aria-label={s.name} aria-describedby={'surface-' + s.key + (failed ? ' surface-error' : '')}
-                aria-busy={busy === s.key} disabled={(!owner && !(['paths','canvas','library','threeD'].includes(s.key) ? manager : development)) || s.core || busy !== null} onClick={() => toggle(s.key)}
-                className="flex min-h-11 shrink-0 items-center justify-end gap-3 rounded-lg disabled:cursor-default">
+                aria-busy={busy === s.key} aria-disabled={busy !== null || undefined} disabled={!allowed || s.core} onClick={() => toggle(s.key)}
+                className="flex min-h-11 items-center justify-end gap-3 rounded-lg disabled:cursor-default aria-disabled:cursor-wait">
                 <span className="hidden text-sm text-set-dim sm:inline">{s.core ? 'Always on' : busy === s.key ? 'Saving…' : on ? 'On' : 'Off'}</span>
                 <span className={`relative h-6 w-11 rounded-full motion-safe:transition-colors ${on ? 'bg-set-accent' : 'bg-set-panel2 ring-1 ring-inset ring-set-dim'}`}>
                   <span className={`absolute left-1 top-1 size-4 rounded-full motion-safe:transition-transform motion-safe:duration-150 ${on ? 'translate-x-5 bg-set-on-accent' : 'bg-set-dim'}`} />
                 </span>
               </button>
+              {/* Some WebKit configurations skip links without an explicit tab stop. */}
+              {s.key === 'paths' && on && <Link tabIndex={0} className="col-span-2 inline-flex min-h-11 items-center justify-self-start text-sm font-medium text-set-accent underline underline-offset-4"
+                to={`/app/space/${spaceId}/paths`}>Open Learning Paths</Link>}
             </div>
           );
         })}

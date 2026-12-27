@@ -269,7 +269,8 @@ def exercise(browser, role, *, combine=False):
             assert role == 'owner' and request.post_data_json == {'settings': {'surfaces': {'paths': True}}}
             settings_attempts += 1
             if settings_attempts == 1:
-                return route.fulfill(status=503, json={'error': 'Try again'})
+                pending.append(route)
+                return
             enabled = True
             return route.fulfill(json={'ok': True})
         if url.path == api + '/training/drafts':
@@ -368,19 +369,28 @@ def exercise(browser, role, *, combine=False):
         steps = page.get_by_role('complementary', name='Step-by-step guide')
         expect(steps).to_contain_text('Step 1 of 2')
         expect(steps.get_by_role('link')).to_have_count(0)
-        switch.press('Space')
+        with page.expect_request(lambda req: req.method == 'PATCH' and req.url.endswith('/settings')):
+            switch.press('Space')
+        expect(switch).to_be_focused()
+        expect(switch).to_be_disabled()
+        page.keyboard.press('Space')
+        pending.pop().fulfill(status=503, json={'error': 'Try again'})
         expect(switch).to_have_accessible_description(re.compile('confirm the change'))
         expect(switch).not_to_be_checked()
+        expect(switch).to_be_focused()
         expect(page.get_by_role('link', name='Open Learning Paths')).to_have_count(0)
-        switch.press('Space')
+        page.keyboard.press('Space')
         expect(switch).to_be_checked()
         expect(page.get_by_text(re.compile('confirm the change'))).to_have_count(0)
         expect(steps).to_contain_text('Learning Paths is on')
-        page.get_by_role('link', name='Open Learning Paths').press('Enter')
+        expect(switch).to_be_focused()
+        page.keyboard.press('Tab')
+        expect(page.get_by_role('link', name='Open Learning Paths')).to_be_focused()
+        page.keyboard.press('Enter')
         expect(steps).to_contain_text('Step 2 of 2')
         steps.get_by_role('button', name='Finish guide').press('Enter')
         expect(page.get_by_role('button', name='Import training')).to_be_enabled()
-        assert enabled and not uploads and not imports
+        assert enabled and settings_attempts == 2 and not uploads and not imports
         guide.press('Enter')
         dialog.get_by_role('button', name='Create training').press('Enter')
         form = page.get_by_role('form', name='Import training')
