@@ -67,6 +67,7 @@ const router = createBrowserRouter([
     path: '/',
     element: <App />,
     children: [
+      { path: '/enterprise', element: optionalView('enterprise accounts', () => import('./views/EnterpriseAccounts')) },
       {
         path: '/app',
         element: optionalView('workspace', () => import('./Workspace')),

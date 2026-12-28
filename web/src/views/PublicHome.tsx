@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { getToken } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
@@ -10,7 +11,7 @@ import TrailPreview from './TrailPreview';
 
 export default function PublicHome() {
   const { data: meta, loading, error, reload } = useApiResource<{
-    deployment?: { edition: string }; privatePreview: boolean; registrationOpen: boolean;
+    deployment?: { edition: string }; privatePreview: boolean; registrationOpen: boolean; companyAddress?: boolean;
   }>('/meta');
   const cloud = meta?.deployment?.edition === 'cloud' && !meta.privatePreview;
   const open = meta?.registrationOpen === true;
@@ -22,6 +23,7 @@ export default function PublicHome() {
   if (error) return <Landing actions={<p role="alert">Couldn’t load sign-in options.{' '}
     <button type="button" className={textLink + ' min-h-11'} onClick={reload}>Try again</button>
   </p>} />;
+  if (meta?.companyAddress) return <Navigate to="/app" replace />;
   if (!cloud) {
     // The public preview also runs Community. Keep its private login unlisted.
     if (meta?.deployment?.edition !== 'self-hosted' || meta.privatePreview !== false) return <Landing />;

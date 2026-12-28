@@ -43,6 +43,7 @@ export function taskFragment(hash: string) {
 }
 
 export function workspaceLink(value: unknown): string | null {
+  if (value === '/enterprise') return value;
   if (typeof value !== 'string' || value.length > 1024 || /[\\\s]/.test(value)) return null;
   const path = value.split(/[?#]/, 1)[0];
   const root = workspace.exec(path)?.[0];

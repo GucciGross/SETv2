@@ -41,6 +41,7 @@ export default function Login() {
   const [preview, setPreview] = useState<boolean | null>(null);
   const [registration, setRegistration] = useState<boolean | null>(null);
   const [cloud, setCloud] = useState(false);
+  const [company, setCompany] = useState(false);
   const [checkEmail, setCheckEmail] = useState(false);
   const [params, setParams] = useSearchParams();
   const request = consentRequest(params.get('mcp'));
@@ -102,6 +103,7 @@ export default function Login() {
       setSso(r.sso);
       setRegistration(r.registrationOpen === true);
       setCloud(r.deployment?.edition === 'cloud');
+      setCompany(r.companyAddress === true);
       setPreview(!!r.privatePreview);
       if (r.privatePreview || r.registrationOpen !== true) setMode('login');
       else if (params.get('signup') === '1') setMode('register');
@@ -188,7 +190,8 @@ export default function Login() {
           <TwoWayChoice label="Account access" options={['Sign in', 'Create account']} second={!login} disabled={busy}
             onSelect={register => { setMode(register ? 'register' : 'login'); setInvalid(undefined); setError(''); }} />
         </div>}
-        {!preview && registration === false && <p className="text-sm text-set-dim">Registration is closed. Use an existing account.</p>}
+        {company && <p className="text-center text-sm text-set-dim [overflow-wrap:anywhere]">{window.location.hostname}</p>}
+        {!company && !preview && registration === false && <p className="text-sm text-set-dim">Registration is closed. Use an existing account.</p>}
         {registration === null && <p role="status" className="text-sm text-set-dim">Couldn’t check registration options. <button type="button" className="underline" onClick={() => window.location.reload()}>Try again</button></p>}
         {!login && cloud && <p className="text-sm text-set-dim">SET Cloud requires a paid plan. If you’ve been invited, the workspace owner handles billing.</p>}
         {!login && <div>

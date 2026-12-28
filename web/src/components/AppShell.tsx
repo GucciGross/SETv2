@@ -15,7 +15,7 @@ import PageTrash from './PageTrash';
 import { api, ApiError } from '../lib/api';
 import { watchFolders } from '../lib/memoryFolder';
 import { canAddWorkspace } from '../lib/cloudPlans';
-import { isRunNotebook } from '../lib/utils';
+import { isRunNotebook, uuid } from '../lib/utils';
 import { useApiResource } from '../lib/useApiResource';
 import type { DatabaseList, NotebookList, SubjectList } from '../lib/notebookCatalog';
 import { Toasts } from './Toast';
@@ -261,6 +261,11 @@ export function AppShellInner() {
   const railMode = !touring && collapsed;
   const [pagesOpen, setPagesOpen] = useState(true);
   const [newSpaceOpen, setNewSpaceOpen] = useState(false);
+  const newSpaceDialog = useRef<HTMLDialogElement>(null);
+  const createAttempt = useRef<{ key: string; id: string }>();
+  useEffect(() => {
+    if (newSpaceOpen) newSpaceDialog.current?.showModal();
+  }, [newSpaceOpen]);
   const [newSpaceName, setNewSpaceName] = useState('');
   const [creatingSpace, setCreatingSpace] = useState(false);
   const [createError, setCreateError] = useState('');
@@ -272,6 +277,7 @@ export function AppShellInner() {
   const searchSpaceId = spaceId ?? currentSpaceId;
   const currentSpace = spaces.find(s => s.id === searchSpaceId);
   const role = currentSpace?.role;
+  const sponsor = currentSpace?.cloud?.plan === 'enterprise' && role === 'owner' ? currentSpace : null;
   const canEdit = searchSpaceId === currentSpaceId && (role === 'editor' || role === 'owner');
   const canWritePages = canEdit || (searchSpaceId === currentSpaceId && !!currentSpace?.permissions?.includes('pages'));
   const canTrash = canEdit || (searchSpaceId === currentSpaceId && !!currentSpace?.permissions?.includes('trash'));
@@ -359,12 +365,22 @@ export function AppShellInner() {
     setCreatingSpace(true);
     setCreateError('');
     try {
-      const { space } = await api.post('/spaces', { name: newSpaceName.trim() });
+      const name = newSpaceName.trim();
+      const key = sponsor?.id + ':' + name;
+      if (createAttempt.current?.key !== key) createAttempt.current = { key, id: uuid() };
+      const { space } = await api.post('/spaces', { name,
+        ...(sponsor && { enterpriseSpaceId: sponsor.id, requestId: createAttempt.current.id }) });
       await useApp.getState().loadSpaces();
+      createAttempt.current = undefined;
       setNewSpaceOpen(false);
       setNewSpaceName('');
       navigate(`/app/space/${space.id}`);
     } catch (error) {
+      if (sponsor) {
+        setCreateError(error instanceof ApiError && error.status < 500 ? error.message
+          : 'Couldn’t confirm the workspace. Try again with the same name.');
+        return;
+      }
       const waiting = spaces.find(s => s.cloud?.canLink || s.cloud?.checkoutPlan);
       setCreateError(currentSpace?.cloud && error instanceof ApiError && error.status === 409
         ? `Open ${waiting ? '“' + waiting.name + '”' : 'your pending workspace'} in the workspace menu and choose a plan first.`
@@ -555,11 +571,11 @@ export function AppShellInner() {
                 </select>
                 <ChevronsUpDown size={15} aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-set-dim" />
               </div>
-              <button type="button" className="set-btn-ghost grid size-9 shrink-0 place-items-center p-0 max-md:size-11"
+              {(!user?.companyAddress || sponsor) && <button type="button" className="set-btn-ghost grid size-9 shrink-0 place-items-center p-0 max-md:size-11"
                 aria-label="Create a new workspace" data-hint=""
                 onClick={() => { setMobileNav(false); setNewSpaceName(''); setCreateError(''); setNewSpaceOpen(true); }}>
                 <Plus size={17} />
-              </button>
+              </button>}
             </div>
             <div role="group" aria-label="Interface mode" className="set-modes" data-tour="mode" data-mode={shellMode}>
               {(['simple', 'studio'] as const).map(mode => (
@@ -714,6 +730,10 @@ export function AppShellInner() {
         </div>
 
         <div className={railMode ? 'px-2 pb-2' : 'px-3 pb-2'} data-tour="guide">
+          {user?.enterpriseOperator && <Link to="/enterprise" className="set-nav-link w-full text-set-dim"
+            aria-label="Enterprise accounts" data-hint={railMode ? 'Enterprise accounts' : undefined}>
+            <Layers size={17} /> {!railMode && 'Enterprise accounts'}
+          </Link>}
           <button type="button" className="set-nav-link w-full text-set-dim" aria-label="Quick guide" aria-haspopup="dialog"
             data-hint={railMode ? 'Quick guide' : undefined} data-hint-side="right"
             onClick={() => { setMobileNav(false); openGuide(); }}>
@@ -847,20 +867,25 @@ export function AppShellInner() {
 
       {/* New workspace modal */}
       {newSpaceOpen && (
-        <div className="fixed inset-0 z-[90] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => { if (!creatingSpace) setNewSpaceOpen(false); }}>
-          <div className="set-card bg-set-panel w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-lg font-bold text-set-text mb-1">New workspace</h3>
+        <dialog ref={newSpaceDialog} aria-labelledby="new-workspace-title" onKeyDown={event => event.stopPropagation()}
+          onCancel={event => { event.preventDefault(); if (!creatingSpace) setNewSpaceOpen(false); }}
+          onClick={event => { if (event.target === event.currentTarget && !creatingSpace) setNewSpaceOpen(false); }}
+          className="set-card m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto p-0 text-set-text shadow-pop backdrop:bg-black/50">
+          <div className="p-5 sm:p-6">
+            <h2 id="new-workspace-title" className="text-xl font-bold mb-1">New workspace</h2>
             <p className="text-sm text-set-dim mb-4">
-              A separate space with its own pages, members and settings — one per team, client or project.
-              {currentSpace?.cloud && (spaces.some(canAddWorkspace)
-                ? ' After creating it, you can add it to your existing Multi-workspace plan.'
-                : ' Choose a paid plan after you create it.')}
+              {sponsor ? <>Usage goes on the same invoice as <strong className="[overflow-wrap:anywhere]">{sponsor.name}</strong>. You choose who joins.</>
+                : currentSpace?.cloud ? (spaces.some(canAddWorkspace)
+                  ? 'You can add this workspace to your Multi-workspace plan after you create it.'
+                  : 'Choose a paid plan after you create this workspace.')
+                : 'This workspace has its own pages, members and settings.'}
             </p>
+            <label className="mb-1 block text-sm font-medium" htmlFor="workspace-name">Workspace name</label>
             <input
-              className="set-input mb-4"
+              className="set-input min-h-11 mb-4"
+              id="workspace-name"
               autoFocus
               disabled={creatingSpace}
-              placeholder="Workspace name (e.g. Marketing, Research Lab)"
               value={newSpaceName}
               maxLength={120}
               onChange={(e) => setNewSpaceName(e.target.value)}
@@ -876,7 +901,7 @@ export function AppShellInner() {
               <button className="set-btn-ghost min-h-11 text-sm" disabled={creatingSpace} onClick={() => setNewSpaceOpen(false)}>Cancel</button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
 
       {canEdit && recordOpen && currentSpaceId && (

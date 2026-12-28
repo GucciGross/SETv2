@@ -17,6 +17,8 @@ export interface User {
   };
   /** Server-computed from users.is_site_admin; never client-settable. */
   isSiteAdmin?: boolean;
+  enterpriseOperator?: boolean;
+  companyAddress?: boolean;
 }
 export type CloudPlanId = 'team' | 'multi';
 export interface CloudSubscription {
@@ -28,6 +30,7 @@ export interface CloudSubscription {
   hasCustomer: boolean;
   checkoutEnabled: boolean;
   plan: CloudPlanId | 'enterprise' | null;
+  companyUrl?: string | null;
   checkoutPlan: CloudPlanId | null;
   covered: boolean;
   billingSpaceId?: string;

@@ -359,6 +359,9 @@ export function CloudBilling({ spaceId }: { spaceId: string }) {
   if (space.cloud.plan === 'enterprise') return <section className="mb-7">
     <h3 className="set-display text-xl font-semibold">Enterprise</h3>
     <p className="mt-2 text-sm text-set-dim">Your organization receives an invoice for usage, including managed AI.</p>
+    {space.cloud.companyUrl && <a className="mt-1 inline-flex min-h-11 items-center break-all text-sm underline underline-offset-4" href={space.cloud.companyUrl}>
+      {space.cloud.companyUrl.replace('https://', '')}
+    </a>}
   </section>;
   return (
     <section className="cloud-billing mb-7">
@@ -369,6 +372,7 @@ export function CloudBilling({ spaceId }: { spaceId: string }) {
 }
 
 export function WorkspaceAccess({ space, cloud }: Props) {
+  const operator = useApp(s => s.user?.enterpriseOperator);
   const spaces = useApp(s => s.spaces);
   const logout = useApp(s => s.logout);
   const others = spaces.filter(s => s.id !== space.id).sort((a, b) => Number(!!b.cloud?.active) - Number(!!a.cloud?.active));
@@ -378,6 +382,7 @@ export function WorkspaceAccess({ space, cloud }: Props) {
       <h1 className="set-display mb-3 text-balance text-center text-[clamp(2rem,10vw,2.6rem)]">Workspace subscription required</h1>
       <p className="text-center text-base font-semibold [overflow-wrap:anywhere]">{space.name}</p>
       <SubscriptionControls space={space} cloud={cloud} />
+      {operator && <Link className="set-btn mt-5 flex min-h-11 items-center justify-center" to="/enterprise">Enterprise accounts</Link>}
       {!!others.length && <nav aria-label="Switch workspace" className="mt-7 border-t border-set-border pt-5">
         <h2 className="mb-2 text-sm font-semibold">Switch workspace</h2>
         {others.map(other => (

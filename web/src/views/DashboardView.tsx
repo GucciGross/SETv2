@@ -417,7 +417,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
         </div>
         <div className="mt-7 flex flex-wrap items-baseline gap-2 [&>div]:mb-0">
           <Intelligence spaceId={spaceId} />
-          <ConnectDevices spaceId={spaceId} workspace={space?.name || 'this workspace'} />
+          {space && !space.cloud && <ConnectDevices spaceId={spaceId} workspace={space.name} />}
         </div>
         <details className="group mt-6 border-y border-set-border"
           onToggle={event => setActivityOpen(event.currentTarget.open)}>
