@@ -1,8 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { DatabaseSync } = require('node:sqlite');
 const { randomUUID } = require('node:crypto');
-const { load, calendar, agenda } = require('./harness.cjs');
+const { load, calendar, agenda, offlineClient } = require('./harness.cjs');
 const account = () => ({ origin: 'https://workspace.example.test', userId: 'reader', token: 'synthetic' });
 const page = () => ({ id: 'source', space_id: 'desk', history_id: 'one', revision: 'text', activeReleaseId: 'first', markdown: 'Before' });
 const task = {
@@ -11,16 +10,7 @@ const task = {
   lessons: [{ pageId: 'source', title: 'Handoff', markdown: 'Sign the checklist.' }],
 };
 
-// Execute the app's migrations and statements in Node SQLite. The stand-in
-// for the native keyring is process local. Device encryption needs native QA.
 function fixture(callback) {
-  const sql = new DatabaseSync(':memory:');
-  const db = {
-    execAsync: async query => sql.exec(query),
-    runAsync: async (q, ...args) => sql.prepare(q).run(...args),
-    getAllAsync: async (q, ...args) => sql.prepare(q).all(...args),
-    getFirstAsync: async (q, ...args) => q === 'PRAGMA cipher_version' ? {} : sql.prepare(q).get(...args),
-  };
   const calls = [];
   const session = {
     async request(s, path, body, method = body ? 'POST' : 'GET') {
@@ -28,10 +18,7 @@ function fixture(callback) {
       return callback(path, body, method, s);
     },
   };
-  const offline = load('../offline.ts', {
-    './session': session, './demo': { go: false }, 'expo-sqlite': { openDatabaseAsync: async () => db },
-    'expo-crypto': { randomUUID }, 'expo-secure-store': { getItemAsync: async () => '0'.repeat(64) },
-  });
+  const { sql, offline } = offlineClient(session);
   const learning = load('../learning.ts', {
     '../web/src/lib/homeAgenda': agenda, '../web/src/lib/learningCalendar': calendar,
     './session': session, './offline': offline, './reading': load('../reading.ts', {}),

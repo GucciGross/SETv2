@@ -1,7 +1,7 @@
 // Synthetic invitations, procedure approvals and acknowledgements. Loopback disposable stacks only.
 const assert = require('node:assert/strict');
 const { randomUUID, randomBytes } = require('node:crypto');
-const { load, calendar, agenda } = require('./test/harness.cjs');
+const { load, calendar, agenda, offlineClient } = require('./test/harness.cjs');
 
 const port = process.env.SET_TEST_PORT;
 if (process.env.SET_DISPOSABLE_TEST !== '1' || !/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535)
@@ -60,6 +60,60 @@ async function checkUploads(prefix, owner, reader) {
   const literal = (await (await send(owner, 'proof%20.txt', randomUUID(), false)).json()).files[0];
   assert.equal(literal.name, 'proof%20.txt');
   assert.equal((await request(owner, prefix + '/files')).files.length, 2);
+}
+
+async function checkDraftRetries(space, owner, reader) {
+  const editor = { ...owner, origin, userId: owner.user.id };
+  const writes = [];
+  const committed = new Set();
+  const { sql, offline } = offlineClient({
+    async request(user, path, body, method) {
+      const result = await request(user, path, body, method);
+      if (body) {
+        // Lose the first reply only after the real server commits each write.
+        writes.push(result);
+        if (!committed.has(body.requestId)) {
+          committed.add(body.requestId);
+          throw new TypeError('Reply lost');
+        }
+      }
+      return result;
+    },
+  });
+  try {
+    const title = 'Equipment list';
+    const capture = '/spaces/' + space + '/capture';
+    const note = await offline.enqueue(editor, space, title, 'Two maps');
+    const sync = key => offline.syncDraft(editor, space, key);
+    assert.equal((await sync(note)).blocked, 0);
+    assert.equal(await sync(note), undefined);
+    const id = writes[0].page_id;
+    assert.equal(writes[0].created, true);
+    assert.deepEqual(writes[1], { page_id: id, created: false });
+    await assert.rejects(request(reader, capture, { requestId: randomUUID(), title, markdown: 'Denied' }), { status: 403 });
+    const path = '/pages/' + id;
+    const read = async () => (await request(owner, path)).page;
+    const original = await read();
+    const edit = (page, text) => offline.queueEdit(editor, space, id, title, text, offline.editBase(page));
+    const saved = await edit(original, 'Three maps');
+    assert.equal((await sync(saved)).blocked, 0);
+    const updated = await read();
+    assert.equal(updated.markdown, 'Three maps');
+    assert.notEqual(updated.history_id, original.history_id);
+    assert.equal(await sync(saved), undefined);
+    assert.equal((await read()).history_id, updated.history_id);
+
+    const conflict = await edit(updated, 'Four maps');
+    await request(owner, path, { revision: updated.revision, markdown: 'Five maps' }, 'PATCH');
+    assert.equal((await sync(conflict)).blocked, 1);
+    assert.equal((await sync(conflict)).markdown, 'Four maps');
+    assert.equal((await read()).markdown, 'Five maps');
+    assert.equal(writes.length, 4);
+    assert.deepEqual([...committed], [note, saved]);
+    console.log('PASS Mobile retries kept one page and one edit. Viewer writes denied. Stale draft preserved.');
+  } finally {
+    sql.close();
+  }
 }
 
 async function checkLiveLesson(prefix, owner, learner, paired) {
@@ -122,6 +176,7 @@ async function run() {
   await request(owner, prefix + '/settings', { settings: { surfaces: { paths: true } } }, 'PATCH');
   await request(owner, prefix + '/invite', { email: reader.user.email, role: 'viewer' });
   await checkUploads(prefix, owner, reader);
+  await checkDraftRetries(space.id, owner, reader);
   const doc = await request(owner, '/v1' + prefix + '/documents', { title: 'Cart choice', markdown: 'Check the cart.' });
   const { path } = await request(owner, prefix + '/paths', { title: 'Returns', items: [{ pageId: doc.id }] });
   const route = '/paths/' + path.id + '/procedure';
