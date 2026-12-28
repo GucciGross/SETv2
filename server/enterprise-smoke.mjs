@@ -41,7 +41,8 @@ await app.register(async api => {
 }, { prefix: '/api' });
 
 async function api(token, url, payload, status = 200, address = host) {
-  const res = await app.inject({ method: payload ? 'POST' : 'GET', url: '/api' + url, payload,
+  // Earlier suites use loopback for their reset tests in the same database.
+  const res = await app.inject({ method: payload ? 'POST' : 'GET', url: '/api' + url, payload, remoteAddress: '192.0.2.37',
     headers: { host: address, ...(token && { authorization: 'Bearer ' + token }) } });
   assert.equal(res.statusCode, status, url.split('?')[0] + ' expected ' + status + ', got ' + res.statusCode +
     (res.statusCode > 399 ? ' ' + res.json().message : ''));
@@ -77,6 +78,8 @@ try {
   assert.equal(results[1].account.spaceId, account.spaceId);
   assert.equal(account.url, 'https://' + address);
   assert.equal(mail.length, 0);
+  const malformed = { ...create, invoiceRef: 'x'.repeat(81) };
+  assert.equal((await api(op, root, malformed, 400)).field, 'invoiceRef');
   await api(op, root, { ...create, name: 'Changed' }, 409);
   await api(op, root, { ...create, requestId: randomUUID() }, 409);
   assert.equal((await api(op, '/spaces')).spaces.length, 0);
@@ -104,7 +107,7 @@ try {
   const viewer = await activate(email, address);
   await api(viewer, '/spaces', { ...add, requestId: randomUUID() }, 403, address);
   assert.equal((await api(viewer, '/spaces')).spaces.length, 1);
-  const other = { ...create, name: 'Second', requestId: randomUUID(), slug: slug + '-other' };
+  const other = { ...create, name: 'Second', invoiceRef: 'PO #151 ' + slug, requestId: randomUUID(), slug: slug + '-other' };
   const { account: second } = await api(op, root, other);
   const secondHost = new URL(second.url).host;
   await api(owner, primary + '/members', undefined, 404, secondHost);

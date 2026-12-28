@@ -801,7 +801,7 @@ function ProviderUsage({ spaceId, owner }: { spaceId: string; owner: boolean }) 
   return (
       <div className="set-card p-4 mb-4">
         <div className="flex flex-wrap items-center gap-2 mb-2">
-          <h3 className="flex items-center gap-2 font-semibold"><Gauge size={16} /> Usage &amp; spend</h3>
+          <h3 className="flex items-center gap-2 font-semibold"><Gauge size={16} /> Managed AI usage</h3>
           <span className="text-xs text-set-dim">{usage.month}</span>
           <span className="ml-auto text-xs text-set-dim">{monthTokens.toLocaleString()} tokens{monthCost > 0 ? ` · $${monthCost.toFixed(2)}` : ''} this month</span>
         </div>
@@ -820,7 +820,7 @@ function ProviderUsage({ spaceId, owner }: { spaceId: string; owner: boolean }) 
             ))}
           </div>
         ) : (
-          <p className="text-xs text-set-dim mb-3">No metered SET Cloud usage this month.</p>
+          <p className="text-sm text-set-dim mb-3">No confirmed managed AI requests this month.</p>
         )}
         {owner && <form className="flex flex-wrap items-end gap-3" onChange={() => setResult(undefined)}
           onSubmit={event => { event.preventDefault(); void saveCaps(new FormData(event.currentTarget)); }}>

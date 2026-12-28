@@ -22,6 +22,10 @@ function Provision({ domain, onSave, onCancel }: { domain: string; onSave: (acco
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const request = useRef<string>();
+  const invalid = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (!busy && error) invalid.current?.focus();
+  }, [busy, error]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -39,7 +43,7 @@ function Provision({ domain, onSave, onCancel }: { domain: string; onSave: (acco
       onSave(saved.account, saved.replayed);
     } catch (err) {
       setError(message(err, 'Couldn’t confirm account setup. Try again without changing the details.'));
-      if (err instanceof ApiError && err.field) (form.elements.namedItem(err.field) as HTMLInputElement | null)?.focus();
+      invalid.current = err instanceof ApiError && err.field ? form.elements.namedItem(err.field) as HTMLInputElement | null : null;
     } finally {
       setBusy(false);
     }
@@ -107,7 +111,7 @@ function Account({ account, mail, notice }: { account: Company; mail: boolean; n
     }
   }
   return <>
-    {notice && <p role="status" className="mb-2 text-sm font-medium text-set-ok">{notice}</p>}
+    {notice && !sent && <p role="status" className="mb-2 text-sm font-medium text-set-ok">{notice}</p>}
     <h2 ref={heading} tabIndex={-1} className="set-display text-3xl outline-none [overflow-wrap:anywhere] max-md:sr-only">{account.name}</h2>
     {account.url && <div className="flex min-w-0 items-center gap-2 text-sm">
       <a className="inline-flex min-h-11 min-w-0 items-center font-medium underline decoration-set-dim/50 underline-offset-4 hover:decoration-set-accent"
@@ -145,6 +149,7 @@ export default function EnterpriseAccounts() {
   const accounts = directory.data?.accounts ?? [];
   const current = accounts.find(a => a.id === selected) || accounts[0];
   const filtered = accounts.filter(a => [a.name, a.slug, a.invoiceRef, a.ownerEmail].some(v => v?.toLowerCase().includes(search.trim().toLowerCase())));
+  const visible = current && filtered.some(a => a.id === current.id);
   function choose(id: string) {
     setSelected(id);
     setNotice('');
@@ -154,7 +159,7 @@ export default function EnterpriseAccounts() {
     directory.update(data => ({ ...data, accounts: [account, ...data.accounts.filter(a => a.id !== account.id)] }));
     choose(account.id);
     setSearch('');
-    setNotice(replayed ? 'Account already created.' : 'Account created. No email sent.');
+    setNotice(replayed ? 'Account already created.' : 'Account created.');
   }
   return <div className="min-h-screen bg-set-bg text-set-text">
     <header className="border-b border-set-border">
@@ -180,15 +185,20 @@ export default function EnterpriseAccounts() {
         <Provision domain={directory.data.domain} onSave={saved} onCancel={current ? () => setAdding(false) : undefined} />
       </div> : <div className="grid gap-3 border-t border-set-border pt-5 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-12 md:pt-6">
         <nav aria-label="Companies" className="min-w-0">
-          <select className="set-input min-h-11 md:hidden" aria-label="Company" value={current.id} onChange={e => choose(e.target.value)}>
-            {accounts.map(a => <option value={a.id} key={a.id}>{a.name}</option>)}
-          </select>
+          {accounts.length > 5 && <label className="relative mb-3 block">
+            <Search size={16} aria-hidden className="absolute left-3 top-3.5 text-set-dim" />
+            <input type="search" aria-label="Find a company" placeholder="Find a company" className="set-input min-h-11 pl-9"
+              value={search} onChange={e => setSearch(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && filtered.length === 1) choose(filtered[0].id);
+              }} />
+          </label>}
+          {filtered.length ? <select className="set-input min-h-11 md:hidden" aria-label="Company" value={visible ? current.id : ''}
+            onChange={e => choose(e.target.value)}>
+            {!visible && <option value="" disabled>Choose a company</option>}
+            {filtered.map(a => <option value={a.id} key={a.id}>{a.name} · {a.invoiceRef}</option>)}
+          </select> : <p role="status" className="my-3 text-sm text-set-dim">No matching companies.</p>}
           <div className="hidden md:block">
-            {accounts.length > 5 && <label className="relative mb-3 block">
-              <Search size={16} aria-hidden className="absolute left-3 top-3.5 text-set-dim" />
-              <input type="search" aria-label="Find a company" placeholder="Find a company" className="set-input min-h-11 pl-9" value={search} onChange={e => setSearch(e.target.value)} />
-            </label>}
-            {!filtered.length && <p role="status" className="my-3 text-sm text-set-dim">No matching companies.</p>}
             {filtered.map(a => <button className="mb-1 block w-full rounded-lg px-3 py-3 text-left text-sm hover:bg-set-panel2 aria-[current=true]:bg-set-panel2"
               key={a.id} aria-current={current.id === a.id} onClick={() => choose(a.id)}>
               <span className="block truncate font-semibold">{a.name}</span>
@@ -196,7 +206,7 @@ export default function EnterpriseAccounts() {
             </button>)}
           </div>
         </nav>
-        <section className="min-w-0"><Account key={current.id} account={current} notice={notice} mail={directory.data.mail} /></section>
+        {visible && <section className="min-w-0"><Account key={current.id} account={current} notice={notice} mail={directory.data.mail} /></section>}
       </div>)}
     </main>
   </div>;

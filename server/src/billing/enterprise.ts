@@ -19,7 +19,7 @@ import { withCloudStatus } from './subscriptions.js';
 const name = z.string().trim().min(1).max(120).regex(/^[^\p{Cc}]+$/u);
 const provision = z.object({
   requestId: id, name, slug: z.string().trim().toLowerCase().refine(s => validCompanySlug(s)),
-  invoiceRef: z.string().trim().regex(/^[a-z0-9][a-z0-9 ._/-]{0,79}$/i).optional(),
+  invoiceRef: z.string().trim().min(1).max(80).regex(/^[^\p{Cc}]+$/u).optional(),
   ownerEmail: z.string().trim().email().max(254).toLowerCase(), spaceId: id.optional(),
 }).strict();
 
@@ -97,9 +97,14 @@ export async function enterpriseRoutes(app: FastifyInstance) {
     const parsed = provision.safeParse(req.body);
     if (!parsed.success) {
       const field = parsed.error.issues[0].path[0];
-      return reply.code(400).send({ field, error: field === 'slug'
-        ? 'Choose an available address of 3 to 40 letters, numbers or hyphens. Start with a letter and end with a letter or number.'
-        : 'Check the company name, owner email, invoice reference and workspace ID.' });
+      const errors: Record<string, string> = {
+        slug: 'Choose a non-reserved address of 3 to 40 letters, numbers or hyphens. Start with a letter and end with a letter or number.',
+        name: 'Enter a company name of up to 120 characters.',
+        invoiceRef: 'Use up to 80 characters on a single line for the invoice reference.',
+        spaceId: 'Enter the workspace UUID from its SET address.',
+        ownerEmail: 'Enter the primary owner’s full email address.',
+      };
+      return reply.code(400).send({ field, error: errors[field] || 'Check the account details and try again.' });
     }
     try {
       const result = await tx(db => assignAccount(db, req.user!.id, parsed.data));
