@@ -12,6 +12,8 @@ A solo user can save a document, let Hermes improve it and ask Codex for the lat
 
 ## Current implementation
 
+For daily work, follow the [company knowledge guide](COMPANY_KNOWLEDGE.md). It covers storage, tags, recordings, SOP review, training and agent handoffs.
+
 ### Agent access and review
 
 Members can find their own installations in **Connections → My access**. For workspace controls, open **Connections → Manage → Workspace agents**. Each OAuth authorization has its own installation ID, even for the same registered client, sponsor and workspace. Copy the ID beside the client name or read it from the token response as `installation_id`. Refresh rotates the credential once and preserves the ID. The named installation can also carry a short-lived [Content API](CONTENT_API.md) grant. Human administrators can label installations, limit tools, require review, pause and resume, or permanently revoke one installation. Revocation retires its credentials and collection grants. Prior history stays attributed. A new authorization starts separately and needs its own collection permissions.

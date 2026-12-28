@@ -1,5 +1,7 @@
 # Connecting an MCP client
 
+For several agents in one workspace, [connect each separately and hand off work](COMPANY_KNOWLEDGE.md#hand-off-follow-up-work). See [company knowledge actions](WORKSPACE_ACTIONS.md#company-knowledge-actions) for setup, voice memos, tags and SOP review.
+
 For a background agent that runs on your SET server, [connect the SET agent](#automatic-pickup). To run work in a separate app, open **Connections → Agents → Connect an MCP app**. Choose where you want the answer.
 
 | Goal | First task | Choose at sign-in |

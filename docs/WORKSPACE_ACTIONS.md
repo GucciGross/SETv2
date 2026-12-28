@@ -25,6 +25,21 @@ For actions that need a person's decision, use `review_workspace_action` with an
 
 For shared files, `upload_workspace_file` takes `name` and standard `base64`. Check `list_workspace_files` before retrying because each successful upload creates another attachment. With a returned `fileId`, use `read_workspace_file` to get base64 and SHA-256 or `extract_workspace_file` to get text suitable for a page draft. Both require a completed file in the authorized workspace. The tool limit is 10 MiB. For an author's **private** file, use `extract_draft_file` directly to avoid creating a shared attachment.
 
+## Company knowledge actions
+
+See the [company knowledge workflow](COMPANY_KNOWLEDGE.md) and [recording examples](VOICE_MEMOS.md). These actions publish `outputSchema` as well as `inputSchema`. Validate the HTTP `result` or the successful MCP `result.structuredContent` against that schema. Older actions may omit it. The [tool index](../web/public/SET-AGENT.md#tool-index) lists required inputs for all actions.
+
+| Action | What to check before continuing |
+| --- | --- |
+| `setup_workspace` | A preview has `applied: false` and `ready`. A successful apply has `applied: true`, `repeated`, links and an optional private course `reviewUrl`. |
+| `list_workspace_agents` | Select a recipient by `id`, `sponsor` and `channels`. A grant does not establish a live connection. |
+| `find_tagged_knowledge` | Without a tag, read `tags` and counts. With a tag, read `items` and verify approvals and sources. Follow `nextOffset`. |
+| `set_knowledge_tags` | Supply current tags as `expected`. Use the returned normalized `tags` and `changed`. Refresh on conflict. |
+| `list_sops` | Verify the lesson’s `releaseId`, `pageId` and `workingCopy`. Follow `nextOffset`. |
+| `prepare_sop_update` | `needs_review` means the suggestion is saved. Use `reviewUrl` for the decision in SET. |
+| `preview_voice_memo` | Check `skipped`, `correctionLine` and each task’s `line`. Leave unavailable actions as tasks. Never run a `reviewOnly` suggestion automatically. |
+| `import_voice_memo` | Verify `sourceId`, optional checklist `pageId`, `taskCount`, `repeated` and each action receipt. A `needs_review` receipt still requires a person. |
+
 ## Recall workspace memory
 
 Use `recall_memory` with MCP `mcp:read` or give an HTTP client a `tools:call` grant naming `recall_memory`. For example, send this body to `POST /api/v1/spaces/{spaceId}/tools/recall_memory`.

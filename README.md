@@ -2,7 +2,7 @@
 
 SET is an open-source workspace for shared knowledge and learning. Organize notes in notebooks, collaborate on documents, and turn your materials into learning paths and quizzes.
 
-See the [shared knowledge roadmap and setup notes](docs/SHARED_KNOWLEDGE.md) for team administration, Slack sign-in and optional self-hosted Firecrawl with SearXNG.
+Follow the [company knowledge guide](docs/COMPANY_KNOWLEDGE.md) to tag sources, [bring in Plaud and voice memos](docs/VOICE_MEMOS.md), review SOP changes and hand work to connected agents. See the [shared knowledge setup notes](docs/SHARED_KNOWLEDGE.md) for team administration, Slack sign-in and optional self-hosted Firecrawl with SearXNG.
 
 **SET Community** is free to self-host, including on your own public server. The quick start needs no billing account. **SET Cloud** uses the same source with a managed deployment. Team covers one workspace. The optional Multi-workspace plan covers up to five workspaces by default, each with separate members and content. Both plans include invited members. Operators can also provision [enterprise accounts](docs/ENTERPRISE.md) with company addresses and separate invoicing. See the [Cloud launch checklist](docs/CLOUD_LAUNCH.md) for setup and release checks.
 

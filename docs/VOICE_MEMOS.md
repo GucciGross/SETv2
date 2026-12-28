@@ -52,6 +52,8 @@ node examples/content/voice-memo.mjs --origin https://set.example.org --space SP
 
 ## Connect an agent
 
+Open [My Tasks](COMPANY_KNOWLEDGE.md#turn-a-memo-into-a-change) as the importing editor to return to an active private draft or suggestion. The shared checklist stays visible to the workspace. Read the [HTTP and MCP result contracts](WORKSPACE_ACTIONS.md#company-knowledge-actions) before marking an action complete.
+
 The [Plaud MCP server](https://docs.plaud.ai/plaud-mcp-cli/mcp) and SET are separate connections. Authorize each in its own interface. Use `get_transcript` for the selected recording. Pass the text to `preview_voice_memo`. Review `tasks[].text`, `line`, `action.kind`, `action.available` and `skipped`. The preview itself does not execute instructions.
 
 Call `import_voice_memo` through MCP or `POST /api/v1/spaces/{spaceId}/tools/import_voice_memo`. HTTP wraps the following object in `{"arguments": ...}`.
