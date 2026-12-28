@@ -14,20 +14,26 @@ import { delegatedUser } from '../lib/delegation.js';
 import { isCloud } from '../lib/cloud-access.js';
 import { previewEnabled, CLOUD_NOT_READY } from './preview.js';
 import { mascotInput } from './mascot.js';
+import { currentCompany } from '../billing/enterpriseHost.js';
+import { enterpriseOperator } from '../billing/enterpriseAccess.js';
 
 const newPassword = z.string().min(8).max(200).refine(p => Buffer.byteLength(p) <= 72,
   'Use at least 8 characters and at most 72 UTF-8 bytes.');
 
-export async function sendReset(user: { id: string; email: string }) {
+export async function sendReset(user: { id: string; email: string }, companyUrl?: string | null) {
   if (!config.smtp.host && !config.forwardEmail.apiKey) return false;
   const token = crypto.randomBytes(32).toString('hex');
   const hash = crypto.createHash('sha256').update(token).digest('hex');
   await q(`INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '1 hour')`, [user.id, hash]);
-  const link = `${config.appUrl.replace(/\/+$/, '')}/reset?token=${token}`;
+  const link = `${companyUrl || config.appUrl.replace(/\/+$/, '')}/reset?token=${token}`;
+  const title = companyUrl ? 'Set up your SET password' : 'Reset your password';
+  const message = companyUrl
+    ? 'Your workspace is ready. This link expires in 1 hour. If you already have a SET password, sign in with it and ignore this link.'
+    : 'A reset was requested for your SET account. This link expires in 1 hour. Ignore this email to keep your current password.';
   const { sent } = await sendMail({
-    to: user.email, subject: 'SET password reset',
-    text: `Reset your SET password:\n\n${link}\n\nThis link expires in 1 hour.`,
-    html: htmlEmail('Reset your password', 'A reset was requested for your SET account. This link expires in 1 hour. Ignore this email to keep your current password.', { label: 'Choose a new password', url: link }),
+    to: user.email, subject: companyUrl ? title : 'SET password reset',
+    text: companyUrl ? `${message}\n\n${link}` : `Reset your SET password:\n\n${link}\n\nThis link expires in 1 hour.`,
+    html: htmlEmail(title, message, { label: 'Choose a new password', url: link }),
   });
   return sent;
 }
@@ -63,7 +69,7 @@ async function createPersonalSpace(userId: string, name: string, database: Pick<
 export async function authRoutes(app: FastifyInstance) {
   app.post('/auth/register', async (req, reply) => {
     if (previewEnabled()) return reply.code(403).send({ error: CLOUD_NOT_READY });
-    if (!config.registrationOpen) return reply.code(403).send({ error: 'Registration is closed on this server' });
+    if (!config.registrationOpen || currentCompany()) return reply.code(403).send({ error: 'Registration is closed on this server' });
     if (await authRateLimited(req.routeOptions.url ?? 'unknown', req.ip)) return reply.code(429).send({ error: 'Too many attempts — try again in a minute' });
     const parsed = (isCloud() ? cloudRegistration : communityRegistration).safeParse(req.body);
     if (!parsed.success) {
@@ -224,7 +230,8 @@ export async function authRoutes(app: FastifyInstance) {
     const user = await requireUser(req, reply);
     if (!user) return;
     const full = await one<{ mascot: any; onboarding: any; is_site_admin: boolean }>(`SELECT mascot, onboarding - 'starterPages' AS onboarding, is_site_admin FROM users WHERE id = $1`, [user.id]);
-    return { user: { ...user, mascot: full?.mascot ?? null, onboarding: full?.onboarding ?? {}, isSiteAdmin: !!full?.is_site_admin } };
+    return { user: { ...user, mascot: full?.mascot ?? null, onboarding: full?.onboarding ?? {}, isSiteAdmin: !!full?.is_site_admin,
+      ...(enterpriseOperator(req, user.id) && { enterpriseOperator: true }), ...(currentCompany() && { companyAddress: true }) } };
   });
 
   /** Delete the account and solely owned spaces; retain shared content. */

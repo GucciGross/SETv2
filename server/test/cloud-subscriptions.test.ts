@@ -106,4 +106,15 @@ test('Cloud fails closed with partial billing or open signup without mail', () =
   assert.throws(() => validatePublicDeployment({ ...env, REGISTRATION_OPEN: '1' }), /Stripe/);
   assert.throws(() => validatePublicDeployment({ ...paid, REGISTRATION_OPEN: '1' }), /email/);
   validatePublicDeployment({ ...paid, REGISTRATION_OPEN: '1', SMTP_HOST: 'example.invalid' });
+  const enterprise = { ...env, SET_ENTERPRISE_DOMAIN: 'example.test', SET_ENTERPRISE_OPERATOR_IDS: '22222222-2222-4222-8222-222222222222',
+    GATEWAY_ENABLED: '1', GATEWAY_URL: 'http://gateway', GATEWAY_CHAT_MODEL: 'example' };
+  validatePublicDeployment(enterprise);
+  assert.throws(() => validatePublicDeployment({ ...enterprise, SET_ENTERPRISE_OPERATOR_IDS: '' }), /Stripe/);
+  assert.throws(() => validatePublicDeployment({ ...enterprise, REGISTRATION_OPEN: '1' }), /Stripe/);
+  assert.throws(() => validatePublicDeployment({ ...enterprise, STRIPE_SECRET_KEY: 'sk_test_fixture' }), /Stripe/);
+  assert.throws(() => validatePublicDeployment({ ...enterprise, SET_ENTERPRISE_OPERATOR_IDS: '*' }), /UUID/);
+  for (const domain of ['', '*', 'www.example/path', 'https://set.example', 'relay.example']) {
+    assert.throws(() => validatePublicDeployment({ ...enterprise, SET_ENTERPRISE_DOMAIN: domain, SET_RELAY_DOMAIN: 'relay.example' }),
+      /SET_ENTERPRISE_DOMAIN/);
+  }
 });

@@ -7,6 +7,8 @@ import { signInviteToken } from '../lib/tokens.js';
 import { recordActivity } from '../team/activity.js';
 import { previewEnabled } from '../auth/preview.js';
 import { createPersonalSpace } from '../auth/routes.js';
+import { isCloud } from '../lib/cloud-access.js';
+import { companyUrl } from '../billing/enterpriseConfig.js';
 
 /**
  * Shared invite path (HTTP routes + MCP tool): existing users join a space
@@ -62,7 +64,9 @@ export async function inviteOne(spaceId: string, inviter: Inviter, email: string
   }
   const space = await one<{ name: string }>(`SELECT name FROM spaces WHERE id = $1`, [spaceId]);
   const spaceName = space?.name ?? 'a workspace';
-  if (previewEnabled()) return provisionNewMember(spaceId, inviter, email, role, spaceName);
+  const company = isCloud() && await one(`SELECT e.slug FROM enterprise_accounts e
+    JOIN cloud_subscriptions b ON e.id=b.enterprise_id WHERE b.space_id=$1`, [spaceId]);
+  if (company || previewEnabled()) return provisionNewMember(spaceId, inviter, email, role, spaceName, company?.slug);
   const link = `${config.appUrl}/join?token=${signInviteToken({ spaceId, email, role })}`;
   const text = `${inviter.name} invited you to collaborate in "${spaceName}" on SET — the Strategic Enablement Toolkit.\n\nAccept the invite:\n\n${link}\n\nThe link expires in 7 days. If you don't have an account yet, you can create one with this email address (${email}) when you open it.`;
   const { sent } = await sendMail({
@@ -84,7 +88,8 @@ async function provisionNewMember(
   inviter: Inviter,
   email: string,
   role: 'editor' | 'viewer',
-  spaceName: string
+  spaceName: string,
+  companySlug?: string
 ): Promise<InviteOutcome> {
   const name = email.split('@')[0];
   // The initial password exists only as a bcrypt hash; nobody ever sees it.
@@ -102,7 +107,7 @@ async function provisionNewMember(
       [email, name, passwordHash])).rows[0];
     if (!user) throw new Error('Invite provisioning failed');
     userId = user.id;
-    await createPersonalSpace(userId, name, client);
+    if (!companySlug) await createPersonalSpace(userId, name, client);
     await client.query(`INSERT INTO memberships (user_id, space_id, role) VALUES ($1, $2, $3)`, [userId, spaceId, role]);
     await client.query(
       `INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '24 hours')`,
@@ -111,13 +116,14 @@ async function provisionNewMember(
   } catch (error) { await client.query('ROLLBACK'); throw error; }
   finally { client.release(); }
   void recordActivity(spaceId, inviter.id, 'member_joined', { email, role, via: 'site_admin_provision' });
-  const emailed = await sendSetupEmail(email, inviter.name, spaceName, setupToken);
+  const emailed = await sendSetupEmail(email, inviter.name, spaceName, setupToken, companySlug);
   return { email, result: 'provisioned', emailed };
 }
 
 /** One-time expiring set-password link via the existing password_resets flow. Raw tokens go only into the email. */
-async function sendSetupEmail(email: string, inviterName: string, spaceName: string, token: string): Promise<boolean> {
-  const link = `${config.appUrl.replace(/\/+$/, '')}/reset?token=${token}`;
+async function sendSetupEmail(email: string, inviterName: string, spaceName: string, token: string, companySlug?: string): Promise<boolean> {
+  const base = (companySlug && companyUrl(companySlug)) || config.appUrl.replace(/\/+$/, '');
+  const link = `${base}/reset?token=${token}`;
   const { sent } = await sendMail({
     to: email,
     subject: `${inviterName} invited you to "${spaceName}" on SET`,

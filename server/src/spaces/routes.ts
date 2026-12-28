@@ -18,6 +18,8 @@ import { verifyInviteToken } from '../lib/tokens.js';
 import { inviteOne, inviteBulk, SiteAdminRequiredError } from './invite.js';
 import { withCloudStatus } from '../billing/subscriptions.js';
 import { isCloud, spaceActive } from '../lib/cloud-access.js';
+import { currentCompany } from '../billing/enterpriseHost.js';
+import { companyWorkspace } from '../billing/enterprise.js';
 
 export async function spaceRoutes(app: FastifyInstance) {
 
@@ -40,7 +42,8 @@ export async function spaceRoutes(app: FastifyInstance) {
       [user.id, !delegatedUser(req) && presentedSession(req)?.userId === user.id]
     );
     reply.header('Cache-Control', 'no-store');
-    const spaces = rows.map(row => {
+    const company = currentCompany();
+    const spaces = rows.filter(row => !company || company.spaces.includes(row.id)).map(row => {
       const { custom_roles, overrides, roles, defaults, private_bot, ...space } = row;
       return { ...space, ...(private_bot && { personalBot: private_bot }), permissions: effectivePermissions(row),
         roleNames: (roles ?? []).filter((r: { id: string }) => custom_roles.includes(r.id))
@@ -79,13 +82,14 @@ export async function spaceRoutes(app: FastifyInstance) {
   app.post('/spaces', async (req, reply) => {
     const user = await requireUser(req, reply);
     if (!user) return;
+    if (currentCompany() || (req.body as any)?.enterpriseSpaceId !== undefined) return companyWorkspace(req, reply, user.id);
     const body = z.object({ name: z.string().min(1).max(120), icon: z.string().optional() }).parse(req.body);
     const space = await one(`WITH created AS (
         INSERT INTO spaces (name, kind, icon, owner_id)
         SELECT $1, 'team', $2, $3 WHERE NOT $4 OR NOT EXISTS (
           SELECT 1 FROM spaces s WHERE s.owner_id=$3
           AND NOT EXISTS (SELECT 1 FROM cloud_subscriptions b WHERE b.space_id=s.id
-            AND (b.subscription_id IS NOT NULL OR b.billing_space_id IS NOT NULL))
+            AND (b.subscription_id IS NOT NULL OR b.billing_space_id IS NOT NULL OR b.enterprise_id IS NOT NULL))
         ) RETURNING *
       ), owner AS (
         INSERT INTO memberships (user_id, space_id, role) SELECT owner_id,id,'owner' FROM created RETURNING role

@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { FastifyRequest } from 'fastify';
 import type { JwtUser } from './tokens.js';
+import { currentCompany } from '../billing/enterpriseHost.js';
 
 // Only internal dispatch of a named, allowlisted operation can establish this
 // context. It is never serialized, passed in a header or minted as a login.
@@ -31,5 +32,6 @@ export function hasPhoneIntelligence(req:FastifyRequest){
 // Check the resource's actual workspace even if the author owns both.
 export function withinGrant(userId: string, spaceId: string) {
   const call = current.getStore();
-  return !call || (call.user.id === userId && call.spaceId === spaceId);
+  const company = currentCompany();
+  return (!company || company.spaces.includes(spaceId)) && (!call || (call.user.id === userId && call.spaceId === spaceId));
 }

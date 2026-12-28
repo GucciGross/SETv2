@@ -9,12 +9,14 @@ import { delegatedUser } from '../lib/delegation.js';
 import { mcpActor } from '../mcp/actor.js';
 import { requireSpace } from '../lib/http.js';
 import { createPersonalSpace } from './routes.js';
+import { currentCompany } from '../billing/enterpriseHost.js';
 import { authRateLimited } from './rate-limit.js';
 import { presentedSession, sessionActive, readSession, type SessionIdentity } from './session.js';
 import { authorization, digest, exchange, issuers, origin, random, SignInError, type Issuer } from './issuers.js';
 
 export const oidcEnabled = () => issuers().length>0;
 export function oidcOptions() {
+  if (currentCompany()) return {enabled:false,name:'SSO',providers:[]};
   const providers=issuers().map(({id,displayName})=>({id,name:displayName}));
   return {enabled:!!providers.length,name:providers[0]?.name ?? 'SSO',providers};
 }
@@ -211,6 +213,7 @@ async function manage(req:FastifyRequest,reply:FastifyReply) {
 export async function oidcRoutes(app:FastifyInstance) {
   app.get('/auth/oidc/enabled',async ()=>oidcOptions());
   app.get('/auth/oidc/login',async (req,reply)=>{
+    if (currentCompany()) return reply.code(403).send({error:'Use the main SET address for single sign-on.'});
     const {provider}=z.object({provider:z.enum(['primary','secondary']).default('primary')}).parse(req.query);
     return start(req,reply,provider);
   });

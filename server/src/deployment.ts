@@ -1,4 +1,5 @@
 import { cloudPlans } from './billing/plans.js';
+import { enterpriseConfig } from './billing/enterpriseConfig.js';
 
 /** Product edition and network exposure are independent operator choices.
  * A self-hosted installation on a public VPS is still self-hosted.
@@ -40,7 +41,9 @@ export function validatePublicDeployment(env: Env = process.env): void {
   if (deployment.edition === 'cloud') {
     try { cloudPlans(env); } catch (error) { failures.push((error as Error).message); }
     const billing = env.STRIPE_SECRET_KEY || env.STRIPE_WEBHOOK_SECRET || env.SET_CLOUD_PRICE_ID || env.SET_CLOUD_MULTI_PRICE_ID;
-    if (billing || env.REGISTRATION_OPEN === '1' || env.GATEWAY_ENABLED === '1') {
+    let invoiceOnly = false;
+    try { invoiceOnly = enterpriseConfig(env).operators.length > 0; } catch (error) { failures.push((error as Error).message); }
+    if (billing || env.REGISTRATION_OPEN === '1' || (env.GATEWAY_ENABLED === '1' && !invoiceOnly)) {
       if (!/^(sk|rk)_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_SECRET_KEY || '') ||
           !/^whsec_[a-zA-Z0-9]+$/.test(env.STRIPE_WEBHOOK_SECRET || '') ||
           !env.SET_CLOUD_PRICE_ID) {

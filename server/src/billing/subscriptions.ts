@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import Stripe from 'stripe';
 import { z } from 'zod';
 import { config } from '../config.js';
+import { companyUrl } from './enterpriseConfig.js';
 import { pool, q } from '../db.js';
 import { isCloud } from '../lib/cloud-access.js';
 import { getMembershipRole, requireUser, type Role } from '../lib/http.js';
@@ -81,11 +82,12 @@ export async function connectedSubscription(id: string, role: Role) {
 }
 
 async function loadCloudStatus<T extends { id: string; role: Role }>(spaces: T[], userId?: string) {
-  const records = await q<Row & { active: boolean; owns_payer: boolean; used: number }>(
-    `SELECT b.*, a.space_id IS NOT NULL AS active,
+  const records = await q<Row & { active: boolean; owns_payer: boolean; used: number; slug: string | null }>(
+    `SELECT b.*, e.slug, a.space_id IS NOT NULL AS active,
        EXISTS (SELECT 1 FROM memberships m WHERE m.user_id=$2 AND m.space_id=b.billing_space_id AND m.role='owner') AS owns_payer,
        1 + (SELECT count(*)::int FROM cloud_subscriptions child WHERE child.billing_space_id=b.space_id) AS used
        FROM cloud_subscriptions b
+       LEFT JOIN enterprise_accounts e ON e.id=b.enterprise_id
        LEFT JOIN cloud_active_spaces a USING (space_id) WHERE b.space_id = ANY($1::uuid[])`,
     [spaces.map(s => s.id), userId ?? null]);
   const byId = new Map(records.map(r => [r.space_id, r]));
@@ -103,6 +105,7 @@ async function loadCloudStatus<T extends { id: string; role: Role }>(spaces: T[]
       covered, canManage, canLink: owner && canLink(row),
       ...(owner && row?.owns_payer ? { billingSpaceId: row.billing_space_id } : {}),
       plan: row?.enterprise_id ? 'enterprise' as const : covered ? 'multi' : row?.plan ?? null,
+      ...(row?.slug && { companyUrl: companyUrl(row.slug) }),
       checkoutPlan: canManage && pending ? row.checkout_plan : null,
       workspaceLimit: Number(row?.workspace_limit ?? 1),
       used: canManage ? row?.used ?? 1 : 1,

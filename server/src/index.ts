@@ -11,6 +11,8 @@ import { bus } from './lib/events.js';
 import { authRoutes } from './auth/routes.js';
 import { oidcRoutes } from './auth/oidc.js';
 import { installSessionGuard } from './auth/session.js';
+import { currentCompany, installCompanyHost } from './billing/enterpriseHost.js';
+import { enterpriseRoutes } from './billing/enterprise.js';
 import { installRequestScope } from './security/request-scope.js';
 import { installWriter } from './pages/writer.js';
 import { installHealth } from './ops/health.js';
@@ -82,6 +84,7 @@ async function main() {
     bodyLimit: 64 * 1024 * 1024, maxParamLength: 2048, trustProxy: deployment.trustProxy,
   });
   const health = installHealth(app);
+  installCompanyHost(app);
   installSessionGuard(app);
   installWriter(app);
   installRequestScope(app);
@@ -110,6 +113,7 @@ async function main() {
   await app.register(mcpDiscovery);
   await app.register(async (api) => {
     await authRoutes(api);
+    if (deployment.edition === 'cloud') await api.register(enterpriseRoutes, { prefix: '/enterprise' });
     if(deployment.edition==='cloud') (await import('./relay/cloud.js')).cloudRelay(api);
     const hostedOnline = deployment.edition === 'cloud' ? undefined : (await import('./connect/routes.js')).connectRoutes(api);
     workspaceHealthRoutes(api, hostedOnline);
@@ -121,7 +125,8 @@ async function main() {
       const { previewEnabled } = await import('./auth/preview.js');
       const { edition, exposure, revision } = deployment;
       return { version: '2.2.0-rc.1', deployment: { edition, exposure, revision }, privatePreview: previewEnabled(), mobilePush,
-        resetEmail: !!(config.smtp.host || config.forwardEmail.apiKey), registrationOpen: config.registrationOpen && !previewEnabled(), sso: oidcOptions() };
+        ...(currentCompany() && { companyAddress: true }),
+        resetEmail: !!(config.smtp.host || config.forwardEmail.apiKey), registrationOpen: config.registrationOpen && !previewEnabled() && !currentCompany(), sso: oidcOptions() };
     });
     await spaceRoutes(api);
     await (await import('./spaces/collections.js')).collectionRoutes(api);
