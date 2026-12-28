@@ -22,11 +22,17 @@ export function companySlug(name: string) {
 export const metrics: Record<string, string> = {
   workspaces: 'Workspaces', seats: 'Member seats', storage_bytes: 'Stored files and sources',
   pages: 'Pages', notebooks: 'Notebooks', sources: 'Notebook sources', courses: 'Learning paths',
-  agents: 'Agent connections', mcp_calls: 'MCP calls', mcp_errors: 'Failed MCP calls',
+  agents: 'Unrevoked installations', mcp_calls: 'MCP calls', mcp_errors: 'Failed MCP calls',
   api_requests: 'Content API requests', api_errors: 'Failed API requests', work_requests: 'Agent work requests',
   live_completions: 'Live lesson completions', editions: 'Editions published', assignments: 'Edition assignments',
   lesson_receipts: 'Edition lesson receipts', sop_releases: 'SOP releases',
   plaud_imports: 'Plaud transcripts', other_memo_imports: 'Other voice memos',
+  memo_tasks: 'Memo checklist items', memo_creations: 'Pages and notebooks from memos',
+  memo_reviews: 'Drafts and suggestions from memos', workspace_setups: 'Workspace setups',
+  tag_edits: 'Tag edits', training_drafts: 'Training drafts created',
+  sop_suggestions: 'SOP suggestions', sop_proposals: 'SOP proposals submitted', sop_decisions: 'SOP decisions',
+  sop_enrollments: 'SOP enrollments', sop_lesson_receipts: 'SOP lesson receipts',
+  sop_acknowledgements: 'SOP acknowledgements', sop_responses: 'SOP checks submitted',
   transcriptions: 'Audio transcriptions', transcription_bytes: 'Audio processed',
 };
 

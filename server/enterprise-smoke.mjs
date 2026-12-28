@@ -316,6 +316,41 @@ try {
   assert.equal((await api(viewer, primary + '/search?q=%23op')).tags[0].count, 2);
   assert.ok(!JSON.stringify(found).includes('Do not cite'));
   console.log('PASS tag retries, editor conflicts, unchanged content history, reference links and approved text only');
+  const setup = { requestId: randomUUID(), notebooks: [{ title: 'Handover' }], apply: true };
+  const runSetup = args => api(owner, tools + 'setup_workspace', { arguments: args });
+  await runSetup({ ...setup, apply: false });
+  await runSetup(setup);
+  assert.equal((await runSetup(setup)).result.repeated, true);
+  // Synthetic records exercise each metering trigger without impersonating a
+  // learner or relying on a live assessment window.
+  const { user_id: learner } = await one("SELECT user_id FROM workspace_members WHERE space_id=$1 AND role='viewer'", [first.id]);
+  const assignment = [releaseId, learner];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await q(`INSERT INTO procedure_enrollments(release_id,user_id,assigned_at)
+      VALUES ($1,$2,now()) ON CONFLICT DO NOTHING`, assignment);
+    await q(`INSERT INTO procedure_lesson_receipts(release_id,user_id,lesson_index,completed_at)
+      VALUES ($1,$2,0,now()) ON CONFLICT DO NOTHING`, assignment);
+    await q(`INSERT INTO procedure_responses(release_id,user_id,stage,answers,correct,submitted_at)
+      VALUES ($1,$2,'ack','{}',0,now()), ($1,$2,'immediate','{0}',1,now()) ON CONFLICT DO NOTHING`, assignment);
+  }
+  const { id: proposal } = await one(`INSERT INTO procedure_proposals(space_id,path_id,author,request_id,fingerprint)
+    SELECT space_id,$2,user_id,$3,'fixture' FROM workspace_members WHERE space_id=$1 AND role='owner' RETURNING id`,
+    [first.id, pathId, randomUUID()]);
+  await q('UPDATE procedure_proposals SET decided_at=now() WHERE id=$1', [proposal]);
+  await q('UPDATE procedure_proposals SET decided_at=decided_at WHERE id=$1', [proposal]);
+  const final = await api(op, usage + month);
+  for (const [metric, n] of Object.entries({
+    workspace_setups: 1, plaud_imports: 2, memo_tasks: 6, memo_creations: 2, memo_reviews: 3,
+    training_drafts: 2, sop_suggestions: 3, tag_edits: 2,
+    sop_enrollments: 1, sop_lesson_receipts: 1, sop_acknowledgements: 1,
+    sop_responses: 1, sop_proposals: 1, sop_decisions: 1,
+  })) assert.equal(total(final.activity, metric)?.count, n, metric);
+  // The earlier, deleted workspace had a separate import. An exact retry in
+  // the remaining workspace must never add a third one.
+  for (const id of [space.id, first.id])
+    assert.equal(final.activity.find(a => a.spaceId === id && a.metric === 'plaud_imports')?.count, 1);
+  assert.doesNotMatch(JSON.stringify(final), /Check-in|Sign the log|Voice inbox|Opening shift|Close the gate|north desk/);
+  console.log('PASS enterprise setup, memo effects, tag edits and SOP suggestions counted once without content');
 } finally {
   await app.close();
   await pool.end();

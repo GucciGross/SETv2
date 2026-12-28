@@ -1,10 +1,21 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { isCloud } from '../lib/cloud-access.js';
 
 const inventory = ['workspaces', 'seats', 'pages', 'notebooks', 'sources', 'courses', 'agents', 'storage_bytes'];
 const authorized = new WeakMap<FastifyRequest, string>();
+
+// Called only inside a new memo's transaction. A network retry is a new API
+// request, but the same memo, checklist and actions still count only once.
+export async function memoActivity(db: PoolClient, spaceId: string, tasks: number, created: number, review: number) {
+  if (!isCloud()) return;
+  await db.query(`INSERT INTO enterprise_usage(account_id,space_id,metric,units)
+    SELECT b.enterprise_id,b.space_id,v.metric,v.units FROM cloud_subscriptions b
+    CROSS JOIN (VALUES ('memo_tasks',$2::bigint),('memo_creations',$3::bigint),('memo_reviews',$4::bigint)) v(metric,units)
+    WHERE b.space_id=$1 AND b.enterprise_id IS NOT NULL AND v.units>0`, [spaceId, tasks, created, review]);
+}
 
 // Authorization can run more than once for one composite tool. Count the
 // final HTTP outcome once. Never use an unverified workspace from the URL.

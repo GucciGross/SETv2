@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { q } from '../db.js';
+import { memoActivity } from '../billing/enterpriseUsage.js';
 import { bus } from '../lib/events.js';
 import { mdToDoc } from '../lib/markdown.js';
 import { ensureBootstrapProvider, getProvider } from '../llm/router.js';
@@ -99,6 +100,7 @@ export const voiceTools = [
       if (pageId) {
         // Private review URLs must never appear on the shared checklist.
         const made = receipts.filter(r => r.status === 'created');
+        await memoActivity(db, c.spaceId, tasks.length, made.length, receipts.length - made.length);
         const reviews: Record<string, string> = {};
         const lines = tasks.map((text, i) => {
           const receipt = receipts.find(r => r.taskIndex === i);
