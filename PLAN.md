@@ -1,6 +1,6 @@
 # SET v2 product roadmap
 
-Active · Gucci + SET copilot · Updated December 27, 2026
+Active · Updated December 28, 2026
 
 ## Learning and authoring
 
@@ -19,6 +19,17 @@ Active · Gucci + SET copilot · Updated December 27, 2026
 **MOBILE-02 remains open.** Check [the final distribution signatures](mobile/README.md#ios-release-checks) and complete the [physical device checklist](mobile/README.md#device-acceptance). Record the build, device, OS and result for each workflow.
 
 See the [first workspace checks](docs/ROADMAP_RESULTS.md#first-workspace), [workspace and mobile results](docs/ROADMAP_RESULTS.md#workspace-and-mobile-checkpoint) and [six outstanding external trials](docs/ROADMAP_RESULTS.md#external-trials).
+
+## Company knowledge and enterprise accounts
+
+| Workflow | Available now | Next check |
+| --- | --- | --- |
+| [Company knowledge](docs/COMPANY_KNOWLEDGE.md) | Tag pages and sources. Find the approved edition. Suggest a change with its source and let an owner review it. | Test a real team’s procedure change with separate reviewers and learners in the authorized trials. |
+| [Agent setup and handoffs](web/public/SET-AGENT.md#set-up-a-workspace) | Preview pages, notebooks and a course in an existing workspace. Apply once and hand off work between separate connections. | Check the chosen clients against the published HTTP and MCP contracts before granting production access. |
+| [Voice memos](docs/VOICE_MEMOS.md) | Import a recording or transcript. Create selected pages, notebooks, training drafts and SOP suggestions. Keep other requests on a checklist. | Verify the chosen Plaud account and transcription provider with an approved test recording. |
+| [Enterprise accounts](docs/ENTERPRISE.md) | An operator provisions a company address. Owners can set up workspaces without checkout. Export monthly usage for separate invoicing. | Verify wildcard DNS, TLS, setup mail and invoice reconciliation on authorized Cloud infrastructure. |
+
+See the [tests and remaining limits](docs/ROADMAP_RESULTS.md#company-knowledge-and-enterprise-accounts).
 
 ---
 
@@ -212,6 +223,8 @@ tasks and stops its claims. A command already delivered to the OS cannot be
 recalled. Upgrade the companion and server together.
 
 ## Phase 5 — Hosted cloud + LLM proxy billing · *step 1 live*
+
+For separately invoiced companies, use the [operator workflow](docs/ENTERPRISE.md#provision-a-customer). An active enterprise account covers its workspaces without a Stripe subscription or prepaid AI credits. Owners can still set usage caps. The self-service plans below have separate billing.
 
 The self-host core is stable; the money path is a hosted control plane where
 users don't run Docker and don't bring keys. Same images, new surroundings:
