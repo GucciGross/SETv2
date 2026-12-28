@@ -52,7 +52,7 @@ export async function searchTags(space: string, term: string) {
   if (!tag.success && term !== '#') return;
   const name = tag.data ?? '';
   const [index, matches] = await Promise.all([
-    tagIndex(space, name, 0, 12), name ? taggedKnowledge(space, name) : [],
+    term.startsWith('#') ? tagIndex(space, name, 0, 12) : [], name ? taggedKnowledge(space, name) : [],
   ]);
   const tags = index.filter(t => t.tag !== name);
   if (!tags.length && !matches.length && name) return;

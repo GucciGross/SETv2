@@ -48,7 +48,10 @@ export interface PathSummary extends LearningPath {
   procedure?: { editionId: string | null; releaseId?: string; study?:StudyLink[] };
 }
 
-export interface PageTask { pageId: string; pageTitle: string; index: number; text: string; revision: string }
+export interface PageTask {
+  pageId: string; pageTitle: string; index: number; text: string; revision: string;
+  review?: { draftId: string } | { pathId: string; suggestionId: string };
+}
 export interface TaskList {
   pinnedPlan?: true;
   training?: TrainingCycle[];

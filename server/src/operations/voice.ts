@@ -96,12 +96,22 @@ export const voiceTools = [
           { memo: { origin: a.origin, pageId, taskCount: tasks.length } }, a.tags]);
       const link = '/app/space/' + c.spaceId + '/notebook/' + a.notebookId + '?source=' + sourceId;
       const receipts = await performActions(db, c, actions, { sourceId, link, tags: a.tags, title: a.title });
-      if (receipts.length) await db.query('UPDATE voice_memos SET actions=$2 WHERE source_id=$1',
-        [sourceId, { principal, items: receipts }]);
       if (pageId) {
         // Private review URLs must never appear on the shared checklist.
         const made = receipts.filter(r => r.status === 'created');
-        const lines = tasks.map((text, i) => made.some(r => r.taskIndex === i) ? '- [x] ' + text : '- [ ] ' + text);
+        const reviews: Record<string, string> = {};
+        const lines = tasks.map((text, i) => {
+          const receipt = receipts.find(r => r.taskIndex === i);
+          if (!receipt) return '- [ ] ' + text;
+          if (receipt.status === 'created') return '- [x] ' + text;
+          const action = actions.find(a => a.taskIndex === i)!;
+          const kind = action.kind === 'course' ? 'course draft' : action.kind === 'sop' ? 'SOP draft' : 'SOP suggestion';
+          const label = 'Review ' + kind + ' · ' + action.title;
+          reviews[receipt.id] = hash(label);
+          return '- [ ] ' + label;
+        });
+        if (receipts.length) await db.query('UPDATE voice_memos SET actions=$2 WHERE source_id=$1',
+          [sourceId, { principal, items: receipts, reviews }]);
         const links = made.map(r => '[Open ' + r.kind + ' for task ' + (r.taskIndex + 1) + '](' + r.url + ')');
         const markdown = [lines.join('\n'), ...links, '[Read transcript](' + link + ')'].join('\n\n');
         await db.query(

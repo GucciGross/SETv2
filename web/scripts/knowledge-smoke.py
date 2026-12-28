@@ -115,6 +115,21 @@ def exercise(browser):
     sop = call('list_sops', query=title)['lessons'][0]
     assert sop['releaseId'] == release['id']
 
+    tab.goto(site + '/tasks')
+    pending = {
+        'Review course draft · Visitor check-in': 'Review course draft',
+        'Review SOP draft · Gate key returns': 'Review SOP draft',
+        'Review SOP suggestion · Reception SOP': 'Review SOP suggestion',
+    }
+    for task, destination in pending.items():
+        expect(main.get_by_role('link', name=task, exact=True)).to_have_attribute('href', links[destination])
+    course = main.get_by_role('link', name='Review course draft · Visitor check-in')
+    course.scroll_into_view_if_needed()
+    capture('followups', main)
+    course.press('Enter')
+    expect(tab.get_by_label('Path title', exact=True)).to_have_value('Visitor check-in')
+    capture('course', main)
+
     tab.goto(base + links['Read transcript'])
     button('Edit source tags').click()
     button('+ reception').click()
@@ -146,6 +161,10 @@ def exercise(browser):
     expect(button('Find #new staff')).to_be_visible()
     assert call('read_page', ref=page_id)['tags'] == ['new staff', 'reception', 'safety']
     button('Open command palette').click()
+    search.fill('reception')
+    expect(dialog.get_by_role('option', name='Opening notes', exact=False)).to_have_count(2)
+    expect(dialog.get_by_role('option', name=title)).to_have_count(1)
+    capture('plain', dialog)
     search.fill('#rec')
     expect(tab.get_by_role('option', name='#reception')).to_be_visible()
     search.press('Enter')

@@ -56,6 +56,10 @@ function mockSearch(t: TestContext, rows = matches) {
     if (sql.includes('FROM memberships')) {
       return { rows: params[0] === userId && params[1] === spaceId ? [{ role: 'viewer' }] : [] };
     }
+    if (sql.includes('p.tags @>')) {
+      assert.deepEqual(params, [spaceId, 'solar', 0]);
+      return { rows: [] };
+    }
     if (sql.includes('FROM sources s')) {
       assert.deepEqual(params, [spaceId, '%Solar%', 10, 'Solar']);
       assert.match(sql, /n\.space_id = \$1/);

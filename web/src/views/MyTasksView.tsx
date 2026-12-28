@@ -207,10 +207,17 @@ function Tasks({ spaceId }: { spaceId: string }) {
                     disabled={!!pending || loading} aria-busy={pending === task} onClick={() => void setChecked(task, true)}>
                     {pending === task ? <Loader2 size={17} className="motion-safe:animate-spin" /> : <Square size={17} />}
                   </button>}
-                  <Link className="group min-w-0 flex-1 py-1.5" to={pageTaskUrl(spaceId, task)}>
+                  {task.review ? <div className="min-w-0 flex-1">
+                    <Link className="block break-words py-1.5 text-[0.9375rem] font-medium hover:underline"
+                      to={'/app/space/' + spaceId + '/paths?' + ('draftId' in task.review
+                        ? 'draft=' + task.review.draftId
+                        : 'procedure=' + task.review.pathId + '#suggestion-' + task.review.suggestionId)}>{task.text}</Link>
+                    <Link className="block w-fit break-words pb-1 text-xs text-set-dim underline underline-offset-4 hover:text-set-text"
+                      to={pageTaskUrl(spaceId, task)}>{task.pageTitle || 'Untitled'}</Link>
+                  </div> : <Link className="group min-w-0 flex-1 py-1.5" to={pageTaskUrl(spaceId, task)}>
                     <span className="block break-words text-[0.9375rem] font-medium">{task.text}</span>
                     <span className="mt-1 block break-words text-xs text-set-dim underline-offset-4 group-hover:underline">{task.pageTitle || 'Untitled'}</span>
-                  </Link>
+                  </Link>}
                   {canAsk && <button type="button" aria-label={'Ask about ' + task.text} title="Ask about this task"
                     className="set-btn-ghost inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 p-2 text-sm"
                     id={`ask-${task.pageId}-${task.index}`} disabled={!!pending || loading} aria-haspopup="dialog" onClick={() => ask(task)}>

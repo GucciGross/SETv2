@@ -576,10 +576,17 @@ export async function pageRoutes(app: FastifyInstance) {
       if (matching) return matching;
     }
     if (term.length < 2) return { pages: [], notebooks: [], databases: [] };
-    const content = searchWorkspace(spaceId, term, { source: 'web' });
-    if ((req.query as any).learning !== '1') return content;
-    const [results, learning] = await Promise.all([content, searchMyLearning(spaceId, req.user!.id, term)]);
-    return { ...results, learning };
+    const [content, tagged, learning] = await Promise.all([
+      searchWorkspace(spaceId, term, { source: 'web' }),
+      term.startsWith('#') ? undefined : searchTags(spaceId, term),
+      (req.query as any).learning === '1' ? searchMyLearning(spaceId, req.user!.id, term) : undefined,
+    ]);
+    if (!tagged) return { ...content, ...(learning && { learning }) };
+    // Exact tags work in ordinary search. Prefer a tagged SOP's approved
+    // destination when a working copy also matches the free text.
+    const pages = [...tagged.pages, ...content.pages.filter(p => !tagged.pages.some(t => t.id === p.id))];
+    const sources = [...tagged.sources, ...(content.sources ?? []).filter(s => !tagged.sources.some(t => t.id === s.id))];
+    return { ...content, pages, sources, ...(learning && { learning }) };
   });
 
   // Markdown import (front-matter aware)

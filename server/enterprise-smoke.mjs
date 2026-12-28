@@ -31,6 +31,7 @@ const { enterpriseRoutes } = await import('./src/billing/enterprise.ts');
 const { authRoutes } = await import('./src/auth/routes.ts');
 const { spaceRoutes } = await import('./src/spaces/routes.ts');
 const { procedureRoutes } = await import('./src/learning/procedures.ts');
+const { myTasksRoutes } = await import('./src/team/mytasks.ts');
 const { pageRoutes } = await import('./src/pages/routes.ts');
 const { contentRoutes } = await import('./src/api/routes.ts');
 const { mdToDoc } = await import('./src/lib/markdown.ts');
@@ -42,6 +43,7 @@ await app.register(async api => {
   await authRoutes(api);
   await spaceRoutes(api);
   procedureRoutes(api);
+  await myTasksRoutes(api);
   await api.register(pageRoutes);
   await api.register(contentRoutes, { prefix: '/v1' });
   await api.register(enterpriseRoutes, { prefix: '/enterprise' });
@@ -251,6 +253,10 @@ try {
   assert.equal((checklist.markdown.match(/- \[x\]/g) || []).length, 2);
   assert.equal((checklist.markdown.match(/- \[ \]/g) || []).length, 4);
   assert.ok(!checklist.markdown.includes('?draft='));
+  assert.ok(checklist.markdown.includes('Review course draft · Check-in') &&
+    checklist.markdown.includes('Review SOP draft · Returns') &&
+    checklist.markdown.includes('Review SOP suggestion · Opening SOP'));
+  assert.ok(!checklist.markdown.includes('?procedure='));
   const privateDraft = await one('SELECT content FROM training_drafts WHERE request_id=$1', [result.receipts[2].id]);
   assert.equal(privateDraft.content.lessons[0].markdown, 'Verify the badge.');
   const current = await api(owner, procedure);
@@ -261,6 +267,22 @@ try {
   console.log('PASS PLAUD actions roll back together, retry once, protect drafts and leave approval to the owner');
 
   await q("UPDATE workspace_members SET suspended_at=null WHERE space_id=$1 AND role='viewer'", [first.id]);
+  const followups = async token => (await api(token, primary + '/mytasks')).tasks.filter(t => t.pageId === result.pageId);
+  const mine = await followups(owner);
+  assert.equal(mine.length, 4);
+  assert.deepEqual(mine.filter(t => t.review).map(t => t.review), [
+    { draftId: result.receipts[2].id }, { draftId: result.receipts[3].id },
+    { suggestionId: result.receipts[4].id, pathId },
+  ]);
+  assert.ok(!(await followups(viewer)).some(t => t.review));
+  await q("UPDATE workspace_members SET role='editor' WHERE space_id=$1 AND role='viewer'", [first.id]);
+  assert.ok(!(await followups(viewer)).some(t => t.review));
+  await q("UPDATE workspace_members SET role='viewer' WHERE space_id=$1 AND role='editor'", [first.id]);
+  const work = await api(owner, tools + 'list_my_tasks', { arguments: {} });
+  assert.ok(!JSON.stringify(work.result).includes(result.receipts[2].id));
+  await q("UPDATE pages SET markdown=replace(markdown,'Check-in','Other request') WHERE id=$1", [result.pageId]);
+  assert.equal((await followups(owner)).filter(t => t.review).length, 2);
+  console.log('PASS private review links, agent and colleague isolation, edited checklist');
   const label = (args, code = 200, actor = owner) => api(actor, tools + 'set_knowledge_tags', { arguments: args }, code);
   const look = async args => (await api(viewer, tools + 'find_tagged_knowledge', { arguments: args })).result;
   const record = { kind: 'page', id: pageId, expected: [], tags: [' #Opening ', 'Opening', 'North desk'] };
@@ -284,6 +306,10 @@ try {
   assert.equal(tagged[1].id, result.sourceId);
   assert.equal(tagged[1].status, 'reference');
   const found = await api(viewer, primary + '/search?q=%23opening');
+  const plain = await api(viewer, primary + '/search?q=Opening');
+  assert.deepEqual(plain.pages[0], found.pages[0]);
+  assert.equal(plain.sources.filter(s => s.id === result.sourceId).length, 1);
+  assert.equal(plain.pages.filter(p => p.id === pageId).length, 1);
   assert.equal(found.pages[0].title, 'Opening SOP');
   assert.equal(found.pages[0].approved.pathId, pathId);
   assert.equal(found.sources[0].id, result.sourceId);
