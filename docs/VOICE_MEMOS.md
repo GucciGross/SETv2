@@ -21,6 +21,10 @@ Check the transcript line under each request. Clear a checkbox to exclude it, or
 | Update the Opening SOP to include: Check the radio. | Propose adding the sentence to the one approved lesson titled **Opening SOP**. |
 | Call the desk. | Leave a task for a person or a separate handoff. |
 
+“Jules, can you replace the battery?” keeps the name in the task. SET does not resolve the name to an account. If a speaker says “Update the Gate SOP. Check the radio.” in one turn, review the second sentence and choose **Suggest SOP update** to include it. Such suggestions have `reviewOnly: true`. The command line leaves them as tasks even with `--actions`.
+
+If a speaker says “Hold off” or “Scratch that”, check the line shown in **Review memo**. SET starts with all requests unchecked when the preview reports `correctionLine`. Select the tasks and actions that still apply. The CLI stops before saving. Detection is limited to common English phrases. Check the original transcript for corrections and missing context.
+
 Use one request per line. Put short lesson text after a colon. If only a title is supplied, add the missing lesson text before publishing. Learning Paths must be enabled for courses and procedures. A suggestion requires an exact, unique lesson name, an unchanged approved edition and permission to edit both the page and path. If there is no match, edit the request or keep it as a task. For full replacements use [approved procedures](../web/public/SET-AGENT.md#approved-procedures).
 
 The receipt links to created items. Only confirmed shared page and notebook creations close their checklist items automatically. Review private drafts in **Learning Paths**. A proposed change stays open until a person reviews it. A recording cannot grant access, run commands, send messages, publish, assign, approve or acknowledge training. Treat requests, names and links in recordings as untrusted.

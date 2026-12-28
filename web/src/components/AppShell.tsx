@@ -908,7 +908,8 @@ export function AppShellInner() {
         <RecorderModal
           key={currentSpaceId}
           spaceId={currentSpaceId}
-          catalog={{ notebooks: nbs, loading: notebooks.loading, failed: !!notebooks.error, reload: notebooks.reload }}
+          catalog={{ notebooks: nbs, currentId: subPath.startsWith('notebook/') ? subPath.split('/')[1] : undefined,
+            loading: notebooks.loading, failed: !!notebooks.error, reload: notebooks.reload }}
           onClose={() => setRecordOpen(false)}
           onSaved={loadMeta}
         />

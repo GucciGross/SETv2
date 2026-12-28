@@ -7,7 +7,17 @@ import { parsePageTasks } from '../src/team/tasks.js';
 import { memoLimit, memoTasks, taskInput } from '../src/operations/memoText.js';
 import { tagList } from '../src/spaces/tags.js';
 import { memoReads, memoWrites, voiceTools } from '../src/operations/voice.js';
-import { memoAction, selectActions } from '../src/operations/memoActions.js';
+import { memoAction, previewMemo, selectActions } from '../src/operations/memoActions.js';
+
+test('a spoken correction pauses actions even on a later line and from a different speaker', async () => {
+  const result = await previewMemo('Speaker 1: Create a page called Closing rota.\nSpeaker 2: Actually, hold off on that page.', randomUUID());
+  assert.equal(result.correctionLine, 2);
+  assert.equal(result.tasks[0].action?.reviewOnly, true);
+  assert.equal(result.tasks[0].action?.kind, 'page');
+  const clear = await previewMemo('Create a notebook for Closing.', randomUUID());
+  assert.equal(clear.correctionLine, undefined);
+  assert.equal(clear.tasks[0].action?.reviewOnly, undefined);
+});
 
 test('PLAUD action items, speaker turns and subtitle cues retain the original line', () => {
   assert.deepEqual(memoTasks('[00:12 - 00:17] Speaker 1: Check the radio.\n[1:02:04 - 1:02:09] Dana: Pack the key.').tasks, [
@@ -33,6 +43,31 @@ test('PLAUD action items, speaker turns and subtitle cues retain the original li
       { text: 'Create a page called Dispatch.', line: 11 }, { text: 'send out notes.', line: 12 },
     ], skipped: 0,
   });
+});
+
+test('keeps spoken names in the checklist and offers adjacent SOP wording for review only', () => {
+  const lines = [
+    '00:00:02 Speaker 1: Jules, can you replace the gate radio battery before noon?',
+    '00:00:12 Speaker 2: Sure. I’ll also check the spare in the blue drawer.',
+    '00:00:17 Speaker 1: We should update the Gate SOP. Check the radio at the gate, then log the signal strength in the handover book.',
+    'Ari, please do not call the desk.', 'No, please send the email.', 'Jules, can you not share that?',
+    'Speaker 3: Update the Return SOP.', 'Speaker 4: Verify the key.',
+    'Speaker 1: Update the East SOP. Send the alert.',
+    'José María, could you please inspect the hatch?',
+  ];
+  const { tasks } = memoTasks(lines.join('\n'));
+  assert.deepEqual(tasks, [
+    { line: 1, text: 'Jules, replace the gate radio battery before noon' },
+    { line: 2, text: 'check the spare in the blue drawer.' },
+    { line: 3, text: 'update the Gate SOP. Check the radio at the gate, then log the signal strength in the handover book.' },
+    { line: 7, text: 'Update the Return SOP.' }, { line: 8, text: 'Verify the key.' },
+    { line: 9, text: 'Update the East SOP.' }, { line: 9, text: 'Send the alert.' },
+    { line: 10, text: 'José María, inspect the hatch' },
+  ]);
+  assert.deepEqual(memoAction(tasks[2].text), { title: 'Gate SOP', kind: 'update_sop', reviewOnly: true,
+    wording: 'Check the radio at the gate, then log the signal strength in the handover book.' });
+  for (const task of tasks.filter(t => t.line !== 3)) assert.equal(memoAction(task.text), undefined);
+  assert.equal(memoAction('Update the East SOP. Check if the desk is open.'), undefined);
 });
 
 test('ignore quotes, examples, fenced lists, completed items, refusals and unrelated conversation', () => {

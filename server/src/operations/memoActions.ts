@@ -5,7 +5,7 @@ import { savePrivateDraft, saveSchema } from '../learning/drafts.js';
 import { mdToDoc } from '../lib/markdown.js';
 import { getSurfaces } from '../surfaces.js';
 import { fail, type Ctx } from './core.js';
-import { memoLimit, memoTasks } from './memoText.js';
+import { memoLimit, memoTasks, spokenSop } from './memoText.js';
 import { proposeSop } from './sop.js';
 
 const kind = z.enum(['page', 'notebook', 'course', 'sop', 'update_sop']);
@@ -14,7 +14,7 @@ export const choices = z.array(z.object({
   taskIndex: z.number().int().min(0).max(memoLimit - 1),
   kind,
 }).strict()).max(10).describe('Opt in per task. Pass its zero-based position in tasks and the exact action kind returned by preview_voice_memo.');
-type Action = { kind: Kind; title: string; wording?: string };
+type Action = { kind: Kind; title: string; wording?: string; reviewOnly?: true };
 type Selection = Action & { taskIndex: number };
 export type Receipt = Pick<Selection, 'taskIndex' | 'kind'> & {
   id: string; url: string; status: 'created' | 'needs_review';
@@ -30,6 +30,8 @@ function title(input: string) {
 // Only literal requests can name a new SET object. No links, identities,
 // destinations, grants or arbitrary tool names are inferred from speech.
 export function memoAction(text: string): Action | undefined {
+  const spoken = spokenSop(text);
+  if (spoken) return { kind: 'update_sop', ...spoken, reviewOnly: true };
   if (/[\r\n]|:\/\/|www\.|@|(?:^|\s)(?:if|unless|except|instead|but|then|without|never|do not|don['’]t)\b|[;]|[.?!]\s|\band (?:send|delete|publish|share|assign|run|pay|invite|create|add)\b/i.test(text)) return;
   const change = update.exec(text);
   if (change) {
@@ -50,13 +52,17 @@ export function memoAction(text: string): Action | undefined {
 }
 
 const needsPaths = (action: Action) => !['page', 'notebook'].includes(action.kind);
+// A later correction can invalidate any earlier request. Don't guess which
+// task "that" refers to or let a non-interactive import act on it.
+const correction = /\b(?:hold off|scratch that|disregard (?:it|that|the|my)|on second thought|change of plan|never mind|nevermind|cancel (?:it|that|the|my)|(?:do not|don['’]t|stop) (?:create|make|write|start|update|add|send|publish|run|do|build|draft|prepare|set up|proceed|change|edit|revise|creating|writing|building|updating))\b/i;
 export async function previewMemo(transcript: string, space: string) {
   const { tasks, skipped } = memoTasks(transcript);
+  const correctionLine = transcript.split('\n').findIndex(line => correction.test(line)) + 1;
   const actions = tasks.map(t => memoAction(t.text));
   const enabled = !actions.some(a => a && needsPaths(a)) || (await getSurfaces(space)).paths;
-  return { skipped, tasks: tasks.map((task, i) => {
+  return { skipped, ...(correctionLine && { correctionLine }), tasks: tasks.map((task, i) => {
     const a = actions[i];
-    return a ? { ...task, action: { ...a, available: enabled || !needsPaths(a) } } : task;
+    return a ? { ...task, action: { ...a, ...(correctionLine && { reviewOnly: true }), available: enabled || !needsPaths(a) } } : task;
   }) };
 }
 

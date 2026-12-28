@@ -31,7 +31,9 @@ test('recording bridge separates credentials, previews first and ignores provide
     calls.push({ name: req.url.split('/').pop(), args });
     res.setHeader('Content-Type', 'application/json');
     const result = req.url.endsWith('/preview_voice_memo') ? {
-      tasks: [{ text: label, action: { kind: 'notebook', available: true } }], skipped: 0,
+      ...(args.transcript.includes('hold off') && { correctionLine: 2 }),
+      tasks: [{ text: label, action: { kind: 'notebook', available: true } },
+        { text: 'Update the Desk SOP. Check the radio.', action: { kind: 'update_sop', available: true, reviewOnly: true } }], skipped: 0,
     } : { sourceId: randomUUID(), pageId: randomUUID(), repeated: false };
     res.end(JSON.stringify({ result }));
   });
@@ -54,6 +56,7 @@ test('recording bridge separates credentials, previews first and ignores provide
   assert.equal(saved.args.externalId, 'fake_FILE-1');
   assert.deepEqual(saved.args.tags, ['Storage']);
   assert.deepEqual(saved.args.actions, [{ kind: 'notebook', taskIndex: 0 }]);
+  assert.equal(saved.args.tasks.length, 2);
   await run('--file', local, '--apply', '--source', 'voice_memos');
   assert.equal(calls.at(-1).args.origin, 'voice_memos');
   assert.equal(calls.at(-1).args.actions, undefined);
@@ -61,4 +64,8 @@ test('recording bridge separates credentials, previews first and ignores provide
   await assert.rejects(run('--plaud', 'empty', '--title', 'No data', '--apply'), /No saved transcript/);
   await assert.rejects(run('--plaud', 'file;&bad', '--title', 'No data', '--apply'), /single Plaud file ID/);
   assert.equal(calls.length, 5);
+  await writeFile(local, label + '\nActually, hold off on that.');
+  await assert.rejects(run('--file', local, '--actions', '--apply'), /correction on line 2/);
+  assert.equal(calls.length, 6);
+  assert.equal(calls.at(-1).name, 'preview_voice_memo');
 });

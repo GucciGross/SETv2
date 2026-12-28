@@ -4,7 +4,7 @@ import { AudioLines, CheckCircle2, Mic, Square, Upload, X } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
 import { uuid } from '../lib/utils';
-import { memoAccept, memoOrigin, memoResults, memoSelection, openMemo, type MemoOrigin, type MemoPreview, type MemoReceipt, type MemoTask } from '../lib/voiceMemo';
+import { memoAccept, memoOrigin, memoResults, memoSelection, openMemo, reviewTasks, type MemoOrigin, type MemoPreview, type MemoReceipt, type MemoTask } from '../lib/voiceMemo';
 import { useVoiceCapture } from './useVoiceCapture';
 import { confirmDialog } from './Confirm';
 import MemoTasks from './MemoTasks';
@@ -13,7 +13,7 @@ type Notebook = { id: string; title: string };
 type Props = {
   spaceId: string;
   notebook?: Notebook;
-  catalog?: { notebooks: Notebook[]; loading: boolean; failed: boolean; reload: () => void };
+  catalog?: { notebooks: Notebook[]; currentId?: string; loading: boolean; failed: boolean; reload: () => void };
   sourceOnly?: boolean;
   file?: File;
   onClose: () => void;
@@ -45,8 +45,12 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
   const picker = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController>();
   const [created, setCreated] = useState<Notebook>();
-  const [book, setBook] = useState('');
-  const nbId = notebook?.id ?? created?.id ?? (book || catalog?.notebooks[0]?.id || '');
+  const [book, setBook] = useState(catalog?.currentId ?? catalog?.notebooks[0]?.id);
+  // A catalog refresh must not silently change the destination during a recording.
+  useEffect(() => {
+    if (!book && catalog?.notebooks.length) setBook(catalog.notebooks[0].id);
+  }, [catalog?.notebooks, book]);
+  const nbId = notebook?.id ?? created?.id ?? (catalog?.notebooks.some(n => n.id === book) ? book! : '');
   const speech = useApiResource<{ available: boolean }>('/transcribe/available');
   const [origin, setOrigin] = useState<MemoOrigin>('transcript');
   const [title, setTitle] = useState('');
@@ -56,6 +60,7 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
   const [tags, setTags] = useState('');
   const [tasks, setTasks] = useState<MemoTask[]>([]);
   const [skipped, setSkipped] = useState(0);
+  const [correctionLine, setCorrectionLine] = useState<number>();
   const [checked, setChecked] = useState('');
   const [reviewing, setReviewing] = useState(false);
   const [previewed, setPreviewed] = useState('');
@@ -155,8 +160,8 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
     setBusy('Finding tasks…');
     try {
       const { result } = await api.post<{ result: MemoPreview }>(tool + 'preview_voice_memo', { arguments: { transcript } });
-      let count = 0;
-      setTasks(result.tasks.map(t => ({ ...t, selected: true, run: t.action?.available && ++count <= 10 })));
+      setTasks(reviewTasks(result));
+      setCorrectionLine(result.correctionLine);
       setSkipped(result.skipped);
       setPreviewed(transcript);
       setReviewing(true);
@@ -265,7 +270,10 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
           {catalog && !created && (catalog.notebooks.length ? <div>
             <label htmlFor="memo-notebook" className="font-medium">Notebook</label>
             <select id="memo-notebook" className="set-input mt-1 min-h-11 max-md:text-base" value={nbId} disabled={recording || reviewing}
-              onChange={e => setBook(e.target.value)}>{catalog.notebooks.map(n => <option key={n.id} value={n.id}>{n.title}</option>)}</select>
+              onChange={e => setBook(e.target.value)}>
+              {!nbId && <option value="" disabled>Choose a notebook</option>}
+              {catalog.notebooks.map(n => <option key={n.id} value={n.id}>{n.title}</option>)}
+            </select>
           </div> : catalog.loading ? <p role="status">Loading notebooks…</p> : catalog.failed
             ? <p role="alert">Couldn’t load notebooks. <button type="button" className="min-h-11 underline" onClick={catalog.reload}>Retry</button></p>
             : <button type="button" className="set-btn min-h-11" onClick={createNotebook}>Create “My Notebook”</button>)}
@@ -287,7 +295,7 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
               </label>
             </div>}
             {!sourceOnly && <MemoTasks tasks={tasks} change={next => { setTasks(next); setChecked(''); setError(''); }}
-              transcript={transcript} skipped={skipped} recheck={recheck} />}
+              transcript={transcript} skipped={skipped} correctionLine={correctionLine} recheck={recheck} />}
             {checked && <p role="status" className="text-set-dim">{checked}</p>}
             <p className="border-t border-set-border pt-3 text-xs leading-relaxed text-set-dim">
               {taskCount ? 'Everyone in this workspace can read the transcript and tasks.' : 'Everyone in this workspace can read the transcript.'}

@@ -1,5 +1,17 @@
 import { expect, it } from 'vitest';
-import { memoUpload, openMemo, memoAccept, memoSelection } from './voiceMemo';
+import { memoUpload, openMemo, memoAccept, memoSelection, reviewTasks } from './voiceMemo';
+
+it('never preselects a correction or an inferred SOP change', () => {
+  const tasks = [
+    { text: 'Create a page called Rota.', action: { kind: 'page' as const, title: 'Rota', available: true } },
+    { text: 'Update the Gate SOP. Check the radio.', action: { kind: 'update_sop' as const, title: 'Gate SOP', available: true, reviewOnly: true } },
+  ];
+  const clear = reviewTasks({ tasks, skipped: 0 });
+  expect(memoSelection(clear).actions).toEqual([{ kind: 'page', taskIndex: 0 }]);
+  const corrected = reviewTasks({ tasks, skipped: 0, correctionLine: 3 });
+  expect(memoSelection(corrected).tasks).toEqual([]);
+  expect(memoSelection(corrected.map(t => ({ ...t, selected: true }))).actions).toEqual([]);
+});
 
 it('matches action links to the remaining requests after exclusions and task-only choices', () => {
   const action = { kind: 'course' as const, title: 'Map reading', available: true };

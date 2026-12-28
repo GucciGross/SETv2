@@ -1,9 +1,9 @@
 import { Plus } from 'lucide-react';
 import { memoChoices, type MemoTask } from '../lib/voiceMemo';
 
-export default function MemoTasks({ tasks, change, skipped, transcript, recheck }: {
+export default function MemoTasks({ tasks, change, skipped, transcript, correctionLine, recheck }: {
   tasks: MemoTask[]; change: (tasks: MemoTask[]) => void; skipped: number; transcript: string;
-  recheck: () => void;
+  correctionLine?: number; recheck: () => void;
 }) {
   const lines = transcript.trim().split(/\r?\n/);
   const all = tasks.every(row => row.selected);
@@ -17,6 +17,10 @@ export default function MemoTasks({ tasks, change, skipped, transcript, recheck 
         onClick={() => change(tasks.map(t => ({ ...t, selected: !all })))}>{all ? 'Clear selection' : 'Select all'}</button>}
     </div>
     {!tasks.length && <p className="text-set-dim">No requests found. You can add a task below.</p>}
+    {!!correctionLine && !!tasks.length && <div className="mb-2 border-l-2 border-set-warn pl-3" role="status">
+      Possible correction on line {correctionLine}. Select only the requests that still apply.
+      <blockquote className="mt-1 max-h-24 overflow-y-auto break-words text-set-dim">{lines[correctionLine - 1]}</blockquote>
+    </div>}
     {skipped > 0 && <p role="status" className="mb-2 text-set-warn">Check the transcript for {skipped} more {skipped === 1 ? 'item' : 'items'}. Each memo can add 40 tasks of up to 320 characters.</p>}
     <ul className="divide-y divide-set-border">
       {tasks.map((row, i) => <li key={i} className="flex items-start gap-1 py-1.5">
@@ -34,8 +38,12 @@ export default function MemoTasks({ tasks, change, skipped, transcript, recheck 
               <option value="task">Task only</option>
               <option value="run">{memoChoices[row.action.kind]}</option>
             </select>
+            {row.action.reviewOnly && !correctionLine && !row.run && <p className="mt-1.5 text-set-dim">
+              The next sentence could be a change to “{row.action.title}”. Check it before suggesting an update.
+            </p>}
             {row.run && <p className="mt-1.5 break-words text-set-dim">
               {row.action.kind === 'update_sop' ? 'Propose adding to ' : ''}“{row.action.title}”
+              {row.action.kind === 'update_sop' && row.action.wording && <span className="mt-1 block border-l-2 border-set-border pl-3">{row.action.wording}</span>}
               {!row.action.wording && (row.action.kind === 'sop' || row.action.kind === 'course') && ' · Title only. Add lesson text in the draft.'}
             </p>}
           </> : <p className="mt-1.5 text-set-dim">Task only. Learning Paths is off in this workspace.</p>)}

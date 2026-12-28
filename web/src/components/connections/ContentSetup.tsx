@@ -243,7 +243,9 @@ export default function ContentSetup({ spaceId, workspace, allowed, canEdit }: {
             <p className="mt-2 text-set-dim">Set <code>SET_API_KEY</code> privately. Keep it out of chat, source code and logs.</p>
             <Snippet label="Copy example" value={example(window.location.origin, request, syntax, id, pathsEnabled)}/>
             {kind === 'setup' && <p className="mt-2 text-set-dim">Edit the example and check the preview. Add <code>"apply": true</code> to the arguments to create the items. Reuse the request ID on retry.</p>}
-            {kind === 'handoffs' && <p className="mt-2 text-set-dim">Choose a different connection for the <a className="text-set-accent underline" href="/SET-AGENT.md#hand-work-to-another-agent-or-person" target="_blank" rel="noreferrer">handoff</a>. The receiving agent must check its inbox.</p>}
+            {kind === 'handoffs' && <p className="mt-2 text-set-dim">Choose a connection with <code>current: false</code>.
+              {' '}In <code>create_handoff</code>, use its <code>id</code> as <code>agentId</code> and <code>sponsor</code> as <code>recipientId</code>.
+              {' '}The receiving agent checks <code>get_agent_inbox</code>.</p>}
           </details>
         </div>}
       </>}

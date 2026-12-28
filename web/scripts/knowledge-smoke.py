@@ -67,10 +67,18 @@ def exercise(browser):
     release = post(procedure + 'activate', dict(plan=plan, requestId=str(uuid4()), digest=digest))
     call('set_knowledge_tags', kind='page', id=lesson, expected=[], tags=['reception'])
     book = post(workspace + '/notebooks', dict(title='Desk notes'))['notebook']['id']
+    newer = post(workspace + '/notebooks', dict(title='Other notes'))['notebook']['id']
     tab.goto(site + '/notebook/' + book, wait_until='domcontentloaded')
     expect(button('Voice memo')).to_be_visible(timeout=30_000)
     main = tab.locator('main')
     dialog = tab.get_by_role('dialog')
+    button('Record or import a voice memo').click()
+    destination = dialog.get_by_label('Notebook', exact=True)
+    expect(destination).to_have_value(book)
+    destination.select_option(newer)
+    expect(destination).to_have_value(newer)
+    button('Close').click()
+    expect(dialog).to_have_count(0)
     capture('entry', main)
     button('Voice memo').press('Enter')
     expect(dialog.get_by_role('textbox', name='Transcript', exact=True)).to_be_visible()

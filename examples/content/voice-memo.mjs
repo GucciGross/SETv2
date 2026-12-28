@@ -73,11 +73,13 @@ async function main() {
   const title = (opt.title ?? basename(opt.file, extname(opt.file))).trim();
   if (!title || title.length > 180 || /\p{Cc}/u.test(title)) throw new InputError('Supply a single-line title up to 180 characters.');
   const transcript = opt.plaud ? await plaudTranscript(opt.plaud) : await textFile(opt.file);
-  const { tasks, skipped } = await client.tool('preview_voice_memo', { transcript });
-  const actions = tasks.flatMap(({ action }, taskIndex) => action?.available ? [{ taskIndex, kind: action.kind }] : []);
-  const preview = { taskCount: tasks.length, skipped, available: actions,
+  const { tasks, skipped, correctionLine } = await client.tool('preview_voice_memo', { transcript });
+  const actions = tasks.flatMap(({ action }, taskIndex) => action?.available && !action.reviewOnly ? [{ taskIndex, kind: action.kind }] : []);
+  const preview = { taskCount: tasks.length, skipped, correctionLine, available: actions,
     ...(opt['show-tasks'] && { tasks }), selected: opt.actions ? actions : [] };
   if (!opt.apply) return console.log(JSON.stringify({ saved: false, ...preview }));
+  if (correctionLine && tasks.length)
+    throw new InputError('Possible correction on line ' + correctionLine + '. Review the tasks in SET before saving.');
   if (opt.actions && (actions.length > 10 || skipped))
     throw new InputError('Review the transcript in SET. There are skipped requests or more than ten actions.');
   const saved = await client.tool('import_voice_memo', {

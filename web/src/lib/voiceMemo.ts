@@ -16,9 +16,15 @@ export const memoResults = {
   sop: 'Review SOP draft', update_sop: 'Review SOP suggestion',
 };
 type MemoKind = keyof typeof memoChoices;
-type Request = { text: string; line?: number; action?: { kind: MemoKind; title: string; available: boolean; wording?: string } };
+type Request = { text: string; line?: number; action?: { kind: MemoKind; title: string; available: boolean; wording?: string; reviewOnly?: boolean } };
 export type MemoTask = Request & { selected: boolean; run?: boolean; edited?: boolean };
-export type MemoPreview = { tasks: Request[]; skipped: number };
+export type MemoPreview = { tasks: Request[]; skipped: number; correctionLine?: number };
+
+export function reviewTasks(preview: MemoPreview): MemoTask[] {
+  let count = 0;
+  return preview.tasks.map(t => ({ ...t, selected: !preview.correctionLine,
+    run: !!t.action?.available && !preview.correctionLine && !t.action.reviewOnly && ++count <= 10 }));
+}
 export type MemoReceipt = {
   notebookId: string; sourceId: string; pageId: string | null; repeated: boolean; taskCount: number;
   receipts?: { kind: MemoKind; url: string; taskIndex: number; status: 'created' | 'needs_review' }[];
