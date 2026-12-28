@@ -205,6 +205,13 @@ final class ReleaseUITests: XCTestCase {
     type("example", into: password)
     find(app.buttons["Sign in"]).tap()
 
+    // Check the session on a cold launch. The initial password form can
+    // trigger a delayed iOS save prompt over the first lesson.
+    button("Open lesson 1")
+    app.terminate()
+    app.launch()
+    button("Open lesson 1")
+    try fixture("home")
     tap("Open lesson 1")
     button("Mark complete")
     XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Open lesson 1'")).firstMatch.exists,

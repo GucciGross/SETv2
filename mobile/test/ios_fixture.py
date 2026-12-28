@@ -107,7 +107,7 @@ class Workspace(BaseHTTPRequestHandler):
                 state.appearance(action.removeprefix("appearance-"))
             elif action == "viewer":
                 state.role = "viewer"
-            elif action in ("light", "dark", "pairing", "changed", "lesson", "writing", "restored", "finished",
+            elif action in ("light", "dark", "pairing", "home", "changed", "lesson", "writing", "restored", "finished",
                             "shared", "failure", "demo-start", "demo", "demo-writing", "demo-page", "demo-edited", "demo-failure"):
                 state.snapshot(action)
             else:
