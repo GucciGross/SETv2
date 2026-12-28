@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import Fastify from 'fastify';
 import { contentRoutes } from '../src/api/routes.js';
@@ -115,6 +116,25 @@ test('workspace action catalog and delegated API requests', async t => {
       assert.equal(tool.annotations.readOnlyHint, action.method === 'GET', action.name);
       assert.equal(tool.inputSchema.additionalProperties, false, action.name);
       assert.equal(tool.inputSchema.properties.spaceId, undefined, action.name);
+    }
+  });
+
+  await t.test('MCP, HTTP, OpenAPI and the public tool index agree on inputs', async () => {
+    const manual = await readFile(new URL('../../web/public/SET-AGENT.md', import.meta.url), 'utf8');
+    const index = manual.split('## Tool index')[1];
+    const rows = [...index.matchAll(/^\| `(\w+)` \| [^|]+ \| [^|]+ \| ([^|]+) \|/gm)];
+    const keys = new Map(rows.map(([, name, cell]) => [name, [...cell.matchAll(/`(\w+)`/g)].map(m => m[1]).sort()]));
+    assert.equal(keys.size, rows.length, 'Duplicate tool in SET-AGENT.md');
+    const { tools } = (await server.inject('/api/v1/tools')).json();
+    const mcp = (await server.inject('/api/mcp/docs.json')).json();
+    const { paths } = (await server.inject('/api/v1/openapi.json')).json();
+    const schemas = new Map(mcp.tools.map((tool: any) => [tool.name, tool.inputSchema]));
+    assert.equal(schemas.size, tools.length);
+    for (const { name, inputSchema } of tools) {
+      assert.deepEqual(keys.get(name), [...(inputSchema.required ?? [])].sort(), 'SET-AGENT.md · ' + name);
+      assert.deepEqual(schemas.get(name), inputSchema, 'MCP · ' + name);
+      const request = paths['/spaces/{spaceId}/tools/' + name].post.requestBody;
+      assert.deepEqual(request.content['application/json'].schema.properties.arguments, inputSchema, 'OpenAPI · ' + name);
     }
   });
 

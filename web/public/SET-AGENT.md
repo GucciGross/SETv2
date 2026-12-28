@@ -339,6 +339,10 @@ To add published practice to a live path, pass `activityId` and a title fragment
 
 ### Keep knowledge current
 
+For a local index, call `sync_knowledge_changes` without a cursor the first time. Deduplicate by `eventId`. Read current pages, files, collection notes or connected memory using the permitted tools. Update the local copy by `resourceId` and remove deleted items. Never send received changes back to SET as edits.
+
+Save the returned cursor with the local changes. Pass it back with `confirm.conflicts` listing every unresolved event ID, or an empty list when all are resolved. Process the returned events and continue while `more` is true. If access changes, clear the local view and start again. The feed excludes this installation’s own writes.
+
 Use MCP `resources/subscribe` for `set://knowledge` and `set://operations` where supported. Listen on the authorized event stream. An update means re-read the source or call `get_agent_updates`. If the client cannot subscribe, check on the next relevant task. Avoid claiming continuous monitoring without a running listener or scheduled job.
 
 With authorization, `watch_knowledge` monitors the 25 most recently changed matching shared pages. Review potential conflicts against the sources. Acknowledge only processed alert IDs. Use `unwatch_knowledge` to stop. `subscribe_handoffs` replaces the entire list of Slack DM topics for this identity. Preserve wanted topics and send an empty list only to disable all.
@@ -358,7 +362,7 @@ Finish with what changed, the verified source or resource link, relevant revisio
 
 ## Tool index
 
-This snapshot covers all 223 names in the self-hosted registry. Cloud editions, older versions, enabled features and individual grants can differ. Always follow the live schema and permissions. The index lists required top-level keys only. A dash means the schema declares none. Nested fields, alternatives, role checks and other runtime requirements still apply.
+This index lists the self-hosted tools and their required top-level keys. A dash means the schema declares none. Check `tools/list` for the current connection. Nested fields, alternatives, role checks and other runtime requirements still apply.
 
 **R** requires `mcp:read`. **W** requires write access. **Reply** requires read access and either `mcp:reply` or `mcp:write`. **D** additionally requires `mcp:drafts`. These marks describe scopes only. Human decisions and verified gateway callbacks remain reserved for their respective callers.
 
@@ -370,6 +374,7 @@ This snapshot covers all 223 names in the self-hosted registry. Cloud editions, 
 | `intelligence_status` | R | Read indexing progress | — |
 | `search_intelligence` | R | Search SET Intelligence | `query` |
 | `recall_memory` | R | Recall workspace memory | — |
+| `sync_knowledge_changes` | R | [Resume a local index](#keep-knowledge-current) after a disconnect | — |
 | `search_workspace` | R | Search workspace | `query` |
 | `search_knowledge` | R | Grounded knowledge search | `query` |
 | `review_knowledge` | R | Find duplicate pages, possible versions and stale or missing content | — |
@@ -394,7 +399,7 @@ This snapshot covers all 223 names in the self-hosted registry. Cloud editions, 
 | `restore_document_revision` | W | Restore the Markdown before one edit at the current revision | `documentId`, `versionId`, `revision` |
 | `list_page_versions` | R | List page versions | `ref` |
 | `get_page_version` | R | Get page version content | `ref`, `versionId` |
-| `restore_page_version` | W | Restore page version | `ref`, `versionId` |
+| `restore_page_version` | W | Restore a previous version against the current base | `ref`, `versionId`, `baseId` |
 
 ### Pages, comments and sharing
 
@@ -644,7 +649,7 @@ This snapshot covers all 223 names in the self-hosted registry. Cloud editions, 
 | `complete_handoff` | Reply | Complete a handoff at its current version | `id`, `version`, `note` |
 | `decline_handoff` | Reply | Decline a handoff at its current version | `id`, `version`, `note` |
 | `cancel_handoff` | W | Cancel a handoff at its current version | `id`, `version`, `note` |
-| `get_agent_inbox` | R | Pending work, direct assignments or current watch summaries | `view`, `installationId` for pickup and watch updates |
+| `get_agent_inbox` | R | Read pending work. Supply `installationId` for the `auto_pickup` and `watch_updates` views. | — |
 | `get_handoff_history` | R | Inspect a work item and chronological decisions | `id` |
 | `request_approval` | W | Submit a revision-bound change for your sponsor to decide | `requestId`, `summary`, `action` |
 | `decide_approval` | W | Decide in a personal session. Agents must request a human decision. | `id`, `version`, `decision` |
