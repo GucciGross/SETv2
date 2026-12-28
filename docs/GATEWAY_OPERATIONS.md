@@ -9,7 +9,8 @@ pool and returns 503 on inference. Health is a process check only.
 
 ## Before enabling managed AI
 
-1. Apply server migrations through `116_cloud_workspace_plans.sql`. Use the same
+1. Apply the server migrations for the pinned release, including the enterprise
+   usage and receipt tables. Use the same
    private Postgres database for the server and gateway. Keep gateway port 4100
    private. Protect database access and backups as credential-bearing data.
    Review existing stored providers and rotate any previously shared credentials
@@ -23,11 +24,11 @@ pool and returns 503 on inference. Health is a process check only.
    receipts. Compare actual provider usage with the SET ledger, including
    streaming, embeddings, rejections and timeouts. Configure independent
    upstream spending limits.
-4. An active, paid workspace owner can enable **SET Cloud (managed)** in AI
-   provider settings. The workspace also needs a positive prepaid balance
-   sufficient for the entire reservation. A subscription alone provides no
-   inference credits. Both REST and MCP manual grants require a workspace
-   owner on the server's `SET_PLATFORM_ADMIN_IDS` allowlist.
+4. The owner of an active workspace can enable **SET Cloud (managed)** in AI
+   provider settings. [Enterprise accounts](ENTERPRISE.md) use separate invoicing.
+   For subscriptions, the prepaid balance must cover the entire reservation.
+   Manual grants require a workspace owner on the server's `SET_PLATFORM_ADMIN_IDS`
+   allowlist. Enterprise accounts do not accept prepaid credit grants.
 
 | Setting | Scope | Meaning |
 | --- | --- | --- |
@@ -65,14 +66,20 @@ tokenization, limited framing overhead and enforcement of the output limit
 by the provider. It may deny a call whose final charge would have fit.
 
 Before forwarding, the gateway serializes reservations per workspace in
-Postgres. It checks the unrounded prepaid balance and monthly token and USD caps,
-including pending calls. A transaction records an estimated usage event plus
-a negative `reserve` ledger entry. No lock is held during inference.
-Charges round upward to the next millionth of a dollar. Embeddings use the
-input rate. A valid receipt replaces the estimated usage and records a positive
-`release` plus negative `usage` in one transaction. All three entries use
-the usage event UUID as their reference. A replay of settlement is harmless.
-A fresh inference request, including a client retry, creates a new reservation.
+Postgres. It checks monthly token and USD caps, including pending calls.
+The gateway records an estimate and releases the lock before inference.
+Charges round upward to the next millionth of a dollar. Embeddings use the input rate.
+
+- For separate invoicing, the reservation identifies the enterprise account.
+  Settlement saves a confirmed receipt for the month of the original request.
+  The gateway leaves the credit ledger untouched.
+- For prepaid use, the gateway checks the unrounded balance and writes a negative
+  `reserve` entry. Settlement replaces the estimate and records a positive
+  `release` and negative `usage` in one transaction. All three entries refer
+  to the same usage event UUID.
+
+Replaying settlement is safe. A new inference request, including a client
+retry, creates a new reservation.
 
 ## Interrupted calls and reconciliation
 
@@ -80,17 +87,20 @@ An explicit upstream 4xx rejection releases the reservation and removes the
 provisional usage event. The provider must treat these rejections as unbilled.
 Transport failure, an ambiguous 5xx, interrupted stream, missing or out-of-bounds
 usage, or failed settlement can leave a pending reservation. The reserved amount
-counts against both available credit and monthly caps. No automatic timeout
+counts against monthly caps and, for prepaid workspaces, available credit. No automatic timeout
 refund runs. Disable the gateway and investigate if these recur.
 
 Review outstanding holds on the private database. The query excludes historical
 estimated events without reservations and omits credentials, prompts and output.
 
 ```sql
-SELECT e.id, e.space_id, e.created_at, e.kind, e.model, e.cost_usd AS held_usd
+SELECT e.id, e.space_id, e.enterprise_id, e.created_at, e.kind, e.model, e.cost_usd AS held_usd
 FROM usage_events e
-JOIN credit_ledger c ON c.space_id = e.space_id AND c.ref = e.id::text
-WHERE e.estimated AND c.kind = 'reserve'
+WHERE e.estimated
+  AND (e.enterprise_id IS NOT NULL OR EXISTS (
+    SELECT 1 FROM credit_ledger c
+    WHERE c.space_id = e.space_id AND c.ref = e.id::text AND c.kind = 'reserve'
+  ))
   AND e.created_at < now() - interval '10 minutes'
 ORDER BY e.created_at;
 ```

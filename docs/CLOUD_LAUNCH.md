@@ -4,6 +4,8 @@ One codebase serves two editions. A normal Compose installation runs **SET Commu
 
 **Release status** · Local simulations cover the lifecycle. Hold public sales until the staging, recovery and operator checks below have real evidence. This guide does not identify a live service.
 
+For separately invoiced customers, follow [Enterprise accounts](ENTERPRISE.md). Only an authorized operator can provision a company. A company workspace starts active and needs neither a Stripe price nor prepaid AI credits. The subscription rules below apply to self-service customers.
+
 ## Configure the plans
 
 Create a separate [Stripe Product and flat recurring Price](https://docs.stripe.com/products-prices/how-products-and-prices-work) for each plan. Choose the amount, currency and interval in Stripe. Supply the recurring Price IDs (`price_…`) to the Cloud API server. SET does not create these Products or charge per member.
