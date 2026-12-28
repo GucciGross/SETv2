@@ -24,6 +24,7 @@ globalThis.fetch = async (url, options) => {
 };
 
 const { one, q, pool } = await import('./src/db.ts');
+const { knowledgeResults } = await import('./src/operations/results.ts');
 const { signToken } = await import('./src/lib/tokens.ts');
 const { installSessionGuard } = await import('./src/auth/session.ts');
 const { installCompanyHost } = await import('./src/billing/enterpriseHost.ts');
@@ -55,7 +56,10 @@ async function api(token, url, payload, status = 200, address = host) {
     headers: { host: address, ...(token && { authorization: 'Bearer ' + token }) } });
   assert.equal(res.statusCode, status, url.split('?')[0] + ' expected ' + status + ', got ' + res.statusCode +
     (res.statusCode > 399 ? ' ' + res.json().message : ''));
-  return res.json();
+  const body = res.json();
+  const result = url.includes('/tools/') && knowledgeResults[url.split('/').pop()];
+  if (status === 200 && result) assert.deepEqual(result.parse(body.result), body.result);
+  return body;
 }
 async function activate(email, address) {
   const setup = mail.find(m => m.to === email);

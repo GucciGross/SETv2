@@ -128,14 +128,20 @@ test('workspace action catalog and delegated API requests', async t => {
     const { tools } = (await server.inject('/api/v1/tools')).json();
     const mcp = (await server.inject('/api/mcp/docs.json')).json();
     const { paths } = (await server.inject('/api/v1/openapi.json')).json();
-    const schemas = new Map(mcp.tools.map((tool: any) => [tool.name, tool.inputSchema]));
+    const schemas = new Map<string, any>(mcp.tools.map((tool: any) => [tool.name, tool]));
     assert.equal(schemas.size, tools.length);
-    for (const { name, inputSchema } of tools) {
+    for (const { name, inputSchema, outputSchema } of tools) {
       assert.deepEqual(keys.get(name), [...(inputSchema.required ?? [])].sort(), 'SET-AGENT.md · ' + name);
-      assert.deepEqual(schemas.get(name), inputSchema, 'MCP · ' + name);
-      const request = paths['/spaces/{spaceId}/tools/' + name].post.requestBody;
+      assert.deepEqual(schemas.get(name)?.inputSchema, inputSchema, 'MCP · ' + name);
+      assert.deepEqual(schemas.get(name)?.outputSchema, outputSchema, 'MCP result · ' + name);
+      const { requestBody: request, responses } = paths['/spaces/{spaceId}/tools/' + name].post;
       assert.deepEqual(request.content['application/json'].schema.properties.arguments, inputSchema, 'OpenAPI · ' + name);
+      const result = responses[200].content['application/json'].schema.properties.result;
+      assert.deepEqual(result, outputSchema ?? {}, 'OpenAPI result · ' + name);
     }
+    for (const name of ['setup_workspace', 'list_workspace_agents', 'list_sops', 'prepare_sop_update',
+      'preview_voice_memo', 'import_voice_memo', 'find_tagged_knowledge', 'set_knowledge_tags'])
+      assert.equal(schemas.get(name)?.outputSchema?.type, 'object', name);
   });
 
   await t.test('foreign resources fail after lookup, including joined resources and writes', async () => {

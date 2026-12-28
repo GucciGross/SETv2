@@ -6,6 +6,7 @@ import { memoReads, memoWrites, voiceTools } from '../operations/voice.js';
 import { setupWorkspace, setupWrites } from '../operations/setup.js';
 import { sopTools } from '../operations/sop.js';
 import { tagTools } from '../operations/tags.js';
+import { outputSchemas } from '../operations/results.js';
 import { alertTools } from '../operations/alerts.js';
 import { slackTools } from '../operations/slack.js';
 import { presentation } from '../operations/cards.js';
@@ -69,6 +70,7 @@ export function toolList(tools = TOOLS) {
     title: t.title,
     description: t.description,
     inputSchema: t.inputSchema,
+    ...(outputSchemas.has(t.name) && { outputSchema: outputSchemas.get(t.name) }),
     annotations: Object.assign({ title: t.title, readOnlyHint: t.scope === 'mcp:read' }, t.annotations ?? {}),
   }));
 }

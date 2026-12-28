@@ -18,6 +18,7 @@ const { signToken } = await import('./src/lib/tokens.ts');
 const { issueTokenPair } = await import('./src/mcp/oauth.ts');
 const { mcpRoutes } = await import('./src/mcp/routes.ts');
 const { contentRoutes } = await import('./src/api/routes.ts');
+const { knowledgeResults } = await import('./src/operations/results.ts');
 const app = Fastify();
 installSessionGuard(app);
 await app.register(async api => {
@@ -31,7 +32,10 @@ const prefix = '/api/v1/spaces/' + space;
 async function send(url, token, payload, status = 200) {
   const res = await app.inject({ method: 'POST', url, payload, headers: { authorization: 'Bearer ' + token } });
   assert.equal(res.statusCode, status, url + ' returned ' + res.statusCode);
-  return res.json();
+  const body = res.json();
+  const result = url.includes('/tools/') && knowledgeResults[url.split('/').pop()];
+  if (status === 200 && result) assert.deepEqual(result.parse(body.result), body.result);
+  return body;
 }
 const rest = (token, name, args = {}, status) =>
   send(prefix + '/tools/' + name, token, { arguments: args }, status).then(body => body.result);
@@ -43,6 +47,9 @@ async function rpc(client, name, args = {}, denied = false) {
   });
   assert.ok(result, name);
   assert.equal(!!result.isError, denied, name + (result.isError ? ' ' + result.content[0].text : ''));
+  if (!denied && knowledgeResults[name]) {
+    assert.deepEqual(knowledgeResults[name].parse(result.structuredContent), JSON.parse(result.content[0].text));
+  }
   return result.structuredContent;
 }
 

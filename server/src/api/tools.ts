@@ -27,9 +27,9 @@ export function validateToolGrant(actor: Actor, names?: string[]) {
 // names exact operations. New tools never expand an existing grant.
 export function workspaceToolRoutes(app: FastifyInstance, paths: Record<string, Record<string, unknown>>) {
   const tools = toolList();
-  const response = { '200': { description: 'Tool result', content: { 'application/json': {
-    schema: { type: 'object', required: ['result'], properties: { result: {} } },
-  } } }, default: { description: 'Invalid, unavailable or unauthorized action' } };
+  const response = (result: object = {}) => ({ '200': { description: 'Tool result', content: { 'application/json': {
+    schema: { type: 'object', required: ['result'], properties: { result } },
+  } } }, default: { description: 'Invalid, unavailable or unauthorized action' } });
   // Like /openapi.json, public discovery sits outside authenticated operations.
   app.get('/tools', async () => ({ tools }));
   for (const tool of tools) {
@@ -39,7 +39,7 @@ export function workspaceToolRoutes(app: FastifyInstance, paths: Record<string, 
       parameters: [{ in: 'path', name: 'spaceId', required: true, schema: { type: 'string', format: 'uuid' } }],
       requestBody: { required: true, content: { 'application/json': { schema: {
         type: 'object', additionalProperties: false, required: ['arguments'], properties: { arguments: tool.inputSchema },
-      } } } }, responses: response,
+      } } } }, responses: response(tool.outputSchema),
     } };
   }
   app.post('/spaces/:spaceId/tools/:toolName', { bodyLimit: 15 * 1024 * 1024 }, async req => {

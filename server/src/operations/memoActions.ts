@@ -8,11 +8,11 @@ import { fail, type Ctx } from './core.js';
 import { memoLimit, memoTasks, spokenSop } from './memoText.js';
 import { proposeSop } from './sop.js';
 
-const kind = z.enum(['page', 'notebook', 'course', 'sop', 'update_sop']);
-type Kind = z.infer<typeof kind>;
+export const memoKind = z.enum(['page', 'notebook', 'course', 'sop', 'update_sop']);
+type Kind = z.infer<typeof memoKind>;
 export const choices = z.array(z.object({
   taskIndex: z.number().int().min(0).max(memoLimit - 1),
-  kind,
+  kind: memoKind,
 }).strict()).max(10).describe('Opt in per task. Pass its zero-based position in tasks and the exact action kind returned by preview_voice_memo.');
 type Action = { kind: Kind; title: string; wording?: string; reviewOnly?: true };
 type Selection = Action & { taskIndex: number };
