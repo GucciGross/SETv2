@@ -4,39 +4,39 @@ import UIKit
 final class ReleaseUITests: XCTestCase {
   private let environment = ProcessInfo.processInfo.environment
 
-  override func tearDown() async throws {
-    let demo = name.contains("testExpoGoDemo")
+  override func tearDownWithError() throws {
     if (testRun?.totalFailureCount ?? 0) > 0 {
-      try? await fixture(demo ? "demo-failure" : "failure")
-      await MainActor.run {
-        let app = demo ? XCUIApplication(bundleIdentifier: "host.exp.Exponent") : XCUIApplication()
-        if app.state == .runningForeground { print(app.debugDescription) }
-        let source = XCUIApplication(bundleIdentifier: "org.setknowledge.ShareSource")
-        if source.state == .runningForeground { print(source.debugDescription) }
-      }
+      try? fixture(name.contains("testExpoGoDemo") ? "demo-failure" : "failure")
     }
-    if demo && environment["ExpoURL"] != nil {
-      await MainActor.run { XCUIApplication(bundleIdentifier: "host.exp.Exponent").terminate() }
-    }
-    try await super.tearDown()
+    try super.tearDownWithError()
   }
 
-  private func fixture(_ action: String) async throws {
+  private func fixture(_ action: String) throws {
     let origin = try XCTUnwrap(environment["FixtureOrigin"])
     let url = try XCTUnwrap(URL(string: origin + "/test/" + action))
-    let (_, response) = try await URLSession.shared.data(from: url)
-    XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+    let done = expectation(description: action)
+    URLSession.shared.dataTask(with: url) { _, response, error in
+      XCTAssertNil(error)
+      XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+      done.fulfill()
+    }.resume()
+    wait(for: [done], timeout: 60)
   }
 
   @MainActor
   @discardableResult
   private func find(_ element: XCUIElement, line: UInt = #line) -> XCUIElement {
-    XCTAssertTrue(element.waitForExistence(timeout: 30), element.description, file: #filePath, line: line)
+    if !element.waitForExistence(timeout: 30) {
+      let app = environment["ExpoURL"] == nil ? XCUIApplication() : XCUIApplication(bundleIdentifier: "host.exp.Exponent")
+      let sender = XCUIApplication(bundleIdentifier: "org.setknowledge.ShareSource")
+      print(sender.state == .runningForeground ? sender.debugDescription : app.debugDescription)
+      XCTFail("Missing \(element.description)", file: #filePath, line: line)
+    }
     return element
   }
 
   @MainActor
-  func testExpoGoDemo() async throws {
+  func testExpoGoDemo() throws {
     guard let link = environment["ExpoURL"] else {
       throw XCTSkip("Select the Expo Go preview on an iPhone simulator to run the demo.")
     }
@@ -45,11 +45,13 @@ final class ReleaseUITests: XCTestCase {
     go.open(try XCTUnwrap(URL(string: link)))
     let demo = go.buttons["Explore demo workspace"]
     for _ in 0..<30 {
-      if demo.waitForExistence(timeout: 2) { break }
+      if demo.waitForExistence(timeout: 2) && demo.isHittable { break }
       let onboarding = go.buttons["Continue"]
       if onboarding.exists && onboarding.isHittable { onboarding.tap() }
+      else if demo.exists { go.swipeUp() }
     }
-    find(demo).tap()
+    XCTAssertTrue(find(demo).isHittable)
+    demo.tap()
     func lesson(_ label: String) -> XCUIElement {
       find(go.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch)
     }
@@ -60,7 +62,7 @@ final class ReleaseUITests: XCTestCase {
     lesson("Continue to lesson 2").tap()
     find(go.buttons["Complete demo lesson"]).tap()
     find(go.staticTexts["2 lessons completed"])
-    try await fixture("demo")
+    try fixture("demo")
 
     find(go.buttons["Create"]).tap()
     find(go.textViews["Title"]).tap()
@@ -72,11 +74,11 @@ final class ReleaseUITests: XCTestCase {
     find(go.buttons["Activity"]).tap()
     find(go.buttons.matching(NSPredicate(format: "label CONTAINS 'Boat house'")).firstMatch).tap()
     find(go.staticTexts["Return both maps."])
-    try await fixture("demo-page")
+    try fixture("demo-page")
   }
 
   @MainActor
-  private func checkShares(into app: XCUIApplication) async throws {
+  private func checkShares(into app: XCUIApplication) throws {
     let source = XCUIApplication(bundleIdentifier: "org.setknowledge.ShareSource")
     func send(_ action: String) {
       find(source.buttons[action]).tap()
@@ -101,12 +103,12 @@ final class ReleaseUITests: XCTestCase {
     let both = note + "\n\nhttps://maps.example.test/route"
     find(app.textViews.matching(NSPredicate(format: "value == %@", both)).firstMatch)
     XCTAssertEqual(find(app.textViews["Title"]).value as? String, note)
-    try await fixture("shared")
+    try fixture("shared")
     app.terminate()
   }
 
   @MainActor
-  func testWorkspace() async throws {
+  func testWorkspace() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
     let origin = try XCTUnwrap(environment["FixtureOrigin"])
@@ -145,21 +147,21 @@ final class ReleaseUITests: XCTestCase {
     button("Mark complete").tap()
     button("Open lesson 2").tap()
     button("Mark complete")
-    try await fixture("lesson")
+    try fixture("lesson")
     button("Close").tap()
 
     tab("Create")
     type(app.textViews["Title"], "Pier notes")
     type(app.textViews["Page content"], "Bring a second map.")
     XCTAssertTrue(button("Save page").isHittable)
-    try await fixture("writing")
+    try fixture("writing")
     tab("Library")
     find(app.textFields["Search titles"])
     app.terminate()
 
     // Keep iOS, Keychain and SQLite running normally. Only the disposable
     // HTTPS server goes away. A cached preview must never record a result.
-    try await fixture("offline")
+    try fixture("offline")
     app.launch()
     button("Preview lesson 2").tap()
     find(app.staticTexts["Leave the route cards face down."])
@@ -168,12 +170,12 @@ final class ReleaseUITests: XCTestCase {
     tab("Create")
     find(app.staticTexts["Draft restored on this device."])
     XCTAssertEqual(find(app.textViews["Page content"]).value as? String, "Bring a second map.")
-    try await fixture("restored")
+    try fixture("restored")
     button("Save page").tap()
     find(app.staticTexts["Saved on this device. Check sync in Connect."])
     tab("Connect")
     find(app.staticTexts["Pending note · saved on this device"])
-    try await fixture("online")
+    try fixture("online")
     button("Sync changes now").tap()
     find(app.staticTexts["No changes waiting to sync."])
     tab("Library")
@@ -185,12 +187,12 @@ final class ReleaseUITests: XCTestCase {
     button("Open lesson 2").tap()
     button("Mark complete").tap()
     find(app.staticTexts["2 lessons completed"])
-    try await fixture("finished")
+    try fixture("finished")
     app.terminate()
     if UIDevice.current.userInterfaceIdiom == .phone {
-      try await checkShares(into: app)
+      try checkShares(into: app)
     }
-    try await fixture("viewer")
+    try fixture("viewer")
     app.launch()
     find(app.staticTexts["2 lessons completed"])
     XCTAssertFalse(app.buttons["Create"].exists)

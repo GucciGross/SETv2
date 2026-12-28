@@ -265,8 +265,9 @@ def simulators(folder, output):
 
             def test(options):
                 plan.write_bytes(runner_plan(template, options))
-                run("xcodebuild", "test-without-building", "-xctestrun", plan,
-                    "-destination", f"platform=iOS Simulator,id={udid}", "-parallel-testing-enabled", "NO")
+                subprocess.run(["xcodebuild", "test-without-building", "-xctestrun", plan,
+                                "-destination", f"platform=iOS Simulator,id={udid}",
+                                "-parallel-testing-enabled", "NO"], check=True, timeout=1200)
 
             serve_test(folder, udid, output, family, test)
         finally:

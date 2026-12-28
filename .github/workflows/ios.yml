@@ -22,7 +22,7 @@ permissions:
 jobs:
   release:
     runs-on: ${{ inputs.xcode == '26-intel' && 'macos-26-intel' || inputs.xcode == '26' && 'macos-26' || 'xcode-27' }}
-    timeout-minutes: 90
+    timeout-minutes: 180
     env:
       EXPO_NO_TELEMETRY: '1'
       EXPO_NO_DOTENV: '1'
@@ -54,10 +54,11 @@ jobs:
       - name: Test Release on iPhone and iPad
         if: inputs.checks != 'archive'
         id: simulators
+        timeout-minutes: 105
         working-directory: mobile
         run: python3 -u check-ios.py --simulators "$RUNNER_TEMP/set-ios"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && steps.simulators.outcome != 'skipped' }}
+        if: ${{ always() && steps.simulators.outcome != 'skipped' }}
         with:
           name: ios-screenshots
           path: ${{ runner.temp }}/set-ios/*.png
