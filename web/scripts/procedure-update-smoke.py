@@ -41,6 +41,9 @@ def exercise(browser, role, pending=False, stale=False):
         if url.path == endpoint:
             reads.append(url.path)
             return route.fulfill(json=dict(source=source, eligible=[dict(id=learner, name='Reader', assigned=True)],
+                                           suggestions=[dict(id=lesson, pageId=lesson, title='Holds', reason='Handover',
+                                               author='Editor', fromAgent=True, markdown=replacement, stale=False,
+                                               createdAt='2026-01-01T00:00:00Z')] if role == 'editor' else [],
                                            canApprove=role == 'owner', active=None, pending=proposal if pending else None))
         if url.path == endpoint + '/preview':
             previews.append(req.post_data_json)
@@ -94,7 +97,12 @@ def exercise(browser, role, pending=False, stale=False):
     else:
         prepare.press('Enter')
         if not pending:
-            page.get_by_role('textbox', name='Proposed procedure').fill(replacement)
+            wording = page.get_by_role('textbox', name='Proposed procedure')
+            if role == 'editor':
+                button('Use wording in draft').press('Enter')
+                expect(wording).to_have_value(replacement)
+            else:
+                wording.fill(replacement)
             expect(page.get_by_role('checkbox', name='Reader')).to_be_checked()
             if role == 'editor':
                 page.get_by_role('checkbox', name='Add decision checks').check()

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Bold, Heading2, Highlighter, ListChecks, Paperclip, Quote, Table2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Recall } from '../lib/learningPaths';
@@ -62,10 +62,14 @@ export function ProcedureLessons({
   const { source, editions } = data;
   const original: DraftLesson[] = source.lessons ?? [source];
   const lessons = [...original, ...(plan.lessons?.slice(original.length).map((l) => added[l.pageId]) ?? [])];
-  const [index, select] = useState(0);
+  const [index, select] = useState(() => {
+    const suggestion = data.suggestions?.find(s => s.id === plan.suggestionId);
+    return Math.max(0, original.findIndex(l => l.pageId === suggestion?.pageId));
+  });
   const lesson = lessons[index];
   const [media, showMedia] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (plan.suggestionId) input.current?.focus(); }, [plan.suggestionId]);
   const wording = plan.lessons?.[index]?.markdown ?? plan.markdown ?? '';
   const multiple = lessons.length > 1;
   const repeated = lessons.filter((l) => l.pageId === lesson.pageId).length > 1;

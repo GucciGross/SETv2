@@ -39,6 +39,7 @@ const ids = (limit: number) =>
 const wording = z.string().min(1).max(200000);
 const planSchema = z
   .object({
+    suggestionId: uuid.optional(),
     markdown: wording.optional(),
     lessons: z
       .array(z.object({ pageId: uuid, markdown: wording, recall: recallSchema.strict().optional() }).strict())
@@ -227,6 +228,14 @@ async function proposedEdition(db: PoolClient, c: Context, s: Source, plan: Plan
 }
 
 async function preview(db: PoolClient, c: Context, s: Source, plan: Plan) {
+  if (plan.suggestionId) {
+    const selected = await db.query(`SELECT 1 FROM sop_suggestions x
+      JOIN pages p ON p.id=x.page_id AND p.history_id=x.history_id AND p.space_id=x.space_id
+      WHERE x.id=$1 AND x.space_id=$2 AND x.path_id=$3 AND x.release_id=$4
+      AND (x.author=$5 OR $6) AND x.dismissed_at IS NULL AND x.page_id=ANY($7::uuid[])`,
+      [plan.suggestionId, c.spaceId, c.pathId, s.head?.release_id, c.userId, c.owner, s.ids]);
+    if (plan.restoreEditionId || !selected.rowCount) throw stale();
+  }
   const { pages, path, previous, members, head, latest } = s;
   validateAudience(plan.assignees, members);
   const { edits, candidate } = await proposedEdition(db, c, s, plan);
@@ -444,7 +453,7 @@ async function activate(
   return release;
 }
 
-type Action = 'open' | 'preview' | 'submit' | 'activate' | 'reject';
+type Action = 'open' | 'preview' | 'submit' | 'activate' | 'reject' | 'dismiss';
 async function apply(db: PoolClient, c: Context, action: Action, body: unknown) {
   if ((action === 'activate' || action === 'reject') && !c.owner) throw denied();
   const commandInput = action === 'submit' || action === 'activate' ? command.parse(body) : undefined;
@@ -457,6 +466,15 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
     return { pageId: id, title: lesson.title, markdown: lesson.markdown, native: needsEditor(lesson) };
   }
   if (lookup) return { lesson: sourceLesson(lookup) };
+  if (action === 'dismiss') {
+    const { suggestionId } = z.object({ suggestionId: uuid }).strict().parse(body);
+    const result = await db.query(`UPDATE sop_suggestions SET dismissed_at=coalesce(dismissed_at,now())
+      WHERE id=$1 AND path_id=$2 AND space_id=$3 AND (author=$4 OR $5)
+      AND NOT EXISTS (SELECT 1 FROM procedure_proposals pp WHERE pp.path_id=$2 AND pp.decided_at IS NULL
+        AND pp.plan->>'suggestionId'=$1::text)`, [suggestionId, c.pathId, c.spaceId, c.userId, c.owner]);
+    if (!result.rowCount) throw stale();
+    return { dismissed: true };
+  }
   const {
     rows: [pending],
   } = await db.query(
@@ -475,7 +493,15 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
       [c.pathId, c.spaceId],
     );
     const lessons = s.ids.map(sourceLesson);
+    const suggestions = head && !pending ? (await db.query(`SELECT x.id,x.page_id AS "pageId",x.reason,x.markdown,
+        p.title,p.history_id<>x.history_id AS stale,u.name AS author,x.agent_id IS NOT NULL AS "fromAgent",
+        x.created_at AS "createdAt",src.id AS "sourceId",src.notebook_id AS "notebookId"
+      FROM sop_suggestions x JOIN pages p ON p.id=x.page_id AND p.space_id=x.space_id
+      JOIN users u ON u.id=x.author LEFT JOIN sources src ON src.id=x.source_id
+      WHERE x.space_id=$1 AND x.path_id=$2 AND x.release_id=$3 AND x.dismissed_at IS NULL AND (x.author=$4 OR $5)
+      ORDER BY x.created_at DESC,x.id LIMIT 10`, [c.spaceId, c.pathId, head.release_id, c.userId, c.owner])).rows : [];
     return {
+      ...(suggestions.length && { suggestions }),
       source: {
         pageId: page.id,
         title: lessons.length > 1 ? s.path.title : page.title,
@@ -581,7 +607,7 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
 
 export function procedureRoutes(app: FastifyInstance) {
   const route = '/paths/:id/procedure';
-  for (const action of ['open', 'preview', 'submit', 'activate', 'reject'] as const) {
+  for (const action of ['open', 'preview', 'submit', 'activate', 'reject', 'dismiss'] as const) {
     app.route({
       method: action === 'open' ? 'GET' : 'POST',
       url: route + (action === 'open' ? '' : '/' + action),

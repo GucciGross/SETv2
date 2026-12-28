@@ -523,6 +523,8 @@ This index lists the self-hosted tools and their required top-level keys. A dash
 | --- | --- | --- | --- |
 | `clone_learning_path` | W | Clone learning path | `ref` |
 | `inspect_training_impact` | R | Inspect direct course and activity placements | `pageId` |
+| `list_sops` | R | Find approved SOP lessons | — |
+| `prepare_sop_update` | W | Suggest revised SOP wording | `pageId`, `releaseId`, `requestId`, `reason`, `markdown` |
 | `prepare_course_draft` | W | Prepare a private course draft | `requestId`, `title`, `lessons` |
 | `review_course_changes` | R | Review changes since publication | `pathId` |
 | `list_learning_paths` | R | List live learning paths and my progress | — |

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   blankDecision,
+  applySuggestedWording,
   checkPlan,
   startPlan,
   editWording,
@@ -20,6 +21,18 @@ const data: Procedure = {
 };
 
 describe('Preparing a procedure update', () => {
+  it('brings an explicit suggestion into a clean draft without overwriting work or changing the audience', () => {
+    const item = { id: 'suggestion', pageId: 'guide', title: 'Returns', reason: 'New location',
+      markdown: 'Send to cart A.', author: 'Editor', fromAgent: true, createdAt: '', stale: false, sourceId: null, notebookId: null };
+    const initial = startPlan(data);
+    const next = applySuggestedWording(initial, data, item)!;
+    expect(next).toEqual({ ...initial, markdown: item.markdown, suggestionId: item.id });
+    expect(data.source.markdown).toBe('Send to cart B.');
+    expect(applySuggestedWording(next, data, item)).toBeUndefined();
+    expect(applySuggestedWording({ ...initial, markdown: 'My edits' }, data, item)).toBeUndefined();
+    expect(applySuggestedWording(initial, data, { ...item, stale: true })).toBeUndefined();
+    expect(applySuggestedWording(initial, data, { ...item, pageId: 'another' })).toBeUndefined();
+  });
   it('copies approved questions only on request, keeping changed and unmatched positions intact', () => {
     const first = { ...data.source, recall: { question: 'Which cart?', answer: 'Cart B' } };
     const second = { ...first, pageId: 'second', recall: { question: 'Which tray?', answer: 'Gold' } };

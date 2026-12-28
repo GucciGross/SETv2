@@ -450,7 +450,7 @@ function PathCard({ path, justFinished, gameResult, titles, assigned, access, bu
             aria-disabled={disabled} tabIndex={disabled ? -1 : undefined}
             onClick={e => { if (disabled) e.preventDefault(); }}
             to={pathUrl(spaceId) + '?procedure=' + id}>
-            <FileDiff size={15} aria-hidden /> Prepare update
+            <FileDiff size={15} aria-hidden /> {path.has_suggestions ? 'Review SOP suggestions' : 'Prepare update'}
           </Link>}
           {path.can_edit_steps && <button className="set-btn-ghost flex items-center gap-1.5 min-h-11" disabled={disabled} onClick={onEdit}>
             <Pencil size={14} /> Edit steps

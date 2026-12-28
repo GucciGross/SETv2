@@ -377,6 +377,8 @@ export async function pathRoutes(app: FastifyInstance) {
       `SELECT lp.*, lp.due_date::text AS due_date,
         jsonb_array_length(lp.items)::bigint AS item_count,
         EXISTS (SELECT 1 FROM path_editions e WHERE e.path_id = lp.id) AS has_editions,
+        ($3::boolean AND EXISTS (SELECT 1 FROM sop_suggestions x JOIN procedure_heads h ON h.release_id=x.release_id
+          WHERE x.path_id=lp.id AND x.dismissed_at IS NULL AND (x.author=$2 OR $4::boolean))) AS has_suggestions,
         count(*) FILTER (WHERE pp.user_id = $2 AND pp.done) AS done_count,
         COALESCE(array_agg(pp.item_index ORDER BY pp.item_index)
           FILTER (WHERE pp.user_id = $2 AND pp.done), '{}'::int[]) AS done_indices,
@@ -390,7 +392,7 @@ export async function pathRoutes(app: FastifyInstance) {
        FROM learning_paths lp
        LEFT JOIN path_progress pp ON pp.path_id = lp.id AND (pp.user_id = $2 OR $3::boolean)
        WHERE lp.space_id = $1 GROUP BY lp.id ORDER BY lp.created_at`,
-      [spaceId, req.user!.id, role === 'owner' || role === 'editor']
+      [spaceId, req.user!.id, role === 'owner' || role === 'editor', role === 'owner']
     );
     await labelProcedures(spaceId, rows);
     const editionAssignments = await assignedEditions(spaceId, req.user!.id);

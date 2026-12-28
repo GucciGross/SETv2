@@ -11,6 +11,7 @@ import { ProcedureLessons, LessonComparison } from './ProcedureLessons';
 import { lessonBody } from './TrainingPreview';
 import { StudyChoices, StudyPreview } from './ProcedureStudy';
 import { ProcedureReport } from './ProcedureTasks';
+import SopSuggestions from './SopSuggestions';
 import ProcedureScenarios from './ProcedureScenarios';
 
 const action = 'set-btn min-h-11';
@@ -45,13 +46,13 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
   const { pending, active, canApprove, eligible, source } = data;
   const [plan, setPlan] = useState(() => startPlan(data));
   const [added,setAdded] = useState<Record<string,DraftLesson>>({});
-  const savedDraft = useRef<Pick<UpdatePlan,'lessons'|'markdown'|'append'>>({});
+  const savedDraft = useRef<Pick<UpdatePlan,'lessons'|'markdown'|'append'|'suggestionId'>>({});
   const lessonCount = plan.restoreEditionId
     ? data.editions?.find(e=>e.id===plan.restoreEditionId)?.lessonCount
     : plan.lessons?.length;
   function selectSource(editionId:string) {
-    const {lessons,markdown,append,...rest} = plan;
-    if (!plan.restoreEditionId) savedDraft.current = {lessons,markdown,append};
+    const {lessons,markdown,append,suggestionId,...rest} = plan;
+    if (!plan.restoreEditionId) savedDraft.current = {lessons,markdown,append,suggestionId};
     setPlan({...rest,excludeIds:[],restoreEditionId:editionId || undefined,...(!editionId && savedDraft.current)});
   }
   const savedForms = useRef(plan.forms);
@@ -142,7 +143,8 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
       </section>}
       <fieldset disabled={busy || !!retry} className="min-w-0 space-y-5">
         {!preview ? <>
-          <ProcedureLessons data={data} spaceId={spaceId} plan={plan} change={setPlan} selectSource={selectSource}
+          <SopSuggestions data={data} plan={plan} endpoint={endpoint} spaceId={spaceId} change={setPlan} />
+          <ProcedureLessons key={plan.suggestionId} data={data} spaceId={spaceId} plan={plan} change={setPlan} selectSource={selectSource}
             endpoint={endpoint} added={added} remember={lesson=>setAdded(prev=>({...prev,[lesson.pageId]:lesson}))}/>
           <StudyChoices plan={plan} change={setPlan} count={lessonCount ?? source.lessons?.length ?? 1}/>
           <fieldset className="min-w-0">

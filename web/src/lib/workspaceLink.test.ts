@@ -6,6 +6,13 @@ const page = '20000000-0000-4000-8000-000000000002';
 const path = '30000000-0000-4000-8000-000000000003';
 const lesson = space + '/page/' + page + '?path=' + path + '&step=0';
 
+it('retains only a named review destination from a transcript handoff', () => {
+  const review = space + '/paths?procedure=' + path;
+  expect(workspaceLink(review + '#suggestion-' + page)).toBe(review + '#suggestion-' + page);
+  expect(workspaceLink(review + '&approve=1#suggestion-send')).toBe(review);
+  expect(workspaceLink(space + '/paths?draft=' + path + '&publish=1')).toBe(space + '/paths?draft=' + path);
+});
+
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 it('keeps the specific workspace, occurrence, release and safe view options', () => {

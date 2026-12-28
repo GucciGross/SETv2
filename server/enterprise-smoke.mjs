@@ -30,6 +30,9 @@ const { installCompanyHost } = await import('./src/billing/enterpriseHost.ts');
 const { enterpriseRoutes } = await import('./src/billing/enterprise.ts');
 const { authRoutes } = await import('./src/auth/routes.ts');
 const { spaceRoutes } = await import('./src/spaces/routes.ts');
+const { procedureRoutes } = await import('./src/learning/procedures.ts');
+const { contentRoutes } = await import('./src/api/routes.ts');
+const { mdToDoc } = await import('./src/lib/markdown.ts');
 const { mcpActor } = await import('./src/mcp/actor.ts');
 const app = Fastify();
 installCompanyHost(app);
@@ -37,6 +40,8 @@ installSessionGuard(app);
 await app.register(async api => {
   await authRoutes(api);
   await spaceRoutes(api);
+  procedureRoutes(api);
+  await api.register(contentRoutes, { prefix: '/v1' });
   await api.register(enterpriseRoutes, { prefix: '/enterprise' });
 }, { prefix: '/api' });
 
@@ -105,6 +110,44 @@ try {
   const email = randomUUID() + '@example.invalid';
   await api(owner, primary + '/invite', { email, role: 'viewer' }, 200, address);
   const viewer = await activate(email, address);
+  await q(`INSERT INTO settings(space_id,data) VALUES($1,'{"surfaces":{"paths":true}}')
+    ON CONFLICT (space_id) DO UPDATE SET data=excluded.data`, [first.id]);
+  const instruction = 'Check the radio at the gate.';
+  const { id: pageId } = await one(`INSERT INTO pages(space_id,title,markdown,content)
+    VALUES($1,'Opening SOP',$2,$3) RETURNING id`, [first.id, instruction, JSON.stringify(mdToDoc(instruction))]);
+  const { id: pathId } = await one(`INSERT INTO learning_paths(space_id,title,items) VALUES ($1,'Opening SOP',$2)
+    RETURNING id`, [first.id, JSON.stringify([{ pageId }])]);
+  const procedure = '/paths/' + pathId + '/procedure';
+  const update = async plan => {
+    const { digest } = await api(owner, procedure + '/preview', plan);
+    return api(owner, procedure + '/activate', { requestId: randomUUID(), plan, digest });
+  };
+  const initial = { markdown: instruction, assignees: [], excludeIds: [] };
+  const { id: releaseId } = await update(initial);
+  const tools = '/v1' + primary + '/tools/';
+  const listed = await api(viewer, tools + 'list_sops', { arguments: { query: 'Opening' } });
+  assert.equal(listed.result.lessons[0].releaseId, releaseId);
+  const change = { requestId: randomUUID(), pageId, releaseId, reason: 'Opening shift handover',
+    markdown: 'Check the radio and sign the log at the gate.' };
+  const suggest = (args, status = 200, user = owner) => api(user, tools + 'prepare_sop_update', { arguments: args }, status);
+  await suggest(change, 403, viewer);
+  await suggest({ ...change, releaseId: randomUUID() }, 409);
+  const { result: proposed } = await suggest(change);
+  assert.equal((await suggest(change)).result.suggestionId, proposed.suggestionId);
+  await suggest({ ...change, markdown: 'Other wording' }, 409);
+  const review = await api(owner, procedure);
+  assert.equal(review.suggestions.length, 1);
+  assert.equal(review.source.markdown, instruction);
+  const next = { ...initial, markdown: change.markdown, suggestionId: proposed.suggestionId };
+  await api(viewer, procedure + '/preview', next, 403);
+  await api(owner, procedure + '/dismiss', { suggestionId: proposed.suggestionId });
+  await api(owner, procedure + '/preview', next, 409);
+  const secondSuggestion = (await suggest({ ...change, requestId: randomUUID() })).result;
+  const revised = await update({ ...next, suggestionId: secondSuggestion.suggestionId });
+  assert.notEqual(revised.id, releaseId);
+  await suggest({ ...change, requestId: randomUUID() }, 409);
+  assert.equal((await api(owner, procedure)).active.markdown, change.markdown);
+  console.log('PASS approved SOP lookup, protected suggestions, dismissal, explicit revision and stale release rejection');
   await api(viewer, '/spaces', { ...add, requestId: randomUUID() }, 403, address);
   assert.equal((await api(viewer, '/spaces')).spaces.length, 1);
   const other = { ...create, name: 'Second', invoiceRef: 'PO #151 ' + slug, requestId: randomUUID(), slug: slug + '-other' };
@@ -148,9 +191,12 @@ try {
   assert.equal(total(before.resources, 'workspaces').closing, 2);
   assert.equal(total(before.resources, 'seats').closing, 3);
   assert.equal(total(before.resources, 'storage_bytes').closing, 10 + Buffer.byteLength(payload));
-  assert.equal(total(before.resources, 'pages').closing, 0);
-  assert.equal(total(before.resources, 'pages').peak, 1);
+  assert.equal(total(before.resources, 'pages').closing, 1);
+  assert.equal(total(before.resources, 'pages').peak, 2);
   assert.equal(total(before.activity, 'mcp_calls').count, 1);
+  assert.equal(total(before.activity, 'sop_releases').count, 2);
+  assert.equal(total(before.activity, 'editions').count, 2);
+  assert.ok(total(before.activity, 'api_requests').count >= 4);
   assert.equal(before.models[0].pending, 1);
   assert.equal(Number(before.models[0].costUsd), 0);
   assert.ok(!JSON.stringify(before).includes('Private'));

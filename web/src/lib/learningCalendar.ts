@@ -44,6 +44,7 @@ export interface PathSummary extends LearningPath {
   can_edit_steps: boolean;
   has_activities?: boolean;
   has_editions?: boolean;
+  has_suggestions?: boolean;
   procedure?: { editionId: string | null; releaseId?: string; study?:StudyLink[] };
 }
 

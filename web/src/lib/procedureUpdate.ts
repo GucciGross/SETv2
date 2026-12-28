@@ -26,6 +26,7 @@ export interface DecisionItem {
 }
 
 export interface UpdatePlan {
+  suggestionId?: string;
   markdown?: string;
   lessons?: { pageId: string; markdown: string; recall?: Recall }[];
   append?: true;
@@ -75,6 +76,7 @@ export interface ImpactPreview {
 }
 
 export interface Procedure {
+  suggestions?: SopSuggestion[];
   source: ProcedureLesson & { lessons?: DraftLesson[] };
   active: {
     id: string;
@@ -103,6 +105,18 @@ export function startPlan({ pending, source, eligible, active }: Procedure): Upd
       ...(active?.onboardViewers && { onboardViewers: true }),
     }
   );
+}
+
+export interface SopSuggestion {
+  id: string; pageId: string; title: string; author: string; reason: string; markdown: string;
+  sourceId: string | null; notebookId: string | null; fromAgent: boolean; stale: boolean; createdAt: string;
+}
+
+export function applySuggestedWording(plan: UpdatePlan, data: Procedure, item: SopSuggestion) {
+  const lesson: DraftLesson | undefined = (data.source.lessons ?? [data.source]).find(l => l.pageId === item.pageId);
+  const current = plan.lessons ? plan.lessons.find(l => l.pageId === item.pageId)?.markdown : plan.markdown;
+  if (data.pending || !lesson || lesson.native || item.stale || plan.suggestionId || plan.restoreEditionId || current !== lesson.markdown) return;
+  return { ...editWording(plan, item.pageId, item.markdown), suggestionId: item.id };
 }
 
 export function editWording(plan: UpdatePlan, pageId: string, markdown: string): UpdatePlan {

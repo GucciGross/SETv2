@@ -66,6 +66,9 @@ export function workspaceLink(value: unknown): string | null {
   if (route === '/tasks' && requestsBrief(q)) return base + '?brief=1';
   if (route === '/tasks' && valid('release')) return base + '?release=' + q.get('release');
   if (route === '/paths') {
+    if (valid('procedure')) return base + '?procedure=' + q.get('procedure') +
+      (url.hash.startsWith('#suggestion-') && uuid.test(url.hash.slice(12)) ? url.hash : '');
+    if (valid('draft')) return base + '?draft=' + q.get('draft');
     if (valid('path') && valid('edition')) return base + '?path=' + q.get('path') + '&edition=' + q.get('edition');
     if (uuid.test(url.hash.slice(1))) return base + url.hash;
     if (q.has('alignment')) return base + '?alignment';
