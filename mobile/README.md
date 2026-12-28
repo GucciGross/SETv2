@@ -124,6 +124,8 @@ Use an isolated SET installation on the matching server revision with all migrat
 
 ## Device acceptance
 
+On iPhone, type a title and a note in **Create**. Tap **Hide keyboard** beside **Save page**. Switch to **Library** and back. Check that both fields still contain your text and the page is still unsaved.
+
 Test the distribution build with synthetic data on iPhone and iPad. Verify password sign-in, Bonjour discovery, camera permission denial and recovery, dashboard pairing, secure session restore and revocation. Use VoiceOver to check navigation, action names, alerts and focus after dismissing the reader.
 
 Share text from another app with SET closed, with a reader open and with a draft in Create. Each message must appear once. Add two links in succession and open each one from the saved page. Share a PDF, add more text, then upload the file and save the page. Compare the filename and downloaded bytes. Share as a viewer, sign out and verify that a different account starts with an empty draft.

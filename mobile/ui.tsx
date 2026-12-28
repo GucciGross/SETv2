@@ -10,6 +10,7 @@ const material = {
   'doc.text': 'description', 'doc.text.magnifyingglass': 'find_in_page', 'doc.badge.plus': 'post_add',
   'exclamationmark.circle': 'error', 'person.2': 'group', 'person.crop.circle': 'account_circle',
   'icloud.slash': 'cloud_off', 'keyboard': 'keyboard', 'lock': 'lock', magnifyingglass: 'search',
+  'keyboard.chevron.compact.down': 'keyboard_hide',
   paperclip: 'attach_file', 'pencil': 'edit', 'qrcode.viewfinder': 'qr_code_scanner',
   'slider.horizontal.3': 'tune', sparkles: 'auto_awesome', 'square.and.arrow.up': 'share',
   'xmark.circle.fill': 'cancel', 'xmark': 'close', 'checkmark.square': 'check_box',
@@ -137,7 +138,8 @@ export function Notice({ children, error = false, busy, icon }: {
 // the layout can extend behind the keyboard, including inside a page sheet.
 export function WritingScroll(props: ComponentPropsWithRef<typeof ScrollView>) {
   return <KeyboardAvoidingView enabled={Platform.OS === 'android'} behavior="padding" style={{ flex: 1 }}>
-    <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" {...props} />
+    <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
+      keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'none'} {...props} />
   </KeyboardAvoidingView>;
 }
 

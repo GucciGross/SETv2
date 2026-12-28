@@ -27,6 +27,8 @@ export function Create() {
   const [note, setNote] = useState(() => notes.get(space.id) ?? blank);
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
   const [storageError, setStorageError] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const focus = { onFocus: () => setTyping(true), onBlur: () => setTyping(false) };
   const [operation, working] = useState<'save' | 'upload' | 'pick' | null>(null);
   const [receiving, setReceiving] = useState(false);
   const [failedShare, setFailedShare] = useState<Sharing.SharePayload>();
@@ -232,6 +234,8 @@ export function Create() {
   return <SafeAreaView style={s.screen} edges={['top', 'left', 'right']}>
     <View style={[s.column, { paddingTop: 16 }]}>
       <Header title="Create" workspace={space.name}>
+        {Platform.OS === 'ios' && typing && space.role !== 'viewer' &&
+          <IconButton label="Hide keyboard" name="keyboard.chevron.compact.down" onPress={Keyboard.dismiss} />}
         {space.role !== 'viewer' && <Action label={busy === 'save' ? 'Saving…' : 'Save page'}
           primary onPress={save} disabled={!canSave} />}
       </Header>
@@ -259,13 +263,13 @@ export function Create() {
         {/* Native tabs can restore an old input value after a share. A new
             delivery starts fresh fields backed by the current draft. */}
         <View key={shareSequence} style={[s.field, { paddingVertical: 0 }]}>
-          <TextInput multiline {...fieldName('Title', title)} placeholderTextColor={s.note.color}
+          <TextInput multiline {...fieldName('Title', title)} {...focus} placeholderTextColor={s.note.color}
             value={title} editable={!busy} returnKeyType="next" submitBehavior="submit"
             onSubmitEditing={() => content.current?.focus()}
             style={[s.title, { fontSize: 23, paddingVertical: 14, paddingHorizontal: 0, marginTop: 0 }]}
             onChangeText={value => { update({ title: value.replace(/[\r\n]+/g, ' ') }); report(''); }} />
           <View style={{ height: 1, backgroundColor: s.row.borderColor }} />
-          <TextInput ref={content} multiline {...fieldName('Page content', body)}
+          <TextInput ref={content} multiline {...fieldName('Page content', body)} {...focus}
             placeholderTextColor={s.note.color} style={[s.body, { minHeight: 178, textAlignVertical: 'top',
               paddingVertical: 14, paddingHorizontal: 0 }]}
             value={body} editable={!busy} onChangeText={value => { update({ body: value }); report(''); }} />
