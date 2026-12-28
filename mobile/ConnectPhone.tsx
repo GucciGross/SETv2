@@ -8,6 +8,15 @@ import { Action, Notice, TextAction } from './ui';
 
 const pairLabel = 'Pair this ' + pairingDevice;
 
+// JS needs the latest entry to validate the form, but echoing it back
+// into iOS can replace the next keystroke. Seed saved identifiers once.
+export function SignInInput({ initial, ...props }: {
+  initial: string;
+} & Omit<React.ComponentPropsWithRef<typeof TextInput>, 'value' | 'defaultValue'>) {
+  const [start] = useState(initial);
+  return <TextInput {...props} defaultValue={start} />;
+}
+
 export function ServerAddress({ initial, busy, next, onChange }: {
   initial: string;
   busy: boolean;
@@ -15,12 +24,9 @@ export function ServerAddress({ initial, busy, next, onChange }: {
   onChange: (value: string) => void;
 }) {
   const style = useTheme();
-  // Seed each form once. Echoing the URL back into the native field while
-  // the keyboard opens can replace text the user has already typed.
-  const address = useRef(initial).current;
   return <>
     <Text style={style.caption}>Server address</Text>
-    <TextInput accessibilityLabel="Server address" defaultValue={address} editable={!busy} keyboardType="url"
+    <SignInInput accessibilityLabel="Server address" initial={initial} editable={!busy} keyboardType="url"
       autoComplete="off" autoCapitalize="none" autoCorrect={false} placeholder="https://set.example.org"
       placeholderTextColor={style.note.color} returnKeyType="next" submitBehavior="submit"
       onSubmitEditing={next} onChangeText={onChange} style={style.field} />
@@ -139,9 +145,14 @@ function CodeEntry({ host, busy, error, clear, cancel, submit }: {
         <Text accessibilityRole="header" style={style.heading}>Pair with a code</Text>
         <Text style={style.body}>On your SET dashboard, open Connect iPhone and choose Show QR and code.</Text>
         <ServerAddress initial={address} busy={busy} next={() => codeField.current?.focus()}
-          onChange={value => { edit(value); setCode(''); clear(); }} />
+          onChange={value => {
+            edit(value);
+            if (code) codeField.current?.clear();
+            setCode('');
+            clear();
+          }} />
         <Text style={style.caption}>Eight-digit code</Text>
-        <TextInput ref={codeField} accessibilityLabel="Eight-digit code" value={code} editable={!busy} keyboardType="number-pad"
+        <TextInput ref={codeField} accessibilityLabel="Eight-digit code" editable={!busy} keyboardType="number-pad"
           autoComplete="off" onChangeText={value => { setCode(value); clear(); }}
           placeholder="0000 0000" placeholderTextColor={style.note.color}
           style={[style.field, { fontVariant: ['tabular-nums'], letterSpacing: 2 }]} />

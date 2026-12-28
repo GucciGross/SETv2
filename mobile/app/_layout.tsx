@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, AppState, Image, Keyboard, Linking, Platform,
   TextInput, View, useWindowDimensions } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Action, Notice, TextAction, confirmAction, usePalette } from '../ui';
-import { ConnectPhone, ServerAddress } from '../ConnectPhone';
+import { ConnectPhone, ServerAddress, SignInInput } from '../ConnectPhone';
 import { requestCode } from '../pairCode';
 import { phoneHost, cloudHost, configuredHost, checkServer, discover } from '../servers';
 import { go, demoOrigin, demoSpace } from '../demo';
@@ -430,15 +430,20 @@ export default function Layout() {
               ) : passwordForm && !cloud && (
                 <View style={{ gap: 7 }}>
                   <ServerAddress initial={host} busy={busy} next={() => emailField.current?.focus()}
-                    onChange={value => { setHost(value); setPassword(''); setError(''); }} />
+                    onChange={value => {
+                      setHost(value);
+                      if (password) passwordField.current?.clear();
+                      setPassword('');
+                      setError('');
+                    }} />
                 </View>
               )}
               {(passwordForm || cloud) && !cloudUnavailable && !testServer && (
                 <View style={{ gap: 7 }}>
                   <Text style={styles.caption}>Email</Text>
-                  <TextInput ref={emailField} style={styles.field} editable={!busy}
+                  <SignInInput ref={emailField} style={styles.field} editable={!busy}
                     accessibilityLabel="Email" autoCapitalize="none" autoComplete="email" autoCorrect={false}
-                    keyboardType="email-address" value={email} returnKeyType="next" submitBehavior="submit"
+                    keyboardType="email-address" initial={email} returnKeyType="next" submitBehavior="submit"
                     onSubmitEditing={() => passwordField.current?.focus()}
                     onChangeText={(v) => { setEmail(v); setError(''); }} />
                 </View>
@@ -454,7 +459,7 @@ export default function Layout() {
                     accessibilityLabel={testServer ? 'Pairing code' : 'Password'}
                     secureTextEntry={!testServer} editable={!busy}
                     autoComplete={testServer ? 'off' : 'current-password'}
-                    textContentType={testServer ? 'none' : 'password'} value={password} returnKeyType="go"
+                    textContentType={testServer ? 'none' : 'password'} value={testServer ? password : undefined} returnKeyType="go"
                     onChangeText={(v) => { setPassword(testServer ? v.replace(/\D/g, '').slice(0, 8) : v); setError(''); }}
                     onSubmitEditing={() => { if (ready) void connect(); }} />
                 </View>

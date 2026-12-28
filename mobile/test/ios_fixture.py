@@ -143,7 +143,7 @@ class Workspace(BaseHTTPRequestHandler):
         if state.offline:
             return
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if self.path == "/api/auth/login" and body.get("email") == "reader@example.test":
+        if self.path == "/api/auth/login" and body == {"email": "reader@example.test", "password": "example"}:
             state.signins += 1
             return self.send(user={"id": "reader"}, token="fixture")
         if self.headers.get("Authorization") != "Bearer fixture":
