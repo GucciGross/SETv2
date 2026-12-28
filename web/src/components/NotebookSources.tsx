@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ClipboardPaste, FileText, Link as LinkIcon, Mic, Trash2, Upload } from 'lucide-react';
+import { AudioLines, ClipboardPaste, FileText, Link as LinkIcon, Trash2, Upload } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useNotebookCatalog } from '../lib/notebookCatalog';
+import { memoAccept, memoOrigin, memoUpload, type MemoOrigin } from '../lib/voiceMemo';
 import { confirmDialog } from './Confirm';
 import ListFilter from './ListFilter';
 
 type Source = {
   id: string; name: string; kind: string; chunk_count: number | string; status: string; retryable?: boolean;
-  meta?: { notes_page_id?: string; ocr?: boolean; scanned?: boolean };
+  tags?: string[];
+  meta?: { notes_page_id?: string; ocr?: boolean; scanned?: boolean; memo?: { origin: MemoOrigin; pageId: string | null } };
 };
 type Props = {
   spaceId: string; nbId: string; sources: Source[]; cloud: boolean; canEdit: boolean;
-  onRead: (id: string) => void; onRecord: () => void; reload: () => Promise<void>;
+  onRead: (id: string) => void; onRecord: (file?: File) => void; reload: () => Promise<void>;
   draftSource?: string; returnToEdit: () => void;
 };
 
@@ -132,7 +134,8 @@ export default function NotebookSources({ spaceId, nbId, sources, cloud, canEdit
 
   async function remove(source: Source) {
     if (busy || !canEdit || !await confirmDialog({ title: 'Remove “' + source.name + '”?',
-      body: 'This also removes its indexed chunks.', danger: true, confirmLabel: 'Remove' })) return;
+      body: 'This also removes its indexed chunks.' + (source.meta?.memo?.pageId ? ' The follow-up page and tasks will stay in the workspace.' : ''),
+      danger: true, confirmLabel: 'Remove' })) return;
     setError('');
     setPending('Removing source…');
     try { await api.del('/sources/' + source.id); }
@@ -145,15 +148,21 @@ export default function NotebookSources({ spaceId, nbId, sources, cloud, canEdit
   }
 
   const find = query.trim().toLocaleLowerCase();
-  const matches = sources.filter(s => s.name.toLocaleLowerCase().includes(find));
+  const matches = sources.filter(s => s.name.toLocaleLowerCase().includes(find) ||
+    s.tags?.some(tag => tag.includes(find.replace(/^#/, ''))));
   const action = 'inline-flex min-h-11 items-center justify-center gap-2 max-sm:px-2';
   return <div className="mx-auto w-full max-w-[60rem] px-4 pb-24 pt-5 sm:px-8 sm:pt-6">
     {canEdit && <>
       <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:grid-cols-2">
-        <input ref={picker} type="file" multiple hidden accept=".pdf,.md,.markdown,.txt" disabled={busy}
+        <input ref={picker} type="file" multiple hidden accept={'.pdf,' + memoAccept} disabled={busy}
           onChange={e => {
             const selected = Array.from(e.target.files ?? []);
             e.target.value = '';
+            if (selected.some(memoUpload)) {
+              if (selected.length !== 1) return setError('Choose one recording or subtitle file at a time. No files were uploaded.');
+              setError('');
+              return onRecord(selected[0]);
+            }
             if (selected.length) void submit('files', selected);
           }} />
         <button type="button" className={'set-btn-primary ' + action} disabled={busy} onClick={() => picker.current?.click()}>
@@ -163,8 +172,8 @@ export default function NotebookSources({ spaceId, nbId, sources, cloud, canEdit
           onClick={e => toggle('text', e.currentTarget)}><ClipboardPaste size={16} aria-hidden /> Paste text</button>
         {!cloud && <button type="button" className={'set-btn-ghost ' + action} disabled={busy} aria-expanded={form === 'url'}
           onClick={e => toggle('url', e.currentTarget)}><LinkIcon size={16} aria-hidden /> Web page</button>}
-        <button type="button" className={'set-btn-ghost ' + action} disabled={busy} onClick={onRecord}>
-          <Mic size={16} aria-hidden /> Record
+        <button type="button" className={'set-btn-ghost ' + action} disabled={busy} aria-haspopup="dialog" onClick={() => onRecord()}>
+          <AudioLines size={16} aria-hidden /> Voice memo
         </button>
       </div>
       {form && <form className="mt-4 border-t border-set-border pt-4" aria-label={form === 'text' ? 'Paste text' : 'Web page'}
@@ -207,7 +216,7 @@ export default function NotebookSources({ spaceId, nbId, sources, cloud, canEdit
       </div>}
     </>}
     {sources.length === 0 ? !form && !busy && <p className="mt-4 border-t border-set-border py-6 text-sm text-set-dim">
-      {canEdit ? 'Upload PDF, Markdown or plain text files. SET indexes their text for search.' : 'This notebook has no sources yet.'}
+      {canEdit ? 'Add a document or voice memo to search it here.' : 'This notebook has no sources yet.'}
     </p> : <>
       {(sources.length > 5 || query) && <div className={canEdit ? 'mt-5 flex' : 'flex'}>
         <ListFilter label="Filter sources" value={query} change={setQuery}/>
@@ -220,14 +229,17 @@ export default function NotebookSources({ spaceId, nbId, sources, cloud, canEdit
               event.currentTarget.focus({ preventScroll: true });
               onRead(s.id);
             }}>
-            <FileText size={17} aria-hidden className="shrink-0 text-set-dim group-hover:text-set-accent" />
+            {s.meta?.memo ? <AudioLines size={17} aria-hidden className="shrink-0 text-set-dim group-hover:text-set-accent" />
+              : <FileText size={17} aria-hidden className="shrink-0 text-set-dim group-hover:text-set-accent" />}
             <span className="min-w-0 flex-1 break-words">
               <span className="block text-[0.9375rem] font-semibold">{s.name}</span>
               <span role="status" className="mt-1 block text-xs leading-relaxed text-set-dim">
+                {s.meta?.memo && <>{memoOrigin[s.meta.memo.origin]} · </>}
                 {details(s, canEdit)}
                 {s.meta?.ocr && <span title="Text extracted with Firecrawl AnyDoc OCR"> · OCR</span>}
                 {s.meta?.scanned && <> · Scanned PDF{!cloud && '. Set up Firecrawl in Deep Research settings for OCR.'}</>}
               </span>
+              {!!s.tags?.length && <span className="mt-1 block text-xs text-set-dim">{s.tags.map(tag => '#' + tag).join('  ')}</span>}
             </span>
             <span className="text-sm font-medium text-set-accent">Read</span>
           </button>
@@ -236,6 +248,8 @@ export default function NotebookSources({ spaceId, nbId, sources, cloud, canEdit
             onClick={() => retry(s)}>Retry</button>}
           {s.meta?.notes_page_id && <Link className="set-btn-ghost inline-flex min-h-11 items-center text-sm" aria-label={'Notes for ' + s.name}
             to={'/app/space/' + spaceId + '/page/' + s.meta.notes_page_id}>Notes</Link>}
+          {s.meta?.memo?.pageId && <Link className="set-btn-ghost inline-flex min-h-11 items-center text-sm" aria-label={'Tasks for ' + s.name}
+            to={'/app/space/' + spaceId + '/page/' + s.meta.memo.pageId}>Tasks</Link>}
           {canEdit && (draftSource === s.id
             ? <button type="button" className="set-btn min-h-11 text-sm" onClick={returnToEdit}>Return to edit</button>
             : <button type="button" className="set-btn-ghost grid size-11 shrink-0 place-items-center p-0 hover:text-set-err"

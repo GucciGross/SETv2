@@ -75,7 +75,7 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
       setParams(next, { replace: true });
     }
   }
-  const [recording, setRecording] = useState(false);
+  const [recording, setRecording] = useState<true | File>();
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
 
@@ -197,7 +197,7 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
         <div hidden={tab !== 'sources'} className="h-full overflow-y-auto">
           <NotebookSources spaceId={spaceId} nbId={nbId} cloud={cloud} canEdit={access.sources}
             sources={sources} reload={load} onRead={id => { if (!chunkDraft) setSelectedSource(id); setReading(id); }}
-            draftSource={chunkDraft?.sourceId} returnToEdit={() => setTab('chunks')} onRecord={() => setRecording(true)} />
+            draftSource={chunkDraft?.sourceId} returnToEdit={() => setTab('chunks')} onRecord={file => setRecording(file ?? true)} />
         </div>
         {(tab === 'chunks' || chunkDraft) && <div hidden={tab !== 'chunks'} className="h-full">
           <ChunkInspector canEdit={access.sources} key={selectedSource + '/' + access.sources} onDraft={setChunkDraft}
@@ -222,11 +222,13 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
       {selectedText && <NotebookReader key={selectedText.id} source={selectedText} notebookId={nbId} close={closeReader}/>}
       {access.sources && recording && nbId && (
         <RecorderModal
-          spaceId={spaceId!}
-          notebookId={nbId}
-          onClose={() => setRecording(false)}
+          spaceId={spaceId}
+          notebook={notebook}
+          file={recording === true ? undefined : recording}
+          sourceOnly={space?.role !== 'editor' && space?.role !== 'owner'}
+          onClose={() => setRecording(undefined)}
           onSaved={() => {
-            setRecording(false);
+            window.dispatchEvent(new Event('set:space-meta-changed'));
             load();
             setTab('sources');
           }}

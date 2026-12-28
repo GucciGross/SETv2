@@ -25,6 +25,7 @@ def exercise(browser, width):
     }}})""")
     tab.set_default_timeout(20000)
     issues, writes, pending = [], [], []
+    memo_attempts = []
     tab.on('pageerror', lambda error: issues.append(str(error)))
     user = dict(id='reader', name='Robin', email='reader@example.invalid',
                 onboarding=dict(welcomed=True, checklistHidden=True), mascot=dict(enabled=False))
@@ -53,6 +54,18 @@ def exercise(browser, width):
             return route.continue_()
         p = url.path[4:]
         method = request.method
+        if p == '/v1/spaces/' + space + '/tools/preview_voice_memo':
+            assert request.post_data_json['arguments'] == {'transcript': 'Please count the maps.'}
+            return route.fulfill(json=dict(result=dict(tasks=[dict(text='count the maps.', line=1)], skipped=0)))
+        if p == '/v1/spaces/' + space + '/tools/import_voice_memo':
+            args = request.post_data_json['arguments']
+            memo_attempts.append(args)
+            if len(memo_attempts) == 1:
+                return route.fulfill(status=503)
+            assert args == memo_attempts[0]
+            assert args['requestId'] and args['notebookId'] == book and args['origin'] == 'plaud'
+            assert args['tasks'] == ['Count the maps at 9.'] and args['tags'] == ['Desk', 'Maps']
+            return route.fulfill(json=dict(result=dict(sourceId=source, notebookId=book, pageId=item, taskCount=1, repeated=True)))
         if p == '/spaces/' + space + '/mcp/ask/notebook/' + book and method == 'GET':
             if 'question' in faults:
                 return route.fulfill(status=503)
@@ -200,7 +213,7 @@ def exercise(browser, width):
     expect(tab).to_have_url(path)
     expect(main.get_by_role('heading', name='Visitor desk')).to_be_visible()
     expect(main.get_by_label('Notebook title')).to_have_count(0)
-    for label in ['Record', 'Chat', 'Remove Desk notes', 'Paste text', 'Ask an agent']:
+    for label in ['Voice memo', 'Chat', 'Remove Desk notes', 'Paste text', 'Ask an agent']:
         expect(button(label)).to_have_count(0)
     expect(main.locator('input[type="file"]')).to_have_count(0)
     button('Read Desk notes').click()
@@ -236,6 +249,16 @@ def exercise(browser, width):
     # A member can be delegated just source editing.
     workspace.update(permissions=['sources'])
     open_url(path)
+    button('Voice memo').click()
+    memo = tab.get_by_role('dialog', name='Voice memo', exact=True)
+    expect(memo).to_contain_text('Audio transcription is off')
+    memo.get_by_label('Transcript', exact=True).fill('Please count the maps.')
+    button('Review memo').click()
+    expect(button('Save transcript')).to_be_visible()
+    expect(tab.get_by_text('Follow-up tasks')).to_have_count(0)
+    tab.keyboard.press('Escape')
+    tab.get_by_role('button', name='Discard memo').click()
+    expect(memo).to_have_count(0)
     button('Chunks').click()
     expect(main.get_by_label('Notebook title')).to_have_count(0)
     button('Edit').click()
@@ -264,6 +287,26 @@ def exercise(browser, width):
 
     workspace.update(role='editor', permissions=['aiUse'])
     open_url(path)
+    button('Voice memo').press('Enter')
+    memo.locator('input[type=file]').set_input_files(dict(name='PLAUD desk.txt', mimeType='text/plain', buffer=b'Please count the maps.'))
+    expect(memo.get_by_label('Transcript', exact=True)).to_have_value('Please count the maps.')
+    button('Review memo').press('Enter')
+    review = tab.get_by_role('dialog', name='Review memo')
+    review.get_by_label('Task 1', exact=True).fill('Count the maps at 9.')
+    review.get_by_label('Tags').fill('Desk, Maps')
+    button('Clear selection').click()
+    expect(button('Save transcript')).to_be_visible()
+    button('Select all').click()
+    assert review.evaluate('node => node.scrollWidth <= node.clientWidth + 1')
+    button('Save & create 1 task').click()
+    expect(review.get_by_role('alert')).to_contain_text('retry without duplicating')
+    expect(review.get_by_label('Task 1', exact=True)).to_have_value('Count the maps at 9.')
+    button('Save & create 1 task').click()
+    receipt = tab.get_by_role('dialog', name='Already saved')
+    expect(receipt.get_by_role('link', name='Open tasks')).to_have_attribute('href', '/app/space/' + space + '/page/' + item)
+    assert len(memo_attempts) == 2
+    tab.keyboard.press('Escape')
+    expect(button('Voice memo')).to_be_focused()
     name = main.get_by_label('Notebook title')
     name.fill('New visitor desk')
     name.press('Enter')

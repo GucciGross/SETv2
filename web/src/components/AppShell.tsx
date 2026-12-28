@@ -643,7 +643,7 @@ export function AppShellInner() {
               }}>
               <CalendarDays size={15} /> {!railMode && 'Today'}
             </button>
-            <button className="set-btn" aria-label="Record audio" title="Record audio — it becomes a transcript, notes and study material"
+            <button className="set-btn" aria-label="Record audio" title="Record or import a voice memo"
               onClick={() => { setMobileNav(false); setRecordOpen(true); }}>
               <Mic size={15} /> {!railMode && 'Record'}
             </button></>}
@@ -879,15 +879,13 @@ export function AppShellInner() {
         </div>
       )}
 
-      {/* Recorder: mic → transcript → notes (also reachable from inside a notebook) */}
       {canEdit && recordOpen && currentSpaceId && (
         <RecorderModal
+          key={currentSpaceId}
           spaceId={currentSpaceId}
+          catalog={{ notebooks: nbs, loading: notebooks.loading, failed: !!notebooks.error, reload: notebooks.reload }}
           onClose={() => setRecordOpen(false)}
-          onSaved={(nbId) => {
-            setRecordOpen(false);
-            navigate(`/app/space/${currentSpaceId}/notebook/${nbId}`);
-          }}
+          onSaved={loadMeta}
         />
       )}
 
