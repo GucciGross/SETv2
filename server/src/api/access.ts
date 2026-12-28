@@ -1,4 +1,5 @@
 import { apiWriter } from '../pages/writer.js';
+import { contentAccess } from '../billing/enterpriseUsage.js';
 import { one } from '../db.js';
 import { mcpActor, type Actor } from '../mcp/actor.js';
 import { allowed } from '../operations/core.js';
@@ -120,6 +121,7 @@ export async function authorize(req: FastifyRequest, spaceId: string, scope: Sco
   if ((scope.startsWith('courses:') || scope === 'progress:write') && !(await getSurfaces(spaceId)).paths) {
     throw new ContentError(403, 'Enable Learning Paths in workspace settings.');
   }
+  contentAccess(req, spaceId);
   apiWriter(userId);
   return { spaceId, userId, role, session: session ?? undefined, agent };
 }

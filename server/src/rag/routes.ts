@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isCloud } from '../lib/cloud-access.js';
+import { activity as recordUsage } from '../billing/enterpriseUsage.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -185,6 +186,7 @@ export async function ragRoutes(app: FastifyInstance) {
     if (typeof transcript !== 'string' || !transcript.trim()) {
       return reply.code(422).send({ error: 'No speech detected. Check the recording or paste a transcript.' });
     }
+    await recordUsage(req, ctx.spaceId, 'transcriptions', audio.buf.length);
     if (preview) return reply.header('Cache-Control', 'no-store').send({ transcript });
 
     await ensureBootstrapProvider(ctx.spaceId);

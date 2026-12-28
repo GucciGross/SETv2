@@ -767,6 +767,7 @@ function ProvidersTab({ spaceId, returnTo }: { spaceId: string; returnTo?: strin
 
 interface Usage {
   month: string;
+  pending?: number;
   totals: { kind: string; model: string; requests: number; total_tokens: number; prompt_tokens: number; completion_tokens: number; cost_usd: string }[];
   billing: { capTokens?: number; capUsd?: number };
 }
@@ -804,6 +805,9 @@ function ProviderUsage({ spaceId, owner }: { spaceId: string; owner: boolean }) 
           <span className="text-xs text-set-dim">{usage.month}</span>
           <span className="ml-auto text-xs text-set-dim">{monthTokens.toLocaleString()} tokens{monthCost > 0 ? ` · $${monthCost.toFixed(2)}` : ''} this month</span>
         </div>
+        {!!usage.pending && <p className="mb-3 text-sm text-set-dim">
+          {usage.pending} pending {usage.pending === 1 ? 'request is' : 'requests are'} excluded from these totals.
+        </p>}
         {usage.totals?.length ? (
           <div className="space-y-1 mb-3">
             {usage.totals.map((t, i) => (

@@ -13,6 +13,7 @@ import { fail, hash, id, tx } from '../operations/core.js';
 import { enterpriseOperator, personalCloudSession } from './enterpriseAccess.js';
 import { companyUrl, enterpriseConfig, validCompanySlug } from './enterpriseConfig.js';
 import { currentCompany } from './enterpriseHost.js';
+import { usageRoute } from './enterpriseUsage.js';
 import { withCloudStatus } from './subscriptions.js';
 
 const name = z.string().trim().min(1).max(120).regex(/^[^\p{Cc}]+$/u);
@@ -88,6 +89,7 @@ export async function enterpriseRoutes(app: FastifyInstance) {
     if (!user) return;
     if (!enterpriseOperator(req, user.id)) return reply.code(403).send({ error: 'Enterprise operator access required.' });
   });
+  usageRoute(app);
   app.get('/accounts', async () => ({
     accounts: await accounts(), domain: enterpriseConfig().domain, mail: !!(config.smtp.host || config.forwardEmail.apiKey),
   }));

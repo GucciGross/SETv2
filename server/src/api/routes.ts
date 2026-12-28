@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { one } from '../db.js';
+import { measureContent } from '../billing/enterpriseUsage.js';
 import { asInstallation, authorize, grantSchema, registerGrant, scopes, type Scope } from './access.js';
 import { pageDraftRoutes } from '../drafts/routes.js';
 import { validateToolGrant, workspaceToolRoutes } from './tools.js';
@@ -43,6 +44,7 @@ const schema = (type: z.ZodTypeAny) => {
 };
 
 export async function contentRoutes(app: FastifyInstance) {
+  measureContent(app);
   const paths: Record<string, Record<string, unknown>> = {};
   app.addHook('onRequest', async (_, reply) => { reply.header('Cache-Control', 'private, no-store'); });
   app.setErrorHandler((error, req, reply) => {

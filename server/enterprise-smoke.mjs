@@ -123,6 +123,59 @@ try {
   await api(op, root, { ...conversion, spaceId: existing.id });
   assert.equal((await api(owner, '/spaces', undefined, 200, conversion.slug + '.example.test')).spaces[0].id, existing.id);
   console.log('PASS operator-only provisioning, replay, one-time setup, separate company hosts, invitation, roles and conversion');
+  const month = new Date().toISOString().slice(0, 7);
+  const usage = root + '/' + account.id + '/usage?month=';
+  await api(owner, usage + month, undefined, 403);
+  await api(op, usage + '2026-13', undefined, 400);
+  const w = [space.id];
+  const book = await one("INSERT INTO notebooks(space_id,title) VALUES($1,'Private notebook') RETURNING id", w);
+  const payload = 'Private memo';
+  await q(`INSERT INTO sources(notebook_id,kind,name,text_content,meta)
+    VALUES($1,'transcript','Private title',$2,'{"memo":{"origin":"plaud"}}')`, [book.id, payload]);
+  await q(`INSERT INTO files(space_id,name,path,size_bytes,pending_until)
+    VALUES($1,'Private file','synthetic',100,now()),($1,'Retained','synthetic',10,null)`, w);
+  await q("INSERT INTO pages(space_id,title) VALUES($1,'Private title')", w);
+  await q('UPDATE pages SET deleted_at=now() WHERE space_id=$1', w);
+  await q(`INSERT INTO mcp_calls(user_id,space_id,client_id,tool,ok)
+    SELECT owner_id,id,'synthetic','list_pages',true FROM spaces WHERE id=$1`, w);
+  const event = await one(`INSERT INTO usage_events(space_id,enterprise_id,kind,model,prompt_tokens,completion_tokens,cost_usd,estimated)
+    VALUES($1,$2,'chat','synthetic',50,40,0.45,true) RETURNING id`, [space.id, account.id]);
+  const total = (rows, metric) => rows.find(r => r.metric === metric && !r.spaceId);
+  const before = await api(op, usage + month);
+  assert.equal(total(before.resources, 'workspaces').closing, 2);
+  assert.equal(total(before.resources, 'seats').closing, 3);
+  assert.equal(total(before.resources, 'storage_bytes').closing, 10 + Buffer.byteLength(payload));
+  assert.equal(total(before.resources, 'pages').closing, 0);
+  assert.equal(total(before.resources, 'pages').peak, 1);
+  assert.equal(total(before.activity, 'mcp_calls').count, 1);
+  assert.equal(before.models[0].pending, 1);
+  assert.equal(Number(before.models[0].costUsd), 0);
+  assert.ok(!JSON.stringify(before).includes('Private'));
+  await q("UPDATE workspace_members SET suspended_at=now() WHERE space_id=$1 AND role='viewer'", [first.id]);
+  await q('DELETE FROM notebooks WHERE id=$1', [book.id]);
+  await q('UPDATE usage_events SET estimated=false,cost_usd=0.012345 WHERE id=$1', [event.id]);
+  await q('UPDATE usage_events SET estimated=false WHERE id=$1', [event.id]);
+  const after = await api(op, usage + month);
+  assert.equal(total(after.resources, 'seats').closing, 2);
+  assert.equal(total(after.resources, 'storage_bytes').closing, 10);
+  assert.equal(total(after.resources, 'sources').closing, 0);
+  assert.equal(total(after.activity, 'plaud_imports').count, 1);
+  assert.equal(after.models[0].requests, 1);
+  assert.equal(after.models[0].costUsd, '0.012345');
+  await q('DELETE FROM spaces WHERE id=$1', w);
+  const closed = await api(op, usage + month);
+  assert.equal(total(closed.resources, 'workspaces').closing, 1);
+  assert.equal(total(closed.resources, 'storage_bytes').closing, 0);
+  assert.equal(total(closed.resources, 'seats').closing, 1);
+  assert.deepEqual(closed.models, after.models);
+  assert.equal(total(closed.activity, 'plaud_imports').count, 1);
+  await q(`INSERT INTO enterprise_usage(account_id,space_id,metric,units,occurred_at) VALUES
+    ($1,$2,'seats',2,'2020-01-31 23:59:59+00'),($1,$2,'seats',-1,'2020-02-02 00:00:00+00'),
+    ($1,$2,'seats',-1,'2020-03-01 00:00:00+00')`, [account.id, space.id]);
+  const feb = await api(op, usage + '2020-02');
+  assert.deepEqual(total(feb.resources, 'seats'), { metric: 'seats', spaceId: null, opening: 2, added: 0,
+    removed: 1, closing: 1, peak: 2, hours: 30 * 24 });
+  console.log('PASS scoped invoice counts, committed storage, suspension, deletion, pending and settled requests');
 } finally {
   await app.close();
   await pool.end();

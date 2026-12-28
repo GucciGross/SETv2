@@ -4,6 +4,7 @@ import { codexSessions } from '../codex/service.js';
 import { codexVoiceEnabled } from '../codex/policy.js';
 import { requireSpace, requireUser } from '../lib/http.js';
 import { isCloud } from '../lib/cloud-access.js';
+import { activity as recordUsage } from '../billing/enterpriseUsage.js';
 import { transcribeBuffer, transcriptionConfigured } from './transcribe.js';
 
 /** Reuses SET's transcription service; Codex OAuth is never an audio API key. */
@@ -44,6 +45,7 @@ export async function copilotVoiceRoutes(app: FastifyInstance) {
       if (!audio?.length) return reply.code(400).send({ error: 'The recording is empty.' });
       if (abort.signal.aborted) return;
       const text = await transcribeBuffer(audio, `speech.${ext}`, AbortSignal.any([abort.signal, AbortSignal.timeout(60_000)]));
+      if (spaceId && text.trim()) await recordUsage(req, spaceId, 'transcriptions', audio.length);
       reply.header('Cache-Control', 'no-store');
       return { text };
     } catch (error: any) {

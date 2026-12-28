@@ -212,6 +212,8 @@ try {
   assert.equal((await q("SELECT id FROM notifications WHERE space_id=$1 AND type='billing'",[c])).length,0);
   assert.deepEqual(await q('SELECT enterprise_id,total_tokens,estimated,cost_usd FROM usage_events WHERE space_id=$1',[c]),
     [{ enterprise_id: account, total_tokens: 2, estimated: false, cost_usd: '0.000003' }]);
+  assert.deepEqual(await q('SELECT account_id,cost_usd FROM enterprise_ai_receipts WHERE space_id=$1',[c]),
+    [{ account_id: account, cost_usd: '0.000003' }]);
 
   process.env.SET_DEPLOYMENT_MODE = 'self-hosted';
   await ensureBootstrapProvider(b);

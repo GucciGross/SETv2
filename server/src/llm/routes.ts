@@ -155,31 +155,35 @@ export async function llmRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
     const qm = String((req.query as any)?.month ?? '');
-    const month = /^\d{4}-\d{2}$/.test(qm) ? qm : new Date().toISOString().slice(0, 7);
+    const month = /^20\d\d-(0[1-9]|1[0-2])$/.test(qm) ? qm : new Date().toISOString().slice(0, 7);
+    const start = new Date(month + '-01T00:00:00Z');
+    const end = new Date(start);
+    end.setUTCMonth(end.getUTCMonth() + 1);
+    const window = [spaceId, start, end];
     const totals = await q(
       `SELECT kind, model, count(*)::int AS requests,
-              COALESCE(SUM(prompt_tokens), 0)::int AS prompt_tokens,
-              COALESCE(SUM(completion_tokens), 0)::int AS completion_tokens,
-              COALESCE(SUM(total_tokens), 0)::int AS total_tokens,
+              COALESCE(SUM(prompt_tokens), 0)::float8 AS prompt_tokens,
+              COALESCE(SUM(completion_tokens), 0)::float8 AS completion_tokens,
+              COALESCE(SUM(total_tokens), 0)::float8 AS total_tokens,
               COALESCE(SUM(cost_usd), 0) AS cost_usd
        FROM usage_events
-       WHERE space_id = $1 AND created_at >= ($2 || '-01')::timestamptz
-         AND created_at < ($2 || '-01')::timestamptz + interval '1 month'
+       WHERE space_id = $1 AND created_at >= $2 AND created_at < $3 AND (enterprise_id IS NULL OR NOT estimated)
        GROUP BY kind, model ORDER BY total_tokens DESC`,
-      [spaceId, month]
+      window
     );
     const daily = await q(
-      `SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS day,
-              COALESCE(SUM(total_tokens), 0)::int AS total_tokens,
+      `SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+              COALESCE(SUM(total_tokens), 0)::float8 AS total_tokens,
               COALESCE(SUM(cost_usd), 0) AS cost_usd
        FROM usage_events
-       WHERE space_id = $1 AND created_at >= ($2 || '-01')::timestamptz
-         AND created_at < ($2 || '-01')::timestamptz + interval '1 month'
+       WHERE space_id = $1 AND created_at >= $2 AND created_at < $3 AND (enterprise_id IS NULL OR NOT estimated)
        GROUP BY 1 ORDER BY 1`,
-      [spaceId, month]
+      window
     );
     const settings = await one<{ data: any }>(`SELECT data FROM settings WHERE space_id = $1`, [spaceId]);
-    return { month, totals, daily, billing: settings?.data?.billing ?? {} };
+    const pending = isCloud() ? await one(`SELECT count(*)::int AS n FROM usage_events WHERE space_id=$1
+      AND created_at >= $2 AND created_at < $3 AND enterprise_id IS NOT NULL AND estimated`, window) : null;
+    return { month, totals, daily, pending: pending?.n ?? 0, billing: settings?.data?.billing ?? {} };
   });
 
   app.post('/spaces/:spaceId/providers', async (req, reply) => {
