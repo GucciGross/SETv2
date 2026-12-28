@@ -1,5 +1,19 @@
 import { expect, it } from 'vitest';
-import { memoUpload, openMemo, memoAccept } from './voiceMemo';
+import { memoUpload, openMemo, memoAccept, memoSelection } from './voiceMemo';
+
+it('matches action links to the remaining requests after exclusions and task-only choices', () => {
+  const action = { kind: 'course' as const, title: 'Map reading', available: true };
+  const selected = memoSelection([
+    { selected: false, text: 'Missing', action, run: true },
+    { selected: true, text: ' Check the route. ' },
+    { selected: true, text: 'Draft a course on Map reading.', action, run: true },
+    { selected: true, text: 'Keep this as a task.', action, run: false },
+    { selected: true, text: 'No Learning Paths.', action: { ...action, available: false }, run: true },
+  ]);
+  expect(selected.actions).toEqual([{ kind: 'course', taskIndex: 1 }]);
+  expect(selected.titles[1]).toBe('Map reading');
+  expect(selected.tasks[0]).toBe('Check the route.');
+});
 
 it('leaves documents alone and opens recordings or subtitle files as memos', async () => {
   for (const ext of ['md', 'txt', 'pdf']) expect(memoUpload(new File(['text'], 'note.' + ext))).toBe(false);

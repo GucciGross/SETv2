@@ -7,9 +7,31 @@ export const memoUpload = (file: File) => file.type.startsWith('audio/') ||
   [...audio, ...captions].includes(suffix(file.name));
 export const memoOrigin = { plaud: 'PLAUD', voice_memos: 'Apple Voice Memos', audio: 'Audio', transcript: 'Transcript' };
 export type MemoOrigin = keyof typeof memoOrigin;
-export type MemoTask = { text: string; line?: number; selected: boolean };
-export type MemoPreview = { tasks: { text: string; line: number }[]; skipped: number };
-export type MemoReceipt = { notebookId: string; sourceId: string; pageId: string | null; repeated: boolean; taskCount: number };
+export const memoChoices = {
+  page: 'Create shared page', notebook: 'Create shared notebook', course: 'Draft private course',
+  sop: 'Draft private SOP', update_sop: 'Suggest SOP update',
+};
+export const memoResults = {
+  page: 'Open page', notebook: 'Open notebook', course: 'Review course draft',
+  sop: 'Review SOP draft', update_sop: 'Review SOP suggestion',
+};
+type MemoKind = keyof typeof memoChoices;
+type Request = { text: string; line?: number; action?: { kind: MemoKind; title: string; available: boolean; wording?: string } };
+export type MemoTask = Request & { selected: boolean; run?: boolean; edited?: boolean };
+export type MemoPreview = { tasks: Request[]; skipped: number };
+export type MemoReceipt = {
+  notebookId: string; sourceId: string; pageId: string | null; repeated: boolean; taskCount: number;
+  receipts?: { kind: MemoKind; url: string; taskIndex: number; status: 'created' | 'needs_review' }[];
+};
+
+export function memoSelection(tasks: MemoTask[]) {
+  const included = tasks.filter(t => t.selected);
+  return {
+    tasks: included.map(t => t.text.trim()),
+    actions: included.flatMap(({ action, run }, taskIndex) => action?.available && run ? [{ kind: action.kind, taskIndex }] : []),
+    titles: included.map(t => t.action?.title),
+  };
+}
 
 export async function openMemo(file: File) {
   const ext = suffix(file.name);

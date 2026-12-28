@@ -55,6 +55,9 @@ def exercise(browser, width):
         p = url.path[4:]
         method = request.method
         if p == '/v1/spaces/' + space + '/tools/preview_voice_memo':
+            if request.post_data_json['arguments'] == {'transcript': 'Create a notebook for Maps.'}:
+                action = dict(kind='notebook', title='Maps', available=True)
+                return route.fulfill(json=dict(result=dict(tasks=[dict(text='Create a notebook for Maps.', line=1, action=action)], skipped=0)))
             assert request.post_data_json['arguments'] == {'transcript': 'Please count the maps.'}
             return route.fulfill(json=dict(result=dict(tasks=[dict(text='count the maps.', line=1)], skipped=0)))
         if p == '/v1/spaces/' + space + '/tools/import_voice_memo':
@@ -65,6 +68,7 @@ def exercise(browser, width):
             assert args == memo_attempts[0]
             assert args['requestId'] and args['notebookId'] == book and args['origin'] == 'plaud'
             assert args['tasks'] == ['Count the maps at 9.'] and args['tags'] == ['Desk', 'Maps']
+            assert not args.get('actions')
             return route.fulfill(json=dict(result=dict(sourceId=source, notebookId=book, pageId=item, taskCount=1, repeated=True)))
         if p == '/spaces/' + space + '/mcp/ask/notebook/' + book and method == 'GET':
             if 'question' in faults:
@@ -292,7 +296,14 @@ def exercise(browser, width):
     expect(memo.get_by_label('Transcript', exact=True)).to_have_value('Please count the maps.')
     button('Review memo').press('Enter')
     review = tab.get_by_role('dialog', name='Review memo')
+    review.get_by_label('Task 1', exact=True).fill('Create a notebook for Maps.')
+    button('Check edited tasks').press('Enter')
+    effect = review.get_by_label('When saving task 1', exact=True)
+    expect(effect).to_have_value('task')
+    effect.select_option('run')
+    expect(button('Save & run 1 action')).to_be_visible()
     review.get_by_label('Task 1', exact=True).fill('Count the maps at 9.')
+    expect(effect).to_have_count(0)
     review.get_by_label('Tags').fill('Desk, Maps')
     button('Clear selection').click()
     expect(button('Save transcript')).to_be_visible()

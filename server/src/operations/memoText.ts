@@ -26,7 +26,7 @@ const heading = /^(?:action items?|tasks?|to[- ]?dos?|next steps?|follow[- ]?ups
 const request = /^(?:(?:could|can|would|will) you(?: please)?|please|let['’]s|(?:i|we)(?:['’]ll| will| need to| have to| should)|remember to|remind me to)\s+/i;
 const imperative = /^(?:add|arrange|ask|assign|book|bring|build|call|change|check|clean|collect|confirm|contact|create|deliver|document|draft|edit|email|file|finish|fix|follow up|get|give|implement|make|move|order|organize|pack|post|prepare|print|publish|record|replace|reply|request|review|revise|run|save|schedule|send|set up|share|submit|take|test|train|update|verify|write)\s+\S/i;
 const negative = /^(?:no|never|not|don['’]t|do not|cancel(?:led|ed)?|ignore|done|already|completed|skip|avoid|stop|if|unless|example|instead of|we did|i did)\b/i;
-const time = /^(?:\[\s*)?(?:\d{1,2}:)?\d{1,2}:\d\d(?:[.,]\d+)?(?:\s*\])?\s*/;
+const time = /^(?:\[\s*)?(?:\d{1,2}:)?\d{1,2}:\d\d(?:[.,]\d+)?(?:\s*[-–]\s*(?:\d{1,2}:)?\d{1,2}:\d\d(?:[.,]\d+)?)?(?:\s*\])?\s*/;
 const speaker = /^(?:speaker\s*\d+|[\p{L}][\p{L}'’.-]*(?:\s+[\p{L}][\p{L}'’.-]*){0,2})\s*:\s+/iu;
 
 // Only propose bounded, literal checklist entries. Never resolve addresses,

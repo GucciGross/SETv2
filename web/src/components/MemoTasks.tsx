@@ -1,8 +1,9 @@
 import { Plus } from 'lucide-react';
-import type { MemoTask } from '../lib/voiceMemo';
+import { memoChoices, type MemoTask } from '../lib/voiceMemo';
 
-export default function MemoTasks({ tasks, change, skipped, transcript }: {
+export default function MemoTasks({ tasks, change, skipped, transcript, recheck }: {
   tasks: MemoTask[]; change: (tasks: MemoTask[]) => void; skipped: number; transcript: string;
+  recheck: () => void;
 }) {
   const lines = transcript.trim().split(/\r?\n/);
   const all = tasks.every(row => row.selected);
@@ -26,7 +27,18 @@ export default function MemoTasks({ tasks, change, skipped, transcript }: {
         <div className="min-w-0 flex-1">
           <textarea className="set-input block min-h-11 resize-y py-2.5 leading-snug [field-sizing:content] max-md:text-base" rows={row.text.length > 56 ? 3 : row.text.length > 30 ? 2 : 1}
             maxLength={320} aria-label={'Task ' + (i + 1)} value={row.text} disabled={!row.selected}
-            autoFocus={!row.line} onChange={e => patch(i, { text: e.target.value.replace(/[\r\n]+/g, ' ') })} />
+            autoFocus={!row.line} onChange={e => patch(i, { text: e.target.value.replace(/[\r\n]+/g, ' '), action: undefined, run: false, edited: true })} />
+          {row.action && row.selected && (row.action.available ? <>
+            <select className="set-input mt-2 min-h-11 w-full max-md:text-base" aria-label={'When saving task ' + (i + 1)}
+              value={row.run ? 'run' : 'task'} onChange={e => patch(i, { run: e.target.value === 'run' })}>
+              <option value="task">Task only</option>
+              <option value="run">{memoChoices[row.action.kind]}</option>
+            </select>
+            {row.run && <p className="mt-1.5 break-words text-set-dim">
+              {row.action.kind === 'update_sop' ? 'Propose adding to ' : ''}“{row.action.title}”
+              {!row.action.wording && (row.action.kind === 'sop' || row.action.kind === 'course') && ' · Title only. Add lesson text in the draft.'}
+            </p>}
+          </> : <p className="mt-1.5 text-set-dim">Task only. Learning Paths is off in this workspace.</p>)}
           {row.line && <details className="mt-1 text-xs text-set-dim">
             <summary className="w-fit cursor-pointer py-1.5 hover:text-set-text">Transcript line {row.line}</summary>
             <blockquote className="my-1 border-l-2 border-set-border pl-3 leading-relaxed [overflow-wrap:anywhere]">
@@ -36,7 +48,11 @@ export default function MemoTasks({ tasks, change, skipped, transcript }: {
         </div>
       </li>)}
     </ul>
-    {tasks.length < 40 && <button type="button" className="inline-flex min-h-11 items-center gap-2 text-set-accent hover:underline"
-      onClick={() => change([...tasks, { text: '', selected: true }])}><Plus aria-hidden size={16} />Add task</button>}
+    <div className="flex flex-wrap items-center justify-between gap-x-2">
+      {tasks.length < 40 && <button type="button" className="inline-flex min-h-11 items-center gap-2 text-set-accent hover:underline"
+        onClick={() => change([...tasks, { text: '', selected: true }])}><Plus aria-hidden size={16} />Add task</button>}
+      {tasks.some(t => t.edited && t.selected && t.text.trim()) &&
+        <button type="button" onClick={recheck} className="min-h-11 text-set-accent hover:underline">Check edited tasks</button>}
+    </div>
   </section>;
 }

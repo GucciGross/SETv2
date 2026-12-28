@@ -4,7 +4,7 @@ import { AudioLines, CheckCircle2, Mic, Square, Upload, X } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
 import { uuid } from '../lib/utils';
-import { memoAccept, memoOrigin, openMemo, type MemoOrigin, type MemoPreview, type MemoReceipt, type MemoTask } from '../lib/voiceMemo';
+import { memoAccept, memoOrigin, memoResults, memoSelection, openMemo, type MemoOrigin, type MemoPreview, type MemoReceipt, type MemoTask } from '../lib/voiceMemo';
 import { useVoiceCapture } from './useVoiceCapture';
 import { confirmDialog } from './Confirm';
 import MemoTasks from './MemoTasks';
@@ -55,6 +55,7 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
   const [tags, setTags] = useState('');
   const [tasks, setTasks] = useState<MemoTask[]>([]);
   const [skipped, setSkipped] = useState(0);
+  const [checked, setChecked] = useState('');
   const [reviewing, setReviewing] = useState(false);
   const [previewed, setPreviewed] = useState('');
   const [receipt, setReceipt] = useState<MemoReceipt>();
@@ -68,7 +69,7 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
   const recording = capture.phase !== 'idle';
   const tool = '/v1/spaces/' + spaceId + '/tools/';
   const source = '/notebooks/' + nbId;
-  const selected = tasks.filter(row => row.selected).map(row => row.text.trim());
+  const { tasks: selected, actions, titles } = memoSelection(tasks);
   const dirty = !receipt && !!(transcript || audio || recording || title);
   const name = title.trim() || fallback;
 
@@ -141,13 +142,15 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
   async function preview() {
     if (!transcript.trim() || busy) return;
     setError('');
+    setChecked('');
     if (transcript.trim().length > 300000) return setError('Shorten the transcript to 300,000 characters.');
     if (!title.trim()) setTitle(fallback);
     if (sourceOnly || previewed === transcript) return setReviewing(true);
     setBusy('Finding tasks…');
     try {
       const { result } = await api.post<{ result: MemoPreview }>(tool + 'preview_voice_memo', { arguments: { transcript } });
-      setTasks(result.tasks.map(t => ({ ...t, selected: true })));
+      let count = 0;
+      setTasks(result.tasks.map(t => ({ ...t, selected: true, run: t.action?.available && ++count <= 10 })));
       setSkipped(result.skipped);
       setPreviewed(transcript);
       setReviewing(true);
@@ -157,12 +160,35 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
     } finally { setBusy(''); }
   }
 
+  async function recheck() {
+    if (busy) return;
+    setBusy('Checking edits…');
+    setError('');
+    try {
+      const edited = tasks.filter(t => t.edited && t.selected && t.text.trim());
+      const { result } = await api.post<{ result: MemoPreview }>(tool + 'preview_voice_memo', {
+        arguments: { transcript: edited.map(t => t.text.trim()).join('\n') },
+      });
+      let found = 0;
+      const next = tasks.map(t => {
+        if (!edited.includes(t)) return t;
+        const action = result.tasks.find(row => row.text === t.text.trim())?.action;
+        if (action?.available) found++;
+        return { ...t, action, run: false, edited: false };
+      });
+      setTasks(next);
+      setChecked(found ? 'Choose an action under each edited request.' : 'No matching actions. Your edits will be saved as tasks.');
+    } catch { setError('Couldn’t check your edits. Try again or save them as tasks.'); }
+    finally { setBusy(''); }
+  }
+
   async function save() {
     if (!nbId || busy) return;
     const labels = tags.split(',').map(tag => tag.trim().replace(/^#+/, '').trim()).filter(Boolean);
     if (labels.length > 12 || labels.some(tag => tag.length > 48 || tag.includes('#')))
       return setError('Use up to 12 comma-separated tags, each up to 48 characters.');
     if (selected.some(text => !text)) return setError('Enter a task or clear its checkbox.');
+    if (actions.length > 10) return setError('Choose up to 10 actions. Set the rest to “Task only”.');
     setBusy('Saving…');
     setError('');
     try {
@@ -172,13 +198,15 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
         onSaved(nbId);
         onClose();
       } else {
-        const args = { notebookId: nbId, requestId, origin, title: name, transcript, tags: labels, tasks: selected };
+        const args = { notebookId: nbId, requestId, origin, title: name, transcript, tags: labels, tasks: selected,
+          ...(actions.length && { actions }) };
         const { result } = await api.post<{ result: MemoReceipt }>(tool + 'import_voice_memo', { arguments: args });
         setReceipt(result);
         onSaved(nbId);
       }
     } catch (error) {
-      setError(error instanceof ApiError && error.status === 409 ? error.message
+      setError(error instanceof ApiError && [400, 409].includes(error.status) ? error.message
+        : error instanceof ApiError && error.status === 403 && actions.length ? 'Check your access or choose “Task only” and try again.'
         : error instanceof ApiError && [403, 404].includes(error.status) ? 'Check your access to this notebook.'
         : sourceOnly ? 'Couldn’t confirm the save. Check the notebook before trying again.'
         : 'Couldn’t confirm the save. You can retry without duplicating tasks.');
@@ -189,6 +217,7 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
   const canTranscribe = !!speech.data?.available && !!nbId;
   const audioStep = audio && !hasText;
   const taskCount = selected.length;
+  const openCount = receipt ? receipt.taskCount - (receipt.receipts?.filter(r => r.status === 'created').length ?? 0) : 0;
   const submit = reviewing ? save : audioStep ? transcribe : preview;
   const ready = !!nbId && (reviewing || (audioStep ? canTranscribe : hasText));
   const workspace = '/app/space/' + spaceId;
@@ -210,7 +239,15 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
       </header>
       {receipt ? <>
         <p role="status" className="mb-4 leading-relaxed"><strong>{name}</strong> {receipt.repeated ? 'was already in this notebook.' : 'is in the notebook.'}
-          {receipt.repeated ? ' Nothing was added.' : !!receipt.taskCount && ' ' + receipt.taskCount + (receipt.taskCount === 1 ? ' task was added' : ' tasks were added') + ' to My Tasks.'}</p>
+          {receipt.repeated ? ' Nothing was added.' : !!openCount && ' ' + openCount + (openCount === 1 ? ' task was added' : ' tasks were added') + ' to My Tasks.'}</p>
+        {!!receipt.receipts?.length && <ul className="mb-4 divide-y divide-set-border border-y border-set-border">
+          {receipt.receipts.map(r => <li key={r.taskIndex}>
+            <Link onClick={onClose} to={r.url} className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 hover:underline">
+              <span className="min-w-0 break-words font-medium">{titles[r.taskIndex]}</span>
+              <span className="text-set-accent">{memoResults[r.kind]} <span aria-hidden>→</span></span>
+            </Link>
+          </li>)}
+        </ul>}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Link className="set-btn inline-flex min-h-11 items-center" onClick={onClose}
             to={workspace + '/notebook/' + receipt.notebookId + '?source=' + receipt.sourceId}>Read transcript</Link>
@@ -243,7 +280,9 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
                   onChange={e => setTags(e.target.value)} />
               </label>
             </div>}
-            {!sourceOnly && <MemoTasks tasks={tasks} change={setTasks} transcript={transcript} skipped={skipped} />}
+            {!sourceOnly && <MemoTasks tasks={tasks} change={next => { setTasks(next); setChecked(''); }}
+              transcript={transcript} skipped={skipped} recheck={recheck} />}
+            {checked && <p role="status" className="text-set-dim">{checked}</p>}
             <p className="border-t border-set-border pt-3 text-xs leading-relaxed text-set-dim">
               {taskCount ? 'Everyone in this workspace can read the transcript and tasks.' : 'Everyone in this workspace can read the transcript.'}
               {' '}If configured, the indexing service receives the text.
@@ -300,7 +339,8 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
           {busy === 'Transcribing…' && <button type="button" className="set-btn-ghost min-h-11"
             onClick={() => { request.current?.abort(); setBusy(''); }}>Cancel</button>}
           <button type="submit" className="set-btn-primary min-h-11 max-[360px]:px-2" disabled={!!busy || !ready}>
-            <span aria-live="polite">{busy || (reviewing ? taskCount ? 'Save & create ' + taskCount + (taskCount === 1 ? ' task' : ' tasks') : 'Save transcript'
+            <span aria-live="polite">{busy || (reviewing ? actions.length ? 'Save & run ' + actions.length + (actions.length === 1 ? ' action' : ' actions')
+              : taskCount ? 'Save & create ' + taskCount + (taskCount === 1 ? ' task' : ' tasks') : 'Save transcript'
               : audioStep ? 'Transcribe audio' : 'Review memo')}</span>
           </button>
         </div>}

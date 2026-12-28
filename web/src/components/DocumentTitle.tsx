@@ -15,13 +15,16 @@ export default function DocumentTitle({ label, value, change, selectOnOpen, clas
     };
     resize();
     let width = field.clientWidth;
+    let frame = 0;
     const observer = new ResizeObserver(() => {
       if (field.clientWidth === width) return;
       width = field.clientWidth;
-      resize();
+      // Changing the observed box inside its callback drops notifications in WebKit.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(resize);
     });
     observer.observe(field);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
   }, [value]);
   useLayoutEffect(() => {
     const field = input.current!;

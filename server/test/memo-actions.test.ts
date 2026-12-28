@@ -9,6 +9,9 @@ import { memoReads, memoWrites, voiceTools } from '../src/operations/voice.js';
 import { memoAction, selectActions } from '../src/operations/memoActions.js';
 
 test('PLAUD action items, speaker turns and subtitle cues retain the original line', () => {
+  assert.deepEqual(memoTasks('[00:12 - 00:17] Speaker 1: Check the radio.\n[1:02:04 - 1:02:09] Dana: Pack the key.').tasks, [
+    { text: 'Check the radio.', line: 1 }, { text: 'Pack the key.', line: 2 },
+  ]);
   const lines = [
     '[00:01] Jordan: Please check the map. I’ll write the dock procedure.',
     'Speaker 1: Action item: Update the opening SOP.',

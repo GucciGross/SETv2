@@ -5,7 +5,7 @@ import { readingSections } from '../lib/sourceReading';
 import { SourceText } from './NotebookCitations';
 import ReadingPreferences from './ReadingPreferences';
 
-type Source = { id: string; notebook_id: string; name: string; text_content: string | null };
+type Source = { id: string; notebook_id: string; name: string; kind: string; text_content: string | null };
 
 // Search excerpts overlap, and edited chunks need not match the imported copy.
 // Show only the original extracted text for this notebook's selected source.
@@ -14,10 +14,11 @@ export default function NotebookReader({ notebookId, source, close }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const page = useRef<HTMLDivElement>(null);
-  const [plain, setPlain] = useState(false);
+  const [plainOverride, setPlain] = useState<boolean>();
   const [section, setSection] = useState(0);
   const result = useApiResource<{ source: Source }>('/sources/' + source.id);
   const row = result.data?.source;
+  const plain = plainOverride ?? (row?.kind === 'transcript');
   const valid = row?.id === source.id && row.notebook_id === notebookId;
   const text = valid && typeof row.text_content === 'string' ? row.text_content : '';
   const parts = useMemo(() => text.trim() ? readingSections(text) : [], [text]);
