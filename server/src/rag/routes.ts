@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isCloud } from '../lib/cloud-access.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -18,6 +18,8 @@ import { retrieve } from './provider.js';
 import { extractDates } from './chunker.js';
 import { sourcesToBibTeX } from './cite.js';
 import { extractPdfWithOcr } from './ocr.js';
+
+const recordingExtension = /\.(aac|flac|m4a|mp3|mp4|ogg|opus|wav|webm)$/i;
 
 export async function extractWebText(url: string): Promise<{ title: string; text: string }> {
   if (isCloud()) throw new Error('URL imports are disabled in SET Cloud. Paste text or upload a file.');
@@ -144,9 +146,12 @@ export async function ragRoutes(app: FastifyInstance) {
     return { available: transcriptionConfigured() };
   });
 
-  // Recorder mode: multipart audio → STT → transcript source → auto-ingest.
-  // Fields: audio (file), title (optional text field).
-  app.post('/notebooks/:id/transcribe', async (req, reply) => {
+  // Keep previews on a distinct route. An older server must never mistake
+  // a request to review a transcript for permission to publish the source.
+  app.post('/notebooks/:id/transcribe/preview', (req, reply) => transcribe(req, reply, true));
+  app.post('/notebooks/:id/transcribe', (req, reply) => transcribe(req, reply, false));
+
+  async function transcribe(req: FastifyRequest, reply: FastifyReply, preview: boolean) {
     const id = rid((req.params as any).id);
     const ctx = await requireResourceSpace(req, reply, 'notebooks', id, 'editor', 'sources');
     if (!ctx) return;
@@ -155,24 +160,32 @@ export async function ragRoutes(app: FastifyInstance) {
         error: 'Voice transcription is not configured on this server. Set TRANSCRIBE_BASE_URL (any Whisper-compatible /audio/transcriptions endpoint) and restart.',
       });
     }
-    let audio: { buf: Buffer; filename: string } | null = null;
+    let audio: { buf: Buffer; filename: string; mime: string } | null = null;
     let title = '';
     for await (const part of req.parts()) {
       if (part.type === 'file') {
-        audio = { buf: await part.toBuffer(), filename: part.filename || 'audio.webm' };
+        const suffix = part.filename?.match(recordingExtension)?.[0].toLowerCase();
+        if (audio || !suffix) {
+          part.file.resume();
+          return reply.code(audio ? 400 : 415).send({ error: audio ? 'Choose one recording.' : 'Unsupported audio format.' });
+        }
+        audio = { buf: await part.toBuffer(), filename: 'recording' + suffix, mime: part.mimetype };
       } else if (part.fieldname === 'title') {
         title = String(part.value ?? '');
       }
     }
-    if (!audio) return reply.code(400).send({ error: 'No audio received' });
+    if (!audio?.buf.length) return reply.code(400).send({ error: 'Choose a recording with audio.' });
 
     let transcript: string;
     try {
       transcript = await transcribeBuffer(audio.buf, audio.filename);
-    } catch (e: any) {
-      return reply.code(502).send({ error: e.message ?? 'Transcription failed' });
+    } catch {
+      return reply.code(502).send({ error: 'The transcription service could not process this recording.' });
     }
-    if (!transcript.trim()) return reply.code(502).send({ error: 'Transcription came back empty — was the recording audible?' });
+    if (typeof transcript !== 'string' || !transcript.trim()) {
+      return reply.code(422).send({ error: 'No speech detected. Check the recording or paste a transcript.' });
+    }
+    if (preview) return reply.header('Cache-Control', 'no-store').send({ transcript });
 
     await ensureBootstrapProvider(ctx.spaceId);
     const provider = await getProvider(ctx.spaceId);
@@ -180,12 +193,12 @@ export async function ragRoutes(app: FastifyInstance) {
     const src = await one<any>(
       `INSERT INTO sources (notebook_id, kind, name, mime, size_bytes, text_content, meta, status)
        VALUES ($1, 'recording', $2, $3, $4, $5, $6, 'pending') RETURNING *`,
-      [id, name, audio.filename, audio.buf.length, transcript, JSON.stringify({ recorded: true })]
+      [id, name, audio.mime, audio.buf.length, transcript, JSON.stringify({ recorded: true })]
     );
     void ingestSource(src!.id, provider);
-    void recordActivity(id, req.user!.id, 'source_added', { count: 1, names: [name] });
+    void recordActivity(ctx.spaceId, req.user!.id, 'source_added', { count: 1, names: [name] });
     return { source: { ...src, text_content: undefined }, transcriptLength: transcript.length };
-  });
+  }
 
   // Upload a source: multipart file (pdf/md/txt), JSON {url}, or JSON {text}
   app.post('/notebooks/:id/sources', async (req, reply) => {
@@ -213,6 +226,10 @@ export async function ragRoutes(app: FastifyInstance) {
     if (contentType.includes('multipart/form-data')) {
       const files = req.files ? await req.files() : [];
       for await (const file of files) {
+        if (file.mimetype.startsWith('audio/') || recordingExtension.test(file.filename)) {
+          file.file.resume();
+          return reply.code(415).send({ error: 'Transcribe the recording first or paste its transcript.' });
+        }
         const buf = await file.toBuffer();
         const lower = file.filename.toLowerCase();
         let text = '';
