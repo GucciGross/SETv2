@@ -1,8 +1,15 @@
 import nacl from 'tweetnacl';
 import { getRandomBytes, randomUUID } from 'expo-crypto';
 import { fromByteArray, toByteArray } from 'base64-js';
+import { Platform } from 'react-native';
 import type { Session } from './session';
 import { serverOrigin } from './servers';
+
+// Use the same generic device type in the confirmation and Trusted devices.
+// A personal device name can contain the owner's full name.
+export const pairingDevice = Platform.OS === 'ios' ? (Platform.isPad ? 'iPad' : 'iPhone')
+  : Platform.OS === 'android' ? 'Android device' : 'device';
+
 export type Connection = {
   key: string;
   local: string;
@@ -167,7 +174,7 @@ export async function pair(invite: Ticket) {
   };
   const data = await encrypted(session, '/pair', 'POST', {
     ticket: invite.ticket,
-    label: 'iPhone · ' + new Date().toLocaleDateString(),
+    label: pairingDevice + ' · ' + new Date().toLocaleDateString(),
   });
   session.userId = data.user_id;
   session.connection!.device = data.id;

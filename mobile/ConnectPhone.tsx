@@ -2,9 +2,11 @@ import { useRef, useState } from 'react';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Alert, Keyboard, Modal, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { dashboardCode, manual, pair, readQR } from './connect';
+import { dashboardCode, manual, pair, pairingDevice, readQR } from './connect';
 import { useTheme, type Session } from './session';
 import { Action, Notice, TextAction } from './ui';
+
+const pairLabel = 'Pair this ' + pairingDevice;
 
 export function ConnectPhone({
   host,
@@ -58,7 +60,7 @@ export function ConnectPhone({
     try {
       const ticket = readQR(data);
       const address = ticket.remote || ticket.local || new URL(ticket.relay).origin;
-      Alert.alert('Pair this iPhone?', address + '\nOnly accept an invitation from your own SET dashboard.', [
+      Alert.alert(pairLabel + '?', address + '\nOnly accept an invitation from your own SET dashboard.', [
         { text: 'Cancel' },
         { text: 'Pair', onPress: () => void finish(() => pair(ticket)) },
       ]);
@@ -132,7 +134,7 @@ function CodeEntry({ host, busy, error, clear, cancel, submit }: {
         {!!code && !digits && code.trim().length >= 8 && !error &&
           <Notice error>Enter the eight digits shown on your dashboard.</Notice>}
         {!!error && <Notice error>{error}</Notice>}
-        <Action label={busy ? 'Pairing…' : 'Pair this iPhone'} primary disabled={!ready}
+        <Action label={busy ? 'Pairing…' : pairLabel} primary disabled={!ready}
           onPress={() => submit(address, digits)} />
       </ScrollView>
     </SafeAreaView>

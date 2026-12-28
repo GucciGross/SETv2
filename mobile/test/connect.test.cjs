@@ -8,12 +8,23 @@ const js = ts.transpileModule(fs.readFileSync(require.resolve('../connect.ts'), 
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true },
 }).outputText;
 const hex = (b) => Buffer.from(b).toString('hex');
-const mock = (name) =>
-  name === 'expo-crypto'
-    ? { getRandomBytes: crypto.randomBytes, randomUUID: crypto.randomUUID }
-    : name === './servers'
-      ? { serverOrigin: (v) => v }
-      : require(name);
+const platform = (OS, isPad = false) => (name) => {
+  if (name === 'react-native') return { Platform: { OS, isPad } };
+  if (name === 'expo-crypto') return { getRandomBytes: crypto.randomBytes, randomUUID: crypto.randomUUID };
+  if (name === './servers') return { serverOrigin: (v) => v };
+  return require(name);
+};
+
+test('new pairings use the device type without a personal device name', () => {
+  for (const [os, isPad, expected] of [
+    ['ios', true, 'iPad'], ['ios', false, 'iPhone'], ['android', false, 'Android device'],
+  ]) {
+    const client = {};
+    Function('exports', 'require', js)(client, platform(os, isPad));
+    assert.equal(client.pairingDevice, expected);
+  }
+});
+
 test('QR pins server, retries a lost read on the relay, returns home and honors revocation', async (t) => {
   const client = {},
     server = nacl.box.keyPair();
@@ -34,6 +45,7 @@ test('QR pins server, retries a lost read on the relay, returns home and honors 
       server.secretKey,
     );
     const req = JSON.parse(Buffer.from(payload).toString());
+    if (req.path === '/pair') assert.match(req.body.label, /^iPhone · /);
     assert.ok(!seen.has(req.id));
     seen.add(req.id);
     if (drop && url.startsWith(local)) throw new TypeError('response lost');
@@ -52,7 +64,7 @@ test('QR pins server, retries a lost read on the relay, returns home and honors 
     'require',
     'fetch',
     js,
-  )(client, mock, (url, o) => (url.endsWith('/info') ? Response.json({ key: qr.key }) : send(url, o)));
+  )(client, platform('ios'), (url, o) => (url.endsWith('/info') ? Response.json({ key: qr.key }) : send(url, o)));
   const read = (opts) => client.readQR(JSON.stringify({ ...qr, ...opts }));
   assert.throws(() => read({ local: 'http://example.org' }));
   assert.throws(() => read({ relay: relay.replace('https', 'http') }));
@@ -96,12 +108,13 @@ test('manual pairing accepts the dashboard format and fails before sending a mal
     const request = JSON.parse(Buffer.from(bytes).toString());
     assert.equal(request.path, '/pair');
     assert.equal(request.body.ticket, '00123456');
+    assert.match(request.body.label, /^iPad · /);
     const data = { id: 'device', user_id: 'reader', space_id: 'library' };
     const nonce = crypto.randomBytes(24);
     const box = nacl.box(Buffer.from(JSON.stringify({ id: request.id, status: 200, data })), nonce, peer, server.secretKey);
     return Response.json({ nonce: hex(nonce), box: Buffer.from(box).toString('base64') });
   }
-  Function('exports', 'require', 'fetch', js)(client, mock, handle);
+  Function('exports', 'require', 'fetch', js)(client, platform('ios', true), handle);
   for (const code of ['00123456', '0012 3456', ' 0012 3456\n']) assert.equal(client.dashboardCode(code), '00123456');
   for (const value of ['1234567', '123456789', '0012x3456', '7654 3210 0']) {
     await assert.rejects(client.manual(origin, value), /eight digits/);

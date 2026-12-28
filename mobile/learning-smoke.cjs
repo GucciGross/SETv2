@@ -8,6 +8,7 @@ if (process.env.SET_DISPOSABLE_TEST !== '1' || !/^\d{1,5}$/.test(port) || Number
   throw Error('Requires SET_DISPOSABLE_TEST=1 and SET_TEST_PORT on an isolated test stack.');
 const origin = 'http://127.0.0.1:' + Number(port);
 const phone = load('../connect.ts', {
+  'react-native': { Platform: { OS: 'ios', isPad: false } },
   'expo-crypto': { getRandomBytes: randomBytes, randomUUID },
   'tweetnacl': { __esModule: true, default: require('tweetnacl') },
   'base64-js': require('base64-js'),
