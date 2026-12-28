@@ -94,15 +94,16 @@ export function AssignedEdition({ spaceId, pathId, editionId }: AssignmentProps)
   </div>;
 }
 
-function ProcedureNotice({ edition, spaceId }: { edition: Edition; spaceId: string }) {
-  return <p className="mt-3 border-l-2 border-set-warn pl-3 text-sm leading-relaxed">
-    {edition.procedureState === 'superseded'
-      ? 'Historical edition. This wording is no longer in effect.'
-      : 'Current procedure. Check My Tasks for any assigned updates.'}
-    {' '}<Link className="font-medium underline underline-offset-4" to={edition.currentAssignment
-      ? assignmentUrl(spaceId,edition.currentAssignment) : `/app/space/${spaceId}/tasks`}>
-      {edition.currentAssignment ? 'Open current assignment':'Open My Tasks'}
-    </Link>
+function ProcedureNotice({ edition, spaceId, standalone }: { edition: Edition; spaceId: string; standalone?: boolean }) {
+  const historical = edition.procedureState === 'superseded';
+  const assignment = edition.currentAssignment;
+  return <p className={historical ? 'mt-3 border-l-2 border-set-warn pl-3 text-sm leading-relaxed'
+    : 'mt-3 text-sm leading-relaxed'}>
+    {historical ? 'Historical edition. This wording is no longer in effect.' : 'Current procedure.'}
+    {(assignment || !standalone) && <> <Link className="font-medium underline underline-offset-4"
+      to={assignment ? assignmentUrl(spaceId, assignment) : `/app/space/${spaceId}/tasks`}>
+      {assignment ? 'Open current assignment' : 'Open My Tasks'}
+    </Link></>}
   </p>;
 }
 
@@ -115,11 +116,13 @@ function AssignmentReader({ url, editionId, spaceId }: { url: string; editionId:
   // still require the caller's own assignment.
   if (edition?.id !== editionId || (!edition.assignment?.assignedAt && edition.procedureState !== 'current'))
     return <p role="alert" className="mt-4">This edition is not assigned to you.</p>;
+  const reference = edition.procedureState === 'current' && !edition.currentAssignment;
   return <div className="mt-4 max-w-prose">
     <p className="text-sm text-set-dim">Edition {edition.number}
+      {reference && <> · Current procedure.</>}
       {edition.currentAssignment ? <> · Assigned {date(edition.currentAssignment.assignedAt)}</> :
         !edition.procedureState && edition.assignment?.assignedAt && <> · Assigned {date(edition.assignment.assignedAt)}</>}</p>
-    {edition.procedureState ? <ProcedureNotice edition={edition} spaceId={spaceId} /> :
+    {edition.procedureState ? !reference && <ProcedureNotice standalone edition={edition} spaceId={spaceId} /> :
       <p role="status" className="mt-2 font-medium tabular-nums">{edition.receipts.length} of {edition.snapshot.lessons.length} lessons acknowledged</p>}
     {problem && <p role="alert" className="mt-3 text-set-err">{problem}</p>}
     {message && <p role="status" className="mt-3 text-set-ok">{message}</p>}
@@ -256,7 +259,8 @@ function LessonText({ snapshot, edition, saving, acknowledge, standalone }: {
       {snapshot.lessons.map((lesson, index) => {
         const receipt = edition?.receipts.find(r => r.index === index);
         return <section key={index} className="mt-5 border-t border-set-border pt-4">
-          <Heading className="text-base font-semibold">{index + 1}. {lesson.title}</Heading>
+          {(snapshot.lessons.length > 1 || lesson.title.trim() !== snapshot.title.trim()) &&
+            <Heading className="text-base font-semibold">{index + 1}. {lesson.title}</Heading>}
           {lesson.note && <p className="mt-2 whitespace-pre-line text-set-dim">{lesson.note}</p>}
           <div className="prose-set my-3 min-w-0 text-base leading-relaxed">{lessonBody(lesson.markdown,lesson.content)}</div>
           {!edition && <details>

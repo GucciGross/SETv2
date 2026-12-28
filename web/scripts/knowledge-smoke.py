@@ -143,6 +143,9 @@ def exercise(browser):
     tab.get_by_role('option', name=title).click()
     expect(tab).to_have_url(base + sop['url'])
     expect(main.get_by_text(instruction, exact=False).first).to_be_visible()
+    expect(main.get_by_role('article').get_by_role('heading')).to_have_count(1)
+    expect(main.get_by_role('link', name='My Tasks', exact=False)).to_have_count(1)
+    expect(main.get_by_text('Current procedure.', exact=False)).to_be_visible()
     capture('approved', main)
 
     tab.goto(base + links['Open tasks'])
@@ -174,8 +177,23 @@ def exercise(browser):
     dialog.get_by_role('option', name='Opening notes').last.click()
     expect(button('Edit source tags')).to_be_visible()
     expect(button('Find #reception')).to_be_visible()
+    # Only the synthetic owner's explicit approval changes the current edition.
+    tab.goto(base + links['Review SOP suggestion'])
+    button('Use wording in draft').press('Enter')
+    expect(tab.get_by_role('textbox', name='Proposed procedure')).to_have_value(instruction + '\n\nSign the gate log.')
+    button('Preview update').press('Enter')
+    expect(button('Approve and publish')).to_be_visible()
+    capture('preview', main)
+    button('Approve and publish').press('Enter')
+    expect(tab.get_by_text('Update approved', exact=False)).to_be_visible()
+    approved = call('list_sops', query=title)['lessons'][0]
+    assert approved['releaseId'] != release['id']
+    assert call('read_page', ref=approved['pageId'])['markdown'] == instruction + '\n\nSign the gate log.'
+    tab.goto(base + approved['url'])
+    expect(main.get_by_text('Sign the gate log.', exact=False).first).to_be_visible()
+    capture('new-edition', main)
     assert not errors, errors
-    print('PASS voice actions, draft-only SOP suggestion, approved lesson, tag conflict and search')
+    print('PASS voice actions, SOP suggestion, owner approval, new edition, tag conflict and search')
 
 
 with sync_playwright() as p:
