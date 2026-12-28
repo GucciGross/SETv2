@@ -85,6 +85,12 @@ try {
   assert.equal((await rpc(manager, 'create_handoff', job)).id, work.id);
   await rpc(manager, 'create_handoff', sendJob(recipient.id, owner), true);
   assert.equal((await rpc(worker, 'get_agent_inbox')).items[0].id, work.id);
+  assert.equal((await rpc(worker, 'get_agent_inbox', { view: 'next_assignment' })).next, null);
+  for (const view of ['auto_pickup', 'watch_updates']) {
+    const poll = await rpc(worker, 'get_agent_inbox', { view, installationId: worker.installation_id });
+    assert.equal(poll.enabled, false);
+    assert.deepEqual(poll.items, []);
+  }
   assert.equal((await rpc(writing, 'get_agent_inbox')).items.length, 0);
   const accept = { id: work.id, version: 1, note: 'Checking' };
   await rpc(writing, 'accept_handoff', accept, true);
@@ -96,6 +102,16 @@ try {
   assert.equal((await rest(restWorker.token, 'get_agent_inbox')).items[0].id, viaApi.id);
   await rest(restWorker.token, 'decline_handoff', { id: viaApi.id, version: 1, note: 'Not available' });
   assert.equal((await rpc(manager, 'get_handoff_history', { id: viaApi.id })).work.state, 'declined');
+  const other = await rpc(manager, 'create_handoff', sendJob(writing.installation_id));
+  const accepted = await rpc(writing, 'accept_handoff', { id: other.id, version: other.version, note: 'Checking' });
+  const running = await rpc(writing, 'update_handoff', { id: other.id, version: accepted.version, note: 'In progress' });
+  assert.equal(running.state, 'running');
+  const cancel = { id: other.id, version: running.version, note: 'No longer needed' };
+  await rpc(writing, 'cancel_handoff', cancel, true);
+  await rpc(manager, 'cancel_handoff', { ...cancel, version: accepted.version }, true);
+  const cancelled = await rpc(manager, 'cancel_handoff', cancel);
+  assert.equal(cancelled.state, 'cancelled');
+  assert.deepEqual(await rpc(manager, 'create_handoff', job), { ...work, state: 'completed', version: 3 });
   const unavailable = async id => {
     assert.ok(!(await directory()).some(row => row.id === id));
     await rpc(manager, 'create_handoff', sendJob(id), true);

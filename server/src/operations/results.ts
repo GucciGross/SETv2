@@ -9,6 +9,39 @@ const nextOffset = count.nullable(), tags = z.array(text), kind = z.enum(['page'
 const resource = z.object({ id, url: text });
 const setup = { requestId: id, spaceId: id };
 
+const timestamp = text.datetime({ offset: true });
+const receipt = z.object({ id, version: z.number().int().positive(), state: text });
+const work = receipt.extend({
+  kind: z.enum(['handoff', 'approval']), summary: text, due_at: timestamp.nullable(), updated_at: timestamp,
+  sponsor: id, recipient: id, creator: id.nullable(), agent: id.nullable(),
+});
+const documents = z.array(z.object({ documentId: id, revision: text }));
+const connection = { workspaceId: id, installationId: id };
+const changes = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('lesson'), step: z.enum(['next', 'details', 'none']) }),
+  z.object({ kind: z.literal('passages'), added: count, updated: count, gone: count }),
+  z.object({ kind: z.literal('sources'), changed: count }),
+  z.object({ kind: z.literal('priorities'), changed: count, references: count, fewer: count }),
+]);
+const watch = z.object({
+  tool: text, checkedAt: timestamp.nullable(), deliveredAt: timestamp, latestReplyUrl: text.optional(),
+  changes: changes.optional(), history: z.object({
+    updates: z.array(z.object({ deliveredAt: timestamp, changes })), more: flag,
+  }).optional(),
+});
+
+// The inbox also serves direct assignments, listener polls and watch updates.
+// Keep empty replies distinct from the ordinary {items: []} response.
+const inbox = z.union([
+  z.object({ items: z.array(work.extend({ overdue: flag.nullable() })) }).strict(),
+  z.object({ ...connection, items: z.array(receipt.extend({
+    summary: text, due_at: timestamp.nullable(), overdue: flag.nullable(),
+  })), next: z.object({ tool: z.literal('get_handoff_history'), arguments: z.object({ id }) }).nullable() }).strict(),
+  z.object({ ...connection, enabled: flag, resultLinks: flag.optional(),
+    items: z.array(receipt.pick({ id: true, version: true })) }).strict(),
+  z.object({ ...connection, enabled: flag, items: z.array(watch), manageWatchesUrl: text.optional() }).strict(),
+]);
+
 export const knowledgeResults: Record<string, z.ZodTypeAny> = {
   setup_workspace: z.discriminatedUnion('applied', [
     z.object({ ...setup, applied: z.literal(false), ready: flag, next: text.optional(),
@@ -20,6 +53,17 @@ export const knowledgeResults: Record<string, z.ZodTypeAny> = {
   list_workspace_agents: z.object({ agents: z.array(z.object({
     id, name: text, sponsor: id, current: flag, policy: z.literal('granted'), channels: z.array(z.enum(['api', 'mcp'])),
   })) }),
+  create_handoff: receipt.extend({ due_at: timestamp.nullable() }),
+  accept_handoff: receipt, update_handoff: receipt, complete_handoff: receipt,
+  decline_handoff: receipt, cancel_handoff: receipt,
+  get_agent_inbox: inbox,
+  get_handoff_history: z.object({
+    work: work.extend({ created_at: timestamp, pickedAt: timestamp.nullable(), sourcesCurrent: flag.optional(),
+      detail: z.object({ instructions: text.optional(), sources: documents.optional(),
+        deliverables: documents.optional() }).passthrough() }),
+    events: z.array(z.object({ id: text, user_id: id, agent: id.nullable(), action: text,
+      note: text.nullable(), created_at: timestamp })),
+  }),
   find_tagged_knowledge: z.union([
     z.object({ tags: z.array(z.object({ tag: text, count })), nextOffset }),
     z.object({ tag: text, nextOffset, items: z.array(z.object({
