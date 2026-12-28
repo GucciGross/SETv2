@@ -12,9 +12,9 @@ Active · Updated December 28, 2026
 | Training setup | Verified on a disposable server | Turn on Learning Paths from Quick guide. Use the keyboard to open the path list. Try a question with the lesson hidden, then save and reopen a private draft. |
 | Web workspace | Verified locally | Resume the same lesson from Home, My Tasks or Inbox. Check a shared task without losing page formatting. Find notebook sources by title and retry failed indexing when the source text is available. |
 | H5P authoring | Checked at phone width | Save lesson metadata after a validation error. Publish becomes available once the draft is saved and stays disabled during unsaved edits. |
-| Mobile preview | Verified in Expo Go on Android 13 and 15 | Finish both demo lessons on the phone. Preview a live lesson, open the same step in the browser and return to updated progress. View scheduled checks separately. |
+| Mobile preview | Expo Go passed on Android 13, Android 15 and the [iPhone simulator](docs/ROADMAP_RESULTS.md#ios-release-checks) | Finish both demo lessons. Create, edit and reopen a demo page. Preview a live lesson, open the same step in the browser and return to updated progress. Scheduled checks stay separate. |
 | Live lessons on the phone | Verified on a disposable server and in a browser preview | With a personal sign-in, mark an assigned text lesson complete online. Home shows the next lesson by name. Activities, checks and paired-device decisions stay in the browser. |
-| Native iOS acceptance (MOBILE-02) | [Simulator launch and unsigned archive passed](docs/ROADMAP_RESULTS.md#ios-release-checks) | Verify [lesson completion and recovery](mobile/README.md#live-lesson-progress), sharing, offline drafts, access changes and notifications with a signed build on iPhone and iPad. |
+| Native iOS acceptance (MOBILE-02) | [Simulator workflows and unsigned archive passed](docs/ROADMAP_RESULTS.md#ios-release-checks) | Verify [lesson completion and recovery](mobile/README.md#live-lesson-progress), sharing, offline drafts, access changes and notifications with a signed build on iPhone and iPad. |
 
 **MOBILE-02 remains open.** Check [the final distribution signatures](mobile/README.md#ios-release-checks) and complete the [physical device checklist](mobile/README.md#device-acceptance). Record the build, device, OS and result for each workflow.
 
