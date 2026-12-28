@@ -2,7 +2,6 @@ import { getSurfaces } from '../surfaces.js';
 import { ContentError } from '../learning/editions.js';
 import {allowed,reviewable,tx} from '../operations/core.js';
 import { isSourceCardTool, sourceCardReads } from '../h5p/sourceCards.js';
-import { memoReads, memoWrites } from '../operations/voice.js';
 import { human } from './personal.js';
 import { agentPortraitInput } from '../auth/mascot.js';
 import { readingListRoutes } from './reading-lists.js';
@@ -40,7 +39,7 @@ import { one, q } from '../db.js';
 import { config } from '../config.js';
 import { requireSpace, getRole } from '../lib/http.js';
 import { isDraftTool } from '../drafts/tools.js';
-import { TOOLS, toolList } from './tools.js';
+import { TOOLS, toolList, relatedTools } from './tools.js';
 import { issuerUrl, verifyMcpToken, connectionForToken, touchToken, MCP_SCOPES, scopeIncludes } from './oauth.js';
 import { mcpDiscovery, authorizationRoutes } from './authorization.js';
 
@@ -228,8 +227,9 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         if (!tool) throw new Error(`Unknown tool: ${name}`);
         const denied = toolDenied(auth, tool);
         if (denied) throw new Error(denied);
-        for (const grant of [...memoWrites(name, args), ...memoReads(name, args)]) {
-          if (!canRun(auth, grant)) throw new Error('Memo import requires ' + grant + ' on the same connection.');
+        const { writes, reads } = relatedTools(name, args);
+        for (const grant of [...writes, ...reads]) {
+          if (!canRun(auth, grant)) throw new Error(name + ' requires ' + grant + ' on the same connection.');
         }
         for (const read of sourceCardReads(name, args)) {
           if (!canRun(auth, read)) throw new Error('This activity requires ' + read + ' on the same connection.');

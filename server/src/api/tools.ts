@@ -2,14 +2,13 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { asInstallation, authorize } from './access.js';
 import { taskBriefReads } from '../operations/priorities.js';
-import { memoReads, memoWrites } from '../operations/voice.js';
 import { sourceCardReads } from '../h5p/sourceCards.js';
 import { StudioError } from '../h5p/domain.js';
 import { ContentError } from '../learning/editions.js';
 import { DraftAIError } from '../drafts/ai.js';
 import { DraftError } from '../drafts/content.js';
 import { isDraftTool } from '../drafts/tools.js';
-import { TOOLS, toolList } from '../mcp/tools.js';
+import { TOOLS, toolList, relatedTools } from '../mcp/tools.js';
 
 const request = z.object({ arguments: z.record(z.unknown()) }).strict();
 const params = z.object({ spaceId: z.string().uuid(), toolName: z.string().regex(/^[a-z0-9_]{1,64}$/) });
@@ -56,9 +55,10 @@ export function workspaceToolRoutes(app: FastifyInstance, paths: Record<string, 
     if (!input.success) throw new ContentError(400, 'Supply the tool arguments object.');
     const sourceReads = sourceCardReads(toolName, input.data.arguments);
     if (!actor.session) {
-      for (const name of memoWrites(toolName, input.data.arguments))
+      const { writes, reads } = relatedTools(toolName, input.data.arguments);
+      for (const name of writes)
         await authorize(req, spaceId, 'tools:call', name, { name, read: false });
-      for (const name of memoReads(toolName, input.data.arguments))
+      for (const name of reads)
         await authorize(req, spaceId, 'tools:call', name, { name, read: true });
       for (const name of toolName === 'prepare_my_tasks' ? taskBriefReads : sourceReads)
         await authorize(req, spaceId, 'tools:call', name, { name, read: true });

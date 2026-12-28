@@ -2,7 +2,8 @@ import { documentTools } from '../operations/documents.js';
 import { replayChanges } from './replay.js';
 import { trainingTools } from '../operations/training.js';
 import { workTools } from '../operations/work.js';
-import { voiceTools } from '../operations/voice.js';
+import { memoReads, memoWrites, voiceTools } from '../operations/voice.js';
+import { setupWorkspace, setupWrites } from '../operations/setup.js';
 import { sopTools } from '../operations/sop.js';
 import { tagTools } from '../operations/tags.js';
 import { alertTools } from '../operations/alerts.js';
@@ -25,6 +26,14 @@ import { HANDOFF_TOOLS } from './handoffs.js';
 import { isCloud } from '../lib/cloud-access.js';
 export type { ToolCtx } from './workspace-tools.js';
 
+// Both transports must check every requested effect on the calling installation.
+export function relatedTools(name: string, args: unknown) {
+  return {
+    writes: name === setupWorkspace.name ? setupWrites(args) : memoWrites(name, args),
+    reads: memoReads(name, args),
+  };
+}
+
 /** Preserve the existing catalog unchanged; new domains share the same transport. */
 export const actions = [
   ...knowledgeActions,
@@ -45,6 +54,7 @@ export const TOOLS = [
   ...documentTools,
   ...trainingTools,
   ...workTools,
+  setupWorkspace,
   ...voiceTools,
   ...sopTools,
   ...tagTools,

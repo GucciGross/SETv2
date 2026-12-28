@@ -4,6 +4,7 @@ import { textStep } from '../learning/textStep.js';
 import { human } from '../mcp/personal.js';
 import { hasRichLesson } from '../learning/trainingSchema.js';
 import type { FastifyInstance } from 'fastify';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { createPageLink, linkRequest, pageLinks } from './sharing.js';
 import { ContentError } from '../learning/editions.js';
@@ -24,6 +25,32 @@ import { searchMyLearning } from '../team/tasks.js';
 
 function normalizeTitle(t: string) {
   return t.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/** Add forward and back links for a batch of new pages without rewriting unrelated links. */
+export async function linkNewPages(db: PoolClient, spaceId: string, newIds: string[]) {
+  if (!newIds.length) return;
+  const fresh = new Set(newIds);
+  const { rows } = await db.query<{ id: string; title: string; wiki: string | null }>(
+    `SELECT id,title,CASE WHEN markdown LIKE '%[[%' THEN markdown END AS wiki FROM pages
+      WHERE space_id=$1 AND deleted_at IS NULL AND NOT is_template ORDER BY created_at,id`, [spaceId]);
+  const targets = new Map<string, string>();
+  for (const page of rows) {
+    const key = normalizeTitle(page.title);
+    if (!targets.has(key)) targets.set(key, page.id);
+  }
+  const links: { source: string; target: string; label: string }[] = [];
+  for (const { id, wiki } of rows) {
+    if (!wiki) continue;
+    for (const label of new Set(extractWikiTargets(wiki))) {
+      const target = targets.get(normalizeTitle(label));
+      if (target && target !== id && (fresh.has(id) || fresh.has(target))) links.push({ source: id, target, label });
+    }
+  }
+  if (links.length) await db.query(
+    `INSERT INTO links(space_id,source_id,target_id,text)
+     SELECT $1,source,target,label FROM jsonb_to_recordset($2::jsonb) AS l(source uuid,target uuid,label text)
+     ON CONFLICT (source_id,target_id,text) DO NOTHING`, [spaceId, JSON.stringify(links)]);
 }
 
 /** Re-resolve [[wiki links]] in a page's markdown against space pages. */
