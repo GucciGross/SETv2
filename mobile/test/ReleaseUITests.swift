@@ -156,6 +156,19 @@ final class ReleaseUITests: XCTestCase {
     func tab(_ name: String, line: UInt = #line) {
       find(app.buttons[name], line: line).tap()
     }
+    // On a page sheet XCTest can scroll an already visible button and
+    // synthesize a (-1, -1) tap. Use the visible control's actual frame.
+    func tapSheet(_ name: String, line: UInt = #line) {
+      let control = find(app.buttons[name], line: line)
+      let frame = control.frame
+      let center = CGPoint(x: frame.midX, y: frame.midY)
+      guard control.isEnabled, !frame.isEmpty, app.frame.contains(center) else {
+        XCTFail("Unavailable sheet button \(name) at \(frame)", file: #filePath, line: line)
+        return
+      }
+      let origin = app.coordinate(withNormalizedOffset: .zero)
+      origin.withOffset(CGVector(dx: center.x - app.frame.minX, dy: center.y - app.frame.minY)).tap()
+    }
 
     try fixture("appearance-dark")
     app.launch()
@@ -191,19 +204,19 @@ final class ReleaseUITests: XCTestCase {
 
     button("Open lesson 1").tap()
     button("Mark complete")
-    button("Close").tap()
+    tapSheet("Close")
     button("Open lesson 1").tap()
-    button("Mark complete").tap()
+    tapSheet("Mark complete")
     find(app.staticTexts["This lesson changed. Reopen the assignment to read the latest version."])
     try fixture("changed")
-    button("Close").tap()
+    tapSheet("Close")
     button("Open lesson 1").tap()
     find(app.staticTexts["Stack the new maps by the door."])
-    button("Mark complete").tap()
+    tapSheet("Mark complete")
     button("Open lesson 2").tap()
     button("Mark complete")
     try fixture("lesson")
-    button("Close").tap()
+    tapSheet("Close")
 
     tab("Create")
     enter("Pier notes", in: app.textViews["Title"])
@@ -221,7 +234,7 @@ final class ReleaseUITests: XCTestCase {
     button("Preview lesson 2").tap()
     find(app.staticTexts["Leave the route cards face down."])
     XCTAssertFalse(app.buttons["Mark complete"].exists)
-    button("Close").tap()
+    tapSheet("Close")
     tab("Create")
     find(app.staticTexts["Draft restored on this device."])
     XCTAssertEqual(find(app.textViews["Page content"]).value as? String, "Bring a second map.")
@@ -236,11 +249,11 @@ final class ReleaseUITests: XCTestCase {
     tab("Library")
     button("Pier notes, updated").tap()
     find(app.staticTexts["Bring a second map."])
-    button("Done").tap()
+    tapSheet("Done")
 
     tab("Home")
     button("Open lesson 2").tap()
-    button("Mark complete").tap()
+    tapSheet("Mark complete")
     find(app.staticTexts["2 lessons completed"])
     try fixture("finished")
     app.terminate()
@@ -255,7 +268,7 @@ final class ReleaseUITests: XCTestCase {
     button("Pier notes, updated").tap()
     find(app.staticTexts["Bring a second map."])
     XCTAssertFalse(app.buttons["Edit Markdown"].exists)
-    button("Done").tap()
+    tapSheet("Done")
     tab("Connect")
     button("Sign out").tap()
     find(app.buttons["Sign in with password"])
