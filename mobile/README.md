@@ -25,7 +25,7 @@ For a hosted Mac, choose **Actions → iOS release checks → Run workflow**. Ve
 
 Download screenshots within seven days. Look for a failure screenshot if a UI test stops early. The runner uses no signing credentials and keeps no archive.
 
-The Expo Go check loads the bundle before opening the app. It closes a lesson without recording progress, completes both lessons, saves a page and reopens it from Activity. To repeat it locally, use the [SDK 59 simulator client](https://github.com/expo/expo-go-releases/releases/tag/Expo-Go-59.0.3) and run `npm run check:ios -- --expo-go /path/to/ExpoGo.app "$HOME/SET-go-$(date +%s)"`.
+The Expo Go check closes a lesson without recording progress, completes both lessons, saves a page and reopens it from Activity. It keeps an edit after Cancel, saves the change and checks Library. Leaving the demo must clear both the page and progress. To repeat it locally, use the [SDK 59 simulator client](https://github.com/expo/expo-go-releases/releases/tag/Expo-Go-59.0.3) and run `npm run check:ios -- --expo-go /path/to/ExpoGo.app "$HOME/SET-go-$(date +%s)"`.
 
 To run locally on a Mac, install Xcode, a compatible iOS simulator runtime and CocoaPods. Use a new output directory for each run.
 

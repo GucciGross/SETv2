@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, ScrollView, Text, TextInput, View } from 'react-native';
+import { Keyboard, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import { randomUUID } from 'expo-crypto';
@@ -14,6 +14,11 @@ import { appendShare, withFiles } from './reading';
 import { Action, confirmAction, Header, Icon, IconButton, Notice, TextAction, Wrap, WritingScroll } from './ui';
 
 const blank: ComposerDraft = { title: '', body: '', files: [], attachment: undefined };
+
+// On iOS an empty multiline input appends its placeholder to its spoken name.
+function fieldName(label: string, value: string) {
+  return { placeholder: label, accessibilityLabel: Platform.OS === 'ios' && !value ? undefined : label };
+}
 
 export function Create() {
   const s = useTheme();
@@ -254,13 +259,13 @@ export function Create() {
         {/* Native tabs can restore an old input value after a share. A new
             delivery starts fresh fields backed by the current draft. */}
         <View key={shareSequence} style={[s.field, { paddingVertical: 0 }]}>
-          <TextInput multiline accessibilityLabel="Title" placeholder="Title" placeholderTextColor={s.note.color}
+          <TextInput multiline {...fieldName('Title', title)} placeholderTextColor={s.note.color}
             value={title} editable={!busy} returnKeyType="next" submitBehavior="submit"
             onSubmitEditing={() => content.current?.focus()}
             style={[s.title, { fontSize: 23, paddingVertical: 14, paddingHorizontal: 0, marginTop: 0 }]}
             onChangeText={value => { update({ title: value.replace(/[\r\n]+/g, ' ') }); report(''); }} />
           <View style={{ height: 1, backgroundColor: s.row.borderColor }} />
-          <TextInput ref={content} multiline accessibilityLabel="Page content" placeholder="Write a note…"
+          <TextInput ref={content} multiline {...fieldName('Page content', body)}
             placeholderTextColor={s.note.color} style={[s.body, { minHeight: 178, textAlignVertical: 'top',
               paddingVertical: 14, paddingHorizontal: 0 }]}
             value={body} editable={!busy} onChangeText={value => { update({ body: value }); report(''); }} />

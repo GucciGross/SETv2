@@ -106,7 +106,7 @@ class Workspace(BaseHTTPRequestHandler):
             elif action == "viewer":
                 state.role = "viewer"
             elif action in ("light", "dark", "pairing", "changed", "lesson", "writing", "restored", "finished",
-                            "shared", "failure", "demo-start", "demo", "demo-page", "demo-failure"):
+                            "shared", "failure", "demo-start", "demo", "demo-writing", "demo-page", "demo-edited", "demo-failure"):
                 state.snapshot(action)
             else:
                 return self.send(404)
@@ -224,9 +224,9 @@ subjectAltName=IP:127.0.0.1
         try:
             test({"FixtureOrigin": origin, **options})
             if "ExpoURL" in options:
-                if not (output / f"{family}-demo-page.png").is_file():
-                    raise SystemExit("Expo Go did not reopen the saved demo page.")
-                print(f"PASS  {family} Expo Go demo lessons, save and reopen")
+                if not (output / f"{family}-demo-edited.png").is_file():
+                    raise SystemExit("Expo Go did not reopen the edited demo page.")
+                print(f"PASS  {family} Expo Go demo lessons, save, edit, reopen and reset")
                 return
             if family == "iPhone" and not (output / "iPhone-shared.png").is_file():
                 raise SystemExit("Missing cold and warm share evidence.")
