@@ -6,6 +6,17 @@ const { signal } = new AbortController();
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
+it('tests memo permissions without uploading a transcript or expanding the basic key', async () => {
+  const simple = readRequest('team', 'memos');
+  const actions = readRequest('team', 'actions');
+  expect(simple.grant.toolNames).toEqual(['get_agent_permissions', 'preview_voice_memo', 'import_voice_memo', 'add_notebook_source', 'create_page']);
+  expect(actions.grant.toolNames).toEqual([...simple.grant.toolNames!, 'create_notebook', 'prepare_course_draft', 'list_sops', 'read_page', 'prepare_sop_update']);
+  const request = vi.fn().mockResolvedValue(new Response(JSON.stringify({ result: { id: grant.installationId } })));
+  vi.stubGlobal('fetch', request);
+  await expect(checkGrant(actions, grant, signal)).resolves.toBe('verified');
+  expect(request).toHaveBeenCalledWith('/api/v1/spaces/team/tools/get_agent_permissions', expect.objectContaining({ body: '{"arguments":{}}' }));
+});
+
 it('binds each read to the selected resource or just the permissions tool', () => {
   const page = readRequest('team', 'page', 'one');
   const course = readRequest('team', 'course', 'two');

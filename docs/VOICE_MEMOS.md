@@ -29,7 +29,11 @@ The receipt links to created items. Only confirmed shared page and notebook crea
 
 Use Node 22 in the SET checkout and the [official Plaud CLI](https://docs.plaud.ai/plaud-mcp-cli/cli). Sign in to your own account with `plaud login`. Use `plaud files` to choose a transcribed recording. No Plaud password or token belongs in SET.
 
-Set `SET_API_KEY` privately in the calling process. Use a short-lived [Content API grant](CONTENT_API.md) with `tools:call`. For basic import select `preview_voice_memo`, `import_voice_memo`, `add_notebook_source` and `create_page`. Add `create_notebook` for notebooks, `prepare_course_draft` for private lessons, and `list_sops`, `read_page` and `prepare_sop_update` for changes to approved SOPs. Every required permission must belong to the same connection. A tool grant applies across the workspace, including direct calls to those tools.
+1. In **Connections → API**, choose **Voice memos and tasks** or **Voice memo actions**. Review the allowed tools. The key applies across the workspace, including direct calls to those tools. The destination notebook sets the example command.
+2. Choose **Create import key** or **Create action key**. **Test key** checks the installation without uploading anything.
+3. Copy the key and set `SET_API_KEY` privately in the calling process. Keep it out of history, chat, source files and logs. Use **Preview an import** to copy a command for your notebook. The command contains no key.
+
+For a custom [Content API grant](CONTENT_API.md) use `tools:call`. For basic import select `preview_voice_memo`, `import_voice_memo`, `add_notebook_source` and `create_page`. Add `create_notebook` for notebooks, `prepare_course_draft` for private lessons, and `list_sops`, `read_page` and `prepare_sop_update` for changes to approved SOPs. Every required permission must belong to the same connection.
 
 Replace the origin, IDs and title with your own values. The default command sends the transcript to SET for preview and prints counts and action positions. It makes no content changes. Use `--show-tasks` only in a private terminal to inspect the actual text.
 

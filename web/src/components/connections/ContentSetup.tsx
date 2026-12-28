@@ -1,25 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Copy, KeyRound, Play } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { checkGrant, example, type Grant, readRequest, resources, type Resource, type Syntax } from '../../lib/contentSetup';
 import { useApiResource } from '../../lib/useApiResource';
 import type { LearningStep } from '../../lib/learningStep';
-import { briefTools, type TaskBrief } from '../../lib/taskBrief';
+import type { TaskBrief } from '../../lib/taskBrief';
 import TaskBriefPreview from './TaskBriefPreview';
 import LearningStepLink from '../LearningStepLink';
 import { useApp } from '../../stores/app';
 import { confirmDialog } from '../Confirm';
 import Snippet from './Snippet';
+import MemoScript from './MemoScript';
 
 type Phase = 'idle' | 'issuing' | 'issued' | 'checking' | 'verified' | 'revoking' | 'revoked' | 'expired';
 
-export default function ContentSetup({ spaceId, workspace, allowed }: {
-  spaceId: string; workspace: string; allowed: boolean;
+export default function ContentSetup({ spaceId, workspace, allowed, canEdit }: {
+  spaceId: string; workspace: string; allowed: boolean; canEdit: boolean;
 }) {
   const pages = useApp(s => s.pages);
   const pathsEnabled = useApp(s => s.surfaces.paths);
-  const [kind, setKind] = useState<Resource>('permissions');
+  const [params] = useSearchParams();
+  const [kind, setKind] = useState<Resource>(canEdit && params.get('import') === 'plaud' ? 'memos' : 'permissions');
   const [preview, setPreview] = useState<LearningStep | TaskBrief>();
   const [id, setId] = useState('');
   const [syntax, setSyntax] = useState<Syntax>('PowerShell');
@@ -33,7 +35,9 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
     allowed && kind === 'course' && pathsEnabled ? '/spaces/' + spaceId + '/paths' : null);
   const options = kind === 'course' ? courses.data?.paths ?? [] : pages.filter(p => !p.is_template);
   const request = readRequest(spaceId, kind, id);
-  const ready = kind === 'permissions' || kind === 'brief' || (kind === 'learning' ? pathsEnabled : options.some(item => item.id === id));
+  const memo = kind === 'memos' || kind === 'actions';
+  const ready = memo ? canEdit : kind === 'permissions' || kind === 'brief' ||
+    (kind === 'learning' ? pathsEnabled : options.some(item => item.id === id));
   const busy = phase === 'issuing' || phase === 'checking' || phase === 'revoking';
   const issued = !!expires && phase !== 'expired';
   const secure = window.isSecureContext;
@@ -150,7 +154,7 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
 
   return <section aria-labelledby="content-setup" className="set-card min-w-0 p-4 text-sm leading-relaxed sm:p-6 [overflow-wrap:anywhere]">
     <h3 id="content-setup" className="text-xl font-semibold">Connect a script</h3>
-    <p className="mt-1 text-set-dim">Read-only access to <strong className="text-set-text">{workspace}</strong>. For ongoing agent access, use <Link className="text-set-accent underline" to="?tab=mcp">MCP</Link>.</p>
+    <p className="mt-1 text-set-dim">{memo ? 'Write access to ' : 'Read-only access to '}<strong className="text-set-text">{workspace}</strong>. For ongoing agent access, use <Link className="text-set-accent underline" to="?tab=mcp">MCP</Link>.</p>
     <details className="mt-1">
       <summary className="cursor-pointer py-2.5 font-medium text-set-accent">Workspace URL and ID</summary>
       <Snippet value={window.location.origin + '/api/v1/spaces/' + spaceId} label="Copy workspace URL"/>
@@ -162,7 +166,8 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
           <label className="min-w-0 font-semibold">Key access
             <select className="set-input mt-1 block min-h-11 w-full font-normal" value={kind}
               onChange={e => choose(e.target.value as Resource)}>
-              {Object.entries(resources).filter(([key]) => pathsEnabled || (key !== 'course' && key !== 'learning'))
+              {Object.entries(resources).filter(([key]) => (pathsEnabled || (key !== 'course' && key !== 'learning')) &&
+                  (canEdit || (key !== 'memos' && key !== 'actions')))
                 .map(([key, title]) => <option key={key} value={key}>{title}</option>)}
             </select>
           </label>
@@ -176,17 +181,19 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
         </fieldset>
         {courses.error && <p role="alert">Couldn’t load courses. <button className="set-btn" onClick={courses.reload}>Retry</button></p>}
         <p className="text-set-dim">{kind === 'permissions' ? 'Checks permissions without reading pages or courses.'
+          : memo ? <>This key can add sources to any notebook and create shared pages and tasks.
+              {kind === 'actions' && ' It can also read pages and approved procedures, create notebooks, prepare private lessons and suggest SOP updates.'}</>
           : kind === 'brief' ? <>This key can list your tasks, read pages and search the workspace and notebooks.
             {' '}Separate notebook searches can use a configured search provider.</>
           : kind === 'learning' ? 'Reads your next lesson, progress or practice count until expiry. Procedure checks stay in My Tasks.'
           : kind === 'page' ? 'Reads the selected page’s live text, which can differ from approved guidance.'
           : 'Reads this course’s editions and approved procedures.'}</p>
-        {kind === 'brief' && <details>
-          <summary className="min-h-11 cursor-pointer py-2.5 font-medium">{briefTools.length} allowed tools</summary>
+        {(kind === 'brief' || memo) && <details>
+          <summary className="min-h-11 cursor-pointer py-2.5 font-medium">{request.grant.toolNames?.length} allowed tools</summary>
           <ul className="my-2 flex flex-wrap gap-1.5">
-            {briefTools.map(name => <li key={name} className="rounded-lg bg-set-panel2 px-2 py-1 text-xs"><code>{name}</code></li>)}
+            {request.grant.toolNames?.map(name => <li key={name} className="rounded-lg bg-set-panel2 px-2 py-1 text-xs"><code>{name}</code></li>)}
           </ul>
-          <p className="text-set-dim">The test runs only <code>prepare_my_tasks</code> in SET.</p>
+          <p className="text-set-dim">The test runs only <code>{memo ? 'get_agent_permissions' : 'prepare_my_tasks'}</code> in SET.</p>
         </details>}
         <div className="mt-5 border-t border-set-border pt-4">
           {!issued ? <>
@@ -195,7 +202,8 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
             {phase === 'revoked' && <p role="status" className="mt-2">Key revoked.</p>}
             <button type="button" className="set-btn-primary mt-3 inline-flex min-h-11 items-center gap-2"
               onClick={issue} disabled={!ready || busy}>
-              <KeyRound size={16} aria-hidden/>{busy ? 'Creating…' : 'Create read-only key'}
+              <KeyRound size={16} aria-hidden/>{busy ? 'Creating…' : kind === 'actions' ? 'Create action key'
+                : kind === 'memos' ? 'Create import key' : 'Create read-only key'}
             </button>
           </> : <>
             <p className="mt-1 text-set-dim">Expires at {new Date(expires).toLocaleTimeString()}. Copy it before leaving this tab.
@@ -221,7 +229,8 @@ export default function ContentSetup({ spaceId, workspace, allowed }: {
           </>}
           {error && <p role="alert" className="mt-2 text-set-err">{error}</p>}
         </div>
-        {ready && <div className="mt-5 border-t border-set-border pt-4">
+        {ready && memo && <MemoScript spaceId={spaceId} actions={kind === 'actions'}/>}
+        {ready && !memo && <div className="mt-5 border-t border-set-border pt-4">
           <details>
             <summary className="w-fit cursor-pointer py-3 font-semibold">Example request</summary>
             <label className="flex flex-wrap items-center justify-between gap-2">Example language

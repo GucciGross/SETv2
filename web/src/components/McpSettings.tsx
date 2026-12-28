@@ -52,10 +52,20 @@ function Connections({ space }: { space: Space }) {
         <Link className="inline-flex min-h-11 items-center underline underline-offset-4" to="?tab=providers">Connect an AI provider</Link>
       </div>
     </>}
-    {view === 'api' && <ContentSetup spaceId={spaceId} workspace={space.name} allowed={content}/>}
+    {view === 'api' && <ContentSetup key={spaceId} spaceId={spaceId} workspace={space.name} allowed={content} canEdit={canEdit}/>}
     {view === 'access' && <MyAccess list={mine} spaceId={spaceId} workspace={space.name}/>}
     {view === 'manage' && <Manage space={space}/>}
     {view === 'sources' && <div className="min-w-0 space-y-5">
+      {canEdit && <section className="text-sm">
+        <h3 className="font-semibold">PLAUD and voice memos</h3>
+        <p className="mt-1 text-set-dim">Record a clip or import audio and transcripts in a notebook.</p>
+        <div className="flex flex-wrap gap-x-5">
+          <Link className="inline-flex min-h-11 items-center text-set-accent underline underline-offset-4"
+            to={`/app/space/${spaceId}/notebooks`}>Open notebooks</Link>
+          {content && <Link className="inline-flex min-h-11 items-center text-set-accent underline underline-offset-4"
+            to="?tab=mcp&connect=api&import=plaud">Use the PLAUD CLI</Link>}
+        </div>
+      </section>}
       <MemoryLinks inline key={spaceId} spaceId={spaceId} canEdit={canEdit || !!grants?.includes('memoryLinks')} />
       {canEdit && <section className="border-t border-set-border pt-3 text-sm">
         <h3 className="font-semibold">Google Docs, Sheets and Slides</h3>

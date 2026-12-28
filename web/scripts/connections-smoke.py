@@ -402,6 +402,8 @@ def test(browser):
     button('Test key').click()
     expect(page.get_by_text('This key expired or was revoked.')).to_be_visible()
     expect(button('Create read-only key')).to_be_enabled()
+    expect(page.get_by_role('option', name='Voice memo actions')).to_have_count(0)
+    expect(page.get_by_role('option', name='Voice memos and tasks')).to_have_count(0)
     assert checked == [('Bearer ' + token, {'arguments': {}})] * 4
     assert not errors, errors
     expect(button('Assign work')).to_have_count(0)

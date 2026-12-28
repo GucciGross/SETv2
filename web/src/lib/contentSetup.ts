@@ -7,10 +7,15 @@ export const resources = {
   brief: 'Task brief and workspace search',
   page: 'Read one page',
   course: 'Read one course',
+  memos: 'Voice memos and tasks',
+  actions: 'Voice memo actions',
 };
 export type Resource = keyof typeof resources;
 export type Syntax = 'PowerShell' | 'curl' | 'JavaScript' | 'Python';
 export type Grant = { installationId: string; expiresAt: string; token: string };
+
+const imports = ['preview_voice_memo', 'import_voice_memo', 'add_notebook_source', 'create_page'];
+const effects = ['create_notebook', 'prepare_course_draft', 'list_sops', 'read_page', 'prepare_sop_update'];
 
 export function readRequest(spaceId: string, kind: Resource, id = '') {
   const root = '/api/v1/spaces/' + encodeURIComponent(spaceId);
@@ -33,8 +38,9 @@ export function readRequest(spaceId: string, kind: Resource, id = '') {
     path: root + '/courses/' + target + '/editions', grant: { scopes: ['courses:read'], resourceId: id },
     valid: (data: {editions?: unknown[]}) => Array.isArray(data?.editions),
   };
+  const tools = kind === 'actions' ? [...imports, ...effects] : kind === 'memos' ? imports : [];
   return {
-    path: root + '/tools/get_agent_permissions', grant: { scopes: ['tools:call'], toolNames: ['get_agent_permissions'] },
+    path: root + '/tools/get_agent_permissions', grant: { scopes: ['tools:call'], toolNames: ['get_agent_permissions', ...tools] },
     valid: (data: {result?: {id?: string}}, installation: string) => data?.result?.id === installation,
   };
 }
