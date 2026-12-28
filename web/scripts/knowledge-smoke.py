@@ -22,6 +22,9 @@ def exercise(browser):
     assert login.ok
     token = login.json()['token']
     auth = {'Authorization': 'Bearer ' + token}
+    # The first-page smoke covers the welcome dialog. Start this workflow as
+    # a returning editor so the lazy welcome cannot race the notebook dialog.
+    assert ctx.request.put(api + '/users/onboarding', headers=auth, data={'welcomed': True}).ok
     ctx.add_init_script("localStorage.setItem('set_token'," + json.dumps(token) + ")")
     ctx.route('**/*', lambda route: route.continue_() if route.request.url.startswith(base + '/') else route.abort())
     tab = ctx.new_page()
@@ -66,11 +69,11 @@ def exercise(browser):
     book = post(workspace + '/notebooks', dict(title='Desk notes'))['notebook']['id']
     tab.goto(site + '/notebook/' + book, wait_until='domcontentloaded')
     expect(button('Voice memo')).to_be_visible(timeout=30_000)
-    if button('Skip for now').is_visible():
-        button('Skip for now').click()
     main = tab.locator('main')
     dialog = tab.get_by_role('dialog')
+    capture('entry', main)
     button('Voice memo').press('Enter')
+    expect(dialog.get_by_role('textbox', name='Transcript', exact=True)).to_be_visible()
     dialog.get_by_label('Transcript', exact=True).fill(
         'Speaker 1: Could you check the west gate?\n'
         'Speaker 2: Update the Reception SOP to include: Sign the gate log.\n'

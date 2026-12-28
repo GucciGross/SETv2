@@ -30,14 +30,19 @@ function CopyBlock({ value, label, onCopy, preview }: {
     {status === 'manual' && <p role="status">Copy the selected request and paste it in your agent.</p>}
   </div>;
 
+  const long = value.length > 300;
+  const button = <button type="button" className="set-btn-ghost ml-auto inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+    aria-label={label} title={label} onClick={copy}>
+    {status === 'copied' ? <Check size={15} aria-hidden/> : <Copy size={15} aria-hidden/>}
+    <span aria-live="polite">{status === 'copied' ? 'Copied' : 'Copy'}</span>
+  </button>;
   return <div className="my-2 min-w-0">
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 rounded-lg border border-set-border bg-set-bg py-1 pl-3 pr-1">
-      <code ref={code} className="min-w-0 flex-1 basis-80 select-text whitespace-pre-wrap py-2 pr-2 text-[.8125rem] leading-relaxed [overflow-wrap:anywhere]">{value}</code>
-      <button type="button" className="set-btn-ghost ml-auto inline-flex min-h-11 items-center gap-2 text-sm font-medium"
-        aria-label={label} title={label} onClick={copy}>
-        {status === 'copied' ? <Check size={15} aria-hidden/> : <Copy size={15} aria-hidden/>}
-        <span aria-live="polite">{status === 'copied' ? 'Copied' : 'Copy'}</span>
-      </button>
+      {long && button}
+      <code ref={code} tabIndex={long ? 0 : undefined}
+        className={'min-w-0 flex-1 select-text whitespace-pre-wrap py-2 pr-2 text-[.8125rem] leading-relaxed [overflow-wrap:anywhere] ' +
+          (long ? 'max-h-[min(42dvh,22rem)] basis-full overflow-y-auto border-t border-set-border' : 'basis-80')}>{value}</code>
+      {!long && button}
     </div>
     {status === 'manual' && <p className="mt-1 text-sm text-set-dim" role="status">Copy the selected text manually.</p>}
   </div>;

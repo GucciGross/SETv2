@@ -6,6 +6,32 @@ const { signal } = new AbortController();
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
+it('keeps setup and handoff keys separate and only checks the installation when testing either key', async () => {
+  const setup = readRequest('team', 'setup');
+  const handoffs = readRequest('team', 'handoffs');
+  expect(setup.grant.toolNames).toEqual(['get_agent_permissions', 'setup_workspace', 'create_page',
+    'set_knowledge_tags', 'create_notebook', 'prepare_course_draft']);
+  expect(handoffs.grant.toolNames).toEqual(['get_agent_permissions', 'list_workspace_agents', 'get_agent_inbox',
+    'get_handoff_history', 'create_handoff', 'accept_handoff', 'decline_handoff', 'update_handoff',
+    'complete_handoff', 'cancel_handoff']);
+  const request = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ result: { id: grant.installationId } })));
+  vi.stubGlobal('fetch', request);
+  for (const access of [setup, handoffs]) await expect(checkGrant(access, grant, signal)).resolves.toBe('verified');
+  for (const [url, init] of request.mock.calls) {
+    expect(url).toBe('/api/v1/spaces/team/tools/get_agent_permissions');
+    expect(init.body).toBe('{"arguments":{}}');
+  }
+  for (const syntax of ['curl', 'PowerShell', 'JavaScript', 'Python'] as const) {
+    const start = example('https://set.example.org', setup, syntax, 'sample-request', true);
+    expect(start).toContain('/tools/setup_workspace');
+    expect(start).toContain('sample-request');
+    expect(start).toContain('lessons');
+    expect(start).not.toContain('apply');
+    expect(example('https://set.example.org', setup, syntax, 'sample-request')).not.toContain('lessons');
+    expect(example('https://set.example.org', handoffs, syntax)).toContain('/tools/list_workspace_agents');
+  }
+});
+
 it('tests memo permissions without uploading a transcript or expanding the basic key', async () => {
   const simple = readRequest('team', 'memos');
   const actions = readRequest('team', 'actions');
