@@ -140,6 +140,7 @@ test('workspace action catalog and delegated API requests', async t => {
       assert.deepEqual(result, outputSchema ?? {}, 'OpenAPI result · ' + name);
     }
     for (const name of ['setup_workspace', 'list_workspace_agents', 'list_sops', 'prepare_sop_update',
+      'get_agent_permissions', 'create_page', 'read_page', 'create_notebook', 'add_notebook_source', 'prepare_course_draft',
       'create_handoff', 'get_agent_inbox', 'get_handoff_history', 'accept_handoff', 'update_handoff',
       'complete_handoff', 'decline_handoff', 'cancel_handoff',
       'preview_voice_memo', 'import_voice_memo', 'find_tagged_knowledge', 'set_knowledge_tags'])

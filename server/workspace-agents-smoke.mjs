@@ -64,8 +64,15 @@ try {
   const writing = await connect(editor, 'mcp:read mcp:write');
   await connect(editor, 'mcp:read');
   await connect(viewer, 'mcp:read mcp:write');
-  const replyTools = ['get_agent_inbox', 'get_handoff_history', 'accept_handoff', 'decline_handoff', 'complete_handoff'];
+  const replyTools = ['get_agent_inbox', 'get_handoff_history', 'accept_handoff', 'decline_handoff', 'complete_handoff',
+    'get_agent_permissions'];
   const restWorker = await grant(editor, replyTools);
+  assert.equal((await rest(session(editor), 'get_agent_permissions')).personal, true);
+  assert.equal((await rest(restWorker.token, 'get_agent_permissions')).id, restWorker.installationId);
+  const identity = await rpc(worker, 'get_agent_permissions');
+  assert.equal(identity.workspaceId, space);
+  assert.equal(identity.id, worker.installation_id);
+  assert.equal(identity.canReceiveHandoffs, true);
   await grant(editor, replyTools.slice(1));
   const directory = async () => (await rpc(manager, 'list_workspace_agents')).agents;
   const agents = await directory();
@@ -169,6 +176,9 @@ try {
   const [existing] = await q('SELECT id FROM links WHERE source_id=$1', [index.pageId]);
   const created = await rpc(manager, 'setup_workspace', create);
   assert.ok(created.applied && !created.repeated && created.course.reviewUrl.endsWith(created.course.requestId));
+  const desk = await rpc(manager, 'read_page', { ref: created.pages[0].id });
+  assert.deepEqual(desk.tags, ['visitor']);
+  assert.equal(desk.markdown, setup.pages[0].markdown);
   assert.deepEqual(await rpc(manager, 'setup_workspace', create), { ...created, repeated: true });
   await rpc(manager, 'setup_workspace', { ...create, notebooks: [] }, true);
   await rest(session(owner), 'setup_workspace', create, 409);
@@ -189,6 +199,19 @@ try {
   assert.ok(first.applied && first.notebooks[0].id);
   assert.deepEqual(await rest(token, 'setup_workspace', add), { ...first, repeated: true });
   await checkCount('notebooks', 2);
+  const book = await rpc(manager, 'create_notebook', { title: 'Reception notes' });
+  assert.equal(book.title, 'Reception notes');
+  const source = await rpc(manager, 'add_notebook_source', {
+    notebookId: book.notebookId, name: 'Badge register', text: 'Log each badge at reception.',
+  });
+  assert.equal(source.status, 'indexing');
+  const course = { ...setup.course, requestId: uuid() };
+  const prepared = await rpc(manager, 'prepare_course_draft', course);
+  assert.equal(prepared.status, 'needs_review');
+  assert.deepEqual(await rpc(manager, 'prepare_course_draft', course), prepared);
+  await checkCount('learning_paths', 0);
+  const [saved] = await q('SELECT text_content FROM sources WHERE id=$1 AND notebook_id=$2', [source.sourceId, book.notebookId]);
+  assert.equal(saved.text_content, 'Log each badge at reception.');
   console.log('PASS preview, least privilege, setup receipts, links, private training and retries');
 } finally {
   await app.close();

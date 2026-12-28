@@ -31,6 +31,11 @@ See the [company knowledge workflow](COMPANY_KNOWLEDGE.md) and [recording exampl
 
 | Action | What to check before continuing |
 | --- | --- |
+| `get_agent_permissions` | Check `id` against the installation. MCP also reports `workspaceId`, `canReceiveHandoffs` and `canEditPages`. API keys report `scopes` and `tools`. A personal session reports `role` and `personal`. |
+| `read_page` | Check `superseded` before using `markdown`. For an approved procedure verify `releaseId` and keep the edition `url`. |
+| `create_page`, `create_notebook` | Keep the returned `pageId` or `notebookId`. A title alone can refer to several items. |
+| `add_notebook_source` | `sourceId` identifies the saved source. `indexing` means processing was requested. Check source status before promising search results. |
+| `prepare_course_draft` | `requestId`, `version` and `reviewUrl` identify the private draft. `needs_review` leaves publication and assignments to the editor. |
 | `setup_workspace` | A preview has `applied: false` and `ready`. A successful apply has `applied: true`, `repeated`, links and an optional private course `reviewUrl`. |
 | `list_workspace_agents` | Select a recipient by `id`, `sponsor` and `channels`. A grant does not establish a live connection. |
 | `find_tagged_knowledge` | Without a tag, read `tags` and counts. With a tag, read `items` and verify approvals and sources. Follow `nextOffset`. |

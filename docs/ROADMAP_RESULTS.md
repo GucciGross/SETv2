@@ -15,6 +15,8 @@ The [server checks](https://github.com/GucciGross/SETv2/actions/runs/52238149351
 
 On `28da1890e6b667dee5ddea5b9362f06703a7a721` an API client tried to run an action after “Hold off” with and without explicit task labels. Both requests returned HTTP 400 and left the notebook empty. In WebKit an editor selected only the later notebook request. SET created one notebook and the receipt opened it. A clear request still ran through the API. The browser tests used a disposable local server.
 
+**Client contracts.** The self-hosted catalog listed 236 tools with the same input definitions in HTTP, OpenAPI and MCP. The [22 operations used for setup, agent handoffs, tags, SOPs and voice imports](WORKSPACE_ACTIONS.md#company-knowledge-actions) also have result schemas. Each schema compiled and matched across transports. The other 214 tools have generic results. A connection only sees the operations its grants allow.
+
 No customer DNS, certificates, mail delivery, live Plaud account or invoices were involved. The invoice export contains usage counts. Contract rates and invoicing remain with the operator.
 
 ## iOS release checks

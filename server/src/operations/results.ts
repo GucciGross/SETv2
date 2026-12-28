@@ -9,6 +9,24 @@ const nextOffset = count.nullable(), tags = z.array(text), kind = z.enum(['page'
 const resource = z.object({ id, url: text });
 const setup = { requestId: id, spaceId: id };
 
+// Browser sessions, scoped keys and MCP connections report different grants.
+// MCP can also offer task shortcuts specific to the current installation.
+const installation = { id, policy: text, allowed_tools: z.array(text).nullable(), review_tools: z.array(text) };
+const lookup = z.object({ tool: z.literal('get_agent_inbox'), arguments: z.object({
+  view: text, installationId: id.optional(), includeHistory: flag.optional(),
+}) });
+const permissions = z.union([
+  z.object({ role: text, transport: z.literal('rest'), personal: flag }),
+  z.object({ ...installation, scopes: z.array(text), tools: z.array(text).nullable() }),
+  z.object({ ...installation, scope: text, workspaceId: id, canReceiveHandoffs: flag, canEditPages: flag,
+    pickupMode: text.nullable(), pickupEnabled: flag, nextAssignment: lookup.optional(),
+    assignmentUrl: text.optional(), pickupSetupUrl: text.optional(), autoPickup: lookup.optional(),
+    tasks: z.array(z.object({ name: text, tool: text, title: text })),
+    runInSet: z.object({ requiresMemberAction: flag, watchUpdates: lookup, watchHistory: lookup,
+      tasks: z.array(z.object({ id: text, title: text, watchable: flag }).passthrough()) }).optional(),
+  }),
+]);
+
 const timestamp = text.datetime({ offset: true });
 const receipt = z.object({ id, version: z.number().int().positive(), state: text });
 const work = receipt.extend({
@@ -43,6 +61,14 @@ const inbox = z.union([
 ]);
 
 export const knowledgeResults: Record<string, z.ZodTypeAny> = {
+  get_agent_permissions: permissions,
+  read_page: z.object({ id, title: text, markdown: text, tags, superseded: z.literal(true).optional(),
+    releaseId: id.optional(), url: text.nullable().optional() }),
+  create_page: z.object({ pageId: id, title: text }),
+  create_notebook: z.object({ notebookId: id, title: text }),
+  add_notebook_source: z.object({ sourceId: id, status: z.literal('indexing') }),
+  prepare_course_draft: z.object({ requestId: id, version: z.number().int().positive(),
+    status: z.literal('needs_review'), reviewUrl: text }),
   setup_workspace: z.discriminatedUnion('applied', [
     z.object({ ...setup, applied: z.literal(false), ready: flag, next: text.optional(),
       pages: z.array(z.object({ title: text, tags })), notebooks: z.array(text),
