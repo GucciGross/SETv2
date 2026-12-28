@@ -33,8 +33,9 @@ with sync_playwright() as p:
         page.goto(fixture + ('&viewer=1' if viewer else ''), wait_until='domcontentloaded')
         sidebar = page.locator('[data-tour-sidebar]')
         expect(sidebar.get_by_role('button', name='Simple')).to_be_visible(timeout=60000)
-        for title in ['New page', "Today's daily note", 'Record audio']:
+        for title in ['New page', "Today's daily note"]:
             expect(sidebar.get_by_title(title)).to_have_count(editable)
+        expect(sidebar.get_by_role('button', name='Record or import a voice memo')).to_have_count(editable)
 
         page.keyboard.press('Control+Shift+n')
         expect(page.get_by_text('Quick capture', exact=True)).to_have_count(editable)

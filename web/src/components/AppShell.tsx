@@ -643,7 +643,7 @@ export function AppShellInner() {
               }}>
               <CalendarDays size={15} /> {!railMode && 'Today'}
             </button>
-            <button className="set-btn" aria-label="Record audio" title="Record or import a voice memo"
+            <button className="set-btn" aria-label="Record or import a voice memo" title="Record or import a voice memo"
               onClick={() => { setMobileNav(false); setRecordOpen(true); }}>
               <Mic size={15} /> {!railMode && 'Record'}
             </button></>}
