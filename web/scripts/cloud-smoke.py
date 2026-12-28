@@ -245,6 +245,43 @@ def exercise(browser, role, width, meta):
     print('PASS', role, width, 'locked return, refresh, workspace switch, plan coverage, billing controls and sign out')
 
 
+def exercise_company(browser):
+    # Route both test addresses to the same disposable HTTPS listener. Do not
+    # inject a Host header or stub the API. Nginx must preserve the address.
+    company = 'https://north.set.localhost:' + port
+    unknown = 'https://unclaimed.set.localhost:' + port
+    workspace = company + '/app/space/' + str(UUID(fixture['companyId']))
+    context = browser.new_context(ignore_https_errors=True, service_workers='block',
+                                  viewport={'width': 375, 'height': 800}, reduced_motion='reduce')
+    context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(
+        (company + '/', unknown + '/')) else route.abort())
+    context.route_web_socket('**/*', lambda socket: socket.close())
+    try:
+        page = context.new_page()
+        assert page.goto(unknown + '/api/meta').status == 404
+        meta = page.goto(company + '/api/meta')
+        assert 'no-store' in meta.headers['cache-control']
+        assert meta.json()['companyAddress'] and not meta.json()['registrationOpen']
+        page.goto(company + '/login', wait_until='domcontentloaded')
+        page.locator('#email').fill(fixture['owner']['email'])
+        page.locator('#password').fill(fixture['owner']['password'])
+        with page.expect_response(company + '/api/spaces') as response:
+            button(page, 'Sign in').click()
+        spaces = response.value.json()['spaces']
+        assert [space['id'] for space in spaces] == [fixture['companyId']]
+        cloud = spaces[0]['cloud']
+        assert cloud['active'] and cloud['plan'] == 'enterprise' and not cloud['checkoutEnabled']
+        expect_workspace_home(page, workspace)
+        page.goto(workspace + '/settings?tab=billing', wait_until='domcontentloaded')
+        expect(heading(page, 'Enterprise')).to_be_visible()
+        expect(page.get_by_role('link', name='north.set.localhost')).to_have_attribute('href', 'https://north.set.localhost')
+        expect(button(page, 'Manage subscription')).to_have_count(0)
+        capture(page, 'company-billing')
+        print('PASS HTTPS company address, unknown host rejection, scoped sign-in and enterprise billing')
+    finally:
+        context.close()
+
+
 if __name__ == '__main__':
     with sync_playwright() as playwright:
         client = playwright.request.new_context(ignore_https_errors=True)
@@ -252,9 +289,11 @@ if __name__ == '__main__':
         deployment = client.get(base + '/api/meta', max_redirects=0).json()
         assert deployment['deployment']['edition'] == 'cloud'
         client.dispose()
-        chromium = playwright.chromium.launch(executable_path=os.environ.get('SET_BROWSER_EXECUTABLE'))
+        chromium = playwright.chromium.launch(executable_path=os.environ.get('SET_BROWSER_EXECUTABLE'),
+                                               args=['--host-resolver-rules=MAP *.set.localhost 127.0.0.1', '--no-proxy-server'])
         try:
             exercise(chromium, 'owner', 1440, deployment)
             exercise(chromium, 'member', 320, deployment)
+            exercise_company(chromium)
         finally:
             chromium.close()

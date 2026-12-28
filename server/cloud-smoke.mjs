@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { stripe } from './dist/billing/subscriptions.js';
 import { one, pool, q } from './dist/db.js';
+import { signToken } from './dist/lib/tokens.js';
 
 const env = process.env;
 assert.equal(env.SET_DISPOSABLE_TEST, '1');
@@ -13,6 +14,8 @@ assert.match(env.STRIPE_SECRET_KEY, /^sk_test_fixture/);
 assert.equal(env.SET_CLOUD_PRICE_ID, 'price_fixture');
 assert.equal(env.SET_CLOUD_MULTI_PRICE_ID, 'price_multi');
 assert.equal(env.SET_CLOUD_MULTI_WORKSPACE_LIMIT, '2');
+assert.equal(env.SET_ENTERPRISE_DOMAIN, 'set.localhost');
+assert.equal(env.SET_ENTERPRISE_OPERATOR_IDS, '00000000-0000-4000-8000-000000000001');
 assert.match(env.APP_URL, /^https:\/\/127\.0\.0\.1:\d+$/);
 
 async function api(actor, method, path, payload, expected = 200, extra = {}) {
@@ -354,7 +357,18 @@ await api(member, 'GET', second + '/members');
 await api(owner, 'GET', path + '/pages', undefined, 402);
 assert.deepEqual(await q('SELECT id, title, markdown FROM pages WHERE space_id=$1 AND deleted_at IS NULL', [lockedId]),
   [{ id: firstPage.id, ...proof }]);
+// The same customer has unrelated paid and locked workspaces on the main host.
+// Only the provisioned workspace should be visible on the company host.
+const operator = { id: env.SET_ENTERPRISE_OPERATOR_IDS, email: 'operator@example.invalid', name: 'Test operator' };
+await q('INSERT INTO users(id,email,name,password_hash) VALUES ($1,$2,$3,$4)',
+  [operator.id, operator.email, operator.name, randomUUID()]);
+const { account } = await api({ token: signToken(operator) }, 'POST', '/enterprise/accounts', {
+  requestId: randomUUID(), name: 'North Studio', slug: 'north', ownerEmail: owner.email,
+});
+assert.equal(account.url, 'https://north.set.localhost');
+assert.ok((await api(owner, 'GET', '/spaces')).spaces.length > 1);
 writeFileSync('/tmp/cloud-browser.json', JSON.stringify({
+  companyId: account.spaceId,
   owner, member, lockedId, lockedName: locked.name, activeId: active.id, activeName: active.name,
   targetId: target.id, targetName: target.name, pendingId: extra.id,
 }), { mode: 0o600 });

@@ -4,6 +4,8 @@ services:
   server:
     environment:
       SET_DISPOSABLE_TEST: "1"
+      SET_ENTERPRISE_DOMAIN: set.localhost
+      SET_ENTERPRISE_OPERATOR_IDS: 00000000-0000-4000-8000-000000000001
       NODE_OPTIONS: "--import=/app/cloud-preload.mjs"
       SET_CLOUD_PRICE_ID: price_fixture
       SET_CLOUD_MULTI_PRICE_ID: price_multi
