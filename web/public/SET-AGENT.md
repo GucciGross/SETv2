@@ -484,6 +484,8 @@ This index lists the self-hosted tools and their required top-level keys. A dash
 | `list_sources` | R | List notebook sources | `notebookId` |
 | `create_notebook` | W | Create research notebook | `title` |
 | `add_notebook_source` | W | Add notebook source | `notebookId`, `name`, `text` |
+| `preview_voice_memo` | R | Preview follow-up tasks from a transcript | `transcript` |
+| `import_voice_memo` | W | Save a transcript and create follow-up tasks | `notebookId`, `requestId`, `title`, `transcript` |
 | `import_from_dataset` | W | Import from open dataset | `datasetId`, `path` |
 | `clip_web_page` | W | Clip web page to notebook | `url` |
 | `get_notebook_details` | R | Read notebook details and source metadata | `id` |

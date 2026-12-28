@@ -2,6 +2,7 @@ import { getSurfaces } from '../surfaces.js';
 import { ContentError } from '../learning/editions.js';
 import {allowed,reviewable,tx} from '../operations/core.js';
 import { isSourceCardTool, sourceCardReads } from '../h5p/sourceCards.js';
+import { memoWrites } from '../operations/voice.js';
 import { human } from './personal.js';
 import { agentPortraitInput } from '../auth/mascot.js';
 import { readingListRoutes } from './reading-lists.js';
@@ -227,6 +228,9 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
         if (!tool) throw new Error(`Unknown tool: ${name}`);
         const denied = toolDenied(auth, tool);
         if (denied) throw new Error(denied);
+        for (const write of memoWrites(name, args)) {
+          if (!canRun(auth, write)) throw new Error('Memo import requires ' + write + ' on the same connection.');
+        }
         for (const read of sourceCardReads(name, args)) {
           if (!canRun(auth, read)) throw new Error('This activity requires ' + read + ' on the same connection.');
         }

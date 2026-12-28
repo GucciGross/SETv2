@@ -82,7 +82,7 @@ export async function ragRoutes(app: FastifyInstance) {
     if (!ctx) return;
     const notebook = await one<any>(`SELECT * FROM notebooks WHERE id = $1`, [id]);
     const sources = await q(
-      `SELECT id, kind, name, uri, mime, size_bytes, status, error, meta, created_at,
+      `SELECT id, kind, name, uri, mime, size_bytes, status, error, meta, tags, created_at,
         CASE WHEN status = 'error' THEN coalesce(text_content, '') ~ '[^[:space:]]' END AS retryable,
         (SELECT count(*) FROM chunks c WHERE c.source_id = sources.id) AS chunk_count
        FROM sources WHERE notebook_id = $1 ORDER BY created_at`,

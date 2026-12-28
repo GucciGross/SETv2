@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { asInstallation, authorize } from './access.js';
 import { taskBriefReads } from '../operations/priorities.js';
+import { memoWrites } from '../operations/voice.js';
 import { sourceCardReads } from '../h5p/sourceCards.js';
 import { StudioError } from '../h5p/domain.js';
 import { ContentError } from '../learning/editions.js';
@@ -55,6 +56,8 @@ export function workspaceToolRoutes(app: FastifyInstance, paths: Record<string, 
     if (!input.success) throw new ContentError(400, 'Supply the tool arguments object.');
     const sourceReads = sourceCardReads(toolName, input.data.arguments);
     if (!actor.session) {
+      for (const name of memoWrites(toolName, input.data.arguments))
+        await authorize(req, spaceId, 'tools:call', name, { name, read: false });
       for (const name of toolName === 'prepare_my_tasks' ? taskBriefReads : sourceReads)
         await authorize(req, spaceId, 'tools:call', name, { name, read: true });
     }

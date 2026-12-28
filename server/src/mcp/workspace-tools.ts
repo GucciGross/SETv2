@@ -256,7 +256,7 @@ export const TOOLS: ToolDef[] = [
       if (!nb) throw new Error('Notebook not found');
       return {
         sources: await q(
-          `SELECT id, kind, name, status, (SELECT count(*) FROM chunks c WHERE c.source_id = sources.id) AS chunk_count FROM sources WHERE notebook_id = $1 ORDER BY created_at`,
+          `SELECT id, kind, name, status, tags, (SELECT count(*) FROM chunks c WHERE c.source_id = sources.id) AS chunk_count FROM sources WHERE notebook_id = $1 ORDER BY created_at`,
           [args.notebookId]
         ),
       };

@@ -18,8 +18,11 @@ const subject = z.object({
 // A source URL can include a signed query. Ingestion errors and metadata can
 // also contain provider details. Return just the fields needed for reading.
 function sourceSummary(s: Record<string, unknown>) {
+  const memo = (s.meta as { memo?: { origin: string; pageId: string | null; taskCount: number } })?.memo;
   return {
     id: s.id, name: s.name, kind: s.kind, status: s.status, mime: s.mime,
+    ...(Array.isArray(s.tags) && { tags: s.tags }),
+    ...(memo && { memo: { origin: memo.origin, pageId: memo.pageId, taskCount: memo.taskCount } }),
     size_bytes: s.size_bytes, created_at: s.created_at, chunk_count: s.chunk_count,
     ...(typeof s.retryable === 'boolean' && { retryable: s.retryable }),
   };

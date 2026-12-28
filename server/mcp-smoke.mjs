@@ -203,6 +203,37 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   check('create_notebook', !!nbData.notebookId);
   const src = await mcp(rpc(26, 'tools/call', { name: 'add_notebook_source', arguments: { notebookId: nbData.notebookId, name: 'mcp-notes', text: '# MCP notes' + String.fromCharCode(10) + 'The agent added this source for indexing.' } }));
   check('add_notebook_source queued', src.json?.result?.isError === false);
+
+  const call = async (name, args = {}) =>
+    (await mcp(rpc(27, 'tools/call', { name, arguments: args }))).json.result;
+  const transcript = 'Speaker 1: Please check the west gate. Do not send the old code.\nAction item: Pack the radio.';
+  const request = { transcript, notebookId: nbData.notebookId, title: 'Gate handover', tags: ['Gate', '#gate'],
+    origin: 'plaud', externalId: 'fixture-' + crypto.randomUUID(), requestId: crypto.randomUUID() };
+  const preview = (await call('preview_voice_memo', { transcript })).structuredContent;
+  check('memo preview keeps the two open requests', preview?.tasks?.length === 2 &&
+    !(await call('list_sources', { notebookId: request.notebookId })).structuredContent.sources.some(s => s.name === request.title));
+  const deliveries = await Promise.all([request, { ...request, requestId: crypto.randomUUID() }].map(async args =>
+    (await call('import_voice_memo', args)).structuredContent));
+  const memo = deliveries.find(r => r && !r.repeated);
+  check('concurrent PLAUD deliveries share one transcript and checklist',
+    memo?.taskCount === 2 && deliveries.some(r => r.repeated && r.sourceId === memo.sourceId && r.pageId === memo.pageId));
+  const source = (await call('get_source', { id: memo.sourceId })).structuredContent.source;
+  check('scoped source exposes the original text, tags and action link without the provider ID',
+    source.text_content === transcript && source.tags.join() === 'gate' && source.memo.pageId === memo.pageId &&
+    !JSON.stringify(source).includes(request.externalId));
+  const tasks = async () => (await call('list_page_tasks')).structuredContent.tasks.filter(t => t.pageId === memo.pageId);
+  const open = await tasks();
+  check('the imported tasks are open in My Tasks', open.length === 2 && open[1].text === 'Pack the radio.');
+  const { pageId, index, revision } = open[0];
+  check('task completion survives retries from a different transport',
+    !(await call('toggle_page_task', { body: { pageId, index, revision, checked: true } })).isError &&
+    (await http('POST', '/v1/spaces/' + team.id + '/tools/import_voice_memo', { arguments: request })).json.result.repeated &&
+    (await tasks()).length === 1);
+  check('conflicting and out-of-workspace imports are rejected',
+    (await call('import_voice_memo', { ...request, title: 'Replace it' })).isError &&
+    (await call('import_voice_memo', { ...request, notebookId: crypto.randomUUID() })).isError);
+  check('a deleted transcript stays deleted on replay',
+    !(await call('delete_source', { id: memo.sourceId })).isError && (await call('import_voice_memo', request)).isError);
 }
 
 // Workspace write scope alone cannot edit a document in a restricted collection.
@@ -330,6 +361,11 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
   const withoutPage = ['get_agent_inbox','get_handoff_history','accept_handoff','decline_handoff','complete_handoff'];
   const allow = allowedTools => http('PATCH', '/spaces/' + team.id + '/mcp/agents/' + writer.id,
     { policy: 'granted', label: '', allowedTools });
+  const note = { requestId: crypto.randomUUID(), title: 'Dock check', notebookId: nb.id, transcript: 'Check the maps.' };
+  check('import permission without page access permits only an explicit transcript-only request',
+    (await allow(['import_voice_memo', 'add_notebook_source'])).status === 200 &&
+    (await call('import_voice_memo', note)).isError &&
+    (await call('import_voice_memo', { ...note, tasks: [] })).structuredContent?.taskCount === 0);
   check('source access is rechecked at assignment even if inbox access remains',
     (await allow(withoutPage)).status === 200 && !(await pageChoices()).some(c => c.id === writer.id) &&
     (await send(handoff)).status === 403);

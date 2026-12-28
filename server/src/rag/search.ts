@@ -89,7 +89,7 @@ export async function ingestSource(sourceId: string, provider: Provider | null, 
       );
     }
     await q(`UPDATE sources SET status = 'ready', error = NULL WHERE id = $1`, [sourceId]);
-    if (options.skipAutoNotes) return;
+    if (options.skipAutoNotes || source.meta?.memo) return;
     // capture → notes loop: fire-and-forget, best-effort (see autonotes.ts)
     const { maybeAutoNotes } = await import('./autonotes.js');
     void maybeAutoNotes(sourceId);

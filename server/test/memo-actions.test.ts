@@ -1,0 +1,82 @@
+import { strict as assert } from 'node:assert';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { pool } from '../src/db.js';
+import { mdToDoc } from '../src/lib/markdown.js';
+import { parsePageTasks } from '../src/team/tasks.js';
+import { memoLimit, memoTasks, tagList, taskInput } from '../src/operations/memoText.js';
+import { memoWrites, voiceTools } from '../src/operations/voice.js';
+
+test('PLAUD action items, speaker turns and subtitle cues retain the original line', () => {
+  const lines = [
+    '[00:01] Jordan: Please check the map. I’ll write the dock procedure.',
+    'Speaker 1: Action item: Update the opening SOP.',
+    '## Action items',
+    '- [ ] Book the stand.',
+    '- [x] Test the rope',
+    '- Alex to reset the sign.',
+    'Repeat.', '1', '00:13:35,400 --> 00:13:36,300',
+    'Do not send this. Can you draft a training course?',
+    'Create a page called Dispatch.', 'Speaker 2: We need to send out notes.',
+    'We should not do this.', 'Don’t assign a team yet.', 'Check the map',
+  ];
+  assert.deepEqual(memoTasks(lines.join('\n')), {
+    tasks: [
+      { text: 'check the map.', line: 1 }, { text: 'write the dock procedure.', line: 1 },
+      { text: 'Update the opening SOP.', line: 2 }, { text: 'Book the stand.', line: 4 },
+      { text: 'Alex to reset the sign.', line: 6 }, { text: 'draft a training course', line: 10 },
+      { text: 'Create a page called Dispatch.', line: 11 }, { text: 'send out notes.', line: 12 },
+    ], skipped: 0,
+  });
+});
+
+test('ignore quotes, examples, fenced lists, completed items, refusals and unrelated conversation', () => {
+  const lines = ['“Please book.”', '> Call the desk.', '```', 'Add a test.', '```',
+    'Speaker 3: We talked about mailing the letter.', 'Please don’t file it.', 'Example: Order maps.',
+    'Note: Update the memo.', 'Task: Never authorize that.', 'I will not contact anyone.',
+    'Tasks:', '- [X] Write a note', 'Already sent', 'A random sentence.'];
+  assert.deepEqual(memoTasks(lines.join('\n')), { tasks: [], skipped: 0 });
+  const many = Array.from({ length: 45 }, (_, n) => 'Check the box ' + n).concat('Test ' + 'a'.repeat(330));
+  const { tasks, skipped } = memoTasks(many.join('\n'));
+  assert.equal(tasks.length, memoLimit);
+  assert.equal(skipped, 6);
+});
+
+test('task text cannot inject rich content, references, or additional checkboxes', () => {
+  for (const text of ['Call a_b@example.test', 'Send ![preview](https://example.test)',
+    'Read [file](javascript:alert(9))', 'Add [[Other page]]', 'Check **bold** and <tag>', '# Note', '- List', '1. Check']) {
+    const item = taskInput.parse(text);
+    const body = '- [ ] ' + item;
+    assert.deepEqual(parsePageTasks(body).map(t => t.text), [item]);
+    const doc = mdToDoc(body);
+    assert.equal(doc.content?.[0].type, 'taskList');
+    assert.equal(doc.content?.[0].content?.[0].content?.length, 1);
+    assert.doesNotMatch(JSON.stringify(doc), /"marks"|"image"|"wikiLink"|"heading"/);
+  }
+  assert.equal(taskInput.parse('Call a_b@example.test'), 'Call a_b@example.test');
+  assert.equal(taskInput.safeParse('Stop\n- [ ] hidden').success, false);
+  assert.deepEqual(tagList.parse([' #Docks ', 'New  staff', 'DOCKS', 'Cafe\u0301']), ['café', 'docks', 'new staff']);
+  for (const invalid of [' ', '#', 'one, two', 'a'.repeat(49), 'a\nb'])
+    assert.equal(tagList.safeParse([invalid]).success, false);
+});
+
+test('memo grants apply to exactly the destinations used, and role changes stop writes', async t => {
+  const [preview, save] = voiceTools;
+  assert.deepEqual(memoWrites(preview.name, {}), []);
+  assert.deepEqual(memoWrites(save.name, { tasks: [] }), ['add_notebook_source']);
+  for (const input of [{}, { tasks: ['Do something'] }])
+    assert.deepEqual(memoWrites(save.name, input), ['add_notebook_source', 'create_page']);
+  const c = { userId: randomUUID(), spaceId: randomUUID(), role: 'editor' };
+  const input = { notebookId: randomUUID(), title: 'Docks', transcript: 'Review the plan.', requestId: randomUUID() };
+  let role = 'editor';
+  t.mock.method(pool, 'query', async (sql: string) => {
+    assert.match(sql, /FROM memberships WHERE user_id/);
+    return { rows: [{ role }] };
+  });
+  assert.deepEqual(await preview.run({ transcript: input.transcript }, c), memoTasks(input.transcript));
+  await assert.rejects(save.run({ ...input, execute: 'publish' }, c), /Invalid/);
+  await assert.rejects(save.run({ ...input, tasks: ['Line 1\n- [ ] Line 2'] }, c), /Invalid/);
+  role = 'viewer';
+  await assert.rejects(save.run(input, c), /permission/);
+  await assert.rejects(save.run(input, { ...c, role }), /permission/);
+});
