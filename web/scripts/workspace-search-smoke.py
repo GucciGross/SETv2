@@ -55,6 +55,11 @@ with sync_playwright() as p:
         queries.append(query)
         if query in ('slow', 'gears'):
             pending[query] = route
+        elif query == '#':
+            route.fulfill(json={**empty, 'tags': [{'tag': 'returns', 'count': 2}]})
+        elif query == '#returns':
+            route.fulfill(json={**empty, 'pages': [{'id': 'p2', 'title': 'Returns', 'approved': {
+                'pathId': '10000000-0000-4000-8000-000000000001', 'editionId': '10000000-0000-4000-8000-000000000002'}}]})
         elif query == 'gear' and queries.count(query) == 1:
             route.fulfill(status=503, json={'error': 'Search unavailable'})
         else:
@@ -84,6 +89,12 @@ with sync_playwright() as p:
         field.press('Enter')
         expect(route_text).to_have_text(workspace + path)
 
+    sidebar.fill('#')
+    expect(options.filter(has_text='#returns')).to_be_visible()
+    sidebar.press('Enter')
+    expect(sidebar).to_have_value('#returns')
+    expect(options.filter(has_text='Approved procedure')).to_be_visible()
+    expect(page.get_by_role('button', name='Watch this search')).to_have_count(0)
     sidebar.fill('missing')
     expect(page.get_by_text('No matches')).to_be_visible()
     watch = page.get_by_role('button', name='Watch this search')

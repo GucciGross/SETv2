@@ -219,7 +219,9 @@ function Notebook({ spaceId, nbId }: { spaceId: string; nbId: string }) {
         This source is no longer available in this notebook.
         <button className="set-btn-ghost min-h-11" onClick={closeReader}>Dismiss</button>
       </div>}
-      {selectedText && <NotebookReader key={selectedText.id} source={selectedText} notebookId={nbId} close={closeReader}/>}
+      {selectedText && <NotebookReader key={selectedText.id} source={selectedText} notebookId={nbId} close={closeReader}
+        spaceId={spaceId} editTags={space?.role === 'owner' || space?.role === 'editor'}
+        saved={tags => setSources(rows => rows.map(s => s.id === selectedText.id ? { ...s, tags } : s))}/>}
       {access.sources && recording && nbId && (
         <RecorderModal
           spaceId={spaceId}

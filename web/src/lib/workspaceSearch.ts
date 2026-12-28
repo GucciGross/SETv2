@@ -6,7 +6,9 @@ const named = z.object({ id: z.string().min(1), title: z.string() });
 // Older Copilot conversations predate database results. An unreadable tool
 // response is different from a successful search with three empty arrays.
 export const workspaceResults = z.object({
-  pages: z.array(named.extend({ icon: z.string().nullish() })),
+  pages: z.array(named.extend({ icon: z.string().nullish(),
+    approved: z.object({ pathId: z.string().uuid(), editionId: z.string().uuid() }).optional(),
+  })),
   notebooks: z.array(named),
   databases: z.array(z.object({ id: z.string().min(1), name: z.string() })).default([]),
 }).transform(({ pages, notebooks, databases }) => [
@@ -40,6 +42,14 @@ const source = z.object({
 type SourceResult = z.output<typeof source> & { kind: 'source' };
 export type SearchResult = WorkspaceMatch | LearningResult | SourceResult;
 
+export function tagOptions(response: unknown) {
+  const { tags = [] } = z.object({ tags: z.array(z.object({
+    tag: z.string().min(1).max(48), count: z.number().int().positive(),
+  })).optional() }).parse(response);
+  return tags.map(({ tag, count }) => ({ kind: 'tag' as const, id: tag, title: '#' + tag, count }));
+}
+export type TagOption = ReturnType<typeof tagOptions>[number];
+
 export function searchResults(response: unknown): SearchResult[] {
   const { learning = [], sources = [] } = z.object({
     learning: z.array(learningResult).optional(), sources: z.array(source).optional(),
@@ -48,6 +58,7 @@ export function searchResults(response: unknown): SearchResult[] {
 }
 
 export function searchDestination(spaceId: string, item: SearchResult) {
+  if (item.kind === 'page' && item.approved) return editionUrl(spaceId, item.approved.pathId, item.approved.editionId);
   if (item.kind === 'source') {
     const params = new URLSearchParams({ source: item.id });
     if (item.chunkId) params.set('chunk', item.chunkId);

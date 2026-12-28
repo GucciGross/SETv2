@@ -13,6 +13,8 @@ interface PageData {
   space_id: string;
   title: string;
   icon: string | null;
+  tags?: string[];
+  is_template?: boolean;
   markdown: string;
   content?: TNode;
   richLesson?: boolean;
@@ -234,6 +236,10 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
     } : current);
   }
 
-  return { page, title, load, loadFailed, changeTitle, saveTitle, onTyping, saveMarkdown, updateLesson,
+  function updateTags(tags: string[]) {
+    setPage(current => current && current.id === pageId ? { ...current, tags } : current);
+  }
+
+  return { page, title, load, loadFailed, changeTitle, saveTitle, onTyping, saveMarkdown, updateLesson, updateTags,
     status, retry, loadLatest, downloadDraft, noteGuard, cardWarning };
 }

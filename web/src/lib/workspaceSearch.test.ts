@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { learningLabel, matchesShortcut, searchDestination, searchResults, workspaceResults } from './workspaceSearch';
+import { learningLabel, matchesShortcut, searchDestination, searchResults, tagOptions, workspaceResults } from './workspaceSearch';
 
 const path = '10000000-0000-4000-8000-000000000001';
 const page = '20000000-0000-4000-8000-000000000002';
@@ -12,6 +12,15 @@ const frozen = { kind: 'edition' as const, id: edition, pathId: path, title: 'De
 const content = { pages: [{ id: page, title: 'Open the desk' }], notebooks: [] };
 
 describe('workspace shortcuts', () => {
+  it('links approved tag matches to the edition and keeps tag suggestions separate from pages', () => {
+    const response = { pages: [{ id: page, title: 'Desk', approved: { pathId: path, editionId: edition } }],
+      notebooks: [], tags: [{ tag: 'north desk', count: 2 }] };
+    const items = searchResults(response);
+    expect(items).toHaveLength(1);
+    expect(searchDestination('s', items[0])).toBe(`/app/space/s/paths?path=${path}&edition=${edition}`);
+    expect(tagOptions(response)).toEqual([{ kind: 'tag', id: 'north desk', title: '#north desk', count: 2 }]);
+    expect(() => searchResults({ ...response, pages: [{ id: page, title: 'Door', approved: { pathId: 'bad', editionId: edition } }] })).toThrow();
+  });
   it('matches labels and everyday names in either order', () => {
     expect(matchesShortcut('TOUR', 'Quick guide and tour')).toBe(true);
     expect(matchesShortcut('  bot  name ', 'Customize bot', 'change name')).toBe(true);

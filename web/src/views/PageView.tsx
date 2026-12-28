@@ -1,4 +1,5 @@
 import H5PCollection from '../components/h5p/H5PCollection';
+import KnowledgeTags from '../components/KnowledgeTags';
 import PathLessonBar from '../components/PathLessonBar';
 import LearningMilestone from '../components/LearningMilestone';
 import { useRememberVisit } from '../lib/useRecentWork';
@@ -506,7 +507,7 @@ function PageContent() {
   const [progressRevision, setProgressRevision] = useState(0);
   const [editingText, setEditingText] = useState(false);
   const { page, title, load, loadFailed, changeTitle, saveTitle, onTyping, saveMarkdown,
-    status, retry, loadLatest, downloadDraft, updateLesson, noteGuard, cardWarning } = usePageDraft(pageId, spaceId);
+    status, retry, loadLatest, downloadDraft, updateLesson, updateTags, noteGuard, cardWarning } = usePageDraft(pageId, spaceId);
   const currentPage = page && !loadFailed && !page.superseded && !page.workingCopy &&
     page.id === pageId && page.space_id === spaceId ? page : undefined;
   useRememberVisit(spaceId, 'page', currentPage?.id);
@@ -715,6 +716,8 @@ function PageContent() {
                 {wordCount > 0 && <span className="whitespace-nowrap">
                   {wordCount.toLocaleString()} {wordCount === 1 ? 'word' : 'words'} · {readMinutes} min read
                 </span>}
+                {spaceId && page.id === pageId && !page.is_template && !page.superseded && <KnowledgeTags key={page.id}
+                  kind="page" spaceId={spaceId} id={page.id} tags={page.tags ?? []} canEdit={editor} saved={updateTags}/>}
               </div>
               <div role="group" aria-label="Page actions"
                 className="-mx-2 flex min-w-0 flex-wrap items-center text-sm [&>button]:min-h-11 max-sm:[&>button]:px-2">

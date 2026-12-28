@@ -8,33 +8,42 @@ import WorkspaceSearch from './WorkspaceSearch';
 import type { Command } from './useWorkspaceShortcuts';
 
 export default function CommandPalette({ spaceId }: { spaceId: string }) {
-  const [open, setOpen] = useState(false);
+  const [initial, show] = useState<string>();
+  const open = initial !== undefined;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        if (!event.repeat) setOpen(value => !value);
+        if (!event.repeat) show(value => value === undefined ? '' : undefined);
       }
     };
+    const browse = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.spaceId === spaceId && typeof detail.tag === 'string') show('#' + detail.tag);
+    };
+    window.addEventListener('set:find-tag', browse);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('set:find-tag', browse);
+    };
+  }, [spaceId]);
 
   return <>
     <button type="button" className="set-btn-ghost inline-flex h-11 w-11 shrink-0 items-center justify-center gap-3 p-0 md:h-9 md:w-auto md:px-2"
-      aria-label="Open command palette" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+      aria-label="Open command palette" aria-haspopup="dialog" aria-expanded={open} onClick={() => show('')}>
       <Search size={17} />
       <span className="set-command-label hidden text-sm lg:block">Search or run a command</span>
       <kbd className="hidden rounded border border-set-border px-1.5 py-0.5 font-sans text-xs text-set-dim md:block">
         {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}
       </kbd>
     </button>
-    {open && <PaletteDialog spaceId={spaceId} close={() => setOpen(false)} />}
+    {open && <PaletteDialog spaceId={spaceId} initial={initial} close={() => show(undefined)} />}
   </>;
 }
 
-function PaletteDialog({ spaceId, close }: { spaceId: string; close: () => void }) {
+function PaletteDialog({ spaceId, close, initial }: { spaceId: string; close: () => void; initial: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const navigate = useNavigate();
   const space = useApp(s => s.spaces.find(space => space.id === spaceId));
@@ -80,7 +89,7 @@ function PaletteDialog({ spaceId, close }: { spaceId: string; close: () => void 
       className="set-card fixed inset-x-0 top-[12dvh] bottom-auto mx-auto my-0 w-[calc(100%-2rem)] max-w-lg p-0 text-set-text shadow-pop backdrop:bg-black/60"
       onCancel={close}
       onClick={event => { if (event.target === event.currentTarget) close(); }}>
-      <WorkspaceSearch spaceId={spaceId} commands={commands} onDismiss={close} />
+      <WorkspaceSearch spaceId={spaceId} commands={commands} onDismiss={close} initial={initial} />
       <div className="hidden gap-4 border-t border-set-border px-4 py-2.5 text-xs text-set-dim md:flex">
         <span>↑↓ Navigate</span><span>↵ Open</span><span className="ml-auto">Ctrl / ⌘ K</span>
       </div>

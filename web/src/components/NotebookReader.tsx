@@ -4,13 +4,15 @@ import { useApiResource } from '../lib/useApiResource';
 import { readingSections } from '../lib/sourceReading';
 import { SourceText } from './NotebookCitations';
 import ReadingPreferences from './ReadingPreferences';
+import KnowledgeTags from './KnowledgeTags';
 
 type Source = { id: string; notebook_id: string; name: string; kind: string; text_content: string | null };
 
 // Search excerpts overlap, and edited chunks need not match the imported copy.
 // Show only the original extracted text for this notebook's selected source.
-export default function NotebookReader({ notebookId, source, close }: {
-  notebookId: string; source: { id: string; name: string }; close: () => void;
+export default function NotebookReader({ notebookId, source, close, spaceId, editTags, saved }: {
+  notebookId: string; source: { id: string; name: string; tags?: string[] }; close: () => void;
+  spaceId: string; editTags: boolean; saved: (tags: string[]) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -49,6 +51,8 @@ export default function NotebookReader({ notebookId, source, close }: {
       </header>
       <div data-reading-page ref={page} tabIndex={0} aria-label="Source text" role="region"
         className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-5 pb-12 pt-2 sm:px-12">
+        {valid && <KnowledgeTags kind="source" id={source.id} spaceId={spaceId} canEdit={editTags}
+          tags={source.tags ?? []} saved={saved} beforeSearch={close} />}
         {result.loading && <p role="status" className="mt-5">Opening source…</p>}
         {!result.loading && (result.error || !valid ? <p className="mt-5" role="alert">
           Couldn’t load this source. <button type="button" className="set-btn min-h-11" onClick={result.reload}>Retry</button>

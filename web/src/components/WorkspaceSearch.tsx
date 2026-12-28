@@ -1,17 +1,17 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookOpen, CornerDownLeft, Database, FileSearch, FileText, GraduationCap, Radar, Search, X } from 'lucide-react';
+import { BookOpen, CornerDownLeft, Database, FileSearch, FileText, GraduationCap, Radar, Search, Tag, X } from 'lucide-react';
 import { hasAgentWork } from '../lib/inbox';
 import { canFind } from '../lib/sourceQuestion';
 import { useApp } from '../stores/app';
 import WatchSearch from './connections/WatchSearch';
 import { api } from '../lib/api';
-import { learningLabel, searchDestination, searchResults, type SearchResult } from '../lib/workspaceSearch';
+import { learningLabel, searchDestination, searchResults, tagOptions, type SearchResult, type TagOption } from '../lib/workspaceSearch';
 import { useWorkspaceShortcuts, type Command } from './useWorkspaceShortcuts';
 import { toast } from './Toast';
 
-type Option = SearchResult | Command;
-const icons = { page: FileText, notebook: BookOpen, source: FileSearch, database: Database, course: GraduationCap, edition: GraduationCap };
+type Option = SearchResult | Command | TagOption;
+const icons = { page: FileText, notebook: BookOpen, source: FileSearch, database: Database, course: GraduationCap, edition: GraduationCap, tag: Tag };
 const optionKey = (item: Option) => item.kind === 'command' ? item.title : `${item.kind}-${item.id}`;
 
 export function ResultLabel({ item, compact }: { item: Option; compact?: boolean }) {
@@ -22,6 +22,8 @@ export function ResultLabel({ item, compact }: { item: Option; compact?: boolean
     </span>
     <span className="min-w-0 flex-1">
       <span className="line-clamp-2 [overflow-wrap:anywhere]">{item.title || 'Untitled'}</span>
+      {item.kind === 'page' && item.approved && <span className="text-xs text-set-dim">Approved procedure</span>}
+      {item.kind === 'tag' && <span className="text-xs text-set-dim">{item.count} {item.count === 1 ? 'item' : 'items'}</span>}
       {item.kind === 'source' &&
         <span className="mt-0.5 line-clamp-2 text-xs text-set-dim [overflow-wrap:anywhere]">
           {item.chunkId ? 'Passage in ' : 'In '}{item.notebookTitle}
@@ -34,9 +36,9 @@ export function ResultLabel({ item, compact }: { item: Option; compact?: boolean
 }
 
 function useWorkspaceSearch(spaceId: string, term: string, learning: boolean) {
-  const url = term.length >= 2 ? `/spaces/${spaceId}/search?q=${encodeURIComponent(term)}${learning ? '&learning=1' : ''}` : '';
+  const url = term.length >= 2 || term === '#' ? `/spaces/${spaceId}/search?q=${encodeURIComponent(term)}${learning ? '&learning=1' : ''}` : '';
   const [attempt, setAttempt] = useState(0);
-  const [response, setResponse] = useState<{ url: string; matches: SearchResult[] | null }>();
+  const [response, setResponse] = useState<{ url: string; matches: (SearchResult | TagOption)[] | null }>();
 
   useEffect(() => {
     setResponse(undefined);
@@ -45,7 +47,8 @@ function useWorkspaceSearch(spaceId: string, term: string, learning: boolean) {
     const { signal } = controller;
     const timer = window.setTimeout(async () => {
       try {
-        const matches = searchResults(await api.get<unknown>(url, signal));
+        const result = await api.get<unknown>(url, signal);
+        const matches = [...searchResults(result), ...tagOptions(result)];
         if (!signal.aborted) setResponse({ url, matches });
       } catch {
         if (!signal.aborted) setResponse({ url, matches: null });
@@ -70,17 +73,18 @@ function useWorkspaceSearch(spaceId: string, term: string, learning: boolean) {
 
 interface SearchProps {
   spaceId: string;
+  initial?: string;
   commands?: Command[];
   onDismiss: () => void;
 }
 
 /** Both entry points keep focus on the input while navigating the list. */
-export default function WorkspaceSearch({ spaceId, commands, onDismiss }: SearchProps) {
+export default function WorkspaceSearch({ spaceId, commands, onDismiss, initial = '' }: SearchProps) {
   const navigate = useNavigate();
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   const activeRow = useRef<HTMLDivElement>(null);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initial);
   const [review, showReview] = useState<string>();
   const canWatch = useApp(s => s.currentSpaceId === spaceId && hasAgentWork(s.spaces.find(space => space.id === spaceId)));
   const [selection, setSelection] = useState<string>();
@@ -100,7 +104,7 @@ export default function WorkspaceSearch({ spaceId, commands, onDismiss }: Search
     : !term || (first?.kind === 'command' && first.writes && !exact(first)) ? -1 : 0;
   const active = items[selected];
   const feedback = pending ? 'Searching…' : failed ? 'Search failed.'
-    : term.length === 1 ? 'Type one more character to search.'
+    : term === '#' ? (items.length ? '' : 'No tags yet') : term.length === 1 ? 'Type one more character to search.'
     : !items.length ? 'No matches' : '';
 
   useLayoutEffect(() => {
@@ -113,6 +117,11 @@ export default function WorkspaceSearch({ spaceId, commands, onDismiss }: Search
   };
 
   const choose = async (item: Option) => {
+    if (item.kind === 'tag') {
+      changeQuery(item.title);
+      input.current?.focus();
+      return;
+    }
     changeQuery('');
     onDismiss();
     if (item.kind === 'command') {
@@ -194,7 +203,7 @@ export default function WorkspaceSearch({ spaceId, commands, onDismiss }: Search
               onMouseDown={e => e.preventDefault()}
               onClick={() => { input.current?.focus(); retry(); }}>Retry</button>}
           </div>
-          {canWatch && !pending && !failed && canFind(term) && <button type="button" aria-haspopup="dialog"
+          {canWatch && !term.startsWith('#') && !pending && !failed && canFind(term) && <button type="button" aria-haspopup="dialog"
             className="flex min-h-11 w-full items-center gap-2 border-t border-set-border px-3 text-left text-sm font-medium text-set-accent hover:bg-set-panel2"
             onMouseDown={e => e.preventDefault()} onClick={() => showReview(term)}>
             <Radar size={16} aria-hidden/>Watch this search
