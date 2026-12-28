@@ -100,7 +100,8 @@ export default defineConfig({
     proxy: {
       '/.well-known/oauth-': { target: 'http://localhost:4000', changeOrigin: true },
       '/api': { target: 'http://localhost:4000', changeOrigin: true },
-      '/ws': { target: 'ws://localhost:4000', ws: true },
+      // Match the web container's /ws alias, including the session query.
+      '/ws': { target: 'ws://localhost:4000', ws: true, rewrite: path => '/api' + path },
     },
   },
   build: { chunkSizeWarningLimit: 4000 },
