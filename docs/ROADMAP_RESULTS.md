@@ -2,13 +2,13 @@
 
 ## iOS release checks
 
-December 27, 2026 · SET 0.1.0 (1) · [Run the checks](../mobile/README.md#ios-release-checks)
+December 27–28, 2026 · SET 0.1.0 (1) · [Run the checks](../mobile/README.md#ios-release-checks)
 
 | Check | Result |
 | --- | --- |
 | [Simulator launch](https://github.com/GucciGross/SETv2/actions/runs/52177507609/job/161346956692) · `0363bdcf4383e3863903c01ee2be69c2ae387efb` | Xcode 27.1 launched Release on iPhone 18 Pro and iPad mini (A20 Pro) with iOS 27.2. Sign-in controls fit in light mode and in dark mode with larger text. The job timed out during the subsequent archive step. |
 | [Unsigned archive](https://github.com/GucciGross/SETv2/actions/runs/52181012641) · `df55710e6866d71aba0cb6c388b2fc8316860232` | Xcode 26.6 built arm64 device executables for SET and its embedded share extension. Both privacy manifests, the shared group ID, matching versions and the JavaScript bundle passed inspection. |
-| [Mobile and server](https://github.com/GucciGross/SETv2/actions/runs/52180854153/job/161357714590) · `df55710e6866d71aba0cb6c388b2fc8316860232` | 64 mobile tests, three checks with synthetic signing data and the Swift inbox tests passed. The disposable server rejected stale lessons, paired completion and revoked access. |
+| [Mobile and server](https://github.com/GucciGross/SETv2/actions/runs/52199525558/job/161417857627) · `05905688f8153897c2dfc1ad3809eae70558fd71` | 65 mobile tests, five release checks, Swift inbox tests and the iOS export passed. The mobile queue retried two lost replies against a disposable SET server. PostgreSQL kept one page and one edit. A later conflict preserved the local draft and the newer server text. The server denied viewer writes, stale lessons, paired completion and revoked access. |
 
 The archive check used no signing credentials. [MOBILE-02](#external-trials) requires separate proof from an Apple distribution build and physical devices.
 

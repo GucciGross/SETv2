@@ -39,6 +39,8 @@ On iPhone a separate test app uses the system share sheet. It sends a note while
 
 The HTTPS fixture listens on loopback. Only the disposable simulators trust its temporary certificate. The script removes those simulators and its test files when it exits. Run the [device checks](#device-acceptance) separately.
 
+The [server CI job](../.github/workflows/ci.yml) runs [learning-smoke.cjs](learning-smoke.cjs) against a disposable SET server and PostgreSQL. It drops the replies to a page creation and an edit after the server saves them. The mobile queue must recover without adding a second page or revision. It must also keep a conflicting draft available for review. This check uses in-memory SQLite. The simulator exercises the native database and Keychain.
+
 Run `npm run check:ios -- --device-build` on a Mac to build a temporary unsigned archive. The check requires arm64 device executables for SET and its extension, the embedded JavaScript and both privacy manifests. The hosted run includes this check. An unsigned archive cannot run on your iPhone.
 
 For a signed build, configure your bundle identifier, development team and provisioning privately. Use the same App Group for SET and its share extension. Enable push for the app target. Generate the project with `npx expo prebuild --platform ios` in a clean checkout. Use `npx expo run:ios --device` for development testing. Keep signing material outside the repository.
