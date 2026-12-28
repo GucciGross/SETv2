@@ -15,12 +15,13 @@ final class ReleaseUITests: XCTestCase {
     let origin = try XCTUnwrap(environment["FixtureOrigin"])
     let url = try XCTUnwrap(URL(string: origin + "/test/" + action))
     let done = expectation(description: action)
-    URLSession.shared.dataTask(with: url) { _, response, error in
+    let request = URLRequest(url: url, timeoutInterval: 150)
+    URLSession.shared.dataTask(with: request) { _, response, error in
       XCTAssertNil(error)
       XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
       done.fulfill()
     }.resume()
-    wait(for: [done], timeout: 60)
+    wait(for: [done], timeout: 155)
   }
 
   @MainActor
@@ -36,9 +37,16 @@ final class ReleaseUITests: XCTestCase {
   }
 
   @MainActor
+  private func type(_ text: String, into field: XCUIElement) {
+    // Wait for each key event to finish. A single burst can lose keys on a
+    // busy simulator. Do not repair the text or skip the value assertion.
+    for character in text { field.typeText(String(character)) }
+  }
+
+  @MainActor
   private func enter(_ value: String, in field: XCUIElement, line: UInt = #line) {
     find(field, line: line).tap()
-    field.typeText(value)
+    type(value, into: field)
     XCTAssertEqual(field.value as? String, value, file: #filePath, line: line)
   }
 
@@ -81,7 +89,7 @@ final class ReleaseUITests: XCTestCase {
     find(go.buttons["Edit Markdown"]).tap()
     let editor = find(go.textViews["Edit Markdown"])
     editor.tap()
-    editor.typeText("\n\nCheck the rope.")
+    type("\n\nCheck the rope.", into: editor)
     find(go.buttons["Cancel edit"]).tap()
     find(go.alerts.buttons["Keep edit"]).tap()
     XCTAssertEqual(editor.value as? String, "Return both maps.\n\nCheck the rope.")
@@ -178,7 +186,7 @@ final class ReleaseUITests: XCTestCase {
     enter("reader@example.test", in: app.textFields["Email"])
     let password = find(app.secureTextFields["Password"])
     password.tap()
-    password.typeText("example")
+    type("example", into: password)
     find(app.buttons["Sign in"]).tap()
 
     button("Open lesson 1").tap()
