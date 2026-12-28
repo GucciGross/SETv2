@@ -44,13 +44,9 @@ final class ReleaseUITests: XCTestCase {
     let go = XCUIApplication(bundleIdentifier: "host.exp.Exponent")
     go.open(try XCTUnwrap(URL(string: link)))
     let demo = go.buttons["Explore demo workspace"]
-    for _ in 0..<30 {
-      if demo.waitForExistence(timeout: 2) && demo.isHittable { break }
-      let onboarding = go.buttons["Continue"]
-      if onboarding.exists && onboarding.isHittable { onboarding.tap() }
-      else if demo.exists { go.swipeUp() }
-    }
-    XCTAssertTrue(find(demo).isHittable)
+    XCTAssertTrue(demo.waitForExistence(timeout: 90))
+    XCTAssertTrue(demo.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    try fixture("demo-start")
     demo.tap()
     func lesson(_ label: String) -> XCUIElement {
       find(go.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch)

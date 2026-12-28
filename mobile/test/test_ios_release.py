@@ -28,7 +28,9 @@ class SimulatorChecks(unittest.TestCase):
             ("59", bundle, b"JS", None),
         ]:
             manifest = {"runtimeVersion": f"exposdk:{runtime}.0.0", "launchAsset": {"url": target}}
-            replies = [BytesIO(json.dumps(manifest).encode()), BytesIO(contents)]
+            launch = "exp://" + url + "?__expo_disable_auto_launch=1"
+            replies = [BytesIO(json.dumps(manifest).encode()), BytesIO(contents),
+                       BytesIO(json.dumps({"url": launch}).encode())]
             with self.subTest(runtime=runtime, target=target), patch("urllib.request.urlopen", side_effect=replies) as get:
                 if error:
                     with self.assertRaisesRegex(SystemExit, error):
@@ -36,8 +38,8 @@ class SimulatorChecks(unittest.TestCase):
                     if contents:
                         get.assert_called_once()
                 else:
-                    warm_bundle(url)
-                    self.assertEqual(get.call_args.args[0], target)
+                    self.assertEqual(warm_bundle(url), launch)
+                    self.assertEqual(get.call_args_list[1].args[0], target)
 
     def test_separate_runner_environment_for_each_device(self):
         target = {"TestBundlePath": "runner", "EnvironmentVariables": {"existing": "keep"}}

@@ -26,6 +26,7 @@ def runner_plan(template, options):
 
 
 def warm_bundle(url):
+    hosts = (url, url.replace("127.0.0.1", "localhost"))
     request = urllib.request.Request("http://" + url + "/", headers={
         "Expo-Platform": "ios", "Accept": "application/expo+json,application/json",
     })
@@ -34,12 +35,19 @@ def warm_bundle(url):
     if manifest.get("runtimeVersion") != "exposdk:59.0.0":
         raise SystemExit("The iOS preview must match the SDK 59 Expo Go client.")
     bundle = urllib.parse.urlsplit(manifest["launchAsset"]["url"])
-    if bundle.scheme != "http" or bundle.netloc not in (url, url.replace("127.0.0.1", "localhost")):
+    if bundle.scheme != "http" or bundle.netloc not in hosts:
         raise SystemExit("Expected a bundle on the temporary Metro server.")
     with urllib.request.urlopen(bundle.geturl(), timeout=750) as response:
         if not response.read():
             raise SystemExit("Metro returned an empty iOS bundle.")
     print("PASS  SDK 59 preview bundle ready")
+    # Use Expo CLI's automation link. Opening the bare host shows Expo Go's
+    # first-run developer menu over the app, even after tapping Continue.
+    with urllib.request.urlopen(f"http://{url}/_expo/open?platform=ios&runtime=expo", timeout=10) as response:
+        launch = urllib.parse.urlsplit(json.load(response)["url"])
+    if launch.scheme != "exp" or launch.netloc not in hosts:
+        raise SystemExit("Expected an Expo Go link to the temporary Metro server.")
+    return launch.geturl()
 
 
 @contextmanager
@@ -67,8 +75,7 @@ def preview(client):
             else:
                 raise SystemExit("Metro did not become ready on loopback.")
             # Finish Metro's cold transform before starting the simulator and XCTest.
-            warm_bundle(url)
-            yield {"ExpoURL": "exp://" + url}
+            yield {"ExpoURL": warm_bundle(url)}
         finally:
             metro.terminate()
             try:
@@ -96,7 +103,7 @@ class Workspace(BaseHTTPRequestHandler):
                 state.offline = action == "offline"
             elif action == "viewer":
                 state.role = "viewer"
-            elif action in ("pairing", "lesson", "writing", "restored", "finished", "demo", "demo-page",
+            elif action in ("pairing", "lesson", "writing", "restored", "finished", "demo-start", "demo", "demo-page",
                             "shared", "failure", "demo-failure"):
                 state.snapshot(action)
             else:
