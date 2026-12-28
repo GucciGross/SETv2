@@ -103,7 +103,7 @@ class Workspace(BaseHTTPRequestHandler):
                 state.offline = action == "offline"
             elif action == "viewer":
                 state.role = "viewer"
-            elif action in ("pairing", "lesson", "writing", "restored", "finished", "demo-start", "demo", "demo-page",
+            elif action in ("pairing", "changed", "lesson", "writing", "restored", "finished", "demo-start", "demo", "demo-page",
                             "shared", "failure", "demo-failure"):
                 state.snapshot(action)
             else:

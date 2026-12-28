@@ -36,6 +36,16 @@ final class ReleaseUITests: XCTestCase {
   }
 
   @MainActor
+  private func enter(_ value: String, in field: XCUIElement, line: UInt = #line) {
+    find(field, line: line).tap()
+    // Let the simulator finish the first key event before sending a burst.
+    // Verify what reached the field before submitting any form.
+    field.typeText(String(value.prefix(1)))
+    field.typeText(String(value.dropFirst()))
+    XCTAssertEqual(field.value as? String, value, file: #filePath, line: line)
+  }
+
+  @MainActor
   func testExpoGoDemo() throws {
     guard let link = environment["ExpoURL"] else {
       throw XCTSkip("Select the Expo Go preview on an iPhone simulator to run the demo.")
@@ -48,8 +58,8 @@ final class ReleaseUITests: XCTestCase {
     XCTAssertTrue(demo.wait(for: \.isHittable, toEqual: true, timeout: 10))
     try fixture("demo-start")
     demo.tap()
-    func lesson(_ label: String) -> XCUIElement {
-      find(go.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch)
+    func lesson(_ label: String, line: UInt = #line) -> XCUIElement {
+      find(go.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch, line: line)
     }
     lesson("Start lesson 1").tap()
     find(go.buttons["Close"]).tap()
@@ -61,10 +71,8 @@ final class ReleaseUITests: XCTestCase {
     try fixture("demo")
 
     find(go.buttons["Create"]).tap()
-    find(go.textViews["Title"]).tap()
-    go.textViews["Title"].typeText("Boat house")
-    find(go.textViews["Page content"]).tap()
-    go.textViews["Page content"].typeText("Return both maps.")
+    enter("Boat house", in: go.textViews["Title"])
+    enter("Return both maps.", in: go.textViews["Page content"])
     find(go.buttons["Save page"]).tap()
     find(go.staticTexts["Saved to Library."])
     find(go.buttons["Activity"]).tap()
@@ -109,15 +117,11 @@ final class ReleaseUITests: XCTestCase {
     let app = XCUIApplication()
     let origin = try XCTUnwrap(environment["FixtureOrigin"])
     @discardableResult
-    func button(_ label: String) -> XCUIElement {
-      find(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch)
+    func button(_ label: String, line: UInt = #line) -> XCUIElement {
+      find(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch, line: line)
     }
-    func type(_ element: XCUIElement, _ value: String) {
-      find(element).tap()
-      element.typeText(value)
-    }
-    func tab(_ name: String) {
-      find(app.buttons[name]).tap()
+    func tab(_ name: String, line: UInt = #line) {
+      find(app.buttons[name], line: line).tap()
     }
 
     app.launch()
@@ -128,9 +132,11 @@ final class ReleaseUITests: XCTestCase {
     try fixture("pairing")
     button("Cancel").tap()
     button("Sign in with password").tap()
-    type(app.textFields["Server address"], origin)
-    type(app.textFields["Email"], "reader@example.test")
-    type(app.secureTextFields["Password"], "example")
+    enter(origin, in: app.textFields["Server address"])
+    enter("reader@example.test", in: app.textFields["Email"])
+    let password = find(app.secureTextFields["Password"])
+    password.tap()
+    password.typeText("example")
     find(app.buttons["Sign in"]).tap()
 
     button("Open lesson 1").tap()
@@ -139,6 +145,7 @@ final class ReleaseUITests: XCTestCase {
     button("Open lesson 1").tap()
     button("Mark complete").tap()
     find(app.staticTexts["This lesson changed. Reopen the assignment to read the latest version."])
+    try fixture("changed")
     button("Close").tap()
     button("Open lesson 1").tap()
     find(app.staticTexts["Stack the new maps by the door."])
@@ -149,8 +156,8 @@ final class ReleaseUITests: XCTestCase {
     button("Close").tap()
 
     tab("Create")
-    type(app.textViews["Title"], "Pier notes")
-    type(app.textViews["Page content"], "Bring a second map.")
+    enter("Pier notes", in: app.textViews["Title"])
+    enter("Bring a second map.", in: app.textViews["Page content"])
     XCTAssertTrue(button("Save page").isHittable)
     try fixture("writing")
     tab("Library")
