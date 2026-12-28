@@ -19,6 +19,7 @@ import { inlineEdit, type InlinePage } from './inline-edit.js';
 import { bus } from '../lib/events.js';
 import { recordActivity } from '../team/activity.js';
 import { searchWorkspace } from '../spaces/search.js';
+import { searchTags } from '../spaces/tags.js';
 import { searchMyLearning } from '../team/tasks.js';
 
 function normalizeTitle(t: string) {
@@ -543,6 +544,10 @@ export async function pageRoutes(app: FastifyInstance) {
     if (!(await requireSpace(req, reply, spaceId))) return;
     reply.header('Cache-Control', 'private, no-store');
     const term = String((req.query as any).q ?? '').trim();
+    if (term.startsWith('#')) {
+      const matching = await searchTags(spaceId, term);
+      if (matching) return matching;
+    }
     if (term.length < 2) return { pages: [], notebooks: [], databases: [] };
     const content = searchWorkspace(spaceId, term, { source: 'web' });
     if ((req.query as any).learning !== '1') return content;

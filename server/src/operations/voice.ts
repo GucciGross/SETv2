@@ -8,7 +8,8 @@ import { ingestSource } from '../rag/search.js';
 import { recordActivity } from '../team/activity.js';
 import { actor, fail, hash, id, operation, tx } from './core.js';
 import { choices, performActions, previewMemo, selectActions, type Receipt } from './memoActions.js';
-import { memoLimit, memoTasks, memoTitle, memoTranscript, tagList, taskInput } from './memoText.js';
+import { memoLimit, memoTasks, memoTitle, memoTranscript, taskInput } from './memoText.js';
+import { tagList } from '../spaces/tags.js';
 
 // Check all effects on the same connection before calling the operation.
 function requested(args: unknown) {

@@ -6,10 +6,6 @@ const singleLine = (limit: number) => z.string().trim().min(1).max(limit)
 export const memoTitle = singleLine(180);
 export const memoTranscript = z.string().trim().min(1).max(300000).refine(value => !value.includes('\0'))
   .transform(value => value.replace(/\r\n?/g, '\n'));
-export const tagName = singleLine(60).transform(value =>
-  value.normalize('NFC').replace(/^#+/, '').trim().replace(/\s+/g, ' ').toLowerCase()
-).pipe(z.string().min(1).max(48).regex(/^[^,#]+$/u));
-export const tagList = z.array(tagName).max(12).transform(tags => [...new Set(tags)].sort());
 
 // A spoken label always stays on one line in Markdown, even if an export
 // contains a link, a checkbox, an image or a reference to a different page.

@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { pool } from '../src/db.js';
 import { mdToDoc } from '../src/lib/markdown.js';
 import { parsePageTasks } from '../src/team/tasks.js';
-import { memoLimit, memoTasks, tagList, taskInput } from '../src/operations/memoText.js';
+import { memoLimit, memoTasks, taskInput } from '../src/operations/memoText.js';
+import { tagList } from '../src/spaces/tags.js';
 import { memoReads, memoWrites, voiceTools } from '../src/operations/voice.js';
 import { memoAction, selectActions } from '../src/operations/memoActions.js';
 

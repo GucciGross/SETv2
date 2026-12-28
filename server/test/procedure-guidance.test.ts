@@ -31,7 +31,7 @@ test('approved guidance survives live edits, filters retired copies and respects
     CREATE TABLE settings(space_id uuid,data jsonb);
     CREATE TABLE pages(id uuid PRIMARY KEY,space_id uuid,title text,markdown text,updated_at timestamptz DEFAULT now(),
       parent_id uuid,icon text,is_daily boolean,is_template boolean DEFAULT false,deleted_at timestamptz,
-      history_id uuid DEFAULT gen_random_uuid());
+      history_id uuid DEFAULT gen_random_uuid(),tags text[] NOT NULL DEFAULT '{}');
     CREATE TABLE links(space_id uuid,source_id uuid,target_id uuid);
     CREATE TABLE page_versions(id uuid);
     CREATE TABLE mcp_tokens(id uuid PRIMARY KEY);
@@ -97,6 +97,7 @@ test('approved guidance survives live edits, filters retired copies and respects
   assert.equal((await currentProcedure()).statusCode, 404);
   await db.exec('ROLLBACK');
   assert.equal((await tool('read_page', { ref: 'Shipping' })).markdown, approved);
+  assert.deepEqual((await tool('read_page', { ref: 'Shipping' })).tags, []);
   const fromChat = (await getTool('read_page')!.run({ ref: current }, ctx)).result;
   assert.equal(fromChat.markdown, approved);
   assert.equal(fromChat.spaceId, ctx.spaceId);

@@ -4,6 +4,7 @@ import { trainingTools } from '../operations/training.js';
 import { workTools } from '../operations/work.js';
 import { voiceTools } from '../operations/voice.js';
 import { sopTools } from '../operations/sop.js';
+import { tagTools } from '../operations/tags.js';
 import { alertTools } from '../operations/alerts.js';
 import { slackTools } from '../operations/slack.js';
 import { presentation } from '../operations/cards.js';
@@ -46,6 +47,7 @@ export const TOOLS = [
   ...workTools,
   ...voiceTools,
   ...sopTools,
+  ...tagTools,
   ...alertTools,
   replayChanges,
   ...slackTools,
