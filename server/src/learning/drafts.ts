@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { requireSpace } from '../lib/http.js';
@@ -52,15 +53,18 @@ const fields = 'request_id AS "requestId", content, version, updated_at AS "upda
 const detail = ({ content, ...metadata }: Row) => ({ draft: { ...content, ...metadata } });
 const conflict = (reply: FastifyReply) => reply.code(409).send({ error: 'This draft changed or is no longer available. Refresh your drafts.' });
 
-export async function savePrivateDraft(spaceId: string, userId: string, requestId: string, data: z.infer<typeof saveSchema>) {
+export async function savePrivateDraft(spaceId: string, userId: string, requestId: string,
+  data: z.infer<typeof saveSchema>, db?: PoolClient) {
+  const query = async (sql: string, values: unknown[]) =>
+    db ? (await db.query<Row>(sql, values)).rows[0] : one<Row>(sql, values);
   const { version, ...content } = data;
   const params = [spaceId, userId, requestId, JSON.stringify(content)];
   const saved = version === undefined
-    ? await one<Row>(
+    ? await query(
       `INSERT INTO training_drafts (space_id, created_by, request_id, content)
        SELECT $1, $2, $3, $4::jsonb WHERE ${unpublished}
        ON CONFLICT DO NOTHING RETURNING ${fields}`, params)
-    : await one<Row>(
+    : await query(
       `UPDATE training_drafts SET content = $4::jsonb, version = version + 1, updated_at = now()
        WHERE ${matches} AND version = $5 AND content IS NOT NULL AND content <> $4::jsonb
        RETURNING ${fields}`, [...params, version]);
@@ -68,7 +72,7 @@ export async function savePrivateDraft(spaceId: string, userId: string, requestI
 
   // A second statement sees the winning write after a concurrent insert.
   // Accept only a no-op or the exact retry of the immediately preceding save.
-  const replay = await one<Row>(
+  const replay = await query(
     `SELECT ${fields} FROM training_drafts WHERE ${matches} AND content = $4::jsonb
        AND version IN ($5::int, $5::int + 1) AND ${unpublished}`,
     [...params, version ?? 0]

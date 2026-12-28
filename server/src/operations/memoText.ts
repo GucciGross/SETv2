@@ -44,7 +44,7 @@ export function memoTasks(transcript: string) {
     if (heading.test(text)) { list = true; continue; }
     const bullet = /^(?:[-*•]|\d+[.)])\s+/.test(text);
     text = text.replace(/^(?:[-*•]|\d+[.)])\s+/, '');
-    if (!directive.test(text) && !/^(?:example|done|completed|cancelled|quote|note|skip)\s*:/i.test(text))
+    if (!directive.test(text) && !imperative.test(text) && !/^(?:example|done|completed|cancelled|quote|note|skip)\s*:/i.test(text))
       text = text.replace(speaker, '').replace(time, '');
     const box = /^\[ \]\s*/.test(text);
     if (!bullet && !box) list = false;

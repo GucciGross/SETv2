@@ -225,6 +225,38 @@ try {
   assert.deepEqual(total(feb.resources, 'seats'), { metric: 'seats', spaceId: null, opening: 2, added: 0,
     removed: 1, closing: 1, peak: 2, hours: 30 * 24 });
   console.log('PASS scoped invoice counts, committed storage, suspension, deletion, pending and settled requests');
+
+  const { id: notebookId } = await one("INSERT INTO notebooks(space_id,title) VALUES($1,'Voice inbox') RETURNING id", [first.id]);
+  const transcript = ['Make a notebook for Operations.', 'Create a page called Contacts: Use the call sheet.',
+    'Draft a training course for Check-in: Verify the badge.', 'Write an SOP on Returns: Scan the label.',
+    'Update the Opening SOP to add: Close the gate.', 'Call the desk.'].join('\n');
+  const draft = (await api(owner, tools + 'preview_voice_memo', { arguments: { transcript } })).result;
+  assert.equal(draft.tasks.length, 6);
+  const actions = draft.tasks.flatMap((t, taskIndex) => t.action?.available ? [{ taskIndex, kind: t.action.kind }] : []);
+  assert.equal(actions.length, 5);
+  const delivery = { requestId: randomUUID(), externalId: 'memo-1', origin: 'plaud', title: 'Opening shift',
+    notebookId, transcript, tasks: draft.tasks.map(t => t.text), actions };
+  const send = (data, status) => api(owner, tools + 'import_voice_memo', { arguments: data }, status);
+  await send({ ...delivery, tasks: delivery.tasks.map(t => t.replace('Opening SOP', 'Other SOP')) }, 409);
+  assert.equal((await one('SELECT count(*)::int AS n FROM voice_memos WHERE notebook_id=$1', [notebookId])).n, 0);
+  const { result } = await send(delivery, 200);
+  assert.deepEqual(result.receipts.map(r => r.status), ['created', 'created', 'needs_review', 'needs_review', 'needs_review']);
+  const { result: retry } = await send({ ...delivery, requestId: randomUUID() }, 200);
+  assert.equal(retry.repeated, true);
+  assert.deepEqual(retry.receipts, result.receipts);
+  await send({ ...delivery, actions: [] }, 409);
+  const checklist = await one('SELECT markdown FROM pages WHERE id=$1', [result.pageId]);
+  assert.equal((checklist.markdown.match(/- \[x\]/g) || []).length, 2);
+  assert.equal((checklist.markdown.match(/- \[ \]/g) || []).length, 4);
+  assert.ok(!checklist.markdown.includes('?draft='));
+  const privateDraft = await one('SELECT content FROM training_drafts WHERE request_id=$1', [result.receipts[2].id]);
+  assert.equal(privateDraft.content.lessons[0].markdown, 'Verify the badge.');
+  const current = await api(owner, procedure);
+  assert.equal(current.active.markdown, change.markdown);
+  const addition = current.suggestions.find(s => s.id === result.receipts[4].id);
+  assert.equal(addition.markdown, change.markdown + '\n\nClose the gate.');
+  assert.equal(addition.sourceId, result.sourceId);
+  console.log('PASS PLAUD actions roll back together, retry once, protect drafts and leave approval to the owner');
 } finally {
   await app.close();
   await pool.end();

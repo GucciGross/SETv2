@@ -366,6 +366,13 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
     (await allow(['import_voice_memo', 'add_notebook_source'])).status === 200 &&
     (await call('import_voice_memo', note)).isError &&
     (await call('import_voice_memo', { ...note, tasks: [] })).structuredContent?.taskCount === 0);
+  const action = { ...note, transcript: 'Create a notebook called New ideas.', requestId: crypto.randomUUID(),
+    actions: [{ kind: 'notebook', taskIndex: 0 }] };
+  check('an MCP agent needs a separate grant for the object the transcript would create',
+    (await allow(['import_voice_memo', 'add_notebook_source', 'create_page'])).status === 200 &&
+    (await call('import_voice_memo', action)).isError &&
+    (await allow(['import_voice_memo', 'add_notebook_source', 'create_page', 'create_notebook'])).status === 200 &&
+    (await call('import_voice_memo', action)).structuredContent?.receipts[0]?.status === 'created');
   check('source access is rechecked at assignment even if inbox access remains',
     (await allow(withoutPage)).status === 200 && !(await pageChoices()).some(c => c.id === writer.id) &&
     (await send(handoff)).status === 403);

@@ -5,7 +5,8 @@ import { pool } from '../src/db.js';
 import { mdToDoc } from '../src/lib/markdown.js';
 import { parsePageTasks } from '../src/team/tasks.js';
 import { memoLimit, memoTasks, tagList, taskInput } from '../src/operations/memoText.js';
-import { memoWrites, voiceTools } from '../src/operations/voice.js';
+import { memoReads, memoWrites, voiceTools } from '../src/operations/voice.js';
+import { memoAction, selectActions } from '../src/operations/memoActions.js';
 
 test('PLAUD action items, speaker turns and subtitle cues retain the original line', () => {
   const lines = [
@@ -79,4 +80,29 @@ test('memo grants apply to exactly the destinations used, and role changes stop 
   role = 'viewer';
   await assert.rejects(save.run(input, c), /permission/);
   await assert.rejects(save.run(input, { ...c, role }), /permission/);
+});
+
+test('memo actions require literal labels, explicit positions and all destination grants', () => {
+  const tasks = memoTasks([
+    'Speaker 1: Create a notebook called Operations.',
+    'Please make a page: Dock map: Use the north gate.',
+    'Write an SOP for Handling returns: Scan the label.',
+    'Prepare a training course about Delivery.',
+    'Update the Opening SOP to include: Sign the gate log.',
+  ].join('\n')).tasks.map(t => t.text);
+  const actions = (['notebook', 'page', 'sop', 'course', 'update_sop'] as const).map((kind, taskIndex) => ({ kind, taskIndex }));
+  const chosen = selectActions(tasks, actions);
+  assert.deepEqual(chosen.map(a => a.title), ['Operations', 'Dock map', 'Handling returns', 'Delivery', 'Opening SOP']);
+  assert.equal(chosen[1].wording, 'Use the north gate.');
+  assert.equal(chosen[4].wording, 'Sign the gate log.');
+  assert.throws(() => selectActions(tasks, [actions[0], actions[0]]), /one action/);
+  assert.throws(() => selectActions(tasks, [{ kind: 'page', taskIndex: 9 }]), /task changed/);
+  assert.throws(() => selectActions(tasks, [{ kind: 'sop', taskIndex: 0 }]), /task changed/);
+  assert.deepEqual(memoWrites('import_voice_memo', { actions, tasks }),
+    ['add_notebook_source', 'create_page', 'create_notebook', 'prepare_course_draft', 'prepare_sop_update']);
+  assert.deepEqual(memoReads('import_voice_memo', { actions }), ['list_sops', 'read_page']);
+  for (const text of ['Create a page if you can.', 'Write an SOP', 'Send a memo.', 'Run setup.',
+    'Publish course', 'Do not create a page about dispatch.', 'Create a page about https://example.test/',
+    'Create a page and invite everyone.', 'Update the Opening SOP.', 'Approve Update', 'Draft an email to sales.'])
+    assert.equal(memoAction(text), undefined, text);
 });
