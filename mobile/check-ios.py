@@ -9,7 +9,6 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-import time
 
 
 ROOT = Path(__file__).resolve().parent
@@ -212,26 +211,6 @@ def build(folder, destination, *args, scheme="SET"):
         "-derivedDataPath", folder / "DerivedData", *args)
 
 
-def launch_release(udid, bundle, identifier, family, output):
-    sim = ("xcrun", "simctl")
-    run(*sim, "install", udid, bundle)
-    if family == "iPhone":
-        run(*sim, "install", udid, bundle.with_name("ShareSource.app"))
-    for appearance, size in [("light", "large"), ("dark", "accessibility-medium")]:
-        run(*sim, "ui", udid, "appearance", appearance)
-        run(*sim, "ui", udid, "content_size", size)
-        mode = run(*sim, "ui", udid, "appearance", capture=True).decode().lower()
-        require(appearance in mode, f"Simulator did not switch to {appearance}.")
-        launch = run(*sim, "launch", udid, identifier, capture=True).decode()
-        pid = int(launch.rsplit(":", 1)[-1])
-        time.sleep(5)
-        os.kill(pid, 0)  # A successful launch request alone misses a startup crash.
-        run(*sim, "io", udid, "screenshot", output / f"{family}-{appearance}.png")
-        run(*sim, "terminate", udid, identifier)
-    run(*sim, "ui", udid, "appearance", "light")
-    run(*sim, "ui", udid, "content_size", "large")
-
-
 def ios_runtime(runtimes):
     # Xcode can list a device-specific, multi-display runtime first with
     # the same OS version. Use the standard runtime shared by both families.
@@ -263,7 +242,7 @@ def simulators(folder, output, client=None):
     products = folder / "DerivedData/Build/Products"
     bundle = products / "Release-iphonesimulator/SET.app"
     if not client:
-        identifier = check_product(bundle, simulator=True)
+        check_product(bundle, simulator=True)
     plans = list(products.glob("*.xctestrun"))
     require(len(plans) == 1, "Expected a single SETUITests run configuration.")
     plan = plans[0]
@@ -288,11 +267,9 @@ def simulators(folder, output, client=None):
             print(f"Testing on {device['name']} with {runtime['name']}")
             with preview(client) as options:
                 run(*sim, "bootstatus", udid, "-b")
-                if client:
-                    run(*sim, "install", udid, client)
-                else:
-                    launch_release(udid, bundle, identifier, family, output)
-                    print(f"PASS  Launched on {device['name']} with {runtime['name']}")
+                run(*sim, "install", udid, client or bundle)
+                if not client and family == "iPhone":
+                    run(*sim, "install", udid, bundle.with_name("ShareSource.app"))
                 serve_test(folder, udid, output, family, test, options)
         finally:
             subprocess.run([*sim, "shutdown", udid], check=False)

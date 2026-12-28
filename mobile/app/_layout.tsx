@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, AppState, Image, Keyboard, Linking, Platform,
   TextInput, View, useWindowDimensions } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Action, Notice, TextAction, confirmAction, usePalette } from '../ui';
-import { ConnectPhone } from '../ConnectPhone';
+import { ConnectPhone, ServerAddress } from '../ConnectPhone';
 import { requestCode } from '../pairCode';
 import { phoneHost, cloudHost, configuredHost, checkServer, discover } from '../servers';
 import { go, demoOrigin, demoSpace } from '../demo';
@@ -429,13 +429,8 @@ export default function Layout() {
                 </View>
               ) : passwordForm && !cloud && (
                 <View style={{ gap: 7 }}>
-                  <Text style={styles.caption}>Server address</Text>
-                  <TextInput style={styles.field} editable={!busy} accessibilityLabel="Server address"
-                    autoCapitalize="none" autoCorrect={false} autoComplete="off" keyboardType="url"
-                    placeholder="https://set.example.org" placeholderTextColor={styles.note.color}
-                    value={host} returnKeyType="next" submitBehavior="submit"
-                    onSubmitEditing={() => emailField.current?.focus()}
-                    onChangeText={(v) => { setHost(v); setPassword(''); setError(''); }} />
+                  <ServerAddress initial={host} busy={busy} next={() => emailField.current?.focus()}
+                    onChange={value => { setHost(value); setPassword(''); setError(''); }} />
                 </View>
               )}
               {(passwordForm || cloud) && !cloudUnavailable && !testServer && (

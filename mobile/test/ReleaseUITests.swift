@@ -38,10 +38,7 @@ final class ReleaseUITests: XCTestCase {
   @MainActor
   private func enter(_ value: String, in field: XCUIElement, line: UInt = #line) {
     find(field, line: line).tap()
-    // Let the simulator finish the first key event before sending a burst.
-    // Verify what reached the field before submitting any form.
-    field.typeText(String(value.prefix(1)))
-    field.typeText(String(value.dropFirst()))
+    field.typeText(value)
     XCTAssertEqual(field.value as? String, value, file: #filePath, line: line)
   }
 
@@ -124,7 +121,15 @@ final class ReleaseUITests: XCTestCase {
       find(app.buttons[name], line: line).tap()
     }
 
+    try fixture("appearance-dark")
     app.launch()
+    button("Sign in with password")
+    try fixture("dark")
+    app.terminate()
+    try fixture("appearance-light")
+    app.launch()
+    button("Sign in with password")
+    try fixture("light")
     button("Use dashboard code").tap()
     find(app.textFields["Eight-digit code"])
     let pair = button(UIDevice.current.userInterfaceIdiom == .pad ? "Pair this iPad" : "Pair this iPhone")

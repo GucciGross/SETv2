@@ -101,10 +101,12 @@ class Workspace(BaseHTTPRequestHandler):
             action = self.path[6:]
             if action in ("offline", "online"):
                 state.offline = action == "offline"
+            elif action in ("appearance-light", "appearance-dark"):
+                state.appearance(action.removeprefix("appearance-"))
             elif action == "viewer":
                 state.role = "viewer"
-            elif action in ("pairing", "changed", "lesson", "writing", "restored", "finished", "demo-start", "demo", "demo-page",
-                            "shared", "failure", "demo-failure"):
+            elif action in ("light", "dark", "pairing", "changed", "lesson", "writing", "restored", "finished",
+                            "shared", "failure", "demo-start", "demo", "demo-page", "demo-failure"):
                 state.snapshot(action)
             else:
                 return self.send(404)
@@ -196,6 +198,15 @@ subjectAltName=IP:127.0.0.1
     openssl("x509", "-req", "-sha256", "-in", "server.csr", "-CA", ca, "-CAkey", "root.key", "-CAcreateserial",
             "-days", "1", "-extfile", config, "-extensions", "server", "-out", cert)
     sim = ["xcrun", "simctl"]
+
+    def appearance(mode):
+        ui = [*sim, "ui", udid]
+        size = "accessibility-medium" if mode == "dark" else "large"
+        subprocess.run([*ui, "appearance", mode], check=True)
+        subprocess.run([*ui, "content_size", size], check=True)
+        if mode not in subprocess.check_output([*ui, "appearance"], text=True).lower():
+            raise RuntimeError(f"Simulator did not switch to {mode}.")
+
     subprocess.run([*sim, "keychain", udid, "add-root-cert", ca], check=True)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
@@ -204,6 +215,7 @@ subjectAltName=IP:127.0.0.1
         server.role, server.progress, server.signins, server.offline = "editor", 0, 0, False
         server.pages = [make_page("original", "Set up the tables", "Stack the maps by the door."),
                         make_page("round", "Lead the first round", "Leave the route cards face down.")]
+        server.appearance = appearance
         server.snapshot = lambda label: subprocess.run(
             [*sim, "io", udid, "screenshot", output / f"{family}-{label}.png"], check=True)
         origin = f"https://127.0.0.1:{server.server_port}"
