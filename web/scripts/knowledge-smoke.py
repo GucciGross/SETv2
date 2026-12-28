@@ -85,6 +85,11 @@ def exercise(browser):
     dialog.get_by_label('Title', exact=True).fill('Opening notes')
     dialog.get_by_role('combobox', name='Source').select_option('plaud')
     dialog.get_by_label('Tags', exact=True).fill('')
+    for label in ['Title', 'Tags']:
+        field = dialog.get_by_label(label, exact=True)
+        field.press('Enter')
+        expect(field).to_be_focused()
+    dialog.evaluate('el => el.scrollTo(0, 0)')
     capture('review', dialog)
     button('Save & run 5 actions').press('Enter')
     tasks = dialog.get_by_role('link', name='Open tasks')

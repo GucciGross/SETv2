@@ -41,6 +41,7 @@ function AudioPreview({ audio, remove }: { audio: File; remove: () => void }) {
 export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, file, onClose, onSaved }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const alert = useRef<HTMLParagraphElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController>();
   const [created, setCreated] = useState<Notebook>();
@@ -82,6 +83,11 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
     heading.current?.focus();
     dialog.current?.scrollTo(0, 0);
   }, [reviewing, receipt]);
+  useLayoutEffect(() => {
+    if (!error || busy) return;
+    alert.current?.focus({ preventScroll: true });
+    alert.current?.scrollIntoView({ block: 'nearest' });
+  }, [error, busy]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
@@ -254,7 +260,7 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
           {receipt.pageId && <Link className="set-btn-primary inline-flex min-h-11 items-center" onClick={onClose}
             to={workspace + '/page/' + receipt.pageId}>Open tasks</Link>}
         </div>
-      </> : <form onSubmit={event => { event.preventDefault(); if (!busy && ready && !recording) void submit(); }}>
+      </> : <>
         <fieldset disabled={!!busy} className="min-w-0 space-y-4">
           {catalog && !created && (catalog.notebooks.length ? <div>
             <label htmlFor="memo-notebook" className="font-medium">Notebook</label>
@@ -266,7 +272,7 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
           {reviewing ? <>
             <label className="block font-medium">Title
               <input className="set-input mt-1 min-h-11 max-md:text-base" value={title} placeholder={fallback} maxLength={180}
-                onChange={e => setTitle(e.target.value)} />
+                onChange={e => { setTitle(e.target.value); setError(''); }} />
             </label>
             {!sourceOnly && <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-[minmax(0,0.95fr)_minmax(0,1fr)]">
               <div>
@@ -277,10 +283,10 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
               </div>
               <label className="min-w-0 font-medium">Tags
                 <input className="set-input mt-1 min-h-11 max-md:text-base" value={tags} placeholder="Desk, opening" maxLength={600}
-                  onChange={e => setTags(e.target.value)} />
+                  onChange={e => { setTags(e.target.value); setError(''); }} />
               </label>
             </div>}
-            {!sourceOnly && <MemoTasks tasks={tasks} change={next => { setTasks(next); setChecked(''); }}
+            {!sourceOnly && <MemoTasks tasks={tasks} change={next => { setTasks(next); setChecked(''); setError(''); }}
               transcript={transcript} skipped={skipped} recheck={recheck} />}
             {checked && <p role="status" className="text-set-dim">{checked}</p>}
             <p className="border-t border-set-border pt-3 text-xs leading-relaxed text-set-dim">
@@ -332,19 +338,20 @@ export default function RecorderModal({ spaceId, notebook, catalog, sourceOnly, 
             </>}
           </>}
         </fieldset>
-        {error && <p role="alert" className="mt-3 text-set-err">{error}</p>}
+        {error && <p role="alert" ref={alert} tabIndex={-1} className="mt-3 scroll-my-4 text-set-err">{error}</p>}
         {!recording && <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
           {reviewing && <button type="button" className="set-btn-ghost mr-auto min-h-11" disabled={!!busy}
             onClick={() => { setError(''); setReviewing(false); }}>Back</button>}
           {busy === 'Transcribing…' && <button type="button" className="set-btn-ghost min-h-11"
             onClick={() => { request.current?.abort(); setBusy(''); }}>Cancel</button>}
-          <button type="submit" className="set-btn-primary min-h-11 max-[360px]:px-2" disabled={!!busy || !ready}>
+          <button type="button" className="set-btn-primary min-h-11 max-[360px]:px-2" disabled={!!busy || !ready}
+            onClick={() => { if (!busy && ready && !recording) void submit(); }}>
             <span aria-live="polite">{busy || (reviewing ? actions.length ? 'Save & run ' + actions.length + (actions.length === 1 ? ' action' : ' actions')
               : taskCount ? 'Save & create ' + taskCount + (taskCount === 1 ? ' task' : ' tasks') : 'Save transcript'
               : audioStep ? 'Transcribe audio' : 'Review memo')}</span>
           </button>
         </div>}
-      </form>}
+      </>}
     </div>
   </dialog>;
 }

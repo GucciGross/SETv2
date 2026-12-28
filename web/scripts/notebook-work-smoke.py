@@ -302,6 +302,10 @@ def exercise(browser, width):
     expect(effect).to_have_value('task')
     effect.select_option('run')
     expect(button('Save & run 1 action')).to_be_visible()
+    for field in ['Title', 'Tags']:
+        review.get_by_label(field, exact=True).press('Enter')
+        expect(review.get_by_label(field, exact=True)).to_be_focused()
+    assert not memo_attempts
     review.get_by_label('Task 1', exact=True).fill('Count the maps at 9.')
     expect(effect).to_have_count(0)
     review.get_by_label('Tags').fill('Desk, Maps')
@@ -311,6 +315,8 @@ def exercise(browser, width):
     assert review.evaluate('node => node.scrollWidth <= node.clientWidth + 1')
     button('Save & create 1 task').click()
     expect(review.get_by_role('alert')).to_contain_text('retry without duplicating')
+    expect(review.get_by_role('alert')).to_be_focused()
+    expect(review.get_by_role('alert')).to_be_in_viewport()
     expect(review.get_by_label('Task 1', exact=True)).to_have_value('Count the maps at 9.')
     button('Save & create 1 task').click()
     receipt = tab.get_by_role('dialog', name='Already saved')
