@@ -270,6 +270,10 @@ Open **Connections → Sources** or **Pages → Memory**. On a configured server
 
 For files stored only on your computer, **Choose local folder** syncs while SET is open in a compatible browser. **Connect a source** offers Notion and optional desktop add-ons. New sources are private. Enable **Agent recall** on each source you want agents to use. Owner access is separate. See [setup, permissions and conflict recovery](docs/MEMORY_LINKS.md).
 
+### Turn a recording into follow-up work
+
+Open **Notebooks → Voice memo**. Import a transcript, upload audio or record a clip. Check the requested actions before saving. SET can create pages and notebooks, prepare private lessons and suggest changes to approved procedures. See [Plaud, Voice Memos and agent setup](docs/VOICE_MEMOS.md).
+
 ### Use SET as agent memory
 
 Connect an MCP client with read-only access and open **Connections → Agents → Use SET as agent memory**. Try asking “When is the project due? Check the latest meeting notes and link to the page.”

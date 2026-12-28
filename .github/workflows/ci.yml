@@ -47,7 +47,7 @@ jobs:
           python3 -B -m unittest discover -s test
           npm run check:ios
           npm run export:ios -- --max-workers 2
-      - run: node --test examples/content/google-*.test.mjs
+      - run: node --test examples/content/*.test.mjs
       - run: node --test scripts/ops/relay.test.mjs
       - run: DATABASE_URL=postgres://set:set@localhost:5432/set npm run migrate
         working-directory: server

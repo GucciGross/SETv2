@@ -20,6 +20,10 @@ To request that key through a personal session, send `{"scopes":["tools:call"],"
 
 Read `result.step`. For a lesson it includes the course title, lesson name, progress, relative link and any applicable due date. Practice returns a due count and a link. Resolve links against the trusted SET origin. A null step means no suggestion is available. Always offer `result.myTasksUrl` for the full schedule. This key cannot fetch the underlying page, task list, answers or procedure checks.
 
+### Import recordings
+
+See [voice memo imports](VOICE_MEMOS.md) for the Plaud CLI, local transcript exports, tool grants, retries and action receipts.
+
 ### Prepare a task brief
 
 For priorities with references, choose **Connections → API → Task brief and workspace search**. Review **5 allowed tools** before creating the key. It can list your tasks, read pages and search the workspace and notebooks separately. A separate notebook search can use your configured search provider. If you only need the next lesson, use the [single-tool key](#read-the-next-learning-step).
