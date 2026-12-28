@@ -8,7 +8,7 @@ import { ensureBootstrapProvider, getProvider } from '../llm/router.js';
 import { ingestSource } from '../rag/search.js';
 import { recordActivity } from '../team/activity.js';
 import { actor, fail, hash, id, operation, tx } from './core.js';
-import { choices, performActions, previewMemo, selectActions, type Receipt } from './memoActions.js';
+import { checkMemoReview, choices, performActions, previewMemo, selectActions, type Receipt } from './memoActions.js';
 import { memoLimit, memoTasks, memoTitle, memoTranscript, taskInput } from './memoText.js';
 import { tagList } from '../spaces/tags.js';
 
@@ -90,6 +90,8 @@ export const voiceTools = [
         const receipts: Receipt[] = row.actions?.principal === principal ? row.actions.items : [];
         return { sourceId: row.source_id as string, pageId: row.page_id as string | null, repeated: true, receipts };
       }
+      // An installation cannot confirm review by echoing the preview's task labels.
+      checkMemoReview(a.transcript, actions, c.personal === true && a.tasks !== undefined);
       await db.query(
         `INSERT INTO sources(id,notebook_id,kind,name,mime,size_bytes,text_content,meta,tags)
          VALUES ($1,$2,'transcript',$3,'text/plain',$4,$5,$6,$7)`,

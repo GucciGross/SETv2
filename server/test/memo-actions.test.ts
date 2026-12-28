@@ -7,7 +7,7 @@ import { parsePageTasks } from '../src/team/tasks.js';
 import { memoLimit, memoTasks, taskInput } from '../src/operations/memoText.js';
 import { tagList } from '../src/spaces/tags.js';
 import { memoReads, memoWrites, voiceTools } from '../src/operations/voice.js';
-import { memoAction, previewMemo, selectActions } from '../src/operations/memoActions.js';
+import { checkMemoReview, memoAction, previewMemo, selectActions } from '../src/operations/memoActions.js';
 
 test('a spoken correction pauses actions even on a later line and from a different speaker', async () => {
   const result = await previewMemo('Speaker 1: Create a page called Closing rota.\nSpeaker 2: Actually, hold off on that page.', randomUUID());
@@ -17,6 +17,20 @@ test('a spoken correction pauses actions even on a later line and from a differe
   const clear = await previewMemo('Create a notebook for Closing.', randomUUID());
   assert.equal(clear.correctionLine, undefined);
   assert.equal(clear.tasks[0].action?.reviewOnly, undefined);
+});
+
+test('only an explicit personal selection can act on a correction or inferred SOP wording', () => {
+  const label = 'Create a page called Visitors.';
+  const action = selectActions([label], [{ taskIndex: 0, kind: 'page' }]);
+  const correction = label + '\nScratch that.';
+  assert.throws(() => checkMemoReview(correction, action, false), /line 2/);
+  checkMemoReview(label, action, false);
+  checkMemoReview(correction, [], false);
+  checkMemoReview(correction, action, true);
+  const text = 'Update the Gate SOP. Check the radio.';
+  const suggestion = selectActions([text], [{ taskIndex: 0, kind: 'update_sop' }]);
+  assert.throws(() => checkMemoReview(text, suggestion, false), /SOP wording/);
+  checkMemoReview(text, suggestion, true);
 });
 
 test('PLAUD action items, speaker turns and subtitle cues retain the original line', () => {

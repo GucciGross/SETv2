@@ -206,6 +206,19 @@ const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEnco
 
   const call = async (name, args = {}) =>
     (await mcp(rpc(27, 'tools/call', { name, arguments: args }))).json.result;
+  const paused = { notebookId: nbData.notebookId, title: 'Changed plan', requestId: crypto.randomUUID(),
+    transcript: 'Create a page called Closing rota.\nHold off on that.', actions: [{ taskIndex: 0, kind: 'page' }] };
+  const reviewed = { ...paused, tasks: ['Create a page called Closing rota.'] };
+  const importMemo = args => http('POST', '/v1/spaces/' + team.id + '/tools/import_voice_memo', { arguments: args });
+  check('a correction stops MCP actions even with explicit task labels and leaves no source',
+    (await call('import_voice_memo', paused)).isError && (await call('import_voice_memo', reviewed)).isError &&
+    (await importMemo(paused)).status === 400 &&
+    !(await call('list_sources', { notebookId: paused.notebookId })).structuredContent.sources.some(s => s.name === paused.title));
+  const confirmed = (await importMemo(reviewed)).json?.result;
+  const again = (await importMemo(reviewed)).json?.result;
+  check('an editor can confirm a paused request and reuse its receipt',
+    confirmed?.receipts?.[0]?.status === 'created' && !confirmed.repeated &&
+    again?.repeated && again.receipts[0].id === confirmed.receipts[0].id);
   const transcript = 'Speaker 1: Please check the west gate. Do not send the old code.\nAction item: Pack the radio.';
   const request = { transcript, notebookId: nbData.notebookId, title: 'Gate handover', tags: ['Gate', '#gate'],
     origin: 'plaud', externalId: 'fixture-' + crypto.randomUUID(), requestId: crypto.randomUUID() };

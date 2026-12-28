@@ -55,9 +55,20 @@ const needsPaths = (action: Action) => !['page', 'notebook'].includes(action.kin
 // A later correction can invalidate any earlier request. Don't guess which
 // task "that" refers to or let a non-interactive import act on it.
 const correction = /\b(?:hold off|scratch that|disregard (?:it|that|the|my)|on second thought|change of plan|never mind|nevermind|cancel (?:it|that|the|my)|(?:do not|don['’]t|stop) (?:create|make|write|start|update|add|send|publish|run|do|build|draft|prepare|set up|proceed|change|edit|revise|creating|writing|building|updating))\b/i;
+function correctionAt(transcript: string) {
+  return transcript.split('\n').findIndex(line => correction.test(line)) + 1;
+}
+
+export function checkMemoReview(transcript: string, actions: Selection[], reviewed: boolean) {
+  if (reviewed || !actions.length) return;
+  const line = correctionAt(transcript);
+  if (line) fail('Possible correction on line ' + line + '. Review the memo in SET before running actions.', 400);
+  if (actions.some(a => a.reviewOnly)) fail('Review the suggested SOP wording in SET before running this action.', 400);
+}
+
 export async function previewMemo(transcript: string, space: string) {
   const { tasks, skipped } = memoTasks(transcript);
-  const correctionLine = transcript.split('\n').findIndex(line => correction.test(line)) + 1;
+  const correctionLine = correctionAt(transcript);
   const actions = tasks.map(t => memoAction(t.text));
   const enabled = !actions.some(a => a && needsPaths(a)) || (await getSurfaces(space)).paths;
   return { skipped, ...(correctionLine && { correctionLine }), tasks: tasks.map((task, i) => {

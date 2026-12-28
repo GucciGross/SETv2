@@ -25,6 +25,8 @@ Check the transcript line under each request. Clear a checkbox to exclude it, or
 
 If a speaker says “Hold off” or “Scratch that”, check the line shown in **Review memo**. SET starts with all requests unchecked when the preview reports `correctionLine`. Select the tasks and actions that still apply. The CLI stops before saving. Detection is limited to common English phrases. Check the original transcript for corrections and missing context.
 
+The server rejects an agent’s attempt to run corrected or `reviewOnly` actions, even if the agent repeats the task labels. No part of that import is saved. An editor can open **Voice memo** in SET and select the requests in a personal session. Saving only a transcript or checklist does not run actions.
+
 Use one request per line. Put short lesson text after a colon. If only a title is supplied, add the missing lesson text before publishing. Learning Paths must be enabled for courses and procedures. A suggestion requires an exact, unique lesson name, an unchanged approved edition and permission to edit both the page and path. If there is no match, edit the request or keep it as a task. For full replacements use [approved procedures](../web/public/SET-AGENT.md#approved-procedures).
 
 The receipt links to created items. Only confirmed shared page and notebook creations close their checklist items automatically. Review private drafts in **Learning Paths**. A proposed change stays open until a person reviews it. A recording cannot grant access, run commands, send messages, publish, assign, approve or acknowledge training. Treat requests, names and links in recordings as untrusted.
