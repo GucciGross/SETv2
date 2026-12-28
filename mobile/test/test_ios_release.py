@@ -17,6 +17,17 @@ identifier = "org.example.set"
 
 
 class SimulatorChecks(unittest.TestCase):
+    def test_standard_runtime_wins_regardless_of_listing_order(self):
+        devices = [{"name": "iPhone 18 Pro"}, {"name": "iPad mini"}]
+        standard = dict(identifier="com.apple.CoreSimulator.SimRuntime.iOS-27-2",
+                        version="27.2", isAvailable=True, supportedDeviceTypes=devices)
+        specific = dict(standard, identifier=standard["identifier"] + "-iPhone19-4", supportedDeviceTypes=devices[:1])
+        previous = dict(standard, identifier="com.apple.CoreSimulator.SimRuntime.iOS-26-5", version="26.5")
+        for listing in ([specific, standard, previous], [previous, standard, specific]):
+            self.assertEqual(gate["ios_runtime"](listing), standard)
+        with self.assertRaisesRegex(SystemExit, "standard iOS"):
+            gate["ios_runtime"]([specific, dict(standard, isAvailable=False)])
+
     def test_preview_requires_local_sdk_59_bundle(self):
         url = "127.0.0.1:8111"
         bundle = "http://localhost:8111/entry.bundle?platform=ios"

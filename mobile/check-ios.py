@@ -232,6 +232,20 @@ def launch_release(udid, bundle, identifier, family, output):
     run(*sim, "ui", udid, "content_size", "large")
 
 
+def ios_runtime(runtimes):
+    # Xcode can list a device-specific, multi-display runtime first with
+    # the same OS version. Use the standard runtime shared by both families.
+    choices = []
+    for runtime in runtimes:
+        if not runtime["isAvailable"] or ".iOS-" not in runtime["identifier"]:
+            continue
+        devices = runtime["supportedDeviceTypes"]
+        if all(any(d["name"].startswith(family) for d in devices) for family in ("iPhone", "iPad")):
+            choices.append(runtime)
+    require(choices, "Install a standard iOS Simulator runtime for iPhone and iPad in Xcode.")
+    return max(choices, key=lambda r: tuple(map(int, r["version"].split("."))))
+
+
 def simulators(folder, output, client=None):
     sys.path.insert(0, str(ROOT / "test"))
     from ios_fixture import preview, runner_plan, serve_test
@@ -256,14 +270,10 @@ def simulators(folder, output, client=None):
     template = plan.read_bytes()
     sim = ("xcrun", "simctl")
     runtimes = json.loads(run(*sim, "list", "runtimes", "--json", capture=True))["runtimes"]
-    ios = [r for r in runtimes if r["isAvailable"] and ".iOS-" in r["identifier"]]
-    require(ios, "Install an iOS Simulator runtime in Xcode.")
-    runtime = max(ios, key=lambda r: tuple(map(int, r["version"].split("."))))
+    runtime = ios_runtime(runtimes)
     families = ["iPhone"] if client else ["iPhone", "iPad"]
     for family in families:
-        devices = [d for d in runtime["supportedDeviceTypes"] if d["name"].startswith(family)]
-        require(devices, f"No compatible {family} in the selected runtime.")
-        device = devices[0]
+        device = next(d for d in runtime["supportedDeviceTypes"] if d["name"].startswith(family))
         udid = run(*sim, "create", "SET release check", device["identifier"], runtime["identifier"],
                    capture=True).decode().strip()
         try:
