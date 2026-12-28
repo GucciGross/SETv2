@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { one, q } from '../db.js';
 import { config } from '../config.js';
 import { mcpActor } from '../mcp/actor.js';
-import { acceptsMcpWork, permitsPickup, resultLinks, verifyPickup, watchPickup } from './pickup.js';
+import { acceptsMcpWork, handoffAgents, permitsPickup, resultLinks, verifyPickup, watchPickup } from './pickup.js';
 import { questionSources, questionTools, bindQuestionSources, questionLinks } from '../mcp/question-sources.js';
 import { getRole } from '../lib/http.js';
 import { personalAssignment } from './assignment-mailbox.js';
@@ -394,11 +394,8 @@ export const workTools = [
   ),
 
   operation('list_workspace_agents', 'Find workspace agent IDs for handoffs', 'editor', {}, async (_, c) => ({
-    agents: await q(
-      `SELECT a.id,a.user_id sponsor,coalesce(a.label,cl.client_name,'Agent') name,a.policy FROM workspace_agents a JOIN memberships m USING(space_id,user_id) LEFT JOIN mcp_clients cl USING(client_id) WHERE a.space_id=$1 AND a.policy<>'paused' AND a.client_id<>'set-background'`,
-      [c.spaceId],
-    ),
-  })),
+    agents: (await handoffAgents(c.spaceId)).map(agent => ({ ...agent, current: agent.id === actor(c)?.id })),
+  }), 'List connections that can receive and answer a handoff. Use id as agentId and sponsor as recipientId. A grant does not mean the client is online.'),
   operation(
     'create_handoff',
     'Assign a tracked objective to an agent or person',
@@ -468,16 +465,12 @@ export const workTools = [
         }
       }
       const recipientRole = await getRole(a.recipientId, c.spaceId);
-      if (
-        !recipientRole ||
-        recipientRole === 'viewer' ||
-        (a.agentId &&
-          !(await one(
-            "SELECT 1 FROM workspace_agents WHERE space_id=$1 AND id=$2 AND user_id=$3 AND policy='granted' AND (client_id<>'set-background' OR $4)",
-            [c.spaceId, a.agentId, a.recipientId, !!a.pickupId],
-          )))
-      )
-        fail('Unknown recipient.', 404);
+      if (!recipientRole || recipientRole === 'viewer') fail('Unknown recipient.', 404);
+      if (a.agentId && !a.requireMcpReply) {
+        const [recipient] = await handoffAgents(c.spaceId, a.agentId);
+        if (recipient?.sponsor !== a.recipientId)
+          fail('This agent cannot receive and answer handoffs. Choose a connection from list_workspace_agents.', 404);
+      }
       await checkRefs(c, a.sources);
       return create(c, a, 'handoff', a.recipientId, a.agentId ?? null, a.dueAt, {
         instructions: a.instructions,

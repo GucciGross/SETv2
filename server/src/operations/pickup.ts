@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { one, q } from '../db.js';
+import { config } from '../config.js';
 import { backgroundAccess, backgroundPlan, checkDestination, type ProviderChoice } from './background-access.js';
 import { nextLearningStep } from '../team/next-learning.js';
 import { questionSources, questionTools } from '../mcp/question-sources.js';
@@ -15,13 +16,46 @@ export const assignmentTools = [...inboxReads, ...replyTools];
 // Existing handoffs to people and API installations have different capabilities.
 export function acceptsMcpWork(agent: Parameters<typeof allowed>[0], scope: string) {
   const scopes = scope.split(' ');
-  return agent.policy === 'granted' && scopes.includes('mcp:read') &&
-    (scopes.includes('mcp:reply') || scopes.includes('mcp:write')) &&
+  return scopes.includes('mcp:read') && (scopes.includes('mcp:reply') || scopes.includes('mcp:write')) &&
+    permitsHandoff(agent);
+}
+
+function permitsHandoff(agent: Grant) {
+  return agent.policy === 'granted' &&
     inboxReads.every(name => allowed(agent, name, true)) &&
     replyTools.every(name => allowed(agent, name, false));
 }
 
 type Grant = Parameters<typeof allowed>[0];
+
+// An installation can have both transports. At least one credential must be
+// sufficient on its own. Never combine two partial grants to offer a handoff.
+export async function handoffAgents(spaceId: string, id?: string) {
+  const rows = await q<Grant & {
+    id: string; sponsor: string; name: string; scopes: string[]; api: boolean;
+  }>(`SELECT a.id, a.user_id AS sponsor, coalesce(a.label, cl.client_name,
+             CASE WHEN a.client_id='set-content' THEN 'Content API' ELSE 'MCP agent' END) AS name,
+             a.policy, a.allowed_tools, a.review_tools,
+             ARRAY(SELECT g.scope FROM agent_assignment_grants g
+               WHERE g.agent_id=a.id AND g.space_id=a.space_id AND g.user_id=a.user_id
+                 AND g.expires_at>now() AND (m.role='owner' OR coalesce((m.access_rules->>'mcpUse')::boolean,true))) AS scopes,
+             (a.api_id IS NOT NULL AND a.api_expires_at>now() AND a.api_session_version=u.session_version
+               AND NOT EXISTS (SELECT 1 FROM revoked_sessions r WHERE r.session_id=a.api_session AND r.expires_at>now())
+               AND (m.role='owner' OR coalesce((m.access_rules->>'contentApi')::boolean,true))
+               AND 'tools:call'=ANY(a.api_scopes) AND a.api_tools @> $3::text[]) AS api
+      FROM workspace_agents a JOIN memberships m USING(space_id,user_id) JOIN users u ON u.id=a.user_id
+      LEFT JOIN mcp_clients cl ON cl.client_id=a.client_id
+      WHERE a.space_id=$1 AND ($2::uuid IS NULL OR a.id=$2) AND a.revoked_at IS NULL
+        AND a.policy='granted' AND a.client_id<>'set-background' AND m.role IN ('owner','editor')
+      ORDER BY name,a.installed_at,a.id`, [spaceId, id ?? null, assignmentTools]);
+  return rows.flatMap(row => {
+    const channels = [];
+    if (config.mcpEnabled && row.scopes.some(scope => acceptsMcpWork(row, scope))) channels.push('mcp');
+    if (row.api && permitsHandoff(row)) channels.push('api');
+    return channels.length ? [{ id: row.id, sponsor: row.sponsor, name: row.name, policy: row.policy, channels }] : [];
+  });
+}
+
 type Preference = {
   pickup_id: string | null; pickup_seen_at: Date | null;
   pickup_mode?: string; pickup_provider?: string | null;

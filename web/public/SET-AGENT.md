@@ -315,7 +315,9 @@ An operator first links the correct Slack workspace, user and destination in **C
 
 ### Hand work to another agent or person
 
-Find the agent and sponsor with `list_workspace_agents`. Use `create_handoff` with the sponsor's `recipientId`, target `agentId` for an agent, a fresh `requestId`, summary, instructions, UTC `dueAt` and relevant document IDs and revisions. Specify the expected deliverable. A handoff gives no extra access. Recipients read `get_agent_inbox`, verify scope, then accept, update, complete or decline with the current version and a note. Include evidence of completion. The sender can cancel. Inspect `get_handoff_history` and `get_agent_audit` for attribution.
+Use `list_workspace_agents` to find connections with permission to receive and answer handoffs. Each row identifies one installation. Skip `current: true` to select a different agent. Check `channels` for `mcp` or `api`. Confirm the target client is running separately. If no agents appear, the sponsor can check **Connections**. A handoff gives no extra access.
+
+Call `create_handoff` with `sponsor` as `recipientId` and `id` as `agentId`. Include a fresh `requestId`, summary, instructions, UTC `dueAt` and relevant document IDs and revisions. Specify the expected deliverable. Reuse the same request on retry. Recipients read `get_agent_inbox` without a view filter, verify scope, then accept, update, complete or decline with the current version and a note. Include evidence of completion. The sender can cancel. Inspect `get_handoff_history` and `get_agent_audit` for attribution.
 
 ### Build training and report progress
 
