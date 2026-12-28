@@ -1,4 +1,6 @@
 """Exercise the release gate with synthetic entitlements, without a signing identity."""
+from io import BytesIO
+import json
 from pathlib import Path
 import plistlib
 import runpy
@@ -6,7 +8,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from ios_fixture import runner_plan
+from ios_fixture import runner_plan, warm_bundle
 
 
 gate = runpy.run_path(str(Path(__file__).resolve().parents[1] / "check-ios.py"))
@@ -15,6 +17,28 @@ identifier = "org.example.set"
 
 
 class SimulatorChecks(unittest.TestCase):
+    def test_preview_requires_local_sdk_59_bundle(self):
+        url = "127.0.0.1:8111"
+        bundle = "http://localhost:8111/entry.bundle?platform=ios"
+        for runtime, target, contents, error in [
+            ("58", bundle, b"JS", "SDK 59"),
+            ("59", "https://example.test/entry.bundle", b"JS", "temporary Metro"),
+            ("59", "http://127.0.0.1:8011/entry.bundle", b"JS", "temporary Metro"),
+            ("59", bundle, b"", "empty"),
+            ("59", bundle, b"JS", None),
+        ]:
+            manifest = {"runtimeVersion": f"exposdk:{runtime}.0.0", "launchAsset": {"url": target}}
+            replies = [BytesIO(json.dumps(manifest).encode()), BytesIO(contents)]
+            with self.subTest(runtime=runtime, target=target), patch("urllib.request.urlopen", side_effect=replies) as get:
+                if error:
+                    with self.assertRaisesRegex(SystemExit, error):
+                        warm_bundle(url)
+                    if contents:
+                        get.assert_called_once()
+                else:
+                    warm_bundle(url)
+                    self.assertEqual(get.call_args.args[0], target)
+
     def test_separate_runner_environment_for_each_device(self):
         target = {"TestBundlePath": "runner", "EnvironmentVariables": {"existing": "keep"}}
         for plan in ({"SETUITests": target, "__xctestrun_metadata__": {"FormatVersion": 1}},

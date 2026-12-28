@@ -2,12 +2,14 @@
 # Xcodeproj. Keep the UI runner and its fixture out of device archives.
 post_integrate do
   project = Xcodeproj::Project.open(File.join(__dir__, 'SET.xcodeproj'))
-  app = project.targets.find { |target| target.name == 'SET' }
   source = project.new_target(:application, 'ShareSource', :ios, '16.4')
   source.add_file_references([project.main_group.new_file('ShareSource.swift')])
+  # The preview drives Expo Go by bundle ID. Give its UI runner a small
+  # launch target so testing the preview never rebuilds the native app.
+  app = expo_only ? source : project.targets.find { |target| target.name == 'SET' }
   tests = project.new_target(:ui_test_bundle, 'SETUITests', :ios, '16.4')
   tests.add_dependency(app)
-  tests.add_dependency(source)
+  tests.add_dependency(source) unless expo_only
   tests.add_file_references([project.main_group.new_file('ReleaseUITests.swift')])
   [source, tests].each do |target|
     target.build_configurations.each do |config|

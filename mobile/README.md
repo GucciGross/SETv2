@@ -15,11 +15,17 @@ npm run export:ios
 
 Run the project checks on Linux or macOS with Python 3. `check:ios` generates a temporary iOS project and checks the phone and tablet targets, embedded share extension, App Group, permission prompts, push entitlement, SQLCipher and native modules. When `swiftc` is available it also tests the shared inbox against Expo's payload format. The export checks the JavaScript bundle. Neither check launches iOS.
 
-For a hosted Mac, choose **Actions → iOS release checks → Run workflow**. Select the branch and check the commit in the run. Use **all** for release checks. To retry one stage, select **simulators** or **archive**. If a job expires in the queue, **26-intel** uses a separate Mac pool with Xcode 26. Record the actual Xcode and OS versions for each run.
+For a hosted Mac, choose **Actions → iOS release checks → Run workflow**. Verify the branch and commit. Choose **all** to run three independent jobs, or select one check to retry it. If a job expires in the queue, **26-intel** uses a separate Mac pool with Xcode 26. Record the actual Xcode and OS versions for each run.
 
-Download **ios-screenshots** within seven days. Look for a failure screenshot if a UI test stops early. The runner uses no signing credentials and keeps no archive.
+| Check | Evidence |
+| --- | --- |
+| **simulators** | **ios-screenshots** from the installed Release app on iPhone and iPad |
+| **expo-go** | **expo-screenshots** from the SDK 59 demo on iPhone |
+| **archive** | Unsigned arm64 build and inspection results in the job log |
 
-Select **Also test the SDK 59 Expo Go demo on iPhone** to open the project in Expo Go on the simulator. This check closes a lesson without recording progress, completes both lessons, saves a page and reopens it from Activity. It runs separately from the installed SET app.
+Download screenshots within seven days. Look for a failure screenshot if a UI test stops early. The runner uses no signing credentials and keeps no archive.
+
+The Expo Go check loads the bundle before opening the app. It closes a lesson without recording progress, completes both lessons, saves a page and reopens it from Activity. To repeat it locally, use the [SDK 59 simulator client](https://github.com/expo/expo-go-releases/releases/tag/Expo-Go-59.0.3) and run `npm run check:ios -- --expo-go /path/to/ExpoGo.app "$HOME/SET-go-$(date +%s)"`.
 
 To run locally on a Mac, install Xcode, a compatible iOS simulator runtime and CocoaPods. Use a new output directory for each run.
 

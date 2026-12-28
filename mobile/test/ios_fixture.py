@@ -2,13 +2,13 @@
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import os
 import plistlib
 import socket
 import ssl
 import subprocess
 import threading
 import time
+import urllib.parse
 import urllib.request
 
 
@@ -25,13 +25,28 @@ def runner_plan(template, options):
     return plistlib.dumps(plan)
 
 
+def warm_bundle(url):
+    request = urllib.request.Request("http://" + url + "/", headers={
+        "Expo-Platform": "ios", "Accept": "application/expo+json,application/json",
+    })
+    with urllib.request.urlopen(request, timeout=30) as response:
+        manifest = json.load(response)
+    if manifest.get("runtimeVersion") != "exposdk:59.0.0":
+        raise SystemExit("The iOS preview must match the SDK 59 Expo Go client.")
+    bundle = urllib.parse.urlsplit(manifest["launchAsset"]["url"])
+    if bundle.scheme != "http" or bundle.netloc not in (url, url.replace("127.0.0.1", "localhost")):
+        raise SystemExit("Expected a bundle on the temporary Metro server.")
+    with urllib.request.urlopen(bundle.geturl(), timeout=750) as response:
+        if not response.read():
+            raise SystemExit("Metro returned an empty iOS bundle.")
+    print("PASS  SDK 59 preview bundle ready")
+
+
 @contextmanager
-def preview(udid, family):
-    client = os.environ.get("SET_IOS_EXPO_GO")
-    if not client or family != "iPhone":
+def preview(client):
+    if not client:
         yield {}
         return
-    subprocess.run(["xcrun", "simctl", "install", udid, client], check=True)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -51,9 +66,15 @@ def preview(udid, family):
                 time.sleep(1)
             else:
                 raise SystemExit("Metro did not become ready on loopback.")
+            # Finish Metro's cold transform before starting the simulator and XCTest.
+            warm_bundle(url)
             yield {"ExpoURL": "exp://" + url}
         finally:
             metro.terminate()
+            try:
+                metro.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                metro.kill()
 
 
 class Workspace(BaseHTTPRequestHandler):
@@ -141,7 +162,7 @@ def make_page(key, title, text):
                 activeReleaseId=None, history_id=key, updated_at="2026-01-01T12:00:00Z")
 
 
-def serve_test(folder, udid, output, family, test):
+def serve_test(folder, udid, output, family, test, options):
     # Trust the short-lived fixture root only in the simulator created for this run.
     ca, key, cert = folder / "root.pem", folder / "key.pem", folder / "server.pem"
     config = folder / "openssl.cnf"
@@ -182,12 +203,14 @@ subjectAltName=IP:127.0.0.1
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            with preview(udid, family) as options:
-                test({"FixtureOrigin": origin, **options})
-                if options and not (output / f"{family}-demo-page.png").is_file():
+            test({"FixtureOrigin": origin, **options})
+            if "ExpoURL" in options:
+                if not (output / f"{family}-demo-page.png").is_file():
                     raise SystemExit("Expo Go did not reopen the saved demo page.")
-                if family == "iPhone" and not (output / "iPhone-shared.png").is_file():
-                    raise SystemExit("Missing cold and warm share evidence.")
+                print(f"PASS  {family} Expo Go demo lessons, save and reopen")
+                return
+            if family == "iPhone" and not (output / "iPhone-shared.png").is_file():
+                raise SystemExit("Missing cold and warm share evidence.")
             if (server.signins, server.progress, len(server.pages), server.role) != (1, 2, 3, "viewer"):
                 raise SystemExit("Expected one sign-in, two completions, one new page and a final viewer session.")
             print(f"PASS  {family} sign-in, changed lesson, offline restart, draft sync and viewer access")

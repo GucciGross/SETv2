@@ -11,18 +11,18 @@ on:
       checks:
         description: Release checks
         type: choice
-        options: [all, simulators, archive]
+        options: [all, simulators, expo-go, archive]
         default: all
-      expo_go:
-        description: Also test the SDK 59 Expo Go demo on iPhone
-        type: boolean
-        default: false
 permissions:
   contents: read
 jobs:
   release:
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ${{ inputs.checks == 'all' && fromJSON('["simulators","expo-go","archive"]') || fromJSON(format('["{0}"]', inputs.checks)) }}
     runs-on: ${{ inputs.xcode == '26-intel' && 'macos-26-intel' || inputs.xcode == '26' && 'macos-26' || 'xcode-27' }}
-    timeout-minutes: 180
+    timeout-minutes: 120
     env:
       EXPO_NO_TELEMETRY: '1'
       EXPO_NO_DOTENV: '1'
@@ -36,35 +36,40 @@ jobs:
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       - name: Record the toolchain and simulator runtimes
-        id: tools
         run: |
           git rev-parse HEAD
           xcodebuild -version
           xcrun simctl list runtimes
           pod --version
       - name: Prepare the Expo Go simulator client
-        if: inputs.expo_go && inputs.checks != 'archive'
+        if: matrix.check == 'expo-go'
         working-directory: ${{ runner.temp }}
         run: |
           curl -fsSL --retry 2 -o go.tar.gz https://github.com/expo/expo-go-releases/releases/download/Expo-Go-59.0.3/Expo-Go-59.0.3.tar.gz
           echo "8c3ace2ab1d1573082a9676097c17d903bd8a809d55b6cf7172ea987f74bdff9  go.tar.gz" | shasum -a 256 -c -
           mkdir ExpoGo.app
           tar -xzf go.tar.gz -C ExpoGo.app
-          echo "SET_IOS_EXPO_GO=$RUNNER_TEMP/ExpoGo.app" >> "$GITHUB_ENV"
-      - name: Test Release on iPhone and iPad
-        if: inputs.checks != 'archive'
+      - name: Test the selected app on iOS
+        if: matrix.check != 'archive'
         id: simulators
         timeout-minutes: 105
         working-directory: mobile
-        run: python3 -u check-ios.py --simulators "$RUNNER_TEMP/set-ios"
+        env:
+          CHECK: ${{ matrix.check }}
+        run: |
+          if [[ "$CHECK" == expo-go ]]; then
+            python3 -u check-ios.py --expo-go "$RUNNER_TEMP/ExpoGo.app" "$RUNNER_TEMP/set-ios"
+          else
+            python3 -u check-ios.py --simulators "$RUNNER_TEMP/set-ios"
+          fi
       - uses: actions/upload-artifact@v4
         if: ${{ always() && steps.simulators.outcome != 'skipped' }}
         with:
-          name: ios-screenshots
+          name: ${{ matrix.check == 'expo-go' && 'expo-screenshots' || 'ios-screenshots' }}
           path: ${{ runner.temp }}/set-ios/*.png
           if-no-files-found: ${{ steps.simulators.outcome == 'success' && 'error' || 'warn' }}
           retention-days: 7
       - name: Build and inspect an unsigned device archive
-        if: ${{ !cancelled() && steps.tools.outcome == 'success' && inputs.checks != 'simulators' }}
+        if: matrix.check == 'archive'
         working-directory: mobile
         run: python3 -u check-ios.py --device-build

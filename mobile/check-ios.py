@@ -212,22 +212,44 @@ def build(folder, destination, *args, scheme="SET"):
         "-derivedDataPath", folder / "DerivedData", *args)
 
 
-def simulators(folder, output):
+def launch_release(udid, bundle, identifier, family, output):
+    sim = ("xcrun", "simctl")
+    run(*sim, "install", udid, bundle)
+    if family == "iPhone":
+        run(*sim, "install", udid, bundle.with_name("ShareSource.app"))
+    for appearance, size in [("light", "large"), ("dark", "accessibility-medium")]:
+        run(*sim, "ui", udid, "appearance", appearance)
+        run(*sim, "ui", udid, "content_size", size)
+        mode = run(*sim, "ui", udid, "appearance", capture=True).decode().lower()
+        require(appearance in mode, f"Simulator did not switch to {appearance}.")
+        launch = run(*sim, "launch", udid, identifier, capture=True).decode()
+        pid = int(launch.rsplit(":", 1)[-1])
+        time.sleep(5)
+        os.kill(pid, 0)  # A successful launch request alone misses a startup crash.
+        run(*sim, "io", udid, "screenshot", output / f"{family}-{appearance}.png")
+        run(*sim, "terminate", udid, identifier)
+    run(*sim, "ui", udid, "appearance", "light")
+    run(*sim, "ui", udid, "content_size", "large")
+
+
+def simulators(folder, output, client=None):
     sys.path.insert(0, str(ROOT / "test"))
-    from ios_fixture import runner_plan, serve_test
+    from ios_fixture import preview, runner_plan, serve_test
 
     output.mkdir(parents=True, exist_ok=False)
     for source in ("ReleaseUITests.swift", "ShareSource.swift"):
         shutil.copy2(ROOT / "test" / source, "ios")
     with Path("ios/Podfile").open("a") as podfile:
-        podfile.write("\n" + (ROOT / "test/ios-ui.rb").read_text())
+        podfile.write("\nexpo_only = " + ("true" if client else "false") + "\n")
+        podfile.write((ROOT / "test/ios-ui.rb").read_text())
     # Build the simulator slice we can launch here. The separate iPhoneOS
     # archive always checks arm64, including on an Intel host.
     arch = "ARCHS=" + platform.machine()
     build(folder, "iOS Simulator", arch, "build-for-testing", scheme="SETUITests")
     products = folder / "DerivedData/Build/Products"
     bundle = products / "Release-iphonesimulator/SET.app"
-    identifier = check_product(bundle, simulator=True)
+    if not client:
+        identifier = check_product(bundle, simulator=True)
     plans = list(products.glob("*.xctestrun"))
     require(len(plans) == 1, "Expected a single SETUITests run configuration.")
     plan = plans[0]
@@ -237,39 +259,31 @@ def simulators(folder, output):
     ios = [r for r in runtimes if r["isAvailable"] and ".iOS-" in r["identifier"]]
     require(ios, "Install an iOS Simulator runtime in Xcode.")
     runtime = max(ios, key=lambda r: tuple(map(int, r["version"].split("."))))
-    for family in ("iPhone", "iPad"):
+    families = ["iPhone"] if client else ["iPhone", "iPad"]
+    for family in families:
         devices = [d for d in runtime["supportedDeviceTypes"] if d["name"].startswith(family)]
         require(devices, f"No compatible {family} in the selected runtime.")
         device = devices[0]
         udid = run(*sim, "create", "SET release check", device["identifier"], runtime["identifier"],
                    capture=True).decode().strip()
         try:
-            run(*sim, "bootstatus", udid, "-b")
-            run(*sim, "install", udid, bundle)
-            if family == "iPhone":
-                run(*sim, "install", udid, bundle.with_name("ShareSource.app"))
-            for appearance, size in [("light", "large"), ("dark", "accessibility-medium")]:
-                run(*sim, "ui", udid, "appearance", appearance)
-                run(*sim, "ui", udid, "content_size", size)
-                mode = run(*sim, "ui", udid, "appearance", capture=True).decode().lower()
-                require(appearance in mode, f"Simulator did not switch to {appearance}.")
-                launch = run(*sim, "launch", udid, identifier, capture=True).decode()
-                pid = int(launch.rsplit(":", 1)[-1])
-                time.sleep(5)
-                os.kill(pid, 0)  # A successful launch request alone misses a startup crash.
-                run(*sim, "io", udid, "screenshot", output / f"{family}-{appearance}.png")
-                run(*sim, "terminate", udid, identifier)
-            print(f"PASS  Launched on {device['name']} with {runtime['name']}")
-            run(*sim, "ui", udid, "appearance", "light")
-            run(*sim, "ui", udid, "content_size", "large")
-
             def test(options):
                 plan.write_bytes(runner_plan(template, options))
+                method = "testExpoGoDemo" if client else "testWorkspace"
                 subprocess.run(["xcodebuild", "test-without-building", "-xctestrun", plan,
                                 "-destination", f"platform=iOS Simulator,id={udid}",
+                                f"-only-testing:SETUITests/ReleaseUITests/{method}",
                                 "-parallel-testing-enabled", "NO"], check=True, timeout=1200)
 
-            serve_test(folder, udid, output, family, test)
+            print(f"Testing on {device['name']} with {runtime['name']}")
+            with preview(client) as options:
+                run(*sim, "bootstatus", udid, "-b")
+                if client:
+                    run(*sim, "install", udid, client)
+                else:
+                    launch_release(udid, bundle, identifier, family, output)
+                    print(f"PASS  Launched on {device['name']} with {runtime['name']}")
+                serve_test(folder, udid, output, family, test, options)
         finally:
             subprocess.run([*sim, "shutdown", udid], check=False)
             run(*sim, "delete", udid)
@@ -281,6 +295,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--simulators", type=Path, metavar="NEW_OUTPUT_DIR",
                      help="Build Release on macOS and capture fresh iPhone and iPad launches")
+    mode.add_argument("--expo-go", type=Path, nargs=2, metavar=("ExpoGo.app", "NEW_OUTPUT_DIR"),
+                     help="Exercise the demo in an SDK 59 Expo Go simulator client")
     mode.add_argument("--device-build", action="store_true",
                      help="Build and inspect a temporary unsigned arm64 archive on macOS")
     mode.add_argument("--archive", type=Path, metavar="PATH.xcarchive",
@@ -289,7 +305,7 @@ def main():
                       help="Check the final distribution signatures after exporting and unpacking an IPA")
     args = parser.parse_args()
     require(sys.platform != "win32", "Use Linux or macOS for the iOS prebuild.")
-    if args.simulators or args.device_build or args.archive or args.signed_app:
+    if args.simulators or args.expo_go or args.device_build or args.archive or args.signed_app:
         require(sys.platform == "darwin", "This check needs macOS and Xcode.")
     if args.signed_app:
         require(args.signed_app.is_dir() and args.signed_app.suffix == ".app",
@@ -300,13 +316,18 @@ def main():
         check_archive(args.archive.resolve(), distribution=True)
         return
     output = args.simulators.resolve() if args.simulators else None
+    client = None
+    if args.expo_go:
+        client, output = (path.resolve() for path in args.expo_go)
+        require(client.is_dir() and plist(client / "Info.plist")[IDENTIFIER] == "host.exp.Exponent",
+                "Select an Expo Go .app for iOS Simulator.")
     original = Path.cwd()
     with TemporaryDirectory(prefix="set-ios-") as scratch:
         try:
             folder = Path(scratch).resolve()
             prepare(folder, bool(output or args.device_build))
             if output:
-                simulators(folder, output)
+                simulators(folder, output, client)
             elif args.device_build:
                 archive = folder / "SET.xcarchive"
                 build(folder, "iOS", "-archivePath", archive, "CODE_SIGNING_ALLOWED=NO", "archive")
