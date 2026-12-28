@@ -255,7 +255,10 @@ def exercise_company(browser):
                                   viewport={'width': 375, 'height': 800}, reduced_motion='reduce')
     context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(
         (company + '/', unknown + '/')) else route.abort())
-    context.route_web_socket('**/*', lambda socket: socket.close())
+    # Keep sockets local to Playwright. Closing inside this synchronous
+    # callback can block the browser while it reads the workspace response.
+    socket_hosts = []
+    context.route_web_socket('**/*', lambda socket: socket_hosts.append(urlparse(socket.url).netloc))
     try:
         page = context.new_page()
         assert page.goto(unknown + '/api/meta').status == 404
@@ -276,6 +279,7 @@ def exercise_company(browser):
         expect(heading(page, 'Enterprise')).to_be_visible()
         expect(page.get_by_role('link', name='north.set.localhost')).to_have_attribute('href', 'https://north.set.localhost')
         expect(button(page, 'Manage subscription')).to_have_count(0)
+        assert set(socket_hosts) <= {urlparse(company).netloc}, 'Socket left the company host'
         capture(page, 'company-billing')
         print('PASS HTTPS company address, unknown host rejection, scoped sign-in and enterprise billing')
     finally:
