@@ -89,6 +89,8 @@ class Workspace(BaseHTTPRequestHandler):
         pass  # Never log headers, form data or credentials.
 
     def send(self, code=200, **payload):
+        if self.command == "POST" and self.path == "/api/paths/course/progress":
+            self.server.progress_codes.append(code)
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
@@ -213,6 +215,7 @@ subjectAltName=IP:127.0.0.1
     with ThreadingHTTPServer(("127.0.0.1", 0), Workspace) as server:
         server.socket = context.wrap_socket(server.socket, server_side=True)
         server.role, server.progress, server.signins, server.offline = "editor", 0, 0, False
+        server.progress_codes = []
         server.pages = [make_page("original", "Set up the tables", "Stack the maps by the door."),
                         make_page("round", "Lead the first round", "Leave the route cards face down.")]
         server.appearance = appearance
@@ -230,9 +233,13 @@ subjectAltName=IP:127.0.0.1
                 return
             if family == "iPhone" and not (output / "iPhone-shared.png").is_file():
                 raise SystemExit("Missing cold and warm share evidence.")
+            if server.progress_codes != [409, 200, 200]:
+                raise SystemExit("Expected a changed lesson and exactly two accepted completions.")
             if (server.signins, server.progress, len(server.pages), server.role) != (1, 2, 3, "viewer"):
                 raise SystemExit("Expected one sign-in, two completions, one new page and a final viewer session.")
             print(f"PASS  {family} sign-in, changed lesson, offline restart, draft sync and viewer access")
         finally:
             server.shutdown()
             thread.join()
+            if "ExpoURL" not in options:
+                print(f"{family} progress responses {server.progress_codes}, accepted {server.progress}", flush=True)
