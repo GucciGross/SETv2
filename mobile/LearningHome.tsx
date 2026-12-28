@@ -88,8 +88,8 @@ function Assignment({ work, offlineAt, close }: {
   const handoff = step ? !preview?.completion : !reading?.plain || !personal || !needsReading;
   const title = preview?.title || item.destination?.title || item.title;
   const dismiss = () => { if (!saving) close(submitting.current); };
-  return <Modal visible presentationStyle="pageSheet" onRequestClose={dismiss}>
-    <SafeAreaView style={s.screen}>
+  return <Modal visible presentationStyle="fullScreen" onRequestClose={dismiss}>
+    <SafeAreaView style={s.screen} accessibilityViewIsModal onAccessibilityEscape={dismiss}>
       <View style={[s.column, s.bar, { paddingVertical: 4 }]}>
         <Text style={[s.caption, { flex: 1 }]}>{schedule ? 'Check schedule' : step && item.progress
           ? (demo ? 'Demo · ' : '') + 'Lesson ' + (step.index + 1) + ' of ' + item.progress[1] : item.kind}</Text>
@@ -240,6 +240,9 @@ export function LearningHome({ header, footer, refreshPages, refreshingPages }: 
 
   return <SafeAreaView style={s.screen} edges={['top', 'left', 'right']}>
     <FlatList
+      accessibilityElementsHidden={!!selected}
+      importantForAccessibility={selected ? 'no-hide-descendants' : 'auto'}
+      pointerEvents={selected ? 'none' : 'auto'}
       data={data?.rows ?? []} renderItem={row}
       keyExtractor={(r, i) => r.kind === 'work' ? [r.item.id, r.item.kind, r.item.detail].join('/') : r.kind + i}
       contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled"

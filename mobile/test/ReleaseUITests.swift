@@ -207,6 +207,8 @@ final class ReleaseUITests: XCTestCase {
 
     tap("Open lesson 1")
     button("Mark complete")
+    XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Open lesson 1'")).firstMatch.exists,
+                   "Home must not remain accessible through an open lesson")
     tap("Close")
     tap("Open lesson 1")
     tap("Mark complete")
