@@ -10,7 +10,8 @@ export async function loadCloudPlans(signal?: AbortSignal) {
   return plans ?? (plan ? [{ ...plan, id: 'team' as const, workspaceLimit: 1 }] : []);
 }
 
-export const planName = (id: CloudPlanId) => id === 'multi' ? 'Multi-workspace' : 'Team';
+export const planName = (id: CloudPlanId | 'enterprise') =>
+  id === 'enterprise' ? 'Enterprise' : id === 'multi' ? 'Multi-workspace' : 'Team';
 export const planCapacity = (plan: CloudPlan) =>
   plan.id === 'multi' ? `Up to ${plan.workspaceLimit} workspaces` : '1 workspace';
 

@@ -15,6 +15,7 @@ const active = `k.revoked_at IS NULL
     AND p.name = 'SET Cloud (managed)' AND p.api_key = k.key)`;
 
 const totals = `SELECT
+   (SELECT enterprise_id FROM cloud_subscriptions WHERE space_id = $1) AS enterprise_id,
    (SELECT COALESCE(sum(amount_cents), 0) * 10000 FROM credit_ledger WHERE space_id = $1) AS balance,
    (SELECT data->'billing' FROM settings WHERE space_id = $1) AS billing,
    COALESCE(sum(total_tokens), 0) AS tokens, COALESCE(sum(cost_usd), 0) AS usd
@@ -58,21 +59,21 @@ export class PostgresMeter implements Meter {
 
       const { prompt, completion, micros } = plan.limit;
       const check = await db.query(
-        `WITH t AS (${totals}) SELECT balance >= $2::numeric AS funded,
+        `WITH t AS (${totals}) SELECT enterprise_id, balance >= $2::numeric AS funded,
           tokens + $3::bigint > NULLIF((billing->>'capTokens')::numeric, 0) AS over_tokens,
           usd + $2::numeric / 1000000 > NULLIF((billing->>'capUsd')::numeric, 0) AS over_usd FROM t`,
         [spaceId, micros, prompt + completion]);
       const status = check.rows[0];
-      if (!status.funded) throw new Denied(429, 'credits_exhausted');
+      if (!status.enterprise_id && !status.funded) throw new Denied(429, 'credits_exhausted');
       if (status.over_tokens) throw new Denied(429, 'cap_tokens');
       if (status.over_usd) throw new Denied(429, 'cap_usd');
 
       const event = await db.query(
-        `INSERT INTO usage_events (space_id, kind, model, prompt_tokens, completion_tokens, total_tokens, cost_usd, estimated)
-          VALUES ($1, $2, $3, $4, $5, $6, $7::numeric / 1000000, true) RETURNING id`,
-        [spaceId, plan.kind, plan.model, prompt, completion, prompt + completion, micros]);
+        `INSERT INTO usage_events (space_id, kind, model, prompt_tokens, completion_tokens, total_tokens, cost_usd, estimated, enterprise_id)
+          VALUES ($1, $2, $3, $4, $5, $6, $7::numeric / 1000000, true, $8) RETURNING id`,
+        [spaceId, plan.kind, plan.model, prompt, completion, prompt + completion, micros, status.enterprise_id]);
       const eventId: string = event.rows[0].id;
-      await db.query(
+      if (!status.enterprise_id) await db.query(
         `INSERT INTO credit_ledger(space_id, kind, ref, amount_cents, note)
           VALUES ($1, 'reserve', $2, -$3::numeric / 10000, 'Pending managed AI request')`,
         [spaceId, eventId, micros]);
@@ -85,12 +86,13 @@ export class PostgresMeter implements Meter {
   async settle({ spaceId, eventId }: Hold, usage: Usage | null): Promise<void> {
     await this.transaction(async db => {
       const event = await db.query(
-        `SELECT e.* FROM usage_events e JOIN credit_ledger c
-         ON c.space_id = e.space_id AND c.ref = e.id::text AND c.kind = 'reserve'
-         WHERE e.space_id = $1 AND e.id = $2 AND e.estimated FOR UPDATE OF e`, [spaceId, eventId]);
+        `SELECT e.* FROM usage_events e WHERE e.space_id = $1 AND e.id = $2 AND e.estimated
+         AND (e.enterprise_id IS NOT NULL OR EXISTS (SELECT 1 FROM credit_ledger c
+           WHERE c.space_id = e.space_id AND c.ref = e.id::text AND c.kind = 'reserve'))
+         FOR UPDATE OF e`, [spaceId, eventId]);
       if (!event.rowCount) return; // Already settled or unrelated workspace.
       const row = event.rows[0];
-      await db.query(
+      if (!row.enterprise_id) await db.query(
         `INSERT INTO credit_ledger(space_id, kind, ref, amount_cents, note)
          VALUES ($1, 'release', $2, $3::numeric * 100, 'Released managed AI reservation')`,
         [spaceId, eventId, row.cost_usd]);
@@ -105,7 +107,7 @@ export class PostgresMeter implements Meter {
         `UPDATE usage_events SET prompt_tokens = $3, completion_tokens = $4, total_tokens = $5,
          cost_usd = $6::numeric / 1000000, estimated = false WHERE id = $1 AND space_id = $2`,
         [eventId, spaceId, prompt, completion, prompt + completion, micros]);
-      await db.query(
+      if (!row.enterprise_id) await db.query(
         `INSERT INTO credit_ledger(space_id, kind, ref, amount_cents, note)
          VALUES ($1, 'usage', $2, -$3::numeric / 10000, $4)`,
         [spaceId, eventId, micros, `${row.kind} ${row.model} · ${prompt + completion} tokens`]);
@@ -117,7 +119,7 @@ export class PostgresMeter implements Meter {
     await this.transaction(async db => {
       await db.query('INSERT INTO settings (space_id, data) VALUES ($1, $2) ON CONFLICT DO NOTHING', [spaceId, {}]);
       await db.query('SELECT space_id FROM settings WHERE space_id = $1 FOR UPDATE', [spaceId]);
-      const { billing, balance, usd } = (await db.query(totals, [spaceId])).rows[0];
+      const { billing, balance, usd, enterprise_id } = (await db.query(totals, [spaceId])).rows[0];
       const alerts = { ...billing?.alerts };
       const notify = (payload: object) => db.query(
         `INSERT INTO notifications (user_id, space_id, type, payload)
@@ -131,7 +133,7 @@ export class PostgresMeter implements Meter {
         Object.assign(alerts, { capMonth: month, capPct: pct });
         changed = true;
       }
-      if (Number(balance) <= 2e6 && Date.now() - (alerts.lowCreditAt || 0) >= 86_400_000) {
+      if (!enterprise_id && Number(balance) <= 2e6 && Date.now() - (alerts.lowCreditAt || 0) >= 86_400_000) {
         await notify({ balanceUsd: Number(balance) / 1e6 });
         alerts.lowCreditAt = Date.now();
         changed = true;

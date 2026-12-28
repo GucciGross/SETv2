@@ -194,6 +194,25 @@ try {
   assert.equal(await balance(b), 1000);
   assert.equal((await one('SELECT count(*)::int n FROM gateway_keys WHERE space_id=$1 AND revoked_at IS NOT NULL',[a])).n, 1);
 
+  // A manually invoiced workspace has no subscription or prepaid funds.
+  // Settle against the account on the original reservation, exactly once.
+  const c = randomUUID(), account = randomUUID();
+  await q("INSERT INTO spaces(id,name,owner_id) VALUES ($1,'Dock',$2)", [c, owner.id]);
+  await q("INSERT INTO memberships(space_id,user_id,role) VALUES ($1,$2,'owner')", [c, owner.id]);
+  await q(`INSERT INTO enterprise_accounts(id,name,slug,invoice_ref,request_id,fingerprint)
+    VALUES ($1,'Dock','dock','test',gen_random_uuid(),'test')`, [account]);
+  await q('INSERT INTO cloud_subscriptions(space_id,enterprise_id,enterprise_request_id) VALUES ($1,$2,gen_random_uuid())', [c,account]);
+  assert.equal((await request(owner,'POST','/spaces/'+c+'/providers/platform',{})).statusCode,200);
+  const invoiced = await meter.identify(c,(await getProvider(c)).api_key);
+  const pending = await meter.reserve(invoiced,planned);
+  const rejected = await meter.reserve(invoiced,planned);
+  await meter.settle(rejected,null);
+  await Promise.all([meter.settle(pending,bits),meter.settle(pending,bits)]);
+  assert.equal((await q('SELECT id FROM credit_ledger WHERE space_id=$1',[c])).length,0);
+  assert.equal((await q("SELECT id FROM notifications WHERE space_id=$1 AND type='billing'",[c])).length,0);
+  assert.deepEqual(await q('SELECT enterprise_id,total_tokens,estimated,cost_usd FROM usage_events WHERE space_id=$1',[c]),
+    [{ enterprise_id: account, total_tokens: 2, estimated: false, cost_usd: '0.000003' }]);
+
   process.env.SET_DEPLOYMENT_MODE = 'self-hosted';
   await ensureBootstrapProvider(b);
   assert.equal((await getProvider(b)).name, 'Default (env)');

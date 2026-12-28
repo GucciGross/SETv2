@@ -32,6 +32,7 @@ import { listMyTasks } from '../team/tasks.js';
 import { nextLearningStep, stepDescription, stepInput, stepToolName } from '../team/next-learning.js';
 import { notificationFeed } from '../team/notifications.js';
 import { canGrantCredits } from '../lib/privileged-actions.js';
+import { invoiced } from '../lib/cloud-access.js';
 
 /**
  * MCP tool catalog — feature parity with the SET API.
@@ -964,6 +965,7 @@ export const TOOLS: ToolDef[] = [
     annotations: { readOnlyHint: true },
     scope: 'mcp:read',
     async run(_a, ctx) {
+      if (await invoiced(ctx.spaceId)) return { invoiced: true, prepaid: false };
       const row = await one<{ balance: string }>(`SELECT COALESCE(SUM(amount_cents), 0)::text AS balance FROM credit_ledger WHERE space_id = $1`, [ctx.spaceId]);
       const history = await q(
         `SELECT kind, amount_cents, note, created_at FROM credit_ledger WHERE space_id = $1 ORDER BY created_at DESC LIMIT 20`,
@@ -985,6 +987,7 @@ export const TOOLS: ToolDef[] = [
     async run(args, ctx) {
       if (!isOwner(ctx)) throw new Error('Owner role required');
       if (!canGrantCredits(ctx.userId)) throw new Error('Platform administrator access required');
+      if (await invoiced(ctx.spaceId)) throw new Error('This workspace is invoiced separately.');
       const cents = Math.round(Number(args.amountUsd) * 100);
       if (!(cents >= 1 && cents <= 100_000_00)) throw new Error('amountUsd must be between 0.01 and 100000');
       await q(`INSERT INTO credit_ledger (space_id, kind, amount_cents, ref, note) VALUES ($1, 'grant', $2, $3, $4)`, [

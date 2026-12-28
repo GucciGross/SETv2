@@ -14,7 +14,7 @@ type Props = { space: Space; cloud: CloudSubscription };
 type Action = 'checkout' | 'portal' | 'change' | 'link' | 'unlink';
 
 // One field guide for Team, a small collection for Multi-workspace.
-function PlanMark({ plan }: { plan: CloudPlanId }) {
+function PlanMark({ plan }: { plan: NonNullable<CloudSubscription['plan']> }) {
   return <svg className="cloud-plan-mark" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
     {plan === 'multi' && <>
       <rect x="2" y="3" width="28" height="36" rx="3" fill="currentColor" />
@@ -356,6 +356,10 @@ function SubscriptionControls({ space, cloud }: Props) {
 export function CloudBilling({ spaceId }: { spaceId: string }) {
   const space = useApp(s => s.spaces.find(item => item.id === spaceId));
   if (!space?.cloud) return null;
+  if (space.cloud.plan === 'enterprise') return <section className="mb-7">
+    <h3 className="set-display text-xl font-semibold">Enterprise</h3>
+    <p className="mt-2 text-sm text-set-dim">Your organization receives an invoice for usage, including managed AI.</p>
+  </section>;
   return (
     <section className="cloud-billing mb-7">
       {!space.cloud.active && <h3 className="mb-4 font-semibold">SET Cloud subscription</h3>}

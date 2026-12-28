@@ -57,6 +57,7 @@ async function publishedPlans(client: Stripe) {
 }
 
 type Row = {
+  enterprise_id: string | null;
   space_id: string; customer_id: string | null; subscription_id: string | null;
   status: string; paid_through: Date | null; cancel_at_period_end: boolean;
   checkout_id: string | null; checkout_until: Date | null; checkout_attempt: string;
@@ -65,7 +66,7 @@ type Row = {
 const canStart = (status: string) => ['unsubscribed', 'incomplete_expired', 'canceled'].includes(status);
 // A never-subscribed customer becomes eligible again only after Stripe
 // confirms checkout expiration and the matching checkout_id is cleared.
-const canLink = (row?: Row) => !row || (!row.billing_space_id && !row.subscription_id &&
+const canLink = (row?: Row) => !row || (!row.enterprise_id && !row.billing_space_id && !row.subscription_id &&
   !row.checkout_id && row.status === 'unsubscribed');
 
 export async function withCloudStatus<T extends { id: string; role: Role }>(spaces: T[], userId?: string) {
@@ -92,8 +93,8 @@ async function loadCloudStatus<T extends { id: string; role: Role }>(spaces: T[]
     const row = byId.get(space.id);
     const owner = space.role === 'owner';
     const covered = !!row?.billing_space_id;
-    const canManage = owner && !covered;
-    const status = row?.status ?? 'unsubscribed';
+    const canManage = owner && !covered && !row?.enterprise_id;
+    const status = row?.enterprise_id ? 'active' : row?.status ?? 'unsubscribed';
     const pending = row?.checkout_until && row.checkout_until > new Date();
     return { ...space, cloud: {
       active: !!row?.active,
@@ -101,7 +102,7 @@ async function loadCloudStatus<T extends { id: string; role: Role }>(spaces: T[]
         : pending ? 'pending' : status === 'active' && !row?.active ? 'expired' : status,
       covered, canManage, canLink: owner && canLink(row),
       ...(owner && row?.owns_payer ? { billingSpaceId: row.billing_space_id } : {}),
-      plan: covered ? 'multi' : row?.plan ?? null,
+      plan: row?.enterprise_id ? 'enterprise' as const : covered ? 'multi' : row?.plan ?? null,
       checkoutPlan: canManage && pending ? row.checkout_plan : null,
       workspaceLimit: Number(row?.workspace_limit ?? 1),
       used: canManage ? row?.used ?? 1 : 1,
@@ -172,7 +173,7 @@ export async function subscriptionEvent(client: Stripe, event: Stripe.Event) {
   if (!customer) return;
   await transaction(async db => {
     const row = (await db.query<Row>('SELECT * FROM cloud_subscriptions WHERE customer_id=$1 FOR UPDATE', [customer])).rows[0];
-    if (!row) return;
+    if (!row || row.enterprise_id) return;
     const receipt = await db.query(`INSERT INTO cloud_billing_events(event_id,space_id,event_type) VALUES($1,$2,$3)
       ON CONFLICT DO NOTHING RETURNING event_id`, [event.id, row.space_id, event.type]);
     if (!receipt.rowCount) return;
@@ -323,7 +324,7 @@ export function subscriptionRoutes(app: FastifyInstance) {
             [space.id, req.user!.id]);
           if (!owner.rowCount) return null;
           const row = (await db.query<Row>('SELECT * FROM cloud_subscriptions WHERE space_id=$1 FOR UPDATE', [space.id])).rows[0];
-          if (!row || row.billing_space_id) return null;
+          if (!row || row.billing_space_id || row.enterprise_id) return null;
           if (action === 'checkout') return checkout(db, client, row, origin, plan!);
           if (action === 'cancel-checkout') return cancelCheckout(db, client, row, selection.plan);
           if (!row.customer_id) return null;

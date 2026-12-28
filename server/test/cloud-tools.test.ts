@@ -66,6 +66,18 @@ test('read-only Cloud tools report workspace counts and local plan options witho
   });
 });
 
+test('an invoiced workspace exposes no billing reference, checkout or prepaid requirement', async t => {
+  const { run, row } = setup(t);
+  Object.assign(row, { enterprise_id: crypto.randomUUID(), invoice_ref: 'private', status: 'unsubscribed', plan: null,
+    checkout_id: null, subscription_id: null, customer_id: null, paid_through: null });
+  assert.deepEqual(await run('get_cloud_subscription'), {
+    active: true, status: 'active', covered: false, plan: 'enterprise', canManage: false,
+  });
+  const handoff = await run('review_cloud_billing', { action: 'portal' });
+  assert.ok('nextStep' in handoff && handoff.nextStep.includes('invoiced separately'));
+  assert.doesNotMatch(JSON.stringify(handoff), /private|stripe/i);
+});
+
 test('owner billing handoffs always point to the connected SET workspace and never take a target', async t => {
   const { run, ctx, row } = setup(t);
   const url = config.appUrl + 'app/space/' + ctx.spaceId + '/settings?tab=billing';

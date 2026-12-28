@@ -178,7 +178,9 @@ export default function SettingsView() {
           {tab === 'notifications' && <NotificationSettings key={spaceId} />}
           {tab === 'billing' && <>
             <CloudBilling spaceId={spaceId!} />
-            <BillingTab key={spaceId} spaceId={spaceId!} />
+            {currentSpace?.cloud?.plan === 'enterprise'
+              ? <ProviderUsage spaceId={spaceId!} owner={owner} />
+              : <BillingTab key={spaceId} spaceId={spaceId!} />}
           </>}
         </section>
       </div>

@@ -6,6 +6,7 @@ import { requireResourceSpace, requireSpace, requireUser } from '../lib/http.js'
 import { config } from '../config.js';
 import { recordActivity } from '../team/activity.js';
 import { canGrantCredits } from '../lib/privileged-actions.js';
+import { invoiced } from '../lib/cloud-access.js';
 import { liveMode, stripe, subscriptionEvent, subscriptionRoutes, webhookSecret } from './subscriptions.js';
 
 /**
@@ -50,6 +51,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get('/spaces/:spaceId/billing', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
+    if (await invoiced(spaceId)) return { enabled: false, invoiced: true, canGrant: false };
     const [balance, history, space] = await Promise.all([
       balanceCents(spaceId),
       q(`SELECT id, kind, amount_cents, ref, note, created_at FROM credit_ledger WHERE space_id = $1 ORDER BY created_at DESC LIMIT 50`, [spaceId]),
@@ -62,6 +64,8 @@ export async function billingRoutes(app: FastifyInstance) {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
     if (!stripe || !packsEnabled) return reply.code(503).send({ error: 'Managed credits are unavailable' });
+    if (await invoiced(spaceId))
+      return reply.code(409).send({ error: 'This workspace is invoiced separately.' });
     const body = z.object({ amountCents: z.number().int() }).parse(req.body);
     if (!(CREDIT_PACKS_CENTS as readonly number[]).includes(body.amountCents)) return reply.code(400).send({ error: `Pick one of the packs: ${CREDIT_PACKS_CENTS.join(', ')}` });
     const price = await packPrice(body.amountCents);
@@ -84,6 +88,7 @@ export async function billingRoutes(app: FastifyInstance) {
     if (!canGrantCredits(user.id)) return reply.code(403).send({ error: 'Platform administrator access required' });
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (await invoiced(spaceId)) return reply.code(409).send({ error: 'This workspace is invoiced separately.' });
     const body = z.object({ amountCents: z.number().int().min(1).max(100_000_00), note: z.string().max(300).optional() }).parse(req.body);
     await q(`INSERT INTO credit_ledger (space_id, kind, amount_cents, ref, note) VALUES ($1, 'grant', $2, $3, $4)`,
       [spaceId, body.amountCents, `grant:${Date.now()}`, body.note ?? 'manual grant']);

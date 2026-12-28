@@ -27,7 +27,7 @@ export interface CloudSubscription {
   canManage: boolean;
   hasCustomer: boolean;
   checkoutEnabled: boolean;
-  plan: CloudPlanId | null;
+  plan: CloudPlanId | 'enterprise' | null;
   checkoutPlan: CloudPlanId | null;
   covered: boolean;
   billingSpaceId?: string;

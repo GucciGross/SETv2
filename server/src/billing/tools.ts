@@ -74,7 +74,8 @@ export const BILLING_TOOLS = !isCloud() ? [] : [
       const { action } = parsed.data;
       const plan = await current(ctx, true);
       let nextStep = steps[action];
-      if (plan.covered) nextStep = 'Review coverage in SET. Billing belongs to the paying workspace.';
+      if (plan.plan === 'enterprise') nextStep = 'Enterprise usage is invoiced separately. No checkout or prepaid credits are needed.';
+      else if (plan.covered) nextStep = 'Review coverage in SET. Billing belongs to the paying workspace.';
       else if (action === 'link' && !plan.remaining) nextStep = 'Adding a workspace requires a free place on a Multi-workspace plan.';
       else if (action === 'unlink' && plan.used === 1) nextStep = 'There are no linked workspaces to remove.';
       const origin = new URL(config.appUrl).origin;
