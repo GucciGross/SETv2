@@ -123,7 +123,7 @@ def learn(browser, owner, writer, learner, author, reviewer, base, sender, state
     approval = dict(pageId=page, releaseId=final['id'], passage=replacement)
     correction = consume(sender, space, 'correct', requestId=proposal['requestId'], proposalKey=uid(),
                          observationId=instruction['observationId'], approval=approval)
-    ui.correct(reviewer, base)
+    ui.correct(reviewer, base, final['id'])
     state.update(first=first, second=final['id'], edition=final['editionId'], request=proposal['requestId'],
                  suggestion=submitted['suggestionId'], correction=correction['proposalId'],
                  instruction=instruction['observationId'])
@@ -152,7 +152,11 @@ def diagram(writer, owner, reviewer, base, sender, state, approval):
     assert result['version'] == 1
     reviewer.goto(base + '/canvas?object=' + end)
     panel = reviewer.get_by_role('group', name='Canvas properties')
-    expect(panel).to_contain_text('Edition ' + state['second'][:8] + ' · Current')
+    panel.get_by_text('Release ' + state['second'][:8] + ' · Current', exact=True).click()
+    expect(panel.get_by_text(state['second'], exact=True)).to_be_visible()
+    expect(panel.get_by_text(result['revision'], exact=True)).to_be_visible()
+    assert state['edition'] != state['second']
+    assert state['edition'] in panel.get_by_role('link', name='Orchard sample intake').first.get_attribute('href')
     still(reviewer, 'field-diagram')
     state.update(frame=frame, start=start, card=end, game=game['id'], canvasEvent=result['eventId'],
                  approvedRevision=result['revision'])

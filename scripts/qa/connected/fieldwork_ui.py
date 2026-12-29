@@ -87,12 +87,13 @@ def learn(phone, base, release):
     still(phone, 'field-score')
 
 
-def correct(owner, base):
+def correct(owner, base, release):
     owner.goto(base + '/memory')
     click(owner, 'Workspace')
     owner.get_by_role('button', name='Review suggestion').click()
     panel = owner.get_by_role('dialog')
     expect(panel.get_by_role('blockquote')).to_have_text(replacement)
+    expect(panel).to_contain_text('Approved release · ' + release[:8])
     still(owner, 'field-correction')
     click(panel, 'Apply correction')
     expect(owner.get_by_text('Correction saved.', exact=False)).to_be_visible()

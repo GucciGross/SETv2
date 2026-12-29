@@ -58,7 +58,7 @@ export default function Passage({
         )}
       </div>
       {doc.releaseId && (
-        <p className="text-sm text-set-dim">Approved edition · {doc.releaseId.slice(0, 8)}</p>
+        <p className="text-sm text-set-dim">Approved release · {doc.releaseId.slice(0, 8)}</p>
       )}
       {value ? (
         <>

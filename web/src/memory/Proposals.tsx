@@ -78,7 +78,7 @@ function Review({ space, item, close, done }: Props & { item: Suggestion; close:
               )}
               <blockquote>{suggested.evidence}</blockquote>
               <span className="text-sm text-set-dim">
-                {suggested.releaseId ? 'Approved edition' : 'Page revision'} ·{' '}
+                {suggested.releaseId ? 'Approved release' : 'Page revision'} ·{' '}
                 {(suggested.releaseId ?? suggested.revision).slice(0, 8)}
               </span>
             </div>

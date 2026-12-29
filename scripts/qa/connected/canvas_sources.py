@@ -69,9 +69,10 @@ def run():
         skip_guide(page)
         base = origin + '/app/space/' + space + '/canvas?object='
         page.goto(base + item['id'])
-        page.get_by_text('Edition changed', exact=True).click()
+        page.get_by_text('Release changed', exact=True).click()
         inspector = page.get_by_role('group', name='Canvas properties')
-        expect(inspector).to_contain_text(old['id'][:8])
+        expect(inspector.get_by_text(old['id'], exact=True)).to_be_visible()
+        expect(inspector.get_by_text(link['recorded']['revision'], exact=True)).to_be_visible()
         expect(inspector).to_contain_text(final['id'][:8])
         still(page, 'canvas-changed')
         with page.expect_response('**/canvas/apply') as approval:
@@ -79,9 +80,11 @@ def run():
         assert approval.value.ok, approval.value.status
         receipt = approval.value.json()
         assert receipt['changes'] == [{'id':item['id'],'action':'edited','fields':['source']}]
-        expect(inspector).to_contain_text('Edition ' + final['id'][:8] + ' · Current')
+        expect(inspector).to_contain_text('Release ' + final['id'][:8] + ' · Current')
+        expect(inspector.get_by_text(final['id'], exact=True)).to_be_visible()
+        expect(inspector.get_by_text(link['latest']['revision'], exact=True)).to_be_visible()
         page.goto(base + card['id'])
-        page.get_by_text('Edition changed', exact=True).wait_for()
+        page.get_by_text('Release changed', exact=True).wait_for()
         edition = page.get_by_role('group',name='Canvas properties').get_by_role('link', name='Orchard sample intake').first
         assert final['editionId'] in edition.get_attribute('href')
         browser.close()

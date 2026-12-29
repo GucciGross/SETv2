@@ -78,7 +78,7 @@ export function useLinkedTarget(objectId: string, resource: Resource) {
 
 function describe(kind: Resource['kind'], ref: Pin) {
   if (kind === 'issue') return 'Issue v' + ref.revision;
-  return ref.releaseId ? 'Edition ' + ref.releaseId.slice(0, 8) : 'Revision ' + ref.revision.slice(0, 8);
+  return ref.releaseId ? 'Release ' + ref.releaseId.slice(0, 8) : 'Revision ' + ref.revision.slice(0, 8);
 }
 
 export function SourceTrail({ item }: { item: Item | Frame }) {
@@ -110,8 +110,8 @@ export function SourceTrail({ item }: { item: Item | Frame }) {
         const { latest, recorded, status } = source;
         const changed = status === 'changed';
         const name =
-          ref.kind === 'page' && latest?.releaseId
-            ? 'Edition'
+          ref.kind === 'page' && (latest?.releaseId || recorded?.releaseId)
+            ? 'Release'
             : ref.kind === 'issue'
               ? 'Issue'
               : ref.kind === 'activity'
@@ -130,7 +130,7 @@ export function SourceTrail({ item }: { item: Item | Frame }) {
             </summary>
             {recorded && (
               <p>
-                {describe(ref.kind, recorded)} linked by{' '}
+                Linked by{' '}
                 {recorded.agentId ? 'agent ' + recorded.agentId.slice(0, 8) : 'a member'} in canvas v
                 {recorded.version} · {new Date(recorded.createdAt).toLocaleDateString()}
               </p>
@@ -152,6 +152,20 @@ export function SourceTrail({ item }: { item: Item | Frame }) {
                   </button>
                 )}
               </>
+            )}
+            {recorded && (
+              <dl className="space-y-1 pb-2">
+                {recorded.releaseId && (
+                  <div>
+                    <dt className="text-set-dim">Linked release</dt>
+                    <dd className="select-text font-mono text-xs">{recorded.releaseId}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt className="text-set-dim">Linked revision</dt>
+                  <dd className="select-text font-mono text-xs">{recorded.revision}</dd>
+                </div>
+              </dl>
             )}
           </details>
         );
