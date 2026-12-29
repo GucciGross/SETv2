@@ -62,6 +62,53 @@ async function checkUploads(prefix, owner, reader) {
   assert.equal((await request(owner, prefix + '/files')).files.length, 2);
 }
 
+async function checkPrivateNotes(workspace, owner, reader) {
+  const space = { id: workspace.id, role: 'owner' };
+  const s = { ...owner, origin: 'https://workspace.example.test', userId: owner.user.id };
+  const root = '/spaces/' + space.id + '/notes';
+  let lose = true;
+  const transport = {
+    async request(actor, path, body, method) {
+      assert.ok(path === root || path.startsWith(root + '/'));
+      const res = await request(actor, path, body, method);
+      if (lose && body?.requestId) {
+        lose = false;
+        throw new TypeError('Lost private save receipt');
+      }
+      return res;
+    },
+  };
+  const { sql, offline } = offlineClient(transport);
+  const privateNotes = load('../notes.ts', { './session': transport, './offline': offline, 'expo-crypto': { randomUUID } });
+  const { draftFor, prepareNote, savePrivateNote, findNotes, openNote } = privateNotes;
+  try {
+    const draft = { ...draftFor(s, space), title: 'Swallows', markdown: 'Two nests.\nLeave room.' };
+    await assert.rejects(savePrivateNote(s, space, prepareNote(draft)), /Lost private/);
+    assert.deepEqual(await offline.drafts(s, space.id), []);
+    const [restore] = await offline.privateDrafts(s, space.id);
+    const saved = await savePrivateNote(s, space, restore);
+    const hits = await findNotes(s, space, 'nests');
+    assert.deepEqual(hits.notes.map(n => n.id), [saved.id]);
+    await assert.rejects(request(reader, root + '/' + saved.id), { status: 404 });
+    assert.equal((await request(reader, root)).notes.length, 0);
+    const path = root + '/' + saved.id;
+    const original = await openNote(s, space, saved.id);
+    const fromPhone = draftFor(s, space, original);
+    await request(s, path, { requestId: randomUUID(), baseId: original.baseId, changes: { title: 'Barn swallows' } }, 'PATCH');
+    const updated = await savePrivateNote(s, space, prepareNote({ ...fromPhone, markdown: 'Three nests.\nLeave room.' }));
+    assert.equal(updated.title, 'Barn swallows');
+    assert.equal(updated.markdown, 'Three nests.\nLeave room.');
+    const stale = prepareNote({ ...fromPhone, markdown: 'Four nests.\nLeave room.' });
+    await assert.rejects(savePrivateNote(s, space, stale), { status: 409 });
+    assert.deepEqual(await offline.privateDrafts(s, space.id), [stale]);
+    assert.equal((await openNote(s, space, saved.id)).baseId, updated.baseId);
+    assert.equal((await request(s, path + '/history')).versions.length, 3);
+    await offline.closeOfflineSession(s);
+    assert.deepEqual(await offline.privateDrafts({ ...s }, space.id), []);
+    console.log('PASS Private mobile capture, retry, separate queues, search, access, two writers and conflict recovery.');
+  } finally { sql.close(); }
+}
+
 async function checkDraftRetries(space, owner, reader) {
   const editor = { ...owner, origin, userId: owner.user.id };
   const writes = [];
@@ -176,6 +223,7 @@ async function run() {
   await request(owner, prefix + '/settings', { settings: { surfaces: { paths: true } } }, 'PATCH');
   await request(owner, prefix + '/invite', { email: reader.user.email, role: 'viewer' });
   await checkUploads(prefix, owner, reader);
+  await checkPrivateNotes(space, owner, reader);
   await checkDraftRetries(space.id, owner, reader);
   const doc = await request(owner, '/v1' + prefix + '/documents', { title: 'Cart choice', markdown: 'Check the cart.' });
   const { path } = await request(owner, prefix + '/paths', { title: 'Returns', items: [{ pageId: doc.id }] });
@@ -228,6 +276,23 @@ async function run() {
   assert.ok(!data.form && !data.feedback);
   assert.equal(JSON.stringify(data).includes('Which cart'), false);
   console.log('PASS Explicit online acknowledgement. Paired read excludes questions and feedback.');
+  const [available]=(await request(reader,tasks)).tasks;
+  const check=await mobile.openCheck(learner,space.id,available);
+  await assert.rejects(mobile.openCheck(paired,space.id,available));
+  const draft={stage:'immediate',draft:{version:0,choices:[0]}};
+  assert.equal((await mobile.saveChoices(learner,space.id,check,draft)).draft.version,1);
+  const resumed=await mobile.openCheck(learner,space.id,available);
+  assert.deepEqual(resumed.form.draft,{version:1,choices:[0]});
+  assert(!JSON.stringify(await request(paired,detail)).includes('choices'));
+  await assert.rejects(mobile.saveChoices({...learner,userId:randomUUID()},space.id,resumed,draft));
+  await assert.rejects(mobile.saveChoices(learner,randomUUID(),resumed,draft));
+  const answer={stage:'immediate',answers:[0],draftVersion:1};
+  const feedback=await mobile.submitChoices(learner,space.id,resumed,answer);
+  assert.equal(feedback.items[0].correct,true);
+  assert.deepEqual(await mobile.submitChoices(learner,space.id,resumed,answer),feedback);
+  await assert.rejects(mobile.submitChoices(paired,space.id,resumed,answer));
+  await assert.rejects(mobile.submitChoices(learner,space.id,resumed,{...answer,answers:[1]}),{status:409});
+  console.log('PASS Personal decision draft resumed and submitted once. Paired phone and changed identity denied.');
   const replacement = await assign('Select cart B for this return.');
   await assert.rejects(intelligence.citedPage(call, cited), { status: 409 });
   const updated = await search();

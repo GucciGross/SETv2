@@ -36,6 +36,7 @@ const titles: Record<string, string> = {
   notebooks: 'Notebooks', inbox: 'Inbox', tasks: 'My Tasks', paths: 'Learning Paths',
   settings: 'Settings', coding: 'Coding', research: 'Deep Research', activity: 'Activity',
   h5p: 'H5P Studio', models: '3D & CAD', terminal: 'Terminal', canvas: 'Canvas',
+  notes: 'Notes', work: 'Work', memory: 'Memory',
   library: 'Library', docs: 'Help', captures: 'Captures', skills: 'Skills',
   study: 'Study', paper: 'Paper',
 };

@@ -30,7 +30,8 @@ type Grant = Parameters<typeof allowed>[0];
 
 // An installation can have both transports. At least one credential must be
 // sufficient on its own. Never combine two partial grants to offer a handoff.
-export async function handoffAgents(spaceId: string, id?: string) {
+export async function handoffAgents(spaceId: string, id?: string, issues = false) {
+  const required = issues ? [...assignmentTools, 'list_issues', 'read_issue', 'submit_issue'] : assignmentTools;
   const rows = await q<Grant & {
     id: string; sponsor: string; name: string; scopes: string[]; api: boolean;
   }>(`SELECT a.id, a.user_id AS sponsor, coalesce(a.label, cl.client_name,
@@ -47,10 +48,13 @@ export async function handoffAgents(spaceId: string, id?: string) {
       LEFT JOIN mcp_clients cl ON cl.client_id=a.client_id
       WHERE a.space_id=$1 AND ($2::uuid IS NULL OR a.id=$2) AND a.revoked_at IS NULL
         AND a.policy='granted' AND a.client_id<>'set-background' AND m.role IN ('owner','editor')
-      ORDER BY name,a.installed_at,a.id`, [spaceId, id ?? null, assignmentTools]);
+      ORDER BY name,a.installed_at,a.id`, [spaceId, id ?? null, required]);
   return rows.flatMap(row => {
+    if (issues && (!allowed(row,'read_issue',true) || !allowed(row,'list_issues',true) ||
+      !allowed(row,'submit_issue',false))) return [];
     const channels = [];
-    if (config.mcpEnabled && row.scopes.some(scope => acceptsMcpWork(row, scope))) channels.push('mcp');
+    if (config.mcpEnabled && row.scopes.some(scope => acceptsMcpWork(row, scope) &&
+        (!issues || scope.split(' ').includes('mcp:write')))) channels.push('mcp');
     if (row.api && permitsHandoff(row)) channels.push('api');
     return channels.length ? [{ id: row.id, sponsor: row.sponsor, name: row.name, policy: row.policy, channels }] : [];
   });

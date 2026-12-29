@@ -1,5 +1,19 @@
 import { marked } from 'marked';
 
+// A pasted address can become a clickable link. Never fetch it for a preview.
+export function safeLinkAddress(value:unknown):string|undefined {
+  if(typeof value!=='string'||!value||value.length>4096||/[\s\\\u0000-\u001f\u007f]/.test(value)) return;
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      const u=new URL(value);
+      if (!u.username && !u.password) return value;
+    } catch { /* incomplete address */ }
+    return;
+  }
+  if (/^(?:mailto:|tel:|#|\/(?!\/)|\.{1,2}\/)/i.test(value) && !/%0[ad]/i.test(value)) return value;
+  if (/^[a-z0-9_-][^:&]*$/i.test(value)) return value;
+}
+
 /** TipTap-style block doc JSON used across SET. */
 export interface TNode {
   type: string;
@@ -64,7 +78,8 @@ function markedInlineToNodes(raw: string): TNode[] {
         marks: [{ type: 'wikiLink', attrs: { target: target.trim() } }],
       });
     } else if (tok.startsWith('![')) {
-      const mm = tok.match(/^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/)!;
+      const mm = tok.match(/^!\[([^\]]*)\]\(([^)]+?)\s*(?:\s+"[^"]*")?\)$/);
+      if (!mm) { out.push({ type: 'text', text: tok }); last = idx + tok.length; continue; }
       out.push({ type: 'image', attrs: { src: mm[2], alt: mm[1] || null, title: null } });
     } else if (tok.startsWith('[')) {
       const mm = tok.match(/^\[([^\]]+)\]\(([^)]+)\)$/)!;

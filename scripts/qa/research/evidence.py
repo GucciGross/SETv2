@@ -1,5 +1,6 @@
 """Labeled, local-only evidence and revocation trial for the isolated research stack."""
 from pathlib import Path
+from uuid import uuid4
 import sys
 
 from playwright.sync_api import sync_playwright, expect
@@ -111,10 +112,53 @@ def check(t):
     assert len(t.tool(agent,"get_research_citations",{"id":launched["id"]})["claims"]) == 6
     shared, published = finish(t.call(owner,space+"/research",{**args, "saveToNotebook":True})["run"])
     t.call(t.viewer,shared+"/citations")
+    page_id = published["report_page_id"]
+    links = "/pages/"+page_id+"/backlinks?references=1"
+    assert t.call(t.viewer,links)["trail"]["research"] == dict(
+        id=published["id"], sources=2, edited=False, changed=False)
+    report = t.tab("/page/"+page_id, actor=t.viewer)
+    reference = report.get_by_role("link", name="Research report · 2 sources")
+    expect(reference).to_be_visible()
+    expect(reference).to_have_attribute("href", "/app/space/"+t.id+shared)
+
+    def operation(name, args):
+        return t.call(owner, "/v1"+space+"/tools/"+name, {"arguments":args})["result"]
+
+    query = dict(sourceKind="page", sourceId=page_id)
+    observation = operation("observation_source",query)
+    ref = operation("find_issue_sources",{"sourceId":page_id})["sources"][0]["ref"]
+    receipt = operation("create_issue",dict(requestId=str(uuid4()),fields=dict(title="Check the parcel queue", sources=[ref])))
+    claim = dict(**query,scope="workspace",kind="observation",statement="Check the parcel desk.",topic="Parcel queue",
+                 evidence=observation["markdown"][:60].strip(),revision=observation["revision"],
+                 releaseId=None,requestId=str(uuid4()))
+    operation("retain_observation",claim)
+    assert len(operation("recall_observations",dict(scope="workspace",**query))["observations"])==1
+    assert t.tool(agent,"read_page",{"ref":page_id})["markdown"] == observation["markdown"]
+    t.capture(report,"research-shared-source")
+    report.close()
+    print("PASS  Shared report links to the original evidence reader. Private runs have no report page.")
     sql(f"""UPDATE sources SET text_content='Changed fixture' WHERE notebook_id='{published["notebook_id"]}'
         AND uri='https://fixture.invalid/manual.pdf'""")
+    assert not operation("recall_observations",dict(scope="workspace",**query))["observations"]
+    assert operation("read_issue",{"issueId":receipt["issueId"]})["sources"][0]["status"]=="unavailable"
+    assert not operation("find_issue_sources",{"sourceId":page_id})["sources"]
+    t.call(owner, "/v1"+space+"/tools/submit_issue",
+           {"arguments":dict(issueId=receipt["issueId"],version=1,requestId=str(uuid4()),
+                             summary="Finish sorting.",evidence=[ref])},status=409)
+    # The explicit-ID reader preserves labeled history. The operational
+    # lookup by title must no longer find it.
+    assert t.tool(agent,"read_page",{"ref":page_id})["superseded"]
+    t.tool(agent,"read_page",{"ref":observation["title"]},denied=True)
+    assert t.call(t.viewer,"/pages/"+page_id)["page"]["superseded"]
+    print("PASS  Changed report withheld from agent guidance, recall, issue sources and submission")
     stale = t.call(owner,shared)["run"]
     assert stale["changed"] and "green tray" not in str(stale)
+    assert t.call(t.viewer,links)["trail"]["research"]["changed"]
+    report = t.tab("/page/"+page_id, actor=t.viewer)
+    expect(report.get_by_text("Source changed or removed")).to_be_visible()
+    report.get_by_role("link",name="Research report",exact=False).click()
+    expect(report.get_by_text("A source changed or was removed.",exact=False)).to_be_visible()
+    report.close()
     t.call(owner,shared+"/citations",status=409)
     t.call(owner,shared+"/deck",{"kind":"flashcards"},502)
     t.call(owner,shared+"/simplify",{},400)

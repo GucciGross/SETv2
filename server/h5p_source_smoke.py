@@ -76,6 +76,8 @@ def run():
             tab.goto(root + '/' + kind + '/' + item['id'])
             if kind == 'notebook':
                 button(tab, 'Interactive').press('Enter')
+            else:
+                button(tab, 'Add activity').press('Enter')
             button(tab, 'Make recall cards').press('Enter')
             form = tab.get_by_role('form', name='Make recall cards')
             expect(form.get_by_label('Answer 1')).to_have_value('The blue tray.', timeout=15000)
@@ -129,7 +131,11 @@ def run():
                 button(native, 'Save draft').first.press('Enter')
             assert saved.value.status == 200 and saved.value.json()['activity']['draftRevision'] == 2
             tab.reload()
-            expect(tab.get_by_label('Card source')).to_contain_text(ref['revision'][:12])
+            button(tab, 'Review source').press('Enter')
+            details = tab.get_by_role('dialog', name='Card source')
+            details.get_by_text('Source revision', exact=True).press('Enter')
+            expect(details.get_by_text(ref['revision'], exact=True)).to_be_visible()
+            button(details, 'Close source review').press('Enter')
             assert 'green returns tray' in call(author, url + '/export')['dialogs'][0]['answer']
             if kind == 'notebook':
                 assert call(author, url + '/export')['dialogs'][0]['image']['path'].endswith('.png')

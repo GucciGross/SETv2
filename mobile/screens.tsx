@@ -8,6 +8,7 @@ import { demoOrigin, go } from './demo';
 import { cached } from './offline';
 import { LearningHome } from './LearningHome';
 import { PageReader } from './PageReader';
+import { PrivateNotes } from './PrivateNotes';
 import { matchesTitle, pageList, type PageSummary } from './reading';
 import { PushSettings } from './device';
 import { Workspaces } from './Workspaces';
@@ -100,7 +101,7 @@ export function Library({ home = false }: { home?: boolean }) {
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[s.column, { paddingTop: 16, paddingBottom: 64 }]}
         ListHeaderComponent={<View>
-          <Header title="Library" workspace={space.name} />
+          <Header title="Library" workspace={space.name}><PrivateNotes /></Header>
           <View style={[s.field, s.bar, { paddingVertical: 0, paddingRight: 0, gap: 10 }]}>
             <Icon name="magnifyingglass" color={s.note.color} />
             <TextInput style={[s.body, { flex: 1, paddingHorizontal: 0, minHeight: 48 }]}

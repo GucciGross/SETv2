@@ -1,6 +1,6 @@
 # Connect your memory
 
-Open **Connections → Sources** or **Pages → Memory**. Each connection belongs to one account in one workspace. Owners, editors and members with **Connect memory** permission can add sources. Other members can read notes shared with them.
+Open **Notes → Synced notes**, **Connections → Sources** or **Pages → Tools → Synced notes**. Each connection belongs to one account in one workspace. Owners, editors and members with **Connect memory** permission can add sources. Other members can read notes shared with them.
 
 ## Connect without installing a SET add-on
 
@@ -26,7 +26,7 @@ Under **Connect a source**, choose a source, give it a name and select a sync me
 | Obsidian, Miyo or Markdown on Windows | Select **Windows**, download SET Memory, open it, paste the pairing code, approve startup and choose a folder. Verify the destination before accepting. | A notification-area app starts at Windows sign-in. It syncs while the account is signed in, even with the browser closed. |
 | Local folder in a supported desktop browser | Select **This browser**, choose the folder and allow read and write access. Choose persistent access if offered. | The browser checks while SET is open under your account and catches up when you return. Use **Renew folder access** if prompted. Clearing site data removes remembered folders. |
 
-Check **Memory** for the last completed pass and issues. Allow about a minute between Relay, Dropbox or browser extension checks, or 30 seconds for other methods, plus processing time. After a failed server check, allow three minutes for a retry. Sleeping devices, suspended tabs and offline systems catch up when available. A lost connection can require reauthorization. No command-line process is required.
+Check **Synced notes** for the last completed pass and issues. Allow about a minute between Relay, Dropbox or browser extension checks, or 30 seconds for other methods, plus processing time. After a failed server check, allow three minutes for a retry. Sleeping devices, suspended tabs and offline systems catch up when available. A lost connection can require reauthorization. No command-line process is required.
 
 Use one connection per source. If Obsidian and Miyo use the same files, connect the folder only once. Use a dedicated folder you have permission to share. Keep secrets, configuration and personal material you do not want on the SET server outside it. The first pass creates a separate note for each source file. Files added later are picked up automatically. Previous ZIP imports and ordinary shared pages remain separate and retain their existing visibility.
 

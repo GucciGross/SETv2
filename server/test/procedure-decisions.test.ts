@@ -56,7 +56,7 @@ test('a human learner commits one decision per release and window, including on 
     sql('005_team') +
     sql('110_path_editions') + sql('114_edition_assignments') + sql('125_mobile') +
     sql('135_member_lifecycle') + sql('137_procedure_releases') + sql('139_procedure_decisions') +
-    sql('140_procedure_followups') + sql('145_procedure_lessons') + sql('146_procedure_study_decks'));
+    sql('140_procedure_followups') + sql('145_procedure_lessons') + sql('146_procedure_study_decks') + sql('192_decision_drafts'));
   const query = (text: string, args?: unknown[]) => db.query(text, args);
   const client = { query, release() {} };
   t.mock.method(pool, 'query', query);
@@ -111,7 +111,17 @@ test('a human learner commits one decision per release and window, including on 
   assert.doesNotMatch(JSON.stringify(started), /markdown|answerIndex|explanation|Missing scan/);
   await request(now, delayed, 409);
   await request(now, { ...answer, answers: [2] }, 409);
-  const firstResult = await request(now, answer);
+  const edit = { stage: 'immediate', draft: { version: 0, choices: [1] } };
+  const draft = { version: 1, choices: [1] };
+  await request(now, edit, 404, peer);
+  assert.deepEqual(await request(now, edit), { draft });
+  assert.deepEqual(await request(now, edit), { draft });
+  assert.deepEqual((await request(now)).task.form.draft, draft);
+  assert.equal((await request(now + '/report', undefined, 200, owner)).report.checks[0].completed, 0);
+  await request(now, { stage: 'immediate', draft: { version: 0, choices: [0] } }, 409);
+  await request(now, { ...answer, draftVersion: 0 }, 409);
+  const firstResult = await request(now, { ...answer, draftVersion: 1 });
+  assert.equal((await query('SELECT 1 FROM procedure_drafts')).rows.length, 0);
   assert.equal(firstResult.task.checks[0].correct, 0);
   assert.equal(firstResult.task.feedback.items[0].action, 'Cart B');
   assert.deepEqual(await request(now, answer), firstResult);

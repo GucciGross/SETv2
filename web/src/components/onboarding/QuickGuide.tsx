@@ -1,9 +1,10 @@
-import { BookOpen, Bot, Check, ChevronRight, Compass, Files, KeyRound, Plug, Settings2, X } from 'lucide-react';
+import { BookOpen, Bot, Check, ChevronRight, Compass, Files, KeyRound, Plug, NotebookPen, Settings2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, type Space, type User } from '../../stores/app';
 import { activeBot } from '../../lib/botLooks';
 import { rememberWorkspace, savedWorkspace } from '../../lib/workspaceNavigation';
+import { chooseSurface } from '../../lib/surfaces';
 import { guideGoals, type GuideGoal } from '../../lib/guideGoals';
 import GuideMark from './GuideMark';
 import { BotButton, customizeBot } from '../BotCustomizer';
@@ -77,10 +78,19 @@ export default function QuickGuide({ user, space, guided, setGuided, onSetup, on
       {storageError && <p className="mt-2 text-sm text-set-warn" role="alert">This browser couldn’t save your choice.</p>}
     </div>
 
-    <div className="mb-1 mt-3 flex flex-wrap items-center gap-1.5 sm:mb-3 sm:mt-4 sm:gap-3">
-      <button type="button" className="set-btn-primary inline-flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap px-2"
-        onClick={() => onFinish('tour')}><Compass size={18} aria-hidden /> {first ? 'Take the tour' : 'Replay tour'}</button>
-      <button type="button" className="set-btn-ghost min-h-11 px-2" onClick={() => onFinish()}>{first ? 'Skip for now' : 'Close'}</button>
+    <div className="set-guide-start mb-1 mt-3 flex flex-wrap items-center gap-2 sm:mb-3 sm:mt-4 sm:gap-3">
+      {(space.role === 'owner' || space.role === 'editor' || space.permissions?.includes('drafts')) &&
+        <button type="button" className="set-btn-primary inline-flex min-h-11 w-full items-center justify-center gap-2 px-2"
+          aria-label="Write a private note" onClick={() => { chooseSurface(user.id, space.id, 'notes'); onFinish('/notes/new'); }}>
+          <NotebookPen size={18} aria-hidden /><span><span className="set-guide-long">Write a </span>private note</span>
+        </button>}
+      <button type="button" className="set-btn inline-flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap px-2"
+        aria-label={first ? 'Take the tour' : 'Replay tour'} onClick={() => onFinish('tour')}>
+        <Compass size={18} aria-hidden /><span><span className="set-guide-long">{first ? 'Take the ' : 'Replay '}</span>tour</span>
+      </button>
+      <button type="button" className="set-btn-ghost min-h-11 px-2" aria-label={first ? 'Skip for now' : 'Close'} onClick={() => onFinish()}>
+        {first ? <>Skip<span className="set-guide-long"> for now</span></> : 'Close'}
+      </button>
     </div>
     <div className="mb-1 flex flex-wrap items-center justify-between gap-x-3">
       <h3 className="text-base font-semibold">Choose a goal</h3>

@@ -11,7 +11,7 @@ import multipart from '@fastify/multipart';
 if (process.env.SET_DISPOSABLE_TEST !== '1' || new URL(process.env.DATABASE_URL).hostname !== 'db' ||
     process.env.SET_ATTACHMENT_STORAGE_FILE !== '/tmp/fixture-store.json') throw Error('Disposable runner required');
 const stage = process.argv[2];
-const { sample, objects, accessKeyId, secretAccessKey } = JSON.parse(readFileSync(0, 'utf8'));
+const { sample, objects, accessKeyId, secretAccessKey, baselineColumns } = JSON.parse(readFileSync(0, 'utf8'));
 const region = 'us-east-1';
 const bucket = 'private-fixtures';
 const endpoint = 'http://127.0.0.1:9000';
@@ -324,13 +324,29 @@ async function inventory() {
       assert.deepEqual(groups[0].members.find(m => m.report), { userId: s.manager.id, learner: false, report: true, assign: false });
     }
   }
+  if (stage === 'seed') summary.columns = {};
+  if (stage === 'migrate') {
+    assert.equal((await one('SELECT count(*)::int n FROM files WHERE private_notes IS NOT NULL')).n, 0);
+    assert.equal((await one('SELECT count(*)::int n FROM pages WHERE cardinality(tags) <> 0')).n, 0);
+  }
   for (const table of tables) {
     operation = 'inventory ' + table;
-    // Compare fields present in schema 146 during the upgrade. The full
-    // snapshot, restore and restart checks include all new fields.
-    const value = stage === 'migrate' && table === 'pages' ? "to_jsonb(t)-'history_id'"
-      : stage === 'migrate' && table === 'files' ? "to_jsonb(t)-'series_id'" : 'to_jsonb(t)';
-    const { count, data } = await one(`SELECT count(*)::int AS count, jsonb_agg(${value} ORDER BY (${value})::text)::text AS data FROM ${table} t`);
+    // The baseline supplies its own column names. A removed column must
+    // fail the trial. All post-upgrade cuts compare the full current row.
+    const added = [];
+    if (stage === 'seed' || stage === 'migrate') {
+      const fields = (await q(`SELECT column_name FROM information_schema.columns
+        WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position`,[table])).map(f=>f.column_name);
+      assert(fields.length);
+      if (stage === 'seed') summary.columns[table] = fields;
+      else {
+        assert(baselineColumns[table].every(name=>fields.includes(name)));
+        added.push(...fields.filter(name=>!baselineColumns[table].includes(name)));
+      }
+    }
+    const { count, data } = await one(`SELECT count(*)::int AS count,
+      jsonb_agg(value ORDER BY value::text)::text AS data
+      FROM (SELECT to_jsonb(t)-$1::text[] AS value FROM ${table} t) rows`,[added]);
     assert(count > 0);
     summary.rows += count;
     summary.inventory[table] = sha(data);

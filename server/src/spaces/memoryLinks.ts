@@ -131,7 +131,7 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
       `WITH changed AS (
         UPDATE memory_links SET managed=coalesce($4,managed),agents=coalesce($5,agents),
           audience=CASE WHEN $4 IS FALSE THEN 'owners' ELSE audience END
-        WHERE id=$1 AND space_id=$2 AND user_id=$3 RETURNING id
+        WHERE id=$1 AND space_id=$2 AND user_id=$3 AND mode<>'notes' RETURNING id
       ), cleared AS (DELETE FROM memory_grants WHERE link_id IN (SELECT id FROM changed) AND NOT $4)
       SELECT id FROM changed`,
       [id, spaceId, req.user!.id, parsed.data.managed, parsed.data.agents],
@@ -185,7 +185,7 @@ export async function memoryLinkRoutes(app: FastifyInstance) {
     if (!(await requireSpace(req, reply, spaceId))) return;
     if (!uuid.safeParse(id).success) return invalid(reply);
     const removed = await one(
-      'DELETE FROM memory_links WHERE id=$1 AND space_id=$2 AND user_id=$3 RETURNING id',
+      "DELETE FROM memory_links WHERE id=$1 AND space_id=$2 AND user_id=$3 AND mode<>'notes' RETURNING id",
       [id, spaceId, req.user!.id],
     );
     return removed ? { ok: true } : missing(reply);

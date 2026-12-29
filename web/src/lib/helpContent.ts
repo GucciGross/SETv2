@@ -9,7 +9,10 @@ SET keeps pages, source documents and training in workspaces. Choose your team�
 | I want to | Start in |
 | --- | --- |
 | Resume a lesson | **Home** or **My Tasks** |
-| Write a guide | **Pages → New page** |
+| Write just for myself | **Notes → New note** |
+| Share a guide with workspace members | **SET → Pages → New page** |
+| Sketch with my team | **Canvas** |
+| Assign work or review a result | **Work** |
 | Organize source files | **Notebooks** |
 | Turn a guide into practice | **H5P Studio** or **Learning Paths → Import training** |
 | Get a reply in Inbox | **Quick guide → Use the SET agent** |
@@ -17,7 +20,7 @@ SET keeps pages, source documents and training in workspaces. Choose your team�
 | Connect a script | **Quick guide → Set up an API key** |
 | Replay onboarding | **Quick guide → Replay tour** |
 
-Use **Ctrl+K** or **⌘ K** to find pages and commands. For optional tools, switch to **Studio**. Workspace permissions determine what you can open.
+Use **Ctrl+K** or **⌘ K** to find pages and commands. In selected text, the shortcut opens a link editor. Inside **SET**, switch to **Studio** for more tools. Workspace permissions determine what you can open.
 `,
   },
   {
@@ -465,6 +468,8 @@ The **Graph** shows links between pages. Enter a title in **Search the map**. Pr
 
 Choose **Open page** to read the document. For a connected page, choose **Show only nearby pages** to focus on its links. **Reset layout** unpins all pages.
 
+**Links to** shows where a page points. **Backlinks** shows which pages point here. A suggested connection can help you find a related topic. Check the source before you rely on it.
+
 To arrange pages on a board, enable **Canvas** under **Settings → Work surfaces**.
 `,
   },
@@ -472,6 +477,26 @@ To arrange pages on a board, enable **Canvas** under **Settings → Work surface
     id: 'surfaces',
     title: 'Work surfaces',
     md: `
+### Write a private note
+
+Choose **Notes → New note**. Enter a title and press Enter to write. Wait for **Saved** before switching devices. Choose **Note actions → Organize note** to file it, add tags or make it a template. Type \`[[\` to link another note. Open **Links and backlinks** to follow a connection.
+
+Workspace members can read shared pages. Your private notes stay in your account. **Agent access** lets you give a connection access to a specific note. Moving the note to Trash removes that access.
+
+Use **Import → Review files** for a Markdown vault or a Notion Markdown and CSV export. Check skipped files, duplicate names and missing links before you import. **Synced notes** manages ongoing connections to external folders. **Export notes** downloads a ZIP.
+
+### Keep a record
+
+Choose **Save to memory** on a saved note or page. Select the passage that supports the statement. Check the audience before you save. In **Memory**, open a record to see its source and history. **Correct memory** adds a revision. A correction leaves the original source intact.
+
+### Draw or track work
+
+In **Canvas**, select an object and choose **Link to SET**. For a lesson illustration, save the board first. In the lesson editor, select **Media → From Canvas** and describe what the drawing shows. Later drawing changes leave the lesson image intact.
+
+In **Work**, the board and list show the same issues. Link the source and assign the issue. Open the issue to see changes, discuss the work and review a result. Accepting a result leaves publication and lesson completion to their own workflows.
+
+### Choose workspace tools
+
 Open **Settings → Work surfaces** to see which tools your workspace uses. A workspace owner or delegated manager can change availability.
 
 | Surface | What it adds |
@@ -481,7 +506,7 @@ Open **Settings → Work surfaces** to see which tools your workspace uses. A wo
 | **Learning Paths** | Turn documents or existing pages into lessons, assign them and schedule recall practice |
 | **3D & CAD** | View GLB/GLTF, STL, OBJ, URDF and STEP models. Inspect parts and link them to pages. |
 | **Library** | Browse public datasets and import files into the workspace. |
-| **Canvas** | Arrange linked pages on a board (experimental) |
+| **Canvas** | Draw and connect pages, issues and activities on a shared board |
 
 A disabled work surface is also unavailable through the API.
 

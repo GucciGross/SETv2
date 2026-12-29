@@ -39,6 +39,7 @@ export interface UpdatePlan {
 }
 
 export interface ImpactPreview {
+  connections?: import('../components/Connections').Connections;
   lessons?: LessonReview[];
   study?: {
     kind: StudyKind;

@@ -2,7 +2,9 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { config } from '../config.js';
 
-export interface SetEvent { spaceId: string; type: string; payload: any }
+export interface SetEvent { spaceId: string; type: string; payload: any; recipient?: string }
+const memberChannel = (space: string, member: string) => 'member:' + space + ':' + member;
+const channel = (ev: SetEvent) => ev.recipient ? memberChannel(ev.spaceId, ev.recipient) : ev.spaceId;
 class Bus {
   private local = new EventEmitter();
   private pub: any = null;
@@ -24,7 +26,7 @@ class Bus {
       this.sub.on('message', (_ch: string, raw: string) => {
         try {
           const ev = JSON.parse(raw) as SetEvent & { origin?: string };
-          if (ev.origin !== this.instance) this.local.emit(ev.spaceId, ev);
+          if (ev.origin !== this.instance) this.local.emit(channel(ev), ev);
         } catch { /* ignore malformed */ }
       });
       console.log('[bus] redis pub/sub connected');
@@ -41,12 +43,16 @@ class Bus {
   }
   close() { this.pub?.disconnect(); this.sub?.disconnect(); this.local.removeAllListeners(); }
   publish(ev: SetEvent) {
-    this.local.emit(ev.spaceId, ev);
+    this.local.emit(channel(ev), ev);
     if (this.pub) this.pub.publish('set:events', JSON.stringify({ ...ev, origin: this.instance })).catch(() => {});
   }
-  subscribe(spaceId: string, fn: (ev: SetEvent) => void): () => void {
+  subscribe(spaceId: string, fn: (ev: SetEvent) => void, member?: string): () => void {
     this.local.on(spaceId, fn);
-    return () => this.local.off(spaceId, fn);
+    if (member) this.local.on(memberChannel(spaceId, member), fn);
+    return () => {
+      this.local.off(spaceId, fn);
+      if (member) this.local.off(memberChannel(spaceId, member), fn);
+    };
   }
 }
 export const bus = new Bus();

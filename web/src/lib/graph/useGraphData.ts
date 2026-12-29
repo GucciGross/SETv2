@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { useApp } from '../../stores/app';
 import { detectCliques, type CliqueResult } from './cliques';
 import type { GraphData, GraphNode } from './types';
@@ -16,13 +16,18 @@ export function useGraphData(spaceId: string | undefined) {
   const [tick, setTick] = useState(0);
   const pages = useApp((s) => s.pages);
   const debounce = useRef<number | undefined>(undefined);
+  const request = useRef<AbortController>();
 
   const load = useCallback(async () => {
     if (!spaceId) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current=controller;
     try {
       const r = await api.get<{ nodes: GraphNode[]; edges: { source: string; target: string }[] }>(
-        `/spaces/${spaceId}/graph`
+        `/spaces/${spaceId}/graph`,controller.signal
       );
+      if(controller.signal.aborted) return;
       const deg: Record<string, number> = {};
       for (const e of r.edges) {
         deg[e.source] = (deg[e.source] ?? 0) + 1;
@@ -32,9 +37,11 @@ export function useGraphData(spaceId: string | undefined) {
       setData({ nodes: r.nodes, edges: r.edges });
       setError(null);
     } catch (err) {
+      if(controller.signal.aborted) return;
+      if(err instanceof ApiError && [401,403,404].includes(err.status)) setData(null);
       setError(err instanceof Error ? err.message : 'Failed to load graph');
     } finally {
-      setLoading(false);
+      if(!controller.signal.aborted) setLoading(false);
     }
   }, [spaceId]);
 
@@ -42,6 +49,7 @@ export function useGraphData(spaceId: string | undefined) {
   useEffect(() => {
     setLoading(true);
     load();
+    return ()=>request.current?.abort();
   }, [load, tick]);
 
   // stay in sync with page create/delete/remote edits (debounced)

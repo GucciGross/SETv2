@@ -60,21 +60,21 @@ export default function MemoryLinks(props: Props) {
     }
   };
   const room = user && (
-    <Room key={user.id + props.spaceId + (id ?? '')} {...props} account={user.id} initial={id} close={close} />
+    <SyncedNotes key={user.id + props.spaceId + (id ?? '')} {...props} account={user.id} initial={id} close={close} />
   );
   if (props.inline) return room;
   return (
     <>
       <button className={action} aria-haspopup="dialog" onClick={() => setOpen(true)}>
         <ArrowLeftRight size={16} aria-hidden />
-        Memory
+        Synced notes
       </button>
       {(open || id) && createPortal(room, document.body)}
     </>
   );
 }
 
-function Room({
+export function SyncedNotes({
   spaceId,
   canEdit,
   account,
@@ -245,7 +245,7 @@ function Room({
         )}
         <h2 id="memory-heading" ref={heading} tabIndex={-1}
           className={inline ? 'mr-auto text-lg font-semibold' : 'set-display mr-auto text-2xl'}>
-          {mode === 'list' ? (inline ? 'Synced notes' : 'Memory')
+          {mode === 'list' ? 'Synced notes'
             : { add: 'Connect a source', pair: 'Pair a device', notes: 'Notes', note: 'Note', access: 'Manage access' }[mode]}
         </h2>
         {!inline && <button className="set-btn-ghost min-h-11" aria-label="Close" onClick={close}>

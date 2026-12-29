@@ -21,7 +21,7 @@ import { changeWatch, checkWatch, watchAccessSql, watchChange } from '../operati
 import { canWatch, requestedWatch, watchPlan } from '../operations/watch-plan.js';
 import { earlierUnread, filters, listAssignments, mailboxFrom, mailboxWhere, markAssignment, markEarlierUpdates, summaryColumns, watchPin } from '../operations/assignment-mailbox.js';
 import {opsUri,opsStamp} from '../operations/alerts.js';
-import {subscribeRoutes,subscribe,stamp,knowledgeUri} from './subscriptions.js';
+import {subscribeRoutes,subscribe,stamp,knowledgeUri,surfaceUri,surfaceStamp} from './subscriptions.js';
 import { z } from 'zod';
 import { mcpActor, remoteMcp } from './actor.js';
 import { readGuidance } from '../intelligence/guidance.js';
@@ -166,6 +166,7 @@ function permitsRead(row: Pick<Connection, 'policy' | 'allowed_tools' | 'review_
 }
 
 const resources = [
+  {tool:'sync_surface_changes',uri:surfaceUri,name:'Work surface changes',description:'Subscribe and resume sync_surface_changes with the cursor for each authorized stream.',mimeType:'application/json'},
   {tool:'get_agent_updates',uri:opsUri,name:'Agent inbox and alerts',description:'Subscribe and call get_agent_updates on change.',mimeType:'application/json'},
   {tool:'search_intelligence',uri:knowledgeUri,name:'Knowledge updates',description:'Subscribe for invalidation and reread authorized pages and collections on update.',mimeType:'application/json'},
   { tool: 'list_my_tasks', uri: 'set://mytasks', name: 'My tasks', description: 'Course assignments, practice and open checkboxes. Open procedure updates personally in My Tasks.', mimeType: 'application/json' },
@@ -288,6 +289,11 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
     }
     case 'resources/subscribe':
     case 'resources/unsubscribe':
+      if (params?.uri===surfaceUri && canRun(auth,'sync_surface_changes')) {
+        await q(method==='resources/subscribe'?'INSERT INTO surface_subscriptions(token_id) VALUES($1) ON CONFLICT DO NOTHING':
+          'DELETE FROM surface_subscriptions WHERE token_id=$1',[auth.tokenId]);
+        return {jsonrpc:'2.0',id,result:{}};
+      }
       if(params?.uri===opsUri && allowed(auth,'get_agent_updates',true) && scopeIncludes(auth.scope,'mcp:read')){
         await q(method==='resources/subscribe'?'INSERT INTO operations_subscriptions VALUES($1) ON CONFLICT DO NOTHING':'DELETE FROM operations_subscriptions WHERE token_id=$1',[auth.tokenId]);
         return {jsonrpc:'2.0',id,result:{}};
@@ -307,6 +313,10 @@ async function handleRpc(req: FastifyRequest, reply: FastifyReply, message: any,
       const uri = String(params?.uri ?? '');
       const needed = resources.find(r => r.uri === uri)?.tool ?? 'read_page';
       if (!canRun(auth, needed)) return rpcError(id, -32002, 'Resource unavailable');
+      if (uri===surfaceUri) {
+        const revision=await surfaceStamp(auth.spaceId,auth.userId,auth.agentId,auth);
+        return {jsonrpc:'2.0',id,result:{contents:[{uri,mimeType:'application/json',text:JSON.stringify({revision})}]}};
+      }
       if(uri===opsUri){
         const revision=await opsStamp(auth.spaceId,auth.userId,auth.agentId);
         return {jsonrpc:'2.0',id,result:{contents:[{uri,mimeType:'application/json',text:JSON.stringify({revision})}]}};
@@ -1294,6 +1304,6 @@ export async function mcpRoutes(app: FastifyInstance) {
           ? { ...tool, scopeOptions: [['mcp:read', 'mcp:reply'], ['mcp:read', 'mcp:write']] }
           : tool),
     prompts: [...starters.map(task => task.name), workPrompt.name, 'set/daily-brief', 'set/research-brief', 'set/page-outline'],
-    resources: [opsUri,knowledgeUri, 'set://pages', 'set://pages/{id}', 'set://mytasks'],
+    resources: [opsUri,knowledgeUri,surfaceUri, 'set://pages', 'set://pages/{id}', 'set://mytasks'],
   }));
 }

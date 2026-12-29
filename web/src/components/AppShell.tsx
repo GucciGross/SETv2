@@ -1,9 +1,9 @@
-import { Layers, Plug, Inbox } from 'lucide-react';
+import { BookMarked, Layers, Plug, Inbox, ArrowLeft } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useNavigate, useParams, Link, useLocation } from 'react-router-dom';
 import {
   FilePlus, CalendarDays, Network, Database, BookOpen, Boxes, Route, Settings, Plus,
-  LogOut, ChevronRight, ChevronDown, MoreHorizontal, Import, PenLine,
+  LogOut, ChevronRight, ChevronDown, MoreHorizontal, Import,
   Code2, SquareTerminal, LibraryBig, Database as DatabaseIcon, Menu, X, ListTodo, Activity as ActivityIcon,
   PanelLeftOpen, PanelLeftClose, ChevronsUpDown, FileText, LayoutDashboard, Telescope,
   Mic, MessageCircle, Zap, Compass,
@@ -26,6 +26,8 @@ import { SetCopilotProvider, useSetScreenContext } from '../lib/copilot';
 import SetMark, { SetWordmark } from './SetMark';
 import { useControlHints } from './useControlHints';
 import { drawerWidth as DRAWER_W, drawerPosition, rememberWorkspace, workspaceSection, workspaceTitle } from '../lib/workspaceNavigation';
+import SurfaceSwitch, { SidebarSlot } from './SurfaceSwitch';
+import { rememberVisit, startSurface, surfaceFor } from '../lib/surfaces';
 import './workspaceShell.css';
 import WelcomeModal from './onboarding/WelcomeModal';
 import { openGuide } from './onboarding/QuickGuide';
@@ -38,6 +40,7 @@ import { openSetCopilot } from '../lib/copilotLauncher';
 import { installViewport } from '../lib/viewport';
 import AIConnectionButton from './copilot/AIConnectionButton';
 import Notifications from './Notifications';
+import { requestedAssignment } from '../lib/procedureSchedule';
 import GuideSteps from './onboarding/GuideSteps';
 import CommandPalette from './CommandPalette';
 import WorkspaceSearch from './WorkspaceSearch';
@@ -282,6 +285,22 @@ export function AppShellInner() {
   const canWritePages = canEdit || (searchSpaceId === currentSpaceId && !!currentSpace?.permissions?.includes('pages'));
   const canTrash = canEdit || (searchSpaceId === currentSpaceId && !!currentSpace?.permissions?.includes('trash'));
   const simple = shellMode === 'simple';
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const subPath = location.pathname.replace(/^\/app\/space\/[^/]+\/?/, '');
+  const surface = surfaceFor(subPath);
+  const notes = surface === 'notes';
+  const focused = surface !== 'set';
+  const assignment = subPath === 'tasks' && surfaces.paths && !!requestedAssignment(location.search);
+  const privateView = notes || subPath === 'memory' || assignment;
+  const switcher = user && currentSpace && <SurfaceSwitch user={user.id} space={currentSpace.id} current={surface}
+    canvas={surfaces.canvas} manage={role === 'owner' || !!currentSpace.permissions?.includes('surfaces')}
+    close={() => setMobileNav(false)} />;
+  const mobileSwitcher = <div className="set-mobile-surfaces" aria-hidden={mobileNav||undefined}>{switcher}</div>;
+  useEffect(() => {
+    if (spaceId && user && spaceId === currentSpaceId)
+      rememberVisit(user.id, spaceId, subPath, location.search + location.hash);
+    setMobileNav(false);
+  }, [user?.id, spaceId, currentSpaceId, subPath, location.search, location.hash]);
 
   // "?" anywhere (outside a text field) opens the keyboard cheat sheet;
   // Ctrl/Cmd+Shift+N opens quick capture from anywhere in the app
@@ -289,7 +308,9 @@ export function AppShellInner() {
     const onKey = (e: KeyboardEvent) => {
       if (canEdit && (e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
-        setCaptureOpen((o) => !o);
+        if (notes) window.dispatchEvent(new Event('set:new-note'));
+        else if (surface === 'work') window.dispatchEvent(new Event('set:new-issue'));
+        else setCaptureOpen((o) => !o);
         return;
       }
       if (e.key !== '?' || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -300,7 +321,7 @@ export function AppShellInner() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [canEdit]);
+  }, [canEdit, notes, surface]);
 
   useEffect(() => {
     if (spaceId && spaceId !== currentSpaceId) setCurrentSpace(spaceId);
@@ -310,9 +331,9 @@ export function AppShellInner() {
   // /app  /app/space/:id so route params are always defined
   useEffect(() => {
     if (location.pathname === '/app' && currentSpaceId) {
-      navigate(`/app/space/${currentSpaceId}`, { replace: true });
+      navigate(`/app/space/${currentSpaceId}` + (user ? startSurface(user.id, currentSpaceId) : ''), { replace: true });
     }
-  }, [location.pathname, currentSpaceId, navigate]);
+  }, [location.pathname, currentSpaceId, user?.id, navigate]);
 
   // Also refresh after changes made by Copilot or an MCP client.
   const loadMeta = useCallback(() => {
@@ -397,8 +418,6 @@ export function AppShellInner() {
   };
 
   const link = (sub: string) => `/app/space/${currentSpaceId}${sub}`;
-  const subPath = location.pathname.replace(/^\/app\/space\/[^/]+\/?/, '');
-
   const openCopilot = () => { setMobileNav(false); openSetCopilot(); };
 
   const mainRef = useRef<HTMLElement>(null);
@@ -577,6 +596,9 @@ export function AppShellInner() {
                 <Plus size={17} />
               </button>}
             </div>
+          </>}
+          {switcher}
+          {!railMode && !focused && <>
             <div role="group" aria-label="Interface mode" className="set-modes" data-tour="mode" data-mode={shellMode}>
               {(['simple', 'studio'] as const).map(mode => (
                 <button type="button" key={mode} aria-pressed={shellMode === mode} onClick={() => setShellMode(mode)}
@@ -592,6 +614,9 @@ export function AppShellInner() {
           </>}
         </div>
         <div className="set-sidebar-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {focused ? <div ref={setSlot} hidden={railMode} onClick={event => {
+            if ((event.target as HTMLElement).closest('a,button')) setMobileNav(false);
+          }} /> : <>
           {!railMode && searchSpaceId && (
             <WorkspaceSearch key={searchSpaceId} spaceId={searchSpaceId} onDismiss={() => setMobileNav(false)} />
           )}
@@ -602,6 +627,7 @@ export function AppShellInner() {
                 { icon: <LayoutDashboard size={17} />, label: 'Home', to: link(''), surface: null, exact: true },
                 { icon: <Inbox size={17} />, label: 'Inbox', to: link('/inbox'), surface: null },
                 { icon: <FileText size={17} />, label: 'Pages', to: link('/pages'), surface: null },
+                { icon: <BookMarked size={17} />, label: 'Memory', to: link('/memory'), surface: null },
                 { icon: <Plug size={17} />, label: 'Connections', to: link('/settings?tab=mcp'), surface: null },
                 { icon: <ListTodo size={17} />, label: 'My Tasks', to: link('/tasks'), surface: null },
                 { icon: <Route size={17} />, label: 'Learning Paths', to: link('/paths'), surface: 'paths' },
@@ -612,6 +638,7 @@ export function AppShellInner() {
                 { icon: <Inbox size={17} />, label: 'Inbox', to: link('/inbox'), surface: null },
                 { icon: <FileText size={17} />, label: 'Pages', to: link('/pages'), surface: null },
                 { icon: <ActivityIcon size={17} />, label: 'Activity', to: link('/activity'), surface: null },
+                { icon: <BookMarked size={17} />, label: 'Memory', to: link('/memory'), surface: null },
                 { icon: <Plug size={17} />, label: 'Connections', to: link('/settings?tab=mcp'), surface: null },
                 { icon: <BookOpen size={17} />, label: 'Notebooks', to: link('/notebooks'), surface: null },
                 { icon: <Layers size={17} />, label: 'H5P Studio', to: link('/h5p'), surface: null },
@@ -629,7 +656,6 @@ export function AppShellInner() {
                   { icon: <Route size={17} />, label: 'Learning Paths', to: link('/paths'), surface: 'paths' },
                   { icon: <Boxes size={17} />, label: '3D & CAD', to: link('/models'), surface: 'threeD' },
                   { icon: <LibraryBig size={17} />, label: 'Library', to: link('/library'), surface: 'library' },
-                  { icon: <PenLine size={17} />, label: 'Canvas', to: link('/canvas'), surface: 'canvas' },
                 ]},
               ] : []),
             ].map((group: any) => (
@@ -664,7 +690,7 @@ export function AppShellInner() {
               <Mic size={15} /> {!railMode && 'Record'}
             </button></>}
           </div>}
-          {simple && (
+          {simple && !privateView && (
             <button className="set-nav-link w-full" aria-label="Ask SET" data-hint={railMode ? '' : undefined}
               data-hint-side="right" onClick={openCopilot}>
               <MessageCircle size={17} /> {!railMode && 'Ask SET'}
@@ -727,6 +753,7 @@ export function AppShellInner() {
               {currentSpaceId && <PageTrash key={currentSpaceId} spaceId={currentSpaceId} canRestore={canTrash} rail={railMode}/>}
             </div>
           )}
+          </>}
         </div>
 
         <div className={railMode ? 'px-2 pb-2' : 'px-3 pb-2'} data-tour="guide">
@@ -769,26 +796,32 @@ export function AppShellInner() {
               {spaceName}
             </Link>
             <ChevronRight className="hidden shrink-0 text-set-dim md:block" size={14} aria-hidden />
-            <span className="truncate font-medium">{headerTitle}</span>
+            {assignment ? <Link to={link('/tasks')} aria-label="Back to My Tasks"
+              className="inline-flex min-h-11 min-w-0 items-center gap-1.5 font-medium hover:underline">
+              <ArrowLeft size={16} className="shrink-0" aria-hidden/><span className="truncate">My Tasks</span>
+            </Link> : subPath==='memory'?<><span className="hidden md:inline truncate font-medium">{headerTitle}</span>
+              <span className="md:hidden truncate font-medium">{spaceName}</span></>:<span className="truncate font-medium">{headerTitle}</span>}
           </div>
-          <button type="button" className="set-btn-ghost grid size-11 shrink-0 place-items-center p-0 md:hidden"
-            aria-label="Open Copilot" onClick={openCopilot}><MessageCircle size={19} /></button>
-          {searchSpaceId && <CommandPalette key={searchSpaceId} spaceId={searchSpaceId} />}
-          <div className="set-workspace-tools flex items-center gap-0.5 md:gap-1"><AIConnectionButton /><Notifications /></div>
+          {!privateView && <button type="button" className="set-btn-ghost grid size-11 shrink-0 place-items-center p-0 md:hidden"
+            aria-label="Open Copilot" onClick={openCopilot}><MessageCircle size={19} /></button>}
+          {!notes && searchSpaceId && <CommandPalette key={searchSpaceId} spaceId={searchSpaceId} />}
+          <div className="set-workspace-tools flex items-center gap-0.5 md:gap-1">{!privateView && <AIConnectionButton />}<Notifications /></div>
         </header>
-        {currentSpaceId && <PageListStatus key={currentSpaceId} spaceId={currentSpaceId}/>}
-        {user && currentSpace && currentSpace.id === currentSpaceId && <GuideSteps
+        {!focused && !assignment && currentSpaceId && <PageListStatus key={currentSpaceId} spaceId={currentSpaceId}/>}
+        {!focused && !assignment && user && currentSpace && currentSpace.id === currentSpaceId && <GuideSteps
           key={user.id + currentSpace.id} space={currentSpace} userId={user.id}/>}
         {/* A focusable wrapper takes focus from popover buttons on pointer down in WebKit. */}
         <span ref={contentStart} tabIndex={-1} className="sr-only peer">Workspace content</span>
         <div data-scroll-root className="flex-1 min-h-0 overflow-y-auto peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-set-accent peer-focus-visible:-outline-offset-2">
+          <SidebarSlot.Provider value={slot}>
           <Outlet context={{ notebooks: nbs, allNotebooks: notebooks, topics, databases,
             databaseCount: databases.data?.databases?.length, refresh: loadMeta }} />
+          </SidebarSlot.Provider>
         </div>
 
         {/* Phones use a single navigation row and open Copilot from the header. */}
-        <CopilotDock>
-        <nav className="set-copilot-taskbar" aria-label="Workspace navigation">
+        {assignment ? null : privateView ? mobileSwitcher : <CopilotDock>
+        {focused ? mobileSwitcher : <nav className="set-copilot-taskbar" aria-label="Workspace navigation">
           {([
             { icon: <LayoutDashboard size={19} />, label: 'Home', to: link(''), active: subPath === '' },
             ...(simple ? [
@@ -820,8 +853,8 @@ export function AppShellInner() {
               {t.label}
             </Link>
           ))}
-        </nav>
-        </CopilotDock>
+        </nav>}
+        </CopilotDock>}
       </main>
 
       {/* Non-blocking feedback (errors, confirmations) */}
@@ -863,7 +896,7 @@ export function AppShellInner() {
       )}
 
       {/* On-screen guide agent */}
-      <GuideFab editingBot={botOpen} />
+      {!privateView && <GuideFab editingBot={botOpen} />}
 
       {/* New workspace modal */}
       {newSpaceOpen && (

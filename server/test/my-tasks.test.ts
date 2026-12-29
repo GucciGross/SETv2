@@ -41,8 +41,17 @@ test('My Tasks reads use caller identity and expose revisions and learning avail
   const task = { pageId: 'a', pageTitle: 'Chapter', index: 1, text: 'Read notes', checked: false };
   const practice = { due: 2, upcoming: 1, nextDueAt: null };
   let pathsEnabled = true;
-  let planReads = 0;
+  let planReads = 0, issueReads = 0;
+  const issue = { id: crypto.randomUUID(), version: 2, state: 'active', title: 'Check the map', priority: 'normal', due: null };
   const query = t.mock.method(pool, 'query', (async (sql: string, params: unknown[]) => {
+    if (sql.includes('FROM workspace_issues')) {
+      assert.deepEqual(params, [spaceId, userId]);
+      assert.match(sql, /'assignee'->>'id'=\$2/);
+      assert.match(sql, /'assignee'->>'kind'='person'/);
+      assert.match(sql, /'state'<>'done'/);
+      issueReads++;
+      return { rows: pathsEnabled ? [issue] : [] };
+    }
     if (sql.includes('FROM workspace_plans')) {
       assert.deepEqual(params, [userId, spaceId]);
       planReads++;
@@ -93,11 +102,12 @@ test('My Tasks reads use caller identity and expose revisions and learning avail
   assert.equal((await app.inject({ url })).statusCode, 401);
   assert.equal((await app.inject({ url: `/spaces/${crypto.randomUUID()}/mytasks`, headers })).statusCode, 404);
   const result = await app.inject({ url, headers });
-  assert.deepEqual(result.json(), { practice, paths: [path], pathsEnabled: true, pinnedPlan: true, tasks: [{ ...task, revision: page.revision }], completedToday: 1 });
+  assert.deepEqual(result.json(), { practice, paths: [path], pathsEnabled: true, pinnedPlan: true, issues: [issue], tasks: [{ ...task, revision: page.revision }], completedToday: 1 });
   pathsEnabled = false;
   const disabled = await app.inject({ url, headers });
   assert.equal(disabled.json().pathsEnabled, false);
   assert.deepEqual(disabled.json().paths, []);
+  assert.equal('issues' in disabled.json(), false);
   pathsEnabled = true;
   assert.ok(query.mock.calls.some(call => String(call.arguments[0]).includes('md5(markdown) AS revision')));
 
@@ -112,6 +122,7 @@ test('My Tasks reads use caller identity and expose revisions and learning avail
     scope: 'mcp:read', result: { practice, paths: [{ ...path, done: '1', total: '3' }], tasks: [task] },
   });
   assert.equal(planReads, 2, 'MCP and Copilot do not read private plan settings');
+  assert.equal(issueReads, 2, 'An agent must use a separate Work grant to read assigned issues');
 });
 
 test('My Tasks keeps finished and blocked assignments separate from resumable voluntary work', async t => {

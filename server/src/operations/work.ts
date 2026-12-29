@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { notifyAgentUpdate } from '../team/agent-delivery.js';
 import { z } from 'zod';
 import { one, q } from '../db.js';
@@ -95,14 +96,15 @@ async function create(
   kind: string,
   recipient: string,
   agent: string | null,
-  due: string,
+  due: string | null,
   detail: z.infer<typeof target> | {
     instructions: string; sources: z.infer<typeof references>; searchIn?: z.infer<typeof searchIn>; draftOnPickup?: string; watchOnPickup?: string; pinOnPickup?: true;
     questionSources?: z.infer<typeof questionSources>; questionVersions?: Record<string, string>;
   },
+  existingTransaction?: PoolClient,
 ) {
   const fingerprint = hash({ a, creator: actor(c)?.id, kind });
-  return tx(async (db) => {
+  const insert = async (db: PoolClient) => {
     const {
       rows: [work],
     } = await db.query(
@@ -182,7 +184,19 @@ async function create(
     }
     await audit(db, c, kind + '_requested', work.id);
     return work;
-  });
+  };
+  return existingTransaction ? insert(existingTransaction) : tx(insert);
+}
+
+/** Issue assignment is a manual handoff. It never enables pickup, starts
+ * a watch, sends a card or grants an installation any new read rights. */
+export function issueHandoff(db: PoolClient, c: Ctx, issue: string, summary: string,
+  recipient: string, agent: string, due: string | null, requestId: string) {
+  if (actor(c) || !c.personal) fail('Assign an agent from a personal session.', 403);
+  return create(c, { requestId, summary }, 'handoff', recipient, agent, due, {
+    instructions: 'Read issue ' + issue + ' in Work. Accept the handoff and submit the result with submit_issue for human review.',
+    sources: [],
+  }, db);
 }
 export async function readWork(c: Ctx, workId: string) {
   const work = await one(

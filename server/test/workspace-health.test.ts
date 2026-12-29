@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import { pool } from '../src/db.js';
 import { signToken } from '../src/lib/tokens.js';
-import { workspaceHealthRoutes } from '../src/ops/workspaceHealth.js';
+import { freeSpaceBand, workspaceHealthRoutes } from '../src/ops/workspaceHealth.js';
+
+test('only a coarse lower bound leaves the data volume probe', () => {
+  const gib = 1073741824n;
+  assert.deepEqual([0n, gib-1n, gib, 4n*gib, 5n*gib, 23n*gib, 2000n*gib].map(freeSpaceBand),
+    [0, 0, 1, 1, 5, 20, 100]);
+});
 
 test('health requires a direct owner session and isolates probes without disclosing configuration', async t => {
   const user = crypto.randomUUID(), space = crypto.randomUUID();
@@ -51,6 +57,7 @@ test('health requires a direct owner session and isolates probes without disclos
   assert.equal(relay, 2);
   for (const response of [first, second]) {
     assert.doesNotMatch(response.body, /private|example\.invalid|bearer|api_key|base_url/i);
+    assert.ok([null, 0, 1, 5, 20, 100].includes(response.json().freeGiB));
     assert.ok(!response.body.includes(space) && !response.body.includes(user));
   }
 });

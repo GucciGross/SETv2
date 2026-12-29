@@ -71,7 +71,7 @@ export function workspaceToolRoutes(app: FastifyInstance, paths: Record<string, 
     try {
       const result = await asInstallation(actor, () => tool.run(input.data.arguments, {
         spaceId, userId: actor.userId, role: actor.role, server: req.server, personal: !!actor.session,
-        ...(toolName === 'review_workspace_action' && { request: req }),
+        ...((toolName === 'review_workspace_action' || toolName === 'review_issue') && { request: req }),
       }));
       return { result };
     } catch (error) {

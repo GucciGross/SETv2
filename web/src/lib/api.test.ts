@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { ACCESS_REQUIRED, api } from './api';
+import { ACCESS_REQUIRED, api, bindWorkspaceLogin, getToken, setToken } from './api';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -39,4 +39,21 @@ it('reports the affected workspace on a 402 without signing out', async () => {
   await expect(api.get('/spaces/team/pages')).rejects.toMatchObject({ status: 402 });
   expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: ACCESS_REQUIRED, detail: 'team' }));
   expect(removeItem).not.toHaveBeenCalled();
+});
+
+it('blocks the first save after another tab changes identity, even before storage events run', async () => {
+  const { request, removeItem } = signedOut();
+  let value = 'earlier';
+  vi.stubGlobal('localStorage', { getItem: () => value, setItem: vi.fn(), removeItem });
+  bindWorkspaceLogin(value);
+  const oldRead = api.get('/auth/me');
+  value = 'replacement';
+  expect(getToken()).toBe('');
+  const blocked = { status: 403 };
+  await expect(oldRead).rejects.toMatchObject(blocked);
+  await expect(api.post('/pages', {})).rejects.toMatchObject(blocked);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(removeItem).not.toHaveBeenCalled();
+  setToken(value);
+  expect(getToken()).toBe(value);
 });

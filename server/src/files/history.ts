@@ -13,8 +13,10 @@ type Params = { spaceId: string; id: string };
 type Upload = { data: Buffer; name: string; mime: string };
 type Change = z.infer<typeof check> & { versionId?: string };
 
-export async function uploadOnce(spaceId: string, user: string, requestId: string, upload: Upload) {
-  const input = { requestId, name: upload.name, mime: upload.mime, sha256: digest(upload.data) };
+export async function uploadOnce(spaceId: string, user: string, requestId: string, upload: Upload,
+  illustration?: {version:number;frameId?:string}) {
+  const input = { requestId, name: upload.name, mime: upload.mime, sha256: digest(upload.data),
+    ...(illustration && { illustration }) };
   const known = await one('SELECT 1 FROM knowledge_revisions WHERE space_id=$1 AND retry_key=$2 AND sponsor_id=$3',
     [spaceId,requestId,user]);
   const staged = known ? null : await stageAttachment(spaceId,upload.name,upload.mime,upload.data);
@@ -27,6 +29,14 @@ export async function uploadOnce(spaceId: string, user: string, requestId: strin
         const saved = await db.query('UPDATE files SET pending_until=NULL WHERE id=$1 AND space_id=$2 AND pending_until>now()',
           [staged.file.id,spaceId]);
         if (!saved.rowCount) conflict('The upload expired. Try again.');
+        if (illustration) {
+          const link = await db.query(`INSERT INTO canvas_illustrations (file_id,space_id,version,frame_id)
+            SELECT $1,v.space_id,v.version,$4::uuid FROM canvas_versions v JOIN settings s USING(space_id)
+            WHERE v.space_id=$2 AND v.version=$3 AND s.data @> '{"surfaces":{"canvas":true}}'
+              AND ($4::uuid IS NULL OR v.board->'frames' @> jsonb_build_array(jsonb_build_object('id',$4::uuid)))`,
+            [staged.file.id,spaceId,illustration.version,illustration.frameId??null]);
+          if (!link.rowCount) conflict('The selected canvas or frame is unavailable. Choose a saved version.');
+        }
         activated = true;
       }
       const { rows: [head] } = await db.query('SELECT details,history_id FROM file_heads WHERE id=$1 AND space_id=$2',

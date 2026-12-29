@@ -277,6 +277,30 @@ h1, h2, h3, h4 { letter-spacing: -.022em; text-wrap: balance; }
 .prose-set th { @apply text-left border-b-2 border-set-border py-1.5 pr-3 font-semibold; }
 .prose-set td { @apply border-b border-set-border/60 py-1.5 pr-3 align-top; }
 .prose-set th > p, .prose-set td > p { @apply my-0; }
+.prose-set .tableWrapper {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  margin-block: .75rem;
+}
+.prose-set .tableWrapper table { margin: 0; }
+.prose-set .tableWrapper :is(th, td) {
+  position: relative;
+  min-width: 6rem;
+  overflow-wrap: anywhere;
+}
+.prose-set .tableWrapper code { white-space: pre-wrap; }
+.set-table-actions { max-width: 100%; flex-wrap: wrap; justify-content: center; }
+.set-table-actions button {
+  display: inline-flex;
+  min-height: 44px;
+  min-width: 44px;
+  gap: .25rem;
+  align-items: center;
+  justify-content: center;
+  font-size: .875rem;
+  white-space: nowrap;
+}
 .prose-set .selectedCell:after { @apply bg-set-accent/15 pointer-events-none; content: ''; position: absolute; inset: 0; }
 .prose-set img { @apply max-w-full rounded-lg my-2 max-h-[480px]; }
 .prose-set iframe { @apply max-w-full rounded-xl my-3 aspect-video; }

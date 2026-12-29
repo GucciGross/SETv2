@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Archive, Copy, Download, History, Monitor, Play, Smartphone } from 'lucide-react';
 import { api } from '../lib/api';
+import { LinkedNotes } from '../notes/LinkedNotes';
 import { useApp } from '../stores/app';
 import PlacementPicker from '../components/h5p/PlacementPicker';
 import { useAgentContext } from '@copilotkit/react-core/v2';
@@ -98,6 +99,8 @@ function ActivityWorkspace({ spaceId, id }: { spaceId: string; id: string }) {
       <header className="flex justify-between gap-4 flex-wrap mb-4">
         <div className="min-w-0">
           <h1 id="studio-activity" className="set-display text-[1.875rem] sm:text-4xl break-words">{activity.title}</h1>
+          {!!activity.publishedRevision && !activity.archived && !dirty &&
+            <LinkedNotes space={spaceId} kind="activity" id={id} title={activity.title}/>}
           {activity.canEdit && <p className="text-xs text-set-dim mt-1">
             {activity.library && <span title={activity.library}>{activity.library === 'H5P.Dialogcards 1.9' ? 'Dialog Cards' : activity.library} · </span>}
             {activity.archived ? 'Archived' : activity.publishedRevision ? `Published revision ${activity.publishedRevision}` : 'Unpublished'}

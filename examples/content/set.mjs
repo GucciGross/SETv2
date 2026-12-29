@@ -20,7 +20,8 @@ export function contentClient(origin, spaceId, token) {
       headers: { authorization: 'Bearer ' + token, ...(body && { 'content-type': 'application/json' }) },
       body: body && JSON.stringify(body),
     });
-    const data = await response.json();
+    const data = await response.json().catch(() => null);
+    if (!data || typeof data !== 'object') throw new SetError(response.status, 'SET returned no readable result. Check the saved state before retrying.');
     if (!response.ok) throw new SetError(response.status, data.error || 'SET request failed.');
     return data;
   }
@@ -35,7 +36,9 @@ export function contentClient(origin, spaceId, token) {
     taskUrl: release => url.origin + '/app/space/' + id(spaceId) + '/tasks?release=' + id(release),
     async tool(name, args = {}) {
       if (!/^[a-z0-9_]{1,64}$/.test(name)) throw new TypeError('Expected a SET tool name.');
-      return (await request('/tools/' + name, 'POST', { arguments: args })).result;
+      const data = await request('/tools/' + name, 'POST', { arguments: args });
+      if (!Object.hasOwn(data, 'result')) throw new SetError(502, 'Missing tool result. Check the saved state before retrying.');
+      return data.result;
     },
     drafts: {
       config: () => request(drafts + '/config'),

@@ -42,7 +42,8 @@ def exercise(pw, root):
         p.get_by_role('button', name=name, exact=True).click()
 
     click('Skip for now')
-    click('Memory')
+    click('Tools')
+    click('Synced notes')
     for provider, mode, method in [('obsidian', 'plugin', 'Obsidian plugin'),
                                    ('miyo', 'extension', 'Chrome or Edge extension')]:
         click('Connect a source')

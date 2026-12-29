@@ -1,5 +1,11 @@
 # Roadmap execution record
 
+## Connected workspace
+
+December 29, 2026 · Local candidate on synthetic installations
+
+The [verification record](CONNECTED_WORKSPACE_VERIFICATION.md) covers private Notes, Canvas, Work, approved lessons, source-bound memory and scoped integrations. It includes the independent review, performance measurements, upgrade from `v2.2.0-rc.1`, encrypted recovery, limitations and [repeatable browser journeys](../scripts/qa/connected/README.md).
+
 ## Company knowledge and enterprise accounts
 
 December 28, 2026 · Synthetic workspaces, recordings and operator accounts

@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { api, ApiError } from '../lib/api';
+import { CalendarDays, Check as CheckIcon, ChevronDown } from 'lucide-react';
+import './procedureReader.css';
+import { DecisionQueue, draftMessage, type DecisionForm } from '../lib/decisionDraft';
+import { api, ApiError, getToken } from '../lib/api';
 import { editionUrl } from '../lib/learningPaths';
 import { useApiResource } from '../lib/useApiResource';
 import { lessonBody } from './TrainingPreview';
@@ -19,7 +22,7 @@ type Detail = Task & {
   markdown?: string;
   lessons?: ProcedureLesson[];
   study?:StudyLink[];
-  form?: { stage: Stage; focused?: boolean; items: { question: string; options: string[] }[] };
+  form?: DecisionForm;
   feedback?: { stage: Stage; items: Feedback[] };
 };
 type Report = {
@@ -69,9 +72,9 @@ function Correction({ item, index }: { item: Feedback; index: number }) {
       className="set-btn mr-2 min-h-11" onClick={() => setChoice(option)}>{option}</button>)}
     {choice && <p role="status">{choice === item.action ? 'Correct' : 'Review this action'} · {item.action}. {item.explanation}</p>}
   </fieldset>;
-  return <div>
+  return <div className="procedure-correction">
     <p>{index}. {item.question}</p>
-    <p className="font-semibold">{item.correct ? 'Correct' : 'Review this action'} · {item.action}</p>
+    <p className={'font-semibold '+(item.correct?'text-set-ok':'text-set-warn')}>{item.correct ? 'Correct' : 'Review this action'} · {item.action}</p>
     <p>{item.explanation}</p>
     {item.retryOptions && <button type="button" className="set-btn min-h-11" onClick={() => setRetry(true)}>
       Practice this decision again
@@ -118,24 +121,74 @@ function ReadLessons({task,busy,acknowledge}: {task:Detail; busy:boolean; acknow
   </section>;
 }
 
+function DecisionFields({url,form,session,busy,send,reload}:{
+  url:string;form:DecisionForm;session:string;busy:boolean;send:(body:object)=>void;reload:()=>void;
+}) {
+  const [,render]=useState(0);
+  const [queue]=useState(()=>new DecisionQueue(form,async input=>{
+    if(!session||session!==getToken()) throw new ApiError(403,'Session changed.');
+    return api.put(url,input);
+  },()=>render(i=>i+1)));
+  const {state,choices,complete}=queue.read();
+  const answered=choices.filter(c=>c!==null).length;
+  return <form className="procedure-check" aria-label={labels[form.stage]} onSubmit={event => { event.preventDefault();
+      const body=queue.submission();
+      if(body&&!busy) send(body); }}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h2 tabIndex={-1} className="text-xl font-semibold">{labels[form.stage]}</h2>
+        <span className="text-sm tabular-nums text-set-dim">{answered} of {form.items.length} answered</span>
+      </div>
+      <p className="mt-1 text-sm text-set-dim">
+        {state==='restored' && <span role="status">{draftMessage.restored} </span>}
+        {form.stage === 'practice'
+        ? form.focused ? 'Revisit the decisions you missed. Your first score stays the same.'
+          : 'Try the decisions again. Practice leaves your first score unchanged.'
+        : 'Your first submission is final.'}</p>
+      {form.items.map((item, i) => <fieldset className="mt-6 min-w-0" key={i} disabled={busy||state==='conflict'}>
+        <legend className="mb-1.5 text-base font-semibold">{i + 1}. {item.question}</legend>
+        {item.options.map((option, n) => <label key={n} className="procedure-option" data-picked={choices[i]===n}>
+          <input type="radio" name={'decision-' + i} checked={choices[i] === n} required
+            onChange={() => void queue.pick(i,n)} />{option}
+        </label>)}
+      </fieldset>)}
+      <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        <span role="status" className="text-set-dim">{state!=='restored' && draftMessage[state]}</span>
+        {state==='failed'&&<button type="button" className="min-h-11 underline" onClick={()=>void queue.flush()}>Retry draft</button>}
+        {state==='conflict'&&<button type="button" className="min-h-11 underline" onClick={reload}>Reopen check</button>}
+      </div>
+      <button className="set-btn-primary mt-3 min-h-11 max-sm:w-full" type="submit"
+        disabled={busy||!complete}>
+        {busy ? 'Saving…' : form.stage === 'practice' ? 'Check practice' : 'Submit decisions'}
+      </button>
+    </form>;
+}
+
 function ReadTask({ url, onChange,spaceId }: { url: string; onChange: () => void; spaceId:string }) {
   const { data, error, loading, update, reload } = useApiResource<{ task: Detail }>(url);
-  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [session]=useState(()=>typeof window==='undefined'?'':getToken());
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const task = data?.task;
   const form = task?.form;
-  useEffect(() => { setAnswers({}); }, [form?.stage]);
+  const body = useRef<HTMLDivElement>(null);
+  const advance = useRef(false);
+  useLayoutEffect(()=>{
+    if (!advance.current || !task) return;
+    advance.current=false;
+    body.current?.querySelector<HTMLElement>('h2[tabindex="-1"]')?.focus();
+  },[task]);
   if (error) return <p role="alert">Could not open the task. <button className="set-btn" onClick={reload}>Retry</button></p>;
   if (!task || loading) return <p role="status">Loading procedure…</p>;
   if (!task.active) return <p>This assignment is closed. Open the current procedure before acting.</p>;
-  async function submit(index?:number) {
+  async function submit(index?:number,decisions?:object) {
     if (busy) return;
     setBusy(true);
     setProblem('');
     try {
-      const result = await api.put<{ task: Detail }>(url, form
-        ? { stage: form.stage, answers: form.items.map((_, i) => answers[i]) } : { stage: 'ack',index });
+      if(!session||session!==getToken()) throw new ApiError(403,'Reopen the assignment in your session.');
+      const result = await api.put<{ task: Detail }>(url,decisions??{stage:'ack',index});
+      if(session!==getToken()) return;
+      advance.current=true;
       update(() => result);
       onChange();
     } catch (e) {
@@ -146,29 +199,14 @@ function ReadTask({ url, onChange,spaceId }: { url: string; onChange: () => void
       } else setProblem('Could not confirm your response. Submit the same choices again.');
     } finally { setBusy(false); }
   }
-  return <div className="mt-2 max-w-prose space-y-3">
+  return <div ref={body} className="mt-2 max-w-prose space-y-3">
     {!form && task.markdown && <ReadLessons task={task} busy={busy} acknowledge={submit} />}
     {problem && <p className="text-set-err" role="alert">{problem}</p>}
-    {form && <form aria-label={labels[form.stage]} onSubmit={event => { event.preventDefault(); void submit(); }}>
-      <h4 className="font-semibold">{labels[form.stage]}</h4>
-      <p className="mt-1 text-set-dim">{form.stage === 'practice'
-        ? form.focused ? 'Revisit the decisions you missed. Your first score stays the same.'
-          : 'Try the decisions again. Practice leaves your first score unchanged.'
-        : 'Choose one action for each situation. Your first submission is final.'}</p>
-      {form.items.map((item, i) => <fieldset className="mt-4 min-w-0" key={i} disabled={busy}>
-        <legend className="font-medium">{i + 1}. {item.question}</legend>
-        {item.options.map((option, n) => <label key={n} className="flex min-h-11 cursor-pointer items-center gap-3 py-1">
-          <input type="radio" name={'decision-' + i} checked={answers[i] === n} required
-            onChange={() => setAnswers(current => ({ ...current, [i]: n }))} />{option}
-        </label>)}
-      </fieldset>)}
-      <button className="set-btn-primary mt-3 min-h-11" type="submit"
-        disabled={busy || form.items.some((_, i) => answers[i] === undefined)}>
-        {busy ? 'Saving…' : form.stage === 'practice' ? 'Check practice' : 'Submit decisions'}
-      </button>
-    </form>}
+    {form&&<DecisionFields key={task.releaseId+form.stage} url={url} form={form} session={session}
+      busy={busy} send={body=>void submit(undefined,body)} reload={reload}/>}
     {task.feedback && <div role="status" className="space-y-3">
-      <h4 className="font-semibold">{labels[task.feedback.stage]} recorded</h4>
+      <h2 tabIndex={-1} className="text-xl font-semibold">{labels[task.feedback.stage]} recorded</h2>
+      <p>{task.feedback.items.filter(item=>item.correct).length} of {task.feedback.items.length} correct</p>
       {task.feedback.items.map((item, i) =>
         <Correction key={task.feedback!.stage + i} item={item} index={i + 1} />)}
     </div>}
@@ -181,6 +219,46 @@ function ReadTask({ url, onChange,spaceId }: { url: string; onChange: () => void
 export default function ProcedureTasks({ spaceId }: { spaceId: string }) {
   const schedule = useProcedureSchedule(spaceId);
   return <ProcedureTaskList spaceId={spaceId} schedule={schedule} />;
+}
+
+// A direct assignment link keeps the learner on one release. The task list
+// still shows every assignment and its full schedule when comparing deadlines.
+export function ProcedureAssignment({spaceId,releaseId}:{spaceId:string;releaseId:string}) {
+  const schedule=useProcedureSchedule(spaceId);
+  const task=schedule.data?.tasks?.find(t=>t.releaseId===releaseId);
+  const next=task?.checks.find(c=>c.state==='open')??task?.checks.find(c=>c.state==='upcoming');
+  const current=task&&!task.active?schedule.data?.tasks?.find(t=>t.active&&t.pathId===task.pathId):undefined;
+  const tasks='/app/space/'+spaceId+'/tasks';
+  return <section className="procedure-reader" aria-label="Procedure updates">
+    {schedule.error?<p role="alert">Couldn’t check this assignment. <button className="set-btn" onClick={schedule.reload}>Retry</button></p>:
+      !task ? schedule.loading ? <p role="status">Opening assignment…</p> :
+        <p>This assignment is unavailable. Check My Tasks for your current assignments.</p> :
+      <article>
+        <header>
+          <h1 className="set-display">{task.title}</h1>
+          {!task.active?<p>This assignment is closed. These results belong to a previous release.</p>:
+            <div className="procedure-status">
+              <span>{task.acknowledgedAt?<><CheckIcon size={16} aria-hidden/>Acknowledged</>:
+                (task.lessonCount??1)>1?'Assigned lessons':'Read and acknowledge'}</span>
+              {next&&<span>{next.state==='open'?'Due '+date(next.closesAt):labels[next.stage]+' · '+status(next)}</span>}
+            </div>}
+        </header>
+        {task.active?<ReadTask key={taskWindowKey(task.checks)} spaceId={spaceId}
+          url={base(spaceId)+'/'+releaseId} onChange={schedule.reload}/>:
+          current&&<Link to={tasks+'?release='+current.releaseId} className="set-btn-primary my-4 inline-flex min-h-11 items-center">
+            Open current assignment
+          </Link>}
+        <details className="procedure-dates" open={!task.active}>
+          <summary><CalendarDays size={17} aria-hidden/>Assignment and check dates<ChevronDown size={16} aria-hidden/></summary>
+          <p>Assigned {date(task.assignedAt)}</p>
+          {task.acknowledgedAt&&<p>Acknowledged {date(task.acknowledgedAt)}</p>}
+          {task.checks.map(c=><p key={c.stage}>{labels[c.stage]} · {status(c)}</p>)}
+          {!(task.active&&task.acknowledgedAt&&next?.state==='open')&&
+            <Link to={editionUrl(spaceId,task.pathId,task.editionId)} className="inline-flex min-h-11 items-center underline">
+              {task.active?'View approved edition':'View earlier edition'}</Link>}
+        </details>
+      </article>}
+  </section>;
 }
 
 export function ProcedureTaskList({ spaceId, schedule }: {

@@ -4,12 +4,19 @@ import { ArrowLeft, ArrowRight, FileText, List, NotebookText, Puzzle, X } from '
 import { useApiResource } from '../../lib/useApiResource';
 import H5PFrame from '../h5p/H5PFrame';
 import type { H5PActivity } from '../h5p/api';
+import { inkPath } from './drawing';
+import { OpenResource } from './Tools';
 import { frameBox, intersects, label, type Board, type Edge, type Item, type Page, type View } from './model';
 
 type SceneData = { spaceId: string; objects: Item[]; links: Edge[]; pages: Map<string, Page> };
 
 function Artwork({ item, pages }: { item: Item; pages: Map<string, Page> }) {
   switch (item.kind) {
+    case 'stroke':
+      return <svg width={item.width} height={item.height} aria-label={label(item,pages)} role="img">
+        <path d={inkPath(item.points,item.width,item.height)} stroke={item.color} strokeWidth={item.weight}
+          strokeLinecap="round" strokeLinejoin="round" fill="none"/>
+      </svg>;
     case 'image':
       return <img alt={item.alt} src={`/api/files/${item.fileId}`} draggable={false} className="w-full h-full object-contain" />;
     case 'text':
@@ -24,8 +31,8 @@ function Artwork({ item, pages }: { item: Item; pages: Map<string, Page> }) {
   }
 }
 
-export function Scene({ spaceId, objects, links, pages, view, selected, onSelect, onDrag }: SceneData & {
-  view: View; selected?: string; onSelect?: (item: Item) => void;
+export function Scene({ spaceId, objects, links, pages, view, selected, onSelect, onDrag, preview }: SceneData & {
+  view: View; preview?: boolean; selected?: string[]; onSelect?: (item: Item) => void;
   onDrag?: (e: PointerEvent, item: Item) => void;
 }) {
   const navigate = useNavigate();
@@ -43,12 +50,12 @@ export function Scene({ spaceId, objects, links, pages, view, selected, onSelect
       const url = item.kind === 'page' && pages.has(item.pageId) ? `/app/space/${spaceId}/page/${item.pageId}` : '';
       const content = <Artwork item={item} pages={pages} />;
       const className = 'absolute block overflow-hidden text-left select-none';
-      if (!onSelect) return url
+      if (!onSelect) return !preview&&url
         ? <a key={item.id} className={className} style={style} href={url} target="_blank" rel="noopener noreferrer">{content}</a>
         : <div key={item.id} style={style} className={className}>{content}</div>;
       return <button key={item.id} type="button" className={className + ' canvas-piece'} style={style}
-        aria-label={label(item, pages)} aria-pressed={selected === item.id} tabIndex={selected === item.id ? 0 : -1}
-        onPointerDown={e => onDrag?.(e, item)} onClick={() => onSelect(item)}
+        aria-label={label(item, pages)} aria-pressed={selected?.includes(item.id)??false} tabIndex={selected?.[0] === item.id ? 0 : -1}
+        onPointerDown={e => onDrag?.(e, item)} onClick={e => { if(!e.detail) onSelect(item); }}
         onDoubleClick={() => { if (url) navigate(url); }}
         onKeyDown={e => { if (e.key === 'Enter' && url) { e.preventDefault(); navigate(url); } }}>{content}</button>;
     })}
@@ -119,6 +126,7 @@ export function Presentation({ spaceId, board, links, pages, close }: Omit<Scene
           {visible.map(o => <li key={o.id} className="whitespace-pre-wrap">
             {o.kind === 'page' && pages.has(o.pageId) ? <a className="underline text-set-accent" target="_blank" rel="noopener noreferrer"
               href={`/app/space/${spaceId}/page/${o.pageId}`}>{label(o, pages)}</a> : label(o, pages)}
+            {o.resource&&<> · <OpenResource space={spaceId} resource={o.resource}/></>}
           </li>)}
           {!visible.length && <li>Empty frame</li>}
         </ol>}

@@ -27,6 +27,8 @@ export function presentedSession(req: FastifyRequest): SessionIdentity | null {
   return cookie ? readSession(cookie, true) : null;
 }
 export async function sessionActive(identity: SessionIdentity): Promise<boolean> {
+  // WebSocket and export handlers keep the parsed identity between checks.
+  if (!(identity.expires > Date.now() / 1000)) return false;
   return !!(await one(
     `SELECT 1 FROM users u WHERE u.id = $1 AND u.session_version = $2
      AND NOT EXISTS (SELECT 1 FROM revoked_sessions r WHERE r.session_id = $3 AND r.expires_at > now())`,

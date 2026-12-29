@@ -86,12 +86,18 @@ with sync_playwright() as p:
     tasks.get_by_role('button', name='Clear filter').click()
     expect(search).to_be_focused()
     expect(search).to_have_value('')
-    expect(tasks.get_by_role('link')).to_have_count(2)
+    page_links = tasks.locator(f'a[href^="{workspace}/page/{page_id}"]')
+    work_links = tasks.locator(f'a[href="{workspace}/work/new"]')
+    expect(page_links).to_have_count(2)
+    expect(work_links).to_have_count(2)
     expect(editor.get_by_role('region', name='Continue learning')).to_have_count(0)
     search.fill(' SuPplies ')
-    expect(tasks.get_by_role('link')).to_have_count(1)
+    expect(page_links).to_have_count(1)
+    expect(work_links).to_have_count(1)
+    expect(work_links).to_have_accessible_name('Track in Work · Check supplies')
     search.fill('lab notes')
-    expect(tasks.get_by_role('link')).to_have_count(2)
+    expect(page_links).to_have_count(2)
+    expect(work_links).to_have_count(2)
 
     # An explicit task action may ask for guidance. It may never mark a
     # checkbox or send a custom plan when local search was selected.
@@ -207,7 +213,7 @@ with sync_playwright() as p:
     expect(tasks.get_by_role('alert')).to_contain_text('The page changed')
     expect(complete).to_be_visible()
     tasks.get_by_role('button', name='Refresh').click()
-    expect(tasks.get_by_role('link', name='Restock supplies')).to_have_attribute(
+    expect(tasks.get_by_role('link', name='Restock supplies Lab notes', exact=True)).to_have_attribute(
         'href', f'{workspace}/page/{page_id}#task-1-' + 'c' * 32)
     expect(complete).to_have_count(0)
     resume = editor.get_by_role('link', name='Resume Lab notes')
@@ -229,7 +235,7 @@ with sync_playwright() as p:
         'href', f'{workspace}/page/{page_id}?path=47777777-7777-4777-8777-777777777777&step=2')
     expect(preview.get_by_role('link', name='Restock supplies')).to_have_attribute('href', f'{workspace}/page/{page_id}')
     preview.get_by_role('link', name='Open My Tasks').click()
-    expect(tasks.get_by_role('link', name='Restock supplies')).to_be_visible()
+    expect(tasks.get_by_role('link', name='Restock supplies Lab notes', exact=True)).to_be_visible()
     editor.close()
 
     viewer = session(320)
@@ -282,6 +288,7 @@ with sync_playwright() as p:
     viewer.route('**/mcp/practice/resume', resume_round)
     viewer.goto(fixture + '&viewer=1', wait_until='domcontentloaded')
     readonly = viewer.get_by_role('region', name='Page tasks')
+    expect(readonly.locator(f'a[href="{workspace}/work/new"]')).to_have_count(0)
     expect(readonly).to_be_visible()
     viewer.route(brief_path, preview_brief)
     reader_brief = open_shortcut(viewer)

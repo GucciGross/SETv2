@@ -42,14 +42,21 @@ export async function enrollDecisions(db: PoolClient, releaseId: string, learner
 
 const stages = ['immediate', 'practice', 'delayed'] as const;
 type Stage = typeof stages[number];
+const draftVersion=z.number().int().min(0).max(2147483646);
+const draftInput=z.strictObject({
+  stage:z.enum(stages),
+  draft:z.strictObject({version:draftVersion,choices:z.array(z.number().int().min(0).max(7).nullable()).min(1).max(8)}),
+});
+type Draft=z.output<typeof draftInput>['draft'];
 const submission = z.union([
   z.object({ stage: z.literal('ack'), index: z.number().int().min(0).max(39).optional() }).strict(),
-  z.object({ stage: z.enum(stages), answers: z.array(z.number().int().nonnegative()).min(1).max(8) }).strict(),
+  z.object({ stage: z.enum(stages), answers: z.array(z.number().int().nonnegative()).min(1).max(8), draftVersion:draftVersion.optional() }).strict(),
 ]);
 type Response = { answers: number[]; correct: number; at: string };
 type Row = {
   id: string; title: string; path_id: string; edition_id: string; assigned_at: Date; current_time_db: Date;
   active: boolean; has_forms: boolean; results: Partial<Record<Stage | 'ack', Response>>;
+  drafts?:Partial<Record<Stage,Draft>>;
   markdown?: string; forms?: Forms; lesson_count: number; completed: number[];
   lessons?: {pageId:string; title:string; markdown:string; content?:unknown}[];
   study?: {id:string;kind:string}[];
@@ -106,7 +113,8 @@ function task(row: Row) {
   const questions = cases(row.forms, stage, row.results);
   const result = row.results[stage];
   if (!result) return { ...summary, form: { stage, focused: questions !== row.forms.immediate && stage === 'practice',
-    items: stripAnswers(normalizeQuizItems(questions)) } };
+    items: stripAnswers(normalizeQuizItems(questions)),
+    draft:row.drafts?.[stage]??{version:0,choices:questions.map(()=>null)} } };
   const first = row.results.immediate;
   return { ...detail, feedback: { stage, items: questions.map((q, i) => ({
     question: q.question, correct: result.answers[i] === q.answerIndex,
@@ -142,6 +150,23 @@ async function personal(req: FastifyRequest, reply: FastifyReply, spaceId: strin
 const missing = (reply: FastifyReply) => reply.code(404).send({ error: 'Procedure task unavailable.' });
 const uuid = z.string().uuid();
 
+// The same enrollment lock and server clock protect drafts, submissions
+// and approval. No manager, installation or paired read sees these choices.
+async function saveDraft(db:PoolClient,row:Row,user:string,input:z.output<typeof draftInput>) {
+  const {stage,draft}=input;
+  if(!row.active||!row.forms||!row.results.ack||row.results[stage]||!period(row,stage).open) return;
+  const questions=cases(row.forms,stage,row.results);
+  if(draft.choices.length!==questions.length||draft.choices.some((n,i)=>n!==null&&n>=questions[i].options.length)) return;
+  const prior=row.drafts?.[stage];
+  if(prior&&JSON.stringify(prior.choices)===JSON.stringify(draft.choices)) return prior;
+  if(draft.version!==(prior?.version??0)) return;
+  const {rows:[saved]}=await db.query<Draft>(`INSERT INTO procedure_drafts
+    (release_id,user_id,stage,version,choices,expires_at) VALUES($1,$2,$3,$4,$5,$6)
+    ON CONFLICT(release_id,user_id,stage) DO UPDATE SET version=excluded.version,choices=excluded.choices
+    RETURNING version,choices`,[row.id,user,stage,draft.version+1,draft.choices,period(row,stage).closesAt]);
+  return saved;
+}
+
 async function record(db: PoolClient, row: Row, user: string, body: z.infer<typeof submission>) {
   const { stage } = body;
   const answers = stage === 'ack' ? [] : body.answers;
@@ -163,9 +188,12 @@ async function record(db: PoolClient, row: Row, user: string, body: z.infer<type
   } else {
     if (!row.results.ack || !row.forms || !period(row, stage).open) return 'This check is not open.';
     const questions = cases(row.forms, stage, row.results);
+    if(body.draftVersion!==undefined && body.draftVersion!==(row.drafts?.[stage]?.version??0))
+      return 'Your draft changed on another device. Review the saved choices.';
     if (answers.length !== questions.length || answers.some((answer, i) => answer >= questions[i].options.length))
       return 'Choose one of the available actions for each decision.';
     correct = gradeAttempt(normalizeQuizItems(questions), { ...answers }).autoScore;
+    await db.query('DELETE FROM procedure_drafts WHERE release_id=$1 AND user_id=$2 AND stage=$3',[row.id,user,stage]);
   }
   await db.query(`INSERT INTO procedure_responses(release_id,user_id,stage,answers,correct,submitted_at)
     VALUES ($1,$2,$3,$4,$5,$6)`, [row.id, user, stage, answers, correct, row.current_time_db]);
@@ -189,7 +217,9 @@ export async function decisionRoutes(app: FastifyInstance) {
     if (!uuid.safeParse(releaseId).success) return missing(reply);
     const user = req.user!.id;
     const args = [spaceId, user, releaseId];
-    const sql = selection + `,r.markdown,f.forms,v.snapshot->'lessons' AS lessons,${studyLinks('e')} AS study` + source + ' AND e.release_id=$3';
+    const sql = selection + `,r.markdown,f.forms,v.snapshot->'lessons' AS lessons,
+      (SELECT jsonb_object_agg(d.stage,jsonb_build_object('version',d.version,'choices',d.choices))
+       FROM procedure_drafts d WHERE d.release_id=r.id AND d.user_id=e.user_id AND d.expires_at>=statement_timestamp()) AS drafts,${studyLinks('e')} AS study` + source + ' AND e.release_id=$3';
     if (req.method === 'GET') {
       const { rows } = await pool.query<Row>(sql, args);
       if (!rows.length) return missing(reply);
@@ -198,7 +228,7 @@ export async function decisionRoutes(app: FastifyInstance) {
       if (phoneRead(req)) rows[0].forms = undefined;
       return { task: task(rows[0]) };
     }
-    const parsed = submission.safeParse(req.body);
+    const parsed = z.union([submission,draftInput]).safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Invalid procedure response.' });
     const db = await pool.connect();
     try {
@@ -216,6 +246,12 @@ export async function decisionRoutes(app: FastifyInstance) {
         return missing(reply);
       }
       const row = (await db.query<Row>(sql, args)).rows[0];
+      if('draft' in parsed.data) {
+        const draft=await saveDraft(db,row,user,parsed.data);
+        await db.query(draft?'COMMIT':'ROLLBACK');
+        if(!draft) return reply.code(409).send({error:'The check or saved choices changed. Reopen the assignment.'});
+        return {draft};
+      }
       const conflict = await record(db, row, user, parsed.data);
       if (conflict) {
         await db.query('ROLLBACK');

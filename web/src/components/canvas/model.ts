@@ -3,7 +3,9 @@ import { uuid } from '../../lib/utils';
 export type Point = { x: number; y: number };
 export type Box = Point & { width: number; height: number };
 export type Frame = Point & { id: string; width: number; title: string; notes: string; activityId?: string };
-export type Item = Box & { id: string } & (
+export type Resource = { kind:'page'|'issue'|'activity'; id:string };
+export type Item = Box & { id: string; groupId?:string; resource?:Resource } & (
+  | { kind:'stroke'; alt:string; color:string; weight:number; points:[number,number][] }
   | { kind: 'page'; pageId: string }
   | { kind: 'image'; fileId: string; alt: string }
   | { kind: 'text'; text: string; color: string; size: number }
@@ -22,6 +24,7 @@ export function label(o: Item, pages: Map<string, Page>): string {
   switch (o.kind) {
     case 'page': return pages.get(o.pageId)?.title || 'Unavailable page';
     case 'image': return o.alt || 'Image';
+    case 'stroke': return o.alt || 'Drawing';
     case 'text': return o.text || 'Text';
     default: return o.kind + ' ' + o.color;
   }

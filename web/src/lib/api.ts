@@ -5,10 +5,26 @@ const retries = new WeakMap<File, { url: string; requestId: string }>();
 
 const TOKEN_KEY = 'set_token';
 
-export const getToken = () => localStorage.getItem(TOKEN_KEY) ?? '';
-export const setToken = (t: string) => localStorage.setItem(TOKEN_KEY, t);
+const storedToken = () => localStorage.getItem(TOKEN_KEY) ?? '';
+// A draft belongs to the login which opened this workspace. A storage event
+// can run after a timer, so check at dispatch and on response as well.
+let boundLogin: string | undefined;
+export function bindWorkspaceLogin(login: string) {
+  boundLogin = login;
+}
+export const loginChanged = () => boundLogin !== undefined && boundLogin !== storedToken();
+export const getToken = () => {
+  const token = storedToken();
+  return boundLogin === undefined || boundLogin === token ? token : '';
+};
+export const setToken = (t: string) => {
+  localStorage.setItem(TOKEN_KEY, t);
+  boundLogin = undefined;
+};
 export const clearToken = () => {
+  if (loginChanged()) return;
   localStorage.removeItem(TOKEN_KEY);
+  boundLogin = '';
   // Native fetch, not request(): clearing an expired login must not recurse.
   // keepalive lets logout clear the HttpOnly asset cookie across navigation.
   void fetch('/api/assets/session', { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {});
@@ -22,6 +38,13 @@ export class ApiError extends Error {
   }
 }
 
+function checkLogin(sent?: string) {
+  const token = storedToken();
+  if ((boundLogin !== undefined && token !== boundLogin) || (sent !== undefined && sent !== token))
+    throw new ApiError(403, 'The sign-in changed. Reopen SET before continuing.');
+  return token;
+}
+
 // Resource URLs (e.g. /pages/:id) don't carry a workspace ID. Recheck
 // access in the shell, which also knows whether this is a Cloud workspace.
 export const ACCESS_REQUIRED = 'set:workspace-access-required';
@@ -32,16 +55,19 @@ function checkAccess(response: Response, path: string) {
   }
 }
 
-async function request<T = any>(method: string, path: string, body?: any, signal?: AbortSignal): Promise<T> {
+async function request<T = any>(method: string, path: string, body?: any, signal?: AbortSignal,
+  decode?: (response: Response) => Promise<T>): Promise<T> {
+  const token = checkLogin();
   const res = await fetch(`/api${path}`, {
     method,
     signal,
     headers: {
       ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      authorization: `Bearer ${getToken()}`,
+      authorization: `Bearer ${token}`,
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
+  checkLogin(token);
   // A rejected sign-in belongs to the form, including on /private/login.
   if (res.status === 401 && !(method === 'POST' && path === '/auth/login')) {
     clearToken();
@@ -56,7 +82,9 @@ async function request<T = any>(method: string, path: string, body?: any, signal
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new ApiError(res.status, err.error ?? 'Request failed', err.field);
   }
-  return res.json();
+  const result = await (decode ? decode(res) : res.json());
+  checkLogin(token);
+  return result;
 }
 
 type UploadTicket = { id: string; url: string; headers: Record<string, string> };
@@ -87,6 +115,8 @@ async function directUpload<T>(path: string, file: File, signal?: AbortSignal) {
 export const api = {
   get: <T = any>(path: string, signal?: AbortSignal) => request<T>('GET', path, undefined, signal),
   post: <T = any>(path: string, body?: any, signal?: AbortSignal) => request<T>('POST', path, body, signal),
+  download: (path: string, body?: object, signal?: AbortSignal) =>
+    request<Blob>(body === undefined ? 'GET' : 'POST', path, body, signal, res => res.blob()),
   patch: <T = any>(path: string, body?: any) => request<T>('PATCH', path, body),
   put: <T = any>(path: string, body?: any) => request<T>('PUT', path, body),
   del: <T = any>(path: string, body?: unknown) => request<T>('DELETE', path, body),
@@ -97,8 +127,9 @@ export const api = {
       if (storage.direct) return directUpload<T>(path, files[0], signal);
     }
     const form = new FormData();
-    const headers: Record<string,string> = { authorization: `Bearer ${getToken()}` };
-    const single = /^\/spaces\/[a-f0-9-]{36}\/files$/i.test(path) && !fields && files.length === 1;
+    const token = checkLogin();
+    const headers: Record<string,string> = { authorization: `Bearer ${token}` };
+    const single = /^\/spaces\/[a-f0-9-]{36}\/(?:files|notes\/(?:image|attachment))$/i.test(path) && !fields && files.length === 1;
     if (single) {
       const prior = retries.get(files[0]);
       const requestId = prior?.url === path ? prior.requestId : uuid();
@@ -112,6 +143,7 @@ export const api = {
       headers,
       body: form, signal,
     });
+    checkLogin(token);
     if (!res.ok) {
       checkAccess(res, path);
       const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -122,7 +154,9 @@ export const api = {
     return uploaded;
   },
   raw: async (path: string) => {
-    const response = await fetch(`/api${path}`, { headers: { authorization: `Bearer ${getToken()}` } });
+    const token = checkLogin();
+    const response = await fetch(`/api${path}`, { headers: { authorization: `Bearer ${token}` } });
+    checkLogin(token);
     checkAccess(response, path);
     return response;
   },
@@ -135,12 +169,14 @@ export async function sse(
   handlers: Record<string, (data: any) => void>,
   signal?: AbortSignal
 ) {
+  const token=checkLogin();
   const res = await fetch(`/api${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${getToken()}` },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
     signal,
   });
+  checkLogin(token);
   if (!res.ok || !res.body) {
     checkAccess(res, path);
     const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -152,6 +188,7 @@ export async function sse(
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
+    if (token !== getToken()) { await reader.cancel(); break; }
     buffer += decoder.decode(value, { stream: true });
     const parts = buffer.split('\n\n');
     buffer = parts.pop() ?? '';

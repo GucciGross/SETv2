@@ -22,6 +22,7 @@ export const dueProcedure = `
 // The scheduler covers every active space. A personal task-list request
 // catches up only its own assignments, using the same locks and policy.
 export async function followUpProcedures(scope?: { spaceId: string; userId: string }) {
+  if(!scope) await q('DELETE FROM procedure_drafts WHERE expires_at<now()');
   const args = [scope?.spaceId ?? null, scope?.userId ?? null];
   const member = `($1::uuid IS NULL OR (m.space_id=$1 AND m.user_id=$2::uuid)) AND ${activeSpaceSql('m.space_id')}`;
   await q(`WITH eligible AS (

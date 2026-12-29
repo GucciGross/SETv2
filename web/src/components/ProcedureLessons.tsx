@@ -242,7 +242,7 @@ export function ProcedureLessons({
           )}
           {media && (
             <LessonMediaPicker
-              key={index}
+              key={'media-'+index}
               spaceId={spaceId}
               insert={(value) => insert(value, '', '', true)}
               close={() => showMedia(false)}

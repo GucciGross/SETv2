@@ -3,6 +3,7 @@ import { checkLabels, localTime, nextTransition, procedureApi, type PageLesson, 
 import { cached } from './offline';
 import { readingBlocks } from './reading';
 import { request, type Session } from './session';
+import type { DecisionDraft, DecisionForm } from '../web/src/lib/decisionDraft';
 
 export type { ProcedureTask, AgendaItem };
 export { checkLabels, localTime };
@@ -27,6 +28,7 @@ export function assignmentAction({ item, procedure, schedule, step }: Assignment
     return action + ' ' + number + (item.destination ? ' · ' + item.destination.title : '');
   }
   if (procedure && !procedure.acknowledgedAt) return readOnly ? 'Read lesson' : item.action;
+  if (!readOnly && !demo && procedure?.checks.some(check=>check.state==='open')) return item.action;
   return 'View assignment';
 }
 
@@ -170,4 +172,51 @@ export async function acknowledge(s: Session, space: string, expected: Procedure
   const { task } = await request(s, path, { stage: 'ack', index: shown.index }, 'PUT');
   if (!task.active || task.releaseId !== expected.releaseId || task.editionId !== expected.editionId ||
       task.lessonsDone <= shown.index) throw Error('Review your current assignment in Home.');
+}
+
+// Scored decisions use the direct personal session and never go through the
+// offline cache, the share extension, background sync or the Connect tunnel.
+type OpenCheck={
+  origin:string;userId:string;space:string;releaseId:string;editionId:string;pathId:string;form:DecisionForm;
+};
+export type CheckFeedback={stage:DecisionForm['stage'];items:{
+  question:string;correct:boolean;action:string;explanation:string;
+}[]};
+function identity(s:Session) {
+  if(s.connection||!s.userId||!s.origin.startsWith('https://')) throw Error('Use a personal connection.');
+  return s.userId;
+}
+export async function openCheck(s:Session,space:string,expected:ProcedureTask):Promise<OpenCheck> {
+  const userId=identity(s);
+  const stage=expected.checks.find(c=>c.state==='open')?.stage;
+  if(!stage||!expected.active||!expected.acknowledgedAt) throw Error('Refresh this assignment.');
+  const {task}=await request(s,lessonPath(space,expected));
+  const form:DecisionForm=task?.form;
+  if(!task?.active||!task.acknowledgedAt||task.releaseId!==expected.releaseId||task.pathId!==expected.pathId||
+    task.editionId!==expected.editionId||form?.stage!==stage||!form.items?.length||form.items.length>8||
+    form.items.some(item=>!item.question||!Array.isArray(item.options)||item.options.length<2)||
+    (form.draft&&form.draft.choices.length!==form.items.length)) throw Error('Refresh this assignment.');
+  return {origin:s.origin,userId,space,releaseId:task.releaseId,editionId:task.editionId,pathId:task.pathId,form};
+}
+function verifiedPath(s:Session,space:string,check:OpenCheck,stage:string) {
+  if(identity(s)!==check.userId||s.origin!==check.origin||space!==check.space||stage!==check.form.stage)
+    throw Error('Reopen the check in the original session.');
+  return procedureApi(space)+'/'+check.releaseId;
+}
+export async function saveChoices(s:Session,space:string,check:OpenCheck,body:{stage:string;draft:DecisionDraft}) {
+  const url=verifiedPath(s,space,check,body.stage);
+  return request(s,url,{stage:body.stage,draft:body.draft},'PUT');
+}
+export async function submitChoices(s:Session,space:string,check:OpenCheck,body:{
+  stage:string;answers:number[];draftVersion?:number;
+}):Promise<CheckFeedback> {
+  const url=verifiedPath(s,space,check,body.stage);
+  if(body.answers.length!==check.form.items.length||body.answers.some((v,i)=>!Number.isInteger(v)||!check.form.items[i].options[v]))
+    throw Error('Choose one option for each question.');
+  const {task}=await request(s,url,body,'PUT');
+  if(!task?.active||task.releaseId!==check.releaseId||task.editionId!==check.editionId||task.pathId!==check.pathId||
+    task.feedback?.stage!==body.stage||task.feedback.items?.length!==body.answers.length||
+    !task.checks?.some((row:ProcedureTask['checks'][number])=>row.stage===body.stage&&row.state==='done'))
+    throw Error('Reopen the assignment to confirm your result.');
+  return task.feedback;
 }

@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowUpRight, Bot, CheckSquare, GraduationCap, Loader2, RotateCcw, Search, Square } from 'lucide-react';
+import { Link, useLocation, useParams } from 'react-router-dom';
+import { ArrowUpRight, Bot, Columns3, CheckSquare, GraduationCap, Loader2, RotateCcw, Search, Square } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
+import { useRefresh } from '../lib/operation';
 import StarterTaskLink from '../components/onboarding/StarterTaskLink';
 import PracticeLink from '../components/PracticeLink';
 import SavedPractice from '../components/SavedPractice';
-import { useProcedureSchedule, useScheduleRefresh, localTime } from '../lib/procedureSchedule';
-import { ProcedureTaskList } from '../components/ProcedureTasks';
+import { useProcedureSchedule, useScheduleRefresh, localTime, requestedAssignment } from '../lib/procedureSchedule';
+import { ProcedureAssignment, ProcedureTaskList } from '../components/ProcedureTasks';
 import { canImportTraining, editionUrl, pageTaskUrl, partitionEditions, type PageTask, type TaskList, type TrainingCycle } from '../lib/learningPaths';
 import { useApiResource } from '../lib/useApiResource';
 import AssignmentLink from '../components/AssignmentLink';
@@ -42,6 +43,10 @@ function RequiredTraining({ spaceId, items }: { spaceId: string; items: Training
 export default function MyTasksView() {
   const { spaceId } = useParams();
   const userId = useApp(s => s.user?.id);
+  const paths = useApp(s => s.surfaces.paths);
+  const requested = requestedAssignment(useLocation().search);
+  if (paths && userId && spaceId && requested)
+    return <ProcedureAssignment key={spaceId + userId + requested} spaceId={spaceId} releaseId={requested}/>;
   return spaceId && userId ? <Tasks key={spaceId + userId} spaceId={spaceId} /> : null;
 }
 
@@ -67,6 +72,7 @@ function Tasks({ spaceId }: { spaceId: string }) {
   const tasks = data?.tasks.filter(task => [task.text, task.pageTitle].some(value => value.toLowerCase().includes(term))) ?? [];
   const schedule = useProcedureSchedule(pathsEnabled ? spaceId : null);
   useScheduleRefresh(reload);
+  useRefresh(['set:issue-updated'],reload);
   const training = pathsEnabled ? data?.training ?? [] : [];
   const editions = partitionEditions(pathsEnabled ? data?.editionAssignments?.filter(item =>
     !training.some(cycle => cycle.editionId === item.editionId && item.done < item.total)) : undefined);
@@ -137,6 +143,15 @@ function Tasks({ spaceId }: { spaceId: string }) {
         <button className="set-btn-ghost underline ml-1" disabled={loading} onClick={reload}>Retry</button>
       </p>}
       {data && <>
+        {!!data.issues?.length && <section className="mb-6">
+          <h2 className="mb-2 text-lg font-semibold">Assigned issues</h2>
+          {data.issues.map(item => <Link key={item.id} className="flex min-h-11 items-center gap-2 border-b border-set-border text-sm"
+            to={'/app/space/'+spaceId+'/work/'+item.id}>
+            <Columns3 size={16}/><strong className="min-w-0 flex-1 truncate">{item.title}</strong>
+            <span className="text-set-dim">{item.state==='active'?'In progress':item.state==='review'?'In review':item.state}</span>
+            {item.due && <time>{item.due}</time>}
+          </Link>)}
+        </section>}
         {data.practice && <PracticeLink spaceId={spaceId} practice={data.practice} />}
         {!hasLearning && !schedule.loading && !schedule.error && !error && (pathsEnabled ? canImportTraining(space) : role === 'owner') &&
           <p className="flex flex-wrap items-center gap-x-3 border-y border-set-border py-2 text-sm text-set-dim">
@@ -218,6 +233,10 @@ function Tasks({ spaceId }: { spaceId: string }) {
                     <span className="block break-words text-[0.9375rem] font-medium">{task.text}</span>
                     <span className="mt-1 block break-words text-xs text-set-dim underline-offset-4 group-hover:underline">{task.pageTitle || 'Untitled'}</span>
                   </Link>}
+                  {(role==='owner' || role==='editor') && !task.review && <Link className="set-btn-ghost grid size-11 shrink-0 place-items-center"
+                    aria-label={'Track in Work · ' + task.text} title="Track in Work" to={'/app/space/'+spaceId+'/work/new'}
+                    state={{sourceId:task.pageId, task:task.index, revision:task.revision, title:task.text}}>
+                    <Columns3 size={16}/></Link>}
                   {canAsk && <button type="button" aria-label={'Ask about ' + task.text} title="Ask about this task"
                     className="set-btn-ghost inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 p-2 text-sm"
                     id={`ask-${task.pageId}-${task.index}`} disabled={!!pending || loading} aria-haspopup="dialog" onClick={() => ask(task)}>

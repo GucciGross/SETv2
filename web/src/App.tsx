@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Outlet, Navigate, useLocation, useMatch } from 'react-router-dom';
 import { useApp } from './stores/app';
-import { ACCESS_REQUIRED, api, getToken } from './lib/api';
+import { ACCESS_REQUIRED, api, bindWorkspaceLogin, getToken, loginChanged } from './lib/api';
 import { WorkspaceAccess } from './components/CloudSubscription';
 import { workspaceLink } from './lib/workspaceLink';
 
@@ -16,7 +16,30 @@ export default function App() {
   const currentId = useApp(s => s.currentSpaceId);
   const loadSpaces = useApp(s => s.loadSpaces);
   const [boot, setBoot] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [login] = useState(getToken);
+  const [interrupted, interrupt] = useState(false);
   const space = spaces.find(s => s.id === (routeId ?? currentId));
+
+  useLayoutEffect(() => {
+    if (!login) return;
+    bindWorkspaceLogin(login);
+    const recheck = () => {
+      if (!loginChanged()) return;
+      const { ws } = useApp.getState();
+      if (ws) { ws.onclose = null; ws.close(); }
+      useApp.setState({ ws: null });
+      interrupt(true);
+    };
+    recheck();
+    window.addEventListener('storage', recheck);
+    window.addEventListener('pageshow', recheck);
+    document.addEventListener('visibilitychange', recheck);
+    return () => {
+      window.removeEventListener('storage', recheck);
+      window.removeEventListener('pageshow', recheck);
+      document.removeEventListener('visibilitychange', recheck);
+    };
+  }, [login]);
 
   useEffect(() => {
     if (!getToken()) return;
@@ -51,6 +74,11 @@ export default function App() {
     if (boot === 'ready' && switching && space) useApp.getState().setCurrentSpace(space.id);
   }, [boot, switching, space]);
 
+  if (interrupted || loginChanged()) return <main className="mx-auto flex min-h-screen max-w-md flex-col items-start justify-center gap-4 p-6">
+    <h1 className="set-display text-3xl">Your sign-in changed</h1>
+    <p role="alert">This tab stopped syncing. Sign back in with the original account to recover local drafts.</p>
+    <a href="/app" className="set-btn-primary min-h-11">Reopen SET</a>
+  </main>;
   if (!getToken()) return <Navigate to="/login" replace state={{
     workspace: workspaceLink(location.pathname + location.search + location.hash),
   }} />;

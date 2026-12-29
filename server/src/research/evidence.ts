@@ -105,9 +105,5 @@ export async function review(db:PoolClient, run:string, report:string, sources:C
 
 // For a published notebook, check the current source, not just the old citation ID.
 // Both URI and bytes are part of identity. A missing source fails closed.
-export const evidenceChanged = `r.audience='workspace' AND EXISTS (
-  SELECT 1 FROM research_origins o LEFT JOIN sources s ON s.id=o.source_id
-  WHERE o.run_id=r.id AND (s.notebook_id IS DISTINCT FROM r.notebook_id
-    OR s.status IS DISTINCT FROM 'ready' OR s.uri IS DISTINCT FROM o.uri
-    OR s.meta->>'research_run_id' IS DISTINCT FROM r.id::text
-    OR sha256(convert_to(s.text_content,'UTF8')) IS DISTINCT FROM o.digest))`;
+export const evidenceChanged = `EXISTS (
+  SELECT 1 FROM research_source_changes changed WHERE changed.run_id=r.id)`;

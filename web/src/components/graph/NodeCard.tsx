@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { X, ArrowUpRight, Crosshair, FileText } from 'lucide-react';
+import { X, ArrowUpRight, ArrowUpLeft, Crosshair, FileText } from 'lucide-react';
 import { motion, useDragControls, useReducedMotion } from 'motion/react';
 import type { Clique } from '../../lib/graph/cliques';
 import type { GraphNode } from '../../lib/graph/types';
@@ -7,7 +7,10 @@ import type { GraphNode } from '../../lib/graph/types';
 interface NodeCardProps {
   children?: ReactNode;
   node: GraphNode;
-  neighbors: GraphNode[];
+  outgoing: GraphNode[];
+  backlinks: GraphNode[];
+  related?: ReactNode;
+  workingCopy?: boolean;
   /** The community this page belongs to, if any — shown as a colored badge. */
   clique?: Clique;
   onClose: () => void;
@@ -42,7 +45,10 @@ function useMinWidth(px: number) {
 export default function NodeCard({
   children,
   node,
-  neighbors,
+  outgoing,
+  backlinks,
+  related,
+  workingCopy,
   clique,
   onClose,
   onOpen,
@@ -50,6 +56,7 @@ export default function NodeCard({
   onFocusNeighborhood,
 }: NodeCardProps) {
   const isDesktop = useMinWidth(768);
+  const hasLinks = outgoing.length + backlinks.length > 0;
   const dragControls = useDragControls();
   const reduced = useReducedMotion();
   const open = useRef<HTMLButtonElement>(null);
@@ -59,15 +66,15 @@ export default function NodeCard({
     <div
       className={
         isDesktop
-          ? 'pointer-events-none absolute inset-y-0 right-0 z-40'
-          : 'pointer-events-none absolute inset-x-0 bottom-0 z-40 flex justify-center'
+          ? 'relative z-20 h-full w-[min(20rem,48%)] shrink-0 min-w-0'
+          : 'relative z-20 flex max-h-[63%] min-h-0 shrink-0 justify-center'
       }
     >
       <motion.div
         data-node-sheet role="region" aria-label={node.title}
-        initial={isDesktop ? { x: '100%' } : { y: '100%' }}
-        animate={isDesktop ? { x: 0 } : { y: 0 }}
-        exit={isDesktop ? { x: '100%' } : { y: '100%' }}
+        initial={isDesktop ? { x: 16, opacity: 0 } : { y: 16, opacity: 0 }}
+        animate={isDesktop ? { x: 0, opacity: 1 } : { y: 0, opacity: 1 }}
+        exit={{ opacity: 0, transition: { duration: reduced ? 0 : .12 } }}
         transition={reduced ? { duration: 0 } : { type: 'spring', damping: 34, stiffness: 420 }}
         drag={isDesktop ? false : 'y'}
         dragListener={false}
@@ -79,8 +86,8 @@ export default function NodeCard({
         }}
         className={
           isDesktop
-            ? 'pointer-events-auto flex h-full w-80 flex-col overflow-y-auto rounded-l-2xl border border-set-border border-r-0 bg-set-panel shadow-pop'
-            : 'pointer-events-auto max-h-[min(80dvh,100%)] w-full overflow-y-auto overscroll-contain rounded-t-2xl border border-set-border border-b-0 bg-set-panel shadow-pop'
+            ? 'flex h-full w-full flex-col overflow-y-auto overscroll-contain border-l border-set-border bg-set-panel'
+            : 'min-h-0 w-full overflow-y-auto overscroll-contain rounded-t-2xl border border-set-border border-b-0 bg-set-panel shadow-pop'
         }
       >
         {!isDesktop && (
@@ -118,7 +125,7 @@ export default function NodeCard({
                       style={{ background: `hsl(${clique.hue} 80% 60%)` }}
                       aria-hidden
                     />
-                    {clique.name}
+                    Inferred group · {clique.name}
                   </span>
                 )}
               </div>
@@ -135,11 +142,11 @@ export default function NodeCard({
           {children}
           <button ref={open} className="set-btn-primary mt-3 min-h-11 w-full" onClick={() => onOpen(node.id)}>
             <span className="inline-flex items-center gap-1.5">
-              Open page <ArrowUpRight size={13} />
+              {workingCopy ? 'Open working copy' : 'Open page'} <ArrowUpRight size={13} />
             </span>
           </button>
 
-          {neighbors.length > 0 && onFocusNeighborhood && (
+          {hasLinks && onFocusNeighborhood && (
             <button
               className="mt-2 min-h-11 w-full rounded-lg border border-set-border px-3 py-2 text-sm text-set-dim transition-colors hover:bg-set-panel2 hover:text-set-text"
               onClick={onFocusNeighborhood}
@@ -151,35 +158,26 @@ export default function NodeCard({
             </button>
           )}
 
-          {neighbors.length > 0 ? (
-            <div className="mt-3">
-              <div className="mb-1 text-sm font-medium text-set-dim">
-                Linked pages · {neighbors.length}
-              </div>
-              <ul className="max-h-44 space-y-0.5 overflow-y-auto">
-                {neighbors.map((n) => (
-                  <li key={n.id}>
-                    <button
-                      className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-set-dim hover:bg-set-panel2 hover:text-set-text"
-                      onClick={() => onSelect(n.id)}
-                      title={n.title}
-                    >
-                      <span aria-hidden>{n.icon || <FileText size={15} />}</span>
-                      <span className="truncate">{n.title}</span>
-                      <span aria-hidden className="ml-auto shrink-0 text-xs text-set-dim">
-                        {n.deg ?? 0} ↗
-                      </span>
-                    </button>
-                  </li>
-                ))}
+          {([['Links to',outgoing,ArrowUpRight],['Backlinks',backlinks,ArrowUpLeft]] as const).map(([label,items,Icon])=>
+            !!items.length && <section key={label} aria-label={label} className="mt-3">
+              <h4 className="mb-1 text-sm font-medium text-set-dim">{label} · {items.length}</h4>
+              <ul className="max-h-44 overflow-y-auto">
+                {items.map(n=><li key={n.id}>
+                  <button
+                    className="flex min-h-11 w-full items-center gap-2 rounded-lg px-1 py-2 text-left text-sm hover:bg-set-panel2"
+                    onClick={() => onSelect(n.id)}
+                    title={n.title}
+                  >
+                    <Icon className="shrink-0 text-set-dim" aria-hidden size={16}/>
+                    <span className="[overflow-wrap:anywhere]">{n.title}</span>
+                  </button>
+                </li>)}
               </ul>
-            </div>
-          ) : (
-            <p className="mt-3 text-sm leading-relaxed text-set-dim">
-              No links yet — mention this page with{' '}
-              <code className="rounded bg-set-panel2 px-1 py-0.5">[[{node.title}]]</code> anywhere to connect it.
-            </p>
-          )}
+            </section>)}
+          {!hasLinks && <p className="mt-3 text-sm leading-relaxed text-set-dim">
+            Link this page from another with <code className="break-all">[[{node.title}]]</code>.
+          </p>}
+          {related}
         </div>
       </motion.div>
     </div>

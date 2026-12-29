@@ -11,7 +11,7 @@ assert urlparse(base).hostname in {'localhost', '127.0.0.1'}
 space = '10000000-0000-4000-8000-000000000001'
 root = '/app/space/' + space
 report = dict(checkedAt=datetime.now(timezone.utc).isoformat(), cloud=False, events='connected',
-              studio=True, provider=False, relay='unpaired', registration=False, recoveryEmail=False,
+              studio=True, provider=False, relay='unpaired', registration=False, recoveryEmail=False, freeGiB=1,
               mcp=dict(enabled=True, calls=dict(total=12, failed=1)), sources=dict(ready=8, processing=1, errors=2),
               internal='extra-field-must-stay-private')
 
@@ -68,7 +68,8 @@ def run(browser, width, role):
         expect(view.get_by_role('alert')).to_contain_text('current report')
         phase = 'connected'
         view.get_by_role('button', name='Retry').click()
-        expect(view).to_contain_text('2 items need review')
+        expect(view).to_contain_text('3 items need review')
+        expect(view).to_contain_text('1 to under 5 GiB free')
         expect(view).to_contain_text('Verify separately')
         expect(view.get_by_role('link', name='View activity')).to_have_attribute('href', root + '/settings?tab=mcp&connect=manage')
         expect(view.get_by_role('link', name='Review sources')).to_have_attribute('href', root + '/knowledge-health?issue=sources')

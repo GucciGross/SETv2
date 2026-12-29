@@ -2,11 +2,32 @@ import { opsStamp, opsUri } from '../operations/alerts.js';
 import { allowed } from '../operations/core.js';
 import type { FastifyInstance } from 'fastify';
 import { config } from '../config.js';
-import { one, q } from '../db.js';
+import { one, pool, q } from '../db.js';
+import { issueState, observationState } from '../operations/surfaceReferences.js';
 import { getRole } from '../lib/http.js';
 import { connectionForToken, verifyMcpToken, scopeIncludes } from './oauth.js';
 import { accessible } from '../spaces/collections.js';
 import { createHash } from 'node:crypto';
+
+export const surfaceUri = 'set://changes';
+export async function surfaceStamp(space: string, user: string, agent: string, conn: Parameters<typeof allowed>[0]) {
+  const can=(name:string)=>allowed(conn,name,true);
+  // Never expose the global counter, including indirectly through a stamp
+  // based on another member's private activity.
+  const state=await one(`SELECT
+    CASE WHEN $4 THEN (SELECT max(tick) FROM connector_events WHERE space_id=$1 AND kind='issue') END AS work,
+    CASE WHEN $5 AND EXISTS(SELECT 1 FROM settings WHERE space_id=$1 AND data @> '{"surfaces":{"canvas":true}}')
+      THEN (SELECT max(tick) FROM connector_events WHERE space_id=$1 AND kind='canvas') END AS canvas,
+    CASE WHEN $6 THEN (SELECT md5(string_agg(n.page_id::text||n.history_id::text||g.can_edit::text,',' ORDER BY n.page_id))
+      FROM note_access g JOIN memory_link_pages n USING(link_id,source_key)
+      JOIN memory_links l ON l.id=n.link_id WHERE l.space_id=$1 AND l.user_id=$2 AND g.agent_id=$3 AND l.mode='notes'
+      AND NOT (n.note_details->>'archived')::boolean) END AS notes`,
+    [space,user,agent,can('read_issue'),can('read_canvas'),can('read_private_note')]);
+  const work=can('read_issue') ? await issueState(pool,space) : null;
+  const memory=can('recall_observations')
+    ? await observationState(pool,space,user,agent,can('read_page'),can('read_private_note')) : null;
+  return createHash('sha256').update(JSON.stringify([space,agent,state,work,memory])).digest('hex');
+}
 
 export const knowledgeUri = 'set://knowledge';
 export async function stamp(space: string, user: string, agent: string, includeMemory=false) {
@@ -64,6 +85,7 @@ export function subscribeRoutes(app: FastifyInstance) {
     stream.write(': connected\n\n');
     let last = '',
       lastOps = '',
+      lastSurfaces = '',
       closed = false,
       timer: ReturnType<typeof setTimeout>;
     stream.on('close', () => {
@@ -78,6 +100,16 @@ export function subscribeRoutes(app: FastifyInstance) {
           return;
         }
         const { conn, claims } = active;
+        const surfaces = allowed(conn,'sync_surface_changes',true) &&
+          await one('SELECT 1 FROM surface_subscriptions WHERE token_id=$1',[conn.token_id])
+          ? await surfaceStamp(claims.space, claims.sub, conn.agent_id, conn) : '';
+        if (closed) return;
+        if (surfaces && surfaces!==lastSurfaces && !stream.write('event: message\ndata: '+
+          JSON.stringify({jsonrpc:'2.0',method:'notifications/resources/updated',params:{uri:surfaceUri}})+'\n\n')) {
+          stream.end();
+          return;
+        }
+        lastSurfaces=surfaces;
         const watching =
           allowed(conn, 'get_agent_updates', true) &&
           (await one('SELECT 1 FROM operations_subscriptions WHERE token_id=$1', [conn.token_id]));

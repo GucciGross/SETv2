@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ChainedCommands, Editor } from '@tiptap/react';
 import {
-  Braces, Code, FileText, Heading1, Heading2, Heading3, ImagePlus, Link2,
+  Braces, Code, FileText, Heading1, Heading2, Heading3, ImagePlus, Link2, Paperclip,
   List, ListOrdered, ListTodo, Minus, Quote, Table as TableIcon, type LucideIcon,
 } from 'lucide-react';
 import { useApp } from '../stores/app';
@@ -21,7 +21,7 @@ function readTrigger(editor: Editor): Trigger | null {
   return null;
 }
 
-function blocks(pickImage: () => void): Choice[] {
+function blocks(pickImage: () => void, privateNote:boolean, pickAttachment?: () => void): Choice[] {
   return [
     { label: 'Heading 1', description: 'Big section heading', icon: Heading1, apply: c => c.setHeading({ level: 1 }).run() },
     { label: 'Heading 2', description: 'Medium heading', icon: Heading2, apply: c => c.setHeading({ level: 2 }).run() },
@@ -34,24 +34,27 @@ function blocks(pickImage: () => void): Choice[] {
     { label: 'Quote', description: 'Capture a quote', icon: Quote, apply: c => c.toggleBlockquote().run() },
     { label: 'Divider', description: 'Horizontal rule', icon: Minus, apply: c => c.setHorizontalRule().run() },
     { label: 'Image', description: 'Upload an image file', icon: ImagePlus, apply: c => { c.run(); pickImage(); } },
+    ...(pickAttachment ? [{ label: 'Attach file', description: 'PDF, audio or video up to 8 MiB', icon: Paperclip,
+      apply: (c: ChainedCommands) => { c.run(); pickAttachment(); } }] : []),
     { label: 'Block reference', description: 'Embed a block by its ID', icon: Code, apply: c => {
       const blockId = prompt('Block ID to embed (get one via "Copy block id" in the toolbar):');
       if (blockId) c.insertContent({ type: 'blockRef', attrs: { blockId } }).run();
     } },
-    { label: 'Wiki link', description: 'Link to a page', icon: Link2, apply: c => c.insertContent('[[').run() },
+    { label: 'Wiki link', description: privateNote?'Link to a private note':'Link to a page', icon: Link2, apply: c => c.insertContent('[[').run() },
   ];
 }
 
-function wikiLinks(query: string, pages: { title: string }[]): Choice[] {
+function wikiLinks(query: string, pages: { title: string }[], short = false): Choice[] {
   const title = query.trim();
   const term = title.toLowerCase();
   const matches = pages.map(page => page.title).filter(t => t.trim() && t.toLowerCase().includes(term));
   const exact = matches.find(t => t.toLowerCase() === term);
   const link = (target: string, existing: boolean): Choice => ({
     label: existing ? target : 'Link to “' + target + '”',
+    description: !existing&&short ? 'Open the link to create this note later.' : undefined,
     icon: existing ? FileText : Link2,
     apply: c => c.insertContent([
-      { type: 'text', text: target, marks: [{ type: 'wikiLink', attrs: { target } }] },
+      { type: 'text', text: short ? target.split('/').at(-1) || target : target, marks: [{ type: 'wikiLink', attrs: { target } }] },
       { type: 'text', text: ' ' },
     ]).run(),
   });
@@ -60,7 +63,9 @@ function wikiLinks(query: string, pages: { title: string }[]): Choice[] {
   return options;
 }
 
-export default function EditorSuggestions({ editor, pickImage }: { editor: Editor; pickImage: () => void }) {
+export default function EditorSuggestions({ editor, pickImage, pickAttachment, targets, images = true }: {
+  editor: Editor; pickImage: () => void; pickAttachment?: () => void; targets?: { title: string }[]; images?: boolean;
+}) {
   const pages = useApp(s => s.pages);
   const [trigger, setTrigger] = useState<Trigger | null>(null);
   const [index, setIndex] = useState(0);
@@ -80,8 +85,9 @@ export default function EditorSuggestions({ editor, pickImage }: { editor: Edito
   }, [editor]);
 
   const options = !trigger ? [] : trigger.kind === 'blocks'
-    ? blocks(pickImage).filter(item => item.label.toLowerCase().includes(trigger.query.toLowerCase()))
-    : wikiLinks(trigger.query, pages);
+    ? blocks(pickImage,!!targets,pickAttachment).filter(item => !(targets && item.label === 'Block reference') &&
+        !(!images && item.label === 'Image') && item.label.toLowerCase().includes(trigger.query.toLowerCase()))
+    : wikiLinks(trigger.query, targets ?? pages, !!targets);
   const selected = Math.min(index, options.length - 1);
 
   function choose(option: Choice) {
@@ -158,7 +164,7 @@ export default function EditorSuggestions({ editor, pickImage }: { editor: Edito
 
   if (!visible) return null;
   return createPortal(
-    <div ref={list} id={id} role="listbox" aria-label={trigger.kind === 'wiki' ? 'Link to page' : 'Blocks'}
+    <div ref={list} id={id} role="listbox" aria-label={trigger.kind === 'wiki' ? (targets ? 'Link to note' : 'Link to page') : 'Blocks'}
       className="fixed z-50 set-card p-1 overflow-y-auto overscroll-contain shadow-pop"
       onMouseDown={event => event.preventDefault()}>
       {options.map(({ icon: Icon, label, description }, i) => (
@@ -174,6 +180,6 @@ export default function EditorSuggestions({ editor, pickImage }: { editor: Edito
           </span>
         </button>
       ))}
-      {options.length === 0 && <p className="px-3 py-2 text-sm text-set-dim">Type a page title…</p>}
+      {options.length === 0 && <p className="px-3 py-2 text-sm text-set-dim">{targets?'Type a note title…':'Type a page title…'}</p>}
     </div>, document.body);
 }

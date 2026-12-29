@@ -1,3 +1,10 @@
+import type { WorkspaceTools } from './tools.mjs';
+export type { WorkspaceTools };
+export type ToolInput<K extends keyof WorkspaceTools> = WorkspaceTools[K]['input'];
+export type ToolResult<K extends keyof WorkspaceTools> = WorkspaceTools[K]['result'];
+type Arguments<K extends string> = K extends keyof WorkspaceTools
+  ? {} extends ToolInput<K> ? [args?: ToolInput<K>] : [args: ToolInput<K>]
+  : [args?: Record<string, unknown>];
 export type Lesson = { title: string; markdown: string; note?: string; recall?: { question: string; answer: string } };
 export type Course = { title: string; description?: string; lessons: Lesson[] };
 export type LessonBlock = { type: string; text?: string; attrs?: Record<string, unknown>;
@@ -53,7 +60,8 @@ export interface DraftClient {
 export class SetError extends Error { status: number; constructor(status: number, message: string) }
 export function contentClient(origin: string, spaceId: string, token: string): {
   drafts: DraftClient;
-  tool(name: string, args?: Record<string, unknown>): Promise<unknown>;
+  /** Typed where SET publishes an output contract. Dynamic names keep the original unknown result. */
+  tool<K extends string>(name: K, ...args: Arguments<K>): Promise<K extends keyof WorkspaceTools ? ToolResult<K> : unknown>;
   createDocument(title: string, markdown: string): Promise<Document>;
   document(page: string): Promise<Document>;
   impact(page: string): Promise<{ courses: { id: string; title: string; latest: number | null; changed: boolean | null }[];

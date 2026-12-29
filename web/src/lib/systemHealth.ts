@@ -5,6 +5,7 @@ export type SystemHealth = {
   sources: { ready: number; processing: number; errors: number } | null;
   mcp: { enabled: boolean; calls: { total: number; failed: number } | null };
   registration: boolean; recoveryEmail: boolean;
+  freeGiB?: 0 | 1 | 5 | 20 | 100 | null;
 };
 export type Check = {
   label: string; result: string; detail: string; status: 'ok' | 'review' | 'info' | 'unknown';
@@ -42,6 +43,16 @@ export function systemChecks(data: SystemHealth): Check[] {
       label: 'Workspace AI', to: '/settings?tab=providers', action: 'AI Providers' },
   ];
   if (!data.cloud) {
+    if (data.freeGiB !== undefined) {
+      const space = data.freeGiB;
+      const ranges = { 0: 'Under 1', 1: '1 to under 5', 5: '5 to under 20', 20: '20 to under 100', 100: 'At least 100' };
+      checks.push({ ...(space === null || !Object.hasOwn(ranges, space) ? unknown : {
+        status: space < 5 ? 'review' as const : 'info' as const,
+        result: ranges[space] + ' GiB free',
+        detail: space < 5 ? 'Ask the operator to free up space before importing large files.' :
+          'Available on the server’s data volume. Check the database and any external storage separately.',
+      }), label: 'Local storage' });
+    }
     checks.push(
       { ...(relay === null ? unknown : relay === 'online'
         ? { status: 'ok' as const, result: 'Online', detail: 'This workspace has an active Relay connection.' }

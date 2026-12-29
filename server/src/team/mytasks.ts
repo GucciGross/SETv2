@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { createHash } from 'node:crypto';
+import { assignedIssues } from '../issues/service.js';
 import { z } from 'zod';
 import { one, q } from '../db.js';
 import { requireSpace } from '../lib/http.js';
@@ -54,15 +55,16 @@ export async function myTasksRoutes(app: FastifyInstance) {
     const role = await requireSpace(req, reply, spaceId);
     if (!role) return;
     reply.header('Cache-Control', 'private, no-store');
-    const [tasks, training, surfaces, plan] = await Promise.all([
+    const [tasks, training, surfaces, plan, issues] = await Promise.all([
       listMyTasks(spaceId, req.user!.id, { includeRevision: true }),
       pendingTraining(spaceId, req.user!.id),
       getSurfaces(spaceId),
       human(req) ? myPlan(req.user!.id, spaceId) : null,
+      human(req) ? assignedIssues(spaceId, req.user!.id) : [],
     ]);
     const items = role !== 'viewer' && human(req) && surfaces.paths
       ? await memoReviews(spaceId, req.user!.id, tasks.tasks) : tasks.tasks;
-    return { ...tasks, tasks: items, ...(training.length ? { training } : {}), pathsEnabled: !!surfaces.paths,
+    return { ...tasks, tasks: items, ...(issues.length && { issues }), ...(training.length ? { training } : {}), pathsEnabled: !!surfaces.paths,
       ...(plan?.sections.length && { pinnedPlan: true }) };
   });
 

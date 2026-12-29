@@ -3,6 +3,7 @@ import * as SQLite from 'expo-sqlite';
 import * as Crypto from 'expo-crypto';
 import * as Secure from 'expo-secure-store';
 import { request, type ComposerDraft, type Session, type Space } from './session';
+import type { PrivateDraft } from './notes';
 
 let opened: Promise<SQLite.SQLiteDatabase> | undefined;
 async function init() {
@@ -29,6 +30,9 @@ async function init() {
   await db.execAsync(`
     CREATE TABLE IF NOT EXISTS writing(
       account TEXT, space TEXT, page TEXT, value TEXT, PRIMARY KEY(account,space,page)
+    );
+    CREATE TABLE IF NOT EXISTS private_writing(
+      account TEXT, space TEXT, local_id TEXT, value TEXT, PRIMARY KEY(account,space,local_id)
     );
     CREATE TRIGGER IF NOT EXISTS submit_note AFTER INSERT ON pending BEGIN
       DELETE FROM writing WHERE account=NEW.account AND space=NEW.space AND page='';
@@ -58,6 +62,15 @@ export async function restoreWriting(s: Session, spaces: Space[]) {
   const writing = emptyWriting();
   if (go || !s.userId || closed.has(s)) return writing;
   const db = await database();
+  if (personalSession(s)) {
+    const privateSpaces = await db.getAllAsync<{ space: string }>(
+      'SELECT DISTINCT space FROM private_writing WHERE account=?', owner(s),
+    );
+    for (const row of privateSpaces) {
+      if (!spaces.some(t => t.id === row.space && (t.role === 'editor' || t.role === 'owner')))
+        await db.runAsync('DELETE FROM private_writing WHERE account=? AND space=?', owner(s), row.space);
+    }
+  }
   const rows = await db.getAllAsync<{ space: string; page: string; value: string }>(
     'SELECT space,page,value FROM writing WHERE account=?', owner(s),
   );
@@ -79,8 +92,7 @@ export async function restoreWriting(s: Session, spaces: Space[]) {
 const writes = new WeakMap<Session, Promise<void>>();
 export function rememberWriting(s: Session, space: string, page: string, value?: ComposerDraft | LocalEdit) {
   if (go || !s.userId || closed.has(s)) return Promise.resolve();
-  const previous = writes.get(s);
-  const write = async () => {
+  return serialize(s, async () => {
     const db = await database();
     if (closed.has(s)) return;
     if (value) {
@@ -89,10 +101,54 @@ export function rememberWriting(s: Session, space: string, page: string, value?:
     } else {
       await db.runAsync('DELETE FROM writing WHERE account=? AND space=? AND page=?', owner(s), space, page);
     }
-  };
+  });
+}
+
+function serialize(s: Session, write: () => Promise<void>) {
+  const previous = writes.get(s);
   const next = previous ? previous.then(write) : write();
   writes.set(s, next.catch(() => {}));
   return next;
+}
+
+// Separate storage also keeps downgrades safe. Older clients only upload
+// pending and edits, both of which create or change shared workspace pages.
+export function personalSession(s: Session) {
+  return !go && !!s.userId && !s.connection && s.origin.startsWith('https://') && !closed.has(s);
+}
+
+export async function hasPrivateDrafts(s: Session) {
+  if (!personalSession(s)) return false;
+  await writes.get(s);
+  return !!await (await database()).getFirstAsync(
+    'SELECT 1 FROM private_writing WHERE account=? LIMIT 1', owner(s),
+  );
+}
+
+export async function privateDrafts(s: Session, space: string) {
+  if (!personalSession(s)) throw Error('Open a personal session.');
+  await writes.get(s);
+  const rows = await (await database()).getAllAsync<{ value: string }>(
+    'SELECT value FROM private_writing WHERE account=? AND space=? ORDER BY rowid DESC', owner(s), space,
+  );
+  if (!personalSession(s)) throw Error('Session closed.');
+  return rows.map(row => JSON.parse(row.value) as PrivateDraft);
+}
+
+export function keepPrivateDraft(s: Session, space: string, id: string, draft?: PrivateDraft) {
+  return serialize(s, async () => {
+    if (!personalSession(s)) throw Error('Open a personal session.');
+    const db = await database();
+    if (!personalSession(s)) throw Error('Session closed.');
+    if (draft) {
+      if (draft.localId !== id || draft.space !== space || draft.user !== s.userId || draft.origin !== s.origin)
+        throw Error('This draft belongs to a different session.');
+      await db.runAsync('INSERT OR REPLACE INTO private_writing VALUES(?,?,?,?)',
+        owner(s), space, id, JSON.stringify(draft));
+    } else {
+      await db.runAsync('DELETE FROM private_writing WHERE account=? AND space=? AND local_id=?', owner(s), space, id);
+    }
+  });
 }
 
 // A late response from the last login must not repopulate a cleared cache
@@ -103,6 +159,7 @@ export async function closeOfflineSession(s: Session) {
   await writes.get(s);
   const db = await database();
   await db.runAsync('DELETE FROM writing WHERE account=?', owner(s));
+  await db.runAsync('DELETE FROM private_writing WHERE account=?', owner(s));
   await clearCache(s);
 }
 

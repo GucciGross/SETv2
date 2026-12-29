@@ -1,6 +1,6 @@
 # SET
 
-SET is an open-source workspace for shared knowledge and learning. Organize notes in notebooks, collaborate on documents, and turn your materials into learning paths and quizzes.
+SET is an open-source workspace for knowledge and learning. Write a private note, draw a process with your team, track the work it needs and turn the approved steps into lessons.
 
 Follow the [company knowledge guide](docs/COMPANY_KNOWLEDGE.md) to tag sources, [bring in Plaud and voice memos](docs/VOICE_MEMOS.md), review SOP changes and hand work to connected agents. See the [shared knowledge setup notes](docs/SHARED_KNOWLEDGE.md) for team administration, Slack sign-in and optional self-hosted Firecrawl with SearXNG.
 
@@ -48,7 +48,12 @@ This setup is for a trusted local machine. Read [Operating SET](#operating-set) 
 
 ### Get oriented
 
-New accounts start with an empty workspace. On Home, select **New page**, type a title and press Enter to write. SET saves your changes automatically. All workspace members can read the page as you write. This includes anyone you add to your Vault. Return to Home to reopen it.
+Choose where to write based on who should see the text.
+
+- **Just me** — Select **Write a private note** when you start, or open **Notes**. Type a title and press Enter. You can choose a folder later. Giving a connection access to a note is a separate step.
+- **My workspace** — Select **Home → New page** in **SET**. All workspace members can read the page as you write. This includes anyone you add to your Vault.
+
+Use **Canvas** for a shared diagram and **Work** for issues. The [workspace guide](docs/WORK_SURFACES.md) covers importing a Markdown vault or a Notion export, linking sources, saving evidence to memory and returning to interrupted work.
 
 Open **Quick guide** from Home or the sidebar. Pick a workspace and a goal. You can collapse the hints, stop at any time or turn off **Show steps as I go**. Return to **Quick guide** to repeat a goal or choose **Replay tour**.
 
@@ -266,7 +271,7 @@ The bookmark sends the title, URL and selected text to that workspace’s **Clip
 
 ### Keep existing notes in sync
 
-Open **Connections → Sources** or **Pages → Memory**. On a configured server, select **Connect Miyo** or **Connect Dropbox**. Approve access and choose one folder or Obsidian vault. SET syncs Markdown notes even when your browser is closed. Keep Miyo online if you use it.
+Open **Notes → Synced notes**, **Connections → Sources** or **Pages → Tools → Synced notes**. On a configured server, select **Connect Miyo** or **Connect Dropbox**. Approve access and choose one folder or Obsidian vault. SET syncs Markdown notes even when your browser is closed. Keep Miyo online if you use it.
 
 For files stored only on your computer, **Choose local folder** syncs while SET is open in a compatible browser. **Connect a source** offers Notion and optional desktop add-ons. New sources are private. Enable **Agent recall** on each source you want agents to use. Owner access is separate. See [setup, permissions and conflict recovery](docs/MEMORY_LINKS.md).
 
@@ -359,16 +364,9 @@ Only the super admin can transfer primary ownership to an active member. The rec
 
 ### Backups and upgrades
 
-1. Record your current commit, Compose project name, profiles and overrides. Pause writes for a consistent snapshot.
-2. Create a restricted backup directory outside the checkout and run the backup from the project root.
-
-   ```bash
-   umask 077
-   mkdir -p "$HOME/set-backups"
-   BACKUP_DIR="$HOME/set-backups" bash scripts/ops/backup.sh
-   ```
-
-3. The archive contains a PostgreSQL dump and `/app/data`, which can include credentials. Encrypt it before transfer. Preserve `.env`, TLS certificates, local overrides and any required model files separately. Test [restore](scripts/ops/restore.sh) on an isolated copy. Restoring overwrites data.
+1. Record your commit, image IDs, Compose project, profiles and overrides. Keep `.env`, operator keys, TLS certificates and model files in protected storage.
+2. For a standard local installation, run `node scripts/ops/snapshot.mjs status PROJECT` from the installation root. Follow [Encrypted backup and recovery](docs/RECOVERY.md) to stop writers, capture PostgreSQL and the data volume, and restore into a separate empty project. If you use a bucket, [include the remote objects](docs/ATTACHMENT_STORAGE.md).
+3. Check a restored account, attachment, revision and learning record. The older `backup.sh` scripts create unencrypted local exports. The legacy `restore.sh` overwrites data.
 4. Check out the reviewed revision, keep the same project and volumes, and rebuild the API and web app together with your existing Compose options. For the base installation, run `docker compose up -d --build`. The API applies migrations on startup.
 5. Verify `/api/ready`, sign in and check an existing path and an H5P activity. Avoid `docker compose down -v` during upgrades because it removes volumes.
 

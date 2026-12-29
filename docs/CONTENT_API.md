@@ -143,6 +143,51 @@ For historical questions, `read(pathId, editionId)` returns `edition.procedureSt
 
 Use `GET /api/v1/tools` for discovery. Every registered tool also has a documented HTTP operation and can be called through [MCP](MCP_AUTHORIZATION.md). The [coverage audit](WORKSPACE_ACTIONS.md) includes examples and describes actions that still require a person in SET. For a short-lived grant use scope `tools:call` and a nonempty `toolNames` array with up to 32 exact names. Submit `{"arguments":{}}` or the corresponding fields in that object to `POST /api/v1/spaces/{spaceId}/tools/{toolName}`. The response wraps the tool output in `result`. Treat named private reads as authorization to disclose saved material.
 
+### Notes, Canvas, Work and memory
+
+Use the same scoped `client.tool(name, arguments)` call for each operation. The [client declarations](../examples/content/set.d.mts) infer known inputs and results from the [generated contracts](../examples/content/tools.d.mts). Discover the installed tools and their schemas before using an optional feature. SET validates these results after JSON serialization. Check for a pending decision before treating a write as complete. See the [typed examples](../examples/content/connected.mts) and [local integration exercise](../scripts/qa/connected/sdk.mts).
+
+| Goal | Name these tools explicitly | Check before use |
+| --- | --- | --- |
+| Deposit plain Markdown | `create_private_note` | The sponsor permits capture. The receipt contains identifiers only. |
+| Open a private note | `find_private_notes`, `read_private_note` | The sponsor grants access per note in **Note actions → Agent access**. Following a link requires separate target access. |
+| Change plain text or a link | `read_private_note` and `edit_private_note` or `link_private_note` | The sponsor permits edits. For a link, grant the corresponding target read. Preserve the note’s `baseId`. |
+| Preview a drawing | `read_canvas`, `preview_canvas_patch` | Canvas is enabled. Review the changed objects against the returned version. |
+| Save a reviewed patch | Both preview tools plus `apply_canvas_patch` | Send the same version and patch with the returned `preview` and a new `requestId`. A preview expires after 15 minutes. |
+| Reference evidence | `find_issue_sources` plus `read_page`, `read_canvas` or `h5p_list_activities` | Match the target type and ID. Keep the whole returned `ref`, including its revision and nullable release ID. |
+| Track work | `create_issue`, `read_issue` and any required `list_issues`, `update_issue`, `comment_issue` or `submit_issue` | Changes name only the fields to edit. Submitting as an agent requires an accepted handoff and `complete_handoff`. A person decides the outcome. |
+| Retain a passage | `observation_source`, `recall_observations`, `retain_observation` and `read_page` or `read_private_note` | The passage is a literal substring of current Markdown. An installation writes only within its own `agent` scope. |
+| Correct an observation | `recall_observations`, `inspect_observation`, `correct_observation`, `observation_source` and the source read | Use the latest version and complete corrected claim. Access to someone else’s record does not confer authorship. |
+
+For private backlinks, call `find_private_notes` with `{ "linkedTo": { "kind": "issue", "id": issueId } }` using the issue UUID. The filter matches explicit links, excluding code examples. It requires `read_private_note`, per-note access and the matching target read (`read_issue`, `read_page`, `read_canvas` or `h5p_list_activities`). It returns only authorized notes. Check the target separately before using it.
+
+A shared page is not proof of approval. For operating guidance, first use the [current procedure](#look-up-an-approved-procedure) for the specific path. Match the lesson ID and release ID before retaining a passage. An approved instruction must use the exact text. Personal notes can never supply workspace observations.
+
+When a reviewer requests changes to an agent submission, `get_agent_inbox` lists the same manual handoff with a new version. Look for `changes_requested` in `get_handoff_history`. Read the reason through `read_issue`. Verify that the issue still belongs to this installation and check the current sources before accepting again. A review decision never starts background work.
+
+Use a durable UUID per logical write. Store the arguments before sending. After a timeout, replay the same arguments with the same UUID. On a conflict, read the current state and compare it to the version used for the proposal. Make a new request only after reconciliation. Do not copy a whole stale issue, document or board over the latest state.
+
+```js
+// supply a persistently stored requestId and the ID of a shared source
+const { sources } = await client.tool('find_issue_sources', { kind: 'page', sourceId })
+const match = sources.find(item => item.ref.id === sourceId)
+if (!match) throw Error('Reopen the source and check its availability.')
+const command = { requestId, fields: { title: 'Check the route', sources: [match.ref] } }
+// Save command before dispatch. Retries reuse the stored command including ref.
+const receipt = await client.tool('create_issue', command)
+```
+
+The member import screen handles archive review, attachment bytes and per-note grants. Use `create_private_note` for authorized text capture. Use the existing notebook source operations and course import routes for documents intended for the workspace. Never send an entire private vault to a connected agent for conversion.
+
+### Resume after a disconnect
+
+Grant `sync_surface_changes` and the relevant read. Choose `issues` with `read_issue`, `canvas` with `read_canvas`, `notes` with `read_private_note` or `observations` with `recall_observations` and access to its source. Use a separate cursor per server, workspace, account, connection and stream.
+
+1. On connection, subscribe to the MCP resource `set://changes` if advertised. For HTTP, call `sync_surface_changes` directly. Read an initial page even if there has been no notification. Omit `cursor` on the first request. The default `limit` is 50 and the maximum is 100.
+2. Treat notifications as a reason to resume. A response contains `events`, `cursor`, `more` and `refresh`. Re-read authorized resources by ID. Deduplicate by `eventId`. If `refresh` is true, recheck source status even for an empty page. A procedure, report or expiry can change independently of an issue or memory.
+3. Commit the events you applied and the opaque cursor together. Continue with that cursor until `more` is false. Replay the previous cursor if the last response was lost. Delivery can repeat. Resume on reconnect and recheck access before acting.
+4. If a connection is revoked, stop consuming. Discard cached data you can no longer read. Start a new view after the owner grants access or the authorized set changes. Never reuse another installation’s cursor.
+
 ## Authentication
 
 Discover the API at `GET /api/v1/`. The server generates [OpenAPI 3.1](../server/src/api/routes.ts) at `GET /api/v1/openapi.json`. All operations below are relative to `/api/v1/spaces/{spaceId}`. IDs are UUIDs. Send JSON and an `Authorization: Bearer` header over HTTPS. Use HTTP only on disposable loopback hosts.

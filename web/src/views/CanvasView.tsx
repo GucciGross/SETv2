@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { useBlocker, useParams } from 'react-router-dom';
-import { Download, Frame as FrameIcon, Minus, Plus, Presentation as Present, Redo2, Scan, Undo2 } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useBlocker, useParams, useLocation } from 'react-router-dom';
+import { Ellipsis, Frame as FrameIcon, Grid2X2, Hand, Minus, MousePointer2, PenLine, Plus, Presentation as Present, Redo2, Scan, SquareDashedMousePointer, Undo2 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
 import { uuid } from '../lib/utils';
@@ -12,6 +12,11 @@ import {
   bounds, clamp, colorStudy, fit, frameBox, intersects, label, openSpot, pageCards, putItem, zoom,
   type Board, type Frame, type Graph, type Item, type Point, type Snapshot, type View,
 } from '../components/canvas/model';
+import { Layers, MultiInspector, OpenResource } from '../components/canvas/Tools';
+import { CanvasFiles, Compare } from '../components/canvas/Versions';
+import { duplicate, erase, groupOf, withItems } from '../components/canvas/drawing';
+import { useGestures } from '../components/canvas/useGestures';
+import { canvasDraft } from '../components/canvas/draft';
 import '../components/canvas/canvas.css';
 
 export default function CanvasView() {
@@ -35,8 +40,6 @@ function LoadCanvas({ spaceId, reload }: Context) {
   return <Workspace spaceId={spaceId} reload={reload} initial={canvas.data} graph={graph.data} />;
 }
 
-type Drag = { pointer: number; start: Point; view: View; item?: Item | Frame; board: Board };
-
 function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Snapshot; graph: Graph }) {
   const granted = useApp(s => s.spaces.find(item => item.id === spaceId)?.permissions?.includes('canvas'));
   const role = useApp(s => s.spaces.find(s => s.id === spaceId)?.role);
@@ -47,7 +50,22 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
   const [board, setBoard] = useState(initial.board);
   const [past, setPast] = useState<Board[]>([]);
   const [future, setFuture] = useState<Board[]>([]);
-  const [selection, select] = useState('');
+  const user=useApp(s=>s.user!.id);
+  const [draft]=useState(()=>canvasDraft(user,spaceId));
+  const [copies,setCopies]=useState(()=>author?draft.list():[]);
+  const [stored,setStored]=useState<Board>();
+  const [storageFull,storageError]=useState(false);
+  const [remote,setRemote]=useState(0);
+  const {search}=useLocation();
+  const [initialVersion,setInitialVersion]=useState(()=>{
+    const n = Number(new URLSearchParams(search).get('version'));
+    return Number.isInteger(n)&&n>0&&n<2147483648?n:0;
+  });
+  const [panel,open]=useState<'files'|'compare'|undefined>(initialVersion?'files':undefined);
+  const [ids,choose]=useState<string[]>([]);
+  const selection=ids[0]??'';
+  const select=(id:string)=>choose(id?[id]:[]);
+  const last='set_canvas_selection:'+user+':'+spaceId;
   const [show, present] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -55,9 +73,8 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const stage = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
-  const drag = useRef<Drag>();
   const dirty = saved.board !== board;
-  const blocked = useBlocker(dirty || !!busy);
+  const blocked = useBlocker(!!busy || (dirty && stored!==board));
   useEffect(() => {
     if (blocked.state === 'blocked') {
       if (busy) { blocked.reset(); return; }
@@ -67,11 +84,11 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
     }
   }, [blocked, busy]);
   useEffect(() => {
-    if (!dirty && !busy) return;
+    if ((!dirty || stored===board) && !busy) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty, busy]);
+  }, [dirty, busy, stored, board]);
 
   const [cards] = useState(() => {
     let raw = null;
@@ -90,6 +107,67 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
     return { objects, links: [...wiki, ...board.links], unplaced };
   }, [board, graph, cards]);
   const selected = objects.find(o => o.id === selection) || board.frames.find(f => f.id === selection);
+  const members=objects.filter(o=>ids.includes(o.id));
+  const hand=useGestures({stage,view,board,author,busy:!!busy,items:objects,selected:members,setBoard,setView,edit,choose,error:setError});
+  const {start,move,drag,moved,cancel}=hand;
+  const copy=()=>{
+    if(!members.length||!author) return;
+    const next=duplicate(board,members);
+    edit(next.board);choose(next.copies.map(o=>o.id));
+  };
+  const clear=()=>{
+    if(!author) return;
+    if(members.length) edit(erase(board,members));
+    else if(selected) edit({...board,frames:board.frames.filter(f=>f.id!==selected.id)});
+    select('');
+  };
+  useEffect(()=>{
+    if(!author||drag.current) return;
+    if(!dirty) {draft.clear();storageError(false);setStored(undefined);return;}
+    const ok=draft.save({version:saved.version,board});
+    setStored(ok?board:undefined);
+    storageError(!ok);
+  },[author,board,dirty,draft,drag,saved.version]);
+  useEffect(()=>{
+    const onChange=(e:Event)=>{
+      const version=(e as CustomEvent).detail?.version;
+      if(typeof version==='number') setRemote(n=>Math.max(n,version));
+    };
+    const check=()=>{void api.get<Snapshot>('/spaces/'+spaceId+'/canvas')
+      .then(r=>setRemote(n=>Math.max(n,r.version))).catch(()=>{});};
+    window.addEventListener('set:canvas-updated',onChange);
+    window.addEventListener('online',check);
+    window.addEventListener('focus',check);
+    return ()=>{
+      window.removeEventListener('set:canvas-updated',onChange);
+      window.removeEventListener('online',check);
+      window.removeEventListener('focus',check);
+    };
+  },[spaceId]);
+  useEffect(()=>{
+    if(!selection) return;
+    try {sessionStorage.setItem(last,selection);} catch { /* Optional selection. */ }
+  },[selection,last]);
+  async function recover(k:string) {
+    const data=draft.load(k);
+    if(!data) {setError('This local copy could not be opened.');return;}
+    setBusy('Opening draft…');
+    try {
+      const prior=data.version===saved.version?saved:data.version===0?
+        {version:0,board:{format:1 as const,objects:[],frames:[],links:[]}}:
+        await api.get<Snapshot>(`/spaces/${spaceId}/canvas/history?version=${data.version}`);
+      if(draft.save(data)) {draft.clear(k);setCopies(draft.list());}
+      setSaved(prior);setBoard(data.board);select('');
+      setPast([prior.board]);setFuture([]);
+      setConflict(prior.version!==initial.version);
+      setError(prior.version!==initial.version?'Another editor saved a change. Compare before saving.':'');
+      locate(bounds([...data.board.objects,...data.board.frames.map(frameBox)]));
+    } catch {setError('Could not open the base version. The local copy is still here.');}
+    finally {setBusy('');}
+  }
+  function accept(next:Snapshot) {
+    setSaved(next);setBoard(next.board);setPast([]);setFuture([]);setConflict(false);setError('');open(undefined);
+  }
   const all = bounds([...objects, ...board.frames.map(frameBox)]);
   const center = () => ({ x: stage.current!.clientWidth / 2, y: stage.current!.clientHeight / 2 });
   function locate(target: Item | Frame | typeof all = all) {
@@ -114,7 +192,10 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
   });
   useLayoutEffect(() => {
     const el = stage.current!;
-    if (board.frames.length) locate(board.frames[0]);
+    let target=new URLSearchParams(search).get('object');
+    try {target=target||sessionStorage.getItem(last);} catch { /* No previous selection. */ }
+    if (target&&[...objects,...board.frames].some(o=>o.id===target)) jump(target);
+    else if (board.frames.length) locate(board.frames[0]);
     else if (board.objects.length) locate(bounds(board.objects));
     else {
       const start = fit(all, el.clientWidth, el.clientHeight, 16, 1.15);
@@ -132,8 +213,8 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
 
   function edit(next: Board, prev = board) {
     if (!author || busy) return;
-    if (next.objects.length > 500 || next.frames.length > 100) {
-      setError('A canvas holds up to 500 placed objects and 100 frames. Remove some before adding more.'); return;
+    if (next.objects.length > 500 || next.frames.length > 100 || next.links.length>1000) {
+      setError('A canvas holds up to 500 objects, 100 frames and 1,000 connectors. Remove some before adding more.'); return;
     }
     setPast(items => [...items.slice(-49), prev]);
     setFuture([]); setBoard(next);
@@ -157,16 +238,10 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
       setSaved({ board, version });
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        setConflict(true); setError('Another editor saved a change. Download your copy before reloading.');
+        setConflict(true); setError('Another editor saved a change. Compare both versions before saving.');
       } else setError(e instanceof ApiError && e.status < 500 ? e.message : 'Save failed. Your changes are here. Try saving again.');
     } finally { setBusy(''); }
   }
-  function download() {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(board, null, 2)], { type: 'application/json' }));
-    a.download = 'canvas.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  }
-
   const position = (width: number, height: number) => ({
     x: clamp((center().x - view.x) / view.k - width / 2, -1e6, 1e6),
     y: clamp((center().y - view.y) / view.k - height / 2, -1e6, 1e6),
@@ -212,55 +287,37 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
     edit(putItem(board, { ...item, ...openSpot(item, objects) })); pendingFit.current = id; select(id);
   }
 
-  function moved(base: Board, item: Item | Frame, dx: number, dy: number) {
-    const point = { x: clamp(item.x + dx, -1e6, 1e6), y: clamp(item.y + dy, -1e6, 1e6) };
-    return 'kind' in item ? putItem(base, { ...item, ...point })
-      : { ...base, frames: base.frames.map(f => f.id === item.id ? { ...f, ...point } : f) };
-  }
-  function start(e: PointerEvent, item?: Item | Frame) {
-    e.stopPropagation();
-    if (e.button !== 0 || !e.isPrimary || drag.current || busy) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { pointer: e.pointerId, start: { x: e.clientX, y: e.clientY }, view, item, board };
-  }
-  function move(e: PointerEvent, end = false) {
-    const d = drag.current;
-    if (!d || d.pointer !== e.pointerId) return;
-    if (end) drag.current = undefined;
-    const dx = e.clientX - d.start.x, dy = e.clientY - d.start.y;
-    if (Math.hypot(dx, dy) < 3) {
-      if (end) { setBoard(d.board); select(d.item?.id ?? ''); }
-      return;
-    }
-    // The first movement promotes a graph card into the shared layer, which
-    // can reorder its DOM node. Keep capture on the stable stage once moving.
-    if (!end && !e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.setPointerCapture(e.pointerId);
-    if (d.item && author) {
-      const next = moved(d.board, d.item, dx / d.view.k, dy / d.view.k);
-      if (next.objects.length > 500) { setError('Remove an object before moving another page.'); return; }
-      if (end) { edit(next, d.board); select(d.item.id); }
-      else setBoard(next);
-    } else setView({ ...d.view, x: d.view.x + dx, y: d.view.y + dy });
-  }
-  const cancel = () => {
-    if (drag.current) { setBoard(drag.current.board); setView(drag.current.view); drag.current = undefined; }
-  };
-
   function jump(id: string) {
     const item = board.frames.find(f => f.id === id) || objects.find(o => o.id === id);
     if (item) {
-      if (id === selection) locate(item);
-      else { pendingFit.current = id; select(id); }
+      pendingFit.current = id;
+      if('kind' in item) choose([id,...groupOf(item,objects).map(o=>o.id).filter(k=>k!==id)]);
+      else select(id);
       stage.current?.focus();
     }
   }
   function keyboard(e: React.KeyboardEvent) {
-    if (show || busy || drag.current) return;
+    if (show || busy || panel) return;
+    if(e.key==='Escape'&&drag.current){cancel();return;}
+    if(drag.current) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save(); return; }
     if ((e.target as HTMLElement).matches('input,textarea,select')) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); history(!e.shiftKey); return; }
-    if (e.key === 'Escape') { select(''); stage.current?.focus(); return; }
+    if (e.key === 'Escape') { hand.setTool('select'); select(''); stage.current?.focus(); return; }
     if (!stage.current?.contains(e.target as Node)) return;
+    const command=e.metaKey||e.ctrlKey;
+    const key=e.key.toLowerCase();
+    if(command&&key==='a') {e.preventDefault();choose(board.objects.map(o=>o.id));return;}
+    if(author&&command&&key==='d'&&members.length) {e.preventDefault();copy();return;}
+    if(author&&command&&key==='g'&&members.length>1) {
+      e.preventDefault();
+      const groupId=e.shiftKey?undefined:uuid();
+      edit(withItems(board,members.map(o=>({...o,groupId}))));return;
+    }
+    if(author&&!command&&!e.altKey) {
+      if((e.key==='Backspace'||e.key==='Delete')&&selected) {e.preventDefault();clear();return;}
+      if(key==='p'||key==='v'||key==='h') {hand.setTool(key==='p'?'draw':key==='h'?'hand':'select');select('');return;}
+    }
     const arrows: Record<string, number[]> = { ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowDown: [0, 1] };
     if (!Object.hasOwn(arrows, e.key)) return;
     e.preventDefault();
@@ -270,6 +327,8 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
   }
 
   return <section className="canvas-workspace flex flex-col h-full min-w-0" aria-label="Shared canvas" onKeyDown={keyboard}>
+    <Layers board={board} pages={pages} selected={ids} owner={author} unplaced={unplaced}
+      jump={jump} pick={hand.pick} history={()=>open('files')}/>
     <header className="canvas-tools bg-set-panel">
       {author && <>
         <select aria-label="Add to canvas" className="set-input" disabled={!!busy} value="" onChange={e => void insert(e.target.value)}>
@@ -287,33 +346,77 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
         <button className="set-btn-ghost canvas-wide" disabled={!!busy || board.frames.length >= 100} onClick={() => void insert('frame')}><FrameIcon size={16} />Frame this view</button>
       </>}
       <span className="flex-1" />
-      <span role="status" className="canvas-wide text-xs text-set-dim">{busy || (dirty ? 'Unsaved' : saved.version ? 'Saved' : 'Shared canvas')}</span>
-      <button className="set-btn-ghost" aria-label="Download canvas JSON" title="Download canvas JSON" onClick={download}><Download size={17} /></button>
+      <span className="sr-only" role="status">{busy || (dirty ? 'Unsaved changes' : saved.version ? 'Canvas saved.' : 'Shared canvas')}</span>
+      <span aria-hidden className="canvas-wide text-xs text-set-dim">
+        {busy === 'Saving…' ? '' : busy || (dirty ? 'Unsaved' : saved.version ? '' : 'Shared canvas')}
+      </span>
+      <button className="set-btn-ghost" aria-label="Canvas files" title="Download or view history" onClick={()=>open('files')}><Ellipsis size={18}/></button>
       <button className="set-btn" aria-label="Present" title="Present" onClick={() => present(true)} disabled={!board.frames.length}><Present size={17} /><span className="canvas-wide">Present</span></button>
-      {author && <button className="set-btn-primary" disabled={!!busy || !dirty || conflict} onClick={save}>Save</button>}
+      {author && <span className="canvas-commit">
+        <button type="button" className={dirty ? 'set-btn-primary' : 'set-btn-ghost'} aria-label="Save"
+          disabled={!!busy || !dirty || conflict} onClick={save}>
+          {busy === 'Saving…' ? busy : !dirty && saved.version ? 'Saved' : 'Save'}
+        </button>
+      </span>}
     </header>
-    {error && <p role="alert" className="text-sm text-set-err p-2">{error} {conflict && <button className="set-btn" onClick={() => {
+    {copies.length>0&&!dirty&&author&&<div className="canvas-notice">
+      <span>Local draft · {new Date(copies[0].time).toLocaleString()}</span>
+      <button className="set-btn" disabled={!!busy} onClick={()=>void recover(copies[0].key)}>Open draft</button>
+      <button className="set-btn-ghost" onClick={()=>void confirmDialog({title:'Discard this local copy?',
+        body:'The shared canvas will stay as it is.',confirmLabel:'Discard',danger:true}).then(ok=>{
+          if(ok){draft.clear(copies[0].key);setCopies(draft.list());}
+        })}>Discard</button>
+    </div>}
+    {storageFull&&<p role="alert" className="canvas-notice">No room for a local draft. Save or download your copy before leaving.</p>}
+    {remote>saved.version&&!conflict&&!busy&&<div role="status" className="canvas-notice">
+      <span>Version {remote} is available</span>
+      {dirty?<button className="set-btn" onClick={()=>open('compare')}>Compare changes</button>:
+        <button className="set-btn" onClick={reload}>Open latest</button>}
+    </div>}
+    {error && <div role="alert" className="canvas-notice"><span>{error}</span>
+      {conflict&&<button className="set-btn" onClick={()=>open('compare')}>Compare changes</button>}
+      {conflict && <button className="set-btn" onClick={() => {
       void confirmDialog({ title: 'Load the workspace canvas?', body: 'Your unsaved local changes will be lost.',
-        confirmLabel: 'Discard changes', cancelLabel: 'Keep editing', danger: true }).then(leave => { if (leave) reload(); });
-    }}>Reload</button>}</p>}
+        confirmLabel: 'Discard changes', cancelLabel: 'Keep editing', danger: true }).then(leave => { if (leave) {draft.clear();reload();} });
+    }}>Reload</button>}</div>}
     <div className="canvas-layout">
-      <div className="flex min-w-0 min-h-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 min-h-0 flex-1 flex-col">
+        {author&&<div className="canvas-palette" role="group" aria-label="Drawing tools">
+          {([['select','Select (V)',MousePointer2],['hand','Pan (H)',Hand],['draw','Draw (P)',PenLine],
+            ['multi','Select multiple',SquareDashedMousePointer]] as const).map(([key,name,Icon])=>
+            <button key={key} disabled={!!busy} aria-pressed={hand.tool===key} aria-label={name} title={name}
+              onClick={()=>{hand.setTool(key);if(key==='draw'||key==='hand')select('');stage.current?.focus();}}><Icon size={17}/></button>)}
+          <span/>
+          <button title="Snap to grid" aria-label="Snap to grid" aria-pressed={hand.snap} onClick={()=>hand.setSnap(!hand.snap)}><Grid2X2 size={17}/></button>
+          {hand.tool==='draw'&&<div className="canvas-ink">
+            <input type="color" aria-label="Pen color" value={hand.color} onChange={e=>hand.setColor(e.target.value)}/>
+            <input type="range" aria-label="Pen width" min={1} max={24} value={hand.weight}
+              onChange={e=>hand.setWeight(+e.target.value)}/><span>{hand.weight} px</span>
+          </div>}
+        </div>}
         <div ref={stage} className="canvas-stage relative flex-1 min-h-0 overflow-clip touch-none cursor-grab active:cursor-grabbing"
+          data-tool={hand.tool} data-snap={hand.snap}
           tabIndex={0} aria-label="Canvas. Arrow keys pan or move a selected object. Shift moves ten pixels. Escape clears selection."
-          style={{ backgroundPosition: `${view.x}px ${view.y}px` }}
+          style={{ backgroundPosition: `${view.x}px ${view.y}px`,backgroundSize:hand.snap?`${Math.max(5,view.k*16)}px ${Math.max(5,view.k*16)}px`:undefined }}
           onPointerDown={e => start(e)} onPointerMove={e => move(e)} onPointerUp={e => move(e, true)}
-          onPointerCancel={cancel} onLostPointerCapture={e => { if (e.target === e.currentTarget) cancel(); }}>
+          onPointerCancel={cancel} onLostPointerCapture={hand.lost}>
           {board.frames.map((f, i) => <div key={f.id} className="canvas-frame canvas-paper" data-active={selection === f.id}
             style={{ left: view.x + f.x * view.k, top: view.y + f.y * view.k, width: f.width * view.k, height: frameBox(f).height * view.k }}>
             <button className="truncate text-left text-xs" tabIndex={-1} aria-label={'Select frame ' + (i + 1)} onPointerDown={e => start(e, f)}
-              onClick={() => select(f.id)}>{i + 1}. {f.title || 'Untitled frame'}</button>
+              onClick={e => { if(!e.detail) select(f.id); }}>{i + 1}. {f.title || 'Untitled frame'}</button>
           </div>)}
-          <Scene spaceId={spaceId} objects={objects} links={links} pages={pages} view={view} selected={selection} onDrag={start} onSelect={o => select(o.id)} />
-          {!objects.length && !board.frames.length && <div className="absolute inset-0 grid place-content-center text-center text-sm px-6 pointer-events-none">
+          <Scene spaceId={spaceId} objects={objects} links={links} pages={pages} view={view} selected={ids} onDrag={start} onSelect={o=>hand.pick(o,hand.tool==='multi')} />
+          <svg className="pointer-events-none absolute inset-0" width="100%" height="100%" aria-hidden>
+            <path ref={hand.ink} fill="none" stroke={hand.color} strokeWidth={hand.weight*view.k} strokeLinecap="round" strokeLinejoin="round"/>
+          </svg>
+          {!objects.length && !board.frames.length && hand.tool!=='draw' && <div className="absolute inset-0 grid place-content-center text-center text-sm px-6 pointer-events-none">
             <p>{author ? 'Add a page or shape, then frame the view.' : 'This canvas is empty.'}</p>
             {author && <button className="set-btn mt-4 pointer-events-auto" onPointerDown={e => e.stopPropagation()} onClick={() => void insert('study')}>Try a color study</button>}
           </div>}
         </div>
+        {!author&&selected&&'kind' in selected&&selected.resource&&<div className="canvas-notice">
+          <OpenResource space={spaceId} resource={selected.resource}/>
+        </div>}
         <footer className="canvas-tools border-t bg-set-panel">
           <select aria-label="Find a frame or object" className="set-input min-w-0 flex-1" value={selection} onChange={e => jump(e.target.value)}>
             <option value="" disabled>{board.frames.length ? board.frames.length + (board.frames.length === 1 ? ' frame' : ' frames') : 'Find object'}</option>
@@ -328,9 +431,13 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
           <button className="set-btn-ghost" aria-label="Fit all" title="Fit all" onClick={() => locate()}><Scan size={17} /></button>
         </footer>
       </div>
-      {selected && author && <Inspector key={selection} board={board} selected={selected} pages={pages} spaceId={spaceId} busy={!!busy}
+      {members.length>1&&author?<MultiInspector board={board} items={members} edit={edit} close={()=>select('')}
+        duplicate={copy} remove={clear} busy={!!busy}/>:selected && author && <Inspector key={selection} saved={!dirty} board={board} selected={selected} pages={pages} spaceId={spaceId} busy={!!busy}
         close={() => { select(''); stage.current?.focus(); }} locate={() => locate(selected)} edit={edit} />}
     </div>
+    {panel==='files'&&<CanvasFiles board={board} space={spaceId} pages={pages} author={author} dirty={dirty} initialVersion={initialVersion} close={()=>{setInitialVersion(0);open(undefined);}}
+      restore={b=>{edit(b);setInitialVersion(0);open(undefined);select('');locate(bounds([...b.objects,...b.frames.map(frameBox)]));}}/>}
+    {panel==='compare'&&<Compare board={board} base={saved} space={spaceId} pages={pages} close={()=>open(undefined)} saved={accept} replace={edit}/>}
     {show && <Presentation board={board} spaceId={spaceId} links={links} pages={pages} close={() => present(false)} />}
   </section>;
 }

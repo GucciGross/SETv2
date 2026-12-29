@@ -138,6 +138,8 @@ def exercise(browser, role, width):
         required.get_by_role('link', name='Start check').press('Enter')
         expect(page).to_have_url(base + root + '/tasks?release=' + release)
         expect(page.get_by_role('radio', name='Cart B')).to_be_visible()
+        page.get_by_role('link', name='Back to My Tasks', exact=True).press('Enter')
+        expect(page).to_have_url(base + root + '/tasks')
         expect(page.get_by_role('link', name='Open exam')).to_have_attribute('href', root + '/notebook/none/deck/' + quiz)
         page.goto(base + link)
         expect(page.get_by_role('heading', name='Learning Paths')).to_be_visible()

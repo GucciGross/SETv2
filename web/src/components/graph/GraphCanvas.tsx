@@ -289,11 +289,23 @@ export default function GraphCanvas({
       mctx.restore();
     };
 
+    // A panel resize changes the simulation's center while the camera is
+    // moving. Follow the selected point until the user takes the camera.
+    let anchor=data.nodes.find(n=>n.id===selectedRef.current);
+    let flightRaf=0;
+    const takeCamera=()=>{
+      cancelAnimationFrame(flightRaf);
+      anchor=undefined;
+    };
     const draw = () => {
       const light = document.documentElement.classList.contains('light');
       ctx.save();
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.scale(dpr, dpr);
+      if (anchor && anchor.id===selectedRef.current && anchor.x!=null && anchor.y!=null) {
+        viewport.transform.x=canvas.width/(2*dpr)-anchor.x*viewport.transform.k;
+        viewport.transform.y=canvas.height/(2*dpr)-anchor.y*viewport.transform.k;
+      }
       const { x, y, k } = viewport.transform;
       ctx.translate(x, y);
       ctx.scale(k, k);
@@ -552,6 +564,7 @@ export default function GraphCanvas({
     viewport.attach();
     const pan = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^Arrow/.test(e.key)||['=','+','-'].includes(e.key)) takeCamera();
       const step = e.shiftKey ? 96 : 32;
       const bounds = canvas.getBoundingClientRect();
       switch (e.key) {
@@ -568,6 +581,8 @@ export default function GraphCanvas({
       draw();
     };
     canvas.addEventListener('keydown', pan);
+    canvas.addEventListener('pointerdown',takeCamera,true);
+    canvas.addEventListener('wheel',takeCamera,{capture:true,passive:true});
     viewportRef.current = viewport;
 
     // minimap: click or drag to move the main camera there
@@ -594,6 +609,7 @@ export default function GraphCanvas({
       draw();
     };
     const onMiniDown = (e: PointerEvent) => {
+      takeCamera();
       miniDragging = true;
       try {
         mini!.setPointerCapture(e.pointerId);
@@ -611,15 +627,17 @@ export default function GraphCanvas({
     mini?.addEventListener('pointerdown', onMiniDown);
     mini?.addEventListener('pointermove', onMiniMove);
     mini?.addEventListener('pointerup', onMiniUp);
+    mini?.addEventListener('pointercancel',onMiniUp);
     mini?.addEventListener('pointercancel', onMiniUp);
 
     // camera flight starter: animate the transform to fit the given nodes.
     // Rebuilt here because it closes over the current dataset and viewport.
-    let flightRaf = 0;
     const flyToIds = (ids: string[]) => {
       const targets = new Set(ids);
       const pts = data.nodes.filter((n) => targets.has(n.id) && n.x != null && n.y != null);
       if (pts.length === 0) return;
+      takeCamera();
+      const point=pts.length===1 && pts[0].id===selectedRef.current ? pts[0] : undefined;
       const bounds = {
         minX: Math.min(...pts.map((n) => n.x!)),
         maxX: Math.max(...pts.map((n) => n.x!)),
@@ -637,16 +655,20 @@ export default function GraphCanvas({
         viewport.transform.x = rect.width / 2 - cx * FLY_MAX_K;
         viewport.transform.y = rect.height / 2 - cy * FLY_MAX_K;
       }
-      cancelAnimationFrame(flightRaf);
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { draw(); return; }
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { anchor=point;draw();return; }
       const target = { ...viewport.transform };
       Object.assign(viewport.transform, start);
       const t0 = performance.now();
-      const dur = 550;
+      const dur = point ? 260 : 430;
       const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
       const step = (now: number) => {
         const p = Math.min(1, (now - t0) / dur);
         const e = ease(p);
+        if (point && point.x!=null && point.y!=null) {
+          target.x=canvas.width/(2*dpr)-point.x*target.k;
+          target.y=canvas.height/(2*dpr)-point.y*target.k;
+          if (p===1) anchor=point;
+        }
         viewport.transform.x = start.x + (target.x - start.x) * e;
         viewport.transform.y = start.y + (target.y - start.y) * e;
         viewport.transform.k = start.k + (target.k - start.k) * e;
@@ -672,6 +694,9 @@ export default function GraphCanvas({
       sim.stop();
       observer.disconnect();
       viewport.detach();
+      canvas.removeEventListener('pointerdown',takeCamera,true);
+      canvas.removeEventListener('wheel',takeCamera,true);
+      mini?.removeEventListener('pointercancel',onMiniUp);
       canvas.removeEventListener('keydown', pan);
       mini?.removeEventListener('pointerdown', onMiniDown);
       mini?.removeEventListener('pointermove', onMiniMove);

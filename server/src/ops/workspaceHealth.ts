@@ -1,3 +1,4 @@
+import { statfs } from 'node:fs/promises';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { config } from '../config.js';
@@ -12,6 +13,13 @@ import { getProvider } from '../llm/router.js';
 import { runtimeReady } from '../h5p/runtime.js';
 
 type Online = (spaceId: string) => Promise<boolean>;
+
+// Workspace owners can share one host. Leave precise usage and paths to the
+// local operator. In particular, don't expose a byte counter across tenants.
+export function freeSpaceBand(available: bigint) {
+  const gib = available / 1073741824n;
+  return gib < 1n ? 0 : gib < 5n ? 1 : gib < 20n ? 5 : gib < 100n ? 20 : 100;
+}
 
 // A broken probe must not hide the other services or expose database errors,
 // connection addresses or file paths. No external models, emails or relay calls.
@@ -39,7 +47,7 @@ export function workspaceHealthRoutes(app: FastifyInstance, hostedOnline?: Onlin
     if (!await requireSpace(req, reply, spaceId, 'owner')) return;
 
     const cloud = isCloud();
-    const [events, studio, provider, sources, calls, relay] = await Promise.all([
+    const [events, studio, provider, sources, calls, relay, freeGiB] = await Promise.all([
       probe(async () => !config.redisUrl ? 'local' : await bus.ready() ? 'connected' : 'offline'),
       probe(runtimeReady),
       probe(async () => !!await getProvider(spaceId)),
@@ -57,9 +65,13 @@ export function workspaceHealthRoutes(app: FastifyInstance, hostedOnline?: Onlin
         if (!paired) return 'unpaired';
         return hostedOnline ? await hostedOnline(spaceId) ? 'online' : 'offline' : null;
       }),
+      cloud ? undefined : probe(async () => {
+        const fs = await statfs(config.dataDir, { bigint: true });
+        return freeSpaceBand(fs.bavail * fs.bsize);
+      }),
     ]);
     return {
-      checkedAt: new Date().toISOString(), cloud, events, studio, provider, relay,
+      checkedAt: new Date().toISOString(), cloud, events, studio, provider, relay, freeGiB,
       sources: sources && { ready: sources.ready, processing: sources.processing, errors: sources.errors },
       mcp: { enabled: config.mcpEnabled, calls: calls && { total: calls.total, failed: calls.failed } },
       registration: config.registrationOpen && !previewEnabled(),

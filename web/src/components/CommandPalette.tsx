@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { CalendarDays, CloudSun, Dices, FilePlus, Search, type LucideIcon } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { CalendarDays, CloudSun, Dices, FilePlus, BookMarked, Columns3, NotebookPen, Search, type LucideIcon } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../stores/app';
 import { useNewPage } from '../lib/useNewPage';
@@ -65,11 +65,23 @@ function PaletteDialog({ spaceId, close, initial }: { spaceId: string; close: ()
     commands.push({ kind: 'command', icon, title, run, writes });
   };
 
+  const surface = useLocation().pathname.slice(base.length + 1).split('/')[0];
+  const canEdit = role === 'owner' || role === 'editor';
+  const newNote = () => add(NotebookPen, 'New private note', () => navigate(base + '/notes/new'));
+  const newIssue = () => add(Columns3, 'New issue', () => navigate(base + '/work/new'));
+  const canWrite = canEdit || space?.permissions?.includes('drafts');
+  if (surface === 'notes' && canWrite) newNote();
+  if (surface === 'work' && canEdit) newIssue();
   const grantedPages = space?.permissions?.includes('pages');
   if (grantedPages || role === 'owner' || role === 'editor') {
     add(FilePlus, 'New page', async () => { await newPage(); });
   }
-  if (role === 'owner' || role === 'editor') {
+  if (surface !== 'notes' && canWrite) newNote();
+  if (surface !== 'work' && canEdit) newIssue();
+  add(NotebookPen, 'Open private notes', () => navigate(base + '/notes'), false);
+  add(Columns3, 'Open Work', () => navigate(base + '/work'), false);
+  add(BookMarked, 'Open Memory', () => navigate(base + '/memory'), false);
+  if (canEdit) {
     add(CalendarDays, "Today's note", async () => {
       const { page } = await api.post(`/spaces/${spaceId}/daily`);
       openPage(page.id);

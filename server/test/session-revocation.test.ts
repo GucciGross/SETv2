@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import Fastify from 'fastify';
 import { config } from '../src/config.js';
 import { signToken } from '../src/lib/tokens.js';
-import { installSessionGuard, readSession } from '../src/auth/session.js';
+import { installSessionGuard, readSession, sessionActive } from '../src/auth/session.js';
 import { installHealth } from '../src/ops/health.js';
 const user = { id: '11111111-1111-4111-8111-111111111111', email: 'test@example.test', name: 'Test' };
 
@@ -14,6 +14,10 @@ test('session tokens whitelist identity, carry versions, and never include datab
   assert.equal(p.ver, 7); assert.ok(p.jti); assert.equal(p.password_hash, undefined);
   assert.equal(readSession(raw)?.version, 7);
   assert.equal(readSession(jwt.sign({ ...user, ver: -1 }, config.jwtSecret, { expiresIn: 60 })), null);
+});
+test('a long-lived connection must recheck the expiry of a previously valid session', async () => {
+  const parsed = readSession(signToken(user))!;
+  assert.equal(await sessionActive({ ...parsed, expires: Math.floor(Date.now() / 1000) }), false);
 });
 test('real Fastify session guard denies revoked/old versions before handlers, but permits re-login', async () => {
   let version = 0, revoked = false, calls = 0;

@@ -79,6 +79,10 @@ html.light .set-guide-heading::before { background-image: url('../scenery/guide-
 }
 @media (max-width: 32rem) and (max-height: 44rem) {
   .set-guide-heading { padding-bottom: 3.5rem; }
+  .set-guide-start:has(.set-btn-primary) .set-guide-long,
+  .set-guide-start:has(.set-btn-primary) .set-btn svg { display: none; }
+  .set-guide-start .set-btn-primary { width: auto; flex: 2 1 auto; }
+  .set-guide-start button > span::first-letter { text-transform: uppercase; }
   .set-guide-choice { min-height: 2.75rem; }
 }
 @media (prefers-reduced-motion: no-preference) and (hover: hover) {

@@ -1,0 +1,25 @@
+.set-sheet {
+  background: rgb(var(--set-panel)); color: rgb(var(--set-text)); border-radius: 16px;
+  width: min(32rem, calc(100% - 24px)); max-height: 84dvh; padding: 12px 18px 18px;
+  overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; margin: auto;
+  box-shadow: 0 18px 55px rgb(0 0 0 / .19);
+}
+.set-sheet::backdrop { background: rgb(10 12 18 / .42); }
+.set-sheet header, .set-sheet-form footer { display: flex; gap: 10px; align-items: center; }
+.set-sheet header { justify-content: space-between; margin: 0 -6px 12px 0; }
+.set-sheet header button { display: grid; place-items: center; }
+.set-sheet-form { display: grid; gap: 16px; font-size: .9375rem; }
+.set-sheet-form > *, .set-sheet-form label > * { min-width: 0; max-width: 100%; }
+.set-sheet-form label { display: grid; gap: 7px; font-weight: 600; }
+.set-sheet-form .set-input { width: 100%; min-height: 44px; font-size: 1rem; font-weight: 400; }
+
+.set-sheet header button { width: 44px; height: 44px; }
+.set-sheet :is(.set-btn, .set-btn-primary) { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; gap: 7px; }
+.set-sheet-form footer { justify-content: flex-end; flex-wrap: wrap; }
+@media (max-width: 767px), (pointer: coarse) {
+  .set-sheet { width: 100%; max-width: 100%; margin-bottom: 0; border-radius: 16px 16px 0 0; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .set-sheet[open] { animation: sheet-enter 150ms var(--set-ease); transform-origin: 50% 80%; }
+  @keyframes sheet-enter { from { transform: translateY(6px) scale(.99); opacity: .65; } }
+}

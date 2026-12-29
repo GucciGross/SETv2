@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# SET backup — one command, everything: Postgres dump + the server data
+# Legacy local export. Postgres dump + the server data
 # volume (uploads, captures, 3D models, VAPID keys) into one timestamped
 # archive next to the repo. Run from anywhere; it finds the compose project.
 #
 #   ./scripts/ops/backup.sh          # → set-backup-20260829-120000.tar.gz
 #   BACKUP_DIR=/mnt/nas ./scripts/ops/backup.sh
 #
-# Schedule it with cron: 0 3 * * *  cd /srv/set && ./scripts/ops/backup.sh
+# See docs/RECOVERY.md for an encrypted backup and isolated restore check.
 set -euo pipefail
+umask 077
+echo 'This legacy export is unencrypted. Stop writers and back up remote objects separately. See docs/RECOVERY.md.' >&2
 cd "$(dirname "$0")/../.."
 
 OUT_DIR="${BACKUP_DIR:-.}"

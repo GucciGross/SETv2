@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { getRole, getUser, rid } from '../lib/http.js';
 import { presentedSession, sessionActive } from '../auth/session.js';
 import { bus } from '../lib/events.js';
+import { delegatedUser } from '../lib/delegation.js';
 
 interface PresenceEntry {
   userId: string;
@@ -21,6 +22,7 @@ export async function collabRoutes(app: FastifyInstance) {
     let spaceId: string | null = null;
     let unsub: (() => void) | null = null;
     const socketId = Math.random().toString(36).slice(2);
+    const personal = !delegatedUser(req) && session.userId === user.id ? user.id : undefined;
 
     const authorized = async (target: string) => {
       const [role, active] = await Promise.all([getRole(user.id, target), sessionActive(session)]);
@@ -58,9 +60,11 @@ export async function collabRoutes(app: FastifyInstance) {
           }
           spaceId = target;
           unsub = bus.subscribe(spaceId, async (ev) => {
+            if (ev.recipient && ev.recipient !== personal) return;
             if (!(await stillJoined(target))) return;
-            socket.send(JSON.stringify({ type: 'event', event: ev }));
-          });
+            const { recipient, ...event } = ev;
+            socket.send(JSON.stringify({ type: 'event', event }));
+          }, personal);
           if (!presence.has(spaceId)) presence.set(spaceId, new Map());
           presence.get(spaceId)!.set(socketId, { userId: user.id, name: user.name, pageId: msg.pageId });
           broadcastPresence(spaceId);

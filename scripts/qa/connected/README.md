@@ -1,0 +1,71 @@
+# Test a connected SET workspace
+
+These tests **write** synthetic accounts, pages, private notes, assignments, decisions, connections, drafts and history. Use a fresh checkout, unused ports, a unique Compose project and new volumes on a machine you control. Do not point a loopback port at a shared server, a tunnel or a live installation. Keep email, notifications, external services, the Cloud overlay and real credentials out of the test.
+
+## Prepare
+
+Use the [contributor setup](../../../CONTRIBUTING.md) with Node 22, Docker Compose, Python 3 and Playwright with Chromium and WebKit. Record `git rev-parse HEAD`, the exact local diff if testing changes, the project name and the built image IDs. The example assumes an unused port 8080 and unused project `set-training-test`. Use the same explicit project name throughout.
+
+```sh
+bash scripts/init-env.sh
+# In the new local .env set REGISTRATION_OPEN=1. Keep the loopback bind.
+docker compose -p set-training-test up -d --build
+curl -fsS http://127.0.0.1:8080/api/ready
+export SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080
+node server/learning-path-smoke.mjs
+python3 -B scripts/qa/connected/run.py
+node --experimental-strip-types scripts/qa/connected/sdk.mts
+```
+
+Each script uses the loopback origin derived from `SET_TEST_PORT`. Use a matching local app URL when choosing another port. The runner uses the normal registration limit and waits when that window fills. Run one suite at a time. Allow a fresh minute before running a separate account-creation script if necessary. Use a production web build for SSE, browser timings and restore verification. Set `SET_QA_SHOTS` to an existing private directory outside the checkout for optional screenshots.
+
+| Optional argument to run.py | What to observe |
+| --- | --- |
+| `notes` | First keystrokes, save and recovery, ZIP review, Markdown and CSV, rich tables, uploads, local search, typing latency and interrupted export of a 560-note library |
+| `learning` | Editable Canvas illustration, H5P preview, separate author and owner, learner answer draft, scored submission and the effect of a replacement procedure |
+| `work` | Assignment, filtered board and list, receipts, blocked transitions, edited fields, exact retries and drawing history |
+| `access` | Switching accounts, private updates during reconnect, page reconciliation, scoped agent capture, private backlinks from four shared views, OAuth consent, MCP notifications and replay |
+| `memory` | Audience boundaries, current evidence, correction in another window, removal, expiry and paginated export |
+
+The helpers `lab.py` and `procedures.py` are imported by the exercises. Run an individual script such as `python3 -B scripts/qa/connected/learner.py` to isolate a failure. The latency probe measures browser input through a subsequent timer on a fixed synthetic note. It is sensitive to the machine and other work. It is not a field measurement of interaction latency.
+
+### Check a subscription across a restart
+
+Run `python3 -B scripts/qa/connected/agents.py --pause-for-restart` from the root. When the prompt appears, use another terminal to stop and start only that test project. Wait for its `/api/ready` check to pass, then resume the test. It keeps the original client in memory and checks the receipt, cursor, subscription and revocation. The script does not run Docker or store a bearer token on disk.
+
+### Check a local model outage
+
+After the normal run, stop only the disposable local intelligence service. Verify text search and private access while the model is unavailable. Restart the same service afterwards.
+
+```sh
+docker compose -p set-training-test stop intelligence-local
+python3 -B scripts/qa/connected/meaning.py --offline
+docker compose -p set-training-test start intelligence-local
+```
+
+### Check a real restore
+
+Follow [Recovery](../../../docs/RECOVERY.md) for the encryption key, matching images, stopped writers, storage and the empty destination. Keep the new random fixture value private for the duration of the exercise. It identifies disposable accounts. The file stores only synthetic IDs. Use a new target path outside this checkout.
+
+```sh
+export SET_RECOVERY_FIXTURE="$(node -p 'crypto.randomUUID()')"
+fixture_dir="$(mktemp -d)"
+python3 -B scripts/qa/connected/recovery.py seed "$fixture_dir/records.json"
+# Capture the encrypted backup, restart only the source and verify its readiness.
+python3 -B scripts/qa/connected/recovery.py check "$fixture_dir/records.json"
+# Restore on a fresh installation and check its readiness on its own loopback port.
+SET_TEST_PORT=8081 python3 -B scripts/qa/connected/recovery.py check "$fixture_dir/records.json"
+```
+
+Use the actual destination port. Repeat the destination check after another stop and start. Verify the original attachment bytes, private search and access denials, prior note and memory versions, both board revisions, current approval, prior score, pending choices, H5P launch and reviewed issue. Keep the recovery keys and local state outside the repository. Stop both disposable projects by their explicit names. Do not remove shared volumes.
+
+For the broader migration, object storage and concurrency exercise see [the recovery trial](../recovery/README.md). For native app and build gates see [mobile verification](../../../mobile/README.md). A loopback test cannot validate real device signing, TLS on your own domain or a live deployment.
+
+### Check a release upgrade
+
+Run this exercise on two more disposable projects. Use the first for the release and its upgrade. Use the second to restore the release. Keep both on loopback, with outbound services off. The fixture creates two synthetic accounts and a read-only local share. Keep the private fixture key and state file until both checks pass.
+
+1. In a fresh checkout pin `v2.2.0-rc.1` to `0bcb35d55660382beb1892584555fef6c3746d13`. Follow the preparation steps above through readiness and the learning smoke. Keep the project's name, images, ports, volumes and local configuration.
+2. From the **candidate** checkout, set `SET_DISPOSABLE_TEST=1` and `SET_TEST_PORT` to the release project’s local port. Generate a fresh `SET_RECOVERY_FIXTURE` and `fixture_dir` as above. Run `python3 -B scripts/qa/connected/upgrade.py seed "$fixture_dir/release.json"`. Close registration after seeding.
+3. From the release installation root, use the candidate [snapshot command](../../../docs/RECOVERY.md#upgrade-or-roll-back) to capture and verify the old installation. Restore it into the second project with matching images. Start the restored services and check readiness. From the candidate checkout, set `SET_TEST_PORT` to the second project's port and run `python3 -B scripts/qa/connected/upgrade.py check "$fixture_dir/release.json"`.
+4. Upgrade only the first disposable project to the exact candidate. Preserve the database, data volume, secret configuration and workspace identity. Confirm readiness and migration 195 or later. Switch `SET_TEST_PORT` back to the first project and repeat the check. Compare the workspace ID, share, original image bytes, dates, progress and reader restrictions. Keep the restored release isolated. Stop both projects when finished.

@@ -50,7 +50,7 @@ function json(data: Buffer) {
 
 // Read exact, content-addressed names in memory. Never extract upload paths,
 // trust the announced uncompressed size, or allocate unbounded inflate output.
-function unpack(entry: AdmZip.IZipEntry | undefined, limit: number) {
+export function unpackEntry(entry: AdmZip.IZipEntry | undefined, limit: number) {
   if (!entry || entry.isDirectory) throw invalid();
   const { flags, method, size, crc } = entry.header;
   if (flags & 1 || !Number.isSafeInteger(size) || size < 1 || size > limit || ![0, 8].includes(method))
@@ -70,14 +70,14 @@ function unpackCourse(input: Buffer) {
     if (entries.has(path) || (path !== 'course.json' && !/^media\/[a-f0-9]{64}$/.test(path))) throw invalid();
     entries.set(path, entry);
   }
-  const info = bundle.parse(json(unpack(entries.get('course.json'), manifestBytes)));
+  const info = bundle.parse(json(unpackEntry(entries.get('course.json'), manifestBytes)));
   if (entries.size !== info.assets.length + 1) throw invalid();
   let remaining = mediaBytes;
   const assets = info.assets.map(({ size, ...file }) => {
     remaining -= size;
     const path = 'media/' + file.id;
     if (remaining < 0 || entries.get(path)?.header.size !== size) throw invalid();
-    const data = unpack(entries.get(path), size);
+    const data = unpackEntry(entries.get(path), size);
     entries.delete(path);
     return { ...file, data: data.toString('base64') };
   });

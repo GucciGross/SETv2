@@ -8,7 +8,7 @@ import { requestCode } from '../pairCode';
 import { phoneHost, cloudHost, configuredHost, checkServer, discover } from '../servers';
 import { go, demoOrigin, demoSpace } from '../demo';
 import { discardIncoming, endSharing, hasIncoming, recoverAttachments } from '../incoming';
-import { cached, closeOfflineSession, emptyWriting, restoreWriting } from '../offline';
+import { cached, closeOfflineSession, emptyWriting, hasPrivateDrafts, restoreWriting } from '../offline';
 import { Sync } from '../device';
 import { InactiveWorkspace } from '../Workspaces';
 import { disable } from '../push';
@@ -84,12 +84,13 @@ export default function Layout() {
     }
   }
 
-  function leave(run: () => Promise<void>) {
+  async function leave(run: () => Promise<void>) {
     if (session?.origin === demoOrigin) {
       return confirmAction('Leave the demo?', 'Your demo pages, drafts and lesson progress will be cleared.',
         'Leave demo', () => void run(), true);
     }
-    if (!writing.notes.size && !writing.edits.size) return void run();
+    if (!writing.notes.size && !writing.edits.size && !(session && await hasPrivateDrafts(session).catch(() => true)))
+      return void run();
     Alert.alert('Discard unsaved drafts?', 'Unsubmitted notes and edits will be lost. Saved and queued pages stay on this device or in SET.', [
       { text: 'Keep writing', style: 'cancel' },
       { text: 'Discard and continue', style: 'destructive', onPress: () => void run() },

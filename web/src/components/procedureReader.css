@@ -1,0 +1,72 @@
+.procedure-reader {
+  max-width: 47rem;
+  margin: 0 auto;
+  padding: clamp(6px, 1.5vw, 20px) clamp(16px, 4vw, 38px) 12vh;
+  overflow-wrap: anywhere;
+}
+.procedure-reader article > header {
+  margin: clamp(14px, 3.3vh, 42px) 0 1.25rem;
+  padding-bottom: 1.125rem;
+  border-bottom: 1px solid rgb(var(--set-border));
+}
+.procedure-reader h1 {
+  font-size: clamp(2rem, 4vw, 2.65rem);
+  letter-spacing: -.035em;
+  line-height: 1.1;
+  text-wrap: balance;
+  margin-bottom: .7rem;
+}
+.procedure-reader .prose-set {
+  font-size: 1.095rem;
+  line-height: 1.72;
+  margin-bottom: 1.75rem;
+}
+.procedure-status, .procedure-status span, .procedure-dates summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.procedure-status {
+  justify-content: space-between;
+  font-size: .875rem;
+  color: rgb(var(--set-dim));
+  font-variant-numeric: tabular-nums;
+}
+.procedure-status span:first-child { font-weight: 600; color: rgb(var(--set-text)); }
+.procedure-dates { margin-top: 2rem; padding-top: .25rem; border-top: 1px solid rgb(var(--set-border)); font-size: .875rem; }
+.procedure-dates summary { gap: 10px; min-height: 48px; color: rgb(var(--set-dim)); cursor: pointer; }
+.procedure-dates summary::-webkit-details-marker { display: none; }
+.procedure-dates summary :last-child { margin-left: auto; }
+.procedure-dates[open] summary :last-child { transform: rotate(180deg); }
+.procedure-dates p { margin-block: .375rem; }
+.procedure-check { max-width: 39rem; }
+.procedure-check legend { text-wrap: pretty; line-height: 1.45; }
+.procedure-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  padding: .6rem .875rem;
+  min-height: 48px;
+  margin-top: .375rem;
+  font-size: 1rem;
+  line-height: 1.4;
+  border: 1px solid rgb(var(--set-border));
+  border-radius: .625rem;
+  background: rgb(var(--set-panel));
+  transition: border-color 120ms var(--set-ease), background-color 120ms var(--set-ease);
+}
+.procedure-option input { width: 1.1rem; height: 1.1rem; flex-shrink: 0; accent-color: rgb(var(--set-accent)); }
+.procedure-option[data-picked=true] {
+  border-color: rgb(var(--set-accent));
+  background: rgb(var(--set-accent) / .06);
+}
+.procedure-option:has(input:focus-visible) { outline: 2px solid rgb(var(--set-accent)); outline-offset: 2px; }
+.procedure-correction { padding-block: 1rem; border-top: 1px solid rgb(var(--set-border)); }
+.procedure-correction p { margin: .25rem 0; }
+.procedure-correction p:first-child { font-weight: 560; }
+@media (hover:hover) and (pointer:fine) {
+  .procedure-option:hover { border-color: rgb(var(--set-accent) / .7); }
+}
+@media (prefers-reduced-motion: reduce) { .procedure-option { transition: none; } }

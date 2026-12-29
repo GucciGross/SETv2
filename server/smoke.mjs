@@ -22,6 +22,20 @@ check('spaces list', spaces.length >= 1, spaces.map(s => s.name).join(', '));
 const team = spaces.find(s => s.name === 'Robotics Lab');
 check('demo team space exists', !!team);
 const memoryUrl = '/spaces/' + team.id + '/memory-links';
+const privateNotes = '/spaces/' + team.id + '/notes';
+const noteRequest = { requestId: crypto.randomUUID(), title: 'Field notebook', markdown: 'First observation' };
+const note = (await call('POST', privateNotes, noteRequest)).json.note;
+check('private note retry', !!note?.id && (await call('POST',privateNotes,noteRequest)).json.note?.id === note.id);
+if (note?.id) {
+  const url = privateNotes + '/' + note.id;
+  const edit = { requestId: crypto.randomUUID(), baseId:note.baseId, changes:{ folder:'Observation logs' } };
+  const changed = (await call('PATCH',url,edit)).json.note;
+  check('private edit retry', changed?.folder === edit.changes.folder &&
+    (await call('PATCH',url,edit)).json.note?.baseId === changed.baseId);
+  check('private note history', (await call('GET', url+'/history')).json.versions?.length===2);
+  check('private note access', (await call('GET',url+'/access')).status===200);
+  check('private notes separate from shared pages', (await call('GET','/pages/'+note.id)).status===404);
+}
 const connectUrl = '/spaces/' + team.id + '/memory-connect';
 check('reject arbitrary memory providers', (await call('POST', connectUrl, { action:'start', mode:'custom', origin:BASE })).status === 400);
 const metadata = await call('GET', '/memory/miyo/client.json');

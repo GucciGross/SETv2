@@ -1,6 +1,4 @@
 import { assertEdit } from '../spaces/resource-rules.js';
-import { livePath } from '../learning/procedureScope.js';
-import { textStep } from '../learning/textStep.js';
 import { human } from '../mcp/personal.js';
 import { hasRichLesson } from '../learning/trainingSchema.js';
 import type { FastifyInstance } from 'fastify';
@@ -11,7 +9,9 @@ import { ContentError } from '../learning/editions.js';
 import { mergeRoutes } from './merges.js';
 import { editPage, pageHistory, pageChange, prepareWrite, writeTransaction, conflict } from './history.js';
 import { pageActor } from '../mcp/actor.js';
-import { one, q } from '../db.js';
+import { one, pool, q } from '../db.js';
+import { presentedSession } from '../auth/session.js';
+import { connections, lessonPositions, pageTrail } from './connections.js';
 import { activeSpaceSql } from '../lib/cloud-access.js';
 import { requireResourceSpace, requireSpace, rid } from '../lib/http.js';
 import { docToMd, extractWikiTargets, mdToDoc, nodeToMd, type TNode } from '../lib/markdown.js';
@@ -248,23 +248,7 @@ export async function pageRoutes(app: FastifyInstance) {
        (SELECT pg.release_id FROM procedure_guidance pg WHERE pg.space_id=p.space_id AND pg.page_id=p.id) AS "activeReleaseId",
        g.working_copy AS "workingCopy", g.superseded,
        CASE WHEN g.working_copy OR g.superseded THEN g.edition_url END AS "editionUrl",
-       CASE WHEN NOT p.is_template AND EXISTS (
-         SELECT 1 FROM settings s WHERE s.space_id = p.space_id AND s.data @> '{"surfaces":{"paths":true}}'
-       ) THEN (
-         SELECT json_agg(lesson ORDER BY lesson.done, lesson.assigned DESC, lesson.title, lesson."pathId", lesson."index")
-         FROM (
-           SELECT lp.id AS "pathId", lp.title, (step.pos - 1)::int AS "index", jsonb_array_length(lp.items) AS total,
-             lp.assignees ? m.user_id::text AS assigned, COALESCE(pp.done, false) AS done
-             ${checkTextStep ? `, (lp.assignees ? m.user_id::text AND NOT COALESCE(pp.done, false)
-               AND ${textStep('step.item')}) AS "textStep"` : ''}
-           FROM learning_paths lp
-           JOIN memberships m ON m.space_id = lp.space_id AND m.user_id = $3
-           CROSS JOIN LATERAL jsonb_array_elements(lp.items) WITH ORDINALITY AS step(item, pos)
-           LEFT JOIN path_progress pp ON pp.path_id = lp.id AND pp.user_id = m.user_id AND pp.item_index = step.pos - 1
-           WHERE lp.space_id = p.space_id AND lp.items @> jsonb_build_array(jsonb_build_object('pageId', p.id))
-             AND step.item ->> 'pageId' = p.id::text AND ${livePath}
-         ) lesson
-       ) END AS lessons
+       ${lessonPositions(checkTextStep)} AS lessons
        FROM pages p JOIN guidance_pages g ON g.id = p.id AND g.space_id = p.space_id
        WHERE p.id = $1 AND p.space_id = $2 AND p.deleted_at IS NULL`,
       [id, ctx.spaceId, req.user!.id]
@@ -452,15 +436,22 @@ export async function pageRoutes(app: FastifyInstance) {
     if (!ctx) return;
     const back = await q(
       `SELECT p.id, p.title, p.icon, l.text FROM links l JOIN pages p ON p.id = l.source_id
-       WHERE l.target_id = $1 AND p.deleted_at IS NULL`,
-      [id]
+       WHERE l.target_id = $1 AND l.space_id=$2 AND p.space_id=$2 AND p.deleted_at IS NULL`,
+      [id,ctx.spaceId]
     );
     const outgoing = await q(
       `SELECT p.id, p.title, p.icon, l.text FROM links l JOIN pages p ON p.id = l.target_id
-       WHERE l.source_id = $1 AND p.deleted_at IS NULL`,
-      [id]
+       WHERE l.source_id = $1 AND l.space_id=$2 AND p.space_id=$2 AND p.deleted_at IS NULL`,
+      [id,ctx.spaceId]
     );
-    return { backlinks: back, outgoing };
+    const include = (req.query as {references?:string}).references === '1'
+      && presentedSession(req)?.userId === req.user!.id;
+    if (!include) return {backlinks:back,outgoing};
+    reply.header('Cache-Control','private, no-store');
+    const [references,trail]=await Promise.all([
+      connections(pool,ctx.spaceId,[id]),pageTrail(pool,ctx.spaceId,id,req.user!.id),
+    ]);
+    return {backlinks:back,outgoing,connections:references,trail};
   });
 
   app.get('/pages/:id/mentions', async (req, reply) => {
@@ -558,7 +549,7 @@ export async function pageRoutes(app: FastifyInstance) {
       `SELECT l.source_id AS source, l.target_id AS target FROM links l
        JOIN pages s ON s.id = l.source_id
        JOIN pages t ON t.id = l.target_id
-       WHERE l.space_id = $1
+       WHERE l.space_id = $1 AND s.space_id=$1 AND t.space_id=$1
          AND s.deleted_at IS NULL AND s.is_template = false
          AND t.deleted_at IS NULL AND t.is_template = false`,
       [spaceId]

@@ -8,9 +8,14 @@ if [ -e .env ] || [ -L .env ]; then
 fi
 
 port="${SET_PORT:-8080}"
+tls_port="${SET_TLS_PORT:-8443}"
 profiles="${COMPOSE_PROFILES:-}"
 if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
   echo 'SET_PORT must be an integer from 1 to 65535.' >&2
+  exit 2
+fi
+if ! [[ "$tls_port" =~ ^[1-9][0-9]{0,4}$ ]] || (( tls_port > 65535 || tls_port == port )); then
+  echo 'Choose a distinct SET_TLS_PORT from 1 to 65535. Compose reserves it even with TLS off.' >&2
   exit 2
 fi
 if ! [[ "$profiles" =~ ^(research|channels|ollama)(,(research|channels|ollama))*$|^$ ]]; then
@@ -30,6 +35,7 @@ cat > .env <<VALUES
 # Fresh SET install. See .env.example for optional configuration.
 SET_BIND_IP=127.0.0.1
 SET_PORT=$port
+SET_TLS_PORT=$tls_port
 POSTGRES_PASSWORD=$pg_password
 JWT_SECRET=$jwt_secret
 COMPOSE_PROFILES=$profiles

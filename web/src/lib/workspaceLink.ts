@@ -4,7 +4,7 @@
 const id = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const workspace = new RegExp('^/app/space/' + id + '(?=/|$)');
 const routes = new RegExp('^/(?:page/' + id + '|h5p/' + id + '|notebook/(?:' + id + '|none)/deck/' + id +
-  '|notebook/' + id + '|tasks|paths|practice|settings|pages|notebooks|activity|h5p|inbox|learning|knowledge-health|workflows)$');
+  '|notebook/' + id + '|notes(?:/' + id + ')?|work(?:/' + id + ')?|canvas|memory|tasks|paths|practice|settings|pages|notebooks|activity|h5p|inbox|learning|knowledge-health|workflows)$');
 const uuid = new RegExp('^' + id + '$');
 
 function installation(q: URLSearchParams, key: string) {
@@ -56,6 +56,7 @@ export function workspaceLink(value: unknown): string | null {
   const q = url.searchParams;
   const valid = (key: string) => uuid.test(q.get(key) ?? '');
   const base = root + route;
+  if (route === '/canvas' && valid('object')) return base + '?object=' + q.get('object');
   if (route.startsWith('/notebook/') && !route.includes('/deck/') && valid('source'))
     return base + '?source=' + q.get('source') + (valid('chunk') ? '&chunk=' + q.get('chunk') : '');
   if (route.startsWith('/page/') && valid('path') && /^\d{1,8}$/.test(q.get('step') ?? ''))

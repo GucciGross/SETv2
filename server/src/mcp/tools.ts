@@ -14,6 +14,11 @@ import { TOOLS as WORKSPACE_TOOLS } from './workspace-tools.js';
 import type { ToolCtx } from './workspace-tools.js';
 import { SKILL_LAB_TOOLS } from '../skills/lab-tools.js';
 import { CANVAS_TOOLS } from '../canvas/tools.js';
+import { syncSurfaces, readDependencies } from '../operations/surfaceEvents.js';
+import { observationReads, observationTools } from '../observations/tools.js';
+import { issueTools } from '../issues/tools.js';
+import { captureTools, linkReads } from '../notes/capture.js';
+import { noteTools } from '../notes/tools.js';
 import { LEARNING_TOOLS } from '../learning/tools.js';
 import { DRAFT_TOOLS } from '../drafts/tools.js';
 import { BILLING_TOOLS } from '../billing/tools.js';
@@ -30,8 +35,8 @@ export type { ToolCtx } from './workspace-tools.js';
 // Both transports must check every requested effect on the calling installation.
 export function relatedTools(name: string, args: unknown) {
   return {
-    writes: name === setupWorkspace.name ? setupWrites(args) : memoWrites(name, args),
-    reads: memoReads(name, args),
+    writes: name === 'link_private_note' ? ['edit_private_note'] : name === 'submit_issue' ? ['complete_handoff'] : name === setupWorkspace.name ? setupWrites(args) : memoWrites(name, args),
+    reads: name === 'edit_private_note' ? ['read_private_note'] : linkReads(name,args) ?? observationReads(name,args) ?? readDependencies(name,args) ?? memoReads(name, args),
   };
 }
 
@@ -46,6 +51,11 @@ export const TOOLS = [
   ...WORKSPACE_TOOLS,
   ...SKILL_LAB_TOOLS,
   ...CANVAS_TOOLS,
+  ...noteTools,
+  ...captureTools,
+  ...issueTools,
+  ...observationTools,
+  syncSurfaces,
   ...LEARNING_TOOLS,
   ...DRAFT_TOOLS,
   ...BILLING_TOOLS,
@@ -70,7 +80,7 @@ export function toolList(tools = TOOLS) {
     title: t.title,
     description: t.description,
     inputSchema: t.inputSchema,
-    ...(outputSchemas.has(t.name) && { outputSchema: outputSchemas.get(t.name) }),
+    outputSchema: 'outputSchema' in t ? t.outputSchema as object : outputSchemas.get(t.name),
     annotations: Object.assign({ title: t.title, readOnlyHint: t.scope === 'mcp:read' }, t.annotations ?? {}),
   }));
 }

@@ -1,0 +1,146 @@
+.note-nav { display: grid; gap: 2px; margin-top: 0 !important; overflow-wrap: anywhere; }
+.note-nav .set-btn-primary, .note-heading .set-btn-primary,
+.note-empty .set-btn, .note-compare footer button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  gap: 7px;
+}
+.note-nav .set-btn-primary { margin: 2px 3px 10px; }
+.note-nav .set-nav-link { width: 100%; text-align: left; }
+.note-nav kbd { margin-left: auto; font: inherit; font-size: .75rem; color: rgb(var(--set-dim)); }
+.note-nav summary, .note-options h3 {
+  display: flex; align-items: center; gap: 8px; min-height: 38px;
+  margin: 7px 0 0; padding: 0 10px;
+  color: rgb(var(--set-dim)); font-weight: 640; font-size: .8125rem;
+}
+.note-nav summary { cursor: pointer; }
+.note-nav summary::-webkit-details-marker { display: none; }
+.note-nav summary::after {
+  content: ''; width: 6px; height: 6px; margin-left: auto; border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
+}
+.note-nav details[open] summary::after { transform: rotate(45deg); }
+.note-nav details, .note-nav .set-nav-link { min-width: 0; }
+.note-nav hr { border-color: rgb(var(--set-border)); margin: 12px 6px; }
+.note-folder { display: flex; align-items: center; }
+.note-folder .set-nav-link { flex: 1; }
+.note-expand {
+  display: grid; place-items: center; width: 36px; height: 36px; flex: none;
+  border-radius: 8px; color: rgb(var(--set-dim));
+}
+.note-expand[aria-expanded=true] svg { transform: rotate(90deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .note-expand svg { transition: transform 140ms ease-out; }
+}
+@media (hover: hover) {
+  .note-expand:hover { background: rgb(var(--set-panel2)); color: rgb(var(--set-text)); }
+}
+
+.note-home { max-width: 58rem; }
+.note-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+.note-heading h1 { font-size: clamp(2rem, 4vw, 2.65rem); }
+.note-privacy, .note-where, .note-where button, .note-meta, .note-meta span,
+.note-notice, .note-notice button, .note-related button, .note-bar, .note-bar button, .note-search {
+  display: flex; align-items: center; gap: 7px;
+}
+.note-privacy, .note-where { color: rgb(var(--set-dim)); font-size: .875rem; margin-top: 12px; }
+.note-privacy svg, .note-where svg, .note-meta svg { flex: none; }
+.note-search {
+  margin-top: 32px; min-height: 46px; padding: 0 11px; gap: 10px;
+  background: rgb(var(--set-panel)); border: 1px solid rgb(var(--set-border)); border-radius: 10px;
+  color: rgb(var(--set-dim));
+}
+.note-search input, .note-title, .note-raw {
+  min-width: 0; width: 100%; background: transparent; border: 0; padding: 0;
+  color: rgb(var(--set-text)); caret-color: rgb(var(--set-accent));
+}
+.note-search input { flex: 1; font-size: 1rem; height: 44px; }
+.note-search input:focus-visible, .note-title:focus-visible { outline: none; }
+.note-search:focus-within { border-color: rgb(var(--set-accent)); outline: 2px solid rgb(var(--set-accent) / .2); }
+.note-search input::placeholder, .note-title::placeholder { color: rgb(var(--set-dim)); }
+.note-list li { border-bottom: 1px solid rgb(var(--set-border)); }
+.note-list li:last-child { border-bottom: 0; }
+.note-list button {
+  width: 100%; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px;
+  text-align: left; align-items: baseline; padding: 20px 5px;
+}
+.note-list strong { font-size: 1.1rem; font-weight: 650; letter-spacing: -.018em; overflow-wrap: anywhere; }
+.note-list time { font-variant-numeric: tabular-nums; font-size: .8125rem; color: rgb(var(--set-dim)); }
+.note-snippet, .note-meta {
+  color: rgb(var(--set-dim)); font-size: .9375rem;
+  margin-top: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.note-snippet { display: block; }
+.note-meta { gap: 14px; font-size: .8125rem; margin-top: 8px; }
+.note-empty { padding-block: clamp(36px, 10vh, 7rem); }
+.note-empty h2 { font: 540 2rem/1.12 var(--set-serif); letter-spacing: -.025em; text-wrap: balance; }
+.note-empty p { max-width: 44ch; margin: 12px 0 20px; color: rgb(var(--set-dim)); }
+
+.note-paper { max-width: 49rem; padding: 12px clamp(16px, 4.2vw, 40px) 18vh; margin: 0 auto; overflow-wrap: anywhere; }
+.note-bar { margin: 0 -8px; gap: 4px; }
+.note-bar button, .note-search button {
+  min-width: 40px; min-height: 40px; justify-content: center; padding: 6px; border-radius: 9px;
+}
+.note-bar button[aria-pressed=true] { background: rgb(var(--set-accent) / .12); color: rgb(var(--set-accent)); }
+.note-status { margin-left: auto; margin-right: 10px; font-size: .8125rem; color: rgb(var(--set-dim)); }
+.note-where { margin: clamp(14px, 5vh, 46px) 0 4px; flex-wrap: wrap; gap: 3px 9px; }
+.note-where button { min-height: 34px; text-align: left; }
+.note-title {
+  display: block; resize: none; overflow: hidden; min-height: 1.23em;
+  font-size: clamp(2rem, 4vw, 2.75rem) !important;
+  line-height: 1.16; padding: 1px 0; overflow-wrap: anywhere;
+}
+.note-title:focus-visible { box-shadow: 0 1px 0 rgb(var(--set-accent) / .38); }
+.note-paper .prose-set { font-size: 1.08rem; line-height: 1.72; }
+.note-paper .tiptap, .note-raw { min-height: 46dvh; }
+.note-raw { margin-top: 22px; font-size: 1rem; line-height: 1.65; font-family: ui-monospace, monospace; resize: vertical; }
+.note-related { margin-top: 30px; padding-top: 14px; border-top: 1px solid rgb(var(--set-border)); }
+.note-related button { min-height: 39px; text-align: left; font-size: .9375rem; }
+.note-related button:first-child { color: rgb(var(--set-dim)); font-size: .875rem; }
+.note-notice {
+  margin: 12px 0; padding: 10px 14px; background: rgb(var(--set-panel2));
+  border-radius: 10px; flex-wrap: wrap; font-size: .9rem; gap: 0 16px;
+}
+.note-notice span { flex: 1 1 15rem; }
+.note-notice button { color: rgb(var(--set-accent)); min-height: 38px; font-weight: 600; text-align: left; }
+.note-compare { margin-block: 14px; display: grid; gap: 14px; }
+.note-compare > div { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit,minmax(min(14rem,100%),1fr)); }
+.note-compare :is(h2,h3) { font-weight: 660; }
+.note-compare pre, .set-sheet-form pre {
+  background: rgb(var(--set-panel2)); white-space: pre-wrap; overflow: auto;
+  max-height: 34dvh; border-radius: 8px; padding: 13px; font: inherit; font-size: .9375rem;
+}
+
+.set-sheet-form label.note-check { display: flex; align-items: center; gap: 10px; min-height: 42px; }
+.note-check input { width: 18px; height: 18px; accent-color: rgb(var(--set-accent)); }
+.set-sheet-form footer, .note-compare footer { justify-content: flex-end; flex-wrap: wrap; }
+.set-sheet-form summary { padding-block: 9px; cursor: pointer; font-weight: 560; }
+.note-review ul { margin-left: 12px; list-style: disc inside; font-size: .875rem; color: rgb(var(--set-dim)); }
+.note-options { display: grid; gap: 2px; }
+.note-options h3 { padding: 12px 10px 4px; font-size: .875rem; font-weight: 650; }
+.note-options h3:not(:first-child) { margin-top: 10px; border-top: 1px solid rgb(var(--set-border)); }
+.note-options small { margin-top: 3px; font-size: .8125rem; }
+.note-paper .tiptap a[href] { cursor: pointer; text-underline-offset: .19em; }
+.note-options :is(button, a) {
+  min-height: 44px; text-align: left; display: flex; align-items: center; gap: 12px;
+  padding: 6px 10px; border-radius: 8px; font-size: .9375rem;
+}
+.note-options button:disabled { opacity: .55; }
+.note-options p, .note-history span { color: rgb(var(--set-dim)); font-size: .875rem; padding: 6px 10px; }
+.note-options svg { flex-shrink: 0; }
+.note-history { display: grid; text-align: left; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid rgb(var(--set-border)); }
+.note-history span { padding: 0; }
+@media (hover: hover) and (pointer: fine) {
+  .note-list button:hover strong, .note-history:hover strong, .note-related button:hover, .note-where button:enabled:hover { color: rgb(var(--set-accent)); }
+  .note-options :is(button:enabled,a):hover { background: rgb(var(--set-panel2)); }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .note-nav :is(button, a, summary), .note-related button, .note-where button, .note-notice button { min-height: 44px; }
+  .note-expand { width: 44px; }
+  .note-bar button { min-width: 44px; min-height: 44px; }
+  .note-bar { gap: 0; }
+  .note-home { padding-bottom: 40px; }
+  .note-paper { padding-top: 4px; }
+}

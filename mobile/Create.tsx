@@ -9,6 +9,7 @@ import { demoOrigin, go } from './demo';
 import { discardIncoming, hasIncoming, removeAttachment, stagedFile, stagePickedFile, takeSharedFile } from './incoming';
 import { draftStatus, enqueue, rememberWriting, syncDraft } from './offline';
 import { phoneHost } from './servers';
+import { PrivateNotes } from './PrivateNotes';
 import { request, useTheme, useWorkspace, type ComposerDraft } from './session';
 import { appendShare, withFiles } from './reading';
 import { Action, confirmAction, Header, Icon, IconButton, Notice, TextAction, Wrap, WritingScroll } from './ui';
@@ -260,6 +261,7 @@ export function Create() {
         {session.origin === demoOrigin
           ? <Notice>Demo pages disappear when you leave the demo or reload SET.</Notice>
           : <Notice icon="person.2">Members of {space.name} can see saved pages and uploaded files.</Notice>}
+        {!busy && !title && !body && !attachment && !files.length && <PrivateNotes create />}
         {/* Native tabs can restore an old input value after a share. A new
             delivery starts fresh fields backed by the current draft. */}
         <View key={shareSequence} style={[s.field, { paddingVertical: 0 }]}>

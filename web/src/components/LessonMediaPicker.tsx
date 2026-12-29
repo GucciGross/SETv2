@@ -1,7 +1,10 @@
-import { useState } from 'react';
-import { Upload, X } from 'lucide-react';
+import { useApp } from '../stores/app';
+import { lazy, Suspense, useState } from 'react';
+import { Shapes, Upload, X } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
+
+const Illustration=lazy(()=>import('./canvas/Illustration'));
 
 type FileRef = { id: string; mime: string; name: string };
 const supported =
@@ -16,6 +19,9 @@ export default function LessonMediaPicker({
   insert: (value: string) => void;
   close: () => void;
 }) {
+  const [drawing,showDrawing]=useState(false);
+  const canvas=useApp(s=>s.surfaces.canvas);
+  const space=useApp(s=>s.spaces.find(w=>w.id===spaceId));
   const endpoint = '/spaces/' + spaceId + '/files';
   const { data, loading, error, reload } = useApiResource<{ files: FileRef[] }>(endpoint);
   const [uploaded, setUploaded] = useState<FileRef>();
@@ -92,6 +98,10 @@ export default function LessonMediaPicker({
             </option>
           ))}
         </select>
+        {canvas&&(space?.role==='owner'||space?.role==='editor'||space?.permissions?.includes('files'))&&
+          <button className="set-btn min-h-11 inline-flex gap-2 items-center" type="button" disabled={saving} onClick={()=>showDrawing(true)}>
+            <Shapes size={15} aria-hidden/>From Canvas
+          </button>}
         <label className="set-btn inline-flex min-h-11 cursor-pointer items-center gap-2 focus-within:ring-2">
           <Upload size={15} aria-hidden />
           {saving ? 'Uploading…' : 'Upload file'}
@@ -108,6 +118,12 @@ export default function LessonMediaPicker({
           />
         </label>
       </div>
+      {drawing&&<Suspense fallback={<p role="status">Loading canvas…</p>}>
+        <Illustration space={spaceId} close={()=>showDrawing(false)} insert={({src,alt})=>{
+          insert('!['+alt+']('+src+')');
+          close();
+        }}/>
+      </Suspense>}
       {file && (
         <div className="mt-3 space-y-2">
           <label className="block">

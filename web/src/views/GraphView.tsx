@@ -7,7 +7,10 @@ import { PullToRefresh } from '../components/PullToRefresh';
 import { GraphSkeleton } from '../components/Skeleton';
 import NodeCard from '../components/graph/NodeCard';
 import { filterGraph } from '../lib/graph/filter';
-import { edgeIds } from '../lib/graph/types';
+import { pageLinks } from '../lib/graph/types';
+import { createViewState } from '../lib/useViewState';
+import { RelatedItems, SourceTrail, type Connections, type Trail } from '../components/Connections';
+import { useRefresh } from '../lib/operation';
 import { useGraphData } from '../lib/graph/useGraphData';
 import { useApp } from '../stores/app';
 import WorkspaceDialog from '../components/WorkspaceDialog';
@@ -72,11 +75,13 @@ export default function GraphView() {
   return spaceId ? <MapView key={spaceId} spaceId={spaceId} /> : null;
 }
 
+const useMapSearch=createViewState(()=>'');
+const useMapSelection=createViewState<string|null>(()=>null);
 function MapView({ spaceId }: { spaceId: string }) {
   const navigate = useNavigate();
   const { data, error, refresh, cliques } = useGraphData(spaceId);
-  const [filter, setFilter] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [filter, setFilter] = useMapSearch(spaceId);
+  const [selectedId, setSelectedId] = useMapSelection(spaceId);
   const [colorMode, setColorMode] = useState<GraphColorMode>(
     () => (localStorage.getItem(COLOR_KEY) as GraphColorMode) || 'clique'
   );
@@ -250,16 +255,11 @@ function MapView({ spaceId }: { spaceId: string }) {
 
   const selected = data?.nodes.find((n) => n.id === selectedId) ?? null;
   const selectedClique = selectedId ? cliques?.byNode.get(selectedId) : undefined;
-  const neighbors = useMemo(() => {
-    if (!data || !selectedId) return [];
-    const ids = new Set<string>();
-    for (const e of data.edges) {
-      const [s, t] = edgeIds(e);
-      if (s === selectedId) ids.add(t);
-      else if (t === selectedId) ids.add(s);
-    }
-    return data.nodes.filter((n) => ids.has(n.id));
-  }, [data, selectedId]);
+  const {outgoing,backlinks}=useMemo(()=>pageLinks(data,selectedId),[data,selectedId]);
+  const linked=useApiResource<{connections?:Connections;trail?:Trail}>(
+    selected ? '/pages/'+selected.id+'/backlinks?references=1' : null);
+  useRefresh(['set:issue-updated','set:canvas-updated','set:memory-updated','set:training-changed','set:remote-page-update'],linked.reload);
+  const references=linked.error?undefined:linked.data;
 
   const flyToNode = (id: string) => {
     setSearchOpen(false);
@@ -414,9 +414,10 @@ function MapView({ spaceId }: { spaceId: string }) {
           </span>)}
         </div>}
       </div>
-      <div className="relative min-h-0 flex-1 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
+      <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
       {filtered.nodes.length === 0 && <p role="status" className="pointer-events-none absolute inset-0 z-10 m-auto h-fit text-center text-sm text-set-dim">No matching pages.</p>}
-      <div className="absolute right-3 bottom-24 z-10 flex flex-col gap-1.5">
+      <div className={'absolute right-3 z-10 flex gap-1.5 '+(selected?'bottom-2 md:bottom-24 md:flex-col':'bottom-24 flex-col')}>
         <button
           className="set-btn grid size-11 place-items-center p-0 text-set-dim hover:text-set-text"
           onClick={() => setFlyTo({ ids: [...visibleIds], nonce: Date.now() })}
@@ -546,7 +547,7 @@ function MapView({ spaceId }: { spaceId: string }) {
         resetSignal={resetSignal}
         reveal={playhead}
         pulseIds={playhead == null ? celebrate?.ids ?? pulseIds : []}
-        onSelect={setSelectedId}
+        onSelect={id => id ? flyToNode(id) : setSelectedId(null)}
         onOpen={openPage}
       />
       </div>
@@ -554,22 +555,30 @@ function MapView({ spaceId }: { spaceId: string }) {
         {selected && (
           <NodeCard
             node={selected}
-            neighbors={neighbors}
+            outgoing={outgoing}
+            backlinks={backlinks}
+            workingCopy={references?.trail?.workingCopy}
+            related={references?.connections && <RelatedItems space={spaceId} data={references.connections} inline/>}
             clique={selectedClique}
             onClose={closePage}
             onOpen={openPage}
-            onSelect={(id) => flyToNode(id)}
+            onSelect={(id) => { setFilter('');flyToNode(id); }}
             onFocusNeighborhood={() => {
               setFilter(selected.title);
               setSelectedId(null);
             }}
           >
+            {linked.error && <p role="alert" className="text-sm">
+              Couldn’t check references. <button className="min-h-11 underline" onClick={linked.reload}>Retry</button>
+            </p>}
+            {references?.trail && <SourceTrail space={spaceId} page={selected.id} trail={references.trail} graph/>}
             {colorMode === 'mastery' && evidence && spaceId && (
               <MasteryNote entry={evidence.mastery[selected.id]} spaceId={spaceId} />
             )}
           </NodeCard>
         )}
       </AnimatePresence>
+      </div>
     </div>
     </PullToRefresh>
   );

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
+import { RelatedItems } from './Connections';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import { materialLabels as kinds } from '../lib/alignment';
@@ -202,6 +203,9 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
             </ul>
             {preview.truncated && <p role="alert" className="mt-2 text-set-warn">The materials list is incomplete. Resolve the outstanding matches before approval.</p>}
           </section>
+          {preview.connections && <RelatedItems space={spaceId} data={preview.connections}
+            names={new Map([...(preview.lessons ?? []).map(l => [l.pageId, l.title] as const),
+              ...preview.materials.map(m => [m.id, m.title] as const)])} />}
           {!!dependencies.length && <section aria-label="Related approved procedures">
             <h2 className={heading}>Related approved procedures</h2>
             {blocked && <p role="alert" className="my-2 text-set-err">Resolve conflicting instructions before submitting this update. Edit the proposal or review the other procedure.</p>}

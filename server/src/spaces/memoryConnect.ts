@@ -79,7 +79,7 @@ export async function memoryConnectRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: 'Open this workspace at the configured SET address.' });
       const target = data.link
         ? await one<NonNullable<Target>>(
-            "SELECT id,key_hash AS generation,name,managed FROM memory_links WHERE id=$1 AND user_id=$2 AND space_id=$3 AND mode NOT IN ('legacy','notion')",
+            "SELECT id,key_hash AS generation,name,managed FROM memory_links WHERE id=$1 AND user_id=$2 AND space_id=$3 AND mode NOT IN ('legacy','notion','notes')",
             [data.link, user, spaceId],
           )
         : null;

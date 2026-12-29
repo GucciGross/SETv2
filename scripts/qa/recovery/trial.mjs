@@ -49,9 +49,9 @@ function start(name, keys, runtime = image) {
     dc(['up','--no-build','--no-deps','--force-recreate','-d','probe']);
     install();
   };
-  const probe = (step, sample, objects = []) => {
+  const probe = (step, sample, objects = [], baselineColumns) => {
     phase = name + ' ' + step;
-    const result = exec('probe', ['node', '/app/restore-probe.mjs', step], JSON.stringify({ sample, objects,
+    const result = exec('probe', ['node', '/app/restore-probe.mjs', step], JSON.stringify({ sample, objects, baselineColumns,
       accessKeyId: keys.RUSTFS_ACCESS_KEY, secretAccessKey: keys.RUSTFS_SECRET_KEY }));
     const line = result.toString().split('\n').find(s => s.startsWith('RESULT '));
     assert(line);
@@ -78,6 +78,9 @@ function open(bytes, key = wrap) {
   return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString());
 }
 function compare(expected, row, label) {
+  for (const table of Object.keys(expected.inventory)) {
+    if (row.inventory[table] !== expected.inventory[table]) throw Error('PROBE changed table ' + table);
+  }
   assert.deepEqual(row.inventory, expected.inventory);
   assert.equal(row.denied, expected.denied);
   assert.equal(row.authorized, expected.authorized);
@@ -104,7 +107,7 @@ try {
   const prior = original.probe('seed', ids);
   phase = 'upgrade server';
   original.upgrade();
-  const migrated = original.probe('migrate', prior.sample);
+  const migrated = original.probe('migrate', prior.sample, [], prior.columns);
   compare(prior, migrated, 'migration from 146 through ' + migrated.schema);
   console.log('PASS older Content API grants retired and replaced with the original course scope');
   const reference = original.probe('inventory', migrated.sample);

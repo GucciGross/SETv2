@@ -3,6 +3,7 @@ import { AppState, FlatList, Image, Linking, Modal, Pressable, ScrollView, Text,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import { Action, Header, Icon, Notice, TextAction, usePalette } from './ui';
+import DecisionCheck from './DecisionCheck';
 import { PageBody } from './PageBody';
 import { demoOrigin, finishDemoLesson } from './demo';
 import { useWorkspace, useTheme } from './session';
@@ -67,6 +68,8 @@ function Assignment({ work, offlineAt, close }: {
 
   const savedAt = preview?.offlineAt ?? reading?.offlineAt ?? offlineAt;
   const personal = !session.connection && session.origin.startsWith('https://');
+  const check=personal&&!demo&&savedAt==null&&procedure?.active&&procedure.acknowledgedAt&&
+    procedure.checks.some(row=>row.state==='open') ? procedure : undefined;
   const canConfirm = personal && savedAt == null && !error && !!(reading?.plain || preview?.completion);
   async function confirm() {
     if (!canConfirm || submitting.current) return;
@@ -106,6 +109,8 @@ function Assignment({ work, offlineAt, close }: {
         </View>
         {savedAt != null && <Notice icon="icloud.slash">{offlineLabel(savedAt)}</Notice>}
         {schedule && <CheckSchedule task={schedule} />}
+        {check&&<DecisionCheck key={space.id+session.userId+check.releaseId} assignment={check}
+          saving={setSaving} finish={()=>close(true)} confirmed={()=>{submitting.current=true;}}/>}
         {loading && <Notice busy>{step ? 'Opening lesson…' : 'Checking your assigned lesson…'}</Notice>}
         {reading?.plain && <View style={{ gap: 14, marginTop: 6 }}>
           {(procedure?.lessonCount ?? 1) > 1 && <Text style={s.note}>Lesson {reading.index + 1} of {procedure?.lessonCount}</Text>}
@@ -128,7 +133,7 @@ function Assignment({ work, offlineAt, close }: {
         {!demo && !schedule && !loading && <View style={{ gap: 2 }}>
           {reading && !reading.plain && <Text style={s.body}>This lesson needs the web reader.</Text>}
           {target ? <>
-            {handoff && <Text style={s.note}>{step
+            {handoff && !check && <Text style={s.note}>{step
               ? 'To record completion, finish this lesson on the web with the same account.'
               : 'Sign in with the same account to continue on the web.'}</Text>}
             <TextAction label="Open assignment in browser" link disabled={saving} onPress={() =>

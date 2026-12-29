@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   useEditor, EditorContent, Mark, markInputRule, mergeAttributes, Node, NodeViewWrapper,
   ReactNodeViewRenderer, Extension, type Extension as Ext,
 } from '@tiptap/react';
-import { Plugin } from '@tiptap/pm/state';
+import { Plugin, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
@@ -19,15 +19,17 @@ import HighlightExt from '@tiptap/extension-highlight';
 import ImageExt from '@tiptap/extension-image';
 import Youtube from '@tiptap/extension-youtube';
 import { Youtube as YoutubeIcon } from 'lucide-react';
-import { mdToDoc, docToMd, type TNode } from '../lib/markdown';
+import { mdToDoc, docToMd, safeLinkAddress, type TNode } from '../lib/markdown';
+import EditorLink, { selectedLink } from './EditorLink';
 import { uuid } from '../lib/utils';
 import { api, ApiError } from '../lib/api';
 import EditorSuggestions from './EditorSuggestions';
+import { TableActions } from './TableActions';
 import PageTaskMarker from './PageTaskMarker';
 import EditorToolbar, { ToolbarButton as Btn } from './EditorToolbar';
 import {
   Bold, Italic, Code, Heading1, Heading2, Heading3, List, ListOrdered, ListTodo,
-  Quote, Minus, Undo2, Redo2, Table as TableIcon, ImagePlus, Highlighter,
+  Quote, Minus, Undo2, Redo2, Table as TableIcon, ImagePlus, Highlighter, Shapes, Paperclip,
   Strikethrough, Underline as UnderlineIcon, Link2, Copy, Braces, Focus, TextCursorInput,
 } from 'lucide-react';
 
@@ -173,8 +175,12 @@ export interface EditorHandle {
   getMarkdown: () => string;
 }
 
+const Illustration=lazy(()=>import('./canvas/Illustration'));
+
 interface EditorProps {
+  canvasSpace?: string;
   taskIndex?: number;
+  privateNote?: { targets: { title: string }[]; upload?: (file: File, kind: 'image' | 'attachment') => Promise<string>; toolbar: boolean };
   markdown: string;
   content?: TNode;
   readOnly?: boolean;
@@ -210,7 +216,18 @@ function localPlayer(name: 'audio' | 'video') {
   });
 }
 
-function pageExtensions(readOnly: boolean) {
+const privateImageUrl = /^\/api\/files\/notes\/[a-f0-9-]{36}$/;
+const NoteImage = ImageExt.extend({
+  parseHTML() {
+    return [{ tag: 'img[src]', getAttrs: el => privateImageUrl.test(el.getAttribute('src') ?? '') ? {} : false }];
+  },
+  renderHTML({ node }) {
+    const { src, alt } = node.attrs;
+    return privateImageUrl.test(src) ? ['img', { src, alt: alt ?? '' }] : ['span', {}, alt || 'Image'];
+  },
+});
+
+function pageExtensions(readOnly: boolean, privateNote = false) {
   return [
     StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
     Link.configure({ openOnClick: false }),
@@ -222,33 +239,46 @@ function pageExtensions(readOnly: boolean) {
       ActiveBlock,
     ]),
     BlockIdAttr,
-    BlockRef,
-    Table.configure({ resizable: false }),
+    ...(!privateNote ? [BlockRef] : []),
+    Table.configure({ resizable: false, renderWrapper: true }),
     TableRow,
     TableHeader,
     TableCell,
     Underline,
     HighlightExt,
+    ...(privateNote ? [NoteImage.configure({ inline: true, allowBase64: false })] : [
     ImageExt.configure({ inline: true, allowBase64: false }),
     localPlayer('audio'),
     localPlayer('video'),
     Youtube.configure({ controls: true, nocookie: true, width: 640, height: 360 }),
+    ]),
   ] as Ext[];
 }
 
 // Keep writer shortcuts, uploads, autosave and the editable agent bridge unmounted for readers.
-function pageDocument(markdown: string, rich?: TNode) {
-  // A blank record has no blocks. ProseMirror needs a text block for a caret.
-  const doc = rich?.type === 'doc' && rich.content?.length ? rich : mdToDoc(markdown);
-  return doc.content?.length ? doc : { type: 'doc', content: [{ type: 'paragraph' }] };
+function noteBlock(block: TNode): TNode {
+  if (['video','audio','youtube','blockRef'].includes(block.type)) {
+    return { type: 'paragraph', content: [{ type: 'text', text: docToMd({ type: 'doc', content: [block] }) || ' ' }] };
+  }
+  if (block.type === 'image' && !privateImageUrl.test(block.attrs?.src)) {
+    return { type: 'text', text: `![${block.attrs?.alt ?? ''}](${block.attrs?.src ?? ''})` };
+  }
+  const marks = block.marks?.filter(mark=>mark.type!=='link'||safeLinkAddress(mark.attrs?.href));
+  return { ...block, ...(marks && {marks}), ...(block.content && {content:block.content.map(noteBlock)}) };
 }
 
-function PageReader({ markdown, content: rich, onWikiClick, taskIndex }: Pick<EditorProps, 'markdown' | 'content' | 'onWikiClick' | 'taskIndex'>) {
-  const content = useMemo(() => pageDocument(markdown, rich), [markdown, rich]);
+function pageDocument(markdown: string, rich?: TNode, privateNote = false) {
+  // A blank record has no blocks. ProseMirror needs a text block for a caret.
+  const doc = rich?.type === 'doc' && rich.content?.length ? rich : mdToDoc(markdown);
+  return doc.content?.length ? (privateNote ? noteBlock(doc) : doc) : { type: 'doc', content: [{ type: 'paragraph' }] };
+}
+
+function PageReader({ markdown, content: rich, onWikiClick, taskIndex, privateNote }: Pick<EditorProps, 'privateNote' | 'markdown' | 'content' | 'onWikiClick' | 'taskIndex'>) {
+  const content = useMemo(() => pageDocument(markdown, rich, !!privateNote), [markdown, rich, !!privateNote]);
   const editor = useEditor({
     editable: false,
     shouldRerenderOnTransaction: false,
-    extensions: pageExtensions(true),
+    extensions: pageExtensions(true, !!privateNote),
     content,
     editorProps: { attributes: { role: 'document', 'aria-label': 'Page content', tabindex: '0' } },
   }, [content]);
@@ -269,10 +299,10 @@ function PageReader({ markdown, content: rich, onWikiClick, taskIndex }: Pick<Ed
 }
 
 export default function Editor({ readOnly = false, ...props }: EditorProps) {
-  return readOnly ? <PageReader taskIndex={props.taskIndex} markdown={props.markdown} content={props.content} onWikiClick={props.onWikiClick} /> : <PageEditor {...props} />;
+  return readOnly ? <PageReader privateNote={props.privateNote} taskIndex={props.taskIndex} markdown={props.markdown} content={props.content} onWikiClick={props.onWikiClick} /> : <PageEditor {...props} />;
 }
 
-function PageEditor({ markdown, content, taskIndex, onSave, onTyping, onWikiClick, onReady, debounceMs = 700 }: EditorProps) {
+function PageEditor({ markdown, content, canvasSpace, taskIndex, privateNote, onSave, onTyping, onWikiClick, onReady, debounceMs = 700 }: EditorProps) {
   const lastSavedRef = useRef({ markdown, content });
   function save(doc: import('@tiptap/pm/model').Node) {
     const json = doc.toJSON() as TNode;
@@ -286,7 +316,6 @@ function PageEditor({ markdown, content, taskIndex, onSave, onTyping, onWikiClic
     lastSavedRef.current = { markdown: md, content: rich };
     onSave(md, rich);
   }
-  const skipNext = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   const clickRef = useRef(onWikiClick);
@@ -302,21 +331,33 @@ function PageEditor({ markdown, content, taskIndex, onSave, onTyping, onWikiClic
     localStorage.setItem('set_editor_typewriter', typewriter ? '1' : '0');
   }, [typewriter]);
 
+  const [drawing,showDrawing]=useState(false);
+  const [link,showLink]=useState<ReturnType<typeof selectedLink>>();
   const [uploading, setUploading] = useState(0);
   const [uploadError, setUploadError] = useState<{ file: File; message: string; page: string } | null>(null);
+  const media = (file: File) => !!privateNote && /\.(?:pdf|mp3|wav|mp4|webm)$/i.test(file.name);
 
-  const uploadImage = async (file: File): Promise<string | null> => {
+  const uploadFile = async (file: File): Promise<string | null> => {
     const page = window.location.pathname;
     const path = page.match(/space\/([0-9a-f-]{36})/);
     if (!path) return null;
     setUploading(count => count + 1);
     setUploadError(null);
     try {
+      if (privateNote) {
+        if (!privateNote.upload) throw new Error('Upload permission required');
+        const instance = editorSelf.current;
+        const src = await privateNote.upload(file, media(file) ? 'attachment' : 'image');
+        // The first save can replace /new with a stable ID during upload.
+        return instance && instance === editorSelf.current && !instance.isDestroyed ? src : null;
+      }
       const r = await api.upload(`/spaces/${path[1]}/files`, [file]);
       if (window.location.pathname !== page || editorSelf.current?.isDestroyed) return null;
       return `/api/files/${r.files[0].id}`;
     } catch (error) {
-      const message = error instanceof ApiError && error.status === 413
+      const message = privateNote ? (error instanceof ApiError && [403,409,413,422].includes(error.status)
+        ? error.message : 'Upload failed. Check the connection and try again.') :
+        error instanceof ApiError && error.status === 413
         ? 'Image exceeds the upload limit or available storage.'
         : 'Image upload failed. Check the connection and try again.';
       setUploadError({ file, message, page });
@@ -324,48 +365,86 @@ function PageEditor({ markdown, content, taskIndex, onSave, onTyping, onWikiClic
     } finally { setUploading(count => count - 1); }
   };
 
+  async function insertFile(file: File, at?: number) {
+    const instance = editorSelf.current as import('@tiptap/core').Editor | null;
+    if (!instance || instance.isDestroyed) return;
+    let pos = at ?? instance.state.selection.from;
+    let moved = false;
+    const track = ({ transaction }: { transaction: Transaction }) => {
+      pos = transaction.mapping.map(pos);
+      moved ||= transaction.selectionSet || transaction.docChanged;
+    };
+    instance.on('transaction', track);
+    const src = await uploadFile(file);
+    instance.off('transaction', track);
+    if (!src || instance.isDestroyed || instance !== editorSelf.current) return;
+    const label = file.name.replace(/[\x00-\x1f\x7f[\]\\]/g, '_').slice(0,180);
+    const nodes: TNode[] = [];
+    if (media(file)) {
+      const { nodeBefore, nodeAfter } = instance.state.doc.resolve(pos);
+      if (nodeBefore?.text && /\S$/.test(nodeBefore.text)) nodes.push({ type:'text', text:' ' });
+      nodes.push({ type:'text', text:label, marks:[{ type:'link', attrs:{ href:src } }] });
+      if (nodeAfter?.text && /^\S/.test(nodeAfter.text)) nodes.push({ type:'text', text:' ' });
+    } else nodes.push({ type:'image', attrs:{ src } });
+    if (!moved && at === undefined) instance.commands.focus();
+    instance.commands.insertContentAt(pos, nodes, { updateSelection: !moved });
+  }
+
+  // TipTap rerenders the toolbar on transactions. Parse the starting document
+  // once per editor. The revision effect below handles later remote changes.
+  const [initialDocument] = useState(() => pageDocument(markdown, content, !!privateNote));
   const editor = useEditor({
-    extensions: pageExtensions(false),
-    content: pageDocument(markdown, content),
+    extensions: pageExtensions(false, !!privateNote),
+    content: initialDocument,
     editorProps: {
-      attributes: { role: 'textbox', 'aria-label': 'Page content', 'aria-multiline': 'true', 'aria-autocomplete': 'list',
+      attributes: { role: 'textbox', 'aria-label': privateNote ? 'Note content' : 'Page content', 'aria-multiline': 'true', 'aria-autocomplete': 'list',
         'aria-placeholder': 'Start writing or type / for blocks' },
+      handleKeyDown: (view,event) => {
+        if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k'
+          && !view.state.selection.empty && editorSelf.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          showLink(selectedLink(editorSelf.current));
+          return true;
+        }
+        return false;
+      },
       handleClick: (_view, pos, event) => {
         const target = (event.target as HTMLElement).closest('.wikilink');
         if (target) {
           clickRef.current?.(target.getAttribute('data-target') ?? '');
           return true;
         }
+        if ((event.target as HTMLElement).closest('a[href]') && editorSelf.current && !event.ctrlKey && !event.metaKey) {
+          event.preventDefault();
+          showLink(selectedLink(editorSelf.current,pos));
+          return true;
+        }
         return false;
       },
       handlePaste: (view, event) => {
-        const image = Array.from(event.clipboardData?.files ?? []).find((f) => f.type.startsWith('image/'));
+        const image = Array.from(event.clipboardData?.files ?? []).find((f) => f.type.startsWith('image/') || media(f));
         if (image) {
           event.preventDefault();
           const pos = view.state.selection.from;
-          uploadImage(image).then((src) => {
-            if (src) editorSelf.current?.chain().insertContentAt(pos, { type: 'image', attrs: { src } }).run();
-          });
+          void insertFile(image, pos);
           return true;
         }
         return false;
       },
       handleDrop: (view, event, _slice, moved) => {
         if (moved) return false;
-        const image = Array.from(event.dataTransfer?.files ?? []).find((f) => f.type.startsWith('image/'));
+        const image = Array.from(event.dataTransfer?.files ?? []).find((f) => f.type.startsWith('image/') || media(f));
         if (image) {
           event.preventDefault();
           const pos = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? view.state.selection.from;
-          uploadImage(image).then((src) => {
-            if (src) editorSelf.current?.chain().insertContentAt(pos, { type: 'image', attrs: { src } }).run();
-          });
+          void insertFile(image, pos);
           return true;
         }
         return false;
       },
     },
     onUpdate: ({ editor }) => {
-      if (skipNext.current) return;
       if (timer.current) clearTimeout(timer.current);
       const doc = editor.state.doc;
       const flush = () => {
@@ -384,14 +463,16 @@ function PageEditor({ markdown, content, taskIndex, onSave, onTyping, onWikiClic
     if (!editor) return;
     if (markdown === lastSavedRef.current.markdown && content === lastSavedRef.current.content) return;
     lastSavedRef.current = { markdown, content };
-    const next = pageDocument(markdown, content);
-    if (!timer.current) {
-      skipNext.current = true;
-      const sel = editor.state.selection;
-      editor.commands.setContent(next);
-      editor.commands.setTextSelection(Math.min(sel.from, editor.state.doc.content.size));
-      requestAnimationFrame(() => (skipNext.current = false));
-    }
+    if (timer.current) return;
+    const next = pageDocument(markdown, content, !!privateNote);
+    // JSON from a save receipt has a new identity. Replacing an equivalent
+    // document would collapse selections and push a spurious undo step.
+    try {
+      if (editor.state.doc.eq(editor.schema.nodeFromJSON(next))) return;
+    } catch { /* setContent handles older blocks outside the current schema. */ }
+    const sel = editor.state.selection;
+    editor.commands.setContent(next, false);
+    editor.commands.setTextSelection(Math.min(sel.from, editor.state.doc.content.size));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markdown, content]);
 
@@ -456,21 +537,19 @@ function PageEditor({ markdown, content, taskIndex, onSave, onTyping, onWikiClic
   if (!editor) return null;
   editorSelf.current = editor;
 
-  const insertImage = async (file: File) => {
-    const src = await uploadImage(file);
-    if (src && !editor.isDestroyed) editor.chain().focus().setImage({ src }).run();
-  };
-
-  const pickImage = () => {
+  const pickFile = (accept: string) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/*';
+    input.accept = accept;
     input.onchange = () => {
       const file = input.files?.[0];
-      if (file) void insertImage(file);
+      if (file) void insertFile(file);
     };
     input.click();
   };
+
+  const pickImage = () => pickFile('image/*');
+  const pickAttachment = privateNote?.upload ? () => pickFile('.pdf,.mp3,.wav,.mp4,.webm') : undefined;
 
   const copyBlockId = async () => {
     // assign (or reuse) a permanent id on the current block and copy it
@@ -497,14 +576,11 @@ function PageEditor({ markdown, content, taskIndex, onSave, onTyping, onWikiClic
     alert(`Block ID copied: ${blockId}\n\nEmbed it anywhere with ((${blockId})) or the /Block reference menu.`);
   };
 
-  const linkSelection = () => {
-    const href = prompt('Link URL:');
-    if (href) editor.chain().focus().setLink({ href }).run();
-  };
+  const linkSelection = () => showLink(selectedLink(editor));
 
   return (
     <div>
-      <EditorToolbar>
+      {(!privateNote || privateNote.toolbar) && <EditorToolbar>
         <Btn icon={Bold} title="Bold" active={editor.isActive('bold')} action={() => editor.chain().focus().toggleBold().run()} />
         <Btn icon={Italic} title="Italic" active={editor.isActive('italic')} action={() => editor.chain().focus().toggleItalic().run()} />
         <Btn icon={UnderlineIcon} title="Underline" active={editor.isActive('underline')} action={() => editor.chain().focus().toggleUnderline().run()} />
@@ -522,14 +598,16 @@ function PageEditor({ markdown, content, taskIndex, onSave, onTyping, onWikiClic
         <Btn icon={ListTodo} title="Task list" active={editor.isActive('taskList')} action={() => editor.chain().focus().toggleTaskList().run()} />
         <Btn icon={Quote} title="Quote" active={editor.isActive('blockquote')} action={() => editor.chain().focus().toggleBlockquote().run()} />
         <Btn icon={TableIcon} title="Insert table" action={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} />
-        <Btn icon={ImagePlus} title="Insert image" action={pickImage} />
-        <Btn icon={YoutubeIcon} title="Embed YouTube video" active={editor.isActive('youtube')} action={() => {
+        {(!privateNote || privateNote.upload) && <Btn icon={ImagePlus} title="Insert image" action={pickImage} />}
+        {pickAttachment && <Btn icon={Paperclip} title="Attach PDF, audio or video" action={pickAttachment} />}
+        {!privateNote&&canvasSpace&&<Btn icon={Shapes} title="Insert from Canvas" action={()=>showDrawing(true)} />}
+        {!privateNote && <Btn icon={YoutubeIcon} title="Embed YouTube video" active={editor.isActive('youtube')} action={() => {
           const url = prompt('YouTube video URL:');
           if (url) editor.chain().focus().setYoutubeVideo({ src: url }).run();
-        }} />
+        }} />}
         <Btn icon={Braces} title="Code block" active={editor.isActive('codeBlock')} action={() => editor.chain().focus().toggleCodeBlock().run()} />
         <Btn icon={Minus} title="Divider" action={() => editor.chain().focus().setHorizontalRule().run()} />
-        <Btn icon={Copy} title="Copy block id (for block references)" action={copyBlockId} />
+        {!privateNote && <Btn icon={Copy} title="Copy block id (for block references)" action={copyBlockId} />}
         <span className="w-px h-4 bg-set-border mx-1" />
         <Btn icon={Focus} title="Focus mode (Ctrl/⌘+Shift+F, Esc exits) — dim everything but the current block" active={focusMode} action={() => setFocusMode((v) => !v)} />
         <Btn icon={TextCursorInput} title="Typewriter scrolling — keep the writing line in view" active={typewriter} action={() => setTypewriter((v) => !v)} />
@@ -537,13 +615,19 @@ function PageEditor({ markdown, content, taskIndex, onSave, onTyping, onWikiClic
           <Btn icon={Undo2} title="Undo" action={() => editor.chain().focus().undo().run()} />
           <Btn icon={Redo2} title="Redo" action={() => editor.chain().focus().redo().run()} />
         </span>
-      </EditorToolbar>
-      {uploading > 0 && <p role="status" className="py-2 text-sm text-set-dim">Uploading image…</p>}
-      {uploadError?.page === window.location.pathname && (
+      </EditorToolbar>}
+      {link&&<EditorLink editor={editor} link={link} close={()=>showLink(undefined)}/>}
+      {drawing&&canvasSpace&&!privateNote&&<Suspense fallback={<p role="status">Loading canvas…</p>}>
+        <Illustration space={canvasSpace} close={()=>showDrawing(false)} insert={image=>{
+          if(!editor.isDestroyed) editor.chain().focus().setImage(image).run();
+        }}/>
+      </Suspense>}
+      {uploading > 0 && <p role="status" className="py-2 text-sm text-set-dim">{privateNote ? 'Uploading file…' : 'Uploading image…'}</p>}
+      {uploadError && (privateNote || uploadError.page === window.location.pathname) && (
         <div role="alert" className="flex flex-wrap items-center gap-x-3 text-sm">
           <span className="text-set-err pt-1">{uploadError.message}</span>
           <span className="flex gap-3">
-            <button type="button" className="min-h-11 min-w-11 underline" onClick={() => void insertImage(uploadError.file)}>Retry</button>
+            <button type="button" className="min-h-11 min-w-11 underline" onClick={() => void insertFile(uploadError.file)}>Retry</button>
             <button type="button" className="min-h-11 underline" onClick={() => setUploadError(null)}>Dismiss</button>
           </span>
         </div>
@@ -551,25 +635,8 @@ function PageEditor({ markdown, content, taskIndex, onSave, onTyping, onWikiClic
       {taskIndex != null && <PageTaskMarker editor={editor} markdown={markdown} index={taskIndex}/>}
       <EditorContent editor={editor} className={`prose-set max-w-none pt-2 ${focusMode ? 'editor-focus' : ''}`} />
 
-      {/* table context controls */}
-      {editor.isActive('table') && (
-        <div className="sticky bottom-2 z-10 mx-auto w-fit set-card px-2 py-1 flex gap-1 text-xs bg-set-panel/95 fadein">
-          {[
-            ['Add row ', () => editor.chain().focus().addRowAfter().run()],
-            ['Add col ', () => editor.chain().focus().addColumnAfter().run()],
-            ['Del row', () => editor.chain().focus().deleteRow().run()],
-            ['Del col', () => editor.chain().focus().deleteColumn().run()],
-            ['Toggle header', () => editor.chain().focus().toggleHeaderRow().run()],
-            ['Delete table', () => editor.chain().focus().deleteTable().run()],
-          ].map(([label, action]: any) => (
-            <button key={label} className="set-btn-ghost text-xs" onMouseDown={(e) => e.preventDefault()} onClick={action}>
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <EditorSuggestions editor={editor} pickImage={pickImage} />
+      {editor.isActive('table') && <TableActions editor={editor}/>}
+      <EditorSuggestions editor={editor} pickImage={pickImage} pickAttachment={pickAttachment} targets={privateNote?.targets} images={!privateNote || !!privateNote.upload} />
     </div>
   );
 }

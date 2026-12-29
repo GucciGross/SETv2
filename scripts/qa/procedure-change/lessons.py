@@ -58,7 +58,8 @@ with sync_playwright() as p:
         return tab
 
     def snap(tab, name):
-        assert tab.locator('.set-view').first.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), name
+        assert tab.locator('.set-view, .procedure-reader').first.evaluate('el => el.scrollWidth <= el.clientWidth + 1'), name
+        assert tab.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), name
         if images:
             Path(images).mkdir(exist_ok=True, parents=True)
             tab.screenshot(path=str(Path(images) / ('lessons-' + name + '.png')))

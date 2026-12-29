@@ -1,4 +1,50 @@
 .set-sidebar { width: 256px; }
+.set-mobile-surfaces { display: none; }
+@media (max-width: 767px) {
+  .set-mobile-surfaces { display: block; width: 100%; flex-shrink: 0; }
+  main > .set-mobile-surfaces {
+    background: rgb(var(--set-panel)); border-top: 1px solid rgb(var(--set-border)); padding-bottom: var(--set-safe-bottom, 0px);
+  }
+  .set-mobile-surfaces .set-surfaces { margin: 0; padding: 3px 5px; }
+  @media (max-height: 510px) {
+    main:has(.note-paper :is(input,textarea,[contenteditable]):focus) > .set-mobile-surfaces { display: none; }
+  }
+}
+.set-surfaces {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  margin: 12px -3px 0;
+}
+.set-surfaces a {
+  flex: 1 1 0;
+  min-height: 49px;
+  display: flex;
+  gap: 4px;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  border-radius: 8px;
+  padding: 4px 1px;
+  font-size: .75rem;
+  font-weight: 560;
+  line-height: 1.2;
+  color: rgb(var(--set-dim));
+}
+.set-surfaces a[aria-current] {
+  color: rgb(var(--set-accent));
+  background: rgb(var(--set-accent) / .1);
+  font-weight: 670;
+}
+[data-rail=true] .set-surfaces { flex-direction: column; }
+[data-rail=true] .set-surfaces span { display: none; }
+[data-rail=true] .set-surfaces a { min-height: 40px; }
+@media (hover: hover) and (pointer: fine) {
+  .set-surfaces a:hover:not([aria-current]) {
+    color: rgb(var(--set-text));
+    background: rgb(var(--set-panel2));
+  }
+}
 .set-sidebar[data-touring=true] { transition: none; }
 .set-sidebar-head { padding: 6px 14px 12px; }
 .set-sidebar-scroll { padding: 0 12px 18px; }

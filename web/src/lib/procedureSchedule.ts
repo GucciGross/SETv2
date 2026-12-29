@@ -4,6 +4,11 @@ import { useApiResource } from './useApiResource';
 import { nextTransition, procedureApi, type ProcedureTask, type ProcedureCheck } from './learningCalendar';
 export { checkLabels, localTime, nextTransition, procedureApi, type ProcedureTask, type ProcedureCheck, type Stage } from './learningCalendar';
 
+export function requestedAssignment(search: string) {
+  const id = new URLSearchParams(search).get('release');
+  return id && /^[a-f0-9-]{36}$/i.test(id) ? id : null;
+}
+
 export function useScheduleRefresh(reload: () => void, rows?: { checks: ProcedureCheck[] }[], serverTime?: string) {
   useEffect(() => {
     const wait = nextTransition(rows ?? [], serverTime);

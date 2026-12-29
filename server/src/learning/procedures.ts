@@ -1,3 +1,4 @@
+import { connections } from '../pages/connections.js';
 import { setWriter } from '../pages/writer.js';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -466,6 +467,14 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
     return { pageId: id, title: lesson.title, markdown: lesson.markdown, native: needsEditor(lesson) };
   }
   if (lookup) return { lesson: sourceLesson(lookup) };
+  // A proposed edition never includes unrelated titles or personal details.
+  // Re-read links on each review, independently of the material approval digest.
+  async function linked(review: Preview['review'], plan: Plan) {
+    const activities = review.materials
+      .filter(m => m.kind === 'activity' && !plan.excludeIds.includes(m.id))
+      .map(m => m.id);
+    return { ...review, connections: await connections(db, c.spaceId, s.pages.map(p => p.id), activities) };
+  }
   if (action === 'dismiss') {
     const { suggestionId } = z.object({ suggestionId: uuid }).strict().parse(body);
     const result = await db.query(`UPDATE sop_suggestions SET dismissed_at=coalesce(dismissed_at,now())
@@ -525,11 +534,11 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
       canApprove: c.owner,
       pending:
         pending && (c.owner || pending.author_id === c.userId)
-          ? { id: pending.id, author: pending.author, plan: pending.plan, preview: pending.preview }
+          ? { id: pending.id, author: pending.author, plan: pending.plan, preview: await linked(pending.preview, pending.plan) }
           : null,
     };
   }
-  if (action === 'preview') return (await preview(db, c, s, proposed!)).review;
+  if (action === 'preview') return linked((await preview(db, c, s, proposed!)).review, proposed!);
   if (action === 'reject') {
     const { proposalId } = z.object({ proposalId: uuid }).strict().parse(body);
     const result = await db.query(

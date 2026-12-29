@@ -6,7 +6,9 @@ const id = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 const point = z.number().int().min(-1_000_000).max(1_000_000);
 const position = { id, x: point, y: point };
 const length = z.number().int().min(32).max(4096);
-const box = { ...position, width: length, height: length };
+const resource = z.strictObject({ kind: z.enum(['page', 'activity', 'issue']), id });
+const box = { ...position, width: length, height: length, groupId: id.optional(), resource: resource.optional() };
+const sample = z.number().int().min(0).max(4096);
 const color = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
 const text = (max: number) => z.string().max(max).refine(s => !/[\0\uD800-\uDFFF]/u.test(s));
 
@@ -14,6 +16,9 @@ const item = z.discriminatedUnion('kind', [
   z.strictObject({ ...box, kind: z.literal('page'), pageId: id }),
   z.strictObject({ ...box, kind: z.literal('image'), fileId: id, alt: text(300) }),
   z.strictObject({ ...box, kind: z.literal('text'), text: text(2000), color, size: z.number().int().min(12).max(160) }),
+  z.strictObject({ ...box, kind: z.literal('stroke'), color, alt: text(300),
+    weight: z.number().int().min(1).max(32),
+    points: z.array(z.tuple([sample, sample])).min(2).max(2048).describe('Normalized x,y pairs from 0 through 4096 in the object box.') }),
   z.strictObject({ ...box, kind: z.enum(['rectangle', 'ellipse']), color }),
 ]);
 const frame = z.strictObject({
@@ -21,10 +26,11 @@ const frame = z.strictObject({
   title: text(120), notes: text(4000).describe('Shared speaker notes, visible to workspace members.'),
   activityId: id.optional().describe('Live reference to a published H5P activity in this space.'),
 });
-const board = z.strictObject({
+const edge = z.strictObject({ source: id, target: id });
+export const board = z.strictObject({
   format: z.literal(1),
   objects: z.array(item).max(500).describe('Back to front. Positions use the top left corner.'),
-  links: z.array(z.strictObject({ source: id, target: id })).max(1000),
+  links: z.array(edge).max(1000),
   frames: z.array(frame).max(100).describe('Presentation order. Removing a frame keeps the artwork.'),
 }).superRefine((data, ctx) => {
   const objects = new Set(data.objects.map(o => o.id));
@@ -41,7 +47,27 @@ const board = z.strictObject({
   }
 });
 
-export const canvasWrite = z.strictObject({ version: z.number().int().min(0).max(2147483646), board });
+export const revision = z.number().int().min(0).max(2147483646);
+export const canvasWrite = z.strictObject({ version: revision, board });
+export const patch = z.strictObject({
+  objects: z.array(item).max(500).optional().describe('Full new or changed objects from the given version. Omitted objects are preserved.'),
+  frames: z.array(frame).max(100).optional(),
+  remove: z.array(id).max(600).optional(),
+  connect: z.array(edge).max(1000).optional(),
+  disconnect: z.array(edge).max(1000).optional(),
+  layers: z.array(id).max(500).optional().describe('Optional complete back-to-front order after editing.'),
+  sequence: z.array(id).max(100).optional().describe('Optional complete frame order after editing.'),
+});
+export const proposal = z.strictObject({ version: revision, patch });
+export const application = proposal.extend({ requestId: id, preview: z.string().min(8).max(1024) });
+export const delta = z.strictObject({
+  id, target: id.optional(), action: z.enum(['added','removed','edited','connected','disconnected','moved']),
+  fields: z.array(z.string()),
+});
+export const previewResult = z.strictObject({ version: revision, board, changes: z.array(delta), preview: z.string() });
+export const applied = z.strictObject({ version: revision, changes: z.array(delta), eventId: id });
+export type Patch = z.infer<typeof patch>;
+export type Change = z.infer<typeof delta>;
 export type Canvas = z.infer<typeof canvasWrite>;
 export const canvasSchema = zodToJsonSchema(canvasWrite, { $refStrategy: 'none' });
 
@@ -50,6 +76,6 @@ export function references({ objects, frames }: Canvas['board']) {
   return {
     pages: ids(objects.map(o => o.kind === 'page' ? o.pageId : undefined)),
     images: ids(objects.map(o => o.kind === 'image' ? o.fileId : undefined)),
-    activities: ids(frames.map(f => f.activityId)),
+    activities: ids([...frames.map(f => f.activityId), ...objects.map(o => o.resource?.kind === 'activity' ? o.resource.id : undefined)]),
   };
 }

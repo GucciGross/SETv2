@@ -53,6 +53,8 @@ import { waitlistRoutes } from './waitlist.js';
 import { activityRoutes } from './team/activity.js';
 import { importZipRoutes } from './team/importZip.js';
 import { memoryLinkRoutes } from './spaces/memoryLinks.js';
+import { noteRoutes } from './notes/routes.js';
+import { memoryExportRoutes } from './observations/export.js';
 import { startNotionSync } from './spaces/notionSync.js';
 import { memoryConnectRoutes } from './spaces/memoryConnect.js';
 import { startBackgroundPickup } from './operations/background.js';
@@ -171,6 +173,8 @@ async function main() {
     await activityRoutes(api);
     await importZipRoutes(api);
     await api.register(memoryLinkRoutes);
+    await api.register(noteRoutes);
+    await api.register(memoryExportRoutes);
     await api.register(memoryConnectRoutes);
     await codegraphRoutes(api);
     await mcpRoutes(api);

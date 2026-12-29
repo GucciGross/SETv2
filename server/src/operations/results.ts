@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { memoKind } from './memoActions.js';
+import { canvasWrite, revision } from '../canvas/model.js';
 
 // Describe the JSON sent to clients. In particular, timestamps have already
 // been serialized and a setup preview contains no newly allocated IDs.
@@ -61,6 +62,8 @@ const inbox = z.union([
 ]);
 
 export const knowledgeResults: Record<string, z.ZodTypeAny> = {
+  read_canvas: canvasWrite,
+  save_canvas: z.object({version:revision}),
   get_agent_permissions: permissions,
   read_page: z.object({ id, title: text, markdown: text, tags, superseded: z.literal(true).optional(),
     releaseId: id.optional(), url: text.nullable().optional() }),

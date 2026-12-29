@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { api } from '../lib/api';
+import { api, clearToken, getToken } from '../lib/api';
 import { initialWorkspace } from '../lib/workspaceNavigation';
 import type { MascotConfig, WorkspaceBot } from '../lib/botLooks';
 
@@ -211,8 +211,10 @@ export const useApp = create<AppState>((set, get) => ({
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     let retries = 0;
     const open = () => {
-      if (!localStorage.getItem('set_token')) return; // logged out — stop reconnecting
-      const ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(localStorage.getItem('set_token') ?? '')}`);
+      const login = getToken();
+      if (!login) return; // signed out or replaced in another tab
+      const reconnect = retries > 0;
+      const ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(login)}`);
       ws.onopen = () => {
         ws.send(JSON.stringify({ type: 'join', spaceId, pageId }));
         if (retries > 0) {
@@ -223,9 +225,11 @@ export const useApp = create<AppState>((set, get) => ({
         }
       };
       ws.onmessage = (e) => {
-        if (get().ws !== ws) return;
+        if (get().ws !== ws || getToken() !== login || get().currentSpaceId !== spaceId) return;
         try {
           const msg = JSON.parse(e.data);
+          if (msg.type === 'joined' && msg.spaceId === spaceId && reconnect)
+            window.dispatchEvent(new Event('set:private-notes-changed'));
           const ev = msg.type === 'event' ? msg.event : null;
           if (!ev) return;
           if (ev.type === 'presence') {
@@ -239,6 +243,13 @@ export const useApp = create<AppState>((set, get) => ({
           } else if (ev.type === 'access_changed') {
             void get().loadSpaces().catch(() => {});
             window.dispatchEvent(new CustomEvent('set:space-meta-changed'));
+          } else if (ev.type === 'issue_updated' || ev.type === 'canvas_updated') {
+            if (ev.spaceId === get().currentSpaceId)
+              window.dispatchEvent(new CustomEvent(ev.type === 'issue_updated' ? 'set:issue-updated' : 'set:canvas-updated', { detail: ev.payload }));
+          } else if (ev.type === 'private_notes_changed' && ev.spaceId === spaceId) {
+            window.dispatchEvent(new CustomEvent('set:private-notes-changed', { detail: ev.payload }));
+          } else if (ev.type === 'memory_updated' && ev.spaceId === spaceId) {
+            window.dispatchEvent(new Event('set:memory-updated'));
           } else if (ev.type === 'training_changed') {
             window.dispatchEvent(new Event('set:training-changed'));
           } else if (['page_created', 'page_deleted', 'db_updated'].includes(ev.type)) {
@@ -283,7 +294,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   logout: () => {
-    localStorage.removeItem('set_token');
+    clearToken();
     window.location.href = '/login';
   },
 

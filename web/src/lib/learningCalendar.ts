@@ -53,6 +53,7 @@ export interface PageTask {
   review?: { draftId: string } | { pathId: string; suggestionId: string };
 }
 export interface TaskList {
+  issues?: { id:string; version:number; title:string; state:string; due:string|null; priority:string }[];
   pinnedPlan?: true;
   training?: TrainingCycle[];
   practice?: PracticeSummary;
