@@ -4,7 +4,7 @@
 
 December 29, 2026 · Local Community builds · Synthetic workspaces
 
-The [field school exercise](FIELD_SCHOOL_VERIFICATION.md) connects a private note, shared evidence, an approved lesson, a memory correction, a diagram and a reviewed issue. The [employee agent example](AGENT_WORKFLOW.md) uses two separately authorized connections. All 36 connected journeys passed on the reviewed build. A release upgrade and separate encrypted restores preserved the checked records through restart.
+The [field school exercise](FIELD_SCHOOL_VERIFICATION.md) connects a private note, shared evidence, an approved lesson, a memory correction, a diagram and a reviewed issue. The [employee agent example](AGENT_WORKFLOW.md) uses two separately authorized connections. All 36 connected journeys passed on the reviewed build. After a final change to the release labels, ten focused journeys and the combined example passed again. A release upgrade and separate encrypted restores preserved the checked records through restart.
 
 External catalog access, production storage, independent live integrations and signed devices remain unverified. See the [current roadmap](../PLAN.md#connected-knowledge).
 

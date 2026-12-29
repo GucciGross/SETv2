@@ -83,7 +83,7 @@ A connected agent can suggest a correction. Open **Review suggestion** to compar
 3. In the lesson editor, choose **Media → From Canvas**. Select the board or a frame, check the preview and describe the key point in words. The lesson keeps a fixed image of that version. To teach a later change, insert a new illustration and review the revised lesson.
 4. Add recall practice from **Add activity → Make recall cards** on a page. Check both sides in the preview. In the activity, **Review source → Source revision** shows which text you used. Assign the reviewed material through [Learning Paths](../README.md#create-your-first-learning-path).
 
-Select a saved card or frame to check its source. If the revision changed, open the target and compare it with the drawing before choosing **Use this revision**. Moving a card leaves its citation intact. **No recorded revision** means SET cannot establish which version an older link originally used.
+Select a saved card or frame to check its source. Open the release or revision line to compare the full IDs with a receipt. A release identifies the approval. The lesson title opens the approved edition. If the revision changed, open the target and compare it with the drawing before choosing **Use this revision**. Moving a card leaves its citation intact. **No recorded revision** means SET cannot establish which version an older link originally used.
 
 An interactive drawing, a published activity and a frozen course edition have different histories. A procedure owner approves the exact edition. The learner submits their own answers in **My Tasks**. Saving an answer for later earns no score. Opening a page, completing a lesson, acknowledging a change and passing a check are separate records.
 

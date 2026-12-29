@@ -80,7 +80,8 @@ def run():
         assert approval.value.ok, approval.value.status
         receipt = approval.value.json()
         assert receipt['changes'] == [{'id':item['id'],'action':'edited','fields':['source']}]
-        expect(inspector).to_contain_text('Release ' + final['id'][:8] + ' · Current')
+        page.reload()
+        inspector.get_by_text('Release ' + final['id'][:8] + ' · Current', exact=True).click()
         expect(inspector.get_by_text(final['id'], exact=True)).to_be_visible()
         expect(inspector.get_by_text(link['latest']['revision'], exact=True)).to_be_visible()
         page.goto(base + card['id'])

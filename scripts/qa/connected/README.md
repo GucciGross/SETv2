@@ -47,7 +47,7 @@ python3 -B scripts/qa/connected/recovery.py seed "$fixture_dir/history.json"
 
 `installation.py` signs up through the Community screen, writes a note, signs back in and checks the storage instructions. `fieldwork.py` uses the [typed local consumer](consumer.mts), HTTP grants, MCP with PKCE, separate browser roles and a synthetic vault. It covers a procedure update, a corrected observation, checked H5P publication, a linked diagram and a reviewed handoff. The two clients run as separate installations. No model is involved. `recovery.py` adds an unfinished assessment and earlier versions. The JSON files identify the records to compare. Store them outside the checkout.
 
-After restarting the stack, run the three checks. Repeat on the isolated restore target after setting `SET_TEST_PORT` to its actual loopback port. Change `SET_QA_SHOTS` to a new private directory if you want to keep each pass separately. Keep the same account fixture. The target can have registration closed.
+After restarting the stack, run the three checks. Repeat on the isolated restore target after setting `SET_TEST_PORT` to its actual loopback port. Change `SET_QA_SHOTS` to a new private directory if you want to keep each pass separately. Keep the same account fixture. The target can have registration closed. Leave a minute between complete passes. The sign-in limit survives a restart. If you see HTTP 429, wait for the window to clear and repeat only the affected `check` commands.
 
 ```sh
 python3 -B scripts/qa/connected/installation.py check "$fixture_dir/account.json"
