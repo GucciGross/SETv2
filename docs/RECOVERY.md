@@ -23,7 +23,7 @@ Record the source revision, image IDs, profiles, migration and storage locations
 | Remote objects and version history | The configured [private bucket](ATTACHMENT_STORAGE.md) and its own backup |
 | Unsent edits on a device | That browser or device until the server confirms a save |
 
-Check the free space on the destination as well as the server. Status shows the data filesystem and the current database size. Leave room for indexes, temporary files and the uncompressed archive. Owners can see a coarse free-space range under **Settings → System health**.
+Check the free space on the destination as well as the server. Status shows the data filesystem and the current database size. Leave room for indexes, temporary files and the uncompressed archive. In Community, owners can see a coarse free-space range and where this workspace puts new attachments under **Settings → System health**. Open **What to back up** for the standard Docker volumes. Older files and other workspaces may use different storage. Check installation status and the actual mounts before taking a snapshot.
 
 If `bucketFiles` is nonzero, stop here. Pause writers and back up the database, volume, secret configuration and object versions together with your storage operator. Verify every object against the saved inventory. The [separate recovery rehearsal](../scripts/qa/recovery/README.md) shows this with a disposable private bucket. The local command also excludes external databases, custom mounts, Redis, certificates and host configuration. Never use it for Cloud or as an export to give a workspace member.
 
@@ -45,6 +45,14 @@ node scripts/ops/snapshot.mjs create "$project" "$backup" "$SET_BACKUP_RECIPIENT
 5. Resume only the services you stopped after capture. On the base profile, run `docker compose -p "$project" start server`. Check `/api/ready`. Transfer all three encrypted files to protected backup storage. On the recovery machine, set `identity` to the private identity file, `backup` to the copy and `fingerprint` to your separately recorded value. Run `node scripts/ops/snapshot.mjs verify "$backup" "$identity" "$fingerprint"`.
 
 The command streams a custom PostgreSQL dump and a compressed tar archive through age. It checks the stopped server, other writers and database clients before and after capture. It compares public table contents, sequence values, file paths and file digests. It checks committed local file references against the database. The encrypted manifest is written last. These checks cannot detect every transient outside writer. Keep writers stopped throughout capture.
+
+### If verification fails
+
+- **Manifest differs** means the recorded fingerprint and the manifest do not match. Check the date and the fingerprint you saved separately. Never replace the trusted fingerprint with a new value from the suspect copy.
+- **Could not open the backup manifest** means you should check that age is installed, the recovery identity matches, and the files are readable.
+- **Could not verify** identifies the archive to check. Retrieve an intact copy from that same backup. Never combine archives from separate captures.
+
+Keep the failed copy offline and preserve the source. Run `verify` again before any restore. With Node 22 and age installed, `node --test scripts/ops/snapshot.test.mjs` exercises these failures using disposable files. Use the [employee agent example](../scripts/qa/connected/README.md#run-the-employee-agent-example) to test the actual linked data on a separate target.
 
 ## Rehearse a restore
 

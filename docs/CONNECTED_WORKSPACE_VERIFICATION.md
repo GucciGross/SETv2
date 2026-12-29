@@ -1,6 +1,8 @@
 # Connected workspace verification
 
-29 December 2026 · Local candidate · Synthetic data only
+29 December 2026 · First candidate · Synthetic data only
+
+For the next build, see the [field school verification](FIELD_SCHOOL_VERIFICATION.md). It continues from this 27-journey baseline and records the new procedure, handoff, permission and restore checks. The original results below apply to the preserved tree `563f65a3387aa12b21fd34f3c7176599e4fa872e`.
 
 Use the [workspace guide](WORK_SURFACES.md) for the user flows, the [HTTP and MCP examples](CONTENT_API.md#notes-canvas-work-and-memory) for integrations and the [test instructions](../scripts/qa/connected/README.md) to repeat the exercises. This record describes a working tree. No release, customer migration or production rollout took place.
 

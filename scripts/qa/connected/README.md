@@ -29,6 +29,34 @@ Each script uses the loopback origin derived from `SET_TEST_PORT`. Use a matchin
 
 The helpers `lab.py` and `procedures.py` are imported by the exercises. Run an individual script such as `python3 -B scripts/qa/connected/learner.py` to isolate a failure. The latency probe measures browser input through a subsequent timer on a fixed synthetic note. It is sensitive to the machine and other work. It is not a field measurement of interaction latency.
 
+### Run the employee agent example
+
+Use the fresh, isolated stack and shell variables above. For a clean first-use check, run this example before other suites. Allow the registration window to clear between suites. Use a new directory and a new random fixture for each seed. Keep the directory and the account fixture private. The fixture also acts as the password for the fictional accounts. No real identity, provider, token file or consumer server is needed.
+
+```sh
+umask 077
+export SET_RECOVERY_FIXTURE="$(node -p 'crypto.randomUUID()')"
+fixture_dir="$(mktemp -d)"
+mkdir "$fixture_dir/screens"
+export SET_QA_SHOTS="$fixture_dir/screens"
+export SET_NODE22="$(command -v node)"
+python3 -B scripts/qa/connected/installation.py seed "$fixture_dir/account.json"
+python3 -B scripts/qa/connected/fieldwork.py seed "$fixture_dir/field.json"
+python3 -B scripts/qa/connected/recovery.py seed "$fixture_dir/history.json"
+```
+
+`installation.py` signs up through the Community screen, writes a note, signs back in and checks the storage instructions. `fieldwork.py` uses the [typed local consumer](consumer.mts), HTTP grants, MCP with PKCE, separate browser roles and a synthetic vault. It covers a procedure update, a corrected observation, checked H5P publication, a linked diagram and a reviewed handoff. The two clients run as separate installations. No model is involved. `recovery.py` adds an unfinished assessment and earlier versions. The JSON files identify the records to compare. Store them outside the checkout.
+
+After restarting the stack, run the three checks. Repeat on the isolated restore target after setting `SET_TEST_PORT` to its actual loopback port. Change `SET_QA_SHOTS` to a new private directory if you want to keep each pass separately. Keep the same account fixture. The target can have registration closed.
+
+```sh
+python3 -B scripts/qa/connected/installation.py check "$fixture_dir/account.json"
+python3 -B scripts/qa/connected/fieldwork.py check "$fixture_dir/field.json"
+python3 -B scripts/qa/connected/recovery.py check "$fixture_dir/history.json"
+```
+
+To compare a second installation, use the [recovery guide](../../../docs/RECOVERY.md). Never seed the target. Check again after restarting it. The worker must see the approved passage and exact version on the saved diagram. The personal note, its attachment and its backlink must remain private. The changed observation must stay withheld, even though the approved lesson and accepted issue still exist. See the [API and MCP walkthrough](../../../docs/AGENT_WORKFLOW.md) for the contract and [local results](../../../docs/FIELD_SCHOOL_VERIFICATION.md) for the evidence.
+
 ### Check a subscription across a restart
 
 Run `python3 -B scripts/qa/connected/agents.py --pause-for-restart` from the root. When the prompt appears, use another terminal to stop and start only that test project. Wait for its `/api/ready` check to pass, then resume the test. It keeps the original client in memory and checks the receipt, cursor, subscription and revocation. The script does not run Docker or store a bearer token on disk.
@@ -68,4 +96,4 @@ Run this exercise on two more disposable projects. Use the first for the release
 1. In a fresh checkout pin `v2.2.0-rc.1` to `0bcb35d55660382beb1892584555fef6c3746d13`. Follow the preparation steps above through readiness and the learning smoke. Keep the project's name, images, ports, volumes and local configuration.
 2. From the **candidate** checkout, set `SET_DISPOSABLE_TEST=1` and `SET_TEST_PORT` to the release project’s local port. Generate a fresh `SET_RECOVERY_FIXTURE` and `fixture_dir` as above. Run `python3 -B scripts/qa/connected/upgrade.py seed "$fixture_dir/release.json"`. Close registration after seeding.
 3. From the release installation root, use the candidate [snapshot command](../../../docs/RECOVERY.md#upgrade-or-roll-back) to capture and verify the old installation. Restore it into the second project with matching images. Start the restored services and check readiness. From the candidate checkout, set `SET_TEST_PORT` to the second project's port and run `python3 -B scripts/qa/connected/upgrade.py check "$fixture_dir/release.json"`.
-4. Upgrade only the first disposable project to the exact candidate. Preserve the database, data volume, secret configuration and workspace identity. Confirm readiness and migration 195 or later. Switch `SET_TEST_PORT` back to the first project and repeat the check. Compare the workspace ID, share, original image bytes, dates, progress and reader restrictions. Keep the restored release isolated. Stop both projects when finished.
+4. Upgrade only the first disposable project to the exact candidate. Preserve the database, data volume, secret configuration and workspace identity. Confirm readiness and migration `200_note_import_undo.sql` or later. Switch `SET_TEST_PORT` back to the first project and repeat the check. Compare the workspace ID, share, original image bytes, dates, progress and reader restrictions. Keep the restored release isolated. Stop both projects when finished.

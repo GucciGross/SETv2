@@ -1,5 +1,7 @@
 # Workspace actions over HTTP and MCP
 
+For a complete Content API 1.2 and MCP example, see [Follow a change from evidence to a reviewed issue](AGENT_WORKFLOW.md).
+
 SET builds both tool catalogs from the [same registry](../server/src/mcp/tools.ts). A tool name identifies a specific operation. A client cannot supply a URL, request headers or an arbitrary SET route. The catalog shows what the deployment supports. Workspace settings, current membership, the caller's grant and each operation's own checks determine what a caller can do.
 
 ## Find and call an action
@@ -9,7 +11,7 @@ SET builds both tool catalogs from the [same registry](../server/src/mcp/tools.t
 | MCP | `GET /api/mcp/docs.json` gives the public manifest. Use authenticated `tools/list` for the connection. | Send `tools/call` to `POST /api/mcp` with `params.name` and `params.arguments`. Check `result.isError`. |
 | HTTP | `GET /api/v1/tools` lists names and input schemas. `GET /api/v1/openapi.json` includes an operation for each registered name. | Send `POST /api/v1/spaces/{spaceId}/tools/{toolName}` with `{"arguments":{}}` for a tool with no inputs. Read `result` on success. |
 
-Use [MCP authorization](MCP_AUTHORIZATION.md) for an MCP client. Existing read and write grants can reach newly registered workspace operations at their respective access levels. Private page drafts, saved course drafts and study notes require separate `mcp:drafts` consent and an editor or owner role. The create-only `prepare_course_draft` handoff remains available with ordinary write permission.
+Use [MCP authorization](MCP_AUTHORIZATION.md) for an MCP client. Check `tools/list` and the current installation policy before using a new operation. For `handoff_issue` and `propose_observation_correction`, a sponsor must name the action in the installation’s allowed tools, grant write access and allow the [required operations](CONTENT_API.md#notes-canvas-work-and-memory). The server rechecks these permissions when applying a change. Private page drafts, saved course drafts and study notes require separate `mcp:drafts` consent and an editor or owner role. The create-only `prepare_course_draft` handoff remains available with ordinary write permission.
 
 For HTTP, use a personal SET session or issue a short-lived [Content API grant](CONTENT_API.md). For example, a signed-in editor can send the following body to `POST /api/v1/spaces/{spaceId}/grants` and give the returned bearer token to a tool that reviews pages and comments.
 

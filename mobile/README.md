@@ -13,6 +13,8 @@ npm run export:ios
 
 ## iOS release checks
 
+The [local candidate record](../docs/FIELD_SCHOOL_VERIFICATION.md#native-release-gates) identifies the tested source and the checks that still require Apple hardware and signing access.
+
 Run the project checks on Linux or macOS with Python 3. `check:ios` generates a temporary iOS project and checks the phone and tablet targets, embedded share extension, App Group, permission prompts, push entitlement, SQLCipher and native modules. When `swiftc` is available it also tests the shared inbox against Expo's payload format. The export checks the JavaScript bundle. Neither check launches iOS.
 
 For a hosted Mac, choose **Actions → iOS release checks → Run workflow**. Verify the branch and commit. Choose **all** to run three independent jobs, or select one check to retry it. If a job expires in the queue, **26-intel** uses a separate Mac pool with Xcode 26. Record the actual Xcode and OS versions for each run.

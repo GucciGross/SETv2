@@ -1,6 +1,21 @@
 # SET v2 product roadmap
 
-Active · Updated December 28, 2026
+Active · Updated December 29, 2026
+
+## Connected knowledge
+
+A field inspection changes the instructions for a sample. Follow the [worked example](docs/FIELD_SCHOOL_VERIFICATION.md) or [repeat it on disposable Community installations](scripts/qa/connected/README.md#run-the-employee-agent-example). These results apply to the local candidate.
+
+| Area | Status | What the check establishes |
+| --- | --- | --- |
+| Notes and capture | Verified locally | Start with a private note. Capture from any of the four surfaces. Review a nested Markdown or Markdown & CSV import, keep both copies or skip matches, undo eligible imports and export original attachments. |
+| Evidence and learning | Verified locally | Share one exact passage. Trace the reviewed observation to a procedure suggestion, owner approval, assignment and separate learner submission. Check the resulting H5P source, canvas card and issue. A later change flags affected work and withholds stale recall. |
+| Human and agent work | Verified locally | Check named grants, send a manual handoff, inspect the receiving agent’s evidence, decide as a person, and recover from lost replies, restarts or revocation. The [versioned client](docs/AGENT_WORKFLOW.md) uses HTTP and MCP. |
+| Local operations | Verified locally | Start fresh, upgrade from `v2.2.0-rc.1` through migration 200, restore to separate empty storage, reject damaged backups and compare the original records after restart. |
+| Native access and portability | Partial | Phone browsers, client tests, the generated iOS project and JavaScript bundle passed. Signed devices, operator-specific storage and live infrastructure need separate acceptance. Import preserves compatible text, tables and files. Some source formats have no equivalent. |
+| Release and interoperability | Future | Validate signed builds on physical devices. Rehearse each deployment’s recovery and permissions. Test any independently built consumer in its own approved environment before enabling it. |
+
+The [earlier workspace checks](docs/CONNECTED_WORKSPACE_VERIFICATION.md) cover the base surfaces, research and local provider outage. Keep the release gates below separate from local candidate results.
 
 ## Learning and authoring
 

@@ -1,5 +1,7 @@
 # SET Content API
 
+The [employee agent walkthrough](AGENT_WORKFLOW.md) uses API 1.2 and MCP to propose a procedure change with evidence, check its outcome, review memory, link a diagram and hand over an issue. It includes a local consumer, authorization checks and recovery after a lost response.
+
 See [workspace actions](WORKSPACE_ACTIONS.md) for the complete HTTP and MCP tool catalog and [private page drafts](#private-page-drafts) for document workflows. Course publishing and embedding are described below.
 
 For [workspace setup, tags, SOP changes and agent handoffs](COMPANY_KNOWLEDGE.md), start with the [result schemas](WORKSPACE_ACTIONS.md#company-knowledge-actions). The [voice memo guide](VOICE_MEMOS.md) includes a Plaud CLI example, permissions and retry behavior.
@@ -156,8 +158,12 @@ Use the same scoped `client.tool(name, arguments)` call for each operation. The 
 | Save a reviewed patch | Both preview tools plus `apply_canvas_patch` | Send the same version and patch with the returned `preview` and a new `requestId`. A preview expires after 15 minutes. |
 | Reference evidence | `find_issue_sources` plus `read_page`, `read_canvas` or `h5p_list_activities` | Match the target type and ID. Keep the whole returned `ref`, including its revision and nullable release ID. |
 | Track work | `create_issue`, `read_issue` and any required `list_issues`, `update_issue`, `comment_issue` or `submit_issue` | Changes name only the fields to edit. Submitting as an agent requires an accepted handoff and `complete_handoff`. A person decides the outcome. |
+| Hand over an issue | `handoff_issue`, `read_issue`, `update_issue`, `create_handoff` and, for an agent recipient, `list_workspace_agents` | The sender must be explicitly granted the action and have created the open, never-assigned issue. Check the receipt and wait for pickup. |
+| Check a canvas link | `list_canvas_sources`, `read_canvas` and `read_page`, `read_issue` or `h5p_list_activities` | Compare the recorded and available target on the requested board version. Confirm a changed target in a fresh patch preview. |
 | Retain a passage | `observation_source`, `recall_observations`, `retain_observation` and `read_page` or `read_private_note` | The passage is a literal substring of current Markdown. An installation writes only within its own `agent` scope. |
 | Correct an observation | `recall_observations`, `inspect_observation`, `correct_observation`, `observation_source` and the source read | Use the latest version and complete corrected claim. Access to someone else’s record does not confer authorship. |
+| Suggest a shared correction | `propose_observation_correction`, `read_observation_proposal`, `observation_source`, `read_page`, `recall_observations` and `inspect_observation` | Supply a literal passage from the same shared page. A person reviews it. |
+| Suggest a procedure update with evidence | `prepare_sop_update`, `read_sop_suggestion`, `list_sops`, `read_page`, `recall_observations` and `inspect_observation` | Supply a current, independent shared observation and its version. Use `observation_source` to check exact approved text. |
 
 For private backlinks, call `find_private_notes` with `{ "linkedTo": { "kind": "issue", "id": issueId } }` using the issue UUID. The filter matches explicit links, excluding code examples. It requires `read_private_note`, per-note access and the matching target read (`read_issue`, `read_page`, `read_canvas` or `h5p_list_activities`). It returns only authorized notes. Check the target separately before using it.
 
@@ -181,7 +187,7 @@ The member import screen handles archive review, attachment bytes and per-note g
 
 ### Resume after a disconnect
 
-Grant `sync_surface_changes` and the relevant read. Choose `issues` with `read_issue`, `canvas` with `read_canvas`, `notes` with `read_private_note` or `observations` with `recall_observations` and access to its source. Use a separate cursor per server, workspace, account, connection and stream.
+Grant `sync_surface_changes` and the relevant read. Choose `issues` with `read_issue`, `canvas` with `read_canvas`, `notes` with `read_private_note`, `observations` with `recall_observations` and access to its source, or `procedures` with `list_sops`. Procedure events identify releases. A refresh can also mean your own suggestion changed. Use a separate cursor per server, workspace, account, connection and stream.
 
 1. On connection, subscribe to the MCP resource `set://changes` if advertised. For HTTP, call `sync_surface_changes` directly. Read an initial page even if there has been no notification. Omit `cursor` on the first request. The default `limit` is 50 and the maximum is 100.
 2. Treat notifications as a reason to resume. A response contains `events`, `cursor`, `more` and `refresh`. Re-read authorized resources by ID. Deduplicate by `eventId`. If `refresh` is true, recheck source status even for an empty page. A procedure, report or expiry can change independently of an issue or memory.

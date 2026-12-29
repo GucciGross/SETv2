@@ -13,6 +13,12 @@ Select a surface to return to it. SET keeps your place in the tab. For example, 
 
 ## Capture a thought
 
+Select the pencil in the header or press **Ctrl+Alt+N** (**⌘+Option+N** on Mac). On a small phone, open the menu and choose **Quick capture**. Type a thought and select **Save note**. The first line gives the note its title. Your open page, lesson, issue or drawing stays in place. Close the panel to keep an unfinished draft in this tab. Reopen it in the same workspace and account. **Discard** clears it after confirmation.
+
+**Private note** is the default. If you can edit shared pages, choose **Shared Inbox → Add to Inbox** to add the text to a workspace page. Everyone with access to that page can read it. Check the destination before saving. If SET cannot confirm the save, choose **Retry** to check the original request.
+
+### Write a longer note
+
 1. Select **Write a private note** during setup or **Notes → New note**. Type a title and press Enter. Start writing. An empty editor creates no server record.
 2. Select text and press **Ctrl+K** or **⌘ K** to add a web link. Type `[[` to link a note. Select a link with no match to start the missing note.
 3. Open **Note actions → Organize note** to file it under a path such as `Field/Spring`, add tags or use it as a template. **Links and backlinks** shows outgoing links and other notes that point here. Shared tags are suggestions.
@@ -36,9 +42,21 @@ SET reads UTF-8 Markdown and CSV. A ZIP can contain up to 1,500 entries and must
 
 An export can exceed the import limits. Export smaller folders if you intend to import them separately. Check links across folders after importing. A single download supports up to 20,000 active notes and 16 MiB of tags and aliases. Leave space in your browser for the entire ZIP. If the connection breaks, retry the download.
 
+When two names match, **Skip matches** leaves the existing note in place. **Keep both** previews numbered names and updates links between the new copies. Review repeated IDs and ambiguous links before importing. SET never writes to the original archive.
+
+To reverse a batch, choose **Import → Recent imports**. Check which notes will move to Trash. SET keeps edited notes and those still in use, including notes with connection grants. If the list changes, review it again. You can restore individual notes from Trash.
+
 A ZIP carries current Markdown and compatible files. Keep a [verified backup](RECOVERY.md) for revision history, people, permissions, assignments, receipts and the rest of the installation. Browser drafts live outside that backup.
 
 ## Keep a decision with its evidence
+
+### Share just one passage
+
+Open a saved note and choose **Note actions → Share a passage**. Select text with the pointer or Shift and the arrow keys, or trim the working copy. Choose one exact passage of up to 1,600 characters. Include enough text to identify it once. Remove links and embedded files from the selection.
+
+Review the quoted text and enter a new title. **Create workspace page** makes that title and passage readable by workspace members. The original note stays private. Only you can follow the return link under **Links and backlinks**. The page and note can change independently.
+
+### Retain a passage
 
 Choose **Save to memory** on a saved note or under **Page tools** on a page. Select an exact passage. For example, save “Use the west entrance” with the relevant sentence from the current field guide. Add a topic, a project and an expiry date if the decision is temporary.
 
@@ -50,6 +68,14 @@ Choose **Memory → Review memory** to find changed evidence, expired records, p
 
 Open a record to correct it. A saved correction keeps its earlier wording in history. Removing the memory clears its wording and evidence from that history. The source, operation receipts and existing backups remain. You can export matching records for an audience you can access. Store the downloaded file privately.
 
+### Review a change
+
+From a current workspace observation, choose **Suggest a procedure change**. Select a separate approved lesson. Check the old instruction and give a reason for the new wording. An editor can use the suggestion in a draft and preview the affected material. Only an owner approves and assigns the revision.
+
+If a source later changes, open **Memory → Workspace → Review memory**. Under **Cited in procedures**, the edition opens the original lesson. Editors and owners can also choose **Review procedure**. Back returns to that memory in the same signed-in session. A warning leaves the approval and learner history intact.
+
+A connected agent can suggest a correction. Open **Review suggestion** to compare its wording and source. Apply, edit or reject it. A competing suggestion can become obsolete when someone corrects the same record. Check **History** for the prior version and the person who made the decision.
+
 ## Turn a drawing into a lesson
 
 1. In **Canvas**, add shapes, text, page cards or a freehand drawing. Press **P** to draw and **V** to select. Use **Find a frame or object** to select without pointing. Select multiple objects to group or align them.
@@ -57,11 +83,15 @@ Open a record to correct it. A saved correction keeps its earlier wording in his
 3. In the lesson editor, choose **Media → From Canvas**. Select the board or a frame, check the preview and describe the key point in words. The lesson keeps a fixed image of that version. To teach a later change, insert a new illustration and review the revised lesson.
 4. Add recall practice from **Add activity → Make recall cards** on a page. Check both sides in the preview. In the activity, **Review source → Source revision** shows which text you used. Assign the reviewed material through [Learning Paths](../README.md#create-your-first-learning-path).
 
+Select a saved card or frame to check its source. If the revision changed, open the target and compare it with the drawing before choosing **Use this revision**. Moving a card leaves its citation intact. **No recorded revision** means SET cannot establish which version an older link originally used.
+
 An interactive drawing, a published activity and a frozen course edition have different histories. A procedure owner approves the exact edition. The learner submits their own answers in **My Tasks**. Saving an answer for later earns no score. Opening a page, completing a lesson, acknowledging a change and passing a check are separate records.
 
 ## Follow a task through review
 
-Choose **Track in Work** on a page task or create an issue in **Work**. Both board and list show the same record. Choose a person or an eligible connection. Add the project, due date, priority, blockers and supporting sources. Closing an issue leaves the original page checkbox alone.
+Choose **Track in Work** on a page task or create an issue in **Work**. Both board and list show the same record. Work starts in List when the columns would not fit. Choose **Board** or **List** to remember your preference for this workspace. Choose a person or an eligible connection. Add the project, due date, priority, blockers and supporting sources. Closing an issue leaves the original page checkbox alone.
+
+An authorized agent can hand over an issue it created while the issue is open and has never been assigned. Check the assignee and the source links. The handoff waits for the recipient. See the [connection guide](AGENT_WORKFLOW.md) for the exact grants and receipts.
 
 Use **Mark done** when you are the only editor or owner. **Submit for review** requires another editor or owner. An assigned agent must accept the handoff and submit its result for human review.
 

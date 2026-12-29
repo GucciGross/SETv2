@@ -53,7 +53,9 @@ Choose where to write based on who should see the text.
 - **Just me** — Select **Write a private note** when you start, or open **Notes**. Type a title and press Enter. You can choose a folder later. Giving a connection access to a note is a separate step.
 - **My workspace** — Select **Home → New page** in **SET**. All workspace members can read the page as you write. This includes anyone you add to your Vault.
 
-Use **Canvas** for a shared diagram and **Work** for issues. The [workspace guide](docs/WORK_SURFACES.md) covers importing a Markdown vault or a Notion export, linking sources, saving evidence to memory and returning to interrupted work.
+Select **Capture** in any workspace view to save a thought without leaving your work. It starts private. Choose **Shared Inbox** only for text everyone in this workspace can read.
+
+Use **Canvas** for a shared diagram and **Work** for issues. The [workspace guide](docs/WORK_SURFACES.md) covers importing a Markdown vault or a Notion export, linking sources, saving evidence to memory and returning to interrupted work. Follow the [employee agent example](docs/AGENT_WORKFLOW.md) to take one cited passage through a procedure update, a lesson and a reviewed issue.
 
 Open **Quick guide** from Home or the sidebar. Pick a workspace and a goal. You can collapse the hints, stop at any time or turn off **Show steps as I go**. Return to **Quick guide** to repeat a goal or choose **Replay tour**.
 
