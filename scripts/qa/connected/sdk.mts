@@ -75,6 +75,10 @@ console.log('PASS typed client capture with no read grant, reviewed page card an
 
 await assert.rejects(approvedEvidence(client, page.id, id(), page.markdown), /approved procedure/);
 const source = await client.tool('observation_source', { sourceKind: 'page', sourceId: page.id });
+assert.equal(source.releaseId, null);
+// JavaScript clients may forward the null release of an ordinary page.
+// @ts-expect-error This intentionally checks the runtime boundary.
+await assert.rejects(approvedEvidence(client, page.id, source.releaseId, page.markdown), /approved procedure/);
 const observation = await client.tool('retain_observation', {
   requestId: id(),
   scope: 'agent',

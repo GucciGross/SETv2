@@ -8,7 +8,15 @@ type Changes = ToolResult<'sync_surface_changes'>;
 /** Return exact evidence only when the approved release is still current. */
 export async function approvedEvidence(client: Client, pageId: string, releaseId: string, quote: string) {
   const source = await client.tool('observation_source', { sourceKind: 'page', sourceId: pageId });
-  if (source.releaseId !== releaseId || !quote.trim() || !source.markdown.includes(quote))
+  if (
+    source.sourceKind !== 'page' ||
+    source.sourceId !== pageId ||
+    !source.releaseId ||
+    source.releaseId !== releaseId ||
+    !source.revision ||
+    !quote.trim() ||
+    !source.markdown.includes(quote)
+  )
     throw Error('Open the current approved procedure and select a passage again.');
   return {
     sourceId: pageId,

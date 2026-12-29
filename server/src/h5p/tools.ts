@@ -3,7 +3,7 @@ import { one } from '../db.js';
 import type { JwtUser } from '../lib/tokens.js';
 import { automaticCards, cardSourceSchema, previewCards, readCardSource, reviewedSource } from './sourceCards.js';
 import { findTrainingPaths, trainingSearch } from './trainingPaths.js';
-import { attachmentSchema, libraryRef, saveSchema, StudioError } from './domain.js';
+import { activityList, attachmentSchema, libraryRef, saveSchema, StudioError } from './domain.js';
 import { activityFor, attachActivity, createActivity, listActivities, publishActivity, saveActivity, spaceRole } from './service.js';
 import { runtime } from './runtime.js';
 import { libraryInventory, requireUsableLibrary } from './libraries.js';
@@ -121,8 +121,15 @@ export const H5P_TOOLS: H5PTool[] = [
   },
   {
     name: 'h5p_list_activities', description: 'Search reusable H5P activities in this workspace. Viewers see published activities only.', write: false,
-    parameters: { type: 'object', properties: { search: { type: 'string' }, offset: { type: 'integer', minimum: 0 } } },
-    async run(args, ctx) { const input = z.object({ search: z.string().max(100).optional(), offset: z.number().int().min(0).max(100000).optional() }).parse(args); return listActivities(ctx.spaceId, ctx.userId, input); },
+    parameters: { type: 'object', properties: { search: { type: 'string', maxLength: 100 }, offset: { type: 'integer', minimum: 0, maximum: 100000 } } },
+    async run(args, ctx) {
+      const input = z.object({ search: z.string().max(100).optional(), offset: z.number().int().min(0).max(100000).optional() }).parse(args);
+      const list = await listActivities(ctx.spaceId, ctx.userId, input);
+      const result = activityList.safeParse(JSON.parse(JSON.stringify(list)));
+      if (!result.success || result.data.activities.some(item => item.spaceId !== ctx.spaceId || item.canEdit !== result.data.canEdit))
+        throw new StudioError(500, 'Could not verify the activity list. Refresh and try again.');
+      return result.data;
+    },
   },
   {
     name: 'h5p_content_types', description: 'Find installed native H5P types by name. Supply the returned library name and versions to inspect authoring semantics, including nested branches. Never invent versions. Use h5p_create_from_training directly for supported training formats.', write: false,

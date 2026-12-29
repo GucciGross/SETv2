@@ -138,7 +138,14 @@ def diagram(writer, owner, reviewer, base, sender, state, approval):
     game = writer.post(path + '/h5p/from-source', dict(
         requestId=uid(), source=dict(kind='page', id=page), revision=source['revision'], title='Choose a tray',
         cards=[dict(question='Which tray receives a fresh orchard sample?', answer='Orange')]))['activity']
-    owner.post('/h5p/activities/' + game['id'] + '/publish', {'expectedRevision': 1})
+    # Bind the activity publication to the source actually reviewed by the owner.
+    ref = dict(source=dict(kind='page', id=page), revision=source['revision'])
+    reviewed = owner.request(path + '/h5p/card-source?kind=page&id=' + page)['origin']
+    assert reviewed == source and reviewed['releaseId'] == state['second']
+    published = owner.post('/h5p/activities/' + game['id'] + '/publish', {
+        'expectedRevision': 1, 'expectedSource': ref})['activity']
+    assert published['publishedSourceRevision'] == source['revision']
+    state['practiceSource'] = source['revision']
     frame, start, end = uid(), uid(), uid()
     result = consume(sender, space, 'diagram', approval=approval, witness=state['witness'], activity=game['id'],
                      frame=frame, requestId=uid(), to=end, label=uid(), **{'from': start})
@@ -294,6 +301,13 @@ def check(owner, writer, learner, state):
     report = owner.request(root + '/procedure-tasks/' + state['second'] + '/report')['report']
     assert report['checks'][0]['completed'] == 1 and report['checks'][2]['completed'] == 0
     learner.post('/h5p/activities/' + state['game'] + '/launch', dict(mode='play'))
+    activity, = writer.tool(space, 'h5p_list_activities')['activities']
+    practice, = learner.tool(space, 'h5p_list_activities')['activities']
+    assert activity['id'] == practice['id'] == state['game'] and not practice['canEdit']
+    assert not {'cardSource', 'sourceDeckId', 'publishedSourceRevision'}.intersection(practice)
+    if 'practiceSource' in state:
+        assert activity['publishedSourceRevision'] == activity['cardSource']['revision'] == state['practiceSource']
+        assert activity['cardSource']['releaseId'] == state['second']
     print('PASS stale supporting memory withheld, approved instruction, correction attribution, both scores and H5P')
     result = owner.tool(space, 'read_issue', dict(issueId=state['issue']))
     assert result['issue']['state'] == 'done' and result['issue']['decision'] == 'accepted'

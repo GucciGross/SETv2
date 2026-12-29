@@ -50,6 +50,53 @@ def share(page, actor, space, note, passage, title, drop=False, prefix=''):
     return receipt, observation
 
 
+def keyboard(engine, writer, peer, space):
+    # The first paragraph contains a second line the writer must not share.
+    passage = 'Use the north desk.'
+    private = passage + '\nPersonal appointment at 8.'
+    path = '/spaces/' + space + '/notes'
+    note = writer.post(path, dict(title='My visit', markdown=private, requestId=uid()))['note']
+    browser = engine.launch()
+    page = browser_user(browser, writer, 390, 844)
+    page.goto(origin + '/app/space/' + space + '/notes/' + note['id'])
+    click(page, 'Note actions')
+    click(page, 'Share a passage')
+    panel = page.get_by_role('dialog')
+    source = panel.get_by_role('textbox', name='Select text or trim this copy')
+    page.keyboard.press('Tab')
+    expect(source).to_be_focused()
+    for _ in passage:
+        page.keyboard.press('Shift+ArrowRight')
+    page.keyboard.press('Tab')
+    expect(panel.get_by_role('button', name='Use selection')).to_be_focused()
+    page.keyboard.press('Enter')
+    quote = panel.get_by_role('blockquote')
+    expect(quote).to_be_focused()
+    expect(quote).to_have_text(passage)
+    page.keyboard.press('Tab')
+    expect(panel.get_by_label('Workspace page title')).to_be_focused()
+    page.keyboard.type('Receiving hours')
+    click(panel, 'Change passage')
+    expect(source).to_be_focused()
+    source.fill('Use the east desk.')
+    expect(panel.get_by_role('button', name='Use passage')).to_be_disabled()
+    expect(panel.get_by_role('button', name='Create workspace page')).to_be_disabled()
+    click(panel, 'Reset copy')
+    expect(source).to_have_value(private)
+    source.fill(passage)
+    click(panel, 'Use passage')
+    expect(quote).to_have_text(passage)
+    still(page, 'keyboard-quote-' + engine.name)
+    with page.expect_response('**/notes/' + note['id'] + '/excerpts') as saved:
+        click(panel, 'Create workspace page')
+    assert saved.value.ok
+    assert peer.request('/pages/' + saved.value.json()['pageId'])['page']['markdown'] == passage
+    latest = writer.request(path + '/' + note['id'])['note']
+    assert latest['markdown'] == private and latest['baseId'] == note['baseId']
+    browser.close()
+    print('PASS', engine.name, 'keyboard selection, exact copy only, focus, private second line excluded')
+
+
 def run():
     writer, editor = register('Field inspector'), register('Second editor')
     space = writer.post('/spaces', {'name': 'Packing shed'})['space']['id']
@@ -113,6 +160,8 @@ def run():
         assert editor.tool(space, 'inspect_observation', lookup)['observation']['status'] == 'changed'
         browser.close()
         print('PASS independent note and page revisions, changed evidence and private return link')
+        for engine in (pw.chromium, pw.webkit):
+            keyboard(engine, writer, editor, space)
 
 
 if __name__ == '__main__':

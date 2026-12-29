@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -167,7 +167,11 @@ function Item({
           </span>
         )}
         {item.due && (
-          <time dateTime={item.due} title={item.due} data-overdue={item.state !== 'done' && item.due < today()}>
+          <time
+            dateTime={item.due}
+            title={item.due}
+            data-overdue={item.state !== 'done' && item.due < today()}
+          >
             <CalendarDays size={14} /> {when.format(new Date(item.due + 'T12:00:00'))}
           </time>
         )}
@@ -194,14 +198,14 @@ function Work({
   const location = useLocation();
   const navigate = useNavigate();
   const preference = 'set_work_view:' + user + ':' + space;
-  const [layout, view] = useState<'board' | 'list'>(() => {
+  const [chosen, view] = useState<'board' | 'list' | null>(() => {
     try {
       const previous = localStorage.getItem(preference);
       if (previous === 'board' || previous === 'list') return previous;
     } catch {
       /* browser fallback */
     }
-    return matchMedia('(max-width: 700px)').matches ? 'list' : 'board';
+    return null;
   });
   const choose = (next: 'board' | 'list') => {
     view(next);
@@ -220,7 +224,25 @@ function Work({
   const { items, error, loading, reload } = useIssues(space);
   const recipients = useOperation<Assignees>(space, canEdit ? 'issue_assignees' : null);
   const mutation = useMutation<Receipt>(space);
-  const active = issueId && issueId !== 'new';
+  const active = !!issueId && issueId !== 'new';
+  const toolbar = useRef<HTMLDivElement>(null);
+  const board = useRef<HTMLDivElement>(null);
+  const [fits, fit] = useState(false);
+  const layout = chosen ?? (fits ? 'board' : 'list');
+  useLayoutEffect(() => {
+    const area = toolbar.current;
+    if (!area || chosen) return;
+    // Match the minimum lane width and gap in work.css. The sidebar can
+    // change the available space without changing the viewport.
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      fit(area.clientWidth >= lanes.length * 12.25 * rem + (lanes.length - 1) * 9);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [active, chosen]);
   const projects = unique(items.map((i) => i.project));
   const labels = unique(items.flatMap((i) => i.labels));
   const milestones = unique(items.map((i) => i.milestone));
@@ -246,6 +268,17 @@ function Work({
     filters.assignee,
   ].filter(Boolean).length;
   const limited = !!filters.query || count > 0 || !!filters.project || filters.scope !== 'all';
+  useLayoutEffect(() => {
+    const grid = board.current;
+    if (!grid) return;
+    grid.scrollLeft = scroll.current;
+    if (!limited || grid.scrollWidth <= grid.clientWidth) return;
+    const lane = grid.querySelector('li')?.closest('.issue-lane');
+    if (!lane) return;
+    const rect = lane.getBoundingClientRect();
+    const bounds = grid.getBoundingClientRect();
+    if (rect.left < bounds.left || rect.right > bounds.right) grid.scrollLeft += rect.left - bounds.left;
+  }, [active, layout, filters, limited, loading, scroll, !!visible.length]);
   const go = (next: Filters) => {
     filter(next);
     if (issueId) navigate(path);
@@ -382,7 +415,7 @@ function Work({
               </button>
             )}
           </div>
-          <div className="work-tools">
+          <div className="work-tools" ref={toolbar}>
             <div role="group" aria-label="Issue view" className="work-switch">
               <button aria-pressed={layout === 'board'} onClick={() => choose('board')}>
                 <Columns3 size={16} /> Board
@@ -563,9 +596,7 @@ function Work({
               role="region"
               aria-label="Issue board"
               tabIndex={0}
-              ref={(el) => {
-                if (el && !dragging) el.scrollLeft = scroll.current;
-              }}
+              ref={board}
               onScroll={(e) => {
                 scroll.current = e.currentTarget.scrollLeft;
               }}

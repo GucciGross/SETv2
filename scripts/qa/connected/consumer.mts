@@ -72,6 +72,7 @@ const tools = [
   'preview_canvas_patch',
   'apply_canvas_patch',
   'find_issue_sources',
+  'h5p_list_activities',
   'create_issue',
   'read_issue',
   'update_issue',
@@ -125,6 +126,15 @@ async function exercise(input: Request) {
       const checked = await approvedEvidence(client, pageId, releaseId, passage);
       const proof = await sourceRef(client, 'page', input.witness);
       const game = await sourceRef(client, 'activity', input.activity);
+      // This fixture publishes one activity. Check its publication evidence
+      // independently of the canvas link revision.
+      const { activities } = await client.tool('h5p_list_activities');
+      const practice = activities.find((item) => item.id === game.id);
+      assert.ok(practice?.canEdit && practice.cardSource && practice.publishedRevision);
+      assert.equal(practice.hasUnpublishedChanges, false);
+      assert.equal(practice.cardSource.id, pageId);
+      assert.equal(practice.cardSource.releaseId, releaseId);
+      assert.equal(practice.publishedSourceRevision, practice.cardSource.revision);
       const { version } = await client.tool('read_canvas');
       assert.equal(version, 0, 'Use an empty disposable canvas.');
       const proposal: ToolInput<'preview_canvas_patch'> = {

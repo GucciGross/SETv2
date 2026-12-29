@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../stores/app';
 import { useOperation, useRefresh } from '../lib/operation';
+import { createViewState } from '../lib/useViewState';
 import { api, ApiError } from '../lib/api';
 import {
   date,
@@ -32,6 +33,7 @@ import Proposals from '../memory/Proposals';
 import '../memory/memory.css';
 
 const tabs = Object.keys(scopes) as Scope[];
+const useReturnPoint = createViewState<{ entry: string; id: string } | null>(() => null);
 const types = Object.keys(kinds) as Kind[];
 const moment = (day: string, end = false) =>
   day ? new Date(day + (end ? 'T23:59:59.999' : 'T00:00:00')).toISOString() : undefined;
@@ -127,8 +129,12 @@ function ExportMatches({ space, filters, disabled }: { space: string; filters: o
 function Shelf({ space, edit, permit }: { space: string; edit: boolean; permit: boolean }) {
   const location = useLocation(),
     navigate = useNavigate();
-  const [scope, choose] = useState<Scope>('personal');
-  const [status, show] = useState<'current' | 'attention' | 'all'>('current');
+  // Keep only the last shared record ID for Back in this session. Recheck its
+  // permissions, source and history through the normal detail read on return.
+  const [point, remember] = useReturnPoint(space);
+  const returning = point?.entry === location.key ? point.id : undefined;
+  const [scope, choose] = useState<Scope>(returning ? 'workspace' : 'personal');
+  const [status, show] = useState<'current' | 'attention' | 'all'>(returning ? 'all' : 'current');
   const [query, search] = useState('');
   const [project, assign] = useState('');
   const [since, start] = useState('');
@@ -136,7 +142,13 @@ function Shelf({ space, edit, permit }: { space: string; edit: boolean; permit: 
   const [kind, type] = useState('');
   const [filters, expand] = useState(false);
   const [offset, page] = useState(0);
-  const [selected, select] = useState<MemoryKey>();
+  const [selected, select] = useState<MemoryKey | undefined>(() =>
+    returning ? { observationId: returning, sourceKind: 'page' } : undefined);
+  useEffect(() => {
+    if (scope === 'workspace' && selected?.sourceKind === 'page') {
+      remember({ entry: location.key, id: selected.observationId });
+    } else if (returning) remember(null);
+  }, [scope, selected, location.key, returning, remember]);
   const [form, open] = useState<{ seed?: Source; editing?: Memory }>();
   const [feedback, report] = useState('');
   const [itemId, highlight] = useState('');

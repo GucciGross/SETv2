@@ -2,6 +2,7 @@
 import re
 from playwright.sync_api import sync_playwright, expect
 from lab import skip_guide, browser_user, register, assert_width, origin, uid
+from evidence_ui import still
 
 
 def run(engine):
@@ -70,6 +71,28 @@ def run(engine):
     decision.get_by_label('What did you verify?').fill('Confirmed the marked trees and the source.')
     decision.get_by_role('button', name='Accept result').click()
     expect(worker.get_by_role('heading', name='Accepted result')).to_be_visible()
+    # A lone result in the last lane must be visible even with the sidebar open.
+    worker.set_viewport_size({'width': 820, 'height': 1110})
+    worker.goto(base + '/work')
+    completed = worker.get_by_role('link', name='Verify the route in spring')
+    view = worker.get_by_role('group', name='Issue view')
+    query = worker.get_by_role('searchbox', name='Find an issue')
+    query.fill('spring')
+    for width in (820, 1024):
+        worker.set_viewport_size({'width': width, 'height': 900})
+        expect(view.get_by_role('button', name='List')).to_have_attribute('aria-pressed', 'true')
+        expect(completed).to_be_in_viewport(ratio=1)
+        still(worker, 'issue-match-' + str(width))
+    worker.set_viewport_size({'width': 1440, 'height': 900})
+    expect(view.get_by_role('button', name='Board')).to_have_attribute('aria-pressed', 'true')
+    worker.set_viewport_size({'width': 820, 'height': 900})
+    view.get_by_role('button', name='Board').click()
+    worker.reload()
+    expect(view.get_by_role('button', name='Board')).to_have_attribute('aria-pressed', 'true')
+    query.fill('spring')
+    expect(completed).to_be_in_viewport(ratio=1)
+    still(worker, 'issue-match-board')
+    print('PASS automatic tablet list, saved board preference and last-lane search')
     author.get_by_role('button', name='All issues', exact=True).last.click()
     author.get_by_role('button', name='Board', exact=True).click()
     done = author.get_by_role('region', name='Done')

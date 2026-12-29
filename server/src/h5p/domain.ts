@@ -10,6 +10,31 @@ export const libraryName = z.string().regex(/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/);
 export const libraryRef = z.object({ machineName: libraryName, majorVersion: z.number().int().min(0).max(999), minorVersion: z.number().int().min(0).max(999) });
 export const contentId = z.string().regex(/^[0-9]{1,16}$/);
 export const placementSchema = z.object({ kind: z.enum(['page', 'notebook', 'path']), id: z.string().uuid() });
+// Author-only source metadata is omitted from the learner's published view.
+const activityId = z.string().uuid();
+const summaryFields = {
+  id: activityId, spaceId: activityId, title: z.string(), library: z.string().nullable(),
+  draftRevision: z.number().int().nonnegative(), publishedRevision: z.number().int().positive().nullable(),
+  hasUnpublishedChanges: z.boolean(), archived: z.boolean(), updatedAt: z.string().datetime({ offset: true }),
+};
+const activitySummary = z.discriminatedUnion('canEdit', [
+  z.object({
+    ...summaryFields, canEdit: z.literal(false), publishedRevision: z.number().int().positive(),
+    hasUnpublishedChanges: z.literal(false),
+  }).strict(),
+  z.object({
+    ...summaryFields, canEdit: z.literal(true), sourceDeckId: activityId.nullable(),
+    cardSource: z.object({
+      kind: z.enum(['page', 'notebook']), id: activityId, sourceId: activityId.optional(), chunkId: activityId.optional(),
+      locator: z.string().optional(), title: z.string(), revision: z.string(), releaseId: activityId.nullable(),
+    }).strict().optional(),
+    publishedSourceRevision: z.string().optional(),
+  }).strict(),
+]);
+export const activityList = z.object({
+  activities: z.array(activitySummary).max(40), total: z.number().int().nonnegative(),
+  canEdit: z.boolean(), canInstall: z.boolean(),
+}).strict();
 export type Placement = z.infer<typeof placementSchema>;
 export const attachmentSchema = placementSchema.extend({
   expectedPublishedRevision: z.number().int().positive().optional(),

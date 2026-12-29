@@ -1,6 +1,49 @@
 // Generated from SET tool contracts. Run node --import tsx scripts/tool-types.ts --write in server/.
 // TypeScript checks structure. Use the live catalog for bounds, permission requirements and current availability.
 
+type H5pListActivitiesResultActivities1 = {
+  id: string;
+  spaceId: string;
+  title: string;
+  library: string | null;
+  draftRevision: number;
+  publishedRevision: number;
+  hasUnpublishedChanges: false;
+  archived: boolean;
+  updatedAt: string;
+  canEdit: false;
+};
+type H5pListActivitiesResultActivities2CardSource = {
+  kind: "page" | "notebook";
+  id: string;
+  sourceId?: string;
+  chunkId?: string;
+  locator?: string;
+  title: string;
+  revision: string;
+  releaseId: string | null;
+};
+type H5pListActivitiesResultActivities2 = {
+  id: string;
+  spaceId: string;
+  title: string;
+  library: string | null;
+  draftRevision: number;
+  publishedRevision: number | null;
+  hasUnpublishedChanges: boolean;
+  archived: boolean;
+  updatedAt: string;
+  canEdit: true;
+  sourceDeckId: string | null;
+  cardSource?: H5pListActivitiesResultActivities2CardSource;
+  publishedSourceRevision?: string;
+};
+type H5pListActivitiesResult = {
+  activities: Array<H5pListActivitiesResultActivities1 | H5pListActivitiesResultActivities2>;
+  total: number;
+  canEdit: boolean;
+  canInstall: boolean;
+};
 type ReadPageResult = {
   id: string;
   title: string;
@@ -832,6 +875,10 @@ type FindTaggedKnowledgeResult2Items = {
 };
 
 export interface WorkspaceTools {
+  h5p_list_activities: {
+    input: { search?: string; offset?: number; }
+    result: H5pListActivitiesResult
+  }
   read_page: {
     input: { ref: string; }
     result: ReadPageResult

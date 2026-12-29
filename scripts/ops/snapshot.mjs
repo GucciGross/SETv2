@@ -70,14 +70,33 @@ async function create(project, target, recipient) {
 async function verify(dir, identity, expected) {
   for (const key in files)
     if (!lstatSync(path(dir, key)).isFile()) throw Error('Expected three regular backup files.');
-  if (fingerprint(dir) !== expected) throw Error('Manifest differs from the original fingerprint.');
+  if (fingerprint(dir) !== expected)
+    throw Error(
+      'Manifest differs from the original fingerprint. Check the backup date and your separately recorded fingerprint.',
+    );
   const manifest = collect();
-  await decrypt(path(dir, 'manifest'), identity, manifest.output);
+  try {
+    await decrypt(path(dir, 'manifest'), identity, manifest.output);
+  } catch {
+    throw Error(
+      'Could not open the backup manifest. Check that age is installed and the identity file matches this backup.',
+    );
+  }
   const record = manifest.json();
   if (record.format !== format || !record.database || !record.volume || !record.inventory || !record.images) {
     throw Error('Unrecognized backup format.');
   }
-  for (const key of ['database', 'volume']) await decrypt(path(dir, key), identity, sink(), record[key]);
+  for (const key of ['database', 'volume']) {
+    try {
+      await decrypt(path(dir, key), identity, sink(), record[key]);
+    } catch {
+      throw Error(
+        'Could not verify ' +
+          files[key] +
+          '. Check file access and retrieve an intact copy from the same backup.',
+      );
+    }
+  }
   console.log('Verified both encrypted archives and the original manifest.');
   return record;
 }
@@ -96,7 +115,9 @@ async function restore(project, dir, identity, expected) {
   }
   target.stopped(true);
   console.log('Restored and compared database rows, sequences and files. The server remains unstarted.');
-  console.log('Review operator keys and outbound connections before running the isolated application checks.');
+  console.log(
+    'Review operator keys and outbound connections before running the isolated application checks.',
+  );
 }
 
 const [action, ...args] = process.argv.slice(2);

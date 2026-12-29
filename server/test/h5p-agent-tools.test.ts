@@ -9,6 +9,8 @@ import Fastify from 'fastify';
 import { getTool, TOOL_DEFS } from '../src/agents/tools.js';
 import { config } from '../src/config.js';
 import { sourceCardReads } from '../src/h5p/sourceCards.js';
+import { activityList } from '../src/h5p/domain.js';
+import { summary, type ActivityRow } from '../src/h5p/service.js';
 import { pool } from '../src/db.js';
 import { issueTokenPair } from '../src/mcp/oauth.js';
 import { mcpRoutes } from '../src/mcp/routes.js';
@@ -41,6 +43,28 @@ function fixture(t: TestContext, query: (sql: string, args: unknown[]) => unknow
   }) as any);
   return access;
 }
+
+test('H5P discovery distinguishes the published learner view from the author source trail', () => {
+  const row: ActivityRow = {
+    id: crypto.randomUUID(), space_id: spaceId, title: 'Draft correction', draft_revision: 3,
+    published_revision: 2, published_title: 'Check the tray', archived: false, role: 'editor',
+    source_deck_id: null, source_activity_id: null, updated_at: new Date().toISOString(), access_epoch: 1,
+    card_source: { kind: 'page', id: pathId, title: 'Intake', revision: 'a'.repeat(64), releaseId: crypto.randomUUID() },
+    published_source_revision: 'b'.repeat(64),
+  };
+  const inspect = (item: ReturnType<typeof summary>) => activityList.safeParse({
+    total: 1, activities: [item], canInstall: false, canEdit: item.canEdit,
+  });
+  assert.ok(inspect(summary(row)).success);
+  const learner = summary({ ...row, role: 'viewer' });
+  assert.equal(learner.title, row.published_title);
+  assert.equal(learner.draftRevision, row.published_revision);
+  assert.ok(inspect(learner).success);
+  assert.ok(!inspect({ ...learner, cardSource: row.card_source }).success);
+  assert.ok(!inspect({ ...learner, publishedSourceRevision: row.published_source_revision }).success);
+  assert.ok(!inspect({ ...learner, publishedRevision: null }).success);
+  assert.ok(toolList().find(t => t.name === 'h5p_list_activities')?.outputSchema);
+});
 
 test('Copilot and MCP expose the same source and draft tools with separate publication', () => {
   for (const name of [find, create, preview, cards, 'h5p_create_draft', 'h5p_save_draft', publish]) {
