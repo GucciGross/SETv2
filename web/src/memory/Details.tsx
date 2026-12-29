@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom';
 import { ArrowUpRight, Pencil, Trash2 } from 'lucide-react';
 import { useMutation, useOperation, useRefresh } from '../lib/operation';
 import { Sheet } from '../components/WorkspaceSheet';
+import ProcedureUses from '../components/ProcedureUses';
+import SuggestProcedure from './SuggestProcedure';
+import { useApp } from '../stores/app';
 import {
   audience,
   date,
@@ -114,6 +117,9 @@ export default function Details({
   compare: (topic: string) => void;
 }) {
   const [offset, page] = useState(0);
+  const [suggestion, suggest] = useState<Memory>();
+  const paths = useApp(s => s.surfaces.paths);
+  const role = useApp(s => s.spaces.find(w => w.id === space)?.role);
   const [confirm, ask] = useState<number>();
   const inspection = useOperation<History>(space, 'inspect_observation', { ...keyOf(selected), offset });
   useRefresh(
@@ -123,6 +129,8 @@ export default function Details({
   const mutation = useMutation<Receipt>(space);
   const data = inspection.data;
   const item = data?.observation;
+  if (suggestion && !inspection.error && item?.observationId === suggestion.observationId && item.data && paths)
+    return <SuggestProcedure space={space} item={suggestion} close={() => suggest(undefined)}/>;
   return (
     <Sheet title={confirm ? 'Remove memory?' : 'Memory details'} close={close} busy={mutation.busy}>
       {inspection.error ? (
@@ -167,6 +175,11 @@ export default function Details({
       ) : (
         <div className="set-sheet-form memory-details">
           <Facts item={item} />
+          <ProcedureUses space={space} uses={data.uses}/>
+          {paths && (role === 'owner' || role === 'editor') && item.scope === 'workspace' &&
+            item.status === 'current' && item.data && item.data.kind !== 'insight' && (
+              <button className="set-btn" onClick={() => suggest(item)}>Suggest a procedure change</button>
+          )}
           {item.data && selected.why && item.version === selected.version && (
             <p className="text-sm text-set-dim">{selected.why.join(' · ')}</p>
           )}
@@ -185,6 +198,12 @@ export default function Details({
                     {v.supersededBy ? ' · Superseded by v' + v.supersededBy : ' · Latest'}
                   </h4>
                   <p>{v.data.statement}</p>
+                  {v.suggestion && (
+                    <p className="text-sm">
+                      {v.suggestion.decision === 'edited' ? 'Edited suggestion' : 'Accepted suggestion'} from agent{' '}
+                      {v.suggestion.agentId.slice(0,8)} · {v.suggestion.proposalId.slice(0,8)}
+                    </p>
+                  )}
                   <p className="text-sm text-set-dim">
                     {new Date(v.createdAt).toLocaleString()} · {v.recordedBy ? 'Agent' : 'Member'}
                   </p>

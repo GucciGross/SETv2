@@ -27,7 +27,9 @@ export const noteTools = [
         const rows = await q(
           `SELECT n.page_id AS id,n.title,n.history_id AS "baseId",n.updated_at AS "updatedAt"
       FROM ${noteJoin} WHERE ${ownerWhere} AND ${agentWhere} AND NOT (n.note_details->>'archived')::boolean
-      AND ($7::text IS NULL OR (n.note_details->'targets') ? $7)
+      AND ($7::text IS NULL OR (n.note_details->'targets') ? $7 OR
+        ($4::uuid IS NULL AND EXISTS (SELECT 1 FROM private_note_excerpts x
+          WHERE x.link_id=l.id AND x.author=$2 AND x.note_id=n.page_id AND 'page:'||x.page_id=$7)))
       AND ($3='' OR strpos(lower(n.title||' '||n.markdown),lower($3))>0)
       ORDER BY n.updated_at DESC,n.page_id LIMIT 51 OFFSET $6`,
           [

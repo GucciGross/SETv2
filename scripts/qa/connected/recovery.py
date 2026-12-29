@@ -19,12 +19,12 @@ from procedures import current, replacement, scenario, prepare, activate
 from work import issue_tools
 
 
-def actor(role, new):
+def actor(role, new, name=None):
     key = str(UUID(os.environ['SET_RECOVERY_FIXTURE']))
     body = dict(email=f'{role}-{key}@example.test', password=key)
     if new:
-        body['name'] = 'Synthetic ' + role
-    account = Client().post('/auth/' + ('register' if new else 'login'), body)
+        body['name'] = name or 'Synthetic ' + role
+    account = Client().request('/auth/' + ('register' if new else 'login'), 'POST', body, wait_for_registration=new)
     return Client(account['token'], account['user'])
 
 

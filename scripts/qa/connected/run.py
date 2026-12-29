@@ -8,11 +8,11 @@ import time
 from lab import Client, origin
 
 journeys = {
-    'notes': ('notes', 'writing', 'notion', 'attachments', 'library', 'note_export', 'meaning', 'note_latency'),
-    'learning': ('illustration', 'learner', 'approval'),
-    'work': ('work', 'work_ui', 'review', 'work_retry', 'canvas', 'canvas_ui'),
-    'access': ('switching', 'private_updates', 'pages', 'capture', 'linked_notes', 'graph', 'agents'),
-    'memory': ('memory', 'memory_ui', 'memory_export'),
+    'notes': ('notes', 'writing', 'notion', 'attachments', 'library', 'note_export', 'meaning', 'note_latency', 'quick_capture', 'import_review'),
+    'learning': ('illustration', 'learner', 'approval', 'evidence', 'evidence_ui'),
+    'work': ('work', 'work_ui', 'review', 'work_retry', 'canvas', 'canvas_ui', 'canvas_sources', 'handoffs'),
+    'access': ('switching', 'private_updates', 'pages', 'capture', 'linked_notes', 'graph', 'agents', 'excerpts', 'transport'),
+    'memory': ('memory', 'memory_ui', 'memory_export', 'proposals'),
 }
 
 

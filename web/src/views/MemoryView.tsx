@@ -28,6 +28,7 @@ import {
 } from '../memory/model';
 import RecallForm from '../memory/RecallForm';
 import Details from '../memory/Details';
+import Proposals from '../memory/Proposals';
 import '../memory/memory.css';
 
 const tabs = Object.keys(scopes) as Scope[];
@@ -195,6 +196,14 @@ function Shelf({ space, edit, permit }: { space: string; edit: boolean; permit: 
     show('current');
     reset();
   };
+  const review = (
+    <button className="set-btn-ghost" aria-pressed={status === 'attention'} onClick={() => {
+      show(status === 'attention' ? 'current' : 'attention');
+      page(0);
+    }}>
+      {status === 'attention' ? 'Show current' : 'Review memory'}
+    </button>
+  );
   const listContent = (
     <>
       {invalid ? (
@@ -211,8 +220,9 @@ function Shelf({ space, edit, permit }: { space: string; edit: boolean; permit: 
       ) : !matches.length ? (
         <div className="memory-empty">
           <h2>
-            {limited
-              ? 'No matching memories'
+            {status === 'current'
+              ? limited ? 'No current memories match' : 'No current memories'
+              : limited ? 'No matching memories'
               : status === 'attention'
                 ? 'Nothing to review'
                 : scope === 'agent'
@@ -221,12 +231,13 @@ function Shelf({ space, edit, permit }: { space: string; edit: boolean; permit: 
                     ? 'No shared memories here'
                     : 'No memories here yet'}
           </h2>
+          {status === 'current' && <p>Review changed sources, expired memories and conflicting statements.</p>}
           {limited ? (
             <button className="set-btn" onClick={reset}>
               Clear filters
             </button>
           ) : (
-            status !== 'attention' && (
+            status === 'all' && (
               <p>
                 {scope === 'agent'
                   ? 'An agent needs access to both Memory and the source.'
@@ -236,6 +247,7 @@ function Shelf({ space, edit, permit }: { space: string; edit: boolean; permit: 
               </p>
             )
           )}
+          <div className="mt-3">{review}</div>
         </div>
       ) : (
         <div className="memory-results" aria-label="Memories">
@@ -284,6 +296,17 @@ function Shelf({ space, edit, permit }: { space: string; edit: boolean; permit: 
           );
         })}
       </div>
+      {edit && scope === 'workspace' && (
+        <Proposals space={space} done={id => {
+          if (id) {
+            reset();
+            show('all');
+            list.reload();
+          }
+          report(id ? 'Correction saved.' : 'Suggestion rejected.');
+          highlight(id ?? '');
+        }} />
+      )}
       <div className="memory-controls">
         <label className="memory-search">
           <Search size={16} />
@@ -401,18 +424,9 @@ function Shelf({ space, edit, permit }: { space: string; edit: boolean; permit: 
         </div>
       )}
       {listContent}
-      <footer>
-        <button
-          className="set-btn-ghost"
-          aria-pressed={status === 'attention'}
-          onClick={() => {
-            show(status === 'attention' ? 'current' : 'attention');
-            page(0);
-          }}
-        >
-          {status === 'attention' ? 'Show current' : 'Review memory'}
-        </button>
-        {permit && !!matches.length && (
+      {!!matches.length && <footer>
+        {review}
+        {permit && (
           <ExportMatches
             key={JSON.stringify(matchesFilter)}
             space={space}
@@ -420,7 +434,7 @@ function Shelf({ space, edit, permit }: { space: string; edit: boolean; permit: 
             disabled={!!list.error || list.loading}
           />
         )}
-      </footer>
+      </footer>}
       {selected && (
         <Details
           selected={selected}

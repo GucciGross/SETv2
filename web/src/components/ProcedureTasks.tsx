@@ -163,7 +163,9 @@ function DecisionFields({url,form,session,busy,send,reload}:{
     </form>;
 }
 
-function ReadTask({ url, onChange,spaceId }: { url: string; onChange: () => void; spaceId:string }) {
+function ReadTask({ url, onChange, spaceId, stage }: {
+  url: string; onChange: () => void; spaceId: string; stage: ReturnType<typeof taskWindowKey>;
+}) {
   const { data, error, loading, update, reload } = useApiResource<{ task: Detail }>(url);
   const [session]=useState(()=>typeof window==='undefined'?'':getToken());
   const [busy, setBusy] = useState(false);
@@ -172,10 +174,24 @@ function ReadTask({ url, onChange,spaceId }: { url: string; onChange: () => void
   const form = task?.form;
   const body = useRef<HTMLDivElement>(null);
   const advance = useRef(false);
+  const previousStage = useRef(stage);
+  // A submission already returned the next window. Remounting here would
+  // discard focus and fetch the same result a second time. A change from
+  // another device or a new practice window still needs a fresh detail.
+  useLayoutEffect(() => {
+    if (previousStage.current === stage) return;
+    previousStage.current = stage;
+    if (!task || taskWindowKey(task.checks) !== stage) reload();
+  }, [stage, task, reload]);
   useLayoutEffect(()=>{
     if (!advance.current || !task) return;
     advance.current=false;
-    body.current?.querySelector<HTMLElement>('h2[tabindex="-1"]')?.focus();
+    const heading = body.current?.querySelector<HTMLElement>('h2[tabindex="-1"]');
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    const reader = heading.closest('.procedure-reader');
+    const nearTitle = reader && heading.getBoundingClientRect().top - reader.getBoundingClientRect().top < window.innerHeight / 2;
+    (nearTitle ? reader : heading).scrollIntoView({ block: 'start' });
   },[task]);
   if (error) return <p role="alert">Could not open the task. <button className="set-btn" onClick={reload}>Retry</button></p>;
   if (!task || loading) return <p role="status">Loading procedure…</p>;
@@ -243,7 +259,7 @@ export function ProcedureAssignment({spaceId,releaseId}:{spaceId:string;releaseI
               {next&&<span>{next.state==='open'?'Due '+date(next.closesAt):labels[next.stage]+' · '+status(next)}</span>}
             </div>}
         </header>
-        {task.active?<ReadTask key={taskWindowKey(task.checks)} spaceId={spaceId}
+        {task.active?<ReadTask key={task.releaseId} stage={taskWindowKey(task.checks)} spaceId={spaceId}
           url={base(spaceId)+'/'+releaseId} onChange={schedule.reload}/>:
           current&&<Link to={tasks+'?release='+current.releaseId} className="set-btn-primary my-4 inline-flex min-h-11 items-center">
             Open current assignment
@@ -294,7 +310,7 @@ export function ProcedureTaskList({ spaceId, schedule }: {
       <p className="text-set-dim">{t.acknowledgedAt ? 'Acknowledged' : (t.lessonCount ?? 1)>1
         ? (t.lessonsDone ?? 0)+' of '+t.lessonCount+' lessons acknowledged' : 'Read and acknowledge'} · Assigned {date(t.assignedAt)}</p>
       {t.checks.map(c => <p key={c.stage}>{labels[c.stage]} · {status(c)}</p>)}
-      {open === t.releaseId && <ReadTask key={taskWindowKey(t.checks)} spaceId={spaceId}
+      {open === t.releaseId && <ReadTask key={t.releaseId} stage={taskWindowKey(t.checks)} spaceId={spaceId}
         url={base(spaceId) + '/' + t.releaseId} onChange={reload} />}
       {!(open === t.releaseId && t.acknowledgedAt && t.checks.some(c => c.state === 'open')) &&
         <Link to={editionUrl(spaceId, t.pathId, t.editionId)} className="inline-flex min-h-11 items-center underline">View approved edition</Link>}

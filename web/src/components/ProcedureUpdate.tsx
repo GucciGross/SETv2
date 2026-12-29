@@ -13,6 +13,7 @@ import { lessonBody } from './TrainingPreview';
 import { StudyChoices, StudyPreview } from './ProcedureStudy';
 import { ProcedureReport } from './ProcedureTasks';
 import SopSuggestions from './SopSuggestions';
+import ProcedureEvidence from './ProcedureEvidence';
 import ProcedureScenarios from './ProcedureScenarios';
 
 const action = 'set-btn min-h-11';
@@ -69,7 +70,8 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
   const alert = useRef<HTMLDivElement>(null);
   const count = plan.assignees.length;
   const dependencies = preview?.dependencies ?? [];
-  const blocked = dependencies.some(d => d.conflict) || !!preview?.conflicts?.length;
+  const blocked = dependencies.some(d => d.conflict) || !!preview?.conflicts?.length ||
+    !!preview?.withdrawsEvidence || (!!preview?.evidence && preview.evidence.status !== 'current');
   const selected = new Map(eligible.map(m => [m.id, m.name]));
   const learners = plan.assignees.map(id => selected.get(id) ?? 'Member unavailable');
   const matches = eligible.filter(m => m.name.toLowerCase().includes(query.trim().toLowerCase()));
@@ -133,6 +135,7 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
       {!preview && active && <section className="border-y border-set-border py-3">
         <h2 className={heading}>Approved edition {active.number}</h2>
         <p className="text-set-dim">{new Date(active.approvedAt).toLocaleString()}</p>
+        {active.evidence && <ProcedureEvidence evidence={active.evidence} space={spaceId}/>}
         {(active.workingCopy ?? source.markdown !== active.markdown) && <p className="mt-2 text-set-warn">Saved content differs from the approved edition. Review both versions before publishing.</p>}
         <details><summary className="min-h-11 cursor-pointer py-2 font-medium">View approved lessons</summary>
           {active.lessons?.map((l,i)=><section key={i} className="my-3">
@@ -177,10 +180,14 @@ function Prepare({ data, endpoint, spaceId, reload, onActivated }: {
             setPlan({ ...plan, forms: forms && !plan.forms ? savedForms.current ?? forms : forms });
           }} />
         </> : <>
+          {preview.evidence && <ProcedureEvidence evidence={preview.evidence} space={spaceId}/>}
           <LessonComparison preview={preview} plan={plan} source={source} />
           <StudyPreview study={preview.study}/>
           <section>
             <h2 className={heading}>Affected materials</h2>
+            {preview.withdrawsEvidence && <p role="alert" className="my-2 text-set-warn">
+              This would withdraw the cited page. Exclude it if it still applies, or choose other evidence.
+            </p>}
             <p className="my-1 max-w-prose text-set-dim">Approval pauses linked study material, practice, games and enrollment rules. Related pages are withheld from current agent guidance. Review paused items in Alignment. Exclude unrelated matches.</p>
             <ul className="divide-y divide-set-border border-y border-set-border">
               {preview.materials.map(m => {

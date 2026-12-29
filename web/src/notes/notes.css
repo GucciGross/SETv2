@@ -118,7 +118,16 @@
 .set-sheet-form footer, .note-compare footer { justify-content: flex-end; flex-wrap: wrap; }
 .set-sheet-form summary { padding-block: 9px; cursor: pointer; font-weight: 560; }
 .note-review ul { margin-left: 12px; list-style: disc inside; font-size: .875rem; color: rgb(var(--set-dim)); }
+.note-review summary { cursor: pointer; min-height: 44px; padding-block: 10px; }
+.note-review .set-btn[aria-pressed=true] { opacity: 1; background: rgb(var(--set-panel2)); border-color: rgb(var(--set-accent)); }
+.note-batch { display:flex; gap:10px; align-items:center; width:100%; padding-block:12px; text-align:left; border-bottom:1px solid rgb(var(--set-border)); }
+.note-batch span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.note-batch strong,.note-batch small { display:block; }
+.note-batch small { margin-top:4px; color:rgb(var(--set-dim)); }
+.note-batch:enabled:is(:hover,:focus-visible) strong { color:rgb(var(--set-accent)); }
 .note-options { display: grid; gap: 2px; }
+.note-excerpt .memory-evidence { display: grid; gap: 8px; }
+.note-excerpt blockquote { white-space: pre-wrap; line-height: 1.55; border-left: 2px solid rgb(var(--set-accent)); padding: 5px 14px; }
 .note-options h3 { padding: 12px 10px 4px; font-size: .875rem; font-weight: 650; }
 .note-options h3:not(:first-child) { margin-top: 10px; border-top: 1px solid rgb(var(--set-border)); }
 .note-options small { margin-top: 3px; font-size: .8125rem; }

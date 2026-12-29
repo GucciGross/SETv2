@@ -64,6 +64,7 @@ export type Memory = Source & {
 };
 export type List = { observations: Memory[]; nextOffset: number | null };
 export type History = {
+  uses?: import('../components/ProcedureUses').Uses;
   observation: Memory;
   history: {
     version: number;
@@ -71,6 +72,7 @@ export type History = {
     recordedBy: string | null;
     data: Statement;
     supersededBy: number | null;
+    suggestion?: { proposalId: string; agentId: string; decision: 'accepted' | 'edited' } | null;
   }[];
   nextOffset: number | null;
 };

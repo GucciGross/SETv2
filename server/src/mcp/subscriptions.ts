@@ -3,7 +3,7 @@ import { allowed } from '../operations/core.js';
 import type { FastifyInstance } from 'fastify';
 import { config } from '../config.js';
 import { one, pool, q } from '../db.js';
-import { issueState, observationState } from '../operations/surfaceReferences.js';
+import { canvasReads, canvasState, issueState, observationState, proposalReads, suggestionReads, suggestionState } from '../operations/surfaceReferences.js';
 import { getRole } from '../lib/http.js';
 import { connectionForToken, verifyMcpToken, scopeIncludes } from './oauth.js';
 import { accessible } from '../spaces/collections.js';
@@ -15,6 +15,8 @@ export async function surfaceStamp(space: string, user: string, agent: string, c
   // Never expose the global counter, including indirectly through a stamp
   // based on another member's private activity.
   const state=await one(`SELECT
+    CASE WHEN $7 AND EXISTS(SELECT 1 FROM settings WHERE space_id=$1 AND data @> '{"surfaces":{"paths":true}}')
+      THEN (SELECT max(tick) FROM connector_events WHERE space_id=$1 AND kind='procedure') END AS procedures,
     CASE WHEN $4 THEN (SELECT max(tick) FROM connector_events WHERE space_id=$1 AND kind='issue') END AS work,
     CASE WHEN $5 AND EXISTS(SELECT 1 FROM settings WHERE space_id=$1 AND data @> '{"surfaces":{"canvas":true}}')
       THEN (SELECT max(tick) FROM connector_events WHERE space_id=$1 AND kind='canvas') END AS canvas,
@@ -22,11 +24,17 @@ export async function surfaceStamp(space: string, user: string, agent: string, c
       FROM note_access g JOIN memory_link_pages n USING(link_id,source_key)
       JOIN memory_links l ON l.id=n.link_id WHERE l.space_id=$1 AND l.user_id=$2 AND g.agent_id=$3 AND l.mode='notes'
       AND NOT (n.note_details->>'archived')::boolean) END AS notes`,
-    [space,user,agent,can('read_issue'),can('read_canvas'),can('read_private_note')]);
+    [space,user,agent,can('read_issue'),can('read_canvas'),can('read_private_note'),can('list_sops')]);
   const work=can('read_issue') ? await issueState(pool,space) : null;
+  const checkSuggestions = can('read_sop_suggestion') && suggestionReads.every(can);
+  const checkProposals = can('read_observation_proposal') && proposalReads.every(can);
+  const editor = (checkSuggestions || checkProposals) && ['editor','owner'].includes((await getRole(user,space)) ?? '');
   const memory=can('recall_observations')
-    ? await observationState(pool,space,user,agent,can('read_page'),can('read_private_note')) : null;
-  return createHash('sha256').update(JSON.stringify([space,agent,state,work,memory])).digest('hex');
+    ? await observationState(pool,space,user,agent,can('read_page'),can('read_private_note'),editor && checkProposals) : null;
+  const receipts=checkSuggestions && editor
+    ? await suggestionState(pool,space,user,agent) : null;
+  const linked=await canvasState(pool,space,canvasReads(can));
+  return createHash('sha256').update(JSON.stringify([space,agent,state,work,memory,receipts,linked])).digest('hex');
 }
 
 export const knowledgeUri = 'set://knowledge';

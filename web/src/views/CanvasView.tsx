@@ -3,13 +3,15 @@ import { useBlocker, useParams, useLocation } from 'react-router-dom';
 import { Ellipsis, Frame as FrameIcon, Grid2X2, Hand, Minus, MousePointer2, PenLine, Plus, Presentation as Present, Redo2, Scan, SquareDashedMousePointer, Undo2 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
+import { useRefresh } from '../lib/operation';
+import { CanvasSources, SourceTrail, type Confirmation } from '../components/canvas/SourceTrail';
 import { uuid } from '../lib/utils';
 import { useApp } from '../stores/app';
 import { confirmDialog } from '../components/Confirm';
 import { Scene, Presentation } from '../components/canvas/Scene';
 import { Inspector } from '../components/canvas/Inspector';
 import {
-  bounds, clamp, colorStudy, fit, frameBox, intersects, label, openSpot, pageCards, putItem, zoom,
+  bounds, clamp, colorStudy, fit, frameBox, intersects, label, linkedView, openSpot, pageCards, pageUrl, putItem, zoom,
   type Board, type Frame, type Graph, type Item, type Point, type Snapshot, type View,
 } from '../components/canvas/model';
 import { Layers, MultiInspector, OpenResource } from '../components/canvas/Tools';
@@ -30,8 +32,9 @@ type Context = { spaceId: string; reload: () => void };
 
 function LoadCanvas({ spaceId, reload }: Context) {
   const canvas = useApiResource<Snapshot>(`/spaces/${spaceId}/canvas`);
-  const graph = useApiResource<Graph>(`/spaces/${spaceId}/graph`);
-  const error = canvas.error || graph.error;
+  const graph = useApiResource<Graph>(`/spaces/${spaceId}/graph?guidance=1`);
+  useRefresh(['set:remote-page-update','set:training-changed'],graph.reload);
+  const error = canvas.error || (!graph.data && graph.error);
   if (error) return <div role="alert" className="p-6">
     <p>{error instanceof ApiError && error.status === 403 ? error.message : 'Could not open this workspace canvas.'}</p>
     <button className="set-btn mt-3" onClick={reload}>Retry</button>
@@ -46,6 +49,7 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
   const author = role === 'owner' || role === 'editor' || !!granted;
   const createPage = useApp(s => s.createPage);
   const [pages, setPages] = useState(() => new Map(graph.nodes.map(p => [p.id, p])));
+  useEffect(() => setPages(new Map(graph.nodes.map(p => [p.id,p]))),[graph.nodes]);
   const [saved, setSaved] = useState(initial);
   const [board, setBoard] = useState(initial.board);
   const [past, setPast] = useState<Board[]>([]);
@@ -184,7 +188,8 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
     previousCenter.current = next;
     if (selected && pendingFit.current === selected.id) {
       pendingFit.current = undefined;
-      locate(selected);
+      if ('kind' in selected) setView(linkedView(selected, board.frames, next.x * 2, next.y * 2));
+      else locate(selected);
     } else if (before && (next.x !== before.x || next.y !== before.y)) {
       // Opening or closing properties must not move the subject out of the next frame.
       setView(v => ({ ...v, x: v.x + next.x - before.x, y: v.y + next.y - before.y }));
@@ -230,6 +235,22 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
     select(''); setBoard(next);
   }
 
+  async function confirmSource(ref: Confirmation) {
+    if (!author || busy || dirty || conflict) return;
+    const path='/spaces/'+spaceId+'/canvas';
+    const payload={version:saved.version,patch:{confirmSources:[ref]}};
+    setBusy('Checking link…');
+    setError('');
+    try {
+      const plan=await api.post<{preview:string; changes:unknown[]}>(path+'/preview',payload);
+      if (plan.changes.length)
+        await api.post(path+'/apply',{...payload,preview:plan.preview,requestId:uuid()});
+      accept(await api.get<Snapshot>(path));
+    } catch(e) {
+      setError(e instanceof ApiError && e.status<500 ? e.message :
+        'Couldn’t confirm the revision. Open the latest canvas to check the link.');
+    } finally { setBusy(''); }
+  }
   async function save() {
     if (!author || busy || !dirty || conflict) return;
     setBusy('Saving…'); setError('');
@@ -326,7 +347,8 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
     else setView(v => ({ ...v, x: v.x - dx * 40, y: v.y - dy * 40 }));
   }
 
-  return <section className="canvas-workspace flex flex-col h-full min-w-0" aria-label="Shared canvas" onKeyDown={keyboard}>
+  return <CanvasSources space={spaceId} saved={saved} confirm={author&&!dirty&&!conflict ? confirmSource : undefined}>
+  <section className="canvas-workspace flex flex-col h-full min-w-0" aria-label="Shared canvas" onKeyDown={keyboard}>
     <Layers board={board} pages={pages} selected={ids} owner={author} unplaced={unplaced}
       jump={jump} pick={hand.pick} history={()=>open('files')}/>
     <header className="canvas-tools bg-set-panel">
@@ -414,8 +436,9 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
             {author && <button className="set-btn mt-4 pointer-events-auto" onPointerDown={e => e.stopPropagation()} onClick={() => void insert('study')}>Try a color study</button>}
           </div>}
         </div>
-        {!author&&selected&&'kind' in selected&&selected.resource&&<div className="canvas-notice">
-          <OpenResource space={spaceId} resource={selected.resource}/>
+        {!author&&selected&&('kind' in selected ? selected.resource||selected.kind==='page' : selected.activityId)&&<div className="canvas-notice">
+          {'kind' in selected&&selected.resource&&<OpenResource space={spaceId} objectId={selected.id} resource={selected.resource}/>}
+          <SourceTrail item={selected}/>
         </div>}
         <footer className="canvas-tools border-t bg-set-panel">
           <select aria-label="Find a frame or object" className="set-input min-w-0 flex-1" value={selection} onChange={e => jump(e.target.value)}>
@@ -424,7 +447,7 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
             <optgroup label="Objects">{objects.map((o, i) => <option key={o.id} value={o.id}>{i + 1}. {label(o, pages).slice(0, 80)}</option>)}</optgroup>
           </select>
           {!author && selected && 'kind' in selected && selected.kind === 'page' && pages.has(selected.pageId) &&
-            <a className="set-btn-ghost text-sm" href={`/app/space/${spaceId}/page/${selected.pageId}`}>Open</a>}
+            <a className="set-btn-ghost text-sm" href={pageUrl(spaceId,pages.get(selected.pageId)!)}>Open</a>}
           <button className="set-btn-ghost min-h-11 min-w-11" aria-label="Zoom out" title="Zoom out" onClick={() => setView(zoom(view, center(), 1 / 1.25))}><Minus size={16} /></button>
           <span className="text-xs tabular-nums">{Math.round(view.k * 100)}%</span>
           <button className="set-btn-ghost min-h-11 min-w-11" aria-label="Zoom in" title="Zoom in" onClick={() => setView(zoom(view, center(), 1.25))}><Plus size={16} /></button>
@@ -439,5 +462,5 @@ function Workspace({ spaceId, reload, initial, graph }: Context & { initial: Sna
       restore={b=>{edit(b);setInitialVersion(0);open(undefined);select('');locate(bounds([...b.objects,...b.frames.map(frameBox)]));}}/>}
     {panel==='compare'&&<Compare board={board} base={saved} space={spaceId} pages={pages} close={()=>open(undefined)} saved={accept} replace={edit}/>}
     {show && <Presentation board={board} spaceId={spaceId} links={links} pages={pages} close={() => present(false)} />}
-  </section>;
+  </section></CanvasSources>;
 }

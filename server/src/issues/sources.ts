@@ -37,6 +37,8 @@ async function rows(
   ids: string[] | null,
   offset: number,
   tasks = false,
+  limit = 51,
+  member = false,
 ) {
   const base = '/app/space/' + space;
   const select =
@@ -52,20 +54,38 @@ async function rows(
       JOIN h5p_revisions r ON r.activity_id=h.id AND r.revision=h.published_revision
       WHERE h.space_id=$1 AND NOT h.archived`
         : `SELECT (o->>'id')::uuid AS id,
-      coalesce(nullif(left(o->>'title',140),''),nullif(left(o->>'text',140),''),
+      coalesce('Card · '||left(g.title,140),nullif(left(o->>'title',140),''),nullif(left(o->>'text',140),''),
         nullif(left(o->>'alt',140),''),initcap(o->>'kind'),'Frame') AS title,
       md5(o::text) AS revision,NULL::uuid AS "releaseId",$5||'/canvas?object='||(o->>'id') AS url
-      FROM workspace_canvases w JOIN settings s ON s.space_id=w.space_id,
-        LATERAL jsonb_array_elements((w.board->'objects') || (w.board->'frames')) AS entries(o)
+      FROM workspace_canvases w JOIN settings s ON s.space_id=w.space_id
+        CROSS JOIN LATERAL jsonb_array_elements((w.board->'objects') || (w.board->'frames')) AS entries(o)
+        LEFT JOIN guidance_pages g ON $7::boolean AND o->>'kind'='page' AND g.space_id=w.space_id
+          AND g.id=(o->>'pageId')::uuid AND NOT g.superseded AND NOT g.is_template
+          AND (g.release_id IS NULL OR g.edition_url IS NOT NULL)
       WHERE w.space_id=$1 AND s.data @> '{"surfaces":{"canvas":true}}'`;
   return (
     await db.query<Row>(
       `SELECT * FROM (${select}) AS entries
     WHERE ($2::uuid[] IS NULL OR id=ANY($2)) AND strpos(lower(title),lower($3))>0
-    ORDER BY lower(title),id LIMIT 51 OFFSET $4`,
-      [space, ids, query, offset, base],
+    ORDER BY lower(title),id LIMIT $6 OFFSET $4`,
+      // Searching objects only requires read_canvas. Keep the page name
+      // out of both search and results for installations without a page grant.
+      [space, ids, query, offset, base, limit, ...(kind === 'canvas' ? [member] : [])],
     )
   ).rows;
+}
+
+// Bounded by the number of links on one canvas. Use the same approved
+// page or published activity as the issue picker, including its URL.
+export async function canvasTargets(db: Pick<PoolClient, 'query'>, space: string,
+  kind: 'page' | 'activity' | 'issue', ids: string[]) {
+  if (!ids.length) return [];
+  if (kind !== 'issue') return rows(db, space, kind, '', ids, 0, false, ids.length);
+  return (await db.query<Row>(
+    `SELECT id,data->>'title' AS title,version::text AS revision,NULL AS "releaseId",
+     '/app/space/'||space_id||'/work/'||id AS url
+     FROM workspace_issues WHERE space_id=$1 AND id=ANY($2::uuid[])`, [space,ids],
+  )).rows;
 }
 
 function reference(kind: Source['kind'], row: Row): Source {
@@ -80,7 +100,7 @@ export async function findSources(
   exact?: string,
   db: Pick<PoolClient, 'query'> = pool,
 ) {
-  const result = await rows(db, c.spaceId, kind, query, exact ? [exact] : null, offset);
+  const result = await rows(db, c.spaceId, kind, query, exact ? [exact] : null, offset, false, 51, !!c.personal);
   return {
     sources: result.slice(0, 50).map((row) => ({ ref: reference(kind, row), title: row.title, url: row.url })),
     nextOffset: result.length > 50 ? offset + 50 : null,
@@ -100,6 +120,8 @@ export async function inspectSources(db: Pick<PoolClient, 'query'>, c: Ctx, refs
       subset.map((s) => s.id),
       0,
       subset.some((s) => s.task !== undefined),
+      51,
+      !!c.personal,
     ))
       available.set(kind + row.id, row);
   }

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, ExternalLink, LocateFixed, Trash2, Unlink, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ResourcePicker } from './Tools';
+import { SourceTrail } from './SourceTrail';
+import { pageUrl } from './model';
 import { LinkedNotes } from '../../notes/LinkedNotes';
 import { useApiResource } from '../../lib/useApiResource';
 import type { ActivityList } from '../h5p/api';
@@ -77,9 +79,11 @@ export function Inspector({ board, pages, selected, spaceId, edit, close, locate
       <ActivityPicker frame={selected} save={setFrame} spaceId={spaceId} />
     </>}
     {object && selected.kind === 'page' && (pages.has(selected.pageId)
-      ? <a className="flex items-center gap-2 text-sm text-set-accent" href={`/app/space/${spaceId}/page/${selected.pageId}`} target="_blank" rel="noopener noreferrer">
+      ? <a className="flex items-center gap-2 text-sm text-set-accent" href={pageUrl(spaceId,pages.get(selected.pageId)!)} target="_blank" rel="noopener noreferrer">
         <ExternalLink size={16} /><span className="truncate">{label(selected, pages)}</span></a>
       : <p>This page is unavailable. Remove the card before saving.</p>)}
+    {object&&selected.resource&&<ResourcePicker space={spaceId} item={selected} edit={save}/>}
+    <SourceTrail item={selected}/>
     {object && selected.kind === 'stroke' && <>
       <label>Drawing description<textarea className="set-input" rows={2} value={selected.alt} maxLength={300}
         onChange={e=>save({...selected,alt:e.target.value})}/></label>
@@ -111,7 +115,7 @@ export function Inspector({ board, pages, selected, spaceId, edit, close, locate
       onClick={() => edit({ ...board, links: board.links.filter(e => e !== connections.get(o.id)) })}>
       <Unlink size={15} /><span className="truncate">Disconnect {label(o, pages)}</span>
     </button>)}
-    {object&&<ResourcePicker space={spaceId} item={selected} edit={save}/>}
+    {object&&!selected.resource&&<ResourcePicker space={spaceId} item={selected} edit={save}/>}
     {saved&&index>=0&&<LinkedNotes space={spaceId} kind="canvas" id={id} title={object?label(selected,pages):selected.title}/>}
     {saved&&index>=0&&<Link className="set-btn text-center" to={'/app/space/'+spaceId+'/work/new'}
       state={{kind:'canvas',sourceId:id,title:object?label(selected,pages):selected.title}}>Create linked issue</Link>}

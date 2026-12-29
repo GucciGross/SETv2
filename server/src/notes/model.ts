@@ -28,6 +28,12 @@ export const title = z
   .min(1)
   .max(180)
   .regex(/^[^\x00-\x1f\u007f]+$/);
+export const excerpt = z.strictObject({
+  baseId: uuid,
+  requestId: uuid,
+  title,
+  passage: validText(1600).refine(s => !!s.trim() && s === s.trim()),
+});
 const nodeKinds = new Set([
   'doc',
   'paragraph',

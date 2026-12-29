@@ -100,6 +100,7 @@ async function create(
   detail: z.infer<typeof target> | {
     instructions: string; sources: z.infer<typeof references>; searchIn?: z.infer<typeof searchIn>; draftOnPickup?: string; watchOnPickup?: string; pinOnPickup?: true;
     questionSources?: z.infer<typeof questionSources>; questionVersions?: Record<string, string>;
+    issue?: { id:string; version:number };
   },
   existingTransaction?: PoolClient,
 ) {
@@ -190,10 +191,13 @@ async function create(
 
 /** Issue assignment is a manual handoff. It never enables pickup, starts
  * a watch, sends a card or grants an installation any new read rights. */
-export function issueHandoff(db: PoolClient, c: Ctx, issue: string, summary: string,
+export function issueHandoff(db: PoolClient, c: Ctx, issue: string, version: number, summary: string,
   recipient: string, agent: string, due: string | null, requestId: string) {
-  if (actor(c) || !c.personal) fail('Assign an agent from a personal session.', 403);
+  const sender = actor(c);
+  if (sender ? sender.tool !== 'handoff_issue' || sender.id === agent : !c.personal)
+    fail('Use a member session or a scoped issue handoff.', 403);
   return create(c, { requestId, summary }, 'handoff', recipient, agent, due, {
+    issue: { id:issue, version },
     instructions: 'Read issue ' + issue + ' in Work. Accept the handoff and submit the result with submit_issue for human review.',
     sources: [],
   }, db);
@@ -392,9 +396,9 @@ export const workTools = [
     async (_, c) => {
       const a = actor(c);
       if (!a) return { role: c.role, transport: 'rest', personal: !!c.personal };
-      if (a.apiId) return await one(`SELECT id,policy,allowed_tools,review_tools,api_scopes AS scopes,api_tools AS tools
+      if (a.apiId) return await one(`SELECT id,space_id AS "workspaceId",policy,allowed_tools,review_tools,api_scopes AS scopes,api_tools AS tools
         FROM workspace_agents WHERE id=$1 AND api_id=$2 AND space_id=$3 AND user_id=$4
-        AND policy<>'paused' AND api_expires_at>now()`,[a.id,a.apiId,c.spaceId,c.userId]) ?? fail('Grant unavailable.',403);
+        AND revoked_at IS NULL AND policy<>'paused' AND api_expires_at>now()`,[a.id,a.apiId,c.spaceId,c.userId]) ?? fail('Grant unavailable.',403);
       const grant = await one(
         `SELECT a.id,a.policy,a.allowed_tools,a.review_tools,t.scope,
         CASE WHEN a.pickup_id IS NOT NULL THEN a.pickup_mode END AS "pickupMode",
@@ -407,9 +411,9 @@ export const workTools = [
     },
   ),
 
-  operation('list_workspace_agents', 'Find workspace agent IDs for handoffs', 'editor', {}, async (_, c) => ({
-    agents: (await handoffAgents(c.spaceId)).map(agent => ({ ...agent, current: agent.id === actor(c)?.id })),
-  }), 'List connections that can receive and answer a handoff. Use id as agentId and sponsor as recipientId. A grant does not mean the client is online.'),
+  operation('list_workspace_agents', 'Find workspace agent IDs for handoffs', 'editor', {issues:z.boolean().optional()}, async (f, c) => ({
+    agents: (await handoffAgents(c.spaceId, undefined, f.issues)).map(agent => ({ ...agent, current: agent.id === actor(c)?.id })),
+  }), 'List connections that can receive and answer a handoff. Use issues=true with read_issue to find eligible issue recipients. A grant does not mean the client is online.'),
   operation(
     'create_handoff',
     'Assign a tracked objective to an agent or person',

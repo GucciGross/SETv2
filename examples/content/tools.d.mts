@@ -10,6 +10,23 @@ type ReadPageResult = {
   releaseId?: string;
   url?: string | null;
 };
+type ListCanvasSourcesResultSourcesRecorded1 = {
+  revision: string;
+  releaseId: string | null;
+  version: number;
+  userId: string | null;
+  agentId: string | null;
+  createdAt: string;
+};
+type ListCanvasSourcesResultSources = {
+  objectId: string;
+  slot: "card" | "frame" | "link";
+  kind: "page" | "activity" | "issue";
+  sourceId: string;
+  status: "current" | "changed" | "unavailable" | "unrecorded";
+  recorded: ListCanvasSourcesResultSourcesRecorded1 | null;
+  latest: { revision: string; releaseId: string | null; title: string; url: string; } | null;
+};
 type ListCanvasVersionsResultVersions = {
   version: number;
   createdAt: string;
@@ -93,7 +110,16 @@ type ReadCanvasVersionResultBoard = {
   links: Array<{ source: string; target: string; }>;
   frames: Array<ReadCanvasVersionResultBoardFrames>;
 };
+type PreviewCanvasPatchArgsPatchConfirmSources = {
+  objectId: string;
+  slot: "card" | "frame" | "link";
+  kind: "page" | "activity" | "issue";
+  sourceId: string;
+  revision: string;
+  releaseId: string | null;
+};
 type PreviewCanvasPatchArgsPatch = {
+  confirmSources?: Array<PreviewCanvasPatchArgsPatchConfirmSources>;
   objects?: Array<ReadCanvasVersionResultBoardObjects1 | ReadCanvasVersionResultBoardObjects2 | ReadCanvasVersionResultBoardObjects3 | ReadCanvasVersionResultBoardObjects4 | ReadCanvasVersionResultBoardObjects5>;
   frames?: Array<ReadCanvasVersionResultBoardFrames>;
   remove?: Array<string>;
@@ -279,6 +305,12 @@ type CreateIssueArgsFields = {
   assignee?: { kind: "person" | "agent"; id: string; } | null;
   state?: "backlog" | "active" | "blocked" | "review" | "done";
 };
+type HandoffIssueArgs = {
+  issueId: string;
+  version: number;
+  requestId: string;
+  assignee: { kind: "person" | "agent"; id: string; };
+};
 type UpdateIssueArgsChanges = {
   title?: string;
   description?: string;
@@ -305,6 +337,57 @@ type ReviewIssueArgs = {
   requestId: string;
   decision: "accept" | "reject";
   reason: string;
+};
+type ProposeObservationCorrectionArgs = {
+  observationId: string;
+  version: number;
+  requestId: string;
+  sourceId: string;
+  revision: string;
+  releaseId: string | null;
+  evidence: string;
+  statement: string;
+  reason: string;
+};
+type ProposeObservationCorrectionResult = {
+  proposalId: string;
+  observationId: string;
+  version: number;
+  requestId: string;
+  createdAt: string;
+  decision: "pending" | "accepted" | "edited" | "rejected" | "superseded";
+  decidedAt: string | null;
+  resultVersion: number | null;
+};
+type ListObservationProposalsResultProposalsPrevious1 = {
+  kind: "fact" | "preference" | "decision" | "observation" | "task" | "insight" | "instruction";
+  topic: string;
+  statement: string;
+  project?: string | null;
+  evidence: string;
+  revision: string;
+  releaseId: string | null;
+  observedAt: string;
+  expiresAt?: string | null;
+};
+type ListObservationProposalsResultProposals = {
+  proposalId: string;
+  observationId: string;
+  version: number;
+  requestId: string;
+  createdAt: string;
+  decision: "pending" | "accepted" | "edited" | "rejected" | "superseded";
+  decidedAt: string | null;
+  resultVersion: number | null;
+  agentId: string;
+  agentName: string;
+  sourceId: string;
+  title: string | null;
+  url: string | null;
+  status: "ready" | "changed" | "unavailable" | "expired";
+  previous: ListObservationProposalsResultProposalsPrevious1 | null;
+  suggested: ListObservationProposalsResultProposalsPrevious1 | null;
+  reason: string | null;
 };
 type ObservationSourceResult = {
   sourceKind: "page" | "note";
@@ -353,17 +436,6 @@ type RecallObservationsArgs = {
   offset?: number;
   limit?: number;
 };
-type RecallObservationsResultObservationsData1 = {
-  kind: "fact" | "preference" | "decision" | "observation" | "task" | "insight" | "instruction";
-  topic: string;
-  statement: string;
-  project?: string | null;
-  evidence: string;
-  revision: string;
-  releaseId: string | null;
-  observedAt: string;
-  expiresAt?: string | null;
-};
 type RecallObservationsResultObservations = {
   observationId: string;
   sourceKind: "page" | "note";
@@ -380,11 +452,22 @@ type RecallObservationsResultObservations = {
   updatedAt: string;
   status: "current" | "changed" | "expired" | "unavailable" | "disputed";
   authority: "approved_quote" | "member" | "agent" | "inference" | "withheld";
-  data: RecallObservationsResultObservationsData1 | null;
+  data: ListObservationProposalsResultProposalsPrevious1 | null;
   why: Array<string>;
   canEdit: boolean;
   duplicates: number;
   conflicts: number;
+};
+type InspectObservationResultUsesReleases = {
+  releaseId: string;
+  editionId: string;
+  pathId: string;
+  title: string;
+  number: number;
+  observationId: string;
+  observationVersion: number;
+  current: boolean;
+  changed: boolean;
 };
 type InspectObservationResultHistory = {
   version: number;
@@ -392,11 +475,13 @@ type InspectObservationResultHistory = {
   createdAt: string;
   recordedBy: string | null;
   action: "retained" | "corrected";
-  data: RecallObservationsResultObservationsData1;
+  data: ListObservationProposalsResultProposalsPrevious1;
   supersededBy: number | null;
+  suggestion?: { proposalId: string; agentId: string; decision: "accepted" | "edited"; } | null;
 };
 type InspectObservationResult = {
   observation: RecallObservationsResultObservations;
+  uses?: { releases: Array<InspectObservationResultUsesReleases>; more: boolean; };
   history: Array<InspectObservationResultHistory>;
   nextOffset: number | null;
 };
@@ -414,6 +499,12 @@ type CorrectObservationArgs = {
   releaseId: string | null;
   observedAt?: string;
   expiresAt?: string | null;
+  proposalId?: string;
+};
+type SyncSurfaceChangesArgs = {
+  stream: "issues" | "notes" | "canvas" | "observations" | "procedures";
+  cursor?: string;
+  limit?: number;
 };
 type SyncSurfaceChangesResultEvents = {
   eventId: string;
@@ -443,6 +534,7 @@ type GetAgentPermissionsResult2 = {
   policy: string;
   allowed_tools: Array<string> | null;
   review_tools: Array<string>;
+  workspaceId: string;
   scopes: Array<string>;
   tools: Array<string> | null;
 };
@@ -583,6 +675,7 @@ type GetAgentInboxResult4 = {
 type GetHandoffHistoryResultWorkDetail = {
   instructions?: string;
   sources?: Array<{ documentId: string; revision: string; }>;
+  issue?: { id: string; version: number; };
   deliverables?: Array<{ documentId: string; revision: string; }>;
   [key: string]: unknown;
 };
@@ -676,6 +769,24 @@ type ImportVoiceMemoResult = {
   skipped: number;
   receipts: Array<ImportVoiceMemoResultReceipts>;
 };
+type ReadSopSuggestionResult = {
+  suggestionId: string;
+  requestId: string;
+  pathId: string;
+  pageId: string;
+  releaseId: string;
+  spaceId: string;
+  authorId: string;
+  agentId: string | null;
+  suggestedAt: string;
+  status: "needs_review" | "in_review" | "accepted" | "dismissed" | "declined" | "outdated";
+  evidence: { observationId: string; version: number; status: "current" | "withheld"; } | null;
+  acceptedReleaseId: string | null;
+  editionId: string | null;
+  approvedAt: string | null;
+  currentReleaseId: string | null;
+  wordingEdited: boolean | null;
+};
 type ListSopsResultLessons = {
   pageId: string;
   releaseId: string;
@@ -693,6 +804,7 @@ type PrepareSopUpdateArgs = {
   reason: string;
   markdown: string;
   sourceId?: string;
+  evidence?: { observationId: string; version: number; };
 };
 type PrepareSopUpdateResult = {
   suggestionId: string;
@@ -735,6 +847,10 @@ export interface WorkspaceTools {
   add_notebook_source: {
     input: { notebookId: string; name: string; text: string; }
     result: { sourceId: string; status: "indexing"; }
+  }
+  list_canvas_sources: {
+    input: { version: number; kind: "page" | "activity" | "issue"; objectId?: string; }
+    result: { version: number; sources: Array<ListCanvasSourcesResultSources>; }
   }
   list_canvas_versions: {
     input: { before?: number; }
@@ -800,6 +916,10 @@ export interface WorkspaceTools {
     input: { requestId: string; fields: CreateIssueArgsFields; }
     result: ReadIssueResultHistory
   }
+  handoff_issue: {
+    input: HandoffIssueArgs
+    result: ReadIssueResultHistory
+  }
   update_issue: {
     input: { issueId: string; version: number; requestId: string; changes: UpdateIssueArgsChanges; }
     result: ReadIssueResultHistory
@@ -815,6 +935,22 @@ export interface WorkspaceTools {
   review_issue: {
     input: ReviewIssueArgs
     result: ReadIssueResultHistory
+  }
+  propose_observation_correction: {
+    input: ProposeObservationCorrectionArgs
+    result: ProposeObservationCorrectionResult
+  }
+  read_observation_proposal: {
+    input: { proposalId: string; }
+    result: ProposeObservationCorrectionResult
+  }
+  list_observation_proposals: {
+    input: { offset?: number; }
+    result: { proposals: Array<ListObservationProposalsResultProposals>; nextOffset: number | null; }
+  }
+  reject_observation_proposal: {
+    input: { proposalId: string; requestId: string; }
+    result: ProposeObservationCorrectionResult
   }
   observation_source: {
     input: { sourceKind: "page" | "note"; sourceId: string; }
@@ -849,7 +985,7 @@ export interface WorkspaceTools {
     result: { observations: Array<RecallObservationsResultObservations>; nextOffset: number | null; }
   }
   sync_surface_changes: {
-    input: { stream: "issues" | "notes" | "canvas" | "observations"; cursor?: string; limit?: number; }
+    input: SyncSurfaceChangesArgs
     result: SyncSurfaceChangesResult
   }
   prepare_course_draft: {
@@ -861,7 +997,7 @@ export interface WorkspaceTools {
     result: { role: string; transport: "rest"; personal: boolean; } | GetAgentPermissionsResult2 | GetAgentPermissionsResult3
   }
   list_workspace_agents: {
-    input: Record<string, never>
+    input: { issues?: boolean; }
     result: { agents: Array<ListWorkspaceAgentsResultAgents>; }
   }
   create_handoff: {
@@ -907,6 +1043,10 @@ export interface WorkspaceTools {
   import_voice_memo: {
     input: ImportVoiceMemoArgs
     result: ImportVoiceMemoResult
+  }
+  read_sop_suggestion: {
+    input: { suggestionId?: string; requestId?: string; }
+    result: ReadSopSuggestionResult
   }
   list_sops: {
     input: { query?: string; offset?: number; }

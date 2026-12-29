@@ -45,13 +45,15 @@ export type Imported = {
   warnings: string[];
   skipped: string[];
   collisions: string[];
+  copies: string[];
 };
 const portableMeta = z.object({
   format: z.literal('set-notes/1'),
   notes: z
     .array(
       z.object({
-        file: z.string(),
+        file: z.string().max(550),
+        id: z.string().trim().min(1).max(180).optional(),
         title,
         tags: z.array(tagName).max(12),
         template: z.boolean(),
@@ -80,6 +82,7 @@ function entries(name: string, data: Buffer) {
   const zip = new AdmZip(data);
   if (zip.getEntryCount() > 1500) throw new ArchiveError('Use a ZIP with up to 1,500 entries.');
   const files = [];
+  const seen = new Set<string>();
   let remaining = maxBytes;
   for (const e of zip.getEntries()) {
     const key = e.entryName.normalize('NFC');
@@ -91,6 +94,8 @@ function entries(name: string, data: Buffer) {
     )
       throw new ArchiveError('Remove unsafe file or folder names from the ZIP.');
     if (key.split('/').some((part) => part.startsWith('.'))) continue;
+    if (seen.has(key)) throw new ArchiveError('Two files use the path “' + key + '”. Rename one in the ZIP.');
+    seen.add(key);
     if (e.header.size > remaining) throw new ArchiveError('The expanded ZIP must fit in 36 MiB.');
     const body = e.header.size ? unpackEntry(e, Math.min(maxFile, remaining)) : Buffer.alloc(0);
     remaining -= body.length;
@@ -115,22 +120,34 @@ function tagValues(front: string) {
   ].slice(0, 12);
 }
 
-export function reviewArchive(name: string, data: Buffer, prefix: string, existing: Set<string>): Imported {
-  const result: Imported = { notes: [], assets: [], tables: [], warnings: [], skipped: [], collisions: [] };
+export function reviewArchive(name: string, data: Buffer, prefix: string, existing: Set<string>, keepBoth = false): Imported {
+  const result: Imported = { notes: [], assets: [], tables: [], warnings: [], skipped: [], collisions: [], copies: [] };
   try {
     const files = entries(name, data);
     const decode = (b: Buffer) => new TextDecoder('utf8', { fatal: true }).decode(b);
     const metadata = new Map<string, Meta>();
     const manifest = files.find((f) => f.name === 'set-notes.json');
     if (manifest) {
-      const parsed = portableMeta.parse(JSON.parse(decode(manifest.data)));
-      for (const meta of parsed.notes) metadata.set(meta.file, meta);
+      let parsed;
+      try {
+        parsed = portableMeta.parse(JSON.parse(decode(manifest.data)));
+      } catch {
+        throw new ArchiveError('Check set-notes.json. Use a SET notes export or remove the manifest to import plain Markdown.');
+      }
+      const present = new Set(files.map(f => f.name));
+      for (const meta of parsed.notes) {
+        const file = meta.file.normalize('NFC');
+        if (metadata.has(file)) throw new ArchiveError('Repeated metadata for “' + file + '”. Keep one entry in set-notes.json.');
+        if (!present.has(file)) result.warnings.push('Missing file listed in set-notes.json · ' + file);
+        metadata.set(file, meta);
+      }
     }
     const paths = new Set(existing);
     const input = new Map<string, Note>();
     const assets = new Map<string, Asset>();
     const tables = new Map<string, Asset>();
     const lookup = new Map<string, Set<string>>();
+    const externalIds = new Map<string,string>();
     const add = (key: string, value: string) => {
       key = normalized(key);
       if (!lookup.has(key)) lookup.set(key, new Set());
@@ -144,10 +161,6 @@ export function reviewArchive(name: string, data: Buffer, prefix: string, existi
       const sheet = csv.test(key);
       const mime = sheet && manifest ? 'text/csv' : assetType(key);
       if (mime && file.data.length) {
-        if (assets.has(key)) {
-          result.collisions.push(key);
-          continue;
-        }
         assets.set(key, { name: path.basename(key), mime, data: file.data, key });
       } else if (markdown.test(key) || sheet) {
         const meta = metadata.get(key);
@@ -159,10 +172,17 @@ export function reviewArchive(name: string, data: Buffer, prefix: string, existi
           result.skipped.push(key);
           continue;
         }
-        const target = normalized(notePath({ title: label.data, folder: dir.data }));
-        if (paths.has(target) || input.has(key)) {
-          result.collisions.push(key);
-          continue;
+        let importedTitle = label.data;
+        const pathKey = () => normalized(notePath({ title:importedTitle, folder:dir.data }));
+        if (paths.has(pathKey())) {
+          if (!keepBoth) {
+            result.collisions.push(key);
+            continue;
+          }
+          let count = 1;
+          const stem = label.data.slice(0,170).replace(/[\uD800-\uDBFF]$/u,'');
+          while (paths.has(pathKey())) importedTitle = stem + ' ' + ++count;
+          result.copies.push(key + ' → ' + notePath({title:importedTitle, folder:dir.data}));
         }
         let raw = decode(file.data);
         if (sheet) {
@@ -171,9 +191,9 @@ export function reviewArchive(name: string, data: Buffer, prefix: string, existi
             result.skipped.push(key);
             continue;
           }
-          const name = safeName(label.data).slice(0, 164) + '.csv';
+          const name = safeName(importedTitle).slice(0, 164) + '.csv';
           tables.set(key, { name, mime: 'text/csv', data: file.data, key });
-          result.tables.push(label.data + ' · ' + table.summary);
+          result.tables.push(importedTitle + ' · ' + table.summary);
           raw = (table.partial ? table.summary + '\n\n' : '') + table.markdown;
         }
         const frontmatter = raw.match(/^---\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/)?.[0] ?? '';
@@ -182,10 +202,19 @@ export function reviewArchive(name: string, data: Buffer, prefix: string, existi
           continue;
         }
         const body = raw.slice(frontmatter.length);
+        // External IDs are provenance, never a SET write target. Keep the
+        // frontmatter intact and report ambiguity without coalescing notes.
+        const external = meta?.id ?? frontmatter.match(/^id:[ \t]*["']?([a-zA-Z0-9_.-]{1,180})["']?[ \t]*\r?$/m)?.[1]
+          ?? key.match(/ ([0-9a-f]{32})\.(?:md|markdown|csv)$/i)?.[1];
+        if (external) {
+          const prior = externalIds.get(normalized(external));
+          if (prior) result.warnings.push(prior + ' and ' + key + ' use the same source ID. SET assigns each a new ID.');
+          else externalIds.set(normalized(external),key);
+        }
         if (/<(?:aside|details|div|iframe|script|table)\b/i.test(body))
           result.warnings.push(key + ' contains HTML. Check formatting before editing.');
         const note = {
-          title: label.data,
+          title: importedTitle,
           folder: dir.data,
           markdown: body,
           frontmatter,
@@ -198,7 +227,7 @@ export function reviewArchive(name: string, data: Buffer, prefix: string, existi
           content: null,
         };
         input.set(key, note);
-        paths.add(target);
+        paths.add(pathKey());
         result.notes.push(note);
         add(key.replace(markdown, ''), key);
         add(path.basename(key).replace(markdown, ''), key);

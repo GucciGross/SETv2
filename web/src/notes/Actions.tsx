@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom';
 import { toast } from '../components/Toast';
 
 import { Sheet } from '../components/WorkspaceSheet';
+import ImportHistory from './ImportHistory';
 export { Sheet } from '../components/WorkspaceSheet';
 
 export function ExportNotes({ path, single, folder }: { path: string; single?: boolean; folder?: string }) {
@@ -63,6 +64,7 @@ interface Preview {
     skipped: string[];
     warnings: string[];
     collisions: string[];
+    copies?: string[];
   };
 }
 
@@ -71,33 +73,41 @@ export function ImportNotes({
   folder,
   close,
   complete,
+  undone,
   files,
 }: {
   root: string;
   folder: string;
   close: () => void;
   complete: (id: string) => void;
+  undone: (ids:string[]) => void;
   files: boolean;
 }) {
   const [file, choose] = useState<File>();
   const [into, move] = useState(folder);
   const [preview, show] = useState<Preview>();
+  const [history, inspect] = useState(false);
+  const [collisions, resolve] = useState<'skip'|'copy'>('skip');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const request = useRef('');
   const review = preview?.review;
-  const run = async () => {
+  const run = async (choice?:'skip'|'copy') => {
     if (!file || busy) return;
     setBusy(true);
     setError('');
     try {
-      if (!preview) {
+      if (!preview || choice) {
+        const policy = choice ?? 'skip';
+        const next = await api.upload<Preview>(root + '/import', [file], { folder: into, collisions:policy });
         request.current = uuid();
-        show(await api.upload<Preview>(root + '/import', [file], { folder: into }));
+        resolve(policy);
+        show(next);
       } else {
         const result = await api.upload<{ ids: string[] }>(root + '/import', [file], {
           folder: into,
           digest: preview.digest,
+          collisions,
           requestId: request.current,
         });
         complete(result.ids[0]);
@@ -115,6 +125,10 @@ export function ImportNotes({
     }
   };
   const missingFiles = !!review?.attachments && !files;
+  if (history) return <ImportHistory root={root} close={()=>inspect(false)} undone={ids=>{
+    undone(ids);
+    toast(ids.length===1 ? 'Moved one imported note to Trash.' : `Moved ${ids.length} imported notes to Trash.`,'ok');
+  }}/>;
   return (
     <Sheet title="Import private notes" close={close} busy={busy}>
       <form
@@ -160,6 +174,14 @@ export function ImportNotes({
         </label>
         {review && (
           <div aria-live="polite" className="note-review">
+            {!!(review.collisions.length || review.copies?.length) && (
+              <div className="flex flex-wrap gap-1 mb-3" role="group" aria-label="Matching names">
+                <button type="button" className="set-btn" disabled={busy || collisions==='skip'}
+                  aria-pressed={collisions==='skip'} onClick={()=>run('skip')}>Skip matches</button>
+                <button type="button" className="set-btn" disabled={busy || collisions==='copy'}
+                  aria-pressed={collisions==='copy'} onClick={()=>run('copy')}>Keep both</button>
+              </div>
+            )}
             <p>
               {review.titles.length} {review.titles.length === 1 ? 'note' : 'notes'} and {review.attachments}{' '}
               {review.attachments === 1 ? 'attachment' : 'attachments'} ready to import
@@ -167,6 +189,7 @@ export function ImportNotes({
             {(
               [
                 ['Name already in use · skipped', review.collisions],
+                ['New names · originals stay in place', review.copies ?? []],
                 ['Tables with original CSV files', review.tables ?? []],
                 ['Check links and formatting', review.warnings],
                 ['Unsupported or unused files · skipped', review.skipped],
@@ -175,7 +198,7 @@ export function ImportNotes({
             ).map(
               ([name, items], index) =>
                 !!items.length && (
-                  <details key={name} open={index < 4}>
+                  <details key={name} open={index < 5}>
                     <summary>
                       {name} ({items.length})
                     </summary>
@@ -196,6 +219,7 @@ export function ImportNotes({
           </p>
         )}
         <footer>
+          {!file && <button type="button" className="set-btn" onClick={()=>inspect(true)}>Recent imports</button>}
           {review && (
             <button type="button" className="set-btn" disabled={busy} onClick={() => show(undefined)}>
               Review again

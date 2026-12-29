@@ -1,4 +1,5 @@
 import { livePath } from '../learning/procedureScope.js';
+import { procedureUses } from '../learning/sourceUses.js';
 import { textStep } from '../learning/textStep.js';
 import { evidenceChanged } from '../research/evidence.js';
 import type { PoolClient } from 'pg';
@@ -116,5 +117,9 @@ export async function pageTrail(db: Pick<PoolClient, 'query'>, space: string, id
     WHERE p.id=$1 AND p.space_id=$2 AND p.deleted_at IS NULL`,
     [id, space, user],
   );
+  if (rows[0]) {
+    const uses = await procedureUses(db, space, { page: id });
+    if (uses) rows[0].uses = uses;
+  }
   return rows[0];
 }

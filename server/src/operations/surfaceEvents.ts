@@ -4,15 +4,15 @@ import { z } from 'zod';
 import { actor, allowed, hash, fail, id, operation, type Ctx } from './core.js';
 import { pool } from '../db.js';
 import type { Actor } from '../mcp/actor.js';
-import { activeSpaceSql } from '../lib/cloud-access.js';
+import { currentConnection } from './surfaceAccess.js';
 import { resultContract } from './contract.js';
-import { issueState, observationState } from './surfaceReferences.js';
+import { canvasReads, canvasState, issueState, observationState, proposalReads, suggestionReads, suggestionState } from './surfaceReferences.js';
 import { openSecret, sealSecret } from '../spaces/memorySecrets.js';
 
 export async function recordSurfaceChange(
   db: PoolClient,
   space: string,
-  kind: 'issue' | 'canvas' | 'observation',
+  kind: 'issue' | 'canvas' | 'observation' | 'procedure',
   resource: string,
   origin: string | undefined,
   operation: 'create' | 'edit' | 'delete',
@@ -37,17 +37,26 @@ const event = z
     operation: z.enum(['create', 'edit', 'delete', 'rename', 'restore', 'replace', 'merge', 'undo']),
   })
   .strict();
-export const streams = z.enum(['issues', 'notes', 'canvas', 'observations']);
+export const streams = z.enum(['issues', 'notes', 'canvas', 'observations', 'procedures']);
 export const streamReads = {
   issues: 'read_issue',
   notes: 'read_private_note',
   canvas: 'read_canvas',
   observations: 'recall_observations',
+  procedures: 'list_sops',
 } as const;
 
 export function readDependencies(name: string, args: unknown) {
-  if (name === 'apply_canvas_patch') return ['read_canvas', 'preview_canvas_patch'];
-  if (['list_canvas_versions', 'read_canvas_version', 'preview_canvas_patch'].includes(name))
+  const grant = (kind: unknown) => kind === 'issue' ? 'read_issue' : kind === 'activity' ? 'h5p_list_activities' : 'read_page';
+  if (name === 'list_canvas_sources') return ['read_canvas', grant((args as { kind?: string })?.kind)];
+  if (name === 'apply_canvas_patch' || name === 'preview_canvas_patch') {
+    const confirm = (args as { patch?: { confirmSources?: unknown } })?.patch?.confirmSources;
+    const reads = ['read_canvas', ...(name === 'apply_canvas_patch' ? ['preview_canvas_patch'] : [])];
+    if (Array.isArray(confirm) && confirm.length)
+      reads.push('list_canvas_sources', ...new Set(confirm.map(r => grant(r?.kind))));
+    return reads;
+  }
+  if (['list_canvas_versions', 'read_canvas_version'].includes(name))
     return ['read_canvas'];
   if (name === 'sync_surface_changes') {
     const stream = streams.safeParse((args as { stream?: unknown })?.stream);
@@ -78,7 +87,7 @@ export const syncSurfaces = resultContract(
       const result = await replayForInstallation(c, input, a);
       return result;
     },
-    'Read committed change IDs for one stream. Also grant its read tool. Recheck each item and deduplicate eventId. On refresh, reload current source status even if events is empty. Then persist cursor. On access change discard the cached view and restart.',
+    'Read committed change IDs. Recheck each item and deduplicate eventId. Procedures requires list_sops and returns release IDs. On refresh, reload current source and own suggestion status even if events is empty. Then persist cursor. On access change discard the cached view and restart.',
   ),
   z.object({ events: z.array(event), more: z.boolean(), refresh: z.boolean(), cursor: z.string() }).strict(),
 );
@@ -91,25 +100,9 @@ async function replayForInstallation(
   const db = await pool.connect();
   try {
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    const {
-      rows: [current],
-    } = await db.query(
-      `SELECT a.policy,a.allowed_tools,a.review_tools,a.api_tools
-      FROM workspace_agents a JOIN memberships m USING(space_id,user_id) JOIN users u ON u.id=m.user_id
-      WHERE a.space_id=$1 AND a.user_id=$2 AND a.id=$3 AND a.revoked_at IS NULL AND m.role=$4
-      AND ` +
-        activeSpaceSql('m.space_id') +
-        ` AND (m.role='owner' OR coalesce((m.access_rules->>$7::text)::boolean,true))
-      AND CASE WHEN $5::uuid IS NOT NULL THEN a.api_id=$5 AND a.api_expires_at>now()
-        AND a.api_session_version=u.session_version AND 'tools:call'=ANY(a.api_scopes)
-        AND NOT EXISTS(SELECT 1 FROM revoked_sessions r WHERE r.session_id=a.api_session AND r.expires_at>now())
-      ELSE EXISTS(SELECT 1 FROM mcp_tokens t WHERE t.agent_id=a.id AND t.id=$6 AND t.status='active'
-        AND 'mcp:read'=ANY(string_to_array(t.scope,' '))) END`,
-      [c.spaceId, c.userId, a.id, c.role, a.apiId, a.tokenId, a.apiId ? 'contentApi' : 'mcpUse'],
-    );
+    const current = await currentConnection(db, c, a);
     const read = streamReads[input.stream];
     if (
-      !current ||
       ![read, 'sync_surface_changes'].every(
         (name) => allowed(current, name, true) && (!a.apiId || current.api_tools.includes(name)),
       )
@@ -128,8 +121,14 @@ async function replayForInstallation(
       fail('Canvas is disabled.', 403);
     const can = (name: string) =>
       allowed(current, name, true) && (!a.apiId || current.api_tools.includes(name));
+    const procedures = input.stream === 'procedures';
+    if (procedures && !(await db.query(`SELECT 1 FROM settings WHERE space_id=$1
+        AND data @> '{"surfaces":{"paths":true}}'`, [c.spaceId])).rowCount)
+      fail('Learning Paths is disabled.', 403);
+    const receipts = procedures && c.role !== 'viewer' && can('read_sop_suggestion') && suggestionReads.every(can);
     const memory = input.stream === 'observations';
     const pages = memory && can('read_page');
+    const proposals = pages && c.role !== 'viewer' && can('read_observation_proposal') && proposalReads.every(can);
     const ids =
       input.stream === 'notes' || (memory && can('read_private_note'))
         ? (
@@ -142,7 +141,8 @@ async function replayForInstallation(
             )
           ).rows.map((row) => row.page_id)
         : null;
-    const binding = hash([c.spaceId, c.userId, c.role, a.id, input.stream, ids, pages]);
+    const linked = input.stream === 'canvas' ? canvasReads(can) : [];
+    const binding = hash([c.spaceId, c.userId, c.role, a.id, input.stream, ids, pages, ...(procedures ? [receipts] : []), ...(proposals ? ['proposals'] : []), ...linked]);
     let after = '0',
       through = '0',
       previous: string | undefined;
@@ -161,7 +161,7 @@ async function replayForInstallation(
       (await db.query('SELECT tick FROM connector_heads WHERE space_id=$1', [c.spaceId])).rows[0]?.tick ?? '0';
     if (BigInt(through) > BigInt(head)) fail('Workspace restored. Rebuild your local view.', 409);
     const until = after === through ? head : through;
-    const kind = { issues: 'issue', canvas: 'canvas', notes: 'memory', observations: 'observation' }[
+    const kind = { issues: 'issue', canvas: 'canvas', notes: 'memory', observations: 'observation', procedures: 'procedure' }[
       input.stream
     ];
     const { rows } = await db.query(
@@ -174,10 +174,10 @@ async function replayForInstallation(
       [c.spaceId, kind, after, until, ids, input.limit + 1, a.id, c.userId, pages],
     );
     const state = memory
-      ? await observationState(db, c.spaceId, c.userId, a.id, pages, ids !== null)
+      ? await observationState(db, c.spaceId, c.userId, a.id, pages, ids !== null, proposals)
       : input.stream === 'issues'
         ? await issueState(db, c.spaceId)
-        : undefined;
+        : receipts ? await suggestionState(db, c.spaceId, c.userId, a.id) : await canvasState(db,c.spaceId,linked);
     const more = rows.length > input.limit;
     if (more) rows.pop();
     await db.query('COMMIT');

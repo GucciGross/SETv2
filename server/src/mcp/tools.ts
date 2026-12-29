@@ -4,7 +4,7 @@ import { trainingTools } from '../operations/training.js';
 import { workTools } from '../operations/work.js';
 import { memoReads, memoWrites, voiceTools } from '../operations/voice.js';
 import { setupWorkspace, setupWrites } from '../operations/setup.js';
-import { sopTools } from '../operations/sop.js';
+import { sopReads, sopTools } from '../operations/sop.js';
 import { tagTools } from '../operations/tags.js';
 import { outputSchemas } from '../operations/results.js';
 import { alertTools } from '../operations/alerts.js';
@@ -34,9 +34,16 @@ export type { ToolCtx } from './workspace-tools.js';
 
 // Both transports must check every requested effect on the calling installation.
 export function relatedTools(name: string, args: unknown) {
+  if (name === 'list_workspace_agents' && (args as { issues?: boolean })?.issues)
+    return { writes: [], reads: ['read_issue'] };
+  if (name === 'handoff_issue') {
+    const target = (args as { assignee?: { kind?: string } })?.assignee;
+    return { writes: ['update_issue', 'create_handoff'],
+      reads: ['read_issue', ...(target?.kind === 'agent' ? ['list_workspace_agents'] : [])] };
+  }
   return {
     writes: name === 'link_private_note' ? ['edit_private_note'] : name === 'submit_issue' ? ['complete_handoff'] : name === setupWorkspace.name ? setupWrites(args) : memoWrites(name, args),
-    reads: name === 'edit_private_note' ? ['read_private_note'] : linkReads(name,args) ?? observationReads(name,args) ?? readDependencies(name,args) ?? memoReads(name, args),
+    reads: name === 'edit_private_note' ? ['read_private_note'] : linkReads(name,args) ?? observationReads(name,args) ?? sopReads(name,args) ?? readDependencies(name,args) ?? memoReads(name, args),
   };
 }
 

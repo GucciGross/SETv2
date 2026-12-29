@@ -41,7 +41,7 @@ def run():
         click('Save to memory')
         click('Use first paragraph')
         expect(screen.get_by_label('Who can use this')).to_have_value('personal')
-        assert not screen.get_by_role('option', name='Workspace members and authorized agents').count()
+        assert not screen.get_by_label('Who can use this').locator('option[value="workspace"]').count()
         field('What to remember').fill('Begin by the north gate.')
         screen.get_by_text('Project and dates', exact=True).click()
         field('Project').fill('Bank survey')

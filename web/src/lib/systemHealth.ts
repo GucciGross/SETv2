@@ -6,10 +6,12 @@ export type SystemHealth = {
   mcp: { enabled: boolean; calls: { total: number; failed: number } | null };
   registration: boolean; recoveryEmail: boolean;
   freeGiB?: 0 | 1 | 5 | 20 | 100 | null;
+  attachments?: 'local' | 's3' | null;
 };
 export type Check = {
   label: string; result: string; detail: string; status: 'ok' | 'review' | 'info' | 'unknown';
   to?: string; action?: string;
+  recovery?: boolean;
 };
 
 const unknown: Check = { status: 'unknown', label: '', result: 'Unavailable', detail: 'Run the checks again to get a current result.' };
@@ -43,6 +45,20 @@ export function systemChecks(data: SystemHealth): Check[] {
       label: 'Workspace AI', to: '/settings?tab=providers', action: 'AI Providers' },
   ];
   if (!data.cloud) {
+    if (data.attachments !== undefined) {
+      const destination = data.attachments;
+      checks.push({ label: 'New attachments', ...(
+        destination === 's3' ? {
+          status: 'info' as const, result: 'External bucket',
+          detail: 'The bucket needs its own backup. Earlier uploads can still be on this server. This check does not contact the bucket.',
+        } : destination === 'local' ? {
+          status: 'info' as const, result: 'Server data volume',
+          detail: 'New files in this workspace use local storage. Keep the data volume and database together when you move SET.',
+        } : {
+          status: 'unknown' as const, result: 'Location unknown',
+          detail: 'Check the storage settings with the operator before importing or backing up files.',
+        }) });
+    }
     if (data.freeGiB !== undefined) {
       const space = data.freeGiB;
       const ranges = { 0: 'Under 1', 1: '1 to under 5', 5: '5 to under 20', 20: '20 to under 100', 100: 'At least 100' };
@@ -64,8 +80,8 @@ export function systemChecks(data: SystemHealth): Check[] {
         detail: data.registration ? 'New accounts can sign up. Close registration after provisioning your team.' : 'Public account creation is disabled.' },
       { label: 'Password recovery', status: 'info', result: data.recoveryEmail ? 'Configured' : 'No mail service',
         detail: data.recoveryEmail ? 'Email is configured. Delivery requires a separate test.' : 'Ask your operator about account recovery before inviting people.' },
-      { label: 'Backups', result: 'Verify separately', status: 'info',
-        detail: 'Ask the operator for the last successful encrypted backup and isolated restore test. SET cannot verify external backup storage.' },
+      { label: 'Backups', result: 'Verify separately', status: 'info', recovery: true,
+        detail: 'Ask when the operator last restored an encrypted backup on a separate installation.' },
     );
   }
   return checks;

@@ -49,7 +49,12 @@ export const board = z.strictObject({
 
 export const revision = z.number().int().min(0).max(2147483646);
 export const canvasWrite = z.strictObject({ version: revision, board });
+export const binding = z.strictObject({
+  objectId: id, slot: z.enum(['card','frame','link']), kind: resource.shape.kind,
+  sourceId: id, revision: z.string().regex(/^(?:[a-f0-9]{32}|[1-9][0-9]{0,9})$/), releaseId: id.nullable(),
+});
 export const patch = z.strictObject({
+  confirmSources: z.array(binding).max(100).optional().describe('Optional checks for newly linked sources or explicit reviews of changed links. Pass the exact current revision and releaseId.'),
   objects: z.array(item).max(500).optional().describe('Full new or changed objects from the given version. Omitted objects are preserved.'),
   frames: z.array(frame).max(100).optional(),
   remove: z.array(id).max(600).optional(),

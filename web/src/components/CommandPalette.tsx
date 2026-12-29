@@ -14,6 +14,7 @@ export default function CommandPalette({ spaceId }: { spaceId: string }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        if (!open && document.querySelector('dialog[open]')) return;
         event.preventDefault();
         if (!event.repeat) show(value => value === undefined ? '' : undefined);
       }
@@ -28,7 +29,7 @@ export default function CommandPalette({ spaceId }: { spaceId: string }) {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('set:find-tag', browse);
     };
-  }, [spaceId]);
+  }, [spaceId, open]);
 
   return <>
     <button type="button" className="set-btn-ghost inline-flex h-11 w-11 shrink-0 items-center justify-center gap-3 p-0 md:h-9 md:w-auto md:px-2"

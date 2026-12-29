@@ -46,6 +46,9 @@
 .memory-choice { width: 100%; display: flex; align-items: center; gap: 9px; min-height: 48px; border-bottom: 1px solid rgb(var(--set-border)); text-align: left; }
 .memory-choice span { flex: 1; }
 .memory-choice svg { flex-shrink: 0; color: rgb(var(--set-dim)); }
+.memory-proposals .memory-choice { gap: 4px; font-size: .875rem; padding-block: 8px; }
+.memory-proposals .memory-choice span { font-weight: 600; padding-right: 8px; overflow-wrap: anywhere; }
+.memory-proposals .memory-choice small { font-size: inherit; font-weight: 400; color: rgb(var(--set-dim)); }
 .memory-evidence { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .memory-evidence blockquote,.memory-warning { border-left: 2px solid rgb(var(--set-accent)); padding: 5px 14px; line-height: 1.55; white-space: pre-wrap; }
 .memory-warning strong,.memory-warning p { display: block; margin-bottom: 4px; }

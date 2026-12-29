@@ -2,6 +2,16 @@ import { z } from 'zod';
 import { id, offset, version } from '../operations/core.js';
 import { validText } from '../notes/model.js';
 
+// A backlink names the approved edition only. Owners and authors inspect
+// the suggestion itself in the restricted procedure review.
+const useList = z.strictObject({
+  releases: z.array(z.strictObject({
+    releaseId: id, editionId: id, pathId: id, title: z.string(), number: version,
+    observationId: id, observationVersion: version, current: z.boolean(), changed: z.boolean(),
+  })),
+  more: z.boolean(),
+});
+
 const words = (n: number) =>
   validText(n)
     .transform((s) => s.trim())
@@ -35,7 +45,47 @@ export const retain = z.strictObject({
 });
 export const identify = z.strictObject({ observationId: id, sourceKind: origin });
 export const change = identify.extend({ version, requestId: id });
-export const correct = change.extend(claim);
+export const correct = change.extend({
+  ...claim,
+  proposalId: id.optional().describe('Member review only. Apply the pinned suggestion to this version.'),
+});
+export const propose = z.strictObject({
+  observationId: id,
+  version,
+  requestId: id,
+  sourceId: id,
+  revision,
+  releaseId: claim.releaseId,
+  evidence: claim.evidence,
+  statement: claim.statement,
+  reason: words(600),
+});
+export const proposalReceipt = z.strictObject({
+  proposalId: id,
+  observationId: id,
+  version,
+  requestId: id,
+  createdAt: date,
+  decision: z.enum(['pending', 'accepted', 'edited', 'rejected', 'superseded']),
+  decidedAt: date.nullable(),
+  resultVersion: version.nullable(),
+});
+export const review = proposalReceipt.extend({
+  agentId: id,
+  agentName: z.string(),
+  sourceId: id,
+  title: z.string().nullable(),
+  url: z.string().nullable(),
+  status: z.enum(['ready', 'changed', 'unavailable', 'expired']),
+  previous: record.nullable(),
+  suggested: record.nullable(),
+  reason: z.string().nullable(),
+});
+export const attribution = z.strictObject({
+  proposalId: id,
+  agentId: id,
+  decision: z.enum(['accepted', 'edited']),
+});
 export const search = z.strictObject({
   scope: scope.default('personal'),
   agentId: id.optional(),
@@ -82,6 +132,7 @@ export const receipt = z.strictObject({
 export const page = z.strictObject({ observations: z.array(result), nextOffset: z.number().nullable() });
 export const inspection = z.strictObject({
   observation: result,
+  uses: useList.optional(),
   history: z.array(
     z.strictObject({
       version,
@@ -89,6 +140,7 @@ export const inspection = z.strictObject({
       action: z.enum(['retained', 'corrected']),
       data: record,
       supersededBy: version.nullable(),
+      suggestion: attribution.nullable().optional(),
     }),
   ),
   nextOffset: z.number().nullable(),

@@ -54,6 +54,7 @@ export function indexSaved(entries: Entry[], note: Note): Entry[] {
 }
 export interface Access {
   write: boolean;
+  pages: boolean;
   files: boolean;
   imports: boolean;
   download: boolean;

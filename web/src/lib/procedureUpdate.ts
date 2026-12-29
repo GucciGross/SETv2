@@ -38,7 +38,29 @@ export interface UpdatePlan {
   forms?: { immediate: DecisionItem[]; delayed: DecisionItem[] };
 }
 
+export interface SopEvidence {
+  observationId: string;
+  version: number;
+  status: 'current' | 'changed' | 'superseded' | 'disputed' | 'expired' | 'unavailable';
+  sourceId?: string;
+  sourceTitle?: string;
+  url?: string;
+  sourceRevision?: string;
+  sourceReleaseId?: string | null;
+  topic?: string;
+  passage?: string;
+  suggestionId: string;
+  author: string;
+  authorId: string;
+  agentId: string | null;
+  previousReleaseId: string;
+  acceptedReleaseId: string | null;
+  approvedBy: string | null;
+}
+
 export interface ImpactPreview {
+  evidence?: SopEvidence;
+  withdrawsEvidence?: boolean;
   connections?: import('../components/Connections').Connections;
   lessons?: LessonReview[];
   study?: {
@@ -80,6 +102,7 @@ export interface Procedure {
   suggestions?: SopSuggestion[];
   source: ProcedureLesson & { lessons?: DraftLesson[] };
   active: {
+    evidence?: SopEvidence;
     id: string;
     editionId: string;
     number: number;
@@ -109,6 +132,7 @@ export function startPlan({ pending, source, eligible, active }: Procedure): Upd
 }
 
 export interface SopSuggestion {
+  evidence?: SopEvidence;
   id: string; pageId: string; title: string; author: string; reason: string; markdown: string;
   sourceId: string | null; notebookId: string | null; fromAgent: boolean; stale: boolean; createdAt: string;
 }

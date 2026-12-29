@@ -5,9 +5,12 @@ import { delegatedUser } from '../lib/delegation.js';
 import { getRole, requireSpace } from '../lib/http.js';
 import { readAttachment } from '../files/storage.js';
 import { conflict } from '../pages/history.js';
+import { createPage } from '../pages/routes.js';
+import { human } from '../mcp/personal.js';
+import { listExcerpts } from './excerpts.js';
 import { hasGrant, type Permission } from '../spaces/permissions.js';
 import { maxBytes, maxFile } from './archive.js';
-import { create, edit, folder, uuid, validText } from './model.js';
+import { create, edit, excerpt, folder, uuid, validText } from './model.js';
 import {
   agentAccess,
   changeAccess,
@@ -22,6 +25,7 @@ import {
 import { advance, indexStatus, meaning, setIndex } from './related.js';
 import { attachFile, importNotes, preview, privateAsset } from './transfer.js';
 import { exportNotes } from './export.js';
+import { imports, reviewImport, undoRequest } from './undoImport.js';
 
 const root = '/spaces/:spaceId/notes';
 const offset = z.coerce.number().int().min(0).max(1000000).default(0);
@@ -31,6 +35,7 @@ const versions = z.object({ offset, version: uuid.optional() });
 const transfer = z
   .object({
     folder: folder.default(''),
+    collisions: z.enum(['skip','copy']).default('skip'),
     requestId: uuid.optional(),
     digest: z
       .string()
@@ -124,6 +129,22 @@ export async function noteRoutes(app: FastifyInstance) {
     const { version, offset } = checked(versions, req.query);
     return noteHistory(owner, owner.id!, version, offset);
   });
+  app.get(root + '/:id/excerpts', async (req, reply) => {
+    const owner = await session(req, reply);
+    if (!owner) return;
+    if (!human(req)) conflict('Sign in to check the excerpts from your note.', 403);
+    return listExcerpts(owner, owner.id!, checked(z.strictObject({ offset }), req.query).offset);
+  });
+  app.post(root + '/:id/excerpts', async (req, reply) => {
+    const owner = await session(req, reply, 'pages');
+    if (!owner) return;
+    if (!human(req) || !await hasGrant(owner.spaceId, owner.userId, 'drafts'))
+      conflict('Sign in with permission to write notes and pages.', 403);
+    const { title, passage, baseId, requestId } = checked(excerpt, req.body);
+    const page = await createPage({ spaceId: owner.spaceId, title, markdown: passage, requestId },
+      owner.userId, { noteId: owner.id!, baseId });
+    return { pageId: page.id, pageRevision: page.history_id, requestId };
+  });
   app.get(root + '/:id/access', async (req, reply) => {
     const owner = await session(req, reply);
     if (owner) return agentAccess(owner, owner.id!);
@@ -142,11 +163,31 @@ export async function noteRoutes(app: FastifyInstance) {
     notesChanged(owner);
     return receipt;
   });
-  app.post(root + '/import', async (req, reply) => {
+  async function importer(req: FastifyRequest, reply: FastifyReply) {
     const owner = await session(req, reply, 'drafts');
     if (!owner) return;
     if (!(await hasGrant(owner.spaceId, owner.userId, 'imports'))) conflict('You need import permission.', 403);
-    const file = await req.file({ limits: { fileSize: maxBytes, files: 1, fields: 3 } });
+    return owner;
+  }
+  app.get(root + '/imports', async (req, reply) => {
+    const owner = await importer(req,reply);
+    if (owner) return imports(owner, checked(z.strictObject({ offset }),req.query).offset);
+  });
+  app.get(root + '/imports/:id', async (req, reply) => {
+    const owner = await importer(req,reply);
+    if (owner) return reviewImport(owner,owner.id!);
+  });
+  app.post(root + '/imports/:id/undo', async (req, reply) => {
+    const owner = await importer(req,reply);
+    if (!owner) return;
+    const receipt = await reviewImport(owner, owner.id!, checked(undoRequest,req.body));
+    notesChanged(owner);
+    return receipt;
+  });
+  app.post(root + '/import', async (req, reply) => {
+    const owner = await importer(req,reply);
+    if (!owner) return;
+    const file = await req.file({ limits: { fileSize: maxBytes, files: 1, fields: 4 } });
     if (!file) conflict('Choose Markdown, CSV or a ZIP.', 400);
     const bytes = await file.toBuffer();
     const fields = checked(
@@ -157,7 +198,8 @@ export async function noteRoutes(app: FastifyInstance) {
         ),
       ),
     );
-    if (!fields.requestId || !fields.digest) return preview(owner, file.filename, bytes, fields.folder);
+    const copy = fields.collisions === 'copy';
+    if (!fields.requestId || !fields.digest) return preview(owner, file.filename, bytes, fields.folder,copy);
     const receipt = await importNotes(
       owner,
       file.filename,
@@ -166,6 +208,7 @@ export async function noteRoutes(app: FastifyInstance) {
       fields.requestId,
       fields.digest,
       await hasGrant(owner.spaceId, owner.userId, 'files'),
+      copy,
     );
     notesChanged(owner);
     return receipt;

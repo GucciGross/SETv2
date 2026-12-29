@@ -6,7 +6,7 @@ import {
   LogOut, ChevronRight, ChevronDown, MoreHorizontal, Import,
   Code2, SquareTerminal, LibraryBig, Database as DatabaseIcon, Menu, X, ListTodo, Activity as ActivityIcon,
   PanelLeftOpen, PanelLeftClose, ChevronsUpDown, FileText, LayoutDashboard, Telescope,
-  Mic, MessageCircle, Zap, Compass,
+  Mic, MessageCircle, PencilLine, Compass,
 } from 'lucide-react';
 import { useApp, type PageMeta } from '../stores/app';
 import { useNewPage } from '../lib/useNewPage';
@@ -45,6 +45,7 @@ import GuideSteps from './onboarding/GuideSteps';
 import CommandPalette from './CommandPalette';
 import WorkspaceSearch from './WorkspaceSearch';
 import RecorderModal from './Recorder';
+import QuickCapture from '../notes/QuickCapture';
 
 function NavList({ title, defaultOpen, children }: { title: string; defaultOpen?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(!!defaultOpen);
@@ -282,6 +283,8 @@ export function AppShellInner() {
   const role = currentSpace?.role;
   const sponsor = currentSpace?.cloud?.plan === 'enterprise' && role === 'owner' ? currentSpace : null;
   const canEdit = searchSpaceId === currentSpaceId && (role === 'editor' || role === 'owner');
+  const canCapture = canEdit || (searchSpaceId === currentSpaceId && !!currentSpace?.permissions?.includes('drafts'));
+  useEffect(() => { setCaptureOpen(false); }, [user?.id, searchSpaceId]);
   const canWritePages = canEdit || (searchSpaceId === currentSpaceId && !!currentSpace?.permissions?.includes('pages'));
   const canTrash = canEdit || (searchSpaceId === currentSpaceId && !!currentSpace?.permissions?.includes('trash'));
   const simple = shellMode === 'simple';
@@ -303,14 +306,18 @@ export function AppShellInner() {
   }, [user?.id, spaceId, currentSpaceId, subPath, location.search, location.hash]);
 
   // "?" anywhere (outside a text field) opens the keyboard cheat sheet;
-  // Ctrl/Cmd+Shift+N opens quick capture from anywhere in the app
+  // Keep the surface shortcuts. Alt+N with the platform modifier opens
+  // the same private capture over the current work on every surface.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (canEdit && (e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'n') {
+      if (e.defaultPrevented || e.isComposing || e.repeat || document.querySelector('dialog[open]')) return;
+      if (canCapture && (e.metaKey || e.ctrlKey) && (e.shiftKey || e.altKey) &&
+        (e.code === 'KeyN' || e.key.toLowerCase() === 'n') && !e.getModifierState('AltGraph')) {
         e.preventDefault();
-        if (notes) window.dispatchEvent(new Event('set:new-note'));
-        else if (surface === 'work') window.dispatchEvent(new Event('set:new-issue'));
-        else setCaptureOpen((o) => !o);
+        if (e.altKey) setCaptureOpen(true);
+        else if (notes) window.dispatchEvent(new Event('set:new-note'));
+        else if (surface === 'work' && canEdit) window.dispatchEvent(new Event('set:new-issue'));
+        else setCaptureOpen(true);
         return;
       }
       if (e.key !== '?' || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -321,7 +328,7 @@ export function AppShellInner() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [canEdit, notes, surface]);
+  }, [canCapture, canEdit, notes, surface]);
 
   useEffect(() => {
     if (spaceId && spaceId !== currentSpaceId) setCurrentSpace(spaceId);
@@ -598,6 +605,10 @@ export function AppShellInner() {
             </div>
           </>}
           {switcher}
+          {canCapture && !privateView && <button type="button" className="set-btn-ghost min-h-11 items-center gap-2 hidden max-[369px]:flex"
+            onClick={() => { setMobileNav(false); setCaptureOpen(true); }}>
+            <PencilLine size={17} aria-hidden/>Quick capture
+          </button>}
           {!railMode && !focused && <>
             <div role="group" aria-label="Interface mode" className="set-modes" data-tour="mode" data-mode={shellMode}>
               {(['simple', 'studio'] as const).map(mode => (
@@ -802,6 +813,12 @@ export function AppShellInner() {
             </Link> : subPath==='memory'?<><span className="hidden md:inline truncate font-medium">{headerTitle}</span>
               <span className="md:hidden truncate font-medium">{spaceName}</span></>:<span className="truncate font-medium">{headerTitle}</span>}
           </div>
+          {canCapture && <button type="button" aria-label="Quick capture" aria-haspopup="dialog"
+            title="Quick capture (Ctrl or ⌘ + Alt + N)" aria-keyshortcuts="Control+Alt+N Meta+Alt+N"
+            className={`set-btn-ghost set-quick-capture inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 text-sm ${privateView ? '' : 'max-[369px]:hidden'}`}
+            onClick={() => setCaptureOpen(true)}>
+            <PencilLine size={17} aria-hidden/><span className="hidden lg:inline">Capture</span>
+          </button>}
           {!privateView && <button type="button" className="set-btn-ghost grid size-11 shrink-0 place-items-center p-0 md:hidden"
             aria-label="Open Copilot" onClick={openCopilot}><MessageCircle size={19} /></button>}
           {!notes && searchSpaceId && <CommandPalette key={searchSpaceId} spaceId={searchSpaceId} />}
@@ -861,8 +878,8 @@ export function AppShellInner() {
       <Toasts />
       <ConfirmHost />
 
-      {/* Quick capture (Ctrl/Cmd+Shift+N) — dump a thought into the Inbox page */}
-      {canEdit && captureOpen && <QuickCapture onClose={() => setCaptureOpen(false)} spaceId={searchSpaceId} />}
+      {canCapture && captureOpen && user && currentSpace && <QuickCapture key={user.id + currentSpace.id}
+        user={user.id} space={currentSpace.id} name={currentSpace.name} canShare={canEdit} close={() => setCaptureOpen(false)} />}
 
       {/* Keyboard cheat sheet (press ?) */}
       {helpOpen && (
@@ -875,8 +892,11 @@ export function AppShellInner() {
                 ['Ctrl / ⌘ J', 'Jump to the page’s checkpoints'],
                 ['?', 'This cheat sheet'],
                 ['Esc', 'Close dialogs and overlays'],
+                ...(canCapture ? [
+                  ['Ctrl / ⌘ Alt N', 'Quick capture in any view'],
+                  ['Ctrl / ⌘ ⇧ N', notes ? 'New private note' : surface === 'work' && canEdit ? 'New issue' : 'Quick capture'],
+                ] : []),
                 ...(canEdit ? [
-                  ['Ctrl / ⌘ ⇧ N', 'Quick capture — save a thought to the Inbox page'],
                   ['Ctrl / ⌘ ⇧ F', 'Focus mode in the editor — dim everything but the current block'],
                   ['Ctrl / ⌘ B', 'Start a WandGx build on the open page'],
                   ['Ctrl / ⌘ ⏎', 'Submit a comment'],
@@ -959,71 +979,5 @@ export function AppShellInner() {
       )}
     </div>
     </ApprovalProvider>
-  );
-}
-
-/** Quick capture: one keystroke, one thought, straight into the Inbox page. */
-function QuickCapture({ onClose, spaceId }: { onClose: () => void; spaceId: string | null }) {
-  const [text, setText] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [done, setDone] = useState(false);
-  const loadPages = useApp((s) => s.loadPages);
-  const pages = useApp((s) => s.pages);
-
-  const save = async () => {
-    if (!text.trim() || !spaceId || saving) return;
-    setSaving(true);
-    try {
-      const inbox = pages.find((p) => p.title.toLowerCase() === 'inbox');
-      if (inbox) {
-        const { page } = await api.get(`/pages/${inbox.id}`);
-        await api.patch(`/pages/${inbox.id}`, {
-          markdown: `${page.markdown ?? ''}\n\n- ${new Date().toLocaleString()} — ${text.trim()}\n`,
-        });
-      } else {
-        await api.post('/pages', { spaceId, title: 'Inbox', markdown: `# Inbox\n\n- ${new Date().toLocaleString()} — ${text.trim()}\n` });
-        await loadPages(spaceId);
-      }
-      setDone(true);
-      setTimeout(onClose, 500);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-[95] bg-black/70 backdrop-blur-sm flex items-start justify-center pt-[15vh] p-4" onClick={onClose}>
-      <div className="set-card bg-set-panel w-full max-w-lg p-4" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-2 mb-2">
-          <Zap size={14} className="text-set-accent" />
-          <span className="text-sm font-semibold text-white">Quick capture</span>
-          <span className="ml-auto text-[10px] text-set-dim">lands in the Inbox page · Esc to close</span>
-        </div>
-        {done ? (
-          <div className="text-sm text-set-ok py-2">Saved to Inbox ✓</div>
-        ) : (
-          <>
-            <textarea
-              autoFocus
-              className="set-input text-sm w-full"
-              rows={3}
-              placeholder="A thought, a link, a task…"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') onClose();
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save();
-              }}
-            />
-            <div className="flex justify-between items-center mt-2">
-              <span className="text-[10px] text-set-dim">Ctrl/⌘ ⏎ to save</span>
-              <button className="set-btn-primary text-sm" onClick={save} disabled={!text.trim() || saving}>
-                {saving ? 'Saving…' : 'Save to Inbox'}
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
   );
 }

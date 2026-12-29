@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { pool } from '../db.js';
 import { fail, tx, type Ctx } from '../operations/core.js';
 import { caller } from './sources.js';
+import { procedureUses } from '../learning/sourceUses.js';
 import { authority, reasons, result, search, timeWindow, type Search, type Result } from './model.js';
 
 // Keep the visibility test, source revision and ranking in one database
@@ -173,13 +174,18 @@ export async function inspect(c: Ctx, observationId: string, sourceKind: 'page' 
     if (!observation) fail('This memory is unavailable or needs review.', 404);
     if (a || !observation.data) return { observation, history: [], nextOffset: null };
     const { rows } = await db.query(
-      `SELECT version,created_at AS "createdAt",user_id AS "userId",agent_id AS "recordedBy",
-        action,data,CASE WHEN version<$3 THEN version+1 END AS "supersededBy"
-      FROM observation_versions WHERE space_id=$1 AND observation_id=$2 AND version<=$3 AND data IS NOT NULL
-      ORDER BY version DESC LIMIT 21 OFFSET $4`,
+      `SELECT v.version,v.created_at AS "createdAt",v.user_id AS "userId",v.agent_id AS "recordedBy",
+        v.action,v.data,CASE WHEN v.version<$3 THEN v.version+1 END AS "supersededBy",
+        CASE WHEN p.id IS NOT NULL THEN jsonb_build_object(
+          'proposalId',p.id,'agentId',p.agent_id,'decision',p.decision) END AS suggestion
+      FROM observation_versions v LEFT JOIN observation_proposals p
+        ON p.space_id=v.space_id AND p.observation_id=v.observation_id AND p.result_version=v.version
+      WHERE v.space_id=$1 AND v.observation_id=$2 AND v.version<=$3 AND v.data IS NOT NULL
+      ORDER BY v.version DESC LIMIT 21 OFFSET $4`,
       [c.spaceId, observationId, observation.version, offset],
     );
-    return { observation, history: rows.slice(0, 20), nextOffset: rows.length > 20 ? offset + 20 : null };
+    const uses = observation.scope === 'workspace' ? await procedureUses(db, c.spaceId, { observation: observationId }) : undefined;
+    return { observation, ...(uses && { uses }), history: rows.slice(0, 20), nextOffset: rows.length > 20 ? offset + 20 : null };
   });
 }
 

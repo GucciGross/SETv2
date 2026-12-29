@@ -11,6 +11,7 @@ import { bus } from '../lib/events.js';
 import { isCloud } from '../lib/cloud-access.js';
 import { getProvider } from '../llm/router.js';
 import { runtimeReady } from '../h5p/runtime.js';
+import { storageCapabilities } from '../files/attachments.js';
 
 type Online = (spaceId: string) => Promise<boolean>;
 
@@ -47,7 +48,7 @@ export function workspaceHealthRoutes(app: FastifyInstance, hostedOnline?: Onlin
     if (!await requireSpace(req, reply, spaceId, 'owner')) return;
 
     const cloud = isCloud();
-    const [events, studio, provider, sources, calls, relay, freeGiB] = await Promise.all([
+    const [events, studio, provider, sources, calls, relay, freeGiB, attachments] = await Promise.all([
       probe(async () => !config.redisUrl ? 'local' : await bus.ready() ? 'connected' : 'offline'),
       probe(runtimeReady),
       probe(async () => !!await getProvider(spaceId)),
@@ -69,9 +70,12 @@ export function workspaceHealthRoutes(app: FastifyInstance, hostedOnline?: Onlin
         const fs = await statfs(config.dataDir, { bigint: true });
         return freeSpaceBand(fs.bavail * fs.bsize);
       }),
+      // Reuse the upload destination check, including the persisted bucket
+      // binding. Do not contact the provider or disclose operator settings.
+      cloud ? undefined : probe(async () => (await storageCapabilities(spaceId)).provider),
     ]);
     return {
-      checkedAt: new Date().toISOString(), cloud, events, studio, provider, relay, freeGiB,
+      checkedAt: new Date().toISOString(), cloud, events, studio, provider, relay, freeGiB, attachments,
       sources: sources && { ready: sources.ready, processing: sources.processing, errors: sources.errors },
       mcp: { enabled: config.mcpEnabled, calls: calls && { total: calls.total, failed: calls.failed } },
       registration: config.registrationOpen && !previewEnabled(),

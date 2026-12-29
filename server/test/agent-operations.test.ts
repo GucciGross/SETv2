@@ -2,7 +2,24 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { allowed, reviewable } from '../src/operations/core.js';
 import { formatCard } from '../src/operations/cards.js';
-import { TOOLS } from '../src/mcp/tools.js';
+import { TOOLS, relatedTools } from '../src/mcp/tools.js';
+
+test('both transports require the underlying source and action grants', () => {
+  const claims = ['read_page', 'recall_observations', 'inspect_observation'];
+  for (const name of ['read_sop_suggestion', 'prepare_sop_update'])
+    assert.deepEqual(relatedTools(name, { evidence: {} }).reads, ['list_sops', ...claims]);
+  for (const name of ['propose_observation_correction', 'read_observation_proposal'])
+    assert.deepEqual(relatedTools(name, {}).reads, ['observation_source', ...claims]);
+  assert.deepEqual(relatedTools('sync_surface_changes', { stream: 'procedures' }).reads, ['list_sops']);
+  assert.deepEqual(relatedTools('handoff_issue', { assignee: { kind: 'agent' } }), {
+    writes: ['update_issue', 'create_handoff'], reads: ['read_issue', 'list_workspace_agents'],
+  });
+  assert.deepEqual(relatedTools('handoff_issue', { assignee: { kind: 'person' } }).reads, ['read_issue']);
+  const confirmSources = ['page', 'page', 'issue', 'activity'].map(kind => ({kind}));
+  assert.deepEqual(relatedTools('apply_canvas_patch', { patch: { confirmSources } }).reads, [
+    'read_canvas', 'preview_canvas_patch', 'list_canvas_sources', 'read_page', 'read_issue', 'h5p_list_activities',
+  ]);
+});
 
 test('exact agent policies never expand grants or turn off read-only mode', () => {
   const p = {

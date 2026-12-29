@@ -17,8 +17,11 @@ import {
 import { inspect, recall, reflect } from './read.js';
 import { caller, observationAgents, readTool, source } from './sources.js';
 import { mutate } from './write.js';
+import { proposalTools } from './proposals.js';
+import { proposalReads } from '../operations/surfaceReferences.js';
 
 export function observationReads(name: string, args: unknown) {
+  if (name === 'propose_observation_correction' || name === 'read_observation_proposal') return proposalReads;
   if (
     ![
       'observation_source',
@@ -40,6 +43,7 @@ export function observationReads(name: string, args: unknown) {
 }
 
 export const observationTools = [
+  ...proposalTools,
   resultContract(
     operation(
       'observation_source',

@@ -35,6 +35,11 @@ if (note?.id) {
   check('private note history', (await call('GET', url+'/history')).json.versions?.length===2);
   check('private note access', (await call('GET',url+'/access')).status===200);
   check('private notes separate from shared pages', (await call('GET','/pages/'+note.id)).status===404);
+  const origin = { requestId: crypto.randomUUID(), baseId: changed.baseId, title: 'Team observation', passage: 'First observation' };
+  const shared = (await call('POST', url+'/excerpts', origin)).json;
+  check('deliberate excerpt shares one passage once', !!shared.pageRevision &&
+    (await call('POST', url+'/excerpts', origin)).json.pageId === shared.pageId);
+  check('private origin retains revision', (await call('GET', url+'/excerpts')).json.excerpts?.[0]?.noteRevision === changed.baseId);
 }
 const connectUrl = '/spaces/' + team.id + '/memory-connect';
 check('reject arbitrary memory providers', (await call('POST', connectUrl, { action:'start', mode:'custom', origin:BASE })).status === 400);

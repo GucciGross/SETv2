@@ -597,6 +597,11 @@ function Notes({ user, space, access }: { user: string; space: string; access: A
             reload();
             open(id);
           }}
+          undone={ids=>{
+            show(undefined);
+            reload();
+            if (noteId && ids.includes(noteId)) pick({ trash:true });
+          }}
         />
       )}
     </>
@@ -618,6 +623,7 @@ export default function NotesView() {
       space={space.id}
       access={{
         write: can('drafts'),
+        pages: can('pages'),
         imports: can('drafts') && can('imports'),
         download: can('export'),
         files: can('files'),

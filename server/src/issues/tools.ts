@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { id, offset, operation, version } from '../operations/core.js';
 import { resultContract } from '../operations/contract.js';
-import { createFields, message, outcome, patchFields, receipt } from './model.js';
+import { assignee, createFields, message, outcome, patchFields, receipt } from './model.js';
 import { choices, detail, filters, list, mutate, options, read, summary } from './service.js';
 import { findSources, listing, sourceKind } from './sources.js';
 
@@ -65,6 +65,17 @@ export const issueTools = [
       { requestId: id, fields: createFields },
       (args, c) => mutate(c, { kind: 'created', ...args }),
       'Start an issue. Reuse the same requestId for retries. A member can assign a person or send a manual agent handoff.',
+    ),
+    receipt,
+  ),
+  resultContract(
+    operation(
+      'handoff_issue',
+      'Hand over an unassigned issue I created',
+      'write',
+      { ...edit, assignee },
+      (args, c) => mutate(c, { kind: 'handed_off', ...args }),
+      'Explicit connection grant. Assign your own never-assigned, open issue once to an active editor, owner or another eligible connection. Requires read_issue, update_issue and create_handoff. For agent targets also grant list_workspace_agents. No automatic pickup or review.',
     ),
     receipt,
   ),

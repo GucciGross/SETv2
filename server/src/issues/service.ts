@@ -6,6 +6,7 @@ import { pool, q } from '../db.js';
 import { bus } from '../lib/events.js';
 import { presentedSession } from '../auth/session.js';
 import { actor, audit, checkAgent, fail, hash, id, tx, version, type Ctx } from '../operations/core.js';
+import { requireNamedAction } from '../operations/surfaceAccess.js';
 import { handoffAgents } from '../operations/pickup.js';
 import { issueHandoff } from '../operations/work.js';
 import { recordSurfaceChange } from '../operations/surfaceEvents.js';
@@ -132,7 +133,7 @@ export async function assignedIssues(space: string, user: string) {
 export async function read(c: Ctx, issue: string, skip: number) {
   const rows = await q(
     `SELECT ${projection},i.data,i.created_at AS "createdAt",i.created_by AS "createdBy",CASE WHEN
-      (w.recipient=$3 AND ($4::uuid IS NULL OR w.agent=$4)) OR (w.sponsor=$3 AND $4 IS NULL)
+      (w.recipient=$3 AND ($4::uuid IS NULL OR w.agent=$4)) OR (w.sponsor=$3 AND ($4 IS NULL OR w.creator=$4))
       THEN w.id END AS "handoffId"
     FROM ${joins} WHERE i.space_id=$1 AND i.id=$2`,
     [c.spaceId, issue, c.userId, actor(c)?.id],
@@ -180,8 +181,11 @@ async function assign(
   next: Issue,
   previous: string | null,
   request: string,
+  version: number,
 ) {
-  if (!c.personal || actor(c)) fail('Only a member can assign work.', 403);
+  const sender = actor(c);
+  if (sender ? sender.tool !== 'handoff_issue' || !!previous : !c.personal)
+    fail('Only a member can reassign work.', 403);
   if (previous) {
     const {
       rows: [w],
@@ -211,7 +215,7 @@ async function assign(
   const [target] = await handoffAgents(c.spaceId, assignee.id, true);
   if (!target) fail('Choose a connection that can read issues, receive handoffs and submit results.', 422);
   const due = next.due ? next.due + 'T23:59:59Z' : null;
-  const handoff = await issueHandoff(db, c, issue, next.title, target.sponsor, target.id, due, request);
+  const handoff = await issueHandoff(db, c, issue, version, next.title, target.sponsor, target.id, due, request);
   return handoff.id as string;
 }
 
@@ -241,7 +245,7 @@ export async function mutate(c: Ctx, cmd: Command) {
   if (a && cmd.kind === 'decision') fail('A member must review the submitted result.', 403);
   if (cmd.kind === 'decision' && (!c.request || presentedSession(c.request)?.userId !== c.userId))
     fail('Review this issue in a personal session.', 403);
-  if (a) await checkAgent(c, a.id, a.tokenId, a.tool, false, a.apiId);
+  if (a && cmd.kind !== 'handed_off') await checkAgent(c, a.id, a.tokenId, a.tool, false, a.apiId);
   const fingerprint = hash({ cmd, agent: a?.id });
   const result = await tx(async (db) => {
     // Serialize short issue writes per workspace. This covers the whole
@@ -254,6 +258,10 @@ export async function mutate(c: Ctx, cmd: Command) {
       c.userId,
     ]);
     if (!member || member.role !== c.role || member.role === 'viewer') fail('Editor access required.', 403);
+    if (cmd.kind === 'handed_off') {
+      const reads = cmd.assignee.kind === 'agent' ? ['read_issue', 'list_workspace_agents'] : ['read_issue'];
+      await requireNamedAction(db, c, a, 'handoff_issue', reads, ['update_issue', 'create_handoff']);
+    }
     const {
       rows: [prior],
     } = await db.query(
@@ -299,7 +307,8 @@ export async function mutate(c: Ctx, cmd: Command) {
       }
     }
     const action: Event['action'] =
-      cmd.kind === 'decision' ? (cmd.decision === 'accept' ? 'accepted' : 'rejected') : cmd.kind;
+      cmd.kind === 'decision' ? (cmd.decision === 'accept' ? 'accepted' : 'rejected') :
+        cmd.kind === 'handed_off' ? 'edited' : cmd.kind;
     let next: Issue = live;
     let message = '';
     if (cmd.kind === 'created' || cmd.kind === 'edited') {
@@ -308,6 +317,20 @@ export async function mutate(c: Ctx, cmd: Command) {
         fail('Create the issue before recording an outcome.', 400);
       next = revise(original, live, fields, !!a);
       if (fields.sources || next.state === 'done') await checkSources(db, c, next.sources);
+    } else if (cmd.kind === 'handed_off') {
+      if (!a || (cmd.assignee.kind === 'agent' && cmd.assignee.id === a.id))
+        fail('Choose another connection or an editor.', 403);
+      if (live.assignee || previous || live.outcome || !['backlog','active'].includes(live.state))
+        fail('Choose an open, unassigned issue. A member must review any reassignment.');
+      const origin = await db.query(
+        `SELECT 1 FROM issue_log l WHERE l.space_id=$1 AND l.issue_id=$2 AND l.version=1
+           AND l.user_id=$3 AND l.agent_id=$4 AND NOT EXISTS(
+             SELECT 1 FROM issue_log h WHERE h.space_id=l.space_id AND h.issue_id=l.issue_id
+               AND h.snapshot->'assignee'->>'id' IS NOT NULL)`, [c.spaceId,issue,c.userId,a.id],
+      );
+      if (!origin.rowCount) fail('Only hand over issues this connection created and nobody has assigned.', 403);
+      await checkSources(db,c,live.sources);
+      next = { ...live, assignee: cmd.assignee };
     } else if (cmd.kind === 'commented') {
       message = cmd.message;
     } else if (cmd.kind === 'submitted') {
@@ -353,8 +376,8 @@ export async function mutate(c: Ctx, cmd: Command) {
         const reopened = await db.query(
           `UPDATE agent_work SET state='pending',version=version+1,updated_at=now()
            WHERE space_id=$1 AND id=$2 AND agent=$3 AND state='completed' AND kind='handoff'
-             AND creator IS NULL AND pickup_id IS NULL AND NOT background_run AND picked_at IS NULL`,
-          [c.spaceId, previous, live.outcome.agentId],
+             AND (creator IS NULL OR detail#>>'{issue,id}'=$4) AND pickup_id IS NULL AND NOT background_run AND picked_at IS NULL`,
+          [c.spaceId, previous, live.outcome.agentId, issue],
         );
         if (reopened.rowCount)
           await audit(
@@ -383,7 +406,7 @@ export async function mutate(c: Ctx, cmd: Command) {
       await dependencies(db, c.spaceId, issue, next.blockers, next.state === 'done' || next.state === 'review');
     const handoff = isDeepStrictEqual(next.assignee, live.assignee)
       ? previous
-      : await assign(db, c, issue, next, previous, cmd.requestId);
+      : await assign(db, c, issue, next, previous, cmd.requestId, number);
     if (cmd.kind === 'created')
       await db.query(
         `INSERT INTO workspace_issues(space_id,id,created_by,data,handoff_id)

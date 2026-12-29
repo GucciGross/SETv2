@@ -4,6 +4,7 @@ import { checkAgent, fail, hash, tx, type Ctx } from '../operations/core.js';
 import { recordSurfaceChange } from '../operations/surfaceEvents.js';
 import { caller, observationAgents, source } from './sources.js';
 import { record, type Claim, type Command } from './model.js';
+import { closeSuggestions } from './resolution.js';
 
 type Head = {
   id: string;
@@ -73,6 +74,8 @@ async function target(db: PoolClient, c: Ctx, cmd: Command) {
 
 export async function mutate(c: Ctx, cmd: Command) {
   const a = caller(c);
+  const proposalId = cmd.action === 'corrected' ? cmd.proposalId : undefined;
+  if (a && proposalId) fail('Only the author or a workspace owner can accept a suggestion.', 403);
   if (a) await checkAgent(c, a.id, a.tokenId, a.tool, false, a.apiId);
   const fingerprint = hash([a?.id, cmd]);
   const saved = await tx(async (db) => {
@@ -100,6 +103,7 @@ export async function mutate(c: Ctx, cmd: Command) {
       return { receipt, audience: null };
     }
     const owner = await target(db, c, cmd);
+    if (proposalId && owner.scope !== 'workspace') fail('Choose a shared memory.', 422);
     let data: Claim | null = null;
     if (cmd.action !== 'forgotten') {
       const page = await source(c, cmd.sourceKind, owner.source_id, db, owner.agent_id ?? undefined);
@@ -167,6 +171,8 @@ export async function mutate(c: Ctx, cmd: Command) {
       RETURNING observation_id AS "observationId",version,event_id AS "eventId",request_id AS "requestId",action`,
       [c.spaceId, id, owner.version, c.userId, a?.id, cmd.requestId, fingerprint, cmd.action, data],
     );
+    if (owner.previous && owner.scope === 'workspace')
+      await closeSuggestions(db, c, receipt.observationId, owner.version, cmd.requestId, owner.previous, data, proposalId);
     await recordSurfaceChange(
       db,
       c.spaceId,

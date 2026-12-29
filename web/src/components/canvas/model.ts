@@ -12,9 +12,29 @@ export type Item = Box & { id: string; groupId?:string; resource?:Resource } & (
   | { kind: 'rectangle' | 'ellipse'; color: string }
 );
 export type Edge = { source: string; target: string };
+// Clip the center line at both outlines. The same geometry is used for the
+// live board and illustrations so connectors never strike through labels.
+export function connector(a: Item, b: Item) {
+  const x = a.x + a.width / 2, y = a.y + a.height / 2;
+  const dx = b.x + b.width / 2 - x, dy = b.y + b.height / 2 - y;
+  const length = Math.hypot(dx,dy);
+  if (!length) return null;
+  function reach(item: Item) {
+    const u = Math.abs(2 * dx / item.width), v = Math.abs(2 * dy / item.height);
+    return 1 / (item.kind === 'ellipse' ? Math.hypot(u,v) : Math.max(u,v));
+  }
+  const start = reach(a), end = reach(b), gap = 1 - start - end;
+  if (gap <= 0) return null;
+  const pad = Math.min(4 / length,gap / 5);
+  return {
+    x1: x + (start + pad) * dx, y1: y + (start + pad) * dy,
+    x2: x + (1 - end - pad) * dx, y2: y + (1 - end - pad) * dy,
+  };
+}
 export type Board = { format: 1; objects: Item[]; frames: Frame[]; links: Edge[] };
 export type Snapshot = { version: number; board: Board };
-export type Page = { id: string; title: string; icon: string | null };
+export type Page = { id: string; title: string; icon: string | null; editionUrl?: string | null };
+export const pageUrl = (space: string, page: Page) => page.editionUrl ?? `/app/space/${space}/page/${page.id}`;
 export type Graph = { nodes: Page[]; edges: Edge[] };
 export type View = Point & { k: number };
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, Math.round(n)));
@@ -80,6 +100,16 @@ export function bounds(boxes: Box[]): Box {
 export function fit(box: Box, w: number, h: number, pad = 40, max = 1.25): View {
   const k = Math.max(.001, Math.min(max, (w - 2 * pad) / box.width, (h - 2 * pad) / box.height));
   return { k, x: (w - box.width * k) / 2 - box.x * k, y: (h - box.height * k) / 2 - box.y * k };
+}
+
+// Follow a link in context when the whole frame is readable. On a small
+// viewport, prioritize the selected card. Fit selection always stays precise.
+export function linkedView(item: Box, frames: Frame[], width: number, height: number): View {
+  const frame = frames.map(frameBox).filter(f => f.x <= item.x && f.y <= item.y &&
+    f.x + f.width >= item.x + item.width && f.y + f.height >= item.y + item.height)
+    .sort((a, b) => a.width - b.width)[0];
+  const scene = frame && fit(frame, width, height);
+  return scene && scene.k >= 0.95 ? scene : fit(item, width, height);
 }
 
 export function zoom(view: View, pivot: Point, factor: number): View {

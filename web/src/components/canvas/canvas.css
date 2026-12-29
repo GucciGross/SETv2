@@ -88,6 +88,9 @@
 .canvas-inspector > * { flex-shrink: 0; }
 .canvas-inspector .set-input { display: block; margin-top: 5px; min-width: 0; }
 .canvas-inspector .set-btn-ghost { min-width: 36px; }
+.canvas-source { min-width: 0; font-size: .8125rem; line-height: 1.5; overflow-wrap: anywhere; }
+.canvas-source summary { cursor: pointer; min-height: 44px; padding-block: 11px; }
+.canvas-source :is(p, a) { display: block; margin-bottom: 8px; }
 .canvas-paper, .canvas-stage { background-color: #fffdf8; color: #223850; }
 .canvas-stage { background-image: radial-gradient(#d5d6d1 1px, transparent 1px); background-size: 22px 22px; }
 .canvas-stage:focus-visible { outline: 2px solid #2d69c3; outline-offset: -2px; }

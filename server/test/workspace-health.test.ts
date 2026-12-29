@@ -33,6 +33,7 @@ test('health requires a direct owner session and isolates probes without disclos
     if (sql.includes('FROM mcp_calls')) return { rows: [{ total: 4, failed: 1, name: 'private' }] };
     if (sql.includes('FROM providers')) return { rows: [] };
     if (sql.includes('FROM relay_settings')) return { rows: [{ route: 'private' }] };
+    if (sql.includes('FROM attachment_stores')) return { rows: partial ? [{ destination: 'private' }] : [] };
     throw Error('Unexpected query');
   }) as any);
   workspaceHealthRoutes(app, async id => { relay++; assert.equal(id, space); return !partial; });
@@ -49,10 +50,12 @@ test('health requires a direct owner session and isolates probes without disclos
   assert.equal(first.json().sources, null);
   assert.equal(first.json().relay, 'offline');
   assert.equal(first.json().provider, false);
+  assert.equal(first.json().attachments, null);
   assert.deepEqual(first.json().mcp.calls, { total: 4, failed: 1 });
   partial = false;
   const second = await app.inject({ url, headers });
   assert.equal(second.json().relay, 'online');
+  assert.equal(second.json().attachments, 'local');
   assert.deepEqual(second.json().sources, { ready: 5, processing: 0, errors: 2 });
   assert.equal(relay, 2);
   for (const response of [first, second]) {

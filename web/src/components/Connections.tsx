@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { lessonUrl } from '../lib/learningCalendar';
 import { useApp } from '../stores/app';
+import ProcedureUses, { type Uses } from './ProcedureUses';
 
 type Reference = {
   kind: 'issue' | 'canvas' | 'memory' | 'illustration';
@@ -24,6 +25,7 @@ type Reference = {
 };
 export type Connections = { references: Reference[]; more: boolean };
 export type Trail = {
+  uses?: Uses;
   editionUrl: string | null;
   workingCopy: boolean;
   superseded: boolean;
@@ -49,6 +51,7 @@ export function SourceTrail({
   const link = 'flex gap-2 py-2 min-h-11 items-center text-sm hover:underline [overflow-wrap:anywhere]';
   return (
     <>
+      <ProcedureUses space={space} uses={trail.uses}/>
       {graph && superseded && <p className="text-sm text-set-warn">This page has been superseded.</p>}
       {graph && !superseded && editionUrl && (
         <Link to={editionUrl} className={link}>

@@ -3,13 +3,17 @@ import { z } from 'zod';
 import { id, operation, version } from '../operations/core.js';
 import { resultContract } from '../operations/contract.js';
 import { application, applied, canvasWrite, proposal, previewResult, canvasSchema } from './model.js';
-import { readCanvas, saveCanvas, historical, versions, preview, apply } from './service.js';
+import { readCanvas, saveCanvas, historical, versions, preview, apply, canvasSources } from './service.js';
+import { inspected, lookup } from './sources.js';
 
 const entries = z.strictObject({
   versions:z.array(z.strictObject({version,createdAt:z.string(),author:z.string().nullable(),agentId:id.nullable(),count:z.number()})),
   nextBefore:z.number().nullable(),
 });
 export const CANVAS_TOOLS = [
+  resultContract(operation('list_canvas_sources','Check links on a canvas version','read',lookup.shape,
+    (f,c)=>canvasSources(c,f),
+    'Read recorded revisions and current targets of one kind on a saved version. Requires read_canvas and read_page, read_issue or h5p_list_activities. Unrecorded links predate tracking. Confirm a newer revision explicitly through a previewed patch.'),inspected),
   resultContract(operation('list_canvas_versions','List saved canvas versions','read',{
     before:z.number().int().positive().max(2147483647).default(2147483647),
   },({before},c)=>versions(c,before),'Requires read_canvas. Follow nextBefore to read older versions.'),entries),

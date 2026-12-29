@@ -26,6 +26,7 @@ import { useOperation } from '../../lib/operation';
 import { uuid } from '../../lib/utils';
 import type { Card, Detail, SourceList } from '../../work/model';
 import { SurfaceSidebar } from '../SurfaceSwitch';
+import { useLinkedTarget } from './SourceTrail';
 import { label, type Board, type Item, type Page, type Resource } from './model';
 import { align, grouped, withItems } from './drawing';
 
@@ -218,14 +219,15 @@ export function MultiInspector({
   );
 }
 
-export function OpenResource({ space, resource }: { space: string; resource: Resource }) {
+export function OpenResource({ space, objectId, resource }: { space: string; objectId:string; resource: Resource }) {
   const { id, kind } = resource;
-  const issue = useOperation<Detail>(space, kind === 'issue' ? 'read_issue' : null, { issueId: id });
-  const target = useOperation<SourceList>(space, kind !== 'issue' ? 'find_issue_sources' : null, {
+  const checked = useLinkedTarget(objectId,resource);
+  const issue = useOperation<Detail>(space, !checked && kind === 'issue' ? 'read_issue' : null, { issueId: id });
+  const target = useOperation<SourceList>(space, !checked && kind !== 'issue' ? 'find_issue_sources' : null, {
     sourceId: id,
     kind,
   });
-  const source = target.data?.sources[0];
+  const source = checked ? checked.latest : target.data?.sources[0];
   const url = issue.data ? '/app/space/' + space + '/work/' + id : source?.url;
   if (issue.loading || target.loading) return <span role="status">Opening link…</span>;
   return url ? (
@@ -338,7 +340,7 @@ export function ResourcePicker({
   const [open, toggle] = useState(false);
   return item.resource ? (
     <div className="flex items-center min-w-0 gap-2 justify-between">
-      <OpenResource space={space} resource={item.resource} />
+      <OpenResource space={space} objectId={item.id} resource={item.resource} />
       <button
         className="set-btn-ghost"
         aria-label="Remove link"

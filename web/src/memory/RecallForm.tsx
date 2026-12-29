@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import Passage from '../components/Passage';
 import { ArrowLeft, ChevronRight, FileText, LockKeyhole } from 'lucide-react';
 import { Sheet } from '../components/WorkspaceSheet';
 import { useApiResource } from '../lib/useApiResource';
@@ -119,86 +120,6 @@ function Sources({ space, choose }: { space: string; choose: (s: Source) => void
   );
 }
 
-function Passage({ doc, value, change }: { doc: Evidence; value: string; change: (s: string) => void }) {
-  const [open, expand] = useState(!value);
-  const [range, pick] = useState('');
-  const paragraphs = doc.markdown
-    .split(/\n\s*\n/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-  const current = !!value && doc.markdown.includes(value);
-  return (
-    <div className="memory-evidence">
-      <div className="flex items-center justify-between gap-2">
-        <strong>{doc.title || 'Untitled'}</strong>
-        <button
-          type="button"
-          className="set-btn-ghost shrink-0"
-          onClick={() => expand(!open)}
-          aria-expanded={open}
-        >
-          {open ? 'Close source' : 'Change passage'}
-        </button>
-      </div>
-      {doc.releaseId && <p className="text-sm text-set-dim">Approved edition · {doc.releaseId.slice(0, 8)}</p>}
-      {value && <blockquote>{value}</blockquote>}
-      {!!value && !current && <p role="alert">The source changed. Choose a current passage.</p>}
-      {open && (
-        <>
-          {!paragraphs.length ? (
-            <p>No text in this source. Choose a different one.</p>
-          ) : (
-            <>
-              <label>
-                Select a passage
-                <textarea
-                  readOnly
-                  rows={5}
-                  value={doc.markdown}
-                  className="set-input"
-                  onSelect={(e) => {
-                    const el = e.currentTarget;
-                    pick(el.value.slice(el.selectionStart, el.selectionEnd).trim());
-                  }}
-                />
-              </label>
-              <div className="flex gap-2 flex-wrap items-center">
-                <button
-                  type="button"
-                  className="set-btn"
-                  disabled={!range || range.length > 1600}
-                  onClick={() => {
-                    change(range);
-                    expand(false);
-                  }}
-                >
-                  Use selection
-                </button>
-                {range.length > 1600 ? (
-                  <span>Choose up to 1,600 characters.</span>
-                ) : (
-                  paragraphs[0].length <= 1600 && (
-                    <button
-                      type="button"
-                      className="set-btn-ghost"
-                      onClick={() => {
-                        change(paragraphs[0]);
-                        expand(false);
-                      }}
-                    >
-                      Use first paragraph
-                    </button>
-                  )
-                )}
-              </div>
-            </>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
 function Capture({ space, editing, done, doc, back, close }: Props & { doc: Evidence; back: () => void }) {
   const prior = editing?.data;
   const [scope, share] = useState<Scope>(editing?.scope ?? 'personal');
@@ -315,6 +236,7 @@ function Capture({ space, editing, done, doc, back, close }: Props & { doc: Evid
             <label>
               Who can use this
               <select
+                aria-describedby={scope === 'workspace' ? 'memory-workspace-access' : undefined}
                 className="set-input"
                 value={scope}
                 onChange={(e) => {
@@ -324,11 +246,16 @@ function Capture({ space, editing, done, doc, back, close }: Props & { doc: Evid
               >
                 <option value="personal">Only me</option>
                 {doc.sourceKind === 'page' && (
-                  <option value="workspace">Workspace members and authorized agents</option>
+                  <option value="workspace">Workspace</option>
                 )}
                 <option value="agent">Me and one connected agent</option>
               </select>
             </label>
+          )}
+          {!editing && scope === 'workspace' && (
+            <p id="memory-workspace-access" className="text-sm text-set-dim">
+              Workspace members and agents with access to both pages and memory can read this.
+            </p>
           )}
           {!editing &&
             scope === 'agent' &&

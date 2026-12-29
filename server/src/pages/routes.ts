@@ -1,5 +1,6 @@
 import { assertEdit } from '../spaces/resource-rules.js';
 import { human } from '../mcp/personal.js';
+import { recordExcerpt, type Origin } from '../notes/excerpts.js';
 import { hasRichLesson } from '../learning/trainingSchema.js';
 import type { FastifyInstance } from 'fastify';
 import type { PoolClient } from 'pg';
@@ -138,7 +139,8 @@ export async function relinkSpace(spaceId: string) {
 
 export async function createPage(body: {
   spaceId: string; title: string; markdown: string; parentId?: string | null; icon?: string; isDaily?: boolean; requestId?: string;
-}, userId: string) {
+}, userId: string, origin?: Origin) {
+  if (origin && !body.requestId) conflict('A request ID is required to share an excerpt.', 400);
   const { title, markdown } = body;
   const statement = `INSERT INTO pages (space_id, parent_id, title, icon, markdown, content, is_daily, daily_date, created_by)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${pageFields}`;
@@ -155,7 +157,8 @@ export async function createPage(body: {
     ];
   let repeated = false;
   const page = body.requestId ? await writeTransaction(async db => {
-    const prior = await prepareWrite(db, body.spaceId, userId, 'page', null, body);
+    const input = origin ? { ...body, origin } : body;
+    const prior = await prepareWrite(db, body.spaceId, userId, 'page', null, input);
     if (prior) {
       const { rows: [previous] } = await db.query(`SELECT ${pageFields} FROM pages WHERE id=$1 AND space_id=$2
         AND deleted_at IS NULL AND history_id=$3`, [prior.resource_id, body.spaceId, prior.id]);
@@ -164,6 +167,7 @@ export async function createPage(body: {
       return previous;
     }
     const { rows: [created] } = await db.query(statement, values);
+    if (origin) await recordExcerpt(db, { spaceId: body.spaceId, userId }, origin, created);
     await syncLinks(created.id, body.spaceId, markdown, async (sql,args) => (await db.query(sql,args)).rows);
     return created;
   }) : await one<any>(statement, values);
@@ -541,7 +545,12 @@ export async function pageRoutes(app: FastifyInstance) {
   app.get('/spaces/:spaceId/graph', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId))) return;
-    const nodes = await q(
+    const guidance = (req.query as { guidance?: string }).guidance === '1';
+    const nodes = guidance ? await q(
+      `SELECT id,title,icon,edition_url AS "editionUrl" FROM guidance_pages
+       WHERE space_id=$1 AND NOT is_template AND NOT superseded AND (release_id IS NULL OR edition_url IS NOT NULL)`,
+      [spaceId]
+    ) : await q(
       `SELECT id, title, icon, is_daily, updated_at, created_at FROM pages WHERE space_id = $1 AND deleted_at IS NULL AND is_template = false`,
       [spaceId]
     );
@@ -554,6 +563,10 @@ export async function pageRoutes(app: FastifyInstance) {
          AND t.deleted_at IS NULL AND t.is_template = false`,
       [spaceId]
     );
+    if (guidance) {
+      const visible = new Set(nodes.map(n => n.id));
+      return { nodes, edges: edges.filter(e => visible.has(e.source) && visible.has(e.target)) };
+    }
     return { nodes, edges };
   });
 

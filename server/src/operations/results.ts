@@ -18,7 +18,7 @@ const lookup = z.object({ tool: z.literal('get_agent_inbox'), arguments: z.objec
 }) });
 const permissions = z.union([
   z.object({ role: text, transport: z.literal('rest'), personal: flag }),
-  z.object({ ...installation, scopes: z.array(text), tools: z.array(text).nullable() }),
+  z.object({ ...installation, workspaceId: id, scopes: z.array(text), tools: z.array(text).nullable() }),
   z.object({ ...installation, scope: text, workspaceId: id, canReceiveHandoffs: flag, canEditPages: flag,
     pickupMode: text.nullable(), pickupEnabled: flag, nextAssignment: lookup.optional(),
     assignmentUrl: text.optional(), pickupSetupUrl: text.optional(), autoPickup: lookup.optional(),
@@ -89,6 +89,7 @@ export const knowledgeResults: Record<string, z.ZodTypeAny> = {
   get_handoff_history: z.object({
     work: work.extend({ created_at: timestamp, pickedAt: timestamp.nullable(), sourcesCurrent: flag.optional(),
       detail: z.object({ instructions: text.optional(), sources: documents.optional(),
+          issue: z.object({ id, version: z.number().int().positive() }).optional(),
         deliverables: documents.optional() }).passthrough() }),
     events: z.array(z.object({ id: text, user_id: id, agent: id.nullable(), action: text,
       note: text.nullable(), created_at: timestamp })),

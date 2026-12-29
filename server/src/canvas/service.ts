@@ -13,6 +13,7 @@ import { bus } from '../lib/events.js';
 import { getRole } from '../lib/http.js';
 import { getSurfaces } from '../surfaces.js';
 import { recordActivity } from '../team/activity.js';
+import { inspectLinks, lookup, planLinks, recordLinks, type Updates } from './sources.js';
 
 export { CanvasError };
 type Actor = { spaceId:string; userId:string; interactive?:boolean };
@@ -69,6 +70,19 @@ export async function historical(a:Actor,version:number):Promise<Canvas> {
   return result;
 }
 
+export async function canvasSources(a:Actor, input:z.output<typeof lookup>) {
+  const {board}=await historical(a,input.version);
+  return tx(db=>inspectLinks(db,a.spaceId,input,board));
+}
+
+function edits(current:Canvas,board:Board,update:Updates) {
+  const delta=changes(current.board,board);
+  for (const id of new Set(update.reviewed)) delta.push({id,action:'edited',fields:['source']});
+  return delta;
+}
+
+const sourceDigest=(update:Updates)=>hash(update.open.map(r=>JSON.stringify(r)).sort());
+
 async function head(db:PoolClient,a:Actor,write:boolean):Promise<Canvas> {
   if (write) await db.query("SELECT pg_advisory_xact_lock(hashtextextended('canvas:'||$1,0))",[a.spaceId]);
   const {rows:[row]}=await db.query(`SELECT w.version,w.board FROM memberships m
@@ -84,18 +98,21 @@ async function plan(db:PoolClient,a:Actor,p:Plan,current:Canvas) {
   if(!base) throw new CanvasError(409,'The base version is unavailable. Read the latest canvas.');
   const board=reconcile(base,propose(base,p.patch),current.board);
   await checkReferences(db,a.spaceId,board);
-  return {version:current.version,board,changes:changes(current.board,board)};
+  const update=await planLinks(db,a.spaceId,current,board,p.patch.confirmSources,p.version);
+  return {version:current.version,board,changes:edits(current,board,update),update};
 }
 
 export async function preview(a:Actor,p:Plan) {
   await authorize(a,true);
-  const result=await tx(async db=>plan(db,a,p,await head(db,a,false)));
-  return {...result,preview:sealSecret('canvas-preview',signature(a,p),{expires:Date.now()+15*60_000})};
+  const {update,...result}=await tx(async db=>plan(db,a,p,await head(db,a,false)));
+  return {...result,preview:sealSecret('canvas-preview',signature(a,p),{
+    expires:Date.now()+15*60_000, sources:sourceDigest(update),
+  })};
 }
 
-async function commit(db:PoolClient,a:Actor,current:Canvas,board:Board,requestId?:string,fingerprint?:string) {
+async function commit(db:PoolClient,a:Actor,current:Canvas,board:Board,update:Updates,requestId?:string,fingerprint?:string) {
   const version=current.version+1;
-  const delta=changes(current.board,board);
+  const delta=edits(current,board,update);
   const values=[a.spaceId,version,board,a.userId];
   await db.query(`INSERT INTO workspace_canvases (space_id,version,board,updated_by)
     VALUES ($1,$2,$3,$4) ON CONFLICT (space_id) DO UPDATE
@@ -104,6 +121,7 @@ async function commit(db:PoolClient,a:Actor,current:Canvas,board:Board,requestId
     (space_id,version,board,user_id,agent_id,changes,request_id,fingerprint)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING event_id AS "eventId"`,
     [...values,installation(a),JSON.stringify(delta),requestId,fingerprint]);
+  await recordLinks(db,a.spaceId,version,update);
   await recordSurfaceChange(db,a.spaceId,'canvas',a.spaceId,installation(a),version===1?'create':'edit',event.eventId);
   return {version,changes:delta,eventId:event.eventId};
 }
@@ -123,13 +141,15 @@ export async function apply(a:Actor,input:z.output<typeof application>) {
       if(prior.fingerprint!==fingerprint) throw new CanvasError(409,'Choose a new request ID for a different edit.');
       return {receipt:{version:prior.version,changes:prior.changes,eventId:prior.eventId},fresh:false};
     }
+    let token:{expires:number;sources:string};
     try {
-      const token=openSecret('canvas-preview',fingerprint,input.preview) as {expires:number};
+      token=openSecret('canvas-preview',fingerprint,input.preview) as typeof token;
       if(!(token.expires>Date.now())) throw new Error();
     } catch { throw new CanvasError(409,'Preview this exact patch again before saving.'); }
-    const {board,changes}=await plan(db,a,input,current);
+    const {board,changes,update}=await plan(db,a,input,current);
+    if(token.sources!==sourceDigest(update)) throw new CanvasError(409,'A linked source changed. Preview the current sources again.');
     if(!changes.length) throw new CanvasError(409,'The canvas already matches these changes. Read the latest version.');
-    return {receipt:await commit(db,a,current,board,input.requestId,fingerprint),fresh:true};
+    return {receipt:await commit(db,a,current,board,update,input.requestId,fingerprint),fresh:true};
   });
   if(result.fresh) announce(a,result.receipt.version);
   return result.receipt;
@@ -154,7 +174,8 @@ export async function saveCanvas(a:Actor,input:unknown) {
       throw new CanvasError(409,'The workspace canvas changed. Review the latest version before saving.');
     }
     await checkReferences(db,a.spaceId,board);
-    return {fresh:true,version:(await commit(db,a,current,board)).version};
+    const update=await planLinks(db,a.spaceId,current,board);
+    return {fresh:true,version:(await commit(db,a,current,board,update)).version};
   });
   if(result.fresh) announce(a,result.version);
   return {version:result.version};

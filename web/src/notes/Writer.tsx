@@ -26,6 +26,7 @@ import { useApp } from '../stores/app';
 import { confirmDialog } from '../components/Confirm';
 import Editor from '../components/Editor';
 import { AgentAccess, ExportNotes, History, Organize, Sheet } from './Actions';
+import { SourcePages, ShareExcerpt } from './ShareExcerpt';
 import {
   indexNotes,
   missingNote,
@@ -39,7 +40,7 @@ import {
 import { Follow, LinkPicker, sharedLabel, sharedTarget } from './Links';
 import { useNoteSave } from './useNoteSave';
 
-type Panel = 'options' | 'history' | 'organize' | 'access' | 'links' | 'pages' | 'follow';
+type Panel = 'options' | 'history' | 'organize' | 'access' | 'links' | 'pages' | 'follow' | 'excerpt';
 interface Props {
   user: string;
   space: string;
@@ -521,6 +522,11 @@ export default function Writer({
                     <BookMarked size={17} /> Save to memory
                   </button>
                 )}
+                {writable && access.pages && note.markdown.trim() && (
+                  <button disabled={pending || newer} onClick={() => show('excerpt')}>
+                    <ArrowUpRight size={17}/> Share a passage
+                  </button>
+                )}
                 <button onClick={more}>
                   <Link2 size={17} /> Links and backlinks
                 </button>
@@ -594,6 +600,8 @@ export default function Writer({
           }}
         />
       )}
+      {panel === 'excerpt' && writable && access.pages &&
+        <ShareExcerpt space={space} user={user} note={note} close={close}/>}
       {panel === 'links' && (
         <Sheet title={target ? 'Open linked note' : 'Links and backlinks'} close={close}>
           <div className="note-options">
@@ -674,6 +682,7 @@ export default function Writer({
                     ))}
                   </>
                 )}
+                {note.id && <SourcePages space={space} note={note}/>}
                 <h3>Backlinks</h3>
                 {!backlinks.length && <p>No other notes link here.</p>}
                 {backlinks.map((n) => (

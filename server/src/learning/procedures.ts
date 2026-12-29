@@ -29,6 +29,8 @@ import { freezeLessons, needsEditor, type LessonPage } from './lessonContent.js'
 import { compareProcedure, mapImpact } from './procedureImpact.js';
 import { recallSchema } from './practice.js';
 import { publishStudy, studyFormats, studyMaterials } from './procedureStudy.js';
+import { evidenceForReview, validateSuggestion } from './sopEvidence.js';
+import { recordSurfaceChange } from '../operations/surfaceEvents.js';
 
 const uuid = z.string().uuid().toLowerCase();
 const ids = (limit: number) =>
@@ -229,14 +231,9 @@ async function proposedEdition(db: PoolClient, c: Context, s: Source, plan: Plan
 }
 
 async function preview(db: PoolClient, c: Context, s: Source, plan: Plan) {
-  if (plan.suggestionId) {
-    const selected = await db.query(`SELECT 1 FROM sop_suggestions x
-      JOIN pages p ON p.id=x.page_id AND p.history_id=x.history_id AND p.space_id=x.space_id
-      WHERE x.id=$1 AND x.space_id=$2 AND x.path_id=$3 AND x.release_id=$4
-      AND (x.author=$5 OR $6) AND x.dismissed_at IS NULL AND x.page_id=ANY($7::uuid[])`,
-      [plan.suggestionId, c.spaceId, c.pathId, s.head?.release_id, c.userId, c.owner, s.ids]);
-    if (plan.restoreEditionId || !selected.rowCount) throw stale();
-  }
+  if (plan.suggestionId && plan.restoreEditionId) throw stale();
+  const evidence = plan.suggestionId
+    ? await validateSuggestion(db, c, plan.suggestionId, s.head?.release_id, s.ids) : undefined;
   const { pages, path, previous, members, head, latest } = s;
   validateAudience(plan.assignees, members);
   const { edits, candidate } = await proposedEdition(db, c, s, plan);
@@ -283,6 +280,7 @@ async function preview(db: PoolClient, c: Context, s: Source, plan: Plan) {
     { withdrawn, sameEdition: head?.edition_digest === candidate.digest },
   );
   if (plan.excludeIds.some((id) => !materials.some((m) => m.id === id && !m.required))) throw stale();
+  const withdrawsEvidence = !!evidence && materials.some(m => m.kind === 'page' && m.id === evidence.sourceId && !plan.excludeIds.includes(m.id));
   const digest = hash([
     c.spaceId,
     c.pathId,
@@ -297,6 +295,7 @@ async function preview(db: PoolClient, c: Context, s: Source, plan: Plan) {
     conflicts,
     study,
     plan,
+    ...(evidence ? [evidence.observationId, evidence.version, evidence.sourceRevision] : []),
   ]);
   const changes =
     lessons.length === 1 ? [...lessons[0].changes] : [`Review all ${lessons.length} lessons in order.`];
@@ -321,6 +320,7 @@ async function preview(db: PoolClient, c: Context, s: Source, plan: Plan) {
     edits,
     review: {
       digest,
+      ...(withdrawsEvidence && { withdrawsEvidence }),
       before: combined(lessons.map((l) => ({ title: l.title, markdown: l.before }))),
       materials,
       dependencies,
@@ -400,6 +400,12 @@ async function activate(
     AS x(kind text,id uuid,revision text,reason text)`,
     [release.id, JSON.stringify(materials), plan.excludeIds],
   );
+  if (plan.suggestionId) {
+    const linked = await db.query(`UPDATE sop_suggestions SET accepted_release_id=$4
+      WHERE space_id=$1 AND path_id=$2 AND id=$3 AND accepted_release_id IS NULL AND dismissed_at IS NULL`,
+      [spaceId, pathId, plan.suggestionId, release.id]);
+    if (!linked.rowCount) throw stale();
+  }
   await db.query(
     `INSERT INTO procedure_heads(space_id,page_id,path_id,release_id) VALUES($1,$2,$3,$4)
     ON CONFLICT (page_id) DO UPDATE SET release_id=excluded.release_id`,
@@ -451,6 +457,7 @@ async function activate(
     userId,
     { pathId, releaseId: release.id, editionId: edition.id },
   ]);
+  await recordSurfaceChange(db, spaceId, 'procedure', release.id, undefined, 'create', release.id);
   return release;
 }
 
@@ -473,12 +480,14 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
     const activities = review.materials
       .filter(m => m.kind === 'activity' && !plan.excludeIds.includes(m.id))
       .map(m => m.id);
-    return { ...review, connections: await connections(db, c.spaceId, s.pages.map(p => p.id), activities) };
+    const evidence = plan.suggestionId && await evidenceForReview(db, c, { suggestion: plan.suggestionId });
+    return { ...review, ...(evidence && { evidence }),
+      connections: await connections(db, c.spaceId, s.pages.map(p => p.id), activities) };
   }
   if (action === 'dismiss') {
     const { suggestionId } = z.object({ suggestionId: uuid }).strict().parse(body);
     const result = await db.query(`UPDATE sop_suggestions SET dismissed_at=coalesce(dismissed_at,now())
-      WHERE id=$1 AND path_id=$2 AND space_id=$3 AND (author=$4 OR $5)
+      WHERE id=$1 AND path_id=$2 AND space_id=$3 AND (author=$4 OR $5) AND accepted_release_id IS NULL
       AND NOT EXISTS (SELECT 1 FROM procedure_proposals pp WHERE pp.path_id=$2 AND pp.decided_at IS NULL
         AND pp.plan->>'suggestionId'=$1::text)`, [suggestionId, c.pathId, c.spaceId, c.userId, c.owner]);
     if (!result.rowCount) throw stale();
@@ -504,11 +513,18 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
     const lessons = s.ids.map(sourceLesson);
     const suggestions = head && !pending ? (await db.query(`SELECT x.id,x.page_id AS "pageId",x.reason,x.markdown,
         p.title,p.history_id<>x.history_id AS stale,u.name AS author,x.agent_id IS NOT NULL AS "fromAgent",
-        x.created_at AS "createdAt",src.id AS "sourceId",src.notebook_id AS "notebookId"
+        x.created_at AS "createdAt",src.id AS "sourceId",src.notebook_id AS "notebookId",x.observation_id
       FROM sop_suggestions x JOIN pages p ON p.id=x.page_id AND p.space_id=x.space_id
       JOIN users u ON u.id=x.author LEFT JOIN sources src ON src.id=x.source_id
       WHERE x.space_id=$1 AND x.path_id=$2 AND x.release_id=$3 AND x.dismissed_at IS NULL AND (x.author=$4 OR $5)
       ORDER BY x.created_at DESC,x.id LIMIT 10`, [c.spaceId, c.pathId, head.release_id, c.userId, c.owner])).rows : [];
+    for (const item of suggestions) {
+      if (item.observation_id) {
+        item.evidence = await evidenceForReview(db, c, { suggestion: item.id });
+        item.stale ||= item.evidence?.status !== 'current';
+      }
+      delete item.observation_id;
+    }
     return {
       ...(suggestions.length && { suggestions }),
       source: {
@@ -526,6 +542,7 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
             markdown: head.markdown,
             lessons: head.snapshot.lessons,
             approvedAt: head.approved_at,
+            evidence: await evidenceForReview(db, c, { release: head.release_id }),
             workingCopy: head.working_copy,
             onboardViewers: head.onboard_viewers,
           }
@@ -583,15 +600,17 @@ async function apply(db: PoolClient, c: Context, action: Action, body: unknown) 
     throw stale();
   const prepared = await preview(db, c, s, plan);
   if (prepared.review.digest !== digest || prepared.review.truncated) throw stale();
+  if (prepared.review.withdrawsEvidence)
+    throw new ContentError(409, 'Keep the cited source available or choose different evidence for this update.');
   if (prepared.review.conflicts.length)
     throw new ContentError(409, 'Resolve conflicting instructions between lessons first.');
   if (prepared.review.dependencies.some((d) => d.conflict))
     throw new ContentError(409, 'Resolve the disagreement with the other approved procedure first.');
   if (submit) {
     const result = await db.query(
-      `INSERT INTO procedure_proposals(space_id,path_id,author,request_id,fingerprint,plan,preview)
-      VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [c.spaceId, c.pathId, c.userId, requestId, fingerprint, plan, prepared.review],
+      `INSERT INTO procedure_proposals(space_id,path_id,author,request_id,fingerprint,plan,preview,suggestion_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [c.spaceId, c.pathId, c.userId, requestId, fingerprint, plan, prepared.review, plan.suggestionId],
     );
     await db.query(
       `INSERT INTO notifications(space_id,user_id,type,payload)

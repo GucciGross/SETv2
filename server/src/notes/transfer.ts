@@ -94,23 +94,24 @@ function summary(batch: Imported) {
     titles: batch.notes.map(notePath),
     attachments: batch.assets.length,
     collisions,
+    ...(batch.copies.length && { copies:batch.copies }),
     warnings,
     skipped,
     ...(batch.tables.length && { tables: batch.tables }),
   };
 }
-function convert(name: string, data: Buffer, folder: string, paths: Set<string>) {
-  const batch = reviewArchive(name, data, folder, paths);
+function convert(name: string, data: Buffer, folder: string, paths: Set<string>, keepBoth: boolean) {
+  const batch = reviewArchive(name, data, folder, paths, keepBoth);
   const review = summary(batch);
   return { batch, review, digest: requestHash({ name, folder, file: digest(data), review }) };
 }
-export async function preview(owner: Owner, name: string, data: Buffer, folder: string) {
+export async function preview(owner: Owner, name: string, data: Buffer, folder: string, keepBoth = false) {
   const existing = await q(
     `SELECT title,n.note_details->>'folder' AS folder FROM ${noteJoin}
     WHERE ${ownerWhere} AND NOT (n.note_details->>'archived')::boolean`,
     params(owner),
   );
-  const { review, digest } = convert(name, data, folder, new Set(existing.map((n) => normalized(notePath(n)))));
+  const { review, digest } = convert(name, data, folder, new Set(existing.map((n) => normalized(notePath(n)))),keepBoth);
   return { review, digest };
 }
 
@@ -122,6 +123,7 @@ export async function importNotes(
   requestId: string,
   expected: string,
   allowFiles: boolean,
+  keepBoth = false,
 ) {
   const key = requestHash({ name, folder, expected, file: digest(data) });
   async function check(db: PoolClient) {
@@ -134,7 +136,7 @@ export async function importNotes(
     ).rows[0];
     if (prior && prior.digest !== key) conflict('This request already imported a different ZIP.');
     if (prior) return { link, receipt: prior.receipt };
-    const plan = convert(name, data, folder, await occupiedPaths(link, db));
+    const plan = convert(name, data, folder, await occupiedPaths(link, db),keepBoth);
     if (plan.digest !== expected) conflict('The import changed. Review the files again.');
     if (!plan.batch.notes.length) conflict('No new notes to import.', 422);
     if (plan.batch.assets.length && !allowFiles)

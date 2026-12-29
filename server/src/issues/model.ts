@@ -85,6 +85,7 @@ export type Event = z.output<typeof receipt>;
 export const command = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('created'), requestId: id, fields: createFields }),
   z.object({ kind: z.literal('edited'), requestId: id, issueId: id, version, changes: patchFields }),
+  z.object({ kind: z.literal('handed_off'), requestId: id, issueId: id, version, assignee }),
   z.object({ kind: z.literal('commented'), requestId: id, issueId: id, message }),
   z.object({
     kind: z.literal('submitted'),

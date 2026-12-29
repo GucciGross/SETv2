@@ -1,4 +1,4 @@
-import { bounds, frameBox, intersects, label, type Board, type Page, type Frame } from './model';
+import { bounds, connector, frameBox, intersects, label, type Board, type Page, type Frame } from './model';
 import { inkPath } from './drawing';
 
 export function download(blob: Blob, name: string) {
@@ -65,17 +65,8 @@ export async function renderArtwork(
   for (const e of board.links) {
     const a = lookup.get(e.source),
       b = lookup.get(e.target);
-    if (a && b)
-      root.append(
-        svg('line', {
-          x1: a.x + a.width / 2,
-          y1: a.y + a.height / 2,
-          x2: b.x + b.width / 2,
-          y2: b.y + b.height / 2,
-          stroke: '#65738b',
-          'stroke-width': 2,
-        }),
-      );
+    const line = a && b && connector(a,b);
+    if (line) root.append(svg('line', { ...line, stroke: '#65738b', 'stroke-width': 2 }));
   }
   const images = new Map<string, string>();
   let bytes = 0;

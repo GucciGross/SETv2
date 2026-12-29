@@ -6,6 +6,7 @@ import H5PFrame from '../h5p/H5PFrame';
 import type { H5PActivity } from '../h5p/api';
 import { inkPath } from './drawing';
 import { OpenResource } from './Tools';
+import { connector, pageUrl } from './model';
 import { frameBox, intersects, label, type Board, type Edge, type Item, type Page, type View } from './model';
 
 type SceneData = { spaceId: string; objects: Item[]; links: Edge[]; pages: Map<string, Page> };
@@ -41,13 +42,13 @@ export function Scene({ spaceId, objects, links, pages, view, selected, onSelect
     <svg className="pointer-events-none absolute inset-0 overflow-visible" width="100%" height="100%" aria-hidden>
       {links.map(({ source, target }, index) => {
         const a = byId.get(source), b = byId.get(target);
-        return a && b && <line key={index} x1={a.x + a.width / 2} y1={a.y + a.height / 2}
-          x2={b.x + b.width / 2} y2={b.y + b.height / 2} stroke="#65738b" strokeWidth={2} />;
+        const line = a && b && connector(a,b);
+        return line && <line key={index} {...line} stroke="#65738b" strokeWidth={2} />;
       })}
     </svg>
     {objects.map(item => {
       const style = { left: item.x, top: item.y, width: item.width, height: item.height };
-      const url = item.kind === 'page' && pages.has(item.pageId) ? `/app/space/${spaceId}/page/${item.pageId}` : '';
+      const url = item.kind === 'page' && pages.has(item.pageId) ? pageUrl(spaceId,pages.get(item.pageId)!) : '';
       const content = <Artwork item={item} pages={pages} />;
       const className = 'absolute block overflow-hidden text-left select-none';
       if (!onSelect) return !preview&&url
@@ -125,8 +126,8 @@ export function Presentation({ spaceId, board, links, pages, close }: Omit<Scene
         : <ol className="mx-auto max-w-prose space-y-4 [overflow-wrap:anywhere]">
           {visible.map(o => <li key={o.id} className="whitespace-pre-wrap">
             {o.kind === 'page' && pages.has(o.pageId) ? <a className="underline text-set-accent" target="_blank" rel="noopener noreferrer"
-              href={`/app/space/${spaceId}/page/${o.pageId}`}>{label(o, pages)}</a> : label(o, pages)}
-            {o.resource&&<> · <OpenResource space={spaceId} resource={o.resource}/></>}
+              href={pageUrl(spaceId,pages.get(o.pageId)!)}>{label(o, pages)}</a> : label(o, pages)}
+            {o.resource&&<> · <OpenResource space={spaceId} objectId={o.id} resource={o.resource}/></>}
           </li>)}
           {!visible.length && <li>Empty frame</li>}
         </ol>}

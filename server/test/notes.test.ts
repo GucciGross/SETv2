@@ -2,11 +2,51 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import AdmZip from 'adm-zip';
 import { mergeLines } from '../src/pages/reconcile.js';
-import { edit, folder, noteDetails, reconcileNote, type Note } from '../src/notes/model.js';
+import { edit, excerpt, folder, noteDetails, reconcileNote, type Note } from '../src/notes/model.js';
 import { csvTable } from '../src/notes/csv.js';
 import { mdToDoc } from '../src/lib/markdown.js';
 import { reviewArchive } from '../src/notes/archive.js';
+import { locatePassage } from '../src/notes/excerpts.js';
 import { portablePaths } from '../src/notes/portable.js';
+
+test('a shared passage must identify one exact, plain part of the private version', () => {
+  const fields = { baseId: crypto.randomUUID(), requestId: crypto.randomUUID(), title: 'Inspection' };
+  const start = '🍏 Field visit\n\n';
+  assert.equal(locatePassage(start + 'One tray.', 'One tray.'), start.length);
+  assert.throws(() => locatePassage('One tray.', 'one tray.'), /missing/);
+  assert.throws(() => locatePassage('aaa', 'aa'), /more than once/);
+  for (const text of ['[[Private]]', '![](x)', '/api/files/notes/123', '[open](/app/space/private)'])
+    assert.throws(() => locatePassage(text, text), /plain text/);
+  for (const passage of ['', ' ', ' trailing ', 'x'.repeat(1601)])
+    assert.equal(excerpt.safeParse({ ...fields, passage }).success, false);
+  assert.equal(excerpt.safeParse({ ...fields, passage: 'One tray.', owner: 'others' }).success, false);
+});
+
+test('keep both remaps incoming links without using exported IDs as write targets', () => {
+  const zip = new AdmZip();
+  const front = '---\nid: field-123\n---\n';
+  zip.addFile('Visits/Log.md', Buffer.from(front + 'First day'));
+  zip.addFile('Visits/Plan.md', Buffer.from(front + '[Review](Log.md)'));
+  const existing = new Set(['visits/log', 'visits/log 2']);
+  const bytes = zip.toBuffer();
+  assert.deepEqual(reviewArchive('field.zip', bytes, '', existing).collisions, ['Visits/Log.md']);
+  const review = reviewArchive('field.zip', bytes, '', existing, true);
+  assert.deepEqual(review.copies, ['Visits/Log.md → Visits/Log 3']);
+  assert.equal(review.notes.find(n => n.title === 'Plan')?.markdown, '[[Visits/Log 3|Review]]');
+  assert.ok(review.notes.every(n => n.frontmatter === front));
+  assert.ok(review.warnings.some(w => w.includes('same source ID')));
+  assert.equal(existing.size, 2);
+});
+
+test('a portable manifest cannot bind a note to two sets of metadata', () => {
+  const zip = new AdmZip();
+  const note = { file: 'Log.md', title: 'Log', tags: [], template: false };
+  zip.addFile(note.file, Buffer.from('Only one note'));
+  zip.addFile('set-notes.json', Buffer.from(JSON.stringify({
+    format: 'set-notes/1', notes: [note, { ...note, title: 'Other' }],
+  })));
+  assert.throws(() => reviewArchive('review.zip', zip.toBuffer(), '', new Set()), /Repeated metadata/);
+});
 
 test('the rich text, search index and agent view must describe the same note', () => {
   const changes = (href: string) => ({

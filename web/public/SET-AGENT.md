@@ -207,6 +207,16 @@ The examples below use synthetic IDs and content. They show MCP `tools/call` par
 - For recall, specify `scope` and `sourceKind`. Keep the audience narrow. Use `observation_source` to verify a passage before retention. Agent-created observations belong in `agent` scope. Treat summaries and inferences as claims. For operating instructions, check the current approved release separately. Never translate an inference into a procedure.
 - On `set://changes` or reconnect, call `sync_surface_changes` for each authorized stream. Deduplicate event IDs and store each cursor with the applied changes. Follow `more`. Recheck sources on `refresh`, even with an empty event list. Stop and discard inaccessible results after revocation.
 
+### Follow a source through review
+
+With Content API 1.2 or MCP, match `get_agent_permissions.workspaceId` and `id` to the expected workspace and installation. Use the names actually granted. A tool in the public index can still require a member session, a second read grant or a specific role.
+
+1. Use `observation_source` to check the current page and `releaseId`. To support a procedure change, pass `evidence: {observationId, version}` on `prepare_sop_update` instead of a notebook `sourceId`. Use an independent, current workspace observation. You need `list_sops`, `read_page`, `recall_observations` and `inspect_observation`. A person reviews the change.
+2. Call `read_sop_suggestion` with exactly one of `suggestionId` or the original `requestId`. After a `procedures` refresh, check the receipt again. If accepted, compare `acceptedReleaseId` with `currentReleaseId` and read the approved text. A reviewer can change the wording. Withhold a stale or missing quote.
+3. To correct shared memory, use `propose_observation_correction` with the known memory version and exact evidence from the same current page. Include `releaseId` or null. Keep the returned `proposalId`. After an `observations` refresh, use `read_observation_proposal`. Only a member can review, edit or reject shared corrections. A rejection leaves the memory unchanged.
+4. Check `list_canvas_sources` for each relevant kind on the saved version. Distinguish a missing record from a verified current link. To confirm an updated source, include its object, slot, kind, source ID, revision and release ID in `patch.confirmSources`. Get a fresh preview and review the actual changes.
+5. For a newly created, never-assigned open issue, check `list_workspace_agents` with `issues: true` before proposing an agent recipient. Use `handoff_issue` only with explicit authority. Keep the creation and handoff receipts separately. Assignment gives no extra access and starts no automatic work.
+
 ### Set up a workspace
 
 Use `setup_workspace` inside the workspace the member selected. Confirm the workspace ID with `get_agent_permissions`. Only the SET operator provisions an enterprise account. Setup adds shared content and a private course draft. It does not change settings, create an account, enroll anyone or publish a course.
@@ -551,6 +561,7 @@ This index lists the self-hosted tools and their required top-level keys. A dash
 | Tool | Scope | Purpose | Required keys |
 | --- | --- | --- | --- |
 | `read_canvas` | R | Read workspace canvas | — |
+| `list_canvas_sources` | R | Check recorded and current links | `version`, `kind` |
 | `list_canvas_versions` | R | List saved canvas versions | — |
 | `read_canvas_version` | R | Read a canvas version | `version` |
 | `preview_canvas_patch` | R | Preview an editable diagram | `version`, `patch` |
@@ -560,6 +571,7 @@ This index lists the self-hosted tools and their required top-level keys. A dash
 | `find_issue_sources` | R | Find current source revisions | — |
 | `issue_assignees` | R | See eligible recipients in a personal session | — |
 | `create_issue` | W | Create shared work | `requestId`, `fields` |
+| `handoff_issue` | W | Assign an open issue created by this agent | `issueId`, `version`, `requestId`, `assignee` |
 | `update_issue` | W | Edit named fields | `issueId`, `version`, `requestId`, `changes` |
 | `comment_issue` | W | Add a comment | `issueId`, `requestId`, `message` |
 | `submit_issue` | W | Send an outcome for review | `issueId`, `version`, `requestId`, `summary`, `evidence` |
@@ -572,6 +584,10 @@ This index lists the self-hosted tools and their required top-level keys. A dash
 | `correct_observation` | W | Correct a retained observation | `observationId`, `sourceKind`, `version`, `requestId`, `kind`, `topic`, `statement`, `evidence`, `revision`, `releaseId` |
 | `forget_observation` | W | Remove a retained memory | `observationId`, `sourceKind`, `version`, `requestId` |
 | `review_observations` | R | Review duplicate and outdated records | — |
+| `propose_observation_correction` | W | Suggest a correction to shared memory | `observationId`, `version`, `requestId`, `sourceId`, `revision`, `releaseId`, `evidence`, `statement`, `reason` |
+| `read_observation_proposal` | R | Check a memory suggestion | `proposalId` |
+| `list_observation_proposals` | R | Review suggestions in a member session | — |
+| `reject_observation_proposal` | W | Decline a suggestion in a member session | `proposalId`, `requestId` |
 | `sync_surface_changes` | R | Resume a scoped change feed | `stream` |
 | `create_private_note` | W | Deliver a new Markdown note to the sponsor | `requestId`, `title`, `markdown` |
 | `link_private_note` | W | Add or remove a private note reference | `noteId`, `requestId`, `baseId`, `target`, `action` |
@@ -598,6 +614,7 @@ This index lists the self-hosted tools and their required top-level keys. A dash
 | `set_knowledge_tags` | W | Change page or source tags | `kind`, `id`, `expected`, `tags` |
 | `setup_workspace` | W | Set up pages, notebooks and a course draft | `requestId` |
 | `prepare_sop_update` | W | Suggest revised SOP wording | `pageId`, `releaseId`, `requestId`, `reason`, `markdown` |
+| `read_sop_suggestion` | R | Check my suggestion by suggestion ID or original request ID | Choose one |
 | `prepare_course_draft` | W | Prepare a private course draft | `requestId`, `title`, `lessons` |
 | `review_course_changes` | R | Review changes since publication | `pathId` |
 | `list_learning_paths` | R | List live learning paths and my progress | — |
