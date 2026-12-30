@@ -1,5 +1,7 @@
 # SET Community on a private Proxmox VM
 
+**Moving existing users?** Start with the [customer migration gates](../../docs/CUSTOMER_MOVE.md). Keep registration closed. This offline kit cannot replace a Cloud billing installation or provide external sign-in.
+
 **Application** `56aabbee2363636e0bd0288a88e71b2610f40a5b` · Linux amd64 · five services · local storage. This handoff versions the operator files separately from the application. Keep this guide with the kit. No registry account, hosted model, remote relay, public domain or sibling application is required.
 
 ## Allocate the VM

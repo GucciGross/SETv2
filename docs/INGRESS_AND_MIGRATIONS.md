@@ -7,9 +7,10 @@ The collaboration route is registered at `/api/ws`. Both HTTP and HTTPS Nginx
 configurations now upgrade that exact path; legacy `/ws` clients are forwarded
 to the same server route. Existing bearer/query authentication and membership
 checks still run. `/health` now proxies to the API rather than returning the SPA
-HTML. It is **liveness**, not dependency-aware readiness: a separate readiness
-check and graceful draining are still needed before rolling multi-instance
-operation. SSE buffering settings and the existing upload limits are unchanged.
+HTML. Use `/health` for liveness and `/api/ready` for startup, database and
+event bus readiness. Require HTTP 200 and JSON state `ready`. Drain connections
+and stop writers separately before moving data. SSE buffering settings and
+the existing upload limits are unchanged.
 
 The migration runner obtains one PostgreSQL session advisory lock before reading
 migration history and holds it across all per-file transactions. Simultaneous
