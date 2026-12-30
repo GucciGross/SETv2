@@ -41,6 +41,7 @@ export async function libraryRoutes(app: FastifyInstance) {
     const dsId = decodeURIComponent((req.params as any).dsId);
     if (!DS_ID_RE.test(dsId)) return reply.code(400).send({ error: 'Invalid dataset id' });
     if (!(await requireSpace(req, reply, (req.query as any).spaceId))) return;
+    if (!(await requireSurface(reply, String((req.query as any).spaceId), 'library'))) return;
     try {
       const res = await hfFetch(`${HF}/datasets/${dsId}/resolve/main/README.md`);
       if (!res.ok) return { readme: '' };

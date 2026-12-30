@@ -588,18 +588,17 @@ check('terminal grounded find', tf.length > 20, tf.slice(0, 80));
 const tj = (await call('POST', '/terminal/exec', { spaceId: team.id, command: 'runjs 6*7' })).json.output;
 check('terminal runjs', tj.includes('42'));
 
-// 22. library: catalog + HF browse (network-tolerant) + surface gating
+// 22. The offline exercise must run on an outbound-isolated test server.
 const cat = (await call('GET', '/library/catalog')).json.catalog;
 check('library catalog has CAD dataset', cat.some((c) => c.id === 'markov-ai/cad-1000-hours'));
-let browseOk = false, browseNote = '';
-try {
-  const br = await call('GET', `/library/datasets/${encodeURIComponent('markov-ai/cad-1000-hours')}/browse?spaceId=${team.id}&path=`);
-  browseOk = br.status === 200 && br.json.entries?.length > 0;
-  browseNote = `${br.json.entries?.length ?? 0} entries`;
-} catch (e) {
-  browseNote = 'offline — skipped';
+const browse = await call('GET', `/library/datasets/${encodeURIComponent('markov-ai/cad-1000-hours')}/browse?spaceId=${team.id}&path=`);
+if (process.env.SET_TEST_OFFLINE === '1') {
+  check('offline library reports an unavailable upstream', browse.status === 502 &&
+    browse.json.error?.startsWith('Cannot reach HuggingFace Hub:') && !browse.json.entries, `HTTP ${browse.status}`);
+} else {
+  check('library browse (HF reachable)', browse.status === 200 && browse.json.entries?.length > 0,
+    `HTTP ${browse.status}, ${browse.json.entries?.length ?? 0} entries`);
 }
-check('library browse (HF reachable)', browseOk, browseNote);
 
 // surface gating: viewer cannot enable... but can we check a gated route on personal space?
 const meSpaces = (await call('GET', '/spaces')).json.spaces;
