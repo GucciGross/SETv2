@@ -38,9 +38,12 @@ with sync_playwright() as p:
         expect(sidebar.get_by_role('button', name='Record or import a voice memo')).to_have_count(editable)
 
         page.keyboard.press('Control+Shift+n')
-        expect(page.get_by_text('Quick capture', exact=True)).to_have_count(editable)
+        capture = page.get_by_role('dialog', name='Quick capture', exact=True)
+        expect(capture).to_have_count(editable)
         if not viewer:
+            expect(capture.get_by_label('Save to')).to_have_value('private')
             page.keyboard.press('Escape')
+            expect(capture).to_have_count(0)
         page.keyboard.press('Control+k')
         palette = page.get_by_role('dialog', name='Command palette')
         expect(palette.get_by_role('option', name='My Tasks')).to_be_visible()

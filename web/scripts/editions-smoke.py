@@ -189,7 +189,8 @@ def exercise(browser, owner, learner, peer, call):
         return workspace + '/paths?path=' + path['id'] + '&edition=' + edition_id
 
     def task(page, edition_id):
-        return page.locator('a[href="' + href(edition_id) + '"]')
+        # The SET switcher also remembers the last edition URL.
+        return page.locator('a[href="' + href(edition_id) + '"]').filter(has_text=course['title'])
 
     phone.goto(base + workspace + '/tasks')
     expect(task(phone, first)).to_contain_text('1/2 acknowledged')
