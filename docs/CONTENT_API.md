@@ -6,6 +6,8 @@ See [workspace actions](WORKSPACE_ACTIONS.md) for the complete HTTP and MCP tool
 
 For [workspace setup, tags, SOP changes and agent handoffs](COMPANY_KNOWLEDGE.md), start with the [result schemas](WORKSPACE_ACTIONS.md#company-knowledge-actions). The [voice memo guide](VOICE_MEMOS.md) includes a Plaud CLI example, permissions and retry behavior.
 
+[Portable notes beta](PORTABLE_NOTES.md) covers scoped deposits, consent, search and retrying an append across client restarts.
+
 ## Try a read-only request
 
 1. Open **Connections → API** in the intended workspace. **Workspace URL and ID** shows where requests will go. Use HTTPS or a disposable loopback installation.

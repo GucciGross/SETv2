@@ -76,10 +76,10 @@ Owners can manage the roster. Use a learning path to assign lessons to employees
 
 ### Sign in with Slack
 
-This preset uses the deployment's single OIDC slot. Keep an existing Google or other issuer configuration intact if it is needed. Slack channel messaging is separate.
+The steps below use the first OIDC slot. If it is occupied, keep the existing issuer and use the [second provider settings and callback](#linked-sign-in-methods) for Slack. Slack channel messaging is separate.
 
 1. Configure [Sign in with Slack](https://docs.slack.dev/authentication/sign-in-with-slack/) with a redirect of the public SET origin followed by `/api/auth/oidc/callback`. Use HTTPS and the scopes `openid email profile`.
-2. Set `SLACK_TEAM_ID` to the allowed Slack workspace ID, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` to the Slack app credentials, and `APP_URL` to that origin. Keep secrets private. Leave `OIDC_ISSUER` empty or set it to `https://slack.com`. A conflicting issuer disables SSO. Private preview disables SSO as before.
+2. Set `SLACK_TEAM_ID` to the allowed Slack workspace ID, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` to the Slack app credentials, and `APP_URL` to that origin. Keep secrets private. Leave `OIDC_ISSUER` empty or set it to `https://slack.com`. A conflicting issuer disables that provider. Private preview disables SSO as before.
 3. Provision accounts first and set `REGISTRATION_OPEN=0` for invitation-only deployments. The preset requires Slack to confirm both the workspace and a verified email. Existing members must explicitly link Slack. Open registration can create an account. Login grants no automatic team membership or role.
 4. In an isolated test installation verify the expected account, a different workspace, closed registration, revoked membership and password recovery before relying on SSO. Existing sessions are independent of Slack sign-out.
 
