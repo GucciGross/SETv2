@@ -69,3 +69,34 @@ for directory in ("", "./web/certs", "./web/certs-not-mounted"):
     else:
         assert mount["type"] == "volume" and mount["source"] == "web_certs"
 print("PASS: generated and existing TLS certificate storage")
+
+# Render only. The VM kit must not inherit the base HTTP port or build fallback.
+vm = {**env, "COMPOSE_PROFILES": "", "SET_VM_ORIGIN": "https://set.example",
+      "SET_BIND_IP": "127.0.0.1", "SET_TLS_PORT": "8443", "REGISTRATION_OPEN": "",
+      "SET_TLS_CERT_DIR": "./web/certs", "TELEMETRY_ENABLED": "1", "SEED_DEMO": "1"}
+images = {"db": "DB", "redis": "REDIS", "server": "SERVER", "web": "WEB",
+          "intelligence-local": "INTELLIGENCE"}
+for name, key in images.items():
+    vm[f"VM_{key}_IMAGE"] = f"set-community-local/{name}:test"
+cmd = ["docker", "compose", "-f", "docker-compose.yml", "-f", "deploy/community-vm/compose.yml",
+       "config", "--format", "json"]
+config = json.loads(subprocess.run(cmd, env=vm, capture_output=True, check=True).stdout)
+services = config["services"]
+assert set(services) == set(images)
+for name, key in images.items():
+    service = services[name]
+    assert service["image"] == vm[f"VM_{key}_IMAGE"]
+    assert service["pull_policy"] == "never" and not service.get("build")
+    if name != "web":
+        assert not service.get("ports") and "ingress" not in service["networks"]
+assert all(config["networks"][n]["internal"] for n in ("default", "inference"))
+port, = services["web"]["ports"]
+assert (port["host_ip"], str(port["published"]), port["target"]) == ("127.0.0.1", "8443", 443)
+assert certificate_mount(config)["read_only"] and services["web"]["environment"]["SET_TLS"] == "1"
+values = services["server"]["environment"]
+assert values["APP_URL"] == values["WEB_ORIGIN"] == vm["SET_VM_ORIGIN"]
+for key in ("REGISTRATION_OPEN", "SEED_DEMO", "TELEMETRY_ENABLED", "SET_CODEX_OAUTH_ENABLED"):
+    assert values[key] == "0"
+for key in ("VM_SERVER_IMAGE", "POSTGRES_PASSWORD", "JWT_SECRET", "SET_VM_ORIGIN", "SET_TLS_CERT_DIR"):
+    assert subprocess.run(cmd, env={**vm, key: ""}, capture_output=True).returncode != 0
+print("PASS: Community VM image lock, TLS-only ingress, private defaults and missing inputs")

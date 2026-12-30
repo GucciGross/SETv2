@@ -65,7 +65,7 @@ Keep the failed copy offline and preserve the source. Run `verify` again before 
    ```
 
 2. Restore the original encryption and signing keys privately, including `JWT_SECRET`. Keep the fresh password for the new local database. Set `APP_URL` and `WEB_ORIGIN` to the isolated address. Close registration and disable external integrations. Do not copy live connection strings into the drill.
-3. Load the saved images. In a private Compose override, set `image` for `server`, `db`, `web` and `intelligence-local` to the exact local tags from the recorded images. Confirm the image IDs, project and new volumes. Use an unused project name. Run from the checkout root.
+3. Load the saved images. In a private Compose override, set `image` for `server`, `db`, `web`, `redis` and `intelligence-local` to the exact local tags from the recorded images. Confirm the image IDs, project and new volumes. Use an unused project name. Run from the checkout root. For the [private VM kit](../deploy/community-vm/README.md), keep its `dc` function and image lock throughout.
 
    ```sh
    target=set-restore-test

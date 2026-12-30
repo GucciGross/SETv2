@@ -14,6 +14,8 @@ Follow the [company knowledge guide](docs/COMPANY_KNOWLEDGE.md) to tag sources, 
 
 ## Quick start
 
+For a dedicated private Linux VM, use the [Community VM handoff](deploy/community-vm/README.md). It covers the offline images, HTTPS-only Compose configuration, owner checks and recovery drill.
+
 For a fresh local installation, use Git, Bash and Docker with Compose v2. On Windows, run these commands in Git Bash or WSL with Docker available.
 
 ```bash

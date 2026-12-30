@@ -1,0 +1,58 @@
+# Compose 2.24.4+ overlay for the five-service, offline Community kit.
+networks:
+  default:
+    internal: true
+  ingress: {}
+services:
+  db:
+    image: ${VM_DB_IMAGE:?Load the SET image lock}
+    pull_policy: never
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/init-env.sh}
+  redis:
+    image: ${VM_REDIS_IMAGE:?Load the SET image lock}
+    pull_policy: never
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+  intelligence-local:
+    build: !reset null
+    image: ${VM_INTELLIGENCE_IMAGE:?Load the SET image lock}
+    pull_policy: never
+  server:
+    build: !reset null
+    image: ${VM_SERVER_IMAGE:?Load the SET image lock}
+    pull_policy: never
+    extra_hosts: !reset []
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Run scripts/init-env.sh}
+      APP_URL: ${SET_VM_ORIGIN:?Set the private HTTPS origin}
+      WEB_ORIGIN: ${SET_VM_ORIGIN:?Set the private HTTPS origin}
+      REGISTRATION_OPEN: ${REGISTRATION_OPEN:-0}
+      SET_CODEX_OAUTH_ENABLED: "0"
+      TELEMETRY_ENABLED: "0"
+      SEED_DEMO: "0"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/ready').then(async r=>process.exit(r.ok && (await r.json()).ok ? 0 : 1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+  web:
+    build: !reset null
+    image: ${VM_WEB_IMAGE:?Load the SET image lock}
+    pull_policy: never
+    networks: [default, ingress]
+    ports: !override
+      - "${SET_BIND_IP:-127.0.0.1}:${SET_TLS_PORT:-8443}:443"
+    environment:
+      SET_TLS: "1"
+    volumes: !override
+      - type: bind
+        source: ${SET_TLS_CERT_DIR:?Supply the directory containing set.crt and set.key}
+        target: /etc/nginx/certs
+        read_only: true
+        bind:
+          create_host_path: false
