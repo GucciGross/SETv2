@@ -36,10 +36,12 @@ export default function Landing({ actions }: { actions?: ReactNode }) {
         <div className={pageWidth + ' grid items-center justify-items-center gap-11 pb-16 pt-9 sm:pb-24 sm:pt-14 lg:grid-cols-[1.06fr_1fr] lg:justify-items-start lg:gap-14 lg:pb-28 lg:pt-20'}>
           <div className="w-full max-w-[38rem]">
             <h1 className="set-display text-balance text-[clamp(2.15rem,10.75vw,4.5rem)] !leading-[1.04] lg:text-[clamp(3rem,5.25vw,4.125rem)]">
-              Teach what your team knows.
+              {actions ? 'Your knowledge workspace' : 'Teach what your team knows.'}
             </h1>
             <p className="mt-5 max-w-[28rem] text-[1.0625rem] leading-relaxed text-set-dim sm:text-lg">
-              Turn handbooks, slides and spreadsheets into lessons and recall questions. SET runs on your own server.
+              {actions
+                ? 'Write a private note or start a shared page. Sketch a process on Canvas, track issues in Work and turn team knowledge into lessons.'
+                : 'Turn handbooks, slides and spreadsheets into lessons and recall questions. SET runs on your own server.'}
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-2 sm:gap-3">
               {actions ?? <>
@@ -78,7 +80,7 @@ export default function Landing({ actions }: { actions?: ReactNode }) {
           </div>
         </section>
 
-        <section className={pageWidth + ' grid items-start gap-10 py-16 lg:grid-cols-2 lg:gap-20 lg:py-24'}>
+        {!actions && <section className={pageWidth + ' grid items-start gap-10 py-16 lg:grid-cols-2 lg:gap-20 lg:py-24'}>
           <div>
             <h2 className="set-display text-[clamp(2.5rem,4vw,3.6rem)]">Run your own copy.</h2>
             <p className="mt-4 max-w-[46ch] leading-relaxed text-set-dim">
@@ -95,7 +97,7 @@ export default function Landing({ actions }: { actions?: ReactNode }) {
               For a paid hosted option, <a className={textLink} href={modelProvider} target="_blank" rel="noreferrer">get an API key at llm.wandgx.com</a>.
             </p>
           </div>
-        </section>
+        </section>}
       </main>
       <footer className="border-t border-set-border">
         <div className={pageWidth + ' flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-7 text-sm text-set-dim'}>
@@ -104,6 +106,7 @@ export default function Landing({ actions }: { actions?: ReactNode }) {
             <p className="mt-1 text-xs">Mascot concept inspired by the Apache-2.0 OpenMausBot project.</p>
           </div>
           <div className="flex flex-wrap items-center gap-x-6">
+            {actions && <a href="/self-host" className="py-3 hover:text-set-text">Self-hosting instructions</a>}
             <a href="/docs" className="py-3 hover:text-set-text">Docs</a>
             <a href="/agents" className="py-3 hover:text-set-text">Agents</a>
             <a className="inline-flex items-center gap-1 py-3 hover:text-set-text" href={repository} target="_blank" rel="noreferrer">

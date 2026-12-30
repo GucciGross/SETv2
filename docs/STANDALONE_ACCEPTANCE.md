@@ -2,7 +2,29 @@
 
 The [Field School exercise](FIELD_SCHOOL_VERIFICATION.md) follows a sample from a private note to an approved procedure, a learner’s answer and a reviewed issue. This follow-up used synthetic data in separate, loopback-only Compose projects with outbound traffic blocked at runtime.
 
-**Application pin** `8aacd4d6e49d75badd9cb46640678ceab1fcceba` builds on `75ba8d517fcfb46d843f9af9d84360ee1b6f193e`. The follow-up commit adds documentation and the expanded onboarding test. Use the follow-up checkout for the tests. The application files are identical.
+## Try it yourself
+
+Use a new checkout of the candidate and the [Docker quick start](../README.md#quick-start) with unused ports and a unique Compose project name. Use fictional data. Keep the same checkout, project name and volumes across restarts.
+
+1. Open [your local installation](http://127.0.0.1:8080). Choose **Create account → Write a private note**. Write “East bank at low tide”, wait for **Saved**, then use **Find a note** to search for “low tide”.
+2. In **SET**, create a shared page about the visit. In **Canvas**, add a card for that page and save the board. Select the card and choose **Create linked issue**. If Canvas is hidden, an owner can enable it under **Settings → Work surfaces**.
+3. In **Work**, find the issue and switch between list and board. Use **Quick capture** to save a private reminder. Return to **Notes** and export your notes. Check the Markdown before closing the browser.
+4. After provisioning your test accounts, close registration as described in the quick start. Stop and start the same project. Sign in again, open the saved reminder and follow the issue back to its source.
+5. For separate learner, reviewer and agent identities, use a different disposable installation and the [scripted exercise](../scripts/qa/connected/README.md#run-the-employee-agent-example). It writes synthetic records. The [API and MCP guide](AGENT_WORKFLOW.md) explains the grants and receipts. Use [encrypted recovery](RECOVERY.md) for a whole workspace.
+
+## Follow-up qualification
+
+Started at [14ad2cc](https://github.com/GucciGross/SETv2/commit/14ad2cc8d46c0a6854dd2ce3c90df685ca71f5a4). The only application change in this follow-up is the installed Community entry page. The test now starts at the home page for both registration and cold sign-in. The previous public preview and Cloud sign-up flows passed Chromium and WebKit checks with synthetic responses.
+
+The rebuilt web image was `sha256:16c80ce2121b6d60c8313d9b5fc2523eec83a1b5f84ac27bc9730eca688f0938`. The run used cached build layers, the unchanged server and intelligence images below, new secrets and fresh volumes. All 487 web tests passed. The first owner, Field School and recovery fixtures passed on the rebuilt installation. The first note took 1.12 s to save in one automated run.
+
+We stopped the writer and restored the encrypted snapshot into empty storage with registration closed. The three fixture checks passed again, including attachment bytes, source revisions, both learner scores and the accepted handoff. Separate negative tests rejected a wrong key and damaged archives. Allow the login rate window to clear before repeating the checks.
+
+On the starting application we also repeated the notes, work UI, quick capture, identity switching, Canvas sources, transport and agent restart exercises. After verifying the 101 to 200 upgrade, we stopped that project and restored the pre-upgrade snapshot to another empty project with the original images. The old application passed its account, file, access, assignment and progress checks. No newer data volume was opened with an older binary.
+
+## Earlier baseline
+
+The following matrix records the application at `8aacd4d6e49d75badd9cb46640678ceab1fcceba`, also used for the [green baseline CI run](https://github.com/GucciGross/SETv2/actions/runs/52681427887) at `14ad2cc`. The server and native counts below are historical for this follow-up.
 
 ## What passed locally
 

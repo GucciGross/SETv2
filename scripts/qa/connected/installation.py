@@ -8,6 +8,7 @@ from uuid import UUID
 
 from playwright.sync_api import sync_playwright, expect
 from evidence_ui import click, still
+from illustration import snap
 from lab import Client, origin
 from recovery import actor
 
@@ -18,9 +19,17 @@ reminder = 'Check the tide tables before the next visit.'
 
 def sign_in(page, new):
     key = str(UUID(os.environ['SET_RECOVERY_FIXTURE']))
-    page.goto(origin + '/login' + ('?signup=1' if new else ''))
+    page.goto(origin)
     if new:
+        expect(page.get_by_role('main')).to_contain_text('private note')
+        expect(page.get_by_role('heading', name='Run your own copy.')).to_have_count(0)
+        page.evaluate('document.fonts.ready')
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        snap(page, 'install-entry')
+        page.get_by_role('link', name='Create account', exact=True).press('Enter')
         page.locator('#name').fill('Ellis Park')
+    else:
+        page.get_by_role('link', name='Sign in', exact=True).press('Enter')
     page.locator('#email').fill('reader-' + key + '@example.test')
     page.locator('#password').fill(key)
     with page.expect_response(origin + '/api/auth/' + ('register' if new else 'login')) as response:
