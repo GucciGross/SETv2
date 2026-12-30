@@ -13,6 +13,7 @@ from recovery import actor
 
 title = 'First field visit'
 text = 'Return to the east bank at low tide. Bring the field notebook.'
+reminder = 'Check the tide tables before the next visit.'
 
 
 def sign_in(page, new):
@@ -51,8 +52,33 @@ def seed(browser):
     note, = reader.request(path)['notes']
     data = reader.request(path + '/' + note['id'])['note']
     assert data['title'] == title and data['markdown'] == text
+    assert next(w for w in reader.request('/spaces')['spaces'] if w['id'] == space)['role'] == 'owner'
+    click(page, 'Create a new workspace')
+    field = page.get_by_label('Workspace name', exact=True)
+    expect(field).to_be_focused()
+    field.fill('Coastal field school')
+    with page.expect_response(lambda r: r.url == origin + '/api/spaces' and r.request.method == 'POST') as response:
+        field.press('Enter')
+    team = response.value.json()['space']
+    assert team['role'] == 'owner' and team['id'] != space
+    page.wait_for_url('**/space/' + team['id'] + '**')
+    page.goto(origin + '/app/space/' + team['id'] + '/work')
+    if page.get_by_role('button', name='Skip for now', exact=True).is_visible():
+        click(page, 'Skip for now')
+    page.set_viewport_size({'width': 820, 'height': 940})
+    click(page, 'Quick capture')
+    dialog = page.get_by_role('dialog', name='Quick capture')
+    expect(dialog.get_by_label('Save to')).to_have_value('private')
+    dialog.get_by_label('Capture text').fill(reminder)
+    still(page, 'install-team-capture')
+    with page.expect_response('**/api/spaces/' + team['id'] + '/notes') as saved:
+        page.keyboard.press('Control+Enter')
+    captured = saved.value.json()['note']
+    expect(dialog).to_have_count(0)
+    assert page.url.endswith('/work')
     page.close()
-    return dict(space=space, note=note['id'], base=data['baseId'])
+    return dict(space=space, note=note['id'], base=data['baseId'], team=team['id'],
+                captured=captured['id'], capturedBase=captured['baseId'])
 
 
 def check(browser, record):
@@ -86,7 +112,16 @@ def check(browser, record):
     still(page, 'install-recovery')
     assert not errors, errors
     page.close()
-    note = actor('reader', False).request('/spaces/' + record['space'] + '/notes/' + record['note'])['note']
+    reader = actor('reader', False)
+    vault = '/spaces/' + record['space'] + '/notes/'
+    note = reader.request(vault + record['note'])['note']
+    if 'team' in record:
+        team = '/spaces/' + record['team'] + '/notes/'
+        saved = reader.request(team + record['captured'])['note']
+        assert saved['markdown'] == reminder and saved['baseId'] == record['capturedBase']
+        reader.request(vault + record['captured'], status=404)
+        reader.request(team + record['note'], status=404)
+        print('PASS new team owner, private Work capture, separate vault, cross-workspace denials')
     assert note['baseId'] == record['base'] and note['title'] == title and note['markdown'] == text
     print('PASS cold sign-in, phone, landscape capture, same private revision and backup locations')
 

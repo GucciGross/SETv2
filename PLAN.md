@@ -4,7 +4,7 @@ Active · Updated December 29, 2026
 
 ## Connected knowledge
 
-A field inspection changes the instructions for a sample. Follow the [worked example](docs/FIELD_SCHOOL_VERIFICATION.md) or [repeat it on disposable Community installations](scripts/qa/connected/README.md#run-the-employee-agent-example). These results apply to the local candidate.
+A field inspection changes the instructions for a sample. Follow the [worked example](docs/FIELD_SCHOOL_VERIFICATION.md) or [repeat it on disposable Community installations](scripts/qa/connected/README.md#run-the-employee-agent-example). The [standalone acceptance matrix](docs/STANDALONE_ACCEPTANCE.md) identifies the tested build and the checks that still need a device or deployment.
 
 | Area | Status | What the check establishes |
 | --- | --- | --- |

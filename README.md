@@ -37,6 +37,8 @@ Open [localhost:8080](http://localhost:8080), create a SET account and open a wo
 
 This setup is for a trusted local machine. Read [Operating SET](#operating-set) before giving a team access. For a reproducible deployment, pin a reviewed revision and save its full SHA. The training features below were added after `v2.2.0-rc.1`.
 
+To start writing, open **Notes** and choose **New note**. From SET, Canvas or Work, choose **Quick capture** to save a private note without leaving the current view. [Explore the workspace](docs/WORK_SURFACES.md) or [check the tested installation and recovery steps](docs/STANDALONE_ACCEPTANCE.md).
+
 ## Create your first learning path
 
 1. **Enable Learning Paths.** An owner turns this on under **Settings → Work surfaces**. New workspaces have it disabled by default.
