@@ -144,6 +144,7 @@ export function reviewArchive(name: string, data: Buffer, prefix: string, existi
     }
     const paths = new Set(existing);
     const input = new Map<string, Note>();
+    const skippedMatches = new Set<string>();
     const assets = new Map<string, Asset>();
     const tables = new Map<string, Asset>();
     const lookup = new Map<string, Set<string>>();
@@ -153,6 +154,14 @@ export function reviewArchive(name: string, data: Buffer, prefix: string, existi
       if (!lookup.has(key)) lookup.set(key, new Set());
       lookup.get(key)!.add(value);
     };
+    function indexSource(key: string) {
+      add(key, key);
+      add(path.basename(key), key);
+      if (markdown.test(key)) {
+        add(key.replace(markdown, ''), key);
+        add(path.basename(key).replace(markdown, ''), key);
+      }
+    }
     for (const file of files) {
       const key = file.name;
       if (file === manifest) continue;
@@ -177,6 +186,10 @@ export function reviewArchive(name: string, data: Buffer, prefix: string, existi
         if (paths.has(pathKey())) {
           if (!keepBoth) {
             result.collisions.push(key);
+            // A skipped file still occupies its source path. Don't let a
+            // basename in another folder silently take over its links.
+            skippedMatches.add(key);
+            indexSource(key);
             continue;
           }
           let count = 1;
@@ -229,8 +242,6 @@ export function reviewArchive(name: string, data: Buffer, prefix: string, existi
         input.set(key, note);
         paths.add(pathKey());
         result.notes.push(note);
-        add(key.replace(markdown, ''), key);
-        add(path.basename(key).replace(markdown, ''), key);
         add(notePath(note), key);
         add(note.title, key);
         for (const alias of note.aliases) add(alias, key);
@@ -238,12 +249,20 @@ export function reviewArchive(name: string, data: Buffer, prefix: string, existi
         result.skipped.push(key);
         continue;
       }
-      add(key, key);
-      add(path.basename(key), key);
+      indexSource(key);
     }
     if (input.size > 500 || assets.size + tables.size > 100)
       throw new ArchiveError('Import up to 500 notes and 100 attachments at a time.');
     const used = new Set<string>();
+    function resolveSource(ref: string) {
+      for (const name of [ref, ref + '.md']) {
+        if (input.has(name) || assets.has(name) || skippedMatches.has(name)) return name;
+      }
+      const matches = lookup.get(normalized(ref));
+      if (!matches) return undefined;
+      // Ambiguous local names must also block the fallback to the ZIP root.
+      return matches.size === 1 ? [...matches][0] : '';
+    }
     for (const [key, note] of input) {
       const rewrite = (match: string, image: string, wiki: string | undefined, label: string, href: string) => {
         const [raw, alias] = wiki?.split('|') ?? [href, label];
@@ -257,19 +276,29 @@ export function reviewArchive(name: string, data: Buffer, prefix: string, existi
         }
         let ref = raw.trim();
         const anchor = ref.indexOf('#');
-        const fragment = anchor < 0 ? '' : ref.slice(anchor);
+        let fragment = anchor < 0 ? '' : ref.slice(anchor);
         if (anchor >= 0) ref = ref.slice(0, anchor);
         try {
           ref = decodeURIComponent(ref);
+          if (!wiki && fragment) {
+            // Export encodes the wiki heading once. Leave Markdown intact
+            // if the decoded text would change wiki syntax.
+            const heading = decodeURIComponent(fragment);
+            if (/[\x00-\x1f\x7f|\[\]]/.test(heading)) {
+              result.warnings.push(key + ' → ' + raw.slice(0, 200));
+              return match;
+            }
+            fragment = heading;
+          }
         } catch {
-          /* literal percent in a filename */
+          /* literal percent in a filename or heading */
         }
         const relative = path.normalize(path.join(path.dirname(key), ref));
-        const direct = [relative, ref, relative + '.md', ref + '.md'].find(
-          (v) => input.has(v) || assets.has(v),
-        );
-        const candidates = lookup.get(normalized(relative)) ?? lookup.get(normalized(ref));
-        const file = direct ?? (candidates?.size === 1 ? [...candidates][0] : undefined);
+        const file = resolveSource(relative) ?? resolveSource(ref);
+        if (file && skippedMatches.has(file)) {
+          result.warnings.push(key + ' → ' + raw.slice(0, 200) + ' (matching file skipped)');
+          return match;
+        }
         const target = file && input.get(file);
         if (target) {
           const display = alias || target.title,

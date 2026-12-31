@@ -89,6 +89,45 @@ Use the actual destination port. Repeat the destination check after another stop
 
 For the broader migration, object storage and concurrency exercise see [the recovery trial](../recovery/README.md). For native app and build gates see [mobile verification](../../../mobile/README.md). A loopback test cannot validate real device signing, TLS on your own domain or a live deployment.
 
+### Check private notes across a self-hosted upgrade
+
+Use this focused check on a disposable self-host with **Import → Recent imports** on both builds. Keep the database, files and fixture key local. Run the scripts from the candidate checkout against the isolated loopback port. Use the same project and volumes for both builds. Leave Relay off for this check.
+
+The generator works without a server. It writes two synthetic ZIPs to a new directory outside the checkout and prints their sizes and SHA-256 digests. Each contains 400 notes by default. Use `--count` for 3–500 notes per ZIP. Expect one unresolved map link and one unsupported HTML file per preview.
+
+```sh
+umask 077
+fixture_dir="$(mktemp -d)"
+python3 -B scripts/qa/connected/migration_fixtures.py "$fixture_dir/samples"
+```
+
+For a manual check, use **Notes → Import** with a separate fictional account. Open **Orchard plan → Open guide** and return with **Back to plan**. In **Survey**, choose **Open visits**. Compare **Original CSV** with the CSV inside the Notion ZIP.
+
+For the scripted check, start the earlier build with new storage and local registration open. Confirm readiness first. Replace 8080 with that project's loopback port. The scripts generate the same archives in memory. They do not read your files.
+
+```sh
+export SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080
+export SET_RECOVERY_FIXTURE="$(node -p 'crypto.randomUUID()')"
+python3 -B scripts/qa/connected/upgrade.py seed "$fixture_dir/shared.json"
+python3 -B scripts/qa/connected/migration.py seed "$fixture_dir/private.json"
+```
+
+Close registration, upgrade the API and web together and confirm readiness. Keep the same private shell open. The checks compare the original IDs and revisions, retry the saved import requests and verify links, permissions and file bytes.
+
+```sh
+python3 -B scripts/qa/connected/upgrade.py check "$fixture_dir/shared.json"
+python3 -B scripts/qa/connected/migration.py check "$fixture_dir/private.json"
+```
+
+Run the final step **once**. It edits two synthetic notes, checks refusal of stale requests and moves 795 notes to Trash. The two edits and three linked notes stay in the library. Run any other checks on the original batches before this step.
+
+```sh
+python3 -B scripts/qa/connected/migration.py undo "$fixture_dir/private.json"
+unset SET_RECOVERY_FIXTURE
+```
+
+Stop only your test project. This exercise does not test a database rollback or restore. See the [recorded journey](../../../docs/SELFHOST_JOURNEY.md) for the two pins and results.
+
 ### Check a release upgrade
 
 Run this exercise on two more disposable projects. Use the first for the release and its upgrade. Use the second to restore the release. Keep both on loopback, with outbound services off. The fixture creates two synthetic accounts and a read-only local share. Keep the private fixture key and state file until both checks pass.

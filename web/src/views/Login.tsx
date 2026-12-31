@@ -174,6 +174,9 @@ export default function Login() {
             onSelect={register => { setMode(register ? 'register' : 'login'); setInvalid(undefined); setError(''); }} />
         </div>}
         {company && <p className="text-center text-sm text-set-dim [overflow-wrap:anywhere]">{window.location.hostname}</p>}
+        {!login && registration && <p className="text-sm text-set-dim [overflow-wrap:anywhere]">
+          You’re creating an account on <strong className="text-set-text">{window.location.host}</strong>. Return here to sign in.
+        </p>}
         {!company && !preview && registration === false && <p className="text-sm text-set-dim">Registration is closed. Use an existing account. {cloud && <Link className="underline" to="/self-host">Self-host SET</Link>}</p>}
         {registration === null && <p role="status" className="text-sm text-set-dim">Couldn’t check registration options. <button type="button" className="underline" onClick={() => window.location.reload()}>Try again</button></p>}
         {!login && <div>

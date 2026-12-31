@@ -14,11 +14,15 @@ export type Portable = {
   body: string | null;
 };
 
+function encodePart(value: string) {
+  return encodeURIComponent(value).replace(/\(/g, '%28').replace(/\)/g, '%29');
+}
+
 export function relative(folder: string, file: string) {
   return path
     .relative(folder || '.', file)
     .split('/')
-    .map((segment) => encodeURIComponent(segment).replace(/\(/g, '%28').replace(/\)/g, '%29'))
+    .map(encodePart)
     .join('/');
 }
 
@@ -65,7 +69,7 @@ export function portablePaths(notes: Omit<Portable, 'body' | 'frontmatter'>[]) {
       const target = resolve(raw, note.folder);
       const file = target && files.get(target);
       if (!file) return m;
-      const fragment = raw.includes('#') ? '#' + encodeURIComponent(raw.slice(raw.indexOf('#') + 1)) : '';
+      const fragment = raw.includes('#') ? '#' + encodePart(raw.slice(raw.indexOf('#') + 1)) : '';
       const text = (alias || raw).replace(/[\[\]]/g, ' ');
       return '[' + text + '](' + relative(note.folder, file) + fragment + ')';
     });

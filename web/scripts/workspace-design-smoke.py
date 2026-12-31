@@ -310,8 +310,14 @@ with sync_playwright() as p:
         }})""")
         if owner:
             expect(relay.get_by_role('button', name='Create browser code')).to_be_disabled()
+            relay.get_by_role('button', name='Disconnect workspace', exact=True).click()
+            confirmation = page.get_by_role('dialog', name='Disconnect this workspace', exact=False)
+            expect(confirmation).to_contain_text('Local access stays available')
+            expect(confirmation).to_contain_text('remove the old route')
+            confirmation.get_by_role('button', name='Cancel').click()
             relay.get_by_role('button', name='MCP agent').click()
         else:
+            expect(relay.get_by_role('button', name='Disconnect workspace')).to_have_count(0)
             expect(relay.get_by_role('button', name='MCP agent')).to_have_count(0)
             expect(relay.get_by_text('Workspace channels', exact=True)).to_have_count(0)
         relay.get_by_role('button', name='Copy remote MCP address').click()

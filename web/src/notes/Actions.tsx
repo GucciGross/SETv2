@@ -88,16 +88,18 @@ export function ImportNotes({
   const [preview, show] = useState<Preview>();
   const [history, inspect] = useState(false);
   const [collisions, resolve] = useState<'skip'|'copy'>('skip');
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<'review' | 'import'>();
+  const busy = !!pending;
   const [error, setError] = useState('');
   const request = useRef('');
   const review = preview?.review;
   const run = async (choice?:'skip'|'copy') => {
     if (!file || busy) return;
-    setBusy(true);
+    const reviewing = !preview || choice !== undefined;
+    setPending(reviewing ? 'review' : 'import');
     setError('');
     try {
-      if (!preview || choice) {
+      if (reviewing) {
         const policy = choice ?? 'skip';
         const next = await api.upload<Preview>(root + '/import', [file], { folder: into, collisions:policy });
         request.current = uuid();
@@ -119,9 +121,11 @@ export function ImportNotes({
         );
       }
     } catch (err) {
-      setError(errorText(err, 'Couldn’t confirm the import. Retry with this file.'));
+      setError(errorText(err, reviewing
+        ? 'Couldn’t review the file. Nothing was imported. Try again.'
+        : 'Couldn’t confirm the import. Retry with this file.'));
     } finally {
-      setBusy(false);
+      setPending(undefined);
     }
   };
   const missingFiles = !!review?.attachments && !files;
@@ -228,10 +232,11 @@ export function ImportNotes({
           <button
             type="submit"
             className="set-btn-primary"
+            aria-live="polite"
             disabled={busy || !file || (!!review && !review.titles.length) || missingFiles}
           >
             <FileUp size={16} />{' '}
-            {busy ? (preview ? 'Importing…' : 'Checking…') : preview ? 'Import notes' : 'Review files'}
+            {pending === 'review' ? 'Checking…' : pending === 'import' ? 'Importing…' : preview ? 'Import notes' : 'Review files'}
           </button>
         </footer>
       </form>

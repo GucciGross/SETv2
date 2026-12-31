@@ -164,12 +164,16 @@ export default function RemoteAccess({ spaceId, showHeading = true }: { spaceId?
     };
   }, [busy, loading, reload]);
 
-  async function revoke(path: string, title: string) {
+  async function revoke(path: string, title: string, device = false) {
     if (
       await confirmDialog({
         title,
-        body: 'This ends remote access immediately. Pair again to reconnect.',
-        confirmLabel: 'Disconnect',
+        body: device
+          ? 'SET will reject new requests with this key. Other devices keep their access.'
+          : spaceId
+            ? 'SET will stop the connection and revoke this workspace’s Relay keys. Local access stays available. If the relay is offline, ask its operator to remove the old route.'
+            : 'This ends remote access immediately. Pair again to reconnect.',
+        confirmLabel: device ? 'Revoke' : 'Disconnect',
         danger: true,
       })
     )
@@ -516,7 +520,7 @@ export default function RemoteAccess({ spaceId, showHeading = true }: { spaceId?
                           </div>
                           <button
                             className={secondary}
-                            onClick={() => revoke(base + '/devices/' + d.id, 'Revoke ' + d.label + '?')}
+                            onClick={() => revoke(base + '/devices/' + d.id, 'Revoke ' + d.label + '?', true)}
                           >
                             Revoke
                           </button>

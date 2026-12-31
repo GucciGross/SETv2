@@ -28,7 +28,7 @@ bash scripts/init-env.sh
 docker compose up -d --build
 ```
 
-The initializer creates a private `.env` with random secrets, loopback bindings and telemetry disabled. It preserves an existing file. Compose starts the web app, API, PostgreSQL with pgvector, and Redis. The first build prepares the H5P editor and player for interactive activities.
+The initializer creates a private `.env` with random secrets, loopback bindings and telemetry disabled. It preserves an existing file. Compose starts the web app, API, PostgreSQL with pgvector, Redis and local search. The first build downloads local search models and prepares the H5P editor and player.
 
 Check readiness after startup. If the check fails, inspect the service status and try again once the API has finished migrating.
 
@@ -37,11 +37,13 @@ docker compose ps
 curl -fsS http://127.0.0.1:8080/api/ready
 ```
 
-Open [localhost:8080](http://localhost:8080), create a SET account and open a workspace. Once the intended local accounts exist, set `REGISTRATION_OPEN=0` in `.env` and run `docker compose up -d` again. Standard invitations require an existing account when registration is closed.
+Open [localhost:8080](http://localhost:8080) and select **Create account**. Check the server address before you enter a password. Bookmark this installation for your next sign-in. You can start with **Write a private note** or [import an Obsidian vault or Notion export](docs/WORK_SURFACES.md#move-notes-in-and-out). Relay starts off.
+
+Once the intended local accounts exist, set `REGISTRATION_OPEN=0` in `.env` and run `docker compose up -d` again. Check readiness, then open the installation in a private browser window. **Sign in** should still work and **Create account** should be gone. Standard invitations require an existing account when registration is closed.
 
 This setup is for a trusted local machine. Read [Operating SET](#operating-set) before giving a team access. For a reproducible deployment, pin a reviewed revision and save its full SHA. The training features below were added after `v2.2.0-rc.1`.
 
-To start writing, open **Notes** and choose **New note**. From SET, Canvas or Work, choose **Quick capture** to save a private note without leaving the current view. [Explore the workspace](docs/WORK_SURFACES.md) or [check the tested installation and recovery steps](docs/STANDALONE_ACCEPTANCE.md).
+To start writing, open **Notes** and choose **New note**. From SET, Canvas or Work, choose **Quick capture** to save a private note without leaving the current view. [Explore the workspace](docs/WORK_SURFACES.md), [check the first run and upgrade results](docs/SELFHOST_JOURNEY.md) or [review the recovery tests](docs/STANDALONE_ACCEPTANCE.md).
 
 ## Create your first learning path
 
@@ -378,7 +380,7 @@ Only the super admin can transfer primary ownership to an active member. The rec
 2. For a standard local installation, run `node scripts/ops/snapshot.mjs status PROJECT` from the installation root. Follow [Encrypted backup and recovery](docs/RECOVERY.md) to stop writers, capture PostgreSQL and the data volume, and restore into a separate empty project. If you use a bucket, [include the remote objects](docs/ATTACHMENT_STORAGE.md).
 3. Check a restored account, attachment, revision and learning record. The older `backup.sh` scripts create unencrypted local exports. The legacy `restore.sh` overwrites data.
 4. Check out the reviewed revision, keep the same project and volumes, and rebuild the API and web app together with your existing Compose options. For the base installation, run `docker compose up -d --build`. The API applies migrations on startup.
-5. Verify `/api/ready`, sign in and check an existing path and an H5P activity. Avoid `docker compose down -v` during upgrades because it removes volumes.
+5. Verify `/api/ready` and sign in with an existing account. Follow a link in an imported note and open its attachment. Check an existing path and an H5P activity. If you use Relay, verify direct access first, then check **Settings → Remote access**. Avoid `docker compose down -v` during upgrades because it removes volumes.
 
 With `SET_TLS=1`, generated certificates persist in the `web_certs` volume. If a previous installation used `./web/certs-not-mounted`, set `SET_TLS_CERT_DIR` to that directory before upgrading to retain the existing pair.
 

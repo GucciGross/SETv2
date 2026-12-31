@@ -27,6 +27,9 @@ def sign_in(page, new):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         snap(page, 'install-entry')
         page.get_by_role('link', name='Create account', exact=True).press('Enter')
+        expect(page.get_by_text('You’re creating an account on', exact=False)).to_contain_text(
+            page.evaluate('location.host'))
+        snap(page, 'install-local-account')
         page.locator('#name').fill('Ellis Park')
     else:
         page.get_by_role('link', name='Sign in', exact=True).press('Enter')

@@ -38,6 +38,37 @@ test('keep both remaps incoming links without using exported IDs as write target
   assert.equal(existing.size, 2);
 });
 
+test('a skipped relative target never falls through to a namesake in another folder', () => {
+  const zip = new AdmZip();
+  const body = '[Start](Start.md)\n[[start|Read]]';
+  zip.addFile('Field/Log.md', Buffer.from(body));
+  zip.addFile('Field/Start.md', Buffer.from('Skipped'));
+  zip.addFile('Other/Start.md', Buffer.from('Unrelated'));
+  zip.addFile('start.md', Buffer.from('Root'));
+  const bytes = zip.toBuffer();
+  const existing = new Set(['field/start']);
+  const skipped = reviewArchive('field.zip', bytes, '', existing);
+  assert.equal(skipped.notes.find(n => n.title === 'Log')?.markdown, body);
+  assert.equal(skipped.warnings.length, 2);
+  assert.ok(skipped.warnings.every(w => w.includes('matching file skipped')));
+  const copied = reviewArchive('field.zip', bytes, '', existing, true);
+  assert.equal(copied.notes.find(n => n.title === 'Log')?.markdown, '[[Field/Start 2|Start]]\n[[Field/Start 2|Read]]');
+  assert.deepEqual(copied.warnings, []);
+});
+
+test('Markdown heading links survive export without double encoding or introducing wiki delimiters', () => {
+  const zip = new AdmZip();
+  const link = '[Map](Plan.md#North%20Gate%20%28%C3%A9%29)';
+  zip.addFile('Plan.md', Buffer.from('## North Gate (é)'));
+  zip.addFile('Log.md', Buffer.from(link + '\n[Other](Plan.md#A%7CB)\n[[Plan#Literal%20text]]'));
+  const { notes, warnings } = reviewArchive('map.zip', zip.toBuffer(), '', new Set());
+  const records = notes.map(n => ({ ...n, page_id: crypto.randomUUID(), body: n.markdown }));
+  const log = records.find(n => n.title === 'Log')!;
+  assert.deepEqual(warnings, ['Log.md → Plan.md#A%7CB']);
+  assert.equal(log.body, '[[Plan#North Gate (é)|Map]]\n[Other](Plan.md#A%7CB)\n[[Plan#Literal%20text|Plan]]');
+  assert.equal(portablePaths(records).body(log).split('\n')[0], link);
+});
+
 test('a portable manifest cannot bind a note to two sets of metadata', () => {
   const zip = new AdmZip();
   const note = { file: 'Log.md', title: 'Log', tags: [], template: false };

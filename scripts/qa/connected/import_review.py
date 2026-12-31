@@ -65,16 +65,29 @@ def run():
         click(tab,'Import')
         panel = tab.get_by_role('dialog')
         panel.locator('input[type=file]').set_input_files(dict(name='Visit.zip', mimeType='application/zip', buffer=data))
+        tab.route('**/notes/import', lambda route: route.abort(), times=1)
+        click(panel,'Review files')
+        expect(panel.get_by_role('alert')).to_contain_text('Nothing was imported')
+        assert writer.request(notes)['notes'] == before
         click(panel,'Review files')
         expect(panel).to_contain_text('5 notes and 1 attachment')
+        labels = []
+
+        def observe_review(route):
+            labels.append(panel.locator('button[type=submit]').inner_text().strip())
+            route.continue_()
+
+        tab.route('**/notes/import', observe_review, times=1)
         click(panel,'Keep both')
         expect(panel).to_contain_text('6 notes and 1 attachment')
+        assert labels == ['Checking…'] and writer.request(notes)['notes'] == before
         expect(panel).to_contain_text('same source ID')
         expect(panel).to_contain_text('Record/Start.md → Record/Start 2')
         still(tab,'import-preview')
+        tab.route('**/notes/import', observe_review, times=1)
         with tab.expect_response('**/notes/import') as imported:
             click(panel,'Import notes')
-        assert imported.value.ok
+        assert imported.value.ok and labels[-1] == 'Importing…'
         expect(panel).to_have_count(0)
         ids = imported.value.json()['ids']
         assert len(set(ids))==6 and record['id'] not in ids

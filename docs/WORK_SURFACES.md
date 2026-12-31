@@ -33,8 +33,8 @@ Type a word or phrase into **Search your notes**. Text search works without a mo
 
 ### Move notes in and out
 
-1. Make a copy of the material you have permission to import. For a Markdown vault, ZIP the folder with its relative paths and attachments. For Notion, choose **Markdown & CSV**. Extract a nested ZIP first. SET does not sign in to another service.
-2. Choose **Import → Review files**. Read the list of skipped entries, collisions and unresolved links. Fix names or split the archive if needed. A preview leaves your library untouched. Import only the selection you reviewed.
+1. Make a copy of the material you have permission to import. For Obsidian, ZIP the vault with its folders and attachments. For Notion, choose **Markdown & CSV**. Extract a nested ZIP first. SET does not sign in to another service.
+2. In **Notes**, choose **Import notes** in an empty library or **Import** in an existing one. Select the file and choose **Review files**. Check skipped entries, matching names and unresolved links. A preview leaves your library untouched. Choose **Import notes** when the list looks right.
 3. Check a few nested notes, links and attachments after import. A supported CSV becomes an editable table. Its original file stays available for download. Changes to the table leave those bytes intact.
 4. With export permission, choose **Export notes** to get the library, select a folder and choose **Export folder** to include its subfolders, or choose **Note actions → Download note** for one note. The ZIP uses the saved versions at the start of the download. Keep the included metadata file. It helps SET restore titles, aliases and tags. Review the files before sharing them. An export can include sensitive frontmatter and attachments.
 
@@ -42,7 +42,9 @@ SET reads UTF-8 Markdown and CSV. A ZIP can contain up to 1,500 entries and must
 
 An export can exceed the import limits. Export smaller folders if you intend to import them separately. Check links across folders after importing. A single download supports up to 20,000 active notes and 16 MiB of tags and aliases. Leave space in your browser for the entire ZIP. If the connection breaks, retry the download.
 
-When two names match, **Skip matches** leaves the existing note in place. **Keep both** previews numbered names and updates links between the new copies. Review repeated IDs and ambiguous links before importing. SET never writes to the original archive.
+When two names match, **Skip matches** leaves the existing note in place. Check links to skipped files before relying on them. **Keep both** previews numbered names and updates links between the new copies. Review repeated IDs and ambiguous links before importing. SET never writes to the original archive.
+
+If you lose the reply, retry in the same dialog with the same file and choices. If you closed it, check **Import → Recent imports** first. Starting a new import with **Keep both** can create a second set of notes.
 
 To reverse a batch, choose **Import → Recent imports**. Check which notes will move to Trash. SET keeps edited notes and those still in use, including notes with connection grants. If the list changes, review it again. You can restore individual notes from Trash.
 
