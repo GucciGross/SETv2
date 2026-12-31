@@ -62,7 +62,7 @@ export async function codegraphRoutes(app: FastifyInstance) {
     let targetSpaceId = spaceId;
     let createdSpaceId: string | null = null;
     if (intoNew) {
-      if (isCloud()) return reply.code(402).send({ error: 'Create and subscribe to the destination workspace before importing a code graph.' });
+      if (isCloud()) return reply.code(402).send({ error: 'Choose an existing workspace to import a code graph.' });
       const space = await one<any>(
         `INSERT INTO spaces (name, kind, icon, owner_id) VALUES ($1, 'team', '🧬', $2) RETURNING id`,
         [name, user.id]

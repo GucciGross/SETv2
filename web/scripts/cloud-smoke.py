@@ -40,7 +40,7 @@ def heading(page, label):
 
 def expect_workspace_home(page, workspace):
     expect(page).to_have_url(workspace)
-    expect(heading(page, 'Workspace subscription required')).to_have_count(0)
+    expect(heading(page, 'Workspace access')).to_have_count(0)
     shortcuts = page.get_by_role('navigation', name='Workspace shortcuts', exact=True)
     pages = shortcuts.get_by_role('link', name='Pages')
     expect(pages).to_be_visible()
@@ -61,7 +61,6 @@ def exercise(browser, role, width, meta):
     """ % (json.dumps(base), json.dumps(fixture[role]['token'])))
     errors = []
     sockets = []
-    registrations = []
     locked_api = '/api/spaces/' + locked_id + '/'
 
     def intercept(route):
@@ -69,12 +68,10 @@ def exercise(browser, role, width, meta):
         if url.scheme != 'https' or url.netloc != urlparse(base).netloc:
             return route.abort()
         path = url.path
-        if path == '/api/auth/register':
-            # Verify the email-only request and receipt without sending mail.
-            registrations.append(route.request.post_data_json)
-            return route.fulfill(json={'checkEmail': True})
-        if path.endswith(('/checkout', '/portal')) or path == '/api/auth/forgot':
-            errors.append('unexpected payment or mail request')
+        if path.endswith(('/checkout', '/cancel-checkout', '/portal')) or path in (
+            '/api/auth/forgot', '/api/auth/register', '/api/cloud/plan'
+        ):
+            errors.append('unexpected billing, pricing, registration or mail request')
             return route.abort()
         if path.startswith(locked_api) and path != locked_api + 'subscription':
             errors.append('locked workspace requested protected content')
@@ -86,7 +83,7 @@ def exercise(browser, role, width, meta):
     page = context.new_page()
     page.on('pageerror', lambda exc: errors.append(type(exc).__name__))
     page.goto(locked + '?subscription=success', wait_until='domcontentloaded')
-    gate = heading(page, 'Workspace subscription required')
+    gate = heading(page, 'Workspace access')
     expect(gate).to_be_visible()
     expect(page.get_by_text(fixture['lockedName'], exact=True)).to_be_visible()
     expect(page.get_by_role('dialog')).to_have_count(0)
@@ -94,30 +91,13 @@ def exercise(browser, role, width, meta):
     expect(button(page, 'Sign out')).to_be_visible()
     review = button(page, 'Review subscription on Stripe')
     manage = button(page, 'Manage subscription')
+    expect(review).to_have_count(0)
+    expect(page.get_by_role('radio')).to_have_count(0)
     if owner:
-        expect(review).to_be_enabled()
         expect(manage).to_be_enabled()
-        expect(page.get_by_text('Review the price', exact=False)).to_be_visible()
-        expect(page.get_by_role('radio', name='Team')).to_be_checked()
-        multi = page.get_by_role('radio', name='Multi-workspace')
-        multi.check()
-        # Observe the plan choice, then simulate failed Checkout without leaving SET.
-        requests = []
-
-        def fail_checkout(route):
-            requests.append(route.request.post_data_json)
-            route.fulfill(status=503, json={'error': 'Offline'})
-
-        page.route(base + locked_api + 'subscription/checkout', fail_checkout, times=1)
-        review.click()
-        expect(page.get_by_role('alert')).to_be_visible()
-        assert requests == [{'plan': 'multi'}]
-        expect(multi).to_be_checked()
-        expect(review).to_be_enabled()
+        expect(page.get_by_text('The subscription has ended.')).to_be_visible()
     else:
-        expect(review).to_have_count(0)
         expect(manage).to_have_count(0)
-        expect(page.get_by_role('radio')).to_have_count(0)
         expect(page.get_by_text('Ask the workspace owner', exact=False)).to_be_visible()
 
     button(page, 'Refresh access').press('Enter')
@@ -205,10 +185,11 @@ def exercise(browser, role, width, meta):
         expect(page).to_have_url(active + '/notebooks')
         expect(heading(page, 'Notebooks')).to_be_visible()
         page.goto(pending, wait_until='domcontentloaded')
-        expect(page.get_by_text('Team checkout', exact=True)).to_be_visible()
+        expect(gate).to_be_visible()
+        expect(page.get_by_text('An earlier billing request is pending.')).to_be_visible()
+        expect(review).to_have_count(0)
+        expect(button(page, 'Change plan')).to_have_count(0)
         expect(page.get_by_role('radio')).to_have_count(0)
-        button(page, 'Change plan').click()
-        expect(page.get_by_role('radio', name='Multi-workspace')).to_be_enabled()
         page.goto(target, wait_until='domcontentloaded')
         expect(gate).to_be_visible()
         button(page, 'Use plan from ' + fixture['activeName']).click()
@@ -232,28 +213,17 @@ def exercise(browser, role, width, meta):
     button(page, 'Sign out').click()
     expect(page).to_have_url(base + '/login')
     assert page.evaluate("localStorage.getItem('set_token')") is None
-    if meta['registrationOpen'] and not meta.get('privatePreview'):
+    assert not meta['registrationOpen']
+    if not meta.get('privatePreview'):
+        page.goto(base + '/login?signup=1', wait_until='domcontentloaded')
+        expect(page.locator('#password')).to_have_attribute('autocomplete', 'current-password')
+        expect(button(page, 'Create account')).to_have_count(0)
+        expect(button(page, 'Sign in')).to_be_visible()
         page.goto(base + '/', wait_until='domcontentloaded')
-        for plan in ('Team', 'Multi-workspace'):
-            expect(heading(page, plan)).to_be_visible()
-        for line in ('USD 9.99 per month', 'USD 24.99 per month', 'Up to 2 workspaces'):
-            expect(page.get_by_text(line, exact=True)).to_be_visible()
-        expect(page.get_by_role('link', name='Self-host SET Community for free')).to_be_visible()
+        expect(page.get_by_role('link', name='Sign in', exact=True)).to_be_visible()
+        expect(page.get_by_role('link', name='Create account')).to_have_count(0)
+        expect(page.get_by_text('per month', exact=False)).to_have_count(0)
         capture(page, role + '-home')
-    if owner and not meta.get('privatePreview'):
-        if meta['registrationOpen']:
-            page.get_by_role('link', name='Create account').click()
-            expect(page.locator('#email')).to_be_visible()
-            expect(page.locator('#password')).to_have_count(0)
-            email = 'cloud-form@example.test'
-            page.locator('#email').fill(email)
-            page.locator('button[type="submit"]').click()
-            expect(heading(page, 'Check your email')).to_be_visible()
-            assert registrations == [{'email': email}]
-            assert page.evaluate("localStorage.getItem('set_token')") is None
-        else:
-            expect(button(page, 'Create account')).to_have_count(0)
-            expect(page.get_by_text('Registration is closed.', exact=False)).to_be_visible()
     assert not errors, errors
     context.close()
     print('PASS', role, width, 'locked return, refresh, workspace switch, plan coverage, billing controls and sign out')

@@ -4,7 +4,9 @@ SET is an open-source workspace for knowledge and learning. Write a private note
 
 Follow the [company knowledge guide](docs/COMPANY_KNOWLEDGE.md) to tag sources, [bring in Plaud and voice memos](docs/VOICE_MEMOS.md), review SOP changes and hand work to connected agents. See the [shared knowledge setup notes](docs/SHARED_KNOWLEDGE.md) for team administration, Slack sign-in and optional self-hosted Firecrawl with SearXNG.
 
-**SET Community** is free to self-host, including on your own public server. The quick start needs no billing account. **SET Cloud** uses the same source with a managed deployment. Team covers one workspace. The optional Multi-workspace plan covers up to five workspaces by default, each with separate members and content. Both plans include invited members. Operators can also provision [enterprise accounts](docs/ENTERPRISE.md) with company addresses and separate invoicing. See the [Cloud launch checklist](docs/CLOUD_LAUNCH.md) for setup and release checks.
+**SET is free to self-host.** Run it on your computer, private network or public server. You control the workspace database, files, accounts and [backups](#backups-and-upgrades). Use local access, a VPN or direct HTTPS. No billing account is required.
+
+[SET Cloud Relay](docs/CLOUD_RELAY.md) provides optional remote access to your running installation. It does not host or back up your workspace. You can [run your own relay](docs/CLOUD_RELAY.md#run-your-own-relay) without a Cloud account. New hosted accounts and purchases are closed. [Existing account and subscription recovery](docs/CLOUD_LAUNCH.md) remains available.
 
 **You can import documents, build interactive games and schedule practice without an AI provider.** Connect a model when you want help writing scenarios, researching sources or working with Copilot.
 
@@ -197,7 +199,9 @@ Anthropic offers a [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/
 
 ### Optional remote access
 
-[SET Cloud Relay](docs/CLOUD_RELAY.md) gives a self-hosted workspace a dedicated HTTPS address using outbound connections. A free Cloud account can pair it under **Settings → Remote access**. Enable the browser, encrypted SET Connect, Hermes Slack or MCP independently and grant access in Role studio. The self-hosted machine must stay online. Leave Relay unconfigured to keep using local or private access.
+A workspace owner can pair [SET Cloud Relay](docs/CLOUD_RELAY.md) in **Settings → Remote access**. The local server connects over outbound HTTPS. It must stay online and needs no inbound ports. Enable Browser, Mobile, Slack or MCP separately and grant access in **Role studio**. Revoke devices or disconnect the workspace in **Remote access**.
+
+The relay operator terminates TLS and can read browser, MCP and Slack traffic. SET Connect encrypts mobile payloads end to end. Relay stores route metadata, credential digests and timestamps. It has no offline content cache. Use an operator you trust.
 
 **You can [run your own relay](docs/CLOUD_RELAY.md#run-your-own-relay) without trainwithset.com.** Run `node scripts/ops/relay.mjs host up relay.example.org` on a public Docker host, replacing the example domain with yours. Configure HTTPS for the domain and its wildcard. No Cloud account, mail service or billing setup is required. Local owners can find setup and outage recovery steps under **Settings → Remote access → Run your own relay or switch operators**.
 
@@ -345,7 +349,7 @@ For organization sign-in, configure `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CL
 
 ### Account security and recovery
 
-In SET Cloud and Community, open **Settings → Account security** to change your SET password, create or revoke a recovery code, or sign out everywhere. Enter your current password to confirm. A paused Cloud workspace also has **Account security** below the subscription controls. Manage your single sign-on password with your identity provider.
+In SET Cloud and Community, open **Settings → Account security** to change your SET password, create or revoke a recovery code, or sign out everywhere. Enter your current password to confirm. A paused Cloud workspace also has **Account security** under **Workspace access**. Manage your single sign-on password with your identity provider.
 
 - **By email** — Choose **Forgot password?** on the sign-in page. The one-time link lasts one hour. Self-hosted operators must configure `APP_URL` and SMTP or ForwardEmail for delivery. The public form gives the same response for registered and unknown addresses.
 - **Without email** — While signed in, choose **Create recovery code** and store the code privately offline. It appears once, works once and expires after one year. A new code replaces the old one. Choose **Forgot password? → Use a recovery code** to redeem it. If you have neither a code nor email delivery, ask the operator to configure mail.

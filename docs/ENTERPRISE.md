@@ -1,10 +1,10 @@
-# Enterprise accounts
+# Existing enterprise accounts
 
-The SET Cloud operator provisions the company and invoices it separately. Its owners can add workspaces, invite their team, connect agents and use managed AI without checkout, prepaid credits or a subscription workspace limit. Workspace permissions, disabled features, provider availability and any usage caps the owner chooses still apply.
+New company provisioning and conversions are closed. Existing companies retain their separate invoicing and workspace access. Their owners can add workspaces, invite existing members, connect agents and use managed AI without checkout, prepaid credits or a subscription workspace limit. Workspace permissions, disabled features, provider availability and any usage caps the owner chooses still apply.
 
-## Prepare the Cloud installation
+## Maintain an existing installation
 
-Start with the [Cloud launch checks](CLOUD_LAUNCH.md). Use the canonical Cloud origin for operator access. Keep the settings in the private environment of the Cloud API server. Both are empty by default.
+Start with the [account recovery checks](CLOUD_LAUNCH.md). Use the canonical Cloud origin for operator access. Keep the settings in the private environment of the Cloud API server. Both are empty by default.
 
 | Setting | Value |
 | --- | --- |
@@ -14,17 +14,13 @@ Start with the [Cloud launch checks](CLOUD_LAUNCH.md). Use the canonical Cloud o
 1. Arrange DNS and trusted HTTPS for the intended company hosts. For example, `north-studio.trainwithset.com` must reach the Cloud web service. Preserve existing DNS records. Check the canonical origin and Relay routing separately.
 2. At the edge, accept only the intended hosts, preserve the original `Host` through the web proxy and bypass shared caches for the API. Keep the canonical `APP_URL` and existing callback origins. Avoid wildcard CORS and parent-domain cookies.
 3. Apply the Cloud configuration and additive database migrations in an authorized environment. Check `/api/ready`. Verify a known company origin, an unknown slug returning 404 from the API, and a signed-in member denied access to another company’s workspace.
-4. Verify the configured mail service with a designated test recipient before sending setup emails. Registration can stay closed. Keep the managed AI gateway and API on compatible revisions.
+4. Verify the configured mail service with a designated test recipient before sending setup emails. Keep registration closed. Keep the managed AI gateway and API on compatible revisions.
 
-Creating an account records a company address in SET. DNS, certificates and mail delivery are separate operations. Each company uses the same Cloud installation. Its host narrows the workspace list. Every request still requires the appropriate authorization. Use the canonical origin for SSO and agent connections.
+The company host narrows the workspace list. Every request still requires authorization. Use the canonical origin for SSO and agent connections.
 
-## Provision a customer
+## Recover an existing account
 
-1. With your own operator account, open **Enterprise accounts** at `/enterprise`. Select **Add company** if the form is closed.
-2. Enter the company name, address label, primary owner’s email and an optional invoice reference. The address label must be unique, 3–40 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit. SET reserves service names. The invoice reference defaults to the label.
-3. To use an existing unbilled workspace, select **Use an existing workspace** and supply its ID. The email must match its primary owner. A checkout, subscription, customer record or other billing arrangement prevents conversion. Resolve it separately before retrying.
-4. Select **Create account**. Check the address and owner. Creating the company gives the operator no membership. The account is already active. Send the setup email only when ready. An existing member can sign in with their current credentials.
-5. Give the customer the company address. A new owner sets a password through the single-use email link. If delivery fails, correct the mail configuration and retry **Send setup email** on the existing account. Never paste the link into a ticket.
+With your operator account, open **Enterprise accounts** at `/enterprise`. Check the company address and primary owner. Existing members can sign in with their current credentials. If an owner needs a password link, confirm authorization and the destination before choosing **Send setup email**. The link works once. Keep it out of chat, tickets and logs.
 
 The owner can use **Create a new workspace** from a company workspace. The new workspace belongs to the same company. Existing personal spaces and unrelated subscriptions keep their original billing. In **Settings → Billing**, the owner can check managed AI usage and choose optional caps. Blank or zero leaves the cap off.
 

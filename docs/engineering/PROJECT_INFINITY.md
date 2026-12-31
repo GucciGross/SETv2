@@ -1,6 +1,10 @@
 # Project Infinity engineering ledger
 
-## Paid Cloud handoff · 2026-12-15
+## Current deployment policy
+
+SET is self-hosted with optional [SET Cloud Relay](../CLOUD_RELAY.md). The historical handoff below records earlier implementation and tests. Hosted signup and new purchases are closed. Follow [existing account recovery and operator acceptance](../CLOUD_LAUNCH.md).
+
+## Historical paid Cloud handoff · 2026-12-15
 
 **Status** · Implemented and verified locally on `codex/cloud-launch`, starting from clean `4518cc548bf081061bab5aec7d1dee89315ef51d`. This checkpoint supersedes the older working-tree notes below. At handoff, 64 tracked changes and 21 new files including this ledger update, nothing staged. No new commit, push, deployment or live payments. For reproduction use that full SHA plus this working diff and all additions. Pin a new release before deployment. See the [operator checklist](../CLOUD_LAUNCH.md).
 
@@ -28,7 +32,7 @@
 - **PASS** · Gateway smoke used disposable PostgreSQL and simulated upstream responses for concurrent spending, replay, rollback and tenant separation. No external mail, model, Stripe or live account operations occurred.
 - **OPEN** · No hosted CI, provider sandbox, real mail delivery, production ingress, load/abuse test, full encrypted recovery including files and object storage, or independent isolation review. Existing Cloud subscribers require a deliberate Price ID transition. Refunds, disputes, stale billing events and unresolved AI holds require operator procedures. The local restore alone does not establish disaster recovery.
 
-**Next executable workstream** · Provision a separately authorized sandbox with the approved recurring Price, a verified email sender and a trusted HTTPS endpoint. Run the read-only Stripe preflight and a real sandbox checkout through cancellation and renewal, then record the encrypted restore and tenant-isolation evidence in the [launch checklist](../CLOUD_LAUNCH.md). Keep public sales closed pending those checks. The independent edition-approval workstream remains separate.
+**Historical proposal (superseded)** · Provision a separately authorized sandbox with the approved recurring Price, a verified email sender and a trusted HTTPS endpoint. Run the read-only Stripe preflight and a real sandbox checkout through cancellation and renewal, then record the encrypted restore and tenant-isolation evidence in the [launch checklist](../CLOUD_LAUNCH.md). Keep public sales closed pending those checks. The independent edition-approval workstream remains separate.
 
 ## Earlier engineering record
 
@@ -194,4 +198,4 @@ To rerun the local checks, follow the [Content API instructions](../CONTENT_API.
 
 The tested commit remains `f01bce42689bc3b137c3a87f83db2c3a6dfdbc4c`. The working changes comprise 52 modified files and 55 untracked additions, with nothing staged. The local tracking reference advanced during verification to `b96a283a1501315a52907f7eeacad2ff430b0e7c`, one unrelated email-formatting commit ahead. Its four paths do not overlap these changes. No merge or branch update was performed.
 
-**Next executable workstream** · separate approval from publication. Model a reviewer's decision against the edition digest, reject stale decisions after revision, and test retention and restore before treating a receipt as formal evidence. The managed release still requires the storage and restore checks above.
+**Historical proposal (superseded)** · separate approval from publication. Model a reviewer's decision against the edition digest, reject stale decisions after revision, and test retention and restore before treating a receipt as formal evidence. The managed release still requires the storage and restore checks above.

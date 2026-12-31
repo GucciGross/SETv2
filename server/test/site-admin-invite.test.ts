@@ -290,25 +290,39 @@ test('password reset keeps its one-hour plaintext link and neutral HTML; unknown
   } finally { config.appUrl = appUrl; mail.restore(); await app.close(); restoreDb(); }
 });
 
-test('waitlist signup and duplicate signup remain storage-only, without email', async (t) => {
-  let saved = false;
-  t.mock.method(pool, 'query', async (sql: string) => {
-    if (sql.startsWith('SELECT id FROM waitlist')) return { rows: saved ? [{ id: 'synthetic' }] : [] };
-    assert.ok(sql.includes('INSERT INTO waitlist'));
-    saved = true;
-    return { rows: [{ id: 'synthetic' }] };
-  });
+test('the former hosted waitlist rejects requests and retries without storage or mail', async (t) => {
+  const calls = t.mock.method(pool, 'query', async () => assert.fail('Unexpected database access'));
   const app = Fastify({ logger: false });
   app.register(waitlistRoutes);
   const mail = installMailer();
   try {
-    for (const already of [false, true]) {
+    for (let retry = 0; retry < 2; retry++) {
       const result = await app.inject({ method: 'POST', url: '/waitlist', payload: { email: 'waitlist@example.test' } });
-      assert.equal(result.statusCode, 200);
-      assert.deepEqual(result.json(), { ok: true, already });
+      assert.equal(result.statusCode, 410);
     }
+    assert.equal(calls.mock.callCount(), 0);
     assert.equal(mail.sent.length, 0);
   } finally { mail.restore(); await app.close(); }
+});
+
+test('hosted invites only add existing accounts, including in private preview', async () => {
+  const env = process.env;
+  process.env = { ...env, SET_DEPLOYMENT_MODE: 'cloud', REGISTRATION_OPEN: '1' };
+  const state = fakeDb();
+  const restoreDb = installDb(state);
+  const mail = installMailer();
+  const inviter = { id: ADMIN_ID, name: 'Owner' };
+  try {
+    for (const preview of ['0', '1']) {
+      process.env.SET_PRIVATE_PREVIEW = preview;
+      await assert.rejects(inviteOne(SPACE_ID, inviter, 'new@example.test', 'viewer'), /existing account/);
+      const result = await inviteOne(SPACE_ID, inviter, 'drifter@example.test', 'viewer');
+      assert.equal(result.result, preview === '0' ? 'added' : 'already');
+    }
+    assert.equal(state.users.length, 4);
+    assert.equal(state.resets.length, 0);
+    assert.equal(mail.sent.length, 0);
+  } finally { mail.restore(); restoreDb(); process.env = env; }
 });
 
 test('no circular import: auth/routes.ts must not import from spaces/invite.ts', () => {

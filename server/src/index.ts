@@ -8,7 +8,7 @@ import { pool } from './db.js';
 import { deploymentSettings, validatePublicDeployment } from './deployment.js';
 import { migrate } from './migrate.js';
 import { bus } from './lib/events.js';
-import { authRoutes } from './auth/routes.js';
+import { authRoutes, registrationAllowed } from './auth/routes.js';
 import { oidcRoutes } from './auth/oidc.js';
 import { installSessionGuard } from './auth/session.js';
 import { currentCompany, installCompanyHost } from './billing/enterpriseHost.js';
@@ -128,7 +128,7 @@ async function main() {
       const { edition, exposure, revision } = deployment;
       return { version: '2.2.0-rc.1', deployment: { edition, exposure, revision }, privatePreview: previewEnabled(), mobilePush,
         ...(currentCompany() && { companyAddress: true }),
-        resetEmail: !!(config.smtp.host || config.forwardEmail.apiKey), registrationOpen: config.registrationOpen && !previewEnabled() && !currentCompany(), sso: oidcOptions() };
+        resetEmail: !!(config.smtp.host || config.forwardEmail.apiKey), registrationOpen: registrationAllowed(), sso: oidcOptions() };
     });
     await spaceRoutes(api);
     await (await import('./spaces/collections.js')).collectionRoutes(api);

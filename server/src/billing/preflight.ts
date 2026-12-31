@@ -40,13 +40,13 @@ export function checkPrices(plans: CloudPlan[], prices: Stripe.Price[]) {
 export function mailTransport(env: NodeJS.ProcessEnv) {
   if (env.FORWARDEMAIL_API_KEY) return env.SMTP_HOST ? 'Forward Email REST with SMTP fallback' : 'Forward Email REST';
   if (env.SMTP_HOST) return 'SMTP';
-  throw Error('Configure signup and password recovery mail.');
+  throw Error('Configure password recovery mail.');
 }
 
 async function check() {
   validatePublicDeployment();
   const env = process.env;
-  if (!stripe || env.SET_DEPLOYMENT_MODE !== 'cloud') throw Error('Configure paid Cloud first.');
+  if (!stripe || env.SET_DEPLOYMENT_MODE !== 'cloud') throw Error('This check only applies to existing hosted billing installations.');
   if (process.argv.includes('--live') !== liveMode) throw Error('Use test keys for staging. A live configuration requires --live.');
   if (env.SET_PRIVATE_PREVIEW === '1' || env.SET_CODEX_OAUTH_ENABLED === '1' || env.SET_CODEX_VOICE_ENABLED === '1') {
     throw Error('Disable private preview and personal Codex sign-in for paid Cloud.');
@@ -54,8 +54,8 @@ async function check() {
   if (!/^[a-f0-9]{40}$/i.test(env.SET_BUILD_REVISION || '')) throw Error('Pin SET_BUILD_REVISION to the full release SHA.');
   console.log(`Mail transport configured for ${mailTransport(env)}. Delivery was not tested.`);
   const origin = new URL(env.APP_URL!).origin;
-  if (liveMode && /^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(new URL(origin).hostname)) throw Error('Live checkout requires a public origin.');
-  console.log('PASS Cloud configuration and payment mode. Registration is ' + (env.REGISTRATION_OPEN === '1' ? 'open.' : 'closed.'));
+  if (liveMode && /^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(new URL(origin).hostname)) throw Error('Live billing requires a public origin.');
+  console.log('PASS Existing billing configuration. Hosted signup and new purchases are closed.');
   if (!process.argv.includes('--stripe')) {
     console.log('Stripe checks skipped. Use --stripe for read-only price, webhook and portal checks.');
     return;
@@ -72,7 +72,7 @@ async function check() {
   for (const plan of checked) {
     console.log(`PASS Stripe ${plan.id} plan. ${plan.currency} ${plan.amount} every ${plan.count} ${plan.interval}(s) for up to ${plan.workspaceLimit} workspace(s).`);
   }
-  console.log('Run a test checkout and verify signed delivery separately.');
+  console.log('Verify signed delivery separately with a disposable fixture.');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

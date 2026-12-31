@@ -1,32 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { CloudSubscription, Space } from '../stores/app';
-import { api } from './api';
-import { loadCloudPlans, planCapacity, planPrice, workspaceCoverage } from './cloudPlans';
-
-vi.mock('./api', () => ({ api: { get: vi.fn() } }));
-afterEach(() => { vi.resetAllMocks(); });
-
-const price = { amount: '12.50', currency: 'USD', interval: 'month', count: 1 };
-const team = { ...price, id: 'team', workspaceLimit: 1 } as const;
-const multi = { ...price, id: 'multi', workspaceLimit: 7, count: 3, amount: '84.00' } as const;
-
-describe('Cloud pricing', () => {
-  it('shows the published total for each plan, preserving the configured interval and workspace limit', async () => {
-    vi.mocked(api.get).mockResolvedValueOnce({ plan: price, plans: [team, multi] });
-    const [first, second] = await loadCloudPlans();
-    expect(planPrice(first)).toBe('USD 12.50 per month');
-    expect(planPrice(second)).toBe('USD 84.00 every 3 months');
-    expect(planCapacity(second)).toBe('Up to 7 workspaces');
-  });
-
-  it('honors an empty catalog and supports older Team servers after a retry', async () => {
-    vi.mocked(api.get).mockResolvedValueOnce({ plan: price, plans: [] }).mockResolvedValueOnce({ plan: price });
-    expect(await loadCloudPlans()).toEqual([]);
-    const plans = await loadCloudPlans();
-    expect(plans).toEqual([team]);
-    expect(planPrice(plans[0], true)).toBe('USD 12.50 per workspace per month');
-  });
-});
+import { workspaceCoverage, workspaceCreation } from './cloudPlans';
 
 function workspace(id: string, cloud: Partial<CloudSubscription> = {}, role = 'owner'): Space {
   return {
@@ -45,6 +19,30 @@ describe('Cloud workspace choices', () => {
   const ready = workspace('ready');
   const child = { covered: true, canManage: false, canLink: false, billingSpaceId: primary.id };
   const linked = workspace('linked', child);
+
+  it('waits for a local edition before offering a first workspace', () => {
+    expect(workspaceCreation(undefined, [])).toBeNull();
+    expect(workspaceCreation(undefined, [], false, 'cloud')).toBeNull();
+    expect(workspaceCreation(undefined, [], false, 'self-hosted')).toBe('local');
+    expect(workspaceCreation(undefined, [], false, 'unconfigured')).toBe('local');
+  });
+
+  it('keeps local creation and existing entitlements, even if a stale server advertises checkout', () => {
+    const local = { ...ready, cloud: undefined };
+    expect(workspaceCreation(local, [local])).toBe('local');
+    expect(workspaceCreation(ready, [ready])).toBeNull();
+    expect(workspaceCreation(linked, [primary, linked])).toBe('multi');
+    expect(workspaceCreation(linked, [workspace('full', { ...paid, used: 3 }), linked])).toBeNull();
+    expect(workspaceCreation(linked, [workspace('viewer', paid, 'viewer'), linked])).toBeNull();
+    expect(workspaceCreation(linked, [workspace('past-due', { ...paid, active: false }), linked])).toBeNull();
+  });
+
+  it('only lets an active enterprise owner create workspaces on a company address', () => {
+    const sponsor = workspace('company', { active: true, plan: 'enterprise' });
+    expect(workspaceCreation(sponsor, [sponsor], true)).toBe('enterprise');
+    expect(workspaceCreation({ ...sponsor, role: 'viewer' }, [primary], true)).toBeNull();
+    expect(workspaceCreation(workspace('paused', { plan: 'enterprise' }), [primary], true)).toBeNull();
+  });
 
   it('offers only eligible owned workspaces, from either the primary or a newly created workspace', () => {
     const spaces = [primary, ready, linked, workspace('canceled', { canLink: false }),

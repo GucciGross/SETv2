@@ -1,6 +1,10 @@
 export type PlanId = 'team' | 'multi';
 export type CloudPlan = { id: PlanId; priceId: string; workspaceLimit: number };
 
+// Existing accounts still need their plan IDs for signed event reconciliation.
+// No environment setting, configured price or saved checkout reopens enrollment.
+export const hostedEnrollmentOpen = false;
+
 const stripePriceId = /^price_[a-zA-Z0-9]+$/;
 
 export function cloudPlans(env: Record<string, string | undefined> = process.env): CloudPlan[] {

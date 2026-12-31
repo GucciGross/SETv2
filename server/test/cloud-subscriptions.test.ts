@@ -101,7 +101,7 @@ test('Community does not mount subscriptions or perform a billing lookup', async
   const spaces = [{ id: 'plain', role: 'viewer' as const }];
   assert.equal(await withCloudStatus(spaces), spaces);
 });
-test('Cloud fails closed with partial billing or open signup without mail', () => {
+test('Cloud still rejects partial billing but ignores a stale signup flag without requiring Stripe or mail', () => {
   const env = {
     SET_DEPLOYMENT_MODE: 'cloud', APP_URL: 'https://set.example', WEB_ORIGIN: 'https://set.example',
     DATABASE_URL: 'postgres://example:example-only-password@db/set', JWT_SECRET: 'x'.repeat(48),
@@ -112,14 +112,14 @@ test('Cloud fails closed with partial billing or open signup without mail', () =
   for (const key of ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'SET_CLOUD_PRICE_ID']) {
     assert.throws(() => validatePublicDeployment({ ...paid, [key]: '' }), /Stripe/);
   }
-  assert.throws(() => validatePublicDeployment({ ...env, REGISTRATION_OPEN: '1' }), /Stripe/);
-  assert.throws(() => validatePublicDeployment({ ...paid, REGISTRATION_OPEN: '1' }), /email/);
+  validatePublicDeployment({ ...env, REGISTRATION_OPEN: '1' });
+  validatePublicDeployment({ ...paid, REGISTRATION_OPEN: '1' });
   validatePublicDeployment({ ...paid, REGISTRATION_OPEN: '1', SMTP_HOST: 'example.invalid' });
   const enterprise = { ...env, SET_ENTERPRISE_DOMAIN: 'example.test', SET_ENTERPRISE_OPERATOR_IDS: '22222222-2222-4222-8222-222222222222',
     GATEWAY_ENABLED: '1', GATEWAY_URL: 'http://gateway', GATEWAY_CHAT_MODEL: 'example' };
   validatePublicDeployment(enterprise);
   assert.throws(() => validatePublicDeployment({ ...enterprise, SET_ENTERPRISE_OPERATOR_IDS: '' }), /Stripe/);
-  assert.throws(() => validatePublicDeployment({ ...enterprise, REGISTRATION_OPEN: '1' }), /Stripe/);
+  validatePublicDeployment({ ...enterprise, REGISTRATION_OPEN: '1' });
   assert.throws(() => validatePublicDeployment({ ...enterprise, STRIPE_SECRET_KEY: 'sk_test_fixture' }), /Stripe/);
   assert.throws(() => validatePublicDeployment({ ...enterprise, SET_ENTERPRISE_OPERATOR_IDS: '*' }), /UUID/);
   for (const domain of ['', '*', 'www.example/path', 'https://set.example', 'relay.example']) {

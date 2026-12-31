@@ -9,6 +9,7 @@ import { previewEnabled } from '../auth/preview.js';
 import { createPersonalSpace } from '../auth/routes.js';
 import { isCloud } from '../lib/cloud-access.js';
 import { companyUrl } from '../billing/enterpriseConfig.js';
+import { hostedEnrollmentOpen } from '../billing/plans.js';
 
 /**
  * Shared invite path (HTTP routes + MCP tool): existing users join a space
@@ -61,6 +62,11 @@ export async function inviteOne(spaceId: string, inviter: Inviter, email: string
     if (!added.length) throw new SiteAdminRequiredError('Check the member list and restore suspended accounts there.');
     void recordActivity(spaceId, inviter.id, 'member_joined', { email, role, via: 'site_admin_add' });
     return { email, result: 'added', role };
+  }
+  // HTTP and MCP share this boundary. An invitation may still add an
+  // existing account, but cannot issue a link or provision a hosted user.
+  if (isCloud() && !hostedEnrollmentOpen) {
+    throw new SiteAdminRequiredError('Choose someone with an existing account on this server. Registration is closed.');
   }
   const space = await one<{ name: string }>(`SELECT name FROM spaces WHERE id = $1`, [spaceId]);
   const spaceName = space?.name ?? 'a workspace';

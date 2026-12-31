@@ -2,7 +2,6 @@
 // container. The runtime image and product never import or select a test client.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
 import { stripe } from './dist/billing/subscriptions.js';
 
 const env = process.env;
@@ -39,7 +38,9 @@ globalThis.fetch = async (url, options) => {
   assert.equal(new URL(url).hostname, '127.0.0.1');
   return fetchLocal(url, options);
 };
-stripe.customers.create = async ({ metadata }) => ({ id: 'cus_' + metadata.setSpaceId });
+const forbidden = async () => { throw Error('Unexpected attempt to start a purchase'); };
+stripe.customers.create = stripe.products.create = stripe.prices.create = stripe.prices.list = forbidden;
+stripe.checkout.sessions.create = forbidden;
 const prices = new Map([[env.SET_CLOUD_PRICE_ID, 999], [env.SET_CLOUD_MULTI_PRICE_ID, 2499]]);
 stripe.prices.retrieve = async id => {
   assert.ok(prices.has(id));
@@ -55,20 +56,11 @@ stripe.billingPortal.configurations.list = async () => ({ data: [{
     subscription_cancel: { enabled: true, mode: 'at_period_end' }, subscription_update: { enabled: false },
   },
 }] });
-stripe.checkout.sessions.create = async params => {
-  assert.equal(params.mode, 'subscription');
-  assert.equal(params.allow_promotion_codes, true);
-  assert.equal(params.customer, 'cus_' + params.client_reference_id);
-  const price = params.line_items[0].price;
-  assert.ok(prices.has(price));
-  assert.deepEqual(params.line_items, [{ price, quantity: 1 }]);
-  assert.equal(params.subscription_data.metadata.setSpaceId, params.client_reference_id);
-  const id = 'cs_' + randomUUID();
-  const session = { id, status: 'open', url: 'https://checkout.stripe.com/' + price + '/' + id, expires_at: Math.floor(Date.now()/1000) + 3600 };
-  sessions.set(id, session);
-  return session;
+stripe.checkout.sessions.retrieve = async id => {
+  assert.match(id, /^cs_fixture_/);
+  if (!sessions.has(id)) sessions.set(id, { id, status: 'open', url: 'https://checkout.example.invalid/' + id });
+  return sessions.get(id);
 };
-stripe.checkout.sessions.retrieve = async id => sessions.get(id);
 stripe.checkout.sessions.expire = async id => {
   const session = sessions.get(id);
   assert.equal(session.status, 'open');

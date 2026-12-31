@@ -1,6 +1,10 @@
 # SET Cloud Relay
 
+Your installation holds the workspace database and files. SET Cloud Relay provides remote access to that installation. It does not host the workspace or make a backup. Keep your own [encrypted backups](RECOVERY.md).
+
 Relay is free and optional. Leave the two Relay variables empty to keep local, VPN or direct HTTPS access. A workspace can use Relay without an active Cloud subscription, prepaid credit or a payment method. The self-hosted server must be running and online. Sleep, shutdown or a network outage stops remote access.
+
+For a new setup, you can run the standalone operator below. An existing authorized operator account can also issue codes where Relay is enabled. New hosted workspace accounts and purchases are closed. Pairing never starts a subscription.
 
 ## Run your own relay
 
@@ -109,7 +113,7 @@ The relay operator (Cloud or standalone) serves `GET /api/relay/status`. A 404 t
    SET_RELAY_DOMAIN=relay.example.net
    ```
 
-2. In your Cloud account, open **Settings → Remote access** and create a pairing code. On the subscription screen, expand **SET Cloud Relay · Free**. A code expires after ten minutes or its first use. Creating another replaces the previous code.
+2. With an existing operator account, open **Settings → Remote access** and create a pairing code. On the **Workspace access** screen, expand **SET Cloud Relay · Free**. For a standalone operator, use the [private host command](#connect-your-private-workspace-or-switch-during-an-outage). A code expires after ten minutes or its first use. Creating another replaces the previous code.
 3. As an owner, open **Settings → Remote access** on the local installation and paste the code. Check that the new workspace address ends with the expected domain. Allow about 20 seconds for the first heartbeat. No inbound ports are required on the self-host.
 4. Enable only the channels you need. All four start off. In **Role studio → Cloud Relay**, grant individual channels to roles or members. Owners inherit these permissions. Editors and viewers need explicit grants. A separate **Manage remote access** permission allows channel changes, device revocation and activity review. Pairing and disconnecting the workspace remain owner actions.
 
@@ -134,12 +138,12 @@ Relay accepts JSON-RPC over HTTP POST. OAuth uses discovery, dynamic registratio
 
 ## Trust, revocation and troubleshooting
 
-Cloud stores the account association, route, credential digests and connection timestamps. Requests wait in memory for a connected self-host. The service has no offline content cache. Cloud terminates HTTPS and can read browser, MCP and signed Slack traffic, including bearer credentials. SET Connect encrypts its payload end to end. Keep sign-in credentials, keys, pairing codes and workspace data out of logs. Avoid shared browsers. Only use devices you control.
+Relay stores only route metadata (including the account association where applicable), credential digests and timestamps. The edge holds in-flight requests in memory. It has no offline content cache. The operator terminates TLS and can read browser, MCP and signed Slack traffic, including bearer credentials. SET Connect encrypts mobile payloads end to end between the phone and your server. Keep sign-in credentials, keys, pairing codes and workspace data out of logs. Avoid shared browsers. Only use devices you control.
 
 - **Connecting** means the connector is waiting for a successful poll. Check outbound HTTPS, DNS, TLS, proxy timeouts and the wildcard hostname. Busy or offline requests can return 503. A timed-out write may have finished locally. Refresh and check its outcome before retrying.
 - Revoke individual browser sessions and MCP keys in **Remote access**. Disabling either channel revokes its keys. Turning off mobile stops Cloud transport and keeps private phone pairings. Use SET Connect to remove a phone completely. Disconnecting Slack transport preserves local Hermes configuration.
 - Disconnect from Cloud to invalidate the public route, or disconnect locally to stop polling and clear local Relay credentials. A workspace owner can rotate the connection by disconnecting locally and pairing again. Replace old addresses in clients and scan new mobile QR codes. If Cloud was unreachable during local removal, remove the stale entry in Cloud as well.
-- Review recent activity locally. Relay keeps up to 30 days of connection and management events, with a 15-minute interval for repeat browser and MCP connections. Existing agent, approval and page history remain in the workspace. Changes to roles and suspension apply to subsequent requests. An in-flight action can finish.
+- Review recent activity locally. The workspace server keeps up to 30 days of connection and management events, with a 15-minute interval for repeat browser and MCP connections. Existing agent, approval and page history remain in the workspace. Changes to roles and suspension apply to subsequent requests. An in-flight action can finish.
 
 ## Cloud operator setup
 

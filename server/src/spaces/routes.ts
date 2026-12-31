@@ -20,6 +20,9 @@ import { withCloudStatus } from '../billing/subscriptions.js';
 import { isCloud, spaceActive } from '../lib/cloud-access.js';
 import { currentCompany } from '../billing/enterpriseHost.js';
 import { companyWorkspace } from '../billing/enterprise.js';
+import { personalCloudSession } from '../billing/enterpriseAccess.js';
+import { hostedEnrollmentOpen } from '../billing/plans.js';
+import { tx } from '../operations/core.js';
 
 export async function spaceRoutes(app: FastifyInstance) {
 
@@ -84,7 +87,7 @@ export async function spaceRoutes(app: FastifyInstance) {
     if (!user) return;
     if (currentCompany() || (req.body as any)?.enterpriseSpaceId !== undefined) return companyWorkspace(req, reply, user.id);
     const body = z.object({ name: z.string().min(1).max(120), icon: z.string().optional() }).parse(req.body);
-    const space = await one(`WITH created AS (
+    const create = `WITH created AS (
         INSERT INTO spaces (name, kind, icon, owner_id)
         SELECT $1, 'team', $2, $3 WHERE NOT $4 OR NOT EXISTS (
           SELECT 1 FROM spaces s WHERE s.owner_id=$3
@@ -93,9 +96,26 @@ export async function spaceRoutes(app: FastifyInstance) {
         ) RETURNING *
       ), owner AS (
         INSERT INTO memberships (user_id, space_id, role) SELECT owner_id,id,'owner' FROM created RETURNING role
-      ) SELECT created.*, owner.role FROM created CROSS JOIN owner`,
-      [body.name, body.icon ?? '', user.id, isCloud()]);
-    if (!space) return reply.code(409).send({ error: 'Finish subscribing your existing workspace first.' });
+      ) SELECT created.*, owner.role FROM created CROSS JOIN owner`;
+    const values = [body.name, body.icon ?? '', user.id, isCloud()];
+    const restricted = isCloud() && !hostedEnrollmentOpen;
+    if (restricted && !personalCloudSession(req, user.id)) {
+      return reply.code(403).send({ error: 'Sign in directly to create a workspace.' });
+    }
+    const space = restricted ? await tx(async db => {
+      // Serialize retries with other owners' coverage changes. The second
+      // statement sees any unlinked workspace created while waiting.
+      const sponsor = await db.query(`SELECT b.space_id FROM cloud_subscriptions b
+        JOIN memberships m ON m.space_id=b.space_id
+        WHERE m.user_id=$1 AND m.role='owner' AND b.plan='multi' AND b.billing_space_id IS NULL
+          AND b.status='active' AND b.paid_through > clock_timestamp()
+          AND (SELECT count(*) FROM cloud_subscriptions c WHERE c.billing_space_id=b.space_id) < b.workspace_limit - 1
+        ORDER BY b.space_id LIMIT 1 FOR UPDATE OF m,b`, [user.id]);
+      if (!sponsor.rowCount) return null;
+      return (await db.query(create, values)).rows[0];
+    }) : await one(create, values);
+    if (space === null) return reply.code(403).send({ error: 'No existing subscription has room for another workspace.' });
+    if (!space) return reply.code(409).send({ error: 'Link your existing workspace before creating another.' });
     return { space: (await withCloudStatus([space]))[0] };
   });
 

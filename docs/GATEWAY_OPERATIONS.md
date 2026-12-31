@@ -1,6 +1,6 @@
 # Optional managed AI in SET Cloud
 
-Cloud subscriptions and prepaid AI credits are independent. Launching Cloud with
+This gateway serves existing accounts. Relay needs no gateway or credit. New credit purchases are closed. Running SET with
 managed AI off requires no model credentials. Omit the `cloud` Compose profile,
 leave `GATEWAY_ENABLED` unset or `0`, and leave the upstream settings empty.
 Cloud ignores the Community `LLM_*` bootstrap provider. A separately started
@@ -14,7 +14,7 @@ pool and returns 503 on inference. Health is a process check only.
    private Postgres database for the server and gateway. Keep gateway port 4100
    private. Protect database access and backups as credential-bearing data.
    Review existing stored providers and rotate any previously shared credentials
-   before migrating a Community database into Cloud.
+   as part of authorized maintenance. Keep Community databases separate.
 2. Set the following operator settings in the Cloud deployment. The
    `docker-compose.cloud.yml` overlay supplies the internal gateway URL and
    database connection. Add the `cloud` profile only when enabling the gateway.
@@ -24,7 +24,7 @@ pool and returns 503 on inference. Health is a process check only.
    receipts. Compare actual provider usage with the SET ledger, including
    streaming, embeddings, rejections and timeouts. Configure independent
    upstream spending limits.
-4. The owner of an active workspace can enable **SET Cloud (managed)** in AI
+4. The owner of an active workspace can choose **Enable managed AI** in AI
    provider settings. [Enterprise accounts](ENTERPRISE.md) use separate invoicing.
    For subscriptions, the prepaid balance must cover the entire reservation.
    Manual grants require a workspace owner on the server's `SET_PLATFORM_ADMIN_IDS`

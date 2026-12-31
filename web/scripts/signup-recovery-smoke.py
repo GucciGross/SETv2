@@ -45,6 +45,22 @@ def expire(address):
     assert result == 'UPDATE 1'
 
 
+def existing_account(address, password):
+    # An existing user can still recover access. Never open public signup to seed a test.
+    assert re.fullmatch(r'(retry-)?[a-f0-9-]+@north\.training\.example\.invalid', address)
+    docker('exec', '-i', server, 'node', '--input-type=module', '-e', """
+        import { readFileSync } from 'node:fs';
+        import bcrypt from 'bcryptjs';
+        import { pool } from './dist/db.js';
+        if (process.env.SET_DISPOSABLE_TEST !== '1' || process.env.SET_DEPLOYMENT_MODE !== 'cloud'
+            || new URL(process.env.DATABASE_URL).hostname !== 'db') process.exit(1);
+        const [email, password] = readFileSync(0, 'utf8').trim().split(' ');
+        await pool.query("INSERT INTO users(email,name,password_hash) VALUES ($1,'Reader',$2)",
+                         [email, await bcrypt.hash(password, 10)]);
+        await pool.end();
+    """, data=address + ' ' + password)
+
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     context = browser.new_context(ignore_https_errors=True, service_workers='block')
@@ -87,8 +103,13 @@ with sync_playwright() as p:
     tab.goto(origin + '/login?signup=1')
     submit = tab.locator('button[type=submit]')
     if cloud:
-        expect(submit).to_have_text('Email me a setup link')
-        expect(tab.locator('#password')).to_have_count(0)
+        assert request('meta')['registrationOpen'] is False
+        expect(submit).to_have_text('Sign in')
+        expect(tab.locator('#password')).to_have_attribute('autocomplete', 'current-password')
+        expect(tab.get_by_role('group', name='Account access')).to_have_count(0)
+        request('auth/register', {'email': first, 'password': password}, 403)
+        delivered(first, False)
+        existing_account(first, password)
     else:
         tab.get_by_role('group', name='Account access').get_by_text('Create account', exact=True).first.click()
         tab.locator('#password').fill('short')
@@ -97,22 +118,14 @@ with sync_playwright() as p:
         assert not tab.locator('#password').evaluate('el => el.validity.valid')
         assert request('auth/register', {'email': first, 'password': 'short'}, 400)['field'] == 'password'
         tab.locator('#password').fill(password)
-    tab.locator('#email').fill('reader@north')
-    submit.click()
-    expect(tab.get_by_role('alert')).to_contain_text('full domain')
-    expect(tab.locator('#email')).to_be_focused()
-    tab.locator('#email').fill(first)
-    with tab.expect_response('**/api/auth/register') as registered:
+        tab.locator('#email').fill('reader@north')
         submit.click()
-    assert registered.value.status == 200
-    if cloud:
-        assert 'password' not in registered.value.request.post_data_json
-        expect(tab.get_by_role('heading', name='Check your email')).to_be_visible()
-        setup = delivered(first)
-        reset(setup, password)
-        request('auth/reset', {'token': setup, 'password': password}, 400)
-        assert request('auth/register', {'email': first}) == {'checkEmail': True}
-    else:
+        expect(tab.get_by_role('alert')).to_contain_text('full domain')
+        expect(tab.locator('#email')).to_be_focused()
+        tab.locator('#email').fill(first)
+        with tab.expect_response('**/api/auth/register') as registered:
+            submit.click()
+        assert registered.value.status == 200
         tab.wait_for_function('!!localStorage.getItem("set_token")')
         tab.evaluate('localStorage.clear()')
         delivered(first, False)
@@ -132,20 +145,16 @@ with sync_playwright() as p:
     login(first, replacement)
     retry = 'retry-' + str(uuid4()) + domain
     if cloud:
-        assert request('auth/register', {'email': retry}) == {'checkEmail': True}
+        existing_account(retry, password)
     else:
         request('auth/register', {'email': retry, 'password': password})
-        assert request('auth/forgot', {'email': retry}) == unknown
+    assert request('auth/forgot', {'email': retry}) == unknown
     delivered(retry, False)
     tab.goto(origin + '/reset')
     tab.locator('#email').fill(retry)
     tab.get_by_role('button', name='Send reset link').click()
     expect(tab.get_by_role('status')).to_contain_text('If that account exists')
     token = delivered(retry)
-    if cloud:
-        # Wait for the normal one-minute reset window. Do not reset the limiter.
-        import time
-        time.sleep(61)
     reset(token, replacement)
     login(retry, replacement)
     for service in [server, project + '-web-1']:

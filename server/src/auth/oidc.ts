@@ -3,12 +3,11 @@ import type { PoolClient } from 'pg';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { one, pool, q } from '../db.js';
-import { config } from '../config.js';
 import { signToken } from '../lib/tokens.js';
 import { delegatedUser } from '../lib/delegation.js';
 import { mcpActor } from '../mcp/actor.js';
 import { requireSpace } from '../lib/http.js';
-import { createPersonalSpace } from './routes.js';
+import { createPersonalSpace, registrationAllowed } from './routes.js';
 import { currentCompany } from '../billing/enterpriseHost.js';
 import { authRateLimited } from './rate-limit.js';
 import { presentedSession, sessionActive, readSession, type SessionIdentity } from './session.js';
@@ -105,7 +104,7 @@ async function complete(req:FastifyRequest,reply:FastifyReply,id:Issuer['id']) {
       if (!user) {
         if ((await db.query('SELECT 1 FROM users WHERE lower(email)=$1',[profile.email])).rowCount)
           throw new SignInError('link_required');
-        if (!config.registrationOpen) throw new SignInError('registration_closed');
+        if (!registrationAllowed()) throw new SignInError('registration_closed');
         user=(await db.query(`INSERT INTO users(email,name,password_hash,onboarding)
           VALUES($1,$2,$3,'{"via":"sso"}') ON CONFLICT(email) DO NOTHING RETURNING id,name,session_version`,
           [profile.email,profile.name,await bcrypt.hash(random(),10)])).rows[0];

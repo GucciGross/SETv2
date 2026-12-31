@@ -71,6 +71,20 @@ async function activate(email, address) {
   return (await api(null, '/auth/login', { email, password }, 200, address)).token;
 }
 
+// Pre-existing invoice accounts are fixture data. There is no application
+// flag, signup or provisioning exception for this test.
+async function existingAccount(input, ownerId) {
+  const { id } = await one(`INSERT INTO enterprise_accounts
+      (name,slug,invoice_ref,provisioned_by,request_id,fingerprint)
+      VALUES ($1,$2,$3,$4,$5,'synthetic') RETURNING id`,
+    [input.name, input.slug, input.invoiceRef ?? input.slug, operator.id, input.requestId]);
+  const space = await one("INSERT INTO spaces(name,kind,owner_id) VALUES ($1,'team',$2) RETURNING id", [input.name, ownerId]);
+  await q("INSERT INTO memberships(user_id,space_id,role) VALUES ($1,$2,'owner')", [ownerId, space.id]);
+  await q('INSERT INTO cloud_subscriptions(space_id,enterprise_id,enterprise_request_id) VALUES ($1,$2,$3)',
+    [space.id, id, input.requestId]);
+  return id;
+}
+
 try {
   await q('INSERT INTO users(id,email,name,password_hash) VALUES ($1,$2,$3,$4)',
     [operator.id, operator.email, operator.name, randomUUID()]);
@@ -82,19 +96,16 @@ try {
   await api(null, root, undefined, 401);
   await api(null, root + '?token=' + op, undefined, 403);
   await mcpActor.run({ userId: operator.id, spaceId: randomUUID() }, () => api(op, root, undefined, 403));
-  for (const slug of ['www', 'api', 'a.b', 'set', 'admin', 'xn--x', '-x-', 'me.example.test']) {
-    await api(op, root, { ...create, slug }, 400);
-  }
-  const results = await Promise.all([api(op, root, create), api(op, root, create)]);
-  assert.deepEqual(results.map(r => r.replayed).sort(), [false, true]);
-  const { account } = results[0];
-  assert.equal(results[1].account.spaceId, account.spaceId);
+  await Promise.all([api(op, root, create, 403), api(op, root, create, 403)]);
+  assert.equal(await one('SELECT id FROM users WHERE email=$1', [create.ownerEmail]), null);
+  assert.equal(await one('SELECT id FROM enterprise_accounts WHERE slug=$1', [slug]), null);
+  const { id: ownerId } = await one("INSERT INTO users(email,name,password_hash) VALUES ($1,'Owner',$2) RETURNING id",
+    [create.ownerEmail, randomUUID()]);
+  const accountId = await existingAccount(create, ownerId);
+  const account = (await api(op, root)).accounts.find(a => a.id === accountId);
   assert.equal(account.url, 'https://' + address);
   assert.equal(mail.length, 0);
-  const malformed = { ...create, invoiceRef: 'x'.repeat(81) };
-  assert.equal((await api(op, root, malformed, 400)).field, 'invoiceRef');
-  await api(op, root, { ...create, name: 'Changed' }, 409);
-  await api(op, root, { ...create, requestId: randomUUID() }, 409);
+  await api(op, root, create, 403);
   assert.equal((await api(op, '/spaces')).spaces.length, 0);
   await api(op, root + '/' + account.id + '/setup', {});
   const owner = await activate(create.ownerEmail, address);
@@ -116,8 +127,14 @@ try {
   assert.equal((await api(owner, '/spaces', add)).space.id, space.id);
   await api(owner, '/spaces', { ...add, name: 'Changed' }, 409);
   const email = randomUUID() + '@example.invalid';
+  await api(owner, primary + '/invite', { email, role: 'viewer' }, 403, address);
+  await api(owner, primary + '/invite-bulk', { csv: email }, 403, address);
+  assert.equal(await one('SELECT id FROM users WHERE email=$1', [email]), null);
+  assert.equal(mail.length, 1);
+  await q("INSERT INTO users(email,name,password_hash) VALUES ($1,'Viewer',$2)", [email, randomUUID()]);
   await api(owner, primary + '/invite', { email, role: 'viewer' }, 200, address);
-  const viewer = await activate(email, address);
+  await api(null, '/auth/forgot', { email });
+  const viewer = await activate(email, host);
   await q(`INSERT INTO settings(space_id,data) VALUES($1,'{"surfaces":{"paths":true}}')
     ON CONFLICT (space_id) DO UPDATE SET data=excluded.data`, [first.id]);
   const instruction = 'Check the radio at the gate.';
@@ -159,7 +176,8 @@ try {
   await api(viewer, '/spaces', { ...add, requestId: randomUUID() }, 403, address);
   assert.equal((await api(viewer, '/spaces')).spaces.length, 1);
   const other = { ...create, name: 'Second', invoiceRef: 'PO #151 ' + slug, requestId: randomUUID(), slug: slug + '-other' };
-  const { account: second } = await api(op, root, other);
+  const secondId = await existingAccount(other, ownerId);
+  const second = (await api(op, root)).accounts.find(a => a.id === secondId);
   const secondHost = new URL(second.url).host;
   await api(owner, primary + '/members', undefined, 404, secondHost);
   await api(owner, '/spaces', { ...add, requestId: randomUUID() }, 403, secondHost);
@@ -169,14 +187,10 @@ try {
   }));
   assert.equal(mail.length, 2);
   const conversion = { ...create, spaceId: first.id, slug: slug + '-transfer', requestId: randomUUID() };
-  await api(op, root, conversion, 409);
+  await api(op, root, conversion, 403);
   assert.equal((await one('SELECT count(*) AS n FROM enterprise_accounts WHERE slug=$1', [conversion.slug])).n, '0');
-  const { space: existing } = await api(owner, '/spaces', { name: 'Existing' });
-  assert.equal(existing.cloud.active, false);
-  await api(op, root, { ...conversion, ownerEmail: email, spaceId: existing.id }, 404);
-  await api(op, root, { ...conversion, spaceId: existing.id });
-  assert.equal((await api(owner, '/spaces', undefined, 200, conversion.slug + '.example.test')).spaces[0].id, existing.id);
-  console.log('PASS operator-only provisioning, replay, one-time setup, separate company hosts, invitation, roles and conversion');
+  await api(owner, '/spaces', { name: 'Uncovered' }, 403);
+  console.log('PASS closed provisioning, existing account recovery, separate company hosts, invitation and roles');
   const month = new Date().toISOString().slice(0, 7);
   const usage = root + '/' + account.id + '/usage?month=';
   await api(owner, usage + month, undefined, 403);

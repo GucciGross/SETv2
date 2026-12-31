@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { one } from '../db.js';
-import { previewEnabled } from '../auth/preview.js';
+import { registrationAllowed } from '../auth/routes.js';
 import { presentedSession } from '../auth/session.js';
 import { delegatedUser } from '../lib/delegation.js';
 import { requireSpace } from '../lib/http.js';
@@ -78,7 +78,7 @@ export function workspaceHealthRoutes(app: FastifyInstance, hostedOnline?: Onlin
       checkedAt: new Date().toISOString(), cloud, events, studio, provider, relay, freeGiB, attachments,
       sources: sources && { ready: sources.ready, processing: sources.processing, errors: sources.errors },
       mcp: { enabled: config.mcpEnabled, calls: calls && { total: calls.total, failed: calls.failed } },
-      registration: config.registrationOpen && !previewEnabled(),
+      registration: registrationAllowed(),
       recoveryEmail: !!(config.smtp.host || config.forwardEmail.apiKey),
     };
   });

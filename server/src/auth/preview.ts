@@ -14,4 +14,4 @@ export function previewEnabled(): boolean {
   return previewSettings().enabled;
 }
 
-export const CLOUD_NOT_READY = 'SET Cloud is not ready yet. Self-host SET: https://github.com/GucciGross/SETv2#readme';
+export const CLOUD_NOT_READY = 'Use an existing account to sign in. For your own installation, see https://github.com/GucciGross/SETv2#readme';

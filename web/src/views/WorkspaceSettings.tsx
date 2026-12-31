@@ -547,11 +547,11 @@ function ProvidersTab({ spaceId, returnTo }: { spaceId: string; returnTo?: strin
     setPlatformMsg(null);
     try {
       await api.post(`/spaces/${spaceId}/providers/platform`, {});
-      toast('SET Cloud is now the default provider.', 'ok');
+      toast('Managed AI is now the default provider.', 'ok');
       list.reload();
       window.dispatchEvent(new Event(AI_CONNECTION_CHANGED));
     } catch (e: any) {
-      setPlatformMsg(e.message || 'Couldn’t enable SET Cloud.');
+      setPlatformMsg(e.message || 'Couldn’t enable managed AI.');
     } finally {
       setEnabling(false);
     }
@@ -653,11 +653,11 @@ function ProvidersTab({ spaceId, returnTo }: { spaceId: string; returnTo?: strin
         <div className="set-card p-4 mb-4 flex flex-wrap items-center gap-3">
           <Cloud size={18} className="text-set-accent shrink-0" />
           <div className="flex-1 min-w-[220px]">
-            <div className="text-sm text-set-text">SET Cloud <span className="set-chip border-set-accent/40 bg-set-accent/10 text-set-accent">managed</span></div>
-            <div className="text-xs text-set-dim">Sets SET Cloud as the default. Usage is metered per workspace. You can set monthly caps below or switch providers.</div>
+            <div className="text-sm text-set-text">AI gateway <span className="set-chip border-set-accent/40 bg-set-accent/10 text-set-accent">managed</span></div>
+            <div className="text-xs text-set-dim">Makes the managed AI provider your default. Usage is metered per workspace. You can set monthly caps below or switch providers.</div>
             {platformMsg && <p role="alert" className="text-sm mt-1 text-set-warn">{platformMsg}</p>}
           </div>
-          <button className="set-btn-primary min-h-11" disabled={enabling || list.loading} onClick={enablePlatform}>{enabling ? 'Enabling…' : 'Enable SET Cloud'}</button>
+          <button className="set-btn-primary min-h-11" disabled={enabling || list.loading} onClick={enablePlatform}>{enabling ? 'Enabling…' : 'Enable managed AI'}</button>
         </div>
       )}
 
@@ -835,7 +835,7 @@ function ProviderUsage({ spaceId, owner }: { spaceId: string; owner: boolean }) 
               placeholder="Unlimited" defaultValue={usage.billing?.capUsd ?? ''} />
           </label>
           <button className="set-btn min-h-11" disabled={saving}>{saving ? 'Saving…' : 'Save caps'}</button>
-          <p className="basis-full text-sm text-set-dim">SET Cloud calls stop at the limit. Blank or zero means unlimited.</p>
+          <p className="basis-full text-sm text-set-dim">Managed AI calls stop at the limit. Blank or zero means unlimited.</p>
           {result === 'saved' && <p role="status" className="text-sm text-set-ok">Caps saved.</p>}
           {result === 'failed' && <p role="alert" className="text-sm text-set-err">Couldn’t confirm the caps. Check your connection and try again.</p>}
         </form>}
@@ -1292,33 +1292,11 @@ function BillingTab({ spaceId }: { spaceId: string }) {
   const space = useApp(s => s.spaces.find(item => item.id === spaceId));
   const isOwner = space?.role === 'owner';
   const [data, setData] = useState<any>(null);
-  const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const [banner, setBanner] = useState('');
-  const [searchParams] = useSearchParams();
-
   const load = () => api.get(`/spaces/${spaceId}/billing`).then((r) => setData(r)).catch((e) => setError(e.message));
   useEffect(() => {
     load();
   }, [spaceId]);
-  useEffect(() => {
-    if (searchParams.get('billing') === 'success') setBanner('Check your AI credit balance below. Confirmed purchases can take a moment to appear.');
-    if (searchParams.get('billing') === 'cancel') setBanner('AI credit checkout canceled.');
-  }, [searchParams]);
-
-  const buy = async (cents: number) => {
-    setBusy(cents);
-    setError('');
-    try {
-      const { url } = await api.post(`/spaces/${spaceId}/billing/checkout`, { amountCents: cents });
-      if (url) window.location.href = url;
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const [grantCents, setGrantCents] = useState('');
   const grant = async () => {
     const cents = Math.round(Number(grantCents) * 100);
@@ -1330,12 +1308,11 @@ function BillingTab({ spaceId }: { spaceId: string }) {
 
   if (error && !data) return <div className="set-card p-4 text-sm text-set-err">{error}</div>;
   if (!data) return <div className="text-set-dim text-sm p-2">Loading billing…</div>;
-  if (!data.enabled && !data.canGrant && !data.history.length && !data.balanceCents) return null;
+  if (data.invoiced || (!data.canGrant && !data.history?.length && !data.balanceCents)) return null;
   const balance = (data.balanceCents / 100).toFixed(2);
 
   return (
     <div className="space-y-4">
-      {banner && <div role="status" className="set-card p-3 text-sm">{banner}</div>}
       <div className="set-card p-4">
         <div className="flex items-start justify-between mb-1">
           <h3 className="font-semibold text-set-text flex items-center gap-1.5"><Coins size={14} /> Prepaid AI credit</h3>
@@ -1345,25 +1322,8 @@ function BillingTab({ spaceId }: { spaceId: string }) {
           </div>
         </div>
         <p className="text-sm text-set-dim mb-4">
-          Credit covers metered model calls through SET Cloud. Existing spend caps still apply.
-          {space?.cloud && ' These one-time purchases are separate from your workspace subscription.'}
+          Existing credit covers metered model calls. Workspace spending limits still apply.
         </p>
-        {!data.enabled ? (
-          <p className="text-xs text-set-warn">
-            AI credit purchases are unavailable on this server.
-          </p>
-        ) : isOwner ? (
-          <div className="flex flex-wrap gap-2">
-            {(data.packs ?? []).map((cents: number) => (
-              <button key={cents} className="set-btn-primary text-sm" onClick={() => buy(cents)} disabled={busy !== null}>
-                {busy === cents ? 'Opening Stripe…' : `Buy $${cents / 100} credit`}
-              </button>
-            ))}
-            {error && <p className="text-xs text-set-err w-full">{error}</p>}
-          </div>
-        ) : (
-          <p className="text-xs text-set-dim">Only workspace owners can buy credit.</p>
-        )}
       </div>
 
       {isOwner && data.canGrant && (

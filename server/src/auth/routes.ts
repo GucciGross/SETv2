@@ -16,6 +16,7 @@ import { previewEnabled, CLOUD_NOT_READY } from './preview.js';
 import { mascotInput } from './mascot.js';
 import { currentCompany } from '../billing/enterpriseHost.js';
 import { enterpriseOperator } from '../billing/enterpriseAccess.js';
+import { hostedEnrollmentOpen } from '../billing/plans.js';
 
 const newPassword = z.string().min(8).max(200).refine(p => Buffer.byteLength(p) <= 72,
   'Use at least 8 characters and at most 72 UTF-8 bytes.');
@@ -66,10 +67,16 @@ async function createPersonalSpace(userId: string, name: string, database: Pick<
   return space.id as string;
 }
 
+// A stale open-registration setting must never authorize hosted signup,
+// including first sign-in through an identity provider.
+export function registrationAllowed() {
+  return config.registrationOpen && (!isCloud() || hostedEnrollmentOpen) && !previewEnabled() && !currentCompany();
+}
+
 export async function authRoutes(app: FastifyInstance) {
   app.post('/auth/register', async (req, reply) => {
     if (previewEnabled()) return reply.code(403).send({ error: CLOUD_NOT_READY });
-    if (!config.registrationOpen || currentCompany()) return reply.code(403).send({ error: 'Registration is closed on this server' });
+    if (!registrationAllowed()) return reply.code(403).send({ error: 'Registration is closed on this server.' });
     if (await authRateLimited(req.routeOptions.url ?? 'unknown', req.ip)) return reply.code(429).send({ error: 'Too many attempts — try again in a minute' });
     const parsed = (isCloud() ? cloudRegistration : communityRegistration).safeParse(req.body);
     if (!parsed.success) {

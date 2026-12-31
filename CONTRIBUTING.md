@@ -79,7 +79,7 @@ On a fresh disposable Community stack with local registration open and no mail p
 This writes three synthetic accounts, a workspace, memberships and a custom role, exercises suspension, restoration, removal and ownership transfer, then resets a test password.
 The Cloud smoke suite uses the local mail fixture to verify owner-requested resets and role isolation.
 
-For custom-domain signup and recovery, run `SET_DISPOSABLE_TEST=1 bash scripts/ops/signup-smoke.sh community` and repeat with `cloud` in a second fresh checkout without an environment file. Use free loopback ports 24687–24690. The fixture captures synthetic mail in the disposable container, fails one delivery and expires one synthetic link in that project's database. The Cloud run waits for the usual one-minute rate window.
+For custom-domain signup and recovery, run `SET_DISPOSABLE_TEST=1 bash scripts/ops/signup-smoke.sh community` and repeat with `cloud` in a second fresh checkout without an environment file. Use free loopback ports 24687–24690. The fixture captures synthetic mail in the disposable container, fails one delivery and expires one synthetic link in that project's database. The Cloud run verifies that signup stays closed and seeds existing accounts only inside the test container.
 
 ## Standalone relay
 
@@ -104,7 +104,7 @@ SET_DISPOSABLE_TEST=1 python3 scripts/qa/relay/failover.py --kit ../set-relay-ki
 
 The rehearsal builds its test environment while online. After the outage it boots a separate Linux VM with an empty Docker engine. The VM has no default route, registry access, host mounts or host Docker socket. Only the kit goes into the recovery host. The measured recovery time includes software emulation, startup, both new pairings and client checks. The guest volume survives a relay container restart and goes away with the disposable VM.
 
-The browser test `web/scripts/signup-smoke.py` uses synthetic responses on a local Vite server. It covers Cloud email setup, an incomplete domain, a custom domain and Community password entry.
+Use `web/scripts/signup-smoke.py` and `web/scripts/cloud-recovery-smoke.py` on loopback Vite. They cover local password signup, blocked hosted signup with stale metadata, account recovery and Relay access. Set `SET_DESIGN_SCREENSHOTS` to a private folder outside the checkout for desktop and phone screenshots. The scripts intercept API requests. Use the [isolated server and browser checks](docs/CLOUD_LAUNCH.md#exercise-locally) for the end-to-end test.
 
 ## Desktop confirmation
 

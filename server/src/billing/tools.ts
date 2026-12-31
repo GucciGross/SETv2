@@ -55,8 +55,8 @@ export const BILLING_TOOLS = !isCloud() ? [] : [
     },
   },
   {
-    ...read, name: 'list_cloud_plans', title: 'Compare SET Cloud plans',
-    description: 'List configured plans and total workspace limits. Prices appear only when recently displayed by SET. Check final pricing in SET before subscribing.',
+    ...read, name: 'list_cloud_plans', title: 'Check hosted plan availability',
+    description: 'Returns an empty list. New hosted subscriptions are closed. Use get_cloud_subscription to check existing coverage.',
     inputSchema: zodToJsonSchema(empty),
     async run(args: unknown, ctx: ToolCtx) {
       if (!empty.safeParse(args).success) throw new Error('This tool takes no arguments.');

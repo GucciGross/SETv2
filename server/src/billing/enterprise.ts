@@ -15,6 +15,7 @@ import { companyUrl, enterpriseConfig, validCompanySlug } from './enterpriseConf
 import { currentCompany } from './enterpriseHost.js';
 import { usageRoute } from './enterpriseUsage.js';
 import { withCloudStatus } from './subscriptions.js';
+import { hostedEnrollmentOpen } from './plans.js';
 
 const name = z.string().trim().min(1).max(120).regex(/^[^\p{Cc}]+$/u);
 const provision = z.object({
@@ -94,6 +95,7 @@ export async function enterpriseRoutes(app: FastifyInstance) {
     accounts: await accounts(), domain: enterpriseConfig().domain, mail: !!(config.smtp.host || config.forwardEmail.apiKey),
   }));
   app.post('/accounts', async (req, reply) => {
+    if (!hostedEnrollmentOpen) return reply.code(403).send({ error: 'New hosted accounts are unavailable.' });
     const parsed = provision.safeParse(req.body);
     if (!parsed.success) {
       const field = parsed.error.issues[0].path[0];

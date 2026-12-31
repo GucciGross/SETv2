@@ -95,6 +95,11 @@ test('Slack team, signed identity and explicit links precede sign-in even with m
   assert.match((await signIn()).headers.location!,/invalid_identity/);
   sub='U123';
   assert.match((await signIn()).headers.location!,/registration_closed/);
+  const env=process.env;
+  process.env={...env,SET_DEPLOYMENT_MODE:'cloud',REGISTRATION_OPEN:'1'};
+  t.after(()=>{process.env=env;});
+  config.registrationOpen=true; // A stale operator setting cannot enable hosted SSO provisioning.
+  assert.match((await signIn()).headers.location!,/registration_closed/);
   const user=crypto.randomUUID();
   await db.query("INSERT INTO users VALUES($1,'test@example.invalid','Test',4)",[user]);
   assert.match((await signIn()).headers.location!,/link_required/);

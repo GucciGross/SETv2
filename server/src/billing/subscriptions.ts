@@ -7,7 +7,7 @@ import { companyUrl } from './enterpriseConfig.js';
 import { pool, q } from '../db.js';
 import { isCloud } from '../lib/cloud-access.js';
 import { getMembershipRole, requireUser, type Role } from '../lib/http.js';
-import { cloudPlans, type CloudPlan, type PlanId } from './plans.js';
+import { cloudPlans, hostedEnrollmentOpen, type CloudPlan, type PlanId } from './plans.js';
 
 const key = process.env.STRIPE_SECRET_KEY;
 export const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -33,7 +33,7 @@ const cache = new Map<string, { until: number; price: Promise<ReturnType<typeof 
 // Agent discovery never fetches a price or starts a Stripe session. Reuse only
 // fresh public price information fetched for SET's own plan selection screen.
 export async function cachedCloudPlans() {
-  if (!isCloud() || !stripe) return [];
+  if (!hostedEnrollmentOpen || !isCloud() || !stripe) return [];
   return Promise.all(plans.map(async ({ id, priceId, workspaceLimit }) => {
     const entry = cache.get(priceId);
     const price = entry && entry.until > Date.now() ? await entry.price : null;
@@ -114,7 +114,7 @@ async function loadCloudStatus<T extends { id: string; role: Role }>(spaces: T[]
       paidThrough: row?.paid_through ?? null,
       cancelAtPeriodEnd: !!row?.cancel_at_period_end,
       hasCustomer: !covered && !!row?.customer_id,
-      checkoutEnabled: !!stripe && canManage && canStart(status),
+      checkoutEnabled: hostedEnrollmentOpen && !!stripe && canManage && canStart(status),
     } };
   });
 }
@@ -290,7 +290,7 @@ async function changeCoverage(db: PoolClient, userId: string, payer: string, tar
 export function subscriptionRoutes(app: FastifyInstance) {
   if (!isCloud()) return;
   app.get('/cloud/plan', async (_req, reply) => {
-    const catalog = stripe ? await publishedPlans(stripe) : { plan: null, plans: [] };
+    const catalog = hostedEnrollmentOpen && stripe ? await publishedPlans(stripe) : { plan: null, plans: [] };
     const complete = catalog.plans.length > 0 && catalog.plans.length === plans.length;
     reply.header('Cache-Control', complete ? 'public, max-age=60' : 'no-store');
     return catalog;
@@ -317,6 +317,11 @@ export function subscriptionRoutes(app: FastifyInstance) {
     app.post(`${base}/${action}`, async (req, reply) => {
       const space = await membership(req, reply, true);
       if (!space) return;
+      // Reject old clients before creating a billing row or retrieving a saved URL.
+      // Portal and cancellation remain available to the existing billing owner.
+      if (action === 'checkout' && !hostedEnrollmentOpen) {
+        return reply.code(410).send({ error: 'New hosted subscriptions are closed. You can run SET on your own server.' });
+      }
       const client = stripe;
       if (!client) return reply.code(503).send({ error: 'Cloud billing is unavailable' });
       const selection = z.object({ plan: z.enum(['team', 'multi']).default('team') }).parse(req.body ?? {});

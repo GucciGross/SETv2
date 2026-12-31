@@ -11,6 +11,8 @@ import { useApp } from '../stores/app';
 import EnterpriseUsage from './EnterpriseUsage';
 
 const root = '/enterprise/accounts';
+// Preserve provisioning for historical installations, but never expose it in this release.
+const provisioningOpen = false;
 const width = 'mx-auto w-full max-w-[68rem] px-5 sm:px-9';
 const input = 'set-input mt-1.5 min-h-11';
 const message = (err: unknown, fallback: string) => err instanceof ApiError && err.status < 500 ? err.message : fallback;
@@ -174,16 +176,17 @@ export default function EnterpriseAccounts() {
     <main className={width + ' pb-16 pt-7 sm:pt-11'}>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 sm:mb-7">
         <h1 className="set-display text-[clamp(2rem,5vw,2.8rem)] leading-tight tracking-tight">Enterprise accounts</h1>
-        {current && !adding && <button className="set-btn-primary inline-flex min-h-11 items-center gap-2 text-sm" onClick={() => setAdding(true)}>
+        {provisioningOpen && current && !adding && <button className="set-btn-primary inline-flex min-h-11 items-center gap-2 text-sm" onClick={() => setAdding(true)}>
           <Plus size={17} aria-hidden />Add company
         </button>}
       </div>
       {directory.loading && <p role="status">Loading companies…</p>}
       {directory.error && <p role="alert" className="text-sm">Couldn’t load companies. <button className="set-btn min-h-11" onClick={directory.reload}>Try again</button></p>}
-      {directory.data && (adding || !current ? <div className="grid gap-4 border-t border-set-border pt-5 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-12 md:pt-7">
+      {directory.data && !current && !provisioningOpen && <p role="status">No existing company accounts.</p>}
+      {directory.data && (provisioningOpen && (adding || !current) ? <div className="grid gap-4 border-t border-set-border pt-5 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-12 md:pt-7">
         <p className="text-sm leading-relaxed text-set-dim">Access starts immediately. You handle invoicing separately.</p>
         <Provision domain={directory.data.domain} onSave={saved} onCancel={current ? () => setAdding(false) : undefined} />
-      </div> : <div className="grid gap-3 border-t border-set-border pt-5 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-12 md:pt-6">
+      </div> : current && <div className="grid gap-3 border-t border-set-border pt-5 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-12 md:pt-6">
         <nav aria-label="Companies" className="min-w-0">
           {accounts.length > 5 && <label className="relative mb-3 block">
             <Search size={16} aria-hidden className="absolute left-3 top-3.5 text-set-dim" />

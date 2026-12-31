@@ -92,7 +92,7 @@ async function checkRole(userId: string, spaceId: string, min: Role, reply: Fast
     return null;
   }
   if (!member.active) {
-    reply.code(402).header('Cache-Control', 'no-store').send({ error: 'This workspace requires an active SET Cloud subscription.' });
+    reply.code(402).header('Cache-Control', 'no-store').send({ error: 'Workspace access is paused. Ask an owner to check access in SET.' });
     return null;
   }
   return member.role;

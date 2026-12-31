@@ -1,28 +1,21 @@
-import { api } from './api';
 import type { CloudPlanId, Space } from '../stores/app';
-
-type Price = { amount: string; currency: string; interval: string; count: number };
-export type CloudPlan = Price & { id: CloudPlanId; workspaceLimit: number };
-
-export async function loadCloudPlans(signal?: AbortSignal) {
-  const { plan, plans } = await api.get<{ plan: Price | null; plans?: CloudPlan[] }>('/cloud/plan', signal);
-  // Older Cloud servers publish a single Team price.
-  return plans ?? (plan ? [{ ...plan, id: 'team' as const, workspaceLimit: 1 }] : []);
-}
 
 export const planName = (id: CloudPlanId | 'enterprise') =>
   id === 'enterprise' ? 'Enterprise' : id === 'multi' ? 'Multi-workspace' : 'Team';
-export const planCapacity = (plan: CloudPlan) =>
-  plan.id === 'multi' ? `Up to ${plan.workspaceLimit} workspaces` : '1 workspace';
-
-export function planPrice({ amount, currency, interval, count }: CloudPlan, perWorkspace = false) {
-  const period = count === 1 ? `per ${interval}` : `every ${count} ${interval}s`;
-  return `${currency} ${amount}${perWorkspace ? ' per workspace' : ''} ${period}`;
-}
 
 export function canAddWorkspace({ role, cloud }: Space) {
   return role === 'owner' && cloud?.canManage && cloud.active && !cloud.covered &&
     cloud.plan === 'multi' && cloud.used < cloud.workspaceLimit;
+}
+
+// Creating a workspace must not lead to a new subscription. Existing
+// customers can still use capacity their account already includes.
+export function workspaceCreation(current: Space | undefined, spaces: Space[], companyAddress = false, edition?: string) {
+  if (current?.role === 'owner' && current.cloud?.active && current.cloud.plan === 'enterprise') return 'enterprise';
+  if (companyAddress) return null;
+  if (!spaces.length) return edition === 'self-hosted' || edition === 'unconfigured' ? 'local' : null;
+  if (!spaces.some(s => s.cloud)) return 'local';
+  return spaces.some(canAddWorkspace) ? 'multi' : null;
 }
 
 function canJoinPlan({ role, cloud }: Space) {

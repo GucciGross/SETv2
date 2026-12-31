@@ -1,4 +1,4 @@
-import { cloudPlans } from './billing/plans.js';
+import { cloudPlans, hostedEnrollmentOpen } from './billing/plans.js';
 import { enterpriseConfig } from './billing/enterpriseConfig.js';
 
 /** Product edition and network exposure are independent operator choices.
@@ -43,13 +43,14 @@ export function validatePublicDeployment(env: Env = process.env): void {
     const billing = env.STRIPE_SECRET_KEY || env.STRIPE_WEBHOOK_SECRET || env.SET_CLOUD_PRICE_ID || env.SET_CLOUD_MULTI_PRICE_ID;
     let invoiceOnly = false;
     try { invoiceOnly = enterpriseConfig(env).operators.length > 0; } catch (error) { failures.push((error as Error).message); }
-    if (billing || env.REGISTRATION_OPEN === '1' || (env.GATEWAY_ENABLED === '1' && !invoiceOnly)) {
+    const registration = hostedEnrollmentOpen && env.REGISTRATION_OPEN === '1';
+    if (billing || registration || (env.GATEWAY_ENABLED === '1' && !invoiceOnly)) {
       if (!/^(sk|rk)_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_SECRET_KEY || '') ||
           !/^whsec_[a-zA-Z0-9]+$/.test(env.STRIPE_WEBHOOK_SECRET || '') ||
           !env.SET_CLOUD_PRICE_ID) {
         failures.push('Cloud requires a Stripe secret, webhook signing secret and recurring SET_CLOUD_PRICE_ID together');
       }
-      if (env.REGISTRATION_OPEN === '1' && !env.SMTP_HOST && !env.FORWARDEMAIL_API_KEY) failures.push('Cloud registration requires email delivery');
+      if (registration && !env.SMTP_HOST && !env.FORWARDEMAIL_API_KEY) failures.push('Cloud registration requires email delivery');
     }
     if (env.GATEWAY_ENABLED === '1' && (!env.GATEWAY_URL || !env.GATEWAY_CHAT_MODEL)) failures.push('Managed AI requires a gateway URL and chat model');
   }

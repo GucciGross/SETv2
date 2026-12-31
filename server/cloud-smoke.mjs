@@ -1,6 +1,7 @@
 // Run only inside the disposable SET Cloud test service with the preload in
 // test/fixtures/cloud-preload.mjs. See docs/CLOUD_LAUNCH.md for setup.
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { stripe } from './dist/billing/subscriptions.js';
@@ -28,17 +29,34 @@ async function api(actor, method, path, payload, expected = 200, extra = {}) {
   return response.json();
 }
 
-async function signup(name) {
+// Populate historical state only inside the disposable service. The test has
+// no switch to enable signup or purchases in the application.
+async function workspace(userId, name) {
+  const space = await one("INSERT INTO spaces(name,kind,icon,owner_id) VALUES ($1,'team','',$2) RETURNING *", [name, userId]);
+  await q("INSERT INTO memberships(user_id,space_id,role) VALUES ($1,$2,'owner')", [userId, space.id]);
+  return space;
+}
+
+async function existingAccount(name) {
   const email = randomUUID() + '@example.invalid';
   const password = randomUUID();
-  assert.deepEqual(await api(null, 'POST', '/auth/register', { email, name, password }), { checkEmail: true });
-  await api(null, 'POST', '/auth/login', { email, password }, 401);
-  const token = readFileSync('/tmp/' + email, 'utf8');
-  await api(null, 'POST', '/auth/reset', { token, password });
-  await api(null, 'POST', '/auth/reset', { token, password }, 400);
+  await api(null, 'POST', '/auth/register', { email, name, password }, 403);
+  assert.equal(await one('SELECT id FROM users WHERE email=$1', [email]), null);
+  const { id } = await one('INSERT INTO users(email,name,password_hash) VALUES ($1,$2,$3) RETURNING id',
+    [email, name, await bcrypt.hash(password, 10)]);
+  await workspace(id, name + ' workspace');
   const actor = { email, password, ...await api(null, 'POST', '/auth/login', { email, password }) };
   await api(actor, 'PUT', '/users/onboarding', { welcomed: true });
   return actor;
+}
+
+async function pendingSession(id, plan = 'team') {
+  const session = 'cs_fixture_' + randomUUID();
+  await q(`INSERT INTO cloud_subscriptions(space_id,customer_id,checkout_id,checkout_plan,checkout_until)
+    VALUES ($1,$2,$3,$4,now()+interval '1 hour') ON CONFLICT (space_id) DO UPDATE
+    SET customer_id=excluded.customer_id, checkout_id=excluded.checkout_id, checkout_plan=excluded.checkout_plan,
+      checkout_until=excluded.checkout_until`, [id, 'cus_' + id, session, plan]);
+  return session;
 }
 
 function event(type, data) {
@@ -52,15 +70,10 @@ async function send(body, status = 200, invalid = false) {
 }
 
 assert.equal((await api(null, 'GET', '/meta')).deployment.edition, 'cloud');
-const catalog = await api(null, 'GET', '/cloud/plan');
-const teamPrice = { amount: '9.99', currency: 'USD', interval: 'month', count: 1 };
-assert.deepEqual(catalog.plan, teamPrice);
-assert.deepEqual(catalog.plans, [
-  { id: 'team', workspaceLimit: 1, ...teamPrice },
-  { id: 'multi', workspaceLimit: 2, ...teamPrice, amount: '24.99' },
-]);
-const owner = await signup('Linden');
-const member = await signup('Robin');
+assert.equal((await api(null, 'GET', '/meta')).registrationOpen, false);
+assert.deepEqual(await api(null, 'GET', '/cloud/plan'), { plan: null, plans: [] });
+const owner = await existingAccount('Linden');
+const member = await existingAccount('Robin');
 const [locked] = (await api(owner, 'GET', '/spaces')).spaces;
 const [foreign] = (await api(member, 'GET', '/spaces')).spaces;
 assert.equal(locked.cloud.active, false);
@@ -74,15 +87,20 @@ await api(owner, 'GET', path + '/access', undefined, 402);
 await api(owner, 'GET', path + '/members?subscription=success', undefined, 402);
 await api(member, 'GET', bill, undefined, 403);
 await api(null, 'POST', bill + '/checkout', {}, 401);
-await api(owner, 'POST', '/spaces', { name: 'Another' }, 409);
-const [a,b] = await Promise.all([1,2].map(() => api(owner, 'POST', bill + '/checkout', { price: 'ignored', quantity: 23 })));
-assert.equal(a.url, b.url);
-assert.equal(new URL(a.url).pathname.split('/')[1], env.SET_CLOUD_PRICE_ID);
+await api(owner, 'POST', '/spaces', { name: 'Another' }, 403);
+for (const plan of ['team', 'multi']) {
+  const denied = await api(owner, 'POST', bill + '/checkout', { plan }, 410);
+  assert.ok(!('url' in denied));
+}
+assert.equal(await one('SELECT * FROM cloud_subscriptions WHERE space_id=$1', [lockedId]), null);
+await pendingSession(lockedId);
+await Promise.all([1, 2].map(() => api(owner, 'POST', bill + '/checkout', { plan: 'team' }, 410)));
+assert.equal((await status()).checkoutEnabled, false);
 assert.equal((await status()).checkoutPlan, 'team');
 assert.equal((await status()).canLink, false);
 assert.equal((await status()).active, false);
 await api(owner, 'DELETE', '/users/me', undefined, 409);
-console.log('PASS verified Cloud signup, role checks, locked content, one checkout under concurrent retries');
+console.log('PASS closed signup, existing login, role checks and denied checkout retries');
 
 function state(id, patch = {}, price = env.SET_CLOUD_PRICE_ID) {
   const customer = 'cus_' + id;
@@ -110,7 +128,7 @@ assert.deepEqual((await api(owner, 'GET', path + '/pages')).pages, []);
 const proof = { title: 'Print check', markdown: 'Keep the first sheet in the blue folder.' };
 const { page: firstPage } = await api(owner, 'POST', '/pages', { spaceId: lockedId, ...proof });
 assert.equal((await one('SELECT count(*)::int n FROM cloud_billing_events WHERE event_id=$1', [paid.id])).n, 1);
-await api(owner, 'POST', bill + '/checkout', {}, 409);
+await api(owner, 'POST', bill + '/checkout', {}, 410);
 await api(owner, 'DELETE', '/users/me', undefined, 409);
 await api(owner, 'POST', path + '/invite', { email: member.email, role: 'viewer' });
 await api(member, 'GET', path + '/members');
@@ -167,44 +185,45 @@ const delivered = readFileSync('/tmp/' + member.email, 'utf8');
 assert.equal((await one('SELECT count(*)::int n FROM password_resets WHERE user_id=$1 AND NOT used', [member.user.id])).n, 1);
 member.password = randomUUID();
 await api(null, 'POST', '/auth/reset', { token: delivered, password: member.password });
+await api(null, 'POST', '/auth/reset', { token: delivered, password: member.password }, 400);
 await api(member, 'GET', '/auth/me', undefined, 401);
 Object.assign(member, await api(null, 'POST', '/auth/login', { email: member.email, password: member.password }));
 console.log('PASS scoped Cloud permissions and a member reset via the local mail fixture');
 await api(member, 'POST', bill + '/portal', {}, 403);
 await api(member, 'POST', bill + '/checkout', {}, 403);
 assert.equal((await api(member, 'GET', bill)).cloud.canManage, false);
-const active = (await api(owner, 'POST', '/spaces', { name: 'Willow studio' })).space;
+const active = await workspace(owner.user.id, 'Willow studio');
 const second = '/spaces/' + active.id;
 const multi = second + '/subscription';
 const coverage = multi + '/workspaces';
 const multiStatus = async () => (await api(owner, 'GET', multi)).cloud;
 await api(owner, 'POST', bill + '/workspaces', { spaceId: active.id }, 409);
-const pending = await api(owner, 'POST', multi + '/checkout', {});
-assert.equal(new URL(pending.url).pathname.split('/')[1], env.SET_CLOUD_PRICE_ID);
-await api(owner, 'POST', multi + '/checkout', { plan: 'multi' }, 409);
+const pending = await pendingSession(active.id);
+await api(owner, 'POST', multi + '/checkout', { plan: 'multi' }, 410);
 await api(owner, 'POST', multi + '/cancel-checkout', { plan: 'multi' }, 409);
 assert.equal((await multiStatus()).checkoutPlan, 'team');
 for (let i = 0; i < 2; i++) {
   assert.deepEqual(await api(owner, 'POST', multi + '/cancel-checkout', { plan: 'team' }), { ok: true });
 }
-const chosen = await api(owner, 'POST', multi + '/checkout', { plan: 'multi', price: 'price_fixture', quantity: 3 });
-assert.equal(new URL(chosen.url).pathname.split('/')[1], env.SET_CLOUD_MULTI_PRICE_ID);
+await pendingSession(active.id, 'multi');
 await send(event('checkout.session.expired', { object: 'checkout.session', mode: 'subscription',
-  customer: 'cus_' + active.id, id: new URL(pending.url).pathname.split('/').at(-1) }));
+  customer: 'cus_' + active.id, id: pending }));
 assert.equal((await multiStatus()).checkoutPlan, 'multi');
-assert.equal((await api(owner, 'POST', multi + '/checkout', { plan: 'multi' })).url, chosen.url);
+await api(owner, 'POST', multi + '/checkout', { plan: 'multi', price: 'price_fixture', quantity: 3 }, 410);
 assert.equal((await multiStatus()).active, false);
 state(active.id, {}, env.SET_CLOUD_MULTI_PRICE_ID);
 await send(event('invoice.paid', { object: 'invoice', customer: 'cus_' + active.id }));
 await api(owner, 'POST', second + '/invite', { email: member.email, role: 'viewer' });
 await api(member, 'POST', multi + '/cancel-checkout', { plan: 'multi' }, 403);
-console.log('PASS signature, test/live separation, transaction rollback, duplicate delivery, plan switching and paid roles');
+console.log('PASS signature, test/live separation, transaction rollback, duplicate delivery, historical session expiry and paid roles');
 
 const root = await multiStatus();
 assert.equal(root.plan, 'multi');
 assert.equal(root.workspaceLimit, 2);
 assert.equal(root.used, 1);
+await api(member, 'POST', '/spaces', { name: 'Visitor lab' }, 403);
 const target = (await api(owner, 'POST', '/spaces', { name: 'Maple lab' })).space;
+await api(owner, 'POST', '/spaces', { name: 'Maple lab' }, 409);
 const child = '/spaces/' + target.id;
 const childStatus = async actor => (await api(actor, 'GET', child + '/subscription')).cloud;
 const link = { spaceId: target.id };
@@ -218,6 +237,7 @@ for (const result of await Promise.all([1, 2].map(() => api(owner, 'POST', cover
   assert.deepEqual(result, { ok: true });
 }
 assert.equal((await multiStatus()).used, 2);
+await api(owner, 'POST', '/spaces', { name: 'Cedar room' }, 403);
 const ownerSpaces = (await api(owner, 'GET', '/spaces')).spaces;
 for (const cloud of [(await childStatus(owner)), ownerSpaces.find(s => s.id === target.id).cloud]) {
   assert.equal(cloud.active, true);
@@ -225,9 +245,8 @@ for (const cloud of [(await childStatus(owner)), ownerSpaces.find(s => s.id === 
   assert.equal(cloud.billingSpaceId, active.id);
   assert.equal(cloud.canLink, false);
 }
-for (const action of ['checkout', 'portal']) {
-  await api(owner, 'POST', child + '/subscription/' + action, {}, 409);
-}
+await api(owner, 'POST', child + '/subscription/checkout', {}, 410);
+await api(owner, 'POST', child + '/subscription/portal', {}, 409);
 // The subscription covers access only. Joining the payer never joins the other team.
 assert.equal((await api(owner, 'GET', child + '/members')).members.length, 1);
 assert.ok(!(await api(member, 'GET', '/spaces')).spaces.some(s => s.id === target.id));
@@ -267,7 +286,7 @@ console.log('PASS Cloud HTTP and MCP catalogs match, with ' + cloudCatalog.lengt
 await api(member, 'GET', drafts, undefined, 403);
 await api(member, 'GET', draft, undefined, 403);
 await api(member, 'POST', draft + '/publish', { version: 1 }, 403);
-const extra = (await api(owner, 'POST', '/spaces', { name: 'Cedar room' })).space;
+const extra = await workspace(owner.user.id, 'Cedar room');
 await api(owner, 'POST', coverage, { spaceId: extra.id }, 409);
 await api(owner, 'GET', '/spaces/' + extra.id + '/members', undefined, 402);
 console.log('PASS Multi-workspace capacity, concurrent link retries, protected billing and independent membership');
@@ -302,7 +321,7 @@ for (let i = 0; i < 2; i++) {
 assert.equal((await multiStatus()).used, 1);
 assert.equal((await childStatus(owner)).canLink, true);
 await api(member, 'GET', child + '/members', undefined, 402);
-await api(owner, 'POST', '/spaces/' + extra.id + '/subscription/checkout', { plan: 'team' });
+await pendingSession(extra.id);
 await api(owner, 'POST', coverage, { spaceId: extra.id }, 409);
 const extraBill = '/spaces/' + extra.id + '/subscription';
 await api(owner, 'POST', extraBill + '/cancel-checkout', { plan: 'team' });
@@ -311,7 +330,8 @@ await api(owner, 'POST', coverage, { spaceId: extra.id });
 assert.equal((await api(owner, 'GET', extraBill)).cloud.hasCustomer, false);
 await api(owner, 'POST', extraBill + '/portal', {}, 409);
 await api(owner, 'DELETE', coverage + '/' + extra.id);
-await api(owner, 'POST', extraBill + '/checkout', { plan: 'team' });
+await pendingSession(extra.id);
+await api(owner, 'POST', extraBill + '/checkout', { plan: 'team' }, 410);
 console.log('PASS expiry, downgrade, restoration, retry-safe unlink and pending checkout exclusion');
 
 const pack = { object: 'checkout.session', id: 'cs_' + randomUUID(), customer: 'cus_' + lockedId,
@@ -326,7 +346,12 @@ for (const kind of ['checkout.session.async_payment_succeeded', 'checkout.sessio
   await send(event(kind, { ...pack, mode: 'payment', customer: 'cus_separate' }));
 }
 assert.equal(await balance(), 1000);
-await api(owner, 'POST', path + '/billing/checkout', { amountCents: 1000 }, 503);
+await api(owner, 'POST', path + '/billing/checkout', { amountCents: 1000 }, 410);
+const credits = await api(owner, 'GET', path + '/billing');
+assert.equal(credits.enabled, false);
+assert.deepEqual(credits.packs, []);
+assert.equal(credits.balanceCents, 1000);
+assert.equal(credits.history[0].ref, pack.id);
 console.log('PASS independent subscription and prepaid ledgers, exact currency, delayed payment and replay');
 
 state(lockedId, { cancel_at_period_end: true });
@@ -338,7 +363,7 @@ await api(member, 'GET', path + '/members', undefined, 402);
 state(lockedId, { status: 'past_due' });
 await send(event('invoice.payment_failed', paid.data.object));
 assert.equal((await status()).active, false);
-await api(owner, 'POST', bill + '/checkout', {}, 409);
+await api(owner, 'POST', bill + '/checkout', {}, 410);
 state(lockedId);
 await send(event('invoice.paid', paid.data.object));
 assert.equal((await status()).active, true);
@@ -347,7 +372,7 @@ state(lockedId, { status: 'canceled' });
 await send(event('customer.subscription.deleted', { object: 'subscription', customer: 'cus_' + lockedId }));
 await send(event('invoice.paid', paid.data.object)); // stale delivery
 assert.equal((await status()).status, 'canceled');
-assert.equal((await status()).checkoutEnabled, true);
+assert.equal((await status()).checkoutEnabled, false);
 assert.equal((await status()).canLink, false);
 await api(owner, 'POST', coverage, { spaceId: lockedId }, 409);
 assert.match((await api(owner, 'POST', bill + '/portal', {})).url, /^https:\/\/billing\.stripe\.com\//);
@@ -362,9 +387,18 @@ assert.deepEqual(await q('SELECT id, title, markdown FROM pages WHERE space_id=$
 const operator = { id: env.SET_ENTERPRISE_OPERATOR_IDS, email: 'operator@example.invalid', name: 'Test operator' };
 await q('INSERT INTO users(id,email,name,password_hash) VALUES ($1,$2,$3,$4)',
   [operator.id, operator.email, operator.name, randomUUID()]);
-const { account } = await api({ token: signToken(operator) }, 'POST', '/enterprise/accounts', {
-  requestId: randomUUID(), name: 'North Studio', slug: 'north', ownerEmail: owner.email,
-});
+const operatorSession = { token: signToken(operator) };
+const requestId = randomUUID();
+await api(operatorSession, 'POST', '/enterprise/accounts', {
+  requestId, name: 'North Studio', slug: 'north', ownerEmail: owner.email,
+}, 403);
+const company = await workspace(owner.user.id, 'North Studio');
+const enterprise = await one(`INSERT INTO enterprise_accounts(name,slug,invoice_ref,provisioned_by,request_id,fingerprint)
+  VALUES ($1,'north','fixture',$2,$3,'fixture') RETURNING id`, [company.name, operator.id, requestId]);
+await q('INSERT INTO cloud_subscriptions(space_id,enterprise_id,enterprise_request_id) VALUES ($1,$2,$3)',
+  [company.id, enterprise.id, requestId]);
+const [account] = (await api(operatorSession, 'GET', '/enterprise/accounts')).accounts;
+assert.equal(account.spaceId, company.id);
 assert.equal(account.url, 'https://north.set.localhost');
 assert.ok((await api(owner, 'GET', '/spaces')).spaces.length > 1);
 writeFileSync('/tmp/cloud-browser.json', JSON.stringify({

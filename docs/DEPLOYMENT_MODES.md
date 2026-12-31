@@ -8,7 +8,7 @@ rules apply independently of those settings.
 |---|---|---|---|---|
 | Trusted local/private | base | self-hosted | private | enabled by default |
 | Public self-hosted | base + hosted | self-hosted | public | explicitly enabled by the overlay, see below |
-| Paid SET Cloud | base + cloud | cloud | public | denied server-side |
+| Existing hosted accounts only | base + cloud | cloud | public | denied server-side |
 
 ## Personal sign-in on hosted services
 
@@ -43,7 +43,7 @@ existing password in place. Rotating `JWT_SECRET` signs out existing sessions.
 
 `REGISTRATION_OPEN=0` closes public registration. Set it to `1` only when ready to
 accept users. Configure ForwardEmail or SMTP for delivery and validate
-reset and invitation emails before launch. SSO remains optional.
+reset and invitation emails before a release. SSO remains optional.
 
 Set `SET_TRUST_PROXY` to the actual trusted reverse-proxy addresses/CIDRs only.
 Do not use `true` or a catch-all range. Configure the outer proxy to sanitize
@@ -63,12 +63,11 @@ The output must identify `edition: self-hosted`, `exposure: public`, and the exp
 server revision. Separately check that personal sign-in is unavailable and that
 workspace providers, authentication and the frontend work as expected.
 
-## Managed cloud
+## Remote access and existing hosted accounts
 
-Follow the [Cloud launch checklist](CLOUD_LAUNCH.md) before starting a paid installation.
-Each Cloud workspace needs coverage through Team or a Multi-workspace plan. Both Community
-configurations remain free and omit Stripe credentials. Use a separate database
-for Cloud. Switching an existing installation to Cloud would lock its workspaces.
+For remote access, use [SET Cloud Relay](CLOUD_RELAY.md) with the existing self-hosted installation. Leave the Cloud overlay off the workspace. A standalone relay needs no account database or payment provider.
+
+New hosted accounts and purchases are closed. For an existing installation follow the [maintenance and recovery checks](CLOUD_LAUNCH.md). Keep the original edition, database and access controls.
 
 The Cloud overlay builds the runtime without the Codex CLI, disables personal
 subscription sign-in and clears shared model credentials. Add `--profile cloud`
@@ -79,4 +78,4 @@ Public startup fails closed for missing/weak secrets, wildcard/mismatched origin
 non-HTTPS canonical URLs and demo seeding. `NODE_ENV=production` alone does not
 change the edition or prevent the trusted local Docker quick start.
 
-Run the security, billing, browser, restore and ingress checks before launch.
+Run the security, billing, browser, restore and ingress checks before a release.

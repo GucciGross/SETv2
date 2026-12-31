@@ -3,15 +3,15 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, LogOut, RefreshCw } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
-import { canAddWorkspace, loadCloudPlans, planCapacity, planName, planPrice, workspaceCoverage, type CloudPlan } from '../lib/cloudPlans';
-import { useApp, type CloudPlanId, type CloudSubscription, type Space } from '../stores/app';
+import { canAddWorkspace, planName, workspaceCoverage } from '../lib/cloudPlans';
+import { useApp, type CloudSubscription, type Space } from '../stores/app';
 import { AuthFrame } from '../views/PublicEntry';
 import { confirmDialog, ConfirmHost } from './Confirm';
 import AccountSecurity from './AccountSecurity';
 import './cloudSubscription.css';
 
 type Props = { space: Space; cloud: CloudSubscription };
-type Action = 'checkout' | 'portal' | 'change' | 'link' | 'unlink';
+type Action = 'portal' | 'link' | 'unlink';
 
 // One field guide for Team, a small collection for Multi-workspace.
 function PlanMark({ plan }: { plan: NonNullable<CloudSubscription['plan']> }) {
@@ -26,79 +26,6 @@ function PlanMark({ plan }: { plan: NonNullable<CloudSubscription['plan']> }) {
       <path d="M11 10l6 2.5V21l-6-2.5zm8 2.5 6-2.5v2l-6 2.5zm0 3.3 6-2.5v2l-6 2.5zm0 3.3 6-2.5v2l-6 2.5z" fill="rgb(var(--set-on-accent))" />
     </g>
   </svg>;
-}
-
-export function CloudPlanDetails({ plan, publicPage = false }: { plan: CloudPlan; publicPage?: boolean }) {
-  const Frame = publicPage ? 'div' : 'span';
-  const Name = publicPage ? 'h2' : 'span';
-  return <Frame className="cloud-plan-details">
-    <PlanMark plan={plan.id} />
-    <Frame className="min-w-0">
-      <Name className="cloud-plan-name">{planName(plan.id)}</Name>
-      <span className="block text-sm text-set-dim">{planCapacity(plan)}</span>
-    </Frame>
-    <span className="cloud-plan-price">{planPrice(plan)}</span>
-  </Frame>;
-}
-
-export function useCloudPlans(enabled = true) {
-  const [plans, setPlans] = useState<CloudPlan[] | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    if (!enabled) return;
-    const controller = new AbortController();
-    setPlans(null);
-    loadCloudPlans(controller.signal).then(result => {
-      if (!controller.signal.aborted) setPlans(result);
-    }).catch(() => {
-      if (!controller.signal.aborted) setPlans([]);
-    });
-    return () => controller.abort();
-  }, [enabled, attempt]);
-  return { plans, retry: () => setAttempt(n => n + 1) };
-}
-
-function CheckoutPlans({ pending, busy, action, onReview, onChange }: {
-  pending: CloudPlanId | null; busy: boolean; action: Action | null;
-  onReview: (plan: CloudPlanId) => void; onChange: (plan: CloudPlanId) => void;
-}) {
-  const { plans, retry } = useCloudPlans();
-  const [choice, setChoice] = useState<CloudPlanId | null>(null);
-  if (!plans) return <p role="status" className="text-set-dim">Loading plans…</p>;
-  if (!plans.length && !pending) return <div>
-    <p role="alert">Couldn’t load subscription prices.</p>
-    <button className="set-btn mt-2 min-h-11" onClick={retry}>Retry prices</button>
-  </div>;
-
-  // An open Checkout belongs to one specific plan, even after a canceled return.
-  const selected = pending ?? choice ?? plans[0].id;
-  const price = plans.find(plan => plan.id === selected);
-  return <div className="cloud-checkout">
-    {pending || plans.length === 1 ? <div className="border-y border-set-border py-4">
-      {pending ? <>
-        <p className="font-semibold">{planName(selected)} checkout</p>
-        {price && <p className="mt-1 text-set-dim">{planCapacity(price)} · {planPrice(price)}</p>}
-      </> : price && <CloudPlanDetails plan={price} />}
-      {pending && plans.some(plan => plan.id !== pending) && <div className="flex flex-wrap items-center gap-x-2">
-        <button className="min-h-11 font-medium underline underline-offset-4" disabled={busy} onClick={() => onChange(pending)}>
-          {action === 'change' ? 'Closing checkout…' : 'Change plan'}
-        </button>
-        <span className="text-xs text-set-dim">This closes the current checkout.</span>
-      </div>}
-    </div> : <fieldset disabled={busy} className="min-w-0">
-      <legend className="mb-2 text-base font-semibold">Choose a plan</legend>
-      {plans.map(plan => <label key={plan.id} className="cloud-plan-choice">
-        <input type="radio" name="cloud-plan" value={plan.id} checked={selected === plan.id}
-          onChange={() => setChoice(plan.id)} className="size-4 shrink-0 accent-set-accent" />
-        <CloudPlanDetails plan={plan} />
-      </label>)}
-    </fieldset>}
-    <p className="my-4 text-pretty text-set-dim">Review the price and recurring terms on Stripe before you pay.</p>
-    <button className="set-btn-primary inline-flex min-h-12 w-full items-center justify-center gap-2"
-      disabled={busy} onClick={() => onReview(selected)}>
-      {action === 'checkout' ? 'Opening Stripe…' : 'Review subscription on Stripe'} <ArrowUpRight size={16} aria-hidden />
-    </button>
-  </div>;
 }
 
 function PlanWorkspaces({ space, cloud, linked, eligible, busy, adding, onAdd, onRemove }: Props & {
@@ -146,10 +73,10 @@ function PlanWorkspaces({ space, cloud, linked, eligible, busy, adding, onAdd, o
           onClick={() => { if (target) onAdd(target); }}>{adding ? 'Adding…' : 'Add workspace'}</button>
       </div> : <p className="font-medium">You can add {remaining} more {remaining === 1 ? 'workspace' : 'workspaces'}.</p>}
       <p className="cloud-guidance">{eligible.length ? 'Only unsubscribed workspaces you own are listed. ' : ''}
-        To create a workspace, use the plus button beside the workspace menu and choose this plan. Pages and members stay separate.</p>
+        Pages and members stay separate.</p>
     </> : <p className="cloud-guidance">{cloud.active && cloud.plan === 'multi'
       ? 'All workspace slots are in use. Remove a workspace to make room for another.'
-      : 'Additional workspaces need an active Multi-workspace plan.'}</p>}
+      : 'This plan can’t cover additional workspaces.'}</p>}
   </section>;
 }
 
@@ -166,15 +93,16 @@ function accessSummary(cloud: CloudSubscription) {
     case 'checking': return 'Workspace access needs to be verified.';
     case 'past_due':
     case 'unpaid': return 'Payment is overdue. Update the payment details to restore access.';
-    case 'pending':
+    case 'pending': return 'An earlier billing request is pending.';
     case 'pending_payment':
     case 'incomplete': return 'The subscription is awaiting confirmation.';
     case 'review': return 'Contact support to review the subscription for this workspace.';
-    case 'paused': return 'The subscription is paused. Review it on Stripe to resume access.';
+    case 'paused': return 'The subscription is paused.';
     case 'canceled':
     case 'expired':
     case 'incomplete_expired': return 'The subscription has ended.';
-    default: return 'One subscription covers everyone in this workspace.';
+    case 'unsubscribed': return 'New hosted subscriptions are closed.';
+    default: return 'Contact support to check access to this workspace.';
   }
 }
 
@@ -193,7 +121,6 @@ function SubscriptionControls({ space, cloud }: Props) {
   const { billingSpace, providers, eligible, linked } = workspaceCoverage(space, spaces);
   const pending = useRef<AbortController | null>(null);
   const busy = !!action || checking;
-  const canPay = !cloud.active && cloud.canManage && cloud.checkoutEnabled;
   const canManage = cloud.canManage && cloud.hasCustomer;
 
   useEffect(() => {
@@ -208,7 +135,7 @@ function SubscriptionControls({ space, cloud }: Props) {
         update(space.id, data.cloud);
         if (repeat && !data.cloud.active && attempt < 4) {
           timer = window.setTimeout(() => check(attempt + 1), 1500 * (attempt + 1));
-        } else if (!data.cloud.active) setNotice('Access is still paused. You can check again in a moment.');
+        } else if (!data.cloud.active) setNotice('Access is still paused.');
       } catch {
         if (!controller.signal.aborted) setError('Couldn’t check access. Check your connection and try again.');
       }
@@ -234,7 +161,7 @@ function SubscriptionControls({ space, cloud }: Props) {
       if (controller.signal.aborted) return;
       update(space.id, data.cloud);
       if (cloud.canManage || cloud.covered) await loadSpaces();
-      setNotice(data.cloud.active ? 'Access is active.' : 'Access is still paused. You can check again in a moment.');
+      setNotice(data.cloud.active ? 'Access is active.' : 'Access is still paused.');
     } catch {
       if (!controller.signal.aborted) setError('Couldn’t check access. Check your connection and try again.');
     } finally {
@@ -242,18 +169,18 @@ function SubscriptionControls({ space, cloud }: Props) {
     }
   }
 
-  async function open(kind: 'checkout' | 'portal', plan?: CloudPlanId) {
-    setAction(kind);
+  async function openPortal() {
+    setAction('portal');
     setAutomatic(false);
     setError('');
     setNotice('');
     const controller = new AbortController();
     pending.current = controller;
     try {
-      const { url } = await api.post<{ url: string }>(`${endpoint}/${kind}`, plan ? { plan } : {});
+      const { url } = await api.post<{ url: string }>(`${endpoint}/portal`, {});
       if (controller.signal.aborted) return;
       const destination = new URL(url);
-      if (destination.origin !== (kind === 'checkout' ? 'https://checkout.stripe.com' : 'https://billing.stripe.com')) {
+      if (destination.origin !== 'https://billing.stripe.com') {
         throw new Error('Invalid billing destination');
       }
       window.location.assign(destination.href);
@@ -264,7 +191,7 @@ function SubscriptionControls({ space, cloud }: Props) {
     }
   }
 
-  async function change(kind: 'link' | 'unlink' | 'change', request: () => Promise<unknown>, message: string) {
+  async function change(kind: 'link' | 'unlink', request: () => Promise<unknown>, message: string) {
     setAction(kind);
     setAutomatic(false);
     setNotice('');
@@ -296,7 +223,7 @@ function SubscriptionControls({ space, cloud }: Props) {
   async function remove(target: Space) {
     if (!await confirmDialog({
       title: 'Remove workspace from this plan?',
-      body: `${target.name} will need its own plan or a new link for access. Its pages and members will stay in place.`,
+      body: `${target.name} will lose access until you link it to an active plan. Its pages and members will stay in place.`,
       confirmLabel: 'Remove workspace', danger: true,
     })) return;
     await change('unlink', () => api.del(`${endpoint}/workspaces/${target.id}`), `Removed ${target.name} from the plan.`);
@@ -306,9 +233,9 @@ function SubscriptionControls({ space, cloud }: Props) {
     <RefreshCw size={15} aria-hidden className={checking ? 'motion-safe:animate-spin' : ''} />
     {checking ? 'Checking…' : 'Refresh access'}
   </button>;
-  const manageButton = canManage && <button className={`${canPay ? 'set-btn' : 'set-btn-primary'} cloud-manage`}
-    disabled={busy} onClick={() => open('portal')}>
-    {action === 'portal' ? 'Opening Stripe…' : 'Manage subscription'} <ArrowUpRight size={16} aria-hidden />
+  const manageButton = canManage && <button className={cloud.active ? 'set-btn-primary cloud-manage' : 'set-btn cloud-manage'}
+    disabled={busy} onClick={openPortal}>
+    {action === 'portal' ? 'Opening Stripe…' : cloud.plan ? 'Manage subscription' : 'Open billing portal'} <ArrowUpRight size={16} aria-hidden />
   </button>;
   return (
     <div className="cloud-controls">
@@ -317,9 +244,9 @@ function SubscriptionControls({ space, cloud }: Props) {
         {refreshButton}
       </div>}
       <div className="cloud-summary">
-        {cloud.plan && !canPay && <PlanMark plan={cloud.plan} />}
+        {cloud.plan && <PlanMark plan={cloud.plan} />}
         <div className="min-w-0 flex-1 space-y-1 text-set-dim">
-          {cloud.plan && !canPay && <p className="set-display cloud-plan-title text-set-text">{planName(cloud.plan)}</p>}
+          {cloud.plan && <p className="set-display cloud-plan-title text-set-text">{planName(cloud.plan)}</p>}
           {cloud.canManage && <p>{accessSummary(cloud)}</p>}
           {cloud.canManage && cloud.active && cloud.plan === 'team' && <p>This plan covers {space.name} only.</p>}
           {cloud.covered ? <>
@@ -328,10 +255,9 @@ function SubscriptionControls({ space, cloud }: Props) {
               ? <Link className="inline-flex min-h-11 items-center font-medium text-set-accent underline underline-offset-4"
                   to={`/app/space/${billingSpace.id}/settings?tab=billing`}>Manage plan in {billingSpace.name}</Link>
               : <p>{cloud.active ? 'The plan owner manages billing.' : 'Ask the plan owner to restore access.'}</p>}
-          </> : !cloud.canManage && <p>{cloud.active ? 'Active. The workspace owner manages billing.' : 'Ask the workspace owner to restore access. Only the owner can manage this subscription.'}</p>}
-          {!cloud.active && cloud.canManage && !canPay && !canManage && cloud.status !== 'checking' &&
-            <p>Checkout is unavailable. Contact support for help with this workspace.</p>}
-          {cloud.canManage && !cloud.active && returned === 'cancel' && <p>Checkout was canceled.</p>}
+          </> : !cloud.canManage && <p>{cloud.active ? 'Active. The workspace owner manages billing.' : 'Ask the workspace owner to check access.'}</p>}
+          {cloud.canManage && !cloud.active && cloud.status === 'unsubscribed' && !providers.length &&
+            <Link className="inline-flex min-h-11 items-center font-medium text-set-accent underline underline-offset-4" to="/self-host">Self-host SET</Link>}
           {cloud.canManage && !cloud.active && returned === 'success' && !notice && !error &&
             <p role="status">Waiting for SET to verify access. This can take a moment.</p>}
         </div>
@@ -339,13 +265,10 @@ function SubscriptionControls({ space, cloud }: Props) {
       </div>
       {providers.length > 0 && <section className="space-y-2 border-b border-set-border pb-4">
         <h2 className="font-semibold">Use an existing plan</h2>
-        <p className="text-set-dim">Add this workspace at no extra charge. Its pages and members stay separate.</p>
+        <p className="text-set-dim">Pages and members stay separate.</p>
         {providers.map(primary => <button key={primary.id} className="set-btn min-h-11 w-full"
           disabled={busy} onClick={() => add(primary, space)}>Use plan from {primary.name}</button>)}
       </section>}
-      {canPay && <CheckoutPlans key={cloud.checkoutPlan ?? 'choose'} pending={cloud.checkoutPlan} busy={busy} action={action}
-        onReview={plan => open('checkout', plan)}
-        onChange={plan => change('change', () => api.post(`${endpoint}/cancel-checkout`, { plan }), 'Checkout closed. Choose a plan to continue.')} />}
       {!cloud.active && <div className="flex flex-wrap items-center justify-center gap-2">
         {manageButton}
         {refreshButton}
@@ -353,7 +276,7 @@ function SubscriptionControls({ space, cloud }: Props) {
       {cloud.canManage && (cloud.plan === 'multi' || linked.length > 0) && <PlanWorkspaces
         space={space} cloud={cloud} linked={linked} eligible={eligible} busy={busy} adding={action === 'link'}
         onAdd={other => add(space, other)} onRemove={remove} />}
-      {notice && <p role="status" className="text-set-dim">{notice}</p>}
+      {notice && <p role="status" className={cloud.active ? 'text-set-dim' : 'text-center text-set-dim'}>{notice}</p>}
       {error && <p role="alert" className="text-set-err">{error}</p>}
     </div>
   );
@@ -385,7 +308,7 @@ export function WorkspaceAccess({ space, cloud }: Props) {
   return (
     <AuthFrame>
       <ConfirmHost />
-      <h1 className="set-display mb-3 text-balance text-center text-[clamp(2rem,10vw,2.6rem)]">Workspace subscription required</h1>
+      <h1 className="set-display mb-3 text-balance text-center text-[clamp(2rem,10vw,2.6rem)]">Workspace access</h1>
       <p className="text-center text-base font-semibold [overflow-wrap:anywhere]">{space.name}</p>
       <SubscriptionControls space={space} cloud={cloud} />
       {operator && <Link className="set-btn mt-5 flex min-h-11 items-center justify-center" to="/enterprise">Enterprise accounts</Link>}
@@ -402,7 +325,7 @@ export function WorkspaceAccess({ space, cloud }: Props) {
       </nav>}
       <details className="mt-5">
         <summary className="cursor-pointer py-3 text-sm font-semibold">SET Cloud Relay · Free</summary>
-        <RemoteAccess />
+        <RemoteAccess showHeading={false} />
       </details>
       <details className="mt-5">
         <summary className="cursor-pointer py-3 text-sm font-semibold">Account security</summary>

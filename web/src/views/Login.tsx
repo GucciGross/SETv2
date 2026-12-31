@@ -42,7 +42,6 @@ export default function Login() {
   const [registration, setRegistration] = useState<boolean | null>(null);
   const [cloud, setCloud] = useState(false);
   const [company, setCompany] = useState(false);
-  const [checkEmail, setCheckEmail] = useState(false);
   const [params, setParams] = useSearchParams();
   const request = consentRequest(params.get('mcp'));
   const navigate = useNavigate();
@@ -50,7 +49,7 @@ export default function Login() {
   const destination = !request && (workspaceLink(location.state?.workspace) ??
     (params.get('resume') === 'workspace' ? savedWorkspaceLink() : null));
 
-  const typing = mode === 'login' && !busy && !checkEmail && !request && !!email;
+  const typing = mode === 'login' && !busy && !request && !!email;
   useEffect(() => {
     if (!typing) return;
     // Skip instant password-manager submissions and cancelled sign-ins.
@@ -101,18 +100,20 @@ export default function Login() {
   useEffect(() => {
     api.get('/meta').then((r) => {
       setSso(r.sso);
-      setRegistration(r.registrationOpen === true);
+      const local = r.deployment?.edition === 'self-hosted' || r.deployment?.edition === 'unconfigured';
+      const open = local && !r.companyAddress && !r.privatePreview && r.registrationOpen === true;
+      setRegistration(open);
       setCloud(r.deployment?.edition === 'cloud');
       setCompany(r.companyAddress === true);
       setPreview(!!r.privatePreview);
-      if (r.privatePreview || r.registrationOpen !== true) setMode('login');
+      if (!open) setMode('login');
       else if (params.get('signup') === '1') setMode('register');
     }).catch(() => setPreview(false));
   }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || (mode === 'register' && !registration)) return;
     setError('');
     setInvalid(undefined);
     const address = email.trim();
@@ -126,14 +127,7 @@ export default function Login() {
     try {
       const res = mode === 'login'
         ? await api.post('/auth/login', { email: address, password })
-        : await api.post('/auth/register', { email: address, name: name.trim() || undefined, ...(!cloud && { password }) });
-      if (res.checkEmail) {
-        setEmail(address);
-        setCheckEmail(true);
-        setBusy(false);
-        setPassword('');
-        return;
-      }
+        : await api.post('/auth/register', { email: address, name: name.trim() || undefined, password });
       setToken(res.token);
       saveWorkspaceLink(null);
       useApp.setState({ user: res.user });
@@ -157,7 +151,6 @@ export default function Login() {
       const message = err instanceof ApiError && err.status < 500 && err.message;
       setError(message || (mode === 'login'
         ? 'Couldn’t sign in. Check your connection and try again.'
-        : cloud ? 'Couldn’t confirm delivery. Check your inbox before requesting another link.'
         : 'Couldn’t confirm account creation. Check your connection, then try signing in.'));
       setBusy(false);
     }
@@ -165,22 +158,12 @@ export default function Login() {
 
   if (preview === null) return <AuthFrame><p role="status" className="text-center text-sm text-set-dim">Loading sign-in options…</p></AuthFrame>;
   if (preview && location.pathname !== '/private/login') return <SelfHost />;
-  if (checkEmail) return (
-    <AuthFrame>
-      <h1 className="set-display mb-5 text-center text-[2.5rem]">Check your email</h1>
-      <p role="status" className="break-words leading-relaxed">Check <strong>{email}</strong> for a setup link. It expires in one hour.</p>
-      <p className="my-5 text-sm leading-relaxed text-set-dim">No email? Check spam or <Link className="text-set-text underline" to="/reset" state={{ email }}>request a new link</Link>.</p>
-      <button className="set-btn min-h-12 w-full" onClick={() => { setMode('login'); setCheckEmail(false); }}>Back to sign in</button>
-    </AuthFrame>
-  );
-
   const login = mode === 'login';
   const status = login ? (busy ? 'Signing in…' : 'Sign in')
-    : cloud ? (busy ? 'Sending setup link…' : 'Email me a setup link')
     : (busy ? 'Creating account…' : 'Create account');
   return (
     <AuthFrame stableTop>
-      <h1 className="set-display mb-7 text-balance text-center text-[clamp(2.25rem,11vw,2.65rem)]">{preview ? 'Private tester sign in' : registration === null ? 'Sign in' : cloud ? 'SET Cloud' : 'SET Community'}</h1>
+      <h1 className="set-display mb-7 text-balance text-center text-[clamp(2.25rem,11vw,2.65rem)]">{preview ? 'Private tester sign in' : registration === null || cloud ? 'Sign in to SET' : 'SET Community'}</h1>
       {params.get('changed') === '1' && <p role="status" className="mb-5 text-center text-sm text-set-ok">Password saved. Sign in with your new password.</p>}
       {request && <p className="mb-5 text-center text-sm text-set-dim">Sign in to review the app’s access request. You can approve or deny it.</p>}
       {destination && <p className="mb-5 text-center text-sm text-set-dim">Sign in to open your workspace link.</p>}
@@ -191,9 +174,8 @@ export default function Login() {
             onSelect={register => { setMode(register ? 'register' : 'login'); setInvalid(undefined); setError(''); }} />
         </div>}
         {company && <p className="text-center text-sm text-set-dim [overflow-wrap:anywhere]">{window.location.hostname}</p>}
-        {!company && !preview && registration === false && <p className="text-sm text-set-dim">Registration is closed. Use an existing account.</p>}
+        {!company && !preview && registration === false && <p className="text-sm text-set-dim">Registration is closed. Use an existing account. {cloud && <Link className="underline" to="/self-host">Self-host SET</Link>}</p>}
         {registration === null && <p role="status" className="text-sm text-set-dim">Couldn’t check registration options. <button type="button" className="underline" onClick={() => window.location.reload()}>Try again</button></p>}
-        {!login && cloud && <p className="text-sm text-set-dim">SET Cloud requires a paid plan. If you’ve been invited, the workspace owner handles billing.</p>}
         {!login && <div>
           <label htmlFor="name" className="mb-2 block text-sm font-medium">
             Your name <span className="font-normal text-set-dim">(optional)</span>
@@ -205,12 +187,11 @@ export default function Login() {
         <div>
           <label htmlFor="email" className="mb-2 block text-sm font-medium">Email</label>
           <input id="email" name="email" className="set-input min-h-12 text-base" type="email" required autoComplete="email"
-            aria-invalid={invalid === 'email'} aria-describedby={invalid === 'email' ? 'account-error' : !login && cloud ? 'signup-info' : undefined}
+            aria-invalid={invalid === 'email'} aria-describedby={invalid === 'email' ? 'account-error' : undefined}
             autoCapitalize="none" spellCheck={false}
             value={email} onChange={event => setEmail(event.target.value)} />
         </div>
-        {login || !cloud ? <PasswordField key={mode} current={login} value={password} onChange={setPassword} />
-          : <p id="signup-info" className="text-sm text-set-dim">We’ll email a link to set your password. Custom domains are supported.</p>}
+        <PasswordField key={mode} current={login} value={password} onChange={setPassword} />
         {error && <div id="account-error" role="alert" className="flex items-start gap-2 text-sm text-set-err">
           <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden />
           <span className="min-w-0 break-words">{error}</span>

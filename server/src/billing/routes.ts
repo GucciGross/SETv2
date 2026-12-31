@@ -6,7 +6,8 @@ import { requireResourceSpace, requireSpace, requireUser } from '../lib/http.js'
 import { config } from '../config.js';
 import { recordActivity } from '../team/activity.js';
 import { canGrantCredits } from '../lib/privileged-actions.js';
-import { invoiced } from '../lib/cloud-access.js';
+import { invoiced, isCloud } from '../lib/cloud-access.js';
+import { hostedEnrollmentOpen } from './plans.js';
 import { liveMode, stripe, subscriptionEvent, subscriptionRoutes, webhookSecret } from './subscriptions.js';
 
 /**
@@ -21,7 +22,7 @@ import { liveMode, stripe, subscriptionEvent, subscriptionRoutes, webhookSecret 
 export const CREDIT_PACKS_CENTS = [1000, 2000, 5000] as const;
 export type PackCents = (typeof CREDIT_PACKS_CENTS)[number];
 
-const packsEnabled = !!stripe && !!config.gatewayUrl && process.env.GATEWAY_ENABLED === '1';
+const packsEnabled = hostedEnrollmentOpen && !!stripe && !!config.gatewayUrl && process.env.GATEWAY_ENABLED === '1';
 
 /** Packs as Stripe Prices, created on first use and found again by lookup_key. */
 const priceCache = new Map<number, { at: number; price: Stripe.Price }>();
@@ -57,12 +58,16 @@ export async function billingRoutes(app: FastifyInstance) {
       q(`SELECT id, kind, amount_cents, ref, note, created_at FROM credit_ledger WHERE space_id = $1 ORDER BY created_at DESC LIMIT 50`, [spaceId]),
       one<{ name: string }>(`SELECT name FROM spaces WHERE id = $1`, [spaceId]),
     ]);
-    return { enabled: packsEnabled, canGrant: canGrantCredits(req.user!.id), balanceCents: balance, packs: CREDIT_PACKS_CENTS, spaceName: space?.name ?? '', history };
+    return { enabled: packsEnabled, canGrant: canGrantCredits(req.user!.id), balanceCents: balance,
+      packs: packsEnabled ? CREDIT_PACKS_CENTS : [], spaceName: space?.name ?? '', history };
   });
 
   app.post('/spaces/:spaceId/billing/checkout', async (req, reply) => {
     const spaceId = (req.params as any).spaceId;
     if (!(await requireSpace(req, reply, spaceId, 'owner'))) return;
+    if (isCloud() && !hostedEnrollmentOpen) {
+      return reply.code(410).header('Cache-Control', 'no-store').send({ error: 'New credit purchases are closed. Your balance is unchanged.' });
+    }
     if (!stripe || !packsEnabled) return reply.code(503).send({ error: 'Managed credits are unavailable' });
     if (await invoiced(spaceId))
       return reply.code(409).send({ error: 'This workspace is invoiced separately.' });

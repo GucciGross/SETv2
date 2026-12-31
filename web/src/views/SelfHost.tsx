@@ -8,7 +8,7 @@ export default function SelfHost() {
       <main className="mx-auto max-w-[43rem] px-5 pb-20 pt-10 sm:px-9 sm:pt-16">
         <h1 className="set-display text-[clamp(2.8rem,8vw,4.5rem)]">Self-host SET</h1>
         <p className="mt-4 text-lg leading-relaxed text-set-dim">
-          This website does not offer public accounts. Run SET on your own computer to use your data and connect your own AI providers.
+          Run SET for free on your computer or server. You manage accounts, workspace data and backups.
         </p>
 
         <h2 className="set-display mb-3 mt-10 text-[2rem]">Start on your computer</h2>
@@ -22,11 +22,19 @@ export default function SelfHost() {
         </p>
         <h2 className="set-display mb-3 mt-10 text-[2rem]">Before inviting a team</h2>
         <p className="leading-relaxed text-set-dim">
-          The defaults are for local use. Follow the deployment guide to set up HTTPS, strong secrets and access controls before making the server public.
+          Use a private network, VPN or trusted HTTPS address. Check access controls and test a restore from your own encrypted backups.
         </p>
         <a className={textLink + ' mt-3 inline-flex min-h-11 items-center gap-2'}
           href="https://github.com/GucciGross/SETv2#readme" target="_blank" rel="noreferrer">
           Read the installation documentation <ArrowUpRight size={16} aria-hidden className="shrink-0" />
+        </a>
+        <h2 className="set-display mb-3 mt-10 text-[2rem]">Optional remote access</h2>
+        <p className="leading-relaxed text-set-dim">
+          A workspace owner can pair SET Cloud Relay in <strong>Settings → Remote access</strong>.
+          Your server connects over outbound HTTPS and must stay online. Relay needs no inbound ports on your network or paid plan.
+        </p>
+        <a className={textLink + ' mt-3 inline-flex min-h-11 items-center gap-2'} href="/docs?section=self-hosting">
+          Review relay access and data handling <ArrowUpRight size={16} aria-hidden />
         </a>
       </main>
     </div>

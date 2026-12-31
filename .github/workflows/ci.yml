@@ -128,6 +128,7 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:5173/ > /dev/null
           python3 scripts/signup-smoke.py
+          python3 scripts/cloud-recovery-smoke.py
           python3 scripts/enterprise-accounts-smoke.py
           python3 scripts/workspace-links-smoke.py
           python3 scripts/copilot-approval-smoke.py
@@ -281,5 +282,5 @@ jobs:
       - name: Test the optional managed AI gateway offline
         working-directory: gateway
         run: npm ci && npm run typecheck && npm test && npm run build
-      - name: Test paid Cloud with synthetic mail and signed Stripe fixtures
+      - name: Check hosted enrollment blocks and existing accounts with synthetic fixtures
         run: SET_DISPOSABLE_TEST=1 bash scripts/ops/cloud-smoke.sh

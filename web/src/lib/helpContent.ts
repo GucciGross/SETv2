@@ -609,6 +609,14 @@ Use a trusted HTTPS address or a private network. Set \`APP_URL\` and \`WEB_ORIG
 
 Back up PostgreSQL and the server’s \`/app/data\` together. Protect the installation configuration separately. Encrypt backups and test a restore in isolation. A Markdown export covers saved pages only. See [Backups and upgrades](https://github.com/GucciGross/SETv2#backups-and-upgrades).
 
+### Optional remote access
+
+Use SET locally, over a VPN or through direct HTTPS. To use [SET Cloud Relay](https://github.com/GucciGross/SETv2/blob/main/docs/CLOUD_RELAY.md), choose a trusted operator or run your own relay. No paid plan is required. An owner pairs each workspace in **Settings → Remote access**. Your server makes outbound HTTPS requests and must stay online. You do not need to open inbound ports.
+
+Enable only the channels you need. Grant access in **Role studio**. Revoke devices or disconnect the workspace in **Remote access**. Local permissions still apply.
+
+The operator terminates TLS and can read browser, MCP and Slack traffic. SET Connect encrypts mobile payloads end to end. Relay keeps only route metadata, credential digests and timestamps. It has no offline content cache and cannot restore your workspace.
+
 ### Services
 
 Compose runs the web app, API, PostgreSQL, Redis and local intelligence. The optional Ollama profile runs local models. For optional RAGFlow retrieval, configure \`RAGFLOW_URL\` and \`RAGFLOW_API_KEY\` and bind the notebook with \`PATCH /api/notebooks/:id/ragflow\`.

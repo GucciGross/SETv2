@@ -50,7 +50,7 @@ function setup(t: TestContext, role = 'owner') {
   return { run, row, membership, db, ctx };
 }
 
-test('read-only Cloud tools report workspace counts and local plan options without calling Stripe', async t => {
+test('read-only Cloud tools report existing coverage without offering plans or calling Stripe', async t => {
   const { run, row } = setup(t);
   assert.equal(BILLING_TOOLS.length, 3);
   for (const tool of BILLING_TOOLS) {
@@ -58,9 +58,7 @@ test('read-only Cloud tools report workspace counts and local plan options witho
     assert.equal(tool.annotations.readOnlyHint, true);
     assert.equal(tool.annotations.openWorldHint, false);
   }
-  assert.deepEqual(await run('list_cloud_plans'), { plans: [
-    { id: 'team', workspaceLimit: 1, price: null }, { id: 'multi', workspaceLimit: 5, price: null },
-  ] });
+  assert.deepEqual(await run('list_cloud_plans'), { plans: [] });
   assert.deepEqual(await run('get_cloud_subscription'), {
     active: true, status: 'active', covered: false, plan: 'multi', canManage: true,
     paidThrough: row.paid_through, cancelAtPeriodEnd: false, used: 3, workspaceLimit: 5, remaining: 2,
@@ -124,26 +122,15 @@ test('inactive, stale and non-Cloud grants cannot retrieve billing details', asy
   assert.equal(db.mock.callCount(), 3);
 });
 
-test('an incomplete price catalog can recover without refetching the healthy plan', async t => {
-  process.env = { ...env };
-  t.after(() => { process.env = original; });
+test('a stale pricing request gets an empty catalog without calling Stripe, including on retry', async t => {
+  setup(t);
   const app = Fastify();
   t.after(() => app.close());
   subscriptionRoutes(app);
-  const start = Date.now();
-  const calls: string[] = [];
-  t.mock.method(stripe!.prices, 'retrieve', async (id: string) => {
-    calls.push(id);
-    if (id === 'price_team' && calls.length === 1) throw Error('Offline');
-    return { active: true, type: 'recurring', billing_scheme: 'per_unit', unit_amount: 1200,
-      currency: 'usd', livemode: false, recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' } };
-  });
-  const partial = await app.inject('/cloud/plan');
-  assert.equal(partial.headers['cache-control'], 'no-store');
-  assert.deepEqual(partial.json().plans.map((plan: { id: string }) => plan.id), ['multi']);
-  t.mock.method(Date, 'now', () => start + 5000);
-  const retry = await app.inject('/cloud/plan');
-  assert.equal(retry.headers['cache-control'], 'public, max-age=60');
-  assert.equal(retry.json().plans.length, 2);
-  assert.deepEqual(calls, ['price_team', 'price_multi', 'price_team']);
+  for (const path of ['/cloud/plan', '/cloud/plan?plan=multi']) {
+    const res = await app.inject(path);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.headers['cache-control'], 'no-store');
+    assert.deepEqual(res.json(), { plan: null, plans: [] });
+  }
 });

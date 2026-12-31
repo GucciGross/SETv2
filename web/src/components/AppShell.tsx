@@ -14,7 +14,7 @@ import PageActionsSheet, { type PageAccess } from './PageActionsSheet';
 import PageTrash from './PageTrash';
 import { api, ApiError } from '../lib/api';
 import { watchFolders } from '../lib/memoryFolder';
-import { canAddWorkspace } from '../lib/cloudPlans';
+import { workspaceCreation } from '../lib/cloudPlans';
 import { isRunNotebook, uuid } from '../lib/utils';
 import { useApiResource } from '../lib/useApiResource';
 import type { DatabaseList, NotebookList, SubjectList } from '../lib/notebookCatalog';
@@ -281,7 +281,10 @@ export function AppShellInner() {
   const searchSpaceId = spaceId ?? currentSpaceId;
   const currentSpace = spaces.find(s => s.id === searchSpaceId);
   const role = currentSpace?.role;
-  const sponsor = currentSpace?.cloud?.plan === 'enterprise' && role === 'owner' ? currentSpace : null;
+  // With no memberships there is no workspace status to identify the server.
+  const site = useApiResource<{ deployment?: { edition: string } }>(spaces.length ? null : '/meta');
+  const creation = workspaceCreation(currentSpace, spaces, user?.companyAddress, site.data?.deployment?.edition);
+  const sponsor = creation === 'enterprise' ? currentSpace : null;
   const canEdit = searchSpaceId === currentSpaceId && (role === 'editor' || role === 'owner');
   const canCapture = canEdit || (searchSpaceId === currentSpaceId && !!currentSpace?.permissions?.includes('drafts'));
   useEffect(() => { setCaptureOpen(false); }, [user?.id, searchSpaceId]);
@@ -389,7 +392,7 @@ export function AppShellInner() {
   useEffect(() => () => stopTour(), [currentSpaceId]);
 
   const createWorkspace = async () => {
-    if (!newSpaceName.trim() || creatingSpace) return;
+    if (!creation || !newSpaceName.trim() || creatingSpace) return;
     setCreatingSpace(true);
     setCreateError('');
     try {
@@ -409,9 +412,8 @@ export function AppShellInner() {
           : 'Couldn’t confirm the workspace. Try again with the same name.');
         return;
       }
-      const waiting = spaces.find(s => s.cloud?.canLink || s.cloud?.checkoutPlan);
-      setCreateError(currentSpace?.cloud && error instanceof ApiError && error.status === 409
-        ? `Open ${waiting ? '“' + waiting.name + '”' : 'your pending workspace'} in the workspace menu and choose a plan first.`
+      setCreateError(currentSpace?.cloud && error instanceof ApiError && [403, 409].includes(error.status)
+        ? 'Check existing workspace links and available space under Settings → Billing.'
         : 'Couldn’t confirm workspace creation. Refresh your workspace list before trying again.');
     } finally {
       setCreatingSpace(false);
@@ -597,7 +599,7 @@ export function AppShellInner() {
                 </select>
                 <ChevronsUpDown size={15} aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-set-dim" />
               </div>
-              {(!user?.companyAddress || sponsor) && <button type="button" className="set-btn-ghost grid size-9 shrink-0 place-items-center p-0 max-md:size-11"
+              {creation && <button type="button" className="set-btn-ghost grid size-9 shrink-0 place-items-center p-0 max-md:size-11"
                 aria-label="Create a new workspace" data-hint=""
                 onClick={() => { setMobileNav(false); setNewSpaceName(''); setCreateError(''); setNewSpaceOpen(true); }}>
                 <Plus size={17} />
@@ -919,7 +921,7 @@ export function AppShellInner() {
       {!privateView && <GuideFab editingBot={botOpen} />}
 
       {/* New workspace modal */}
-      {newSpaceOpen && (
+      {newSpaceOpen && creation && (
         <dialog ref={newSpaceDialog} aria-labelledby="new-workspace-title" onKeyDown={event => event.stopPropagation()}
           onCancel={event => { event.preventDefault(); if (!creatingSpace) setNewSpaceOpen(false); }}
           onClick={event => { if (event.target === event.currentTarget && !creatingSpace) setNewSpaceOpen(false); }}
@@ -928,9 +930,7 @@ export function AppShellInner() {
             <h2 id="new-workspace-title" className="text-xl font-bold mb-1">New workspace</h2>
             <p className="text-sm text-set-dim mb-4">
               {sponsor ? <>Usage goes on the same invoice as <strong className="[overflow-wrap:anywhere]">{sponsor.name}</strong>. You choose who joins.</>
-                : currentSpace?.cloud ? (spaces.some(canAddWorkspace)
-                  ? 'You can add this workspace to your Multi-workspace plan after you create it.'
-                  : 'Choose a paid plan after you create this workspace.')
+                : creation === 'multi' ? 'After you create this workspace, link it to your existing Multi-workspace plan.'
                 : 'This workspace has its own pages, members and settings.'}
             </p>
             <label className="mb-1 block text-sm font-medium" htmlFor="workspace-name">Workspace name</label>

@@ -125,7 +125,7 @@ export function RelaySetup({ spaceId, owner }: { spaceId?: string; owner: boolea
   );
 }
 
-export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
+export default function RemoteAccess({ spaceId, showHeading = true }: { spaceId?: string; showHeading?: boolean }) {
   const base = spaceId ? '/spaces/' + spaceId + '/relay' : '/relay';
   const { data, error: readError, loading, reload } = useApiResource<Status>(base);
   const [busy, setBusy] = useState(false);
@@ -248,14 +248,21 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
   );
   return (
     <div className="max-w-3xl space-y-5 text-sm leading-relaxed [overflow-wrap:anywhere]">
-      <div className={row}>
+      {showHeading && <div className={row}>
         <h3 className="text-lg font-semibold">{spaceId ? 'SET Relay' : 'SET Cloud Relay'}</h3>
         <span className="text-set-dim">Optional · No subscription required</span>
+      </div>}
+      <div className="space-y-3 text-set-dim">
+        <p>Keep your SET server online. It checks permissions and connects over outbound HTTPS.
+          You don’t need to open inbound ports.</p>
+        <p>The relay operator terminates TLS and can read browser, MCP and Slack traffic, including bearer keys.
+          SET Connect encrypts mobile payloads end to end.</p>
+        <details>
+          <summary className="w-fit cursor-pointer py-3 font-medium text-set-text">What does Relay store?</summary>
+          Relay stores only route metadata, credential digests and timestamps. On Cloud, the route links to your account.
+          Relay keeps no offline copy of your content.
+        </details>
       </div>
-      <p className="text-set-dim">
-        Your server stores the data and checks permissions. The relay operator can read browser, MCP and
-        Slack traffic in transit. Mobile requests stay encrypted between the app and your server.
-      </p>
       {error && (
         <p role="alert" className="text-set-err">
           {error}
@@ -274,7 +281,7 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
               {data.available ? (
                 <div className={box}>
                   <p>
-                    Paste the code in your self-hosted workspace under Settings → Remote access.
+                    Only the owner of the self-hosted workspace can pair it under Settings → Remote access.
                     A new code replaces your last unused one.
                   </p>
                   <button
@@ -313,7 +320,7 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
               {!data.enabled && (
                 <div className={box}>
                   <h4 className="font-semibold">Relay is off</h4>
-                  <p>You can still use SET on your private network.</p>
+                  <p>You can still connect directly or over a VPN.</p>
                   {data.owner ? <details>
                     <summary className="w-fit cursor-pointer py-3">Enable Relay on the server</summary>
                     Set <code>SET_RELAY_CLOUD_URL</code> and <code>SET_RELAY_DOMAIN</code> for a trusted operator.
@@ -343,16 +350,17 @@ export default function RemoteAccess({ spaceId }: { spaceId?: string }) {
                       </div>
                     ) : (
                       <p>
-                        Open{' '}
+                        Sign in with your existing account at{' '}
                         <a
                           className="text-set-accent underline"
                           href={data.cloud}
                           target="_blank"
                           rel="noreferrer"
                         >
-                          your Cloud account
+                          {data.cloud}
                         </a>{' '}
-                        and create a code in Remote access. All channels start off.
+                        and create a code under Remote access. All channels start off.
+                        Without an account, you can run your own relay.
                       </p>
                     )}
                     <label className="block">
