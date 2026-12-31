@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { ConfirmPassword } from '../components/AccountSecurity';
 import { api, ApiError, clearToken } from '../lib/api';
@@ -16,7 +16,8 @@ export default function Reset() {
   const [error, fail] = useState('');
   const [mail, setMail] = useState(true);
   const choosing = !!token || useCode;
-  const [email, setEmail] = useState('');
+  const { state } = useLocation();
+  const [email, setEmail] = useState<string>(() => typeof state?.email === 'string' ? state.email : '');
   const [password, setPassword] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);

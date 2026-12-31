@@ -37,6 +37,12 @@ export function checkPrices(plans: CloudPlan[], prices: Stripe.Price[]) {
   });
 }
 
+export function mailTransport(env: NodeJS.ProcessEnv) {
+  if (env.FORWARDEMAIL_API_KEY) return env.SMTP_HOST ? 'Forward Email REST with SMTP fallback' : 'Forward Email REST';
+  if (env.SMTP_HOST) return 'SMTP';
+  throw Error('Configure signup and password recovery mail.');
+}
+
 async function check() {
   validatePublicDeployment();
   const env = process.env;
@@ -46,7 +52,7 @@ async function check() {
     throw Error('Disable private preview and personal Codex sign-in for paid Cloud.');
   }
   if (!/^[a-f0-9]{40}$/i.test(env.SET_BUILD_REVISION || '')) throw Error('Pin SET_BUILD_REVISION to the full release SHA.');
-  if (!env.SMTP_HOST && !env.FORWARDEMAIL_API_KEY) throw Error('Configure signup and password recovery mail.');
+  console.log(`Mail transport configured for ${mailTransport(env)}. Delivery was not tested.`);
   const origin = new URL(env.APP_URL!).origin;
   if (liveMode && /^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(new URL(origin).hostname)) throw Error('Live checkout requires a public origin.');
   console.log('PASS Cloud configuration and payment mode. Registration is ' + (env.REGISTRATION_OPEN === '1' ? 'open.' : 'closed.'));

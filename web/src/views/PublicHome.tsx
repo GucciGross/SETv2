@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { getToken } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
-import { loadCloudPlans, planPrice, type CloudPlan } from '../lib/cloudPlans';
-import { CloudPlanDetails } from '../components/CloudSubscription';
+import { planPrice } from '../lib/cloudPlans';
+import { CloudPlanDetails, useCloudPlans } from '../components/CloudSubscription';
 import Landing from './Landing';
 import { pageWidth, PublicHeader, repository, textLink } from './PublicEntry';
 import TrailPreview from './TrailPreview';
@@ -15,10 +14,7 @@ export default function PublicHome() {
   }>('/meta');
   const cloud = meta?.deployment?.edition === 'cloud' && !meta.privatePreview;
   const open = meta?.registrationOpen === true;
-  const [plans, setPlans] = useState<CloudPlan[]>([]);
-  useEffect(() => {
-    if (cloud && open) loadCloudPlans().then(setPlans).catch(() => {});
-  }, [cloud, open]);
+  const { plans, retry } = useCloudPlans(cloud && open);
   if (loading) return <main role="status" className="p-8 text-center text-set-dim">Loading SET…</main>;
   if (error) return <Landing actions={<p role="alert">Couldn’t load sign-in options.{' '}
     <button type="button" className={textLink + ' min-h-11'} onClick={reload}>Try again</button>
@@ -46,11 +42,16 @@ export default function PublicHome() {
             Turn a handbook into lessons, assign a specific edition and see who finished. We host the workspace for your team.
           </p>
           <div className="my-7 border-y border-set-border py-5">
-            {plans.length === 0 ? <h2 className="text-xl font-semibold">Workspace subscriptions</h2>
+            {!plans?.length ? <h2 className="text-xl font-semibold">Workspace subscriptions</h2>
               : plans.length === 1 && plans[0].id === 'team' ? <h2 className="text-xl font-semibold">{planPrice(plans[0], true)}</h2>
               : <div className="cloud-public-plans">
                 {plans.map(plan => <CloudPlanDetails key={plan.id} plan={plan} publicPage />)}
               </div>}
+            {open && !plans && <p role="status">Loading prices…</p>}
+            {open && plans?.length === 0 && <div className="mt-2">
+              <p role="alert">Couldn’t load subscription prices.</p>
+              <button type="button" className={textLink + ' min-h-11'} onClick={retry}>Retry prices</button>
+            </div>}
             <p className="mt-2 max-w-[48ch] leading-relaxed text-set-dim">The owner pays for the team. Invited learners sign in for free. Optional AI usage costs extra.</p>
             {open && <p className="mt-2 text-sm text-set-dim">Review the total and recurring terms on Stripe before paying.</p>}
           </div>

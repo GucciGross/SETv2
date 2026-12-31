@@ -26,6 +26,8 @@ trap '"${compose[@]}" stop' EXIT
 "${compose[@]}" cp server/cloud-smoke.mjs server:/app/cloud-smoke.mjs
 "${compose[@]}" start
 curl -kfsS --retry-all-errors --retry 8 --retry-max-time 90 "$APP_URL/api/ready"
+curl -kfsS "$APP_URL/lookout-small.svg" -o /dev/null
+"${compose[@]}" exec -T intelligence-local python -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8080/v1/models", timeout=5)'
 # The disposable preload supplies all price, webhook and portal responses.
 "${compose[@]}" exec -T server node --import=/app/cloud-preload.mjs dist/billing/preflight.js --stripe
 "${compose[@]}" exec -T server node cloud-smoke.mjs

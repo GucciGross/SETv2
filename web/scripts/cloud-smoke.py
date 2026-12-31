@@ -133,6 +133,20 @@ def exercise(browser, role, width, meta):
         switch.tap()
     expect_workspace_home(page, active)
     expect(page.get_by_role('link', name='Deep Research', exact=True)).to_have_count(0)
+    if width < 600:
+        sidebar = page.locator('#workspace-sidebar')
+        button(page, 'Open navigation').tap()
+        for mode in ('Simple', 'Studio'):
+            button(sidebar, mode).tap()
+            expect(button(sidebar, mode)).to_have_attribute('aria-pressed', 'true')
+        capture(page, 'phone-navigation')
+        sidebar.get_by_role('link', name='Notebooks', exact=True).tap()
+        expect(heading(page, 'Notebooks')).to_be_visible()
+        for surface, title in [('Notes', 'My notes'), ('Work', 'All issues'), ('SET', 'Notebooks')]:
+            button(page, 'Open navigation').tap()
+            sidebar.get_by_role('link', name=surface, exact=True).tap()
+            expect(heading(page, title)).to_be_visible()
+            capture(page, 'phone-' + surface.lower())
     billing = active + '/settings?tab=billing'
     page.goto(billing, wait_until='domcontentloaded')
     subscription = heading(page, 'SET Cloud subscription')

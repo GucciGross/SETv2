@@ -22,5 +22,6 @@ COPY --from=memory /SET-Memory.exe /usr/share/nginx/html/SET-Memory.exe
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY nginx-tls.conf /etc/nginx/nginx-tls.conf
 COPY docker-entrypoint.sh /docker-entrypoint.d/40-set-tls.sh
-RUN chmod +x /docker-entrypoint.d/40-set-tls.sh
+# Vite preserves public file modes from private checkouts (umask 077).
+RUN chmod +x /docker-entrypoint.d/40-set-tls.sh && chmod -R a+rX /usr/share/nginx/html
 EXPOSE 80 443

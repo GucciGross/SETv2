@@ -49,6 +49,8 @@ async function publishedPlans(client: Stripe) {
       cache.set(priceId, cached);
     }
     const price = await cached.price;
+    // Coalesce concurrent requests, but let retries recover after a short outage.
+    if (!price) cached.until = Math.min(cached.until, Date.now() + 2000);
     return { id, workspaceLimit, price };
   }));
   return {
@@ -288,8 +290,10 @@ async function changeCoverage(db: PoolClient, userId: string, payer: string, tar
 export function subscriptionRoutes(app: FastifyInstance) {
   if (!isCloud()) return;
   app.get('/cloud/plan', async (_req, reply) => {
-    reply.header('Cache-Control', 'public, max-age=60');
-    return stripe ? publishedPlans(stripe) : { plan: null, plans: [] };
+    const catalog = stripe ? await publishedPlans(stripe) : { plan: null, plans: [] };
+    const complete = catalog.plans.length > 0 && catalog.plans.length === plans.length;
+    reply.header('Cache-Control', complete ? 'public, max-age=60' : 'no-store');
+    return catalog;
   });
   const base = '/spaces/:spaceId/subscription';
   app.get(base, async (req, reply) => {

@@ -1,3 +1,4 @@
+import Fastify from 'fastify';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
@@ -11,7 +12,7 @@ const env = { ...original, SET_DEPLOYMENT_MODE: 'cloud', SET_CLOUD_PRICE_ID: 'pr
   STRIPE_SECRET_KEY: 'rk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture' };
 process.env = env;
 const { BILLING_TOOLS } = await import('../src/billing/tools.js');
-const { stripe } = await import('../src/billing/subscriptions.js');
+const { stripe, subscriptionRoutes } = await import('../src/billing/subscriptions.js');
 process.env = original;
 
 function setup(t: TestContext, role = 'owner') {
@@ -121,4 +122,28 @@ test('inactive, stale and non-Cloud grants cannot retrieve billing details', asy
   process.env.SET_DEPLOYMENT_MODE = 'self-hosted';
   await assert.rejects(run('get_cloud_subscription'), /SET Cloud/);
   assert.equal(db.mock.callCount(), 3);
+});
+
+test('an incomplete price catalog can recover without refetching the healthy plan', async t => {
+  process.env = { ...env };
+  t.after(() => { process.env = original; });
+  const app = Fastify();
+  t.after(() => app.close());
+  subscriptionRoutes(app);
+  const start = Date.now();
+  const calls: string[] = [];
+  t.mock.method(stripe!.prices, 'retrieve', async (id: string) => {
+    calls.push(id);
+    if (id === 'price_team' && calls.length === 1) throw Error('Offline');
+    return { active: true, type: 'recurring', billing_scheme: 'per_unit', unit_amount: 1200,
+      currency: 'usd', livemode: false, recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' } };
+  });
+  const partial = await app.inject('/cloud/plan');
+  assert.equal(partial.headers['cache-control'], 'no-store');
+  assert.deepEqual(partial.json().plans.map((plan: { id: string }) => plan.id), ['multi']);
+  t.mock.method(Date, 'now', () => start + 5000);
+  const retry = await app.inject('/cloud/plan');
+  assert.equal(retry.headers['cache-control'], 'public, max-age=60');
+  assert.equal(retry.json().plans.length, 2);
+  assert.deepEqual(calls, ['price_team', 'price_multi', 'price_team']);
 });

@@ -4,7 +4,7 @@ import { config } from '../config.js';
  * Outbound mail. Primary transport is the ForwardEmail REST API
  * (https://forwardemail.net — POST /v1/emails, Basic auth with the API key as
  * username); plain SMTP via nodemailer is the fallback, and with neither
- * configured callers get { sent: false } and typically log the link instead.
+ * configured callers get { sent: false } without exposing the link.
  */
 
 export interface MailInput {
@@ -38,13 +38,10 @@ export async function sendMail(input: MailInput): Promise<MailResult> {
         signal: AbortSignal.timeout(20_000),
       });
       if (res.ok) return { sent: true, provider: 'forwardemail' };
-      // Truncate hard and strip any body echo: provider error bodies have been
-      // observed to reflect the submitted email (including reset/setup links),
-      // and a log must never carry a live credential link.
-      const detail = (await res.text().catch(() => '')).slice(0, 120).replace(/token=[0-9a-zA-Z._-]+/g, 'token=[redacted]');
-      console.error(`[mail] forwardemail error ${res.status}: ${detail}`);
-    } catch (e: any) {
-      console.error(`[mail] forwardemail request failed: ${e.message}`);
+      // Providers may echo addresses, message bodies or credential links.
+      console.error(`[mail] forwardemail error ${res.status}`);
+    } catch {
+      console.error('[mail] forwardemail request failed');
     }
   }
   if (config.smtp.host) {
@@ -57,8 +54,8 @@ export async function sendMail(input: MailInput): Promise<MailResult> {
       });
       await transport.sendMail({ from: config.smtp.from, to: input.to, subject: input.subject, text: input.text, html: input.html });
       return { sent: true, provider: 'smtp' };
-    } catch (e: any) {
-      console.error(`[mail] smtp failed: ${e.message}`);
+    } catch {
+      console.error('[mail] smtp failed');
     }
   }
   return { sent: false };

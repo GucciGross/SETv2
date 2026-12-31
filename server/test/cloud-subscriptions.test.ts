@@ -4,7 +4,16 @@ import Fastify from 'fastify';
 import type Stripe from 'stripe';
 import { entitlement, publicPlan, subscriptionRoutes, withCloudStatus } from '../src/billing/subscriptions.js';
 import { validatePublicDeployment } from '../src/deployment.js';
-import { checkEndpoints, requiredEvents } from '../src/billing/preflight.js';
+import { checkEndpoints, mailTransport, requiredEvents } from '../src/billing/preflight.js';
+
+test('preflight reports transport precedence without credentials or delivery claims', () => {
+  const smtp = { SMTP_HOST: 'smtp.example.invalid' };
+  const rest = { FORWARDEMAIL_API_KEY: 'fixture' };
+  assert.throws(() => mailTransport({}), /mail/);
+  assert.equal(mailTransport(smtp), 'SMTP');
+  assert.equal(mailTransport(rest), 'Forward Email REST');
+  assert.equal(mailTransport({ ...smtp, ...rest }), 'Forward Email REST with SMTP fallback');
+});
 
 const workspace = 'garden';
 const customer = 'cus_garden';

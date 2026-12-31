@@ -168,8 +168,8 @@ export default function Login() {
   if (checkEmail) return (
     <AuthFrame>
       <h1 className="set-display mb-5 text-center text-[2.5rem]">Check your email</h1>
-      <p role="status" className="break-words leading-relaxed">For a new account, use the link sent to <strong>{email}</strong> to set your password.</p>
-      <p className="my-5 text-sm leading-relaxed text-set-dim">Already registered? Use <Link className="text-set-text underline" to="/reset">Forgot password</Link> to get a new link.</p>
+      <p role="status" className="break-words leading-relaxed">Check <strong>{email}</strong> for a setup link. It expires in one hour.</p>
+      <p className="my-5 text-sm leading-relaxed text-set-dim">No email? Check spam or <Link className="text-set-text underline" to="/reset" state={{ email }}>request a new link</Link>.</p>
       <button className="set-btn min-h-12 w-full" onClick={() => { setMode('login'); setCheckEmail(false); }}>Back to sign in</button>
     </AuthFrame>
   );
@@ -180,7 +180,7 @@ export default function Login() {
     : (busy ? 'Creating account…' : 'Create account');
   return (
     <AuthFrame stableTop>
-      <h1 className="set-display mb-7 text-balance text-center text-[clamp(2.25rem,11vw,2.65rem)]">{preview ? 'Private tester sign in' : cloud ? 'SET Cloud' : 'SET Community'}</h1>
+      <h1 className="set-display mb-7 text-balance text-center text-[clamp(2.25rem,11vw,2.65rem)]">{preview ? 'Private tester sign in' : registration === null ? 'Sign in' : cloud ? 'SET Cloud' : 'SET Community'}</h1>
       {params.get('changed') === '1' && <p role="status" className="mb-5 text-center text-sm text-set-ok">Password saved. Sign in with your new password.</p>}
       {request && <p className="mb-5 text-center text-sm text-set-dim">Sign in to review the app’s access request. You can approve or deny it.</p>}
       {destination && <p className="mb-5 text-center text-sm text-set-dim">Sign in to open your workspace link.</p>}

@@ -110,7 +110,7 @@ test('provider errors and exceptions retain delivery failure behavior', async (t
     assert.deepEqual(await sendMail(input), { sent: false });
     assert.equal(calls, 2);
     assert.equal(logs.length, 2);
-    assert.ok(logs[0].includes('token=[redacted]'));
+    assert.deepEqual(logs, ['[mail] forwardemail error 422', '[mail] forwardemail request failed']);
     assert.doesNotMatch(logs.join('\n'), /synthetic-secret/);
   } finally {
     config.forwardEmail.apiKey = original.key;

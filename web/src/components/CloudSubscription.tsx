@@ -41,14 +41,11 @@ export function CloudPlanDetails({ plan, publicPage = false }: { plan: CloudPlan
   </Frame>;
 }
 
-function CheckoutPlans({ pending, busy, action, onReview, onChange }: {
-  pending: CloudPlanId | null; busy: boolean; action: Action | null;
-  onReview: (plan: CloudPlanId) => void; onChange: (plan: CloudPlanId) => void;
-}) {
+export function useCloudPlans(enabled = true) {
   const [plans, setPlans] = useState<CloudPlan[] | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [choice, setChoice] = useState<CloudPlanId | null>(null);
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     setPlans(null);
     loadCloudPlans(controller.signal).then(result => {
@@ -57,11 +54,20 @@ function CheckoutPlans({ pending, busy, action, onReview, onChange }: {
       if (!controller.signal.aborted) setPlans([]);
     });
     return () => controller.abort();
-  }, [attempt]);
+  }, [enabled, attempt]);
+  return { plans, retry: () => setAttempt(n => n + 1) };
+}
+
+function CheckoutPlans({ pending, busy, action, onReview, onChange }: {
+  pending: CloudPlanId | null; busy: boolean; action: Action | null;
+  onReview: (plan: CloudPlanId) => void; onChange: (plan: CloudPlanId) => void;
+}) {
+  const { plans, retry } = useCloudPlans();
+  const [choice, setChoice] = useState<CloudPlanId | null>(null);
   if (!plans) return <p role="status" className="text-set-dim">Loading plans…</p>;
   if (!plans.length && !pending) return <div>
     <p role="alert">Couldn’t load subscription prices.</p>
-    <button className="set-btn mt-2 min-h-11" onClick={() => setAttempt(n => n + 1)}>Retry prices</button>
+    <button className="set-btn mt-2 min-h-11" onClick={retry}>Retry prices</button>
   </div>;
 
   // An open Checkout belongs to one specific plan, even after a canceled return.

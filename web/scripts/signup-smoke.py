@@ -15,6 +15,7 @@ def exercise(browser, cloud):
                             color_scheme='dark', reduced_motion='reduce')
     page.route_web_socket('**/*', lambda socket: None)
     requests, errors, held, resets = [], [], [], []
+    prices = []
     meta = {'registrationOpen': True, 'privatePreview': False,
             'deployment': {'edition': 'cloud' if cloud else 'self-hosted'}}
 
@@ -33,6 +34,11 @@ def exercise(browser, cloud):
             return route.continue_()
         if url.path == '/api/meta':
             return route.fulfill(json=meta) if meta else route.abort()
+        if url.path == '/api/cloud/plan':
+            prices.append(url.path)
+            if len(prices) == 1:
+                return route.fulfill(json={'plans': []})
+            return route.fulfill(json={'plan': dict(amount='12.00', currency='USD', interval='month', count=1)})
         if url.path == '/api/auth/register':
             body = route.request.post_data_json
             requests.append(body)
@@ -92,7 +98,17 @@ def exercise(browser, cloud):
         page.close()
         return
 
-    page.goto(base, wait_until='domcontentloaded')
+    meta['registrationOpen'] = False
+    page.goto(base)
+    expect(page.get_by_text('New account registration is closed.')).to_be_visible()
+    expect(page.get_by_role('link', name='Create account')).to_have_count(0)
+    assert not prices
+    meta['registrationOpen'] = True
+    page.reload()
+    expect(page.get_by_role('alert')).to_contain_text('subscription prices')
+    capture('prices-unavailable')
+    page.get_by_role('button', name='Retry prices').press('Enter')
+    expect(page.get_by_text('USD 12.00 per workspace per month')).to_be_visible()
     page.get_by_role('link', name='Create account', exact=True).click()
     expect(submit).to_have_text('Email me a setup link')
     expect(password).to_have_count(0)
@@ -128,6 +144,13 @@ def exercise(browser, cloud):
     assert len(requests) == 3 and requests[-2] == requests[-1] == {'name': 'Avery', 'email': address}
     assert not page.evaluate("localStorage.getItem('set_token')")
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.get_by_role('link', name='request a new link').click()
+    expect(email).to_have_value(address)
+    assert not resets and page.url == base + '/reset'
+    page.goto(base + '/login?signup=1')
+    expect(submit).to_have_text('Email me a setup link')
+    email.fill(address)
+    submit.click()
     page.get_by_role('button', name='Back to sign in').click()
     expect(password).to_be_visible()
     expect(email).to_have_value(address)
