@@ -3,7 +3,7 @@ import {
   useEditor, EditorContent, Mark, markInputRule, mergeAttributes, Node, NodeViewWrapper,
   ReactNodeViewRenderer, Extension, type Extension as Ext,
 } from '@tiptap/react';
-import { Plugin, type Transaction } from '@tiptap/pm/state';
+import { Plugin, Selection, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
@@ -400,6 +400,15 @@ function PageEditor({ markdown, content, canvasSpace, taskIndex, privateNote, on
       attributes: { role: 'textbox', 'aria-label': privateNote ? 'Note content' : 'Page content', 'aria-multiline': 'true', 'aria-autocomplete': 'list',
         'aria-placeholder': 'Start writing or type / for blocks' },
       handleKeyDown: (view,event) => {
+        // Commit the move before ProseMirror's deferred focus check can restore
+        // the clicked position while WebKit is still reporting the native move.
+        if (event.key === 'Home' && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && !event.isComposing) {
+          const start = Selection.atStart(view.state.doc);
+          if (start.empty && !start.eq(view.state.selection)) {
+            view.dispatch(view.state.tr.setSelection(start).scrollIntoView());
+            return true;
+          }
+        }
         if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k'
           && !view.state.selection.empty && editorSelf.current) {
           event.preventDefault();

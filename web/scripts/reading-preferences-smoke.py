@@ -101,16 +101,25 @@ def exercise(browser, role, mobile):
     expect(content).to_have_css('font-size', '16px')
     expect(content).to_have_css('line-height', '27.52px')
     assert page.evaluate("localStorage.getItem('set_reading_preferences')") is None
-    content.locator('p').first.click()
+    first = content.locator('p').first
+    first.click()
     expect(panel).to_have_count(0)
     assert not writes, writes
     if role == 'editor':
-        # A real edit still autosaves the original Markdown plus typed text, once.
+        # Ctrl+Home must move the caret off the clicked word before the edit.
         page.keyboard.press('Control+Home')
+        expect(content).to_be_focused()
+        caret = first.evaluate("""p => {
+            const s = window.getSelection()
+            return {collapsed: s.isCollapsed, first: s.anchorNode === p.firstChild, offset: s.anchorOffset}
+        }""")
+        assert caret == {'collapsed': True, 'first': True, 'offset': 0}, caret
         page.keyboard.insert_text('Edited. ')
         trigger.click()
         size.press('ArrowRight')
+        expect(size).to_have_value('105')
         expect(page.get_by_role('status').filter(has_text='Saved')).to_have_text('Saved')
+        expect(first).to_have_text('Edited. ' + note['markdown'].split('\n\n', 1)[0])
         assert writes == [('PATCH', '/api/pages/' + note['id'],
                            {'markdown': 'Edited. ' + note['markdown'], 'revision': note['revision']})], writes
     assert not errors, errors
