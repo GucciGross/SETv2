@@ -195,6 +195,9 @@ export function dashboardCode(value: string) {
   return /^\d{4}\s*\d{4}$/.test(value.trim()) ? value.replace(/\s/g, '') : '';
 }
 
+// The dashboard code has not been sent if the initial server check fails.
+export class ServerCheckError extends Error {}
+
 export async function manual(host: string, value: string) {
   const remote = serverOrigin(host, false);
   const code = dashboardCode(value);
@@ -210,7 +213,7 @@ export async function manual(host: string, value: string) {
     key = (await req.json()).key;
     decode(key, 32);
   } catch {
-    throw Error('Couldn’t reach SET Connect. Check the HTTPS address or scan the dashboard QR.');
+    throw new ServerCheckError('Couldn’t verify SET Connect. Your code wasn’t sent. Check the HTTPS address or scan the dashboard QR.');
   } finally {
     clearTimeout(timer);
   }

@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
+  ArrowRight,
   Bot,
   Check,
   ChevronRight,
-  ExternalLink,
   FileText,
   History,
   MessageSquare,
@@ -16,6 +16,9 @@ import { Sheet } from '../components/WorkspaceSheet';
 import { LinkedNotes } from '../notes/LinkedNotes';
 import { useMutation, useOperation, useRefresh } from '../lib/operation';
 import { uuid } from '../lib/utils';
+import { ApiError } from '../lib/api';
+import { approvedUrl, focusReaderTarget, useSourceReturn } from '../lib/sourceReturn';
+import { workspaceLink } from '../lib/workspaceLink';
 import { useTabDraft } from './useTabDraft';
 import { IssueForm, SourcePicker, type FormProps } from './IssueForm';
 import {
@@ -39,13 +42,15 @@ export function StateIcon({ state, size = 16 }: { state: State; size?: number })
 export function StatePicker({
   item,
   disabled,
+  allowDone = true,
   move,
 }: {
   item: Card;
   disabled: boolean;
+  allowDone?: boolean;
   move: (state: State) => void;
 }) {
-  const options = allowedMoves(item);
+  const options = allowedMoves(item).filter(state => allowDone || state !== 'done');
   if (disabled || !options.length)
     return (
       <span className="issue-fixed">
@@ -72,57 +77,61 @@ export function StatePicker({
   );
 }
 
-function Sources({ items }: { items: Source[] }) {
+function issueReturn(from: ReturnType<typeof useSourceReturn>, id: string, sources: Source[]) {
+  if (!from) return;
+  const { source, page } = from;
+  const { approved } = source;
+  const expected = approvedUrl(source) ?? page;
+  const matches = sources.filter(s => s.status === 'current' && s.ref.kind === 'page' &&
+    s.ref.id === source.pageId && s.ref.task === undefined && s.url === expected &&
+    s.ref.releaseId === (approved?.releaseId ?? null));
+  if (!matches.length) return;
+  if (!approved) return { to: from.to, label: from.label };
+  if (approved.issueId !== id || approved.index === undefined) return;
+  return { to: expected, label: 'Back to lesson ' + (approved.index + 1), matches, state: { fromSource: source } };
+}
+
+function Sources({ items, space, returnTo }: { items: Source[]; space: string; returnTo?: ReturnType<typeof issueReturn> }) {
   return (
     <ul className="issue-sources">
-      {items.map((s) => (
-        <li key={sourceKey(s.ref)}>
+      {items.map((s) => {
+        const { ref, latest, status } = s;
+        const unavailable = status !== 'current' && status !== 'changed';
+        const replaced = status === 'changed' && ref.releaseId && latest?.releaseId && latest.releaseId !== ref.releaseId;
+        // The server deliberately omits the URL for a changed checkbox.
+        // Its ordinal might now point to an unrelated task.
+        const url = !unavailable && s.url?.startsWith('/app/space/' + space + '/') &&
+          workspaceLink(s.url) === s.url && !(ref.task !== undefined && status === 'changed') ? s.url : undefined;
+        const kind = ref.task !== undefined ? 'Checkbox' : ref.releaseId ? 'Approved release'
+          : ref.kind === 'activity' ? 'Published activity' : ref.kind === 'canvas' ? 'Canvas' : 'Page';
+        return <li key={sourceKey(ref)}>
           <FileText size={16} aria-hidden />
-          <div>
-            {s.url ? (
-              <Link to={s.url}>
-                {labelOf(s)} <ExternalLink size={13} />
-              </Link>
-            ) : (
-              <span>{labelOf(s)}</span>
-            )}
-            <small>
-              {s.ref.releaseId
-                ? 'Approved release ' + s.ref.releaseId.slice(0, 8)
-                : s.ref.task !== undefined
-                  ? 'Checkbox'
-                  : s.ref.kind === 'activity'
-                    ? 'Published activity'
-                    : s.ref.kind === 'canvas'
-                      ? 'Canvas'
-                      : 'Page'}
-              {' · Revision '}
-              <code title={s.ref.revision}>{s.ref.revision.slice(0, 8)}</code>
-            </small>
-            {s.status !== 'current' && (
-              <p className="text-set-warn">
-                {s.status === 'changed'
-                  ? 'This source changed. Check the current version before linking it again.'
-                  : 'This source is unavailable.'}
-              </p>
-            )}
-            <details>
-              <summary>Source IDs</summary>
-              <p>
-                {s.ref.id}
-                <br />
-                {s.ref.revision}
-                {s.ref.releaseId && (
-                  <>
-                    <br />
-                    {s.ref.releaseId}
-                  </>
-                )}
-              </p>
-            </details>
+          <div className="min-w-0 flex-1">
+            {url ? <Link to={url} state={returnTo?.matches?.includes(s) ? returnTo.state : undefined}>
+              {status === 'changed' && 'Open current version · '}{labelOf(s)} <ArrowRight size={14} aria-hidden />
+            </Link> : <span className={unavailable ? 'font-medium text-set-warn' : undefined}>
+              {unavailable ? 'Source unavailable' : labelOf(s)}
+            </span>}
+            <div className="flex flex-wrap items-baseline gap-x-3 text-sm">
+              <span className={status === 'changed' ? 'font-medium text-set-warn' : 'text-set-dim'}>
+                {replaced ? 'Release replaced' : kind + (unavailable ? '' : status === 'changed' ? ' · Source changed' : ' · Current')}
+              </span>
+              <details>
+                <summary>Source IDs</summary>
+                <p>Source {ref.id}</p>
+                <p>Linked revision {ref.revision}</p>
+                {ref.releaseId && <p>Linked release {ref.releaseId}</p>}
+                {latest && <p>Current revision {latest.revision}</p>}
+                {latest?.releaseId && <p>Current release {latest.releaseId}</p>}
+              </details>
+            </div>
+            {status === 'changed' && <p className="text-sm text-set-warn">
+              {ref.task !== undefined ? 'Check the task in My Tasks before linking it again.'
+                : 'Check the current version before linking it again.'}
+            </p>}
           </div>
-        </li>
-      ))}
+        </li>;
+      })}
     </ul>
   );
 }
@@ -135,7 +144,7 @@ const verbs = {
   accepted: 'accepted the result',
   rejected: 'requested changes',
 };
-function Log({ item, who }: { item: Receipt; who: string }) {
+function Log({ item, who, target }: { item: Receipt; who: string; target?: React.Ref<HTMLDetailsElement> }) {
   const changed = Object.keys(item.changes);
   return (
     <li>
@@ -154,7 +163,7 @@ function Log({ item, who }: { item: Receipt; who: string }) {
         <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
       </div>
       {item.message && <p>{item.message}</p>}
-      <details>
+      <details ref={target}>
         <summary>Version {item.version} · Receipt</summary>
         <p>Event {item.eventId}</p>
         <p>Request {item.requestId}</p>
@@ -257,6 +266,7 @@ function Review({
   issue,
   action,
   canvas,
+  blocked,
   close,
   saved,
 }: {
@@ -264,6 +274,7 @@ function Review({
   issue: Issue;
   action: Action;
   canvas: boolean;
+  blocked?: string;
   close: () => void;
   saved: (r: Receipt) => void;
 }) {
@@ -272,9 +283,11 @@ function Review({
   const { busy, error, send } = useMutation<Receipt>(space);
   // Pin the decision to the version the reviewer opened.
   const [version] = useState(issue.version);
+  const unavailable = version !== issue.version ? 'This issue changed. Reopen it before deciding.' : blocked;
   const submit = action === 'submit';
   const label = submit ? 'Submit for review' : action === 'accept' ? 'Accept result' : 'Request changes';
   const commit = async () => {
+    if (unavailable) return;
     const result = await send(submit ? 'submit_issue' : 'review_issue', {
       issueId: issue.id,
       version,
@@ -314,13 +327,14 @@ function Review({
         {action === 'reject' && issue.outcome?.agentId && (
           <p>The assignment returns to the agent’s inbox. The agent must accept it again.</p>
         )}
+        {unavailable && <p role="status">{unavailable}</p>}
         {error && (
           <p role="alert" className="text-set-err">
             {error}
           </p>
         )}
         <footer>
-          <button className="set-btn-primary" disabled={busy || !text.trim()}>
+          <button className="set-btn-primary" disabled={busy || !text.trim() || !!unavailable}>
             {busy ? 'Saving…' : label}
           </button>
         </footer>
@@ -343,6 +357,8 @@ export default function IssueDetail({
   const [offset, page] = useState(0);
   const [edit, show] = useState<Detail>();
   const [review, decide] = useState<Action>();
+  const from = useSourceReturn(space);
+  const receipt = useRef<HTMLDetailsElement>(null);
   const list = useOperation<Detail>(space, 'read_issue', { issueId: id, offset });
   const mutation = useMutation<Receipt>(space);
   useRefresh(
@@ -351,7 +367,15 @@ export default function IssueDetail({
   );
   const base = '/app/space/' + space;
   const path = base + '/work/';
-  const data = list.data;
+  const data = list.data?.issue.id === id ? list.data : undefined;
+  const unchecked = list.loading || !!list.error;
+  const denied = list.error instanceof ApiError && [401, 402, 403, 404].includes(list.error.status);
+  useEffect(() => {
+    if (denied || !canEdit) {
+      show(undefined);
+      decide(undefined);
+    }
+  }, [denied, canEdit]);
   useEffect(() => {
     document.querySelector('[data-scroll-root]')?.scrollTo(0, 0);
   }, [id]);
@@ -372,9 +396,12 @@ export default function IssueDetail({
     return (
       <div className="set-view">
         {goBack}
-        {list.error ? (
+        {list.error || list.data ? (
           <p role="alert">
-            Couldn’t open this issue.{' '}
+            {denied ? 'This issue is unavailable to this account.'
+              : list.error instanceof TypeError && !navigator.onLine ? 'You’re offline. Reconnect to check this issue.'
+              : list.error instanceof TypeError ? 'Can’t reach SET. Check your connection to the workspace.'
+              : 'Couldn’t open this issue.'}{' '}
             <button className="underline" onClick={list.reload}>
               Retry
             </button>
@@ -385,6 +412,16 @@ export default function IssueDetail({
       </div>
     );
   const item = data.issue;
+  const history = data.history.filter(event => event.issueId === id && event.version <= item.version);
+  const current = history.find(event => event.version === item.version);
+  const returnTo = unchecked ? undefined : issueReturn(from, id, [...data.sources, ...data.evidence]);
+  const receiptLink = () => {
+    const entry = receipt.current;
+    if (!entry) return;
+    entry.open = true;
+    entry.querySelector('summary')?.focus({ preventScroll: true });
+    entry.scrollIntoView({ block: 'start' });
+  };
   const done = item.state === 'done',
     pending = item.state === 'review';
   const move = async (state: State) => {
@@ -398,7 +435,8 @@ export default function IssueDetail({
         ? 'You'
         : (recipients?.people.find((person) => person.id === u)?.name ?? 'Member');
   const task = (key: string) => items.find((i) => i.id === key);
-  const stale = [...data.sources, ...data.evidence].some((s) => s.status !== 'current');
+  const stale = data.sources.some(s => s.status !== 'current');
+  const reviewStale = stale || data.evidence.some(s => s.status !== 'current');
   const hasReviewer = recipients?.people.some((person) => person.id !== user);
   const canSubmit =
     canEdit &&
@@ -407,12 +445,17 @@ export default function IssueDetail({
     (!item.assignee || (item.assignee.kind === 'person' && item.assignee.id === user));
   const canReview =
     canEdit && pending && !!item.outcome && (!!item.outcome.agentId || item.outcome.userId !== user);
+  const blocker = item.blockedBy.length ? 'Resolve the blocking issues first.'
+    : canReview && reviewStale ? 'Acceptance requires current sources and evidence.'
+    : canSubmit && stale ? 'Update the linked sources before finishing.' : undefined;
   return (
     <div className="set-view issue-detail">
       <div className="work-top">
+        {returnTo && <Link className="issue-link" to={returnTo.to} state={returnTo.state}>
+          <ArrowLeft size={16} aria-hidden /> {returnTo.label}
+        </Link>}
         {goBack}
-        <span className="issue-version">Version {item.version}</span>
-        {canEdit && !done && !pending && (
+        {canEdit && !unchecked && !done && !pending && (
           <button className="set-btn" onClick={() => show(data)}>
             <Pencil size={15} /> Edit issue
           </button>
@@ -420,7 +463,9 @@ export default function IssueDetail({
       </div>
       {list.error && (
         <div className="issue-alert" role="alert">
-          Couldn’t refresh this issue. <button onClick={list.reload}>Retry</button>
+          {list.error instanceof TypeError && !navigator.onLine ? 'You’re offline.'
+            : list.error instanceof TypeError ? 'Can’t reach SET.' : 'Couldn’t refresh this issue.'}
+          {' '}Showing the last version you opened. <button onClick={list.reload}>Retry</button>
         </div>
       )}
       {mutation.error && (
@@ -430,13 +475,22 @@ export default function IssueDetail({
       )}
       <div className="issue-layout">
         <header>
-          <h1 className="set-display">{item.title}</h1>
+          <h1 className="set-display mb-2" tabIndex={-1} ref={from ? focusReaderTarget : undefined}>{item.title}</h1>
+          <div className="issue-receipt">
+            <span className="issue-version">Version {item.version}</span>
+            {unchecked ? list.loading && <span role="status">Checking issue…</span> : current && <>
+              <time dateTime={current.createdAt}>{new Date(current.createdAt).toLocaleString()}</time>
+              <button type="button" className="issue-link" onClick={receiptLink}>
+                <History size={15} aria-hidden />View receipt
+              </button>
+            </>}
+          </div>
         </header>
         <aside>
           <dl>
             <dt>State</dt>
             <dd>
-              <StatePicker item={item} disabled={!canEdit || mutation.busy} move={move} />
+              <StatePicker item={item} disabled={!canEdit || mutation.busy || unchecked} allowDone={!stale} move={move} />
             </dd>
             <dt>Assignee</dt>
             <dd>
@@ -508,10 +562,10 @@ export default function IssueDetail({
         </aside>
         <div className="issue-body">
           {item.description && <p className="whitespace-pre-wrap">{item.description}</p>}
-          {!!data.sources.length && (
+          {!!data.sources.length && !unchecked && (
             <section>
               <h2>Sources</h2>
-              <Sources items={data.sources} />
+              <Sources items={data.sources} space={space} returnTo={returnTo} />
             </section>
           )}
           {item.outcome && (
@@ -527,7 +581,10 @@ export default function IssueDetail({
                 {who(item.outcome.userId, item.outcome.agentId)} submitted this result
               </p>
               <p className="whitespace-pre-wrap">{item.outcome.summary}</p>
-              {!!data.evidence.length && <Sources items={data.evidence} />}
+              {!!data.evidence.length && !unchecked && <>
+                <h3 className="my-2 font-semibold">Evidence</h3>
+                <Sources items={data.evidence} space={space} returnTo={returnTo} />
+              </>}
               {item.outcome.reason && (
                 <p className="whitespace-pre-wrap">
                   <strong>Decision</strong> · {item.outcome.reason}
@@ -537,12 +594,12 @@ export default function IssueDetail({
                 <div className="work-top">
                   <button
                     className="set-btn-primary"
-                    disabled={stale || !!item.blockedBy.length}
+                    disabled={unchecked || !!blocker}
                     onClick={() => decide('accept')}
                   >
                     <Check size={16} /> Accept result
                   </button>
-                  <button className="set-btn" onClick={() => decide('reject')}>
+                  <button className="set-btn" disabled={unchecked} onClick={() => decide('reject')}>
                     Request changes
                   </button>
                 </div>
@@ -554,9 +611,7 @@ export default function IssueDetail({
           {canSubmit && recipients && (
             <button
               className="set-btn"
-              disabled={
-                mutation.busy || data.sources.some((s) => s.status !== 'current') || !!item.blockedBy.length
-              }
+              disabled={mutation.busy || unchecked || !!blocker}
               onClick={() => (hasReviewer ? decide('submit') : move('done'))}
             >
               {hasReviewer ? (
@@ -570,12 +625,14 @@ export default function IssueDetail({
               )}
             </button>
           )}
+          {!unchecked && (canReview || canSubmit) && blocker && <p className="text-sm text-set-warn">{blocker}</p>}
           <section className="issue-discussion">
             <h2>Discussion and history</h2>
-            {canEdit && <Comment space={space} user={user} issueId={id} saved={refresh} />}
+            {canEdit && !list.error && <Comment space={space} user={user} issueId={id} saved={refresh} />}
             <ol>
-              {data.history.map((item) => (
-                <Log key={item.eventId} item={item} who={who(item.userId, item.agentId)} />
+              {history.map((item) => (
+                <Log key={item.eventId} item={item} target={item === current ? receipt : undefined}
+                  who={who(item.userId, item.agentId)} />
               ))}
             </ol>
             {!!offset && (
@@ -591,12 +648,15 @@ export default function IssueDetail({
           </section>
         </div>
       </div>
-      {edit && <IssueForm {...props} original={edit} close={() => show(undefined)} saved={refresh} />}
-      {review && (
+      {edit && canEdit && !pending && !done && !list.error &&
+        <IssueForm {...props} original={edit} close={() => show(undefined)} saved={refresh} />}
+      {review && (review === 'submit' ? canSubmit : canReview) && (
         <Review
           space={space}
           issue={item}
           action={review}
+          blocked={list.error ? 'Close this review and retry the issue.' : list.loading ? 'Checking issue…'
+            : review === 'reject' ? undefined : blocker}
           canvas={canvas}
           close={() => decide(undefined)}
           saved={refresh}

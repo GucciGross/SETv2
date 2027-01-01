@@ -21,6 +21,7 @@ function fixture(callback) {
   const { sql, offline } = offlineClient(session);
   const learning = load('../learning.ts', {
     '../web/src/lib/homeAgenda': agenda, '../web/src/lib/learningCalendar': calendar,
+    './work': load('../work.ts', { '../web/src/lib/learningCalendar': calendar, './session': session, './offline': offline }),
     './session': session, './offline': offline, './reading': load('../reading.ts', {}),
   });
   return { ...offline, ...learning, calls, sql };

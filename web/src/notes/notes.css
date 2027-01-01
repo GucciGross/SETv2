@@ -120,11 +120,18 @@
 .note-review ul { margin-left: 12px; list-style: disc inside; font-size: .875rem; color: rgb(var(--set-dim)); }
 .note-review summary { cursor: pointer; min-height: 44px; padding-block: 10px; }
 .note-review .set-btn[aria-pressed=true] { opacity: 1; background: rgb(var(--set-panel2)); border-color: rgb(var(--set-accent)); }
-.note-batch { display:flex; gap:10px; align-items:center; width:100%; padding-block:12px; text-align:left; border-bottom:1px solid rgb(var(--set-border)); }
-.note-batch span { flex:1; min-width:0; overflow-wrap:anywhere; }
-.note-batch strong,.note-batch small { display:block; }
-.note-batch small { margin-top:4px; color:rgb(var(--set-dim)); }
-.note-batch:enabled:is(:hover,:focus-visible) strong { color:rgb(var(--set-accent)); }
+.note-batch {
+  display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; justify-content: space-between;
+  width: 100%; min-height: 44px; padding-block: 12px; text-align: left;
+  border-bottom: 1px solid rgb(var(--set-border)); overflow-wrap: anywhere;
+}
+.note-batch > span:first-child { flex: 1 1 15rem; }
+.note-batch bdi, .note-review bdi { white-space: pre-wrap; }
+.note-batch:enabled:is(:hover,:focus-visible) { color: rgb(var(--set-accent)); }
+.note-review .note-import-list { list-style: none; margin: 0; }
+.note-import-list .note-batch { flex-wrap: nowrap; padding: 6px 4px; color: rgb(var(--set-text)); }
+.note-import-list svg { flex: none; }
+.note-import-list li > bdi { display: block; padding-block: 6px; }
 .note-options { display: grid; gap: 2px; }
 .note-excerpt .memory-evidence { display: grid; gap: 8px; }
 .note-excerpt blockquote { white-space: pre-wrap; line-height: 1.55; border-left: 2px solid rgb(var(--set-accent)); padding: 5px 14px; }

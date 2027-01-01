@@ -1,26 +1,52 @@
 import { homeAgenda, type AgendaItem } from '../web/src/lib/homeAgenda';
-import { checkLabels, localTime, nextTransition, procedureApi, type PageLesson, type ProcedureTask, type TaskList } from '../web/src/lib/learningCalendar';
+import { checkLabels, editionUrl, localTime, nextTransition, procedureApi, type EditionAssignment,
+  type PageLesson, type ProcedureTask, type TaskList } from '../web/src/lib/learningCalendar';
 import { cached } from './offline';
 import { readingBlocks } from './reading';
 import { request, type Session } from './session';
+import { homeScope, homeWork, inSpace, lessonSource } from './work';
 import type { DecisionDraft, DecisionForm } from '../web/src/lib/decisionDraft';
 
 export type { ProcedureTask, AgendaItem };
 export { checkLabels, localTime };
 
 type LiveStep = { pathId: string; pageId: string; index: number };
+type Reviewer = { origin: string; userId: string };
+export type AssignedCourse = {
+  space: string; pathId: string; editionId: string; number: number;
+  assignment?: EditionAssignment; cycle?: number; reviewer?: Reviewer;
+};
 export type AssignmentWork = {
   kind: 'work'; item: AgendaItem; procedure?: ProcedureTask; schedule?: ProcedureTask; step?: LiveStep;
+  course?: AssignedCourse;
 };
+// A record is never work. In particular, a release and an edition can have
+// different assignment dates and a live path has no frozen lesson identity.
+export type AssignmentRecord = {
+  kind: 'record'; space: string; pathId: string; title: string; detail: string;
+  reviewer?: Reviewer;
+} & (
+  | { source: 'path'; total: number; dueDate: string | null }
+  | { source: 'edition'; editionId: string; number: number; total: number; assignedAt: string }
+  | { source: 'procedure'; releaseId: string; editionId: string; active: boolean; assignedAt: string;
+      acknowledgedAt?: string; lessonCount?: number; lessonsDone?: number }
+);
 export type AssignmentRow =
   | { kind: 'heading'; text: string }
   | AssignmentWork
-  | { kind: 'record'; title: string; detail: string };
+  | AssignmentRecord;
 
-export function assignmentAction({ item, procedure, schedule, step }: AssignmentWork,
+export function recordKey(row: AssignmentRecord) {
+  const path = [row.space, row.source, row.pathId].join('/');
+  if (row.source === 'path') return path;
+  return path + '/' + row.editionId + (row.source === 'procedure' ? '/' + row.releaseId : '');
+}
+
+export function assignmentAction({ item, procedure, schedule, step, course }: AssignmentWork,
   { demo, readOnly, pending }: { demo?: boolean; readOnly?: boolean; pending?: string } = {}) {
   if (pending === item.url) return null;
   if (schedule) return 'View schedule';
+  if (course) return 'View course';
   if (step) {
     const number = step.index + 1;
     if (demo) return number > 1 ? 'Continue to lesson ' + number : 'Start lesson 1';
@@ -32,15 +58,29 @@ export function assignmentAction({ item, procedure, schedule, step }: Assignment
   return 'View assignment';
 }
 
+function recordedTime(value?: string) {
+  return value && Number.isFinite(Date.parse(value)) ? localTime(value) : '';
+}
+
 export function receipt(task: ProcedureTask) {
-  const count = (task.lessonsDone ?? 0) + ' of ' + (task.lessonCount ?? 1) + ' lessons';
+  const count = task.lessonsDone != null && task.lessonCount != null
+    ? task.lessonsDone + ' of ' + task.lessonCount + ' lessons' : '';
+  const assigned = recordedTime(task.assignedAt);
   return [
-    'Assigned ' + localTime(task.assignedAt),
-    task.acknowledgedAt ? 'Acknowledged ' + localTime(task.acknowledgedAt) : count + (task.active ? '' : ' · Closed'),
-    ...task.checks.filter(c => c.state === 'done').map(c => checkLabels[c.stage] +
-      (c.total != null ? ' · ' + c.correct + ' of ' + c.total + ' correct' : ' · Completed') +
-      (c.submittedAt ? ' · ' + localTime(c.submittedAt) : '')),
-  ].join('\n');
+    assigned && 'Assigned ' + assigned,
+    task.acknowledgedAt ? ('Acknowledged ' + recordedTime(task.acknowledgedAt)).trim()
+      : [count, !task.active && 'Closed'].filter(Boolean).join(' · '),
+    ...task.checks.filter(c => c.state === 'done').map(c => [
+      checkLabels[c.stage], c.correct != null && c.total != null ? c.correct + ' of ' + c.total + ' correct' : 'Completed',
+      recordedTime(c.submittedAt),
+    ].filter(Boolean).join(' · ')),
+  ].filter(Boolean).join('\n');
+}
+
+function procedureRecord(space: string, task: ProcedureTask): AssignmentRecord {
+  const { title, pathId, releaseId, editionId, active, assignedAt, acknowledgedAt, lessonsDone, lessonCount } = task;
+  return { kind: 'record', source: 'procedure', space, title, pathId, releaseId, editionId, active,
+    assignedAt, acknowledgedAt, lessonsDone, lessonCount, detail: receipt(task) };
 }
 
 export function assignments(space: string, list: TaskList | undefined, procedures: ProcedureTask[], now = new Date()) {
@@ -52,6 +92,17 @@ export function assignments(space: string, list: TaskList | undefined, procedure
       live.set(p.id, { pathId: p.id, pageId: p.nextPageId, index: p.nextIndex });
   }
   const current = new Map(procedures.filter(p => p.active).map(p => [p.releaseId, p]));
+  // Home merges a pending edition into its training deadline. Keep the
+  // edition's assignment time and next position even on the rule's row.
+  const editions = new Map(list?.editionAssignments?.map(e => [e.editionId, e]));
+  const cycles = new Map(list?.training?.map(t => [t.rule, t]));
+  function courseFor(item: AgendaItem): AssignedCourse | undefined {
+    const training = cycles.get(item.id);
+    const selected = training ?? editions.get(item.id);
+    if (!selected || item.url !== editionUrl(space, selected.pathId, selected.editionId)) return;
+    const { pathId, editionId, number } = selected;
+    return { space, pathId, editionId, number, cycle: training?.cycle, assignment: editions.get(editionId) };
+  }
   const inAgenda = new Set<string>();
   function group(text: string, items: AgendaItem[], scheduleOnly = false) {
     if (items.length) rows.push({ kind: 'heading', text });
@@ -59,42 +110,67 @@ export function assignments(space: string, list: TaskList | undefined, procedure
       inAgenda.add(item.id);
       // The same release can have a required lesson and a future or missed check.
       // Only the required row can open the reader and submit an acknowledgement.
+      const course = !scheduleOnly && courseFor(item);
       rows.push(scheduleOnly ? { kind: 'work', item, schedule: current.get(item.id) }
+        : course ? { kind: 'work', item, course }
         : { kind: 'work', item, procedure: current.get(item.id), step: live.get(item.id) });
     }
   }
   group('Required', agenda.required);
   group('Coming up', agenda.upcoming, true);
   group('Missed checks', agenda.missed, true);
-  const completed: AssignmentRow[] = [];
+  const completed: AssignmentRecord[] = [];
   for (const p of current.values()) if (!inAgenda.has(p.releaseId))
-    completed.push({ kind: 'record', title: p.title, detail: receipt(p) });
+    completed.push(procedureRecord(space, p));
   for (const p of list?.paths ?? []) if (p.total > 0 && p.done >= p.total)
-    completed.push({ kind: 'record', title: p.title, detail: p.total === 1 ? '1 lesson completed' : p.total + ' lessons completed' });
-  for (const e of list?.editionAssignments ?? []) if (e.done >= e.total)
-    completed.push({ kind: 'record', title: e.title, detail: 'Edition ' + e.number + ' · ' + e.total + ' lessons acknowledged' });
+    completed.push({ kind: 'record', source: 'path', space, pathId: p.id, title: p.title,
+      total: p.total, dueDate: p.due_date, detail: p.total === 1 ? '1 lesson completed' : p.total + ' lessons completed' });
+  for (const e of list?.editionAssignments ?? []) if (e.done >= e.total) {
+    const assigned = recordedTime(e.assignedAt);
+    completed.push({ kind: 'record', source: 'edition', space, pathId: e.pathId, editionId: e.editionId,
+      title: e.title, number: e.number, total: e.total, assignedAt: e.assignedAt,
+      detail: (Number.isSafeInteger(e.number) && e.number > 0 ? 'Edition ' + e.number : 'Assigned edition') + ' · ' +
+        e.total + (e.total === 1 ? ' lesson' : ' lessons') + ' acknowledged' + (assigned ? '\nAssigned ' + assigned : '') });
+  }
   if (completed.length) rows.push({ kind: 'heading', text: 'Completed' }, ...completed);
   const previous = procedures.filter(p => !p.active);
   if (previous.length) rows.push({ kind: 'heading', text: 'Previous assignments' });
-  for (const p of previous) rows.push({ kind: 'record', title: p.title, detail: receipt(p) });
+  for (const p of previous) rows.push(procedureRecord(space, p));
   return { rows, finished: agenda.finished, total: agenda.total };
 }
 
 export async function loadHome(s: Session, space: string) {
+  const scope = homeScope(s, space);
   const list = await cached(s, '/spaces/' + space + '/mytasks');
+  if (!inSpace(list, space)) throw Error('Wrong workspace.');
   const enabled = list.pathsEnabled !== false;
   const schedule = enabled ? await cached(s, procedureApi(space)) : { tasks: [] };
+  if (!inSpace(schedule, space)) throw Error('Wrong workspace.');
   const saved = [list, schedule].filter(r => r.offline).map(r => r.savedAt);
+  const offlineAt = saved.length ? Math.min(...saved) : undefined;
+  const tasksAt = list.offline ? list.savedAt as number : undefined;
+  const proceduresAt = schedule.offline ? schedule.savedAt as number : undefined;
+  const home = assignments(space, enabled ? list : undefined, schedule.tasks);
+  // Bind only fresh assignments to the reading account, after the cache boundary.
+  if (!saved.length && s.userId && !s.connection) {
+    const reviewer = { origin: s.origin, userId: s.userId };
+    for (const row of home.rows) {
+      if (row.kind === 'record' && row.source !== 'path') row.reviewer = reviewer;
+      if (row.kind === 'work' && row.course) row.course.reviewer = reviewer;
+    }
+  }
   return {
-    ...assignments(space, enabled ? list : undefined, schedule.tasks),
-    offlineAt: saved.length ? Math.min(...saved) : undefined,
+    ...home, scope, offlineAt, tasksAt, proceduresAt,
+    // Date Work from its own copy. A saved schedule still prevents private
+    // review links, but it doesn't make a fresh My Tasks response a copy.
+    work: homeWork(s, space, list, tasksAt, !saved.length),
     refreshIn: saved.length ? 30000 : Math.min(60000, nextTransition(schedule.tasks, schedule.serverTime) + 500),
   };
 }
 
 // Link only to the configured workspace. A relay route carries an encrypted
 // transport and is never a destination for a personal browser session.
-export function browserTarget(s: Session, space: string, item: AgendaItem) {
+export function browserTarget(s: Session, space: string, item: Pick<AgendaItem, 'url'>) {
   const origin = s.connection ? s.connection.remote || s.connection.local : s.origin;
   if (!origin?.startsWith('https://') || !item.url.startsWith('/app/space/' + space + '/')) return;
   try {
@@ -108,6 +184,7 @@ type Lesson = { pageId: string; title: string; markdown: string; content?: unkno
 // Only a fresh personal read can offer completion. Older servers, paired
 // devices and lessons that need the web reader keep the exact browser link.
 export async function loadPreview(s: Session, space: string, step: LiveStep) {
+  const scope = homeScope(s, space);
   const personal = !s.connection && !!s.userId && s.origin.startsWith('https://');
   const { page, savedAt, offline } = await cached(s, '/pages/' + step.pageId + (personal ? '?lesson=1' : ''));
   if (page?.space_id !== space || page.id !== step.pageId) throw Error('This lesson is unavailable.');
@@ -121,6 +198,10 @@ export async function loadPreview(s: Session, space: string, step: LiveStep) {
     title: page.title as string,
     content: page.content as unknown,
     text,
+    historyId: page.history_id as string | undefined,
+    // Retain the exact occurrence for read-only checks, even from a saved
+    // preview. Only the separate online eligibility check can grant completion.
+    source: lessonSource(scope, page, step),
     offlineAt: offline ? savedAt as number : undefined,
     completion: eligible ? { ...step, space, origin: s.origin, userId: s.userId, historyId: page.history_id as string } : undefined,
   };
@@ -158,7 +239,18 @@ export async function loadLesson(s: Session, space: string, expected: ProcedureT
     const { active, releaseId, editionId, pathId, lessonsDone, lessonCount, acknowledgedAt, lessons } = task;
     return { task: { active, releaseId, editionId, pathId, lessonsDone, lessonCount, acknowledgedAt, lessons } };
   });
-  return { ...nextReading(expected, result.task), offlineAt: result.offline ? result.savedAt as number : undefined };
+  const reading = nextReading(expected, result.task);
+  // Keep the binding to the opened assignment in memory only. An edition
+  // can be reissued under another release with identical lesson text.
+  const { pathId, releaseId, editionId } = expected;
+  return {
+    ...reading,
+    offlineAt: result.offline ? result.savedAt as number : undefined,
+    assignment: result.offline || s.connection || !s.userId ? undefined : {
+      origin: s.origin, userId: s.userId, space, pathId, releaseId, editionId,
+      lessonCount: result.task.lessonCount as number,
+    },
+  };
 }
 
 export async function acknowledge(s: Session, space: string, expected: ProcedureTask, shown: Awaited<ReturnType<typeof loadLesson>>) {

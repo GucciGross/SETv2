@@ -35,7 +35,7 @@ export function useApiResource<T>(url: string | null, post?: Record<string, unkn
     read.then(data => {
       if (!signal.aborted) setSnapshot({ key, data, loading: false });
     }).catch(error => {
-      const denied = error instanceof ApiError && [401, 403, 404].includes(error.status);
+      const denied = error instanceof ApiError && [401, 402, 403, 404].includes(error.status);
       if (!signal.aborted) setSnapshot(s => ({ key, data: denied ? undefined : s?.data, loading: false, error }));
     });
     return () => controller.abort();

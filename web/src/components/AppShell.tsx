@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useApp, type PageMeta } from '../stores/app';
 import { useNewPage } from '../lib/useNewPage';
+import { HomeCapture, useHomeCapture } from '../lib/useRecentWork';
 import PageActionsSheet, { type PageAccess } from './PageActionsSheet';
 import PageTrash from './PageTrash';
 import { api, ApiError } from '../lib/api';
@@ -287,6 +288,7 @@ export function AppShellInner() {
   const sponsor = creation === 'enterprise' ? currentSpace : null;
   const canEdit = searchSpaceId === currentSpaceId && (role === 'editor' || role === 'owner');
   const canCapture = canEdit || (searchSpaceId === currentSpaceId && !!currentSpace?.permissions?.includes('drafts'));
+  const capture = useHomeCapture(user?.id, canCapture && !currentSpace?.cloud ? currentSpace?.id : undefined);
   useEffect(() => { setCaptureOpen(false); }, [user?.id, searchSpaceId]);
   const canWritePages = canEdit || (searchSpaceId === currentSpaceId && !!currentSpace?.permissions?.includes('pages'));
   const canTrash = canEdit || (searchSpaceId === currentSpaceId && !!currentSpace?.permissions?.includes('trash'));
@@ -833,8 +835,10 @@ export function AppShellInner() {
         <span ref={contentStart} tabIndex={-1} className="sr-only peer">Workspace content</span>
         <div data-scroll-root className="flex-1 min-h-0 overflow-y-auto peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-set-accent peer-focus-visible:-outline-offset-2">
           <SidebarSlot.Provider value={slot}>
-          <Outlet context={{ notebooks: nbs, allNotebooks: notebooks, topics, databases,
-            databaseCount: databases.data?.databases?.length, refresh: loadMeta }} />
+            <HomeCapture.Provider value={capture.shortcut}>
+              <Outlet context={{ notebooks: nbs, allNotebooks: notebooks, topics, databases,
+                databaseCount: databases.data?.databases?.length, refresh: loadMeta }} />
+            </HomeCapture.Provider>
           </SidebarSlot.Provider>
         </div>
 
@@ -881,7 +885,8 @@ export function AppShellInner() {
       <ConfirmHost />
 
       {canCapture && captureOpen && user && currentSpace && <QuickCapture key={user.id + currentSpace.id}
-        user={user.id} space={currentSpace.id} name={currentSpace.name} canShare={canEdit} close={() => setCaptureOpen(false)} />}
+        user={user.id} space={currentSpace.id} name={currentSpace.name} canShare={canEdit}
+        savedRequestId={capture.savedRequestId} onPrivateSave={capture.remember} close={() => setCaptureOpen(false)} />}
 
       {/* Keyboard cheat sheet (press ?) */}
       {helpOpen && (

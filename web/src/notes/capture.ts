@@ -1,3 +1,5 @@
+import type { Note } from './model';
+
 /** Preserve the body verbatim. The first line also gives the note a name
  * before the writer chooses a folder or edits its title. */
 export function captureTitle(markdown: string) {
@@ -19,6 +21,21 @@ export type Attempt = {
   time?: string;
 };
 export type Capture = { text: string; attempt?: Attempt };
+export const captureKey = (user: string, space: string) => 'set_capture:' + user + ':' + space;
+
+// A cached result can still be present during a retry or after a failed read.
+// Only the existing note's detail response can confirm the captured version.
+export function captureLoad(
+  noteId: string,
+  baseId: string,
+  selected: { loading: boolean; error?: Error; data?: { note: Note } },
+) {
+  if (selected.loading) return 'loading';
+  const note = selected.data?.note;
+  if (selected.error || !note || note.id !== noteId || note.baseId !== baseId ||
+      note.archived !== false || typeof note.markdown !== 'string') return 'failed';
+  return 'loaded';
+}
 
 export function restoreCapture(key: string): Capture {
   try {
@@ -47,4 +64,10 @@ export function storeCapture(key: string, draft?: Capture) {
   } catch {
     return false;
   }
+}
+
+// Another capture may have replaced this tab's draft while Notes was opening.
+export function clearCapturedDraft(key: string, requestId: string) {
+  const { attempt } = restoreCapture(key);
+  if (attempt?.requestId === requestId && attempt.inbox === undefined) storeCapture(key);
 }

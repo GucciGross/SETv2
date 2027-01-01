@@ -2,7 +2,9 @@ import { useRef, useState } from 'react';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Alert, Keyboard, Modal, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { dashboardCode, manual, pair, pairingDevice, readQR } from './connect';
+import { dashboardCode, manual, pair, pairingDevice, readQR, ServerCheckError } from './connect';
+import { connectionProblem, invitationSummary } from './connectionHelp';
+import { serverOrigin } from './servers';
 import { useTheme, type Session } from './session';
 import { Action, Notice, TextAction } from './ui';
 
@@ -37,17 +39,24 @@ export function ConnectPhone({
   host,
   accept,
   disabled,
+  pairing,
+  setPairing,
+  hasSaved,
+  error,
+  fail,
 }: {
   host: string;
   accept: (s: Session) => Promise<void>;
   disabled: boolean;
+  pairing: boolean;
+  setPairing: (value: boolean) => void;
+  hasSaved: boolean;
+  error: string;
+  fail: (message: string) => void;
 }) {
   const style = useTheme(),
     [permission, ask] = useCameraPermissions();
-  const [scan, show] = useState(false),
-    [busy, lock] = useState(false),
-    [error, fail] = useState(''),
-    [enter, toggle] = useState(false);
+  const [scan, show] = useState(false), [enter, toggle] = useState(false);
   const scanned = useRef(false);
   async function start() {
     fail('');
@@ -65,17 +74,16 @@ export function ConnectPhone({
   }
   async function finish(call: () => Promise<Session>) {
     Keyboard.dismiss();
-    lock(true);
+    setPairing(true);
     fail('');
     try {
       const session = await call();
       toggle(false);
       await accept(session);
     } catch (e) {
-      fail(e instanceof Error && !(e instanceof TypeError) && e.name !== 'AbortError' ? e.message
-        : 'Pairing unconfirmed. Check Trusted devices on your dashboard before trying again.');
+      fail(e instanceof ServerCheckError ? e.message : connectionProblem(e, 'pair'));
     } finally {
-      lock(false);
+      setPairing(false);
     }
   }
   function read(data: string) {
@@ -84,30 +92,33 @@ export function ConnectPhone({
     show(false);
     try {
       const ticket = readQR(data);
-      const address = ticket.remote || ticket.local || new URL(ticket.relay).origin;
-      Alert.alert(pairLabel + '?', address + '\nOnly accept an invitation from your own SET dashboard.', [
+      Alert.alert(pairLabel + '?', invitationSummary(ticket) + '\n\nOnly accept an invitation from your own SET dashboard.', [
         { text: 'Cancel' },
         { text: 'Pair', onPress: () => void finish(() => pair(ticket)) },
       ]);
     } catch {
-      fail('Open Connect iPhone on your dashboard and scan the new QR code.');
+      fail('SET couldn’t read this QR code. Open Connect iPhone on your dashboard and scan a fresh invitation.');
     }
   }
   return (
-    <View style={{ gap: 12 }}>
-      <Action label={busy ? 'Pairing…' : 'Scan dashboard QR'} primary icon="qrcode.viewfinder"
-        disabled={disabled || busy} onPress={start} />
-      <Action label="Use dashboard code" icon="keyboard" disabled={disabled || busy}
-        onPress={() => { fail(''); toggle(true); }} />
+    <View style={{ gap: 10 }}>
       {!!error && !enter && <Notice error>{error}</Notice>}
-      {enter && <CodeEntry host={host} busy={busy || disabled} error={error} clear={() => fail('')}
+      {hasSaved && <Text accessibilityRole="header" style={style.title}>Pair with an invitation</Text>}
+      <Text style={style.body}>Sign in to your local SET server in a browser. Open Home → Connect iPhone.</Text>
+      <Text style={style.note}>Keep the server running. Scan for local access, direct HTTPS or Relay when available.</Text>
+      <Action label={pairing ? 'Pairing…' : 'Scan dashboard QR'} primary={!hasSaved} icon="qrcode.viewfinder"
+        disabled={disabled} onPress={start} />
+      <Action label="Use dashboard code" icon="keyboard" disabled={disabled}
+        onPress={() => { fail(''); toggle(true); }} />
+      <Text style={style.note}>A code needs a trusted direct HTTPS address.</Text>
+      {enter && <CodeEntry host={host} busy={disabled} error={error} clear={() => fail('')}
         cancel={() => { fail(''); toggle(false); }}
         submit={(address, value) => void finish(() => manual(address, value))} />}
       <Modal visible={scan} onRequestClose={() => show(false)}>
         <SafeAreaView style={[style.screen, { padding: 20, gap: 20 }]}>
           <TextAction label="Cancel" onPress={() => show(false)} />
           <Text accessibilityRole="header" style={style.title}>Scan your dashboard</Text>
-          <Text style={style.body}>On Home, open Connect iPhone and select Show QR and code.</Text>
+          <Text style={style.body}>Choose Show QR and code in Connect iPhone. For local access, join the server’s network or VPN.</Text>
           {scan && (
             <CameraView
               onMountError={() => { show(false); fail('Camera unavailable. Use a dashboard code over HTTPS.'); }}
@@ -136,14 +147,20 @@ function CodeEntry({ host, busy, error, clear, cancel, submit }: {
   const [code, setCode] = useState('');
   const codeField = useRef<React.ComponentRef<typeof TextInput>>(null);
   const digits = dashboardCode(code);
-  const ready = !busy && !!address.trim() && !!digits;
+  let https = false;
+  try {
+    https = serverOrigin(address, false).startsWith('https://');
+  } catch {
+    // Keep the native field editable while the user types the address.
+  }
+  const ready = !busy && https && !!digits;
   return <Modal visible presentationStyle="pageSheet" onRequestClose={() => { if (!busy) cancel(); }}>
     <SafeAreaView style={style.screen}>
       <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
         contentContainerStyle={[style.column, { paddingVertical: 12, maxWidth: 500, gap: 12 }]}>
         <TextAction label="Cancel" onPress={cancel} disabled={busy} />
         <Text accessibilityRole="header" style={style.heading}>Pair with a code</Text>
-        <Text style={style.body}>On your SET dashboard, open Connect iPhone and choose Show QR and code.</Text>
+        <Text style={style.body}>Create an invitation in Connect iPhone on your own SET dashboard. For Relay, scan the QR code instead.</Text>
         <ServerAddress initial={address} busy={busy} next={() => codeField.current?.focus()}
           onChange={value => {
             edit(value);
@@ -151,12 +168,13 @@ function CodeEntry({ host, busy, error, clear, cancel, submit }: {
             setCode('');
             clear();
           }} />
+        {!!code && !https && <Notice error>Enter the trusted HTTPS server address without a path or sign-in details.</Notice>}
         <Text style={style.caption}>Eight-digit code</Text>
         <TextInput ref={codeField} accessibilityLabel="Eight-digit code" editable={!busy} keyboardType="number-pad"
           autoComplete="off" onChangeText={value => { setCode(value); clear(); }}
           placeholder="0000 0000" placeholderTextColor={style.note.color}
           style={[style.field, { fontVariant: ['tabular-nums'], letterSpacing: 2 }]} />
-        <Text style={style.note}>Use only your own dashboard and a trusted HTTPS address. For Relay, scan the QR code.</Text>
+        <Text style={style.note}>The code works once and expires after two minutes.</Text>
         {!!code && !digits && code.trim().length >= 8 && !error &&
           <Notice error>Enter the eight digits shown on your dashboard.</Notice>}
         {!!error && <Notice error>{error}</Notice>}

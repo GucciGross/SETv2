@@ -1,5 +1,7 @@
 # SET on iOS
 
+For an existing installation, [reopen your workspace and review a note, lesson or task](../docs/SELFHOST_JOURNEY.md). The [current source candidate](../scripts/qa/selfhost-release/README.md) still needs native qualification.
+
 Use Node 22.13 or later in the 22 series and the committed lockfile. Keep the full checkout because Metro imports the same agenda and calendar functions as web Home. From this directory run the following checks.
 
 ```sh
@@ -13,7 +15,7 @@ npm run export:ios
 
 ## iOS release checks
 
-The [local candidate record](../docs/FIELD_SCHOOL_VERIFICATION.md#native-release-gates) identifies the tested source and the checks that still require Apple hardware and signing access.
+The [earlier native results](../docs/FIELD_SCHOOL_VERIFICATION.md#native-release-gates) identify the source tested at that time. Repeat these checks for the exact build you intend to distribute.
 
 Run the project checks on Linux or macOS with Python 3. `check:ios` generates a temporary iOS project and checks the phone and tablet targets, embedded share extension, App Group, permission prompts, push entitlement, SQLCipher and native modules. When `swiftc` is available it also tests the shared inbox against Expo's payload format. The export checks the JavaScript bundle. Neither check launches iOS.
 
@@ -65,7 +67,7 @@ Home uses the same assignment order and deadlines as web Home. Pull down to refr
 - For an assigned text lesson, **I have read this lesson** records your acknowledgement after SET rechecks the release, edition and lesson online. Opening a lesson or reconnecting leaves your record unchanged.
 - Use the web client for interactive activities, rich lessons and exams. On a paired phone, use your personal browser for decisions and confirmations. If the phone has no direct HTTPS address, open My Tasks on the workspace computer.
 
-Home and page copies show when they were saved. They can be up to 24 hours old. Open Connect to review pending notes, edits and conflicts for this workspace. When the phone reconnects, it checks membership before sending anything. The server also checks page access, the original revision, the current release and the retry key. If an edit is blocked, copy it, open the latest page, compare the two versions and apply the changes you want. Discard the local draft only after checking the result. Older queued edits without release information require the same manual review.
+Home and page copies show when they were saved. They can be up to 24 hours old. Open Connect to review pending shared pages, edits and conflicts for this workspace. When the phone reconnects, it checks membership before sending anything. The server also checks page access, the original revision, the current release and the retry key. If an edit is blocked, copy it, open the latest page, compare the two versions and apply the changes you want. Discard the local draft only after checking the result. Older queued edits without release information require the same manual review.
 
 With local signup open on a fresh disposable loopback stack, run `SET_DISPOSABLE_TEST=1 SET_TEST_PORT=8080 node mobile/learning-smoke.cjs` from the repository root. Substitute the port for your test stack. It creates two synthetic accounts, uploads two test files, checks names and retries, pairs and revokes a test phone, creates two releases and tests a personal acknowledgement. It also checks a citation after an unpublished edit and after a new release. Run `scripts/qa/procedure-change/lessons.py` under the same conditions to exercise an unchanged offline source across release replacement. Never point either check at a shared or live instance. The Node tests exercise SQLite statements with a simulated key store. A real device is needed to validate SQLCipher, native controls and sharing.
 

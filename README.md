@@ -43,7 +43,9 @@ Once the intended local accounts exist, set `REGISTRATION_OPEN=0` in `.env` and 
 
 This setup is for a trusted local machine. Read [Operating SET](#operating-set) before giving a team access. For a reproducible deployment, pin a reviewed revision and save its full SHA. The training features below were added after `v2.2.0-rc.1`.
 
-To start writing, open **Notes** and choose **New note**. From SET, Canvas or Work, choose **Quick capture** to save a private note without leaving the current view. [Explore the workspace](docs/WORK_SURFACES.md), [check the first run and upgrade results](docs/SELFHOST_JOURNEY.md) or [review the recovery tests](docs/STANDALONE_ACCEPTANCE.md).
+To start writing, open **Notes** and choose **New note**. From SET, Canvas or Work, choose **Quick capture** to save a private note without leaving the current view. [Explore the workspace](docs/WORK_SURFACES.md), [check the first run and upgrade results](docs/SELFHOST_JOURNEY.md#earlier-first-run-and-upgrade) or [review the recovery tests](docs/STANDALONE_ACCEPTANCE.md).
+
+Already have a workspace? [Reconnect and review your work](docs/SELFHOST_JOURNEY.md) from the installed iPhone or iPad app. Use a personal HTTPS sign-in for private notes and assigned issues. A saved phone pairing supports shared page tasks and lesson previews. See the [source candidate and release checks](scripts/qa/selfhost-release/README.md).
 
 ## Create your first learning path
 

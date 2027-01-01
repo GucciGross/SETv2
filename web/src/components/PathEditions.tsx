@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, BookOpen, Check, ChevronDown, ChevronRight, Download } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { assignmentUrl } from '../lib/learningPaths';
@@ -7,13 +7,13 @@ import type { Lesson, PracticeSummary } from '../lib/trainingImport';
 import PracticeTransfer from './PracticeTransfer';
 import LearningMilestone from './LearningMilestone';
 import { useApp } from '../stores/app';
-import type { TNode } from '../lib/markdown';
 import { useApiResource } from '../lib/useApiResource';
+import { approvedUrl, focusReaderTarget, useSourceReturn, type SourceReturn } from '../lib/sourceReturn';
 import { lessonBody } from './TrainingPreview';
 import EditionAssignment from './EditionAssignment';
 
 type Props = { spaceId: string; pathId: string; canManage: boolean; onWorkChanged: () => void; currentId?: string | null };
-type Snapshot = { title: string; description: string; lessons: (Lesson & {content?:TNode})[] };
+type Snapshot = { title: string; description: string; lessons: (Lesson & { pageId: string })[] };
 type Metadata = { id: string; number: number; publishedAt: string };
 type Receipt = { index: number; completedAt: string };
 type Edition = Metadata & { snapshot: Snapshot; receipts: Receipt[]; assignment?: { assignedAt: string } | null;
@@ -88,9 +88,14 @@ type AssignmentProps = { spaceId: string; pathId: string; editionId: string };
 
 export function AssignedEdition({ spaceId, pathId, editionId }: AssignmentProps) {
   const url = `/v1/spaces/${encodeURIComponent(spaceId)}/courses/${encodeURIComponent(pathId)}/editions/${encodeURIComponent(editionId)}`;
+  const origin = useSourceReturn(spaceId);
+  const approved = origin?.source.approved;
+  const from = !approved || (approved.pathId === pathId && approved.editionId === editionId) ? origin : undefined;
   return <div className="set-view">
-    <Link className={action} to={`/app/space/${spaceId}/tasks`}><ArrowLeft size={16} aria-hidden /> Back to My Tasks</Link>
-    <AssignmentReader key={url} url={url} editionId={editionId} spaceId={spaceId} />
+    <Link className={action} to={from?.to ?? `/app/space/${spaceId}/tasks`}>
+      <ArrowLeft size={16} aria-hidden /> {from?.label ?? 'Back to My Tasks'}
+    </Link>
+    <AssignmentReader key={url} url={url} editionId={editionId} spaceId={spaceId} source={approved && from?.source} />
   </div>;
 }
 
@@ -107,11 +112,34 @@ function ProcedureNotice({ edition, spaceId, standalone }: { edition: Edition; s
   </p>;
 }
 
-function AssignmentReader({ url, editionId, spaceId }: { url: string; editionId: string; spaceId: string }) {
+function AssignmentReader({ url, editionId, spaceId, source }: {
+  url: string; editionId: string; spaceId: string; source?: SourceReturn;
+}) {
   const { saved, edition, saving, message, problem, acknowledge, finished } = useEdition(url);
-  if (saved.loading) return <p role="status" className="mt-4">Loading assigned edition…</p>;
-  if (saved.error) return <p role="alert" className="mt-4">Could not open this assignment.{' '}
+  if (saved.loading) return <p role="status" className="mt-4">Loading edition…</p>;
+  if (saved.error) return <p role="alert" className="mt-4" tabIndex={-1} ref={source && focusReaderTarget}>
+    {saved.error instanceof ApiError && [401, 402, 403, 404].includes(saved.error.status)
+      ? 'This edition is unavailable to this account.'
+      : saved.error instanceof TypeError && !navigator.onLine ? 'You’re offline. Reconnect to check this edition.'
+      : saved.error instanceof TypeError ? 'Can’t reach SET to check this edition.' : 'Could not check this edition.'}{' '}
     <button className={action + ' underline'} onClick={saved.reload}>Retry</button></p>;
+  // Only the frozen snapshot identifies an occurrence. A citation or a
+  // same-titled page must not select a lesson, even after a retry.
+  const positions = source && edition ? edition.snapshot.lessons.flatMap((lesson, i) =>
+    lesson.pageId === source.pageId ? [i] : []) : [];
+  if (source?.approved && edition?.id === editionId) {
+    if (edition.procedureState === 'superseded' ||
+      (edition.currentAssignment && edition.currentAssignment.releaseId !== source.approved.releaseId))
+      return <p role="alert" className="mt-4" tabIndex={-1} ref={focusReaderTarget}>
+        {edition.procedureState === 'superseded' ? 'This edition is no longer current.' : 'This release was replaced.'}
+        {' '}Check the source page.
+      </p>;
+    const index = source.approved.index;
+    if (edition.procedureState !== 'current' || !positions.length || (index !== undefined && !positions.includes(index)))
+      return <p role="alert" className="mt-4" tabIndex={-1} ref={focusReaderTarget}>
+        This lesson no longer matches the source page.
+      </p>;
+  }
   // Approved guidance is workspace-readable. Historical assignment links
   // still require the caller's own assignment.
   if (edition?.id !== editionId || (!edition.assignment?.assignedAt && edition.procedureState !== 'current'))
@@ -126,7 +154,8 @@ function AssignmentReader({ url, editionId, spaceId }: { url: string; editionId:
       <p role="status" className="mt-2 font-medium tabular-nums">{edition.receipts.length} of {edition.snapshot.lessons.length} lessons acknowledged</p>}
     {problem && <p role="alert" className="mt-3 text-set-err">{problem}</p>}
     {message && <p role="status" className="mt-3 text-set-ok">{message}</p>}
-    <LessonText standalone snapshot={edition.snapshot} edition={edition} saving={saving} acknowledge={acknowledge} />
+    <LessonText standalone snapshot={edition.snapshot} edition={edition} source={source} positions={positions}
+      saving={saving} acknowledge={acknowledge} />
     {finished && <LearningMilestone kind="edition" spaceId={spaceId} finishedId={editionId} message="You acknowledged every lesson in this edition!"/>}
   </div>;
 }
@@ -248,18 +277,51 @@ function Editions({ spaceId, pathId, canManage, onWorkChanged,currentId }: Props
   </div>;
 }
 
-function LessonText({ snapshot, edition, saving, acknowledge, standalone }: {
+function LessonText({ snapshot, edition, saving, acknowledge, standalone, source, positions = [] }: {
   snapshot: Snapshot; edition?: Edition; saving: boolean; acknowledge: (index: number) => Promise<void>; standalone?: boolean;
+  source?: SourceReturn; positions?: number[];
 }) {
   const Title = standalone ? 'h1' : 'h3';
   const Heading = standalone ? 'h2' : 'h4';
+  const approved = source?.approved;
+  const url = source && approvedUrl(source);
+  const { key } = useLocation();
+  const selected = approved?.index ?? (positions.length === 1 ? positions[0] : undefined);
+  const chooser = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    const target = heading.current ?? chooser.current;
+    if (target && (document.activeElement === document.body || chooser.current?.contains(document.activeElement))) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: selected ? 'start' : 'nearest' });
+    }
+  }, [selected, key]);
+  const position = (index: number) => 'Lesson ' + (index + 1) + ' of ' + snapshot.lessons.length;
+  const at = (index: number) => ({ fromSource: { ...source, approved: { ...approved, index } } });
   return <article className="mt-5 max-w-prose break-words">
       <Title className={standalone ? 'set-display text-4xl' : 'set-display text-2xl'}>{snapshot.title}</Title>
       {snapshot.description && <p className="mt-2 whitespace-pre-line leading-relaxed text-set-dim">{snapshot.description}</p>}
+      {url && positions.length > 1 && <nav aria-label="Lessons from this page" ref={chooser} tabIndex={-1}
+        className="mt-4 flex scroll-mt-4 flex-wrap items-center gap-x-4 text-sm">
+        <span className="text-set-dim">Choose a lesson</span>
+        {positions.map(i => <Link key={i} replace to={url} state={at(i)}
+          aria-current={selected === i ? 'step' : undefined}
+          className="inline-flex min-h-11 items-center font-medium text-set-accent underline underline-offset-4">
+          {position(i)}
+        </Link>)}
+      </nav>}
       {snapshot.lessons.map((lesson, index) => {
         const receipt = edition?.receipts.find(r => r.index === index);
         return <section key={index} className="mt-5 border-t border-set-border pt-4">
-          {(snapshot.lessons.length > 1 || lesson.title.trim() !== snapshot.title.trim()) &&
+          {selected === index && source ? <div className="flex flex-wrap items-center justify-between gap-x-4">
+            <Heading tabIndex={-1} ref={heading} className="min-w-0 scroll-mt-4 text-base font-semibold">
+              {position(index)} · {lesson.title}
+            </Heading>
+            {approved?.issueId && <Link className={action + ' text-sm text-set-accent'}
+              to={'/app/space/' + source.space + '/work/' + approved.issueId} state={at(index)}>
+              Open issue in Work <ChevronRight size={16} aria-hidden />
+            </Link>}
+          </div> : (snapshot.lessons.length > 1 || lesson.title.trim() !== snapshot.title.trim()) &&
             <Heading className="text-base font-semibold">{index + 1}. {lesson.title}</Heading>}
           {lesson.note && <p className="mt-2 whitespace-pre-line text-set-dim">{lesson.note}</p>}
           <div className="prose-set my-3 min-w-0 text-base leading-relaxed">{lessonBody(lesson.markdown,lesson.content)}</div>

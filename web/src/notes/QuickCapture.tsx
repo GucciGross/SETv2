@@ -4,9 +4,10 @@ import { Sheet } from '../components/WorkspaceSheet';
 import { toast } from '../components/Toast';
 import { api, ApiError } from '../lib/api';
 import { runOperation } from '../lib/operation';
+import { isNoteId } from '../lib/recentWork';
 import { uuid } from '../lib/utils';
 import { useApp } from '../stores/app';
-import { captureTitle, restoreCapture, storeCapture, type Capture } from './capture';
+import { captureKey, captureTitle, restoreCapture, storeCapture, type Capture } from './capture';
 
 async function deliver(space: string, { text, attempt }: Capture) {
   const { requestId, inbox, time } = attempt!;
@@ -16,7 +17,7 @@ async function deliver(space: string, { text, attempt }: Capture) {
       title: captureTitle(text),
       markdown: text,
     });
-    if (!note?.id || !note.baseId) throw Error();
+    if (!isNoteId(note?.id) || typeof note.baseId !== 'string' || !note.baseId.trim()) throw Error();
     return { noteId: note.id, baseId: note.baseId };
   }
   const markdown = '- ' + time + ' — ' + text.trim();
@@ -45,16 +46,24 @@ export default function QuickCapture({
   space,
   name,
   canShare,
+  savedRequestId,
+  onPrivateSave,
   close,
 }: {
   user: string;
   space: string;
   name: string;
   canShare: boolean;
+  savedRequestId?: string;
+  onPrivateSave: (id: string, baseId: string, requestId: string) => boolean;
   close: () => void;
 }) {
-  const key = 'set_capture:' + user + ':' + space;
-  const [draft, set] = useState(() => restoreCapture(key));
+  const key = captureKey(user, space);
+  // A confirmed save awaiting its first open is not a failed submission.
+  const [restored] = useState(() => restoreCapture(key));
+  const saved = savedRequestId && restored.attempt?.requestId === savedRequestId &&
+    restored.attempt.inbox === undefined;
+  const [draft, set] = useState<Capture>(() => saved ? { text: '' } : restored);
   const [shared, share] = useState(draft.attempt?.inbox !== undefined);
   const [local, keep] = useState(true);
   const [busy, wait] = useState(false);
@@ -62,7 +71,7 @@ export default function QuickCapture({
   const [discarding, discard] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const pending = useRef(false);
-  const same = () => user === useApp.getState().user?.id && space === useApp.getState().currentSpaceId;
+  const same = () => input.current && user === useApp.getState().user?.id && space === useApp.getState().currentSpaceId;
   const locked = !!draft.attempt;
   useLayoutEffect(() => {
     if (!discarding) input.current?.focus();
@@ -98,10 +107,14 @@ export default function QuickCapture({
     record(sent);
     try {
       const note = await deliver(space, sent);
-      storeCapture(key);
       if (!same()) return;
-      if (note) window.dispatchEvent(new CustomEvent('set:private-notes-changed', { detail: note }));
-      else void useApp.getState().refreshPages(space);
+      if (note) {
+        if (!onPrivateSave(note.noteId, note.baseId, attempt.requestId)) storeCapture(key);
+        window.dispatchEvent(new CustomEvent('set:private-notes-changed', { detail: note }));
+      } else {
+        storeCapture(key);
+        void useApp.getState().refreshPages(space);
+      }
       close();
       toast(note ? 'Saved to private notes' : 'Saved to the shared Inbox', 'ok');
     } catch (e) {
@@ -168,6 +181,12 @@ export default function QuickCapture({
               e.stopPropagation();
             }}
           />
+          {saved && !draft.text && (
+            <details className="text-sm">
+              <summary>Last saved private capture</summary>
+              <p className="max-h-32 overflow-auto whitespace-pre-wrap break-words">{restored.text}</p>
+            </details>
+          )}
           {shared && <p className="text-sm text-set-warn">Everyone in {name} can read the Inbox page.</p>}
           {!local && <p role="alert">This browser can’t keep a draft. Save before closing.</p>}
           {error ? (
@@ -175,7 +194,7 @@ export default function QuickCapture({
               {error}
             </p>
           ) : (
-            locked && !busy && <p role="status">The last save is unconfirmed. Retry to check it.</p>
+            locked && !busy && <p role="status">A copy may already be saved. Retry to check.</p>
           )}
           {draft.text && !busy && (
             <div className="flex items-center justify-between gap-2 text-sm text-set-dim">

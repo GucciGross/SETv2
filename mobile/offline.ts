@@ -52,11 +52,19 @@ export type LocalEdit = { text: string; base: EditBase };
 export function emptyWriting() {
   return {
     notes: new Map<string, ComposerDraft>(),
+    noteListeners: new Set<() => void>(),
     edits: new Map<string, LocalEdit>(),
     restored: new Set<string>(),
   };
 }
 export type Writing = ReturnType<typeof emptyWriting>;
+
+export function setComposerDraft(writing: Writing, space: string, note?: ComposerDraft) {
+  writing.restored.delete(space);
+  if (note && (note.title || note.body || note.attachment || note.files.length)) writing.notes.set(space, note);
+  else writing.notes.delete(space);
+  for (const notify of writing.noteListeners) notify();
+}
 
 export async function restoreWriting(s: Session, spaces: Space[]) {
   const writing = emptyWriting();
@@ -111,10 +119,15 @@ function serialize(s: Session, write: () => Promise<void>) {
   return next;
 }
 
+// A paired device can be revoked while a read is still in flight.
+export function sessionOpen(s: Session) {
+  return !!s.userId && !closed.has(s);
+}
+
 // Separate storage also keeps downgrades safe. Older clients only upload
 // pending and edits, both of which create or change shared workspace pages.
 export function personalSession(s: Session) {
-  return !go && !!s.userId && !s.connection && s.origin.startsWith('https://') && !closed.has(s);
+  return !go && sessionOpen(s) && !s.connection && s.origin.startsWith('https://');
 }
 
 export async function hasPrivateDrafts(s: Session) {
@@ -125,14 +138,49 @@ export async function hasPrivateDrafts(s: Session) {
   );
 }
 
-export async function privateDrafts(s: Session, space: string) {
+// Prefer the in-memory shortcut when it still exists. Otherwise use the
+// draft list's last-written order. Home never needs a private title or body.
+export async function privateDraftSummary(s: Session, space: string, localId?: string) {
   if (!personalSession(s)) throw Error('Open a personal session.');
   await writes.get(s);
-  const rows = await (await database()).getAllAsync<{ value: string }>(
-    'SELECT value FROM private_writing WHERE account=? AND space=? ORDER BY rowid DESC', owner(s), space,
+  const row = await (await database()).getFirstAsync<{ count: number; local_id: string }>(
+    'SELECT count(*) OVER () AS count, local_id FROM private_writing WHERE account=? AND space=? ' +
+    'ORDER BY (local_id=?) DESC, rowid DESC LIMIT 1', owner(s), space, localId ?? null,
+  );
+  if (!personalSession(s)) throw Error('Could not check drafts.');
+  return { count: row?.count ?? 0, localId: row?.local_id };
+}
+
+// The list is also the recovery screen if an exact draft is unavailable.
+// Apply the same identity checks on both paths.
+function readPrivateDraft(s: Session, space: string, id: string, value: string) {
+  const draft: PrivateDraft = JSON.parse(value);
+  if (draft?.localId === id && draft.space === space && draft.user === s.userId && draft.origin === s.origin &&
+      typeof draft.title === 'string' && typeof draft.markdown === 'string') return draft;
+}
+
+export async function privateDrafts(s: Session, space: string, limit = -1) {
+  if (!personalSession(s)) throw Error('Open a personal session.');
+  await writes.get(s);
+  const rows = await (await database()).getAllAsync<{ local_id: string; value: string }>(
+    'SELECT local_id,value FROM private_writing WHERE account=? AND space=? ORDER BY rowid DESC LIMIT ?', owner(s), space, limit,
   );
   if (!personalSession(s)) throw Error('Session closed.');
-  return rows.map(row => JSON.parse(row.value) as PrivateDraft);
+  return rows.map(row => readPrivateDraft(s, space, row.local_id, row.value)).filter(draft => draft !== undefined);
+}
+
+// Resume by local ID, including a locked save attempt. Don't load other
+// drafts, reorder the list or fall back to a saved note with the same title.
+export async function privateDraft(s: Session, space: Space, id: string) {
+  const allowed = () => personalSession(s) && space.cloud?.active !== false &&
+    (space.role === 'editor' || space.role === 'owner');
+  if (!allowed()) return;
+  await writes.get(s);
+  const row = await (await database()).getFirstAsync<{ value: string }>(
+    'SELECT value FROM private_writing WHERE account=? AND space=? AND local_id=?', owner(s), space.id, id,
+  );
+  if (!row || !allowed()) return;
+  return readPrivateDraft(s, space.id, id, row.value);
 }
 
 export function keepPrivateDraft(s: Session, space: string, id: string, draft?: PrivateDraft) {
@@ -163,13 +211,51 @@ export async function closeOfflineSession(s: Session) {
   await clearCache(s);
 }
 
+// Local lookups share cached()'s expiry and invalidation rules. Keep the
+// same generation across reads that need to agree, such as Home and a page.
+export function savedCopies(s: Session) {
+  const account = owner(s);
+  const start = generation.get(account);
+  const stale = () => closed.has(s) || account !== owner(s) || start !== generation.get(account);
+  const lifetime = 86400000;
+  const cutoff = () => Date.now() - lifetime;
+  async function read(path: string) {
+    if (go || !s.userId || stale()) return;
+    const db = await database();
+    const row = await db.getFirstAsync<{ value: string; stamp: number }>(
+      'SELECT value,stamp FROM cache WHERE account=? AND path=? AND stamp>?',
+      account, path, cutoff(),
+    );
+    if (row && !stale()) return { data: JSON.parse(row.value), savedAt: row.stamp, expiresAt: row.stamp + lifetime };
+  }
+  // Intersect keys before loading any page text. A large assignment list
+  // can include hundreds of pages that have never been opened here.
+  async function recentPages(ids: Set<string>) {
+    if (!ids.size || go || !s.userId || stale()) return [];
+    const rows = await (await database()).getAllAsync<{ path: string }>(
+      "SELECT path FROM cache WHERE account=? AND path LIKE '/pages/%' AND stamp>? ORDER BY stamp DESC, path",
+      account, cutoff(),
+    );
+    return stale() ? [] : rows.map(row => row.path.slice('/pages/'.length)).filter(id => ids.has(id));
+  }
+  // A saved page can have a newer edit waiting in Connect. Its text, base
+  // and retry key stay in the queue, separate from the shared copy.
+  async function queuedEdit(space: string, page: string) {
+    if (!personalSession(s) || stale()) return;
+    const row = await (await database()).getFirstAsync<{ blocked: number }>(
+      'SELECT blocked FROM edits WHERE account=? AND space=? AND page=?', account, space, page,
+    );
+    if (row && !stale()) return row.blocked ? 'blocked' as const : 'waiting' as const;
+  }
+  return { read, stale, recentPages, queuedEdit };
+}
+
 export async function cached(s: Session, path: string, project: (data: any) => any = data => data) {
   if (go) return { ...project(await request(s, path)), offline: false };
   // Lesson eligibility only applies online. Keep a single page copy so
   // opening or editing it in Library also refreshes the offline reader.
   const cachePath = path.replace(/^(\/pages\/[\w-]+)\?lesson=1$/, '$1');
-  const start = generation.get(owner(s));
-  const stale = () => closed.has(s) || start !== generation.get(owner(s));
+  const { read, stale } = savedCopies(s);
   if (stale()) throw Error('Session closed.');
   try {
     const data = project(await request(s, path));
@@ -190,15 +276,9 @@ export async function cached(s: Session, path: string, project: (data: any) => a
       await clearCache(s).catch(() => {});
       throw e;
     }
-    const db = await database();
-    const row = await db.getFirstAsync<{ value: string; stamp: number }>(
-      'SELECT value,stamp FROM cache WHERE account=? AND path=? AND stamp>?',
-      owner(s),
-      cachePath,
-      Date.now() - 86400000,
-    );
-    if (!row || stale()) throw e;
-    return { ...project(JSON.parse(row.value)), offline: true, savedAt: row.stamp };
+    const copy = await read(cachePath);
+    if (!copy || stale()) throw e;
+    return { ...project(copy.data), offline: true, savedAt: copy.savedAt };
   }
 }
 export async function clearCache(s: Session) {

@@ -8,6 +8,7 @@ export type Entry = {
   preview: string;
   folder: string;
   delegated: boolean;
+  targets?: string[];
 };
 export type NotePage = { notes: Entry[]; nextOffset: number | null };
 type Body = { title: string; markdown: string };

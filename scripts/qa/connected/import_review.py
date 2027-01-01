@@ -107,6 +107,7 @@ def run():
         click(tab,'Import')
         click(panel,'Recent imports')
         panel.get_by_role('button',name='Record/Start',exact=False).click()
+        click(panel,'Review undo')
         expect(panel).to_contain_text('Move to Trash (5)')
         print('PASS separate new IDs, correct links to numbered copies, private commit receipts, explicit note grant')
         edited = saved['Edited']

@@ -5,7 +5,8 @@ const modules = new Map();
 function load(file, imports, fetch = globalThis.fetch) {
   if (!modules.has(file)) {
     const { outputText } = ts.transpileModule(readFileSync(require.resolve(file), 'utf8'), {
-      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+      fileName: file,
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
     });
     modules.set(file, Function('exports', 'require', 'fetch', outputText));
   }

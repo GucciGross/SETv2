@@ -7,7 +7,7 @@ import * as Sharing from 'expo-sharing';
 import * as Picker from 'expo-document-picker';
 import { demoOrigin, go } from './demo';
 import { discardIncoming, hasIncoming, removeAttachment, stagedFile, stagePickedFile, takeSharedFile } from './incoming';
-import { draftStatus, enqueue, rememberWriting, syncDraft } from './offline';
+import { draftStatus, enqueue, rememberWriting, setComposerDraft, syncDraft } from './offline';
 import { phoneHost } from './servers';
 import { PrivateNotes } from './PrivateNotes';
 import { request, useTheme, useWorkspace, type ComposerDraft } from './session';
@@ -48,17 +48,14 @@ export function Create() {
 
   const update = useCallback((patch: Partial<ComposerDraft>) => {
     const next = { ...(notes.get(space.id) ?? blank), ...patch };
-    restored.delete(space.id);
-    if (next.title || next.body || next.attachment || next.files.length) notes.set(space.id, next);
-    else notes.delete(space.id);
+    setComposerDraft(writing, space.id, next);
     setNote(next);
     void rememberWriting(session, space.id, '', notes.get(space.id))
       .then(() => setStorageError(false), () => setStorageError(true));
-  }, [notes, restored, session, space.id]);
+  }, [notes, writing, session, space.id]);
 
   function submitted() {
-    notes.delete(space.id);
-    restored.delete(space.id);
+    setComposerDraft(writing, space.id);
     setStorageError(false);
     setNote(blank);
   }

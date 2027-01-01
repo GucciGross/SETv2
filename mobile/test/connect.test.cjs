@@ -123,7 +123,11 @@ test('manual pairing accepts the dashboard format and fails before sending a mal
   assert.deepEqual(calls, []);
   for (const state of ['offline', 'invalid']) {
     info = state;
-    await assert.rejects(client.manual(origin, '0012 3456'), /Check the HTTPS address/);
+    await assert.rejects(client.manual(origin, '0012 3456'), (error) => {
+      assert.ok(error instanceof client.ServerCheckError);
+      assert.match(error.message, /Check the HTTPS address/);
+      return true;
+    });
   }
   assert.deepEqual(calls, Array(2).fill(origin + '/api/connect/info'));
   info = 'online';

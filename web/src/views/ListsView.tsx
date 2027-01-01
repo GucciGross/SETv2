@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { StartPageDraft } from '../components/PageDraftReview';
 import MediaIndex from '../components/MediaIndex';
@@ -16,6 +16,7 @@ import ListFilter from '../components/ListFilter';
 import { databaseAccess, starterColumns } from '../lib/database';
 import { useNotebookCatalog } from '../lib/notebookCatalog';
 import { useNewPage } from '../lib/useNewPage';
+import { createViewState } from '../lib/useViewState';
 import { useApp, type PageMeta } from '../stores/app';
 import { ChevronDown, MoreHorizontal, Database, FileText, GitBranch, Plus, Upload } from 'lucide-react';
 
@@ -92,9 +93,16 @@ zip -r vault.zip vault`}</pre>
   );
 }
 
+// Keep only the list position and criteria in this member's session. Rebuild
+// the results from the workspace's authorized page list on every return.
+const usePageFilter = createViewState(() => '');
+const usePageOrder = createViewState(() => 'recent');
+const usePagePosition = createViewState(() => ({ id: '' }));
+
 export function PagesList() {
   const { spaceId } = useParams();
-  return spaceId ? <Pages key={spaceId} spaceId={spaceId} /> : null;
+  const user = useApp(s => s.currentSpaceId === spaceId && s.user?.id);
+  return spaceId && user ? <Pages key={user + spaceId} spaceId={spaceId} /> : null;
 }
 
 function Pages({ spaceId }: { spaceId: string }) {
@@ -111,17 +119,30 @@ function Pages({ spaceId }: { spaceId: string }) {
   const [importing, setImporting] = useState(false);
   const [codegraphOpen, setCodegraphOpen] = useState(false);
   const [actionId, setActionId] = useState('');
-  const [filter, setFilter] = useState('');
-  const [order, setOrder] = useState('recent');
+  const [filter, setFilter] = usePageFilter(spaceId);
+  const [order, setOrder] = usePageOrder(spaceId);
+  const [position] = usePagePosition(spaceId);
+  const previous = useRef<HTMLAnchorElement>(null);
 
   const query = filter.trim().toLocaleLowerCase();
   const titles = useMemo(() => new Map(pages.map(p => [p.id, p.title])), [pages]);
   const sorted = useMemo(() => {
-    const matches = pages.filter(p => (p.title || 'Untitled').toLocaleLowerCase().includes(query));
+    const terms = query.split(/\s+/);
+    const matches = pages.filter(p => {
+      if (!query) return true;
+      const text = [p.title || 'Untitled', p.parent_id && titles.get(p.parent_id)].join(' ').toLocaleLowerCase();
+      return terms.every(term => text.includes(term));
+    });
     return matches.sort(order === 'title'
       ? (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' })
       : (a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''));
-  }, [pages, query, order]);
+  }, [pages, titles, query, order]);
+  useLayoutEffect(() => {
+    if (!ready || !position.id) return;
+    position.id = '';
+    previous.current?.focus({ preventScroll: true });
+    previous.current?.scrollIntoView({ block: 'nearest' });
+  }, [ready, position]);
   const selected = actionId && pages.find(page => page.id === actionId);
   const openActions = (id: string) => {
     haptic(14);
@@ -194,19 +215,22 @@ function Pages({ spaceId }: { spaceId: string }) {
             onClick={() => setTools(true)}>Show import tools</button></>}
         </p>}
         {pages.length > 0 && <>
-          <div className="mb-4 flex items-stretch gap-2">
-            <ListFilter label="Filter pages" value={filter} change={setFilter} />
+          <div className="mb-2 flex flex-wrap items-stretch gap-2">
+            <div className="min-w-0 flex-[1_1_12rem]">
+              <ListFilter label="Filter pages" placeholder="Find by title or parent page" value={filter} change={setFilter} />
+            </div>
             <select aria-label="Sort pages" className="set-input min-h-11 !w-auto max-w-[44%] cursor-pointer text-sm"
               value={order} onChange={e => setOrder(e.target.value)}>
               <option value="recent">Last edited</option>
               <option value="title">Title A–Z</option>
             </select>
           </div>
-          <p role="status" className={sorted.length ? 'sr-only' : 'border-t border-set-border py-7 text-set-dim'}>
-            {sorted.length ? sorted.length + (sorted.length === 1 ? ' page' : ' pages') : 'No matching pages.'}
+          <p role="status" className="mb-2 text-sm tabular-nums text-set-dim">
+            {sorted.length ? (query ? sorted.length + ' of ' : '') + pages.length + (pages.length === 1 ? ' page' : ' pages') : 'No matching pages.'}
           </p>
           <ul className="divide-y divide-set-border border-y border-set-border empty:hidden">
             {sorted.map(page => <PageRow key={page.id} page={page} spaceId={spaceId}
+              previous={position.id === page.id ? previous : undefined} remember={() => { position.id = page.id; }}
               parent={page.parent_id ? titles.get(page.parent_id) : undefined} onActions={hasActions ? openActions : undefined} />)}
           </ul>
         </>}
@@ -217,9 +241,11 @@ function Pages({ spaceId }: { spaceId: string }) {
   );
 }
 
-function PageRow({ page, parent, spaceId, onActions }: {
+function PageRow({ page, parent, spaceId, onActions, previous, remember }: {
   page: PageMeta; parent?: string; spaceId: string; onActions?: (id: string) => void;
+  previous?: React.Ref<HTMLAnchorElement>; remember: () => void;
 }) {
+  const context = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const show = () => {
     trigger.current?.focus({ preventScroll: true });
@@ -230,12 +256,17 @@ function PageRow({ page, parent, spaceId, onActions }: {
   const edited = page.updated_at && new Date(page.updated_at);
   return <li className="group flex items-center hover:bg-set-panel2/60 motion-safe:transition-colors">
     <Link className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-3 sm:px-3" aria-label={title}
-      to={'/app/space/' + spaceId + '/page/' + page.id} {...(onActions && press)}>
+      ref={previous} aria-describedby={parent ? context : undefined}
+      to={'/app/space/' + spaceId + '/page/' + page.id} {...(onActions && press)}
+      onClick={event => {
+        if (onActions) press.onClick(event);
+        if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) remember();
+      }}>
       {page.icon ? <span aria-hidden className="shrink-0">{page.icon}</span> :
         <FileText size={17} className="shrink-0 text-set-dim group-hover:text-set-accent" aria-hidden />}
       <span className="min-w-0 flex-1 break-words text-[0.9375rem] font-medium">
         {title}
-        {parent && <span className="mt-0.5 block truncate text-xs font-normal text-set-dim">{parent}</span>}
+        {parent && <span id={context} className="mt-0.5 block text-sm font-normal text-set-dim [overflow-wrap:anywhere]">{parent}</span>}
       </span>
       {edited && <time dateTime={page.updated_at} title={edited.toLocaleString()} className="shrink-0 text-xs tabular-nums text-set-dim">
         {edited.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: edited.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })}

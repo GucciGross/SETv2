@@ -111,7 +111,7 @@
 
 .issue-detail { max-width: 68rem; container: issue / inline-size; overflow-wrap: anywhere; }
 .issue-detail .work-top { margin-bottom: 26px; }
-.issue-detail .work-top .issue-link { margin-right: auto; }
+.issue-detail .work-top .issue-link:first-child { margin-right: auto; }
 .issue-version { color: rgb(var(--set-dim)); font-size: .875rem; }
 .issue-layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(14rem,30%); gap: 18px clamp(20px,4vw,55px); }
 .issue-layout aside { grid-area: 1/2/3/3; display: grid; align-content: start; gap: 22px; }
@@ -125,7 +125,7 @@
 .issue-body > button { justify-self: start; }
 .issue-body section > p { margin-bottom: 12px; }
 .issue-body .work-top { margin: 12px 0 0; }
-.issue-sources li { display: flex; gap: 10px; align-items: baseline; margin-bottom: 16px; }
+.issue-sources li { display: flex; gap: 10px; align-items: start; margin: 0; padding-block: 5px; }
 .issue-sources a,.issue-layout aside a { color: rgb(var(--set-accent)); font-weight: 550; }
 .issue-body details { font-size: .8125rem; color: rgb(var(--set-dim)); }
 .issue-body summary { cursor: pointer; width: fit-content; padding: 7px 0; }
@@ -137,8 +137,10 @@
 .issue-by time { margin-left: auto; font-size: .8125rem; }
 .issue-discussion li > p { margin: 10px 0; white-space: pre-wrap; }
 @container issue (width < 42rem) {
-  .issue-layout { grid-template-columns: minmax(0,1fr); gap: 22px; }
-  .issue-layout aside { grid-area: auto; padding-block: 12px 18px; border-block: 1px solid rgb(var(--set-border)); }
+  .issue-detail > .work-top { margin-bottom: 12px; }
+  .issue-layout { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .issue-layout aside { grid-area: auto; gap: 6px; padding-block: 8px; border-block: 1px solid rgb(var(--set-border)); }
+  .issue-body { gap: 18px; }
   .issue-layout dl { grid-template-columns: minmax(6rem,auto) 1fr; gap: 7px; }
   .issue-by time { margin-left: 0; }
 }
@@ -151,4 +153,18 @@
   .work-nav .set-nav-link,.work-top button,.work-switch button,.issue-link,.issue-move select,.issue-body summary { min-height: 44px; }
   .issue-lane h2 button { width: 44px; height: 44px; }
   .issue-summary a { min-height: 40px; display: flex; align-items: center; }
+  .issue-sources a { display: inline-flex; gap: 4px; align-items: center; min-height: 44px; }
+  .issue-sources a svg { flex-shrink: 0; }
 }
+
+.issue-receipt {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0 14px;
+  font-size: .875rem; color: rgb(var(--set-dim)); font-variant-numeric: tabular-nums;
+}
+.issue-detail .issue-receipt .issue-link { min-height: 44px; }
+.issue-discussion details { scroll-margin-block: 1rem; }
+.issue-sources li + li { border-top: 1px solid rgb(var(--set-border)); }
+.issue-sources li > svg { margin-top: 4px; color: rgb(var(--set-dim)); }
+.issue-sources details { min-width: 0; }
+.issue-sources details[open] { flex-basis: 100%; }
+.issue-sources details p { padding-bottom: 5px; font-variant-numeric: tabular-nums; }

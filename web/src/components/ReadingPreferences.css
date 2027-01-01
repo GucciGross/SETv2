@@ -18,3 +18,15 @@
 [data-source-text] h3 { font-size: 1.18em; }
 [data-source-text] :is(table, pre, code) { font-size: .9em; }
 [data-source-text] pre code { font-size: inherit; }
+
+[data-reading-page] [role="document"] > :is(p,blockquote,ul,ol) { max-width: 72ch; }
+[data-reading-page] nav > details > summary { padding-block: .75rem; }
+[data-reading-page]:has(.set-page-find) { scroll-padding-top: 3.5rem; }
+[data-reading-page]:has(.set-format-bar) .set-page-find:not(:has([role="search"])) { position: static; }
+[data-reading-page]:has(.set-page-find [role="search"]) { scroll-padding-top: 6.5rem; }
+[data-reading-page]:has(.set-page-find [role="search"]) .set-format-bar { position: static; }
+::highlight(set-page-match) {
+  background: rgb(var(--set-accent));
+  color: rgb(var(--set-on-accent));
+  text-decoration: underline;
+}

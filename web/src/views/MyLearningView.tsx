@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ArrowUpRight, BookOpen, CheckCircle2, CircleDashed, RotateCcw } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { BotButton } from '../components/BotCustomizer';
+import LearningReview from '../components/LearningReview';
 import StudyWeek from '../components/StudyWeek';
 import PracticeLink from '../components/PracticeLink';
 import { useApp } from '../stores/app';
@@ -108,6 +109,8 @@ function Learning({ userId, spaceId }: { userId: string; spaceId: string }) {
       </section>
     </div>
     {ready && practice && focus?.source !== 'practice' && <PracticeLink spaceId={spaceId} practice={practice}/>}
+    {ready && tasks.data && <LearningReview space={spaceId} user={userId}
+      list={tasks.data} procedures={ready.tasks} refreshing={tasks.loading || schedule.loading}/>}
     <section aria-labelledby="topic-heading" className="mt-7">
       <h2 id="topic-heading" className="text-xl font-semibold">Topic progress</h2>
       <p className="mt-1 text-sm leading-relaxed text-set-dim">Lesson completion alone doesn’t show mastery.</p>

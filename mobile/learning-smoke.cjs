@@ -31,6 +31,7 @@ async function request(user, path, body, method = body ? 'POST' : 'GET') {
 const intelligence = load('../intelligence.ts', {});
 const mobile = load('../learning.ts', {
   '../web/src/lib/homeAgenda': agenda, '../web/src/lib/learningCalendar': calendar, './session': { request },
+  './work': load('../work.ts', { '../web/src/lib/learningCalendar': calendar, './session': { request }, './offline': {} }),
   './reading': load('../reading.ts', {}),
   './offline': { cached: async (s, path, project = x => x) => project(await request(s, path)) },
 });

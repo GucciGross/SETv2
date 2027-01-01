@@ -61,11 +61,21 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
   const leaving = useRef(false);
   const [page, setPage] = useState<PageData | null>(null);
   const [title, setTitle] = useState('');
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadProblem, setLoadProblem] = useState<'access' | 'missing' | 'network' | 'failed'>();
   const [status, setStatus] = useState<Status>('idle');
   const draft = useRef(newDraft());
   const generation = useRef(0);
   const path = `/pages/${pageId}`;
+  const revoke = useCallback((missing = false) => {
+    // Invalidate old reads and the save queue. Any saved tab draft can be
+    // recovered only after a fresh, authorized read of this same page.
+    generation.current++;
+    draft.current = newDraft();
+    setPage(null);
+    setTitle('');
+    compare(undefined);
+    setLoadProblem(missing ? 'missing' : 'access');
+  }, []);
 
   function persist() {
     const { base, changes } = draft.current;
@@ -80,11 +90,11 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
   const read = useCallback(async (discard: boolean) => {
     if (!pageId || (!discard && pending(draft.current))) return;
     const request = ++generation.current;
-    setLoadFailed(false);
     try {
       const { page: result } = await api.get<{ page: PageData }>(path);
       if (request !== generation.current) return;
-      if (result?.space_id !== spaceId || result.id !== pageId) throw Error('Page unavailable');
+      if (!result || result.space_id !== spaceId || result.id !== pageId) throw new ApiError(404, 'Page unavailable');
+      setLoadProblem(undefined);
       let copy: DraftCopy | undefined;
       if (key && result.history_id) {
         try {
@@ -106,12 +116,15 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
         setTitle(result.title);
         setStatus('idle');
       }
-    } catch {
+    } catch (error) {
       if (request !== generation.current) return;
-      if (discard) toast('Could not load the latest page. Your draft is still here.', 'error');
-      else setLoadFailed(true);
+      const code = error instanceof ApiError ? error.status : undefined;
+      if (code === 401 || code === 402 || code === 403 || code === 404) {
+        revoke(code === 404);
+      } else if (discard) toast('Could not load the latest page. Your draft is still here.', 'error');
+      else setLoadProblem(!code && error instanceof TypeError ? 'network' : 'failed');
     }
-  }, [path, pageId, spaceId, key]);
+  }, [path, pageId, spaceId, key, revoke]);
   const load = useCallback(() => read(false), [read]);
 
   async function drain() {
@@ -147,6 +160,7 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
       setStatus(pending(current) ? 'unsaved' : 'saved');
       if (current.base?.activeReleaseId && !pending(current)) void load();
     } catch (error) {
+      if (current !== draft.current || leaving.current) return;
       current.problem = error instanceof ApiError && error.status === 409 ? 'conflict' : 'failed';
       setStatus(current.problem);
     } finally { current.saving = false; }
@@ -316,7 +330,7 @@ export function usePageDraft(pageId: string | undefined, spaceId: string | undef
     setPage(current => current && current.id === pageId ? { ...current, tags } : current);
   }
 
-  return { page, title, load, loadFailed, changeTitle, saveTitle, onTyping, saveMarkdown, updateLesson, updateTags,
+  return { page, title, load, loadProblem, revoke, changeTitle, saveTitle, onTyping, saveMarkdown, updateLesson, updateTags,
     status, retry, loadLatest, downloadDraft, noteGuard, cardWarning,
     comparison, review, resolve, closeComparison: () => compare(undefined), localError };
 }

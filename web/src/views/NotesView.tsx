@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createViewState } from '../lib/useViewState';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useApiResource } from '../lib/useApiResource';
+import { HomeCapture } from '../lib/useRecentWork';
 import { useApp } from '../stores/app';
 import { SurfaceSidebar } from '../components/SurfaceSwitch';
 import { ExportNotes, ImportNotes, Sheet } from '../notes/Actions';
@@ -32,6 +33,7 @@ import {
   type Note,
 } from '../notes/model';
 import Folders from '../notes/Folders';
+import { captureLoad } from '../notes/capture';
 import { drafts } from '../notes/useNoteSave';
 import Meaning from '../notes/Meaning';
 import Writer from '../notes/Writer';
@@ -341,7 +343,16 @@ function Notes({ user, space, access }: { user: string; space: string; access: A
   const created = useRef<{ key: string; note: Note }>();
   const justCreated =
     noteId && created.current?.note.id === noteId && created.current.key === location.state?.writer;
-  const initial = fresh ? emptyNote() : justCreated ? created.current!.note : selected.data?.note;
+  const target = useContext(HomeCapture)?.target;
+  const result = target && noteId && !fresh && !justCreated
+    ? captureLoad(noteId, target.baseId, selected)
+    : undefined;
+  useEffect(() => {
+    if (result === 'loaded' || result === 'failed') target?.finish(result);
+  }, [target, result]);
+  const existing = selected.data?.note;
+  const initial = fresh ? emptyNote() : justCreated ? created.current!.note
+    : existing?.id === noteId && (!result || result === 'loaded') ? existing : undefined;
   const editorKey = fresh ? location.key : justCreated ? created.current!.key : noteId;
   const current = notes.find((n) => n.id === noteId);
   const go = (n: Note, leaving = false) => {
@@ -564,10 +575,17 @@ function Notes({ user, space, access }: { user: string; space: string; access: A
             <p role="status">Opening note…</p>
           ) : (
             <>
-              <p role="alert">This note is unavailable. Check your connection and access.</p>
+              <p role="alert">
+                {result === 'failed'
+                  ? 'Couldn’t open the saved version. Your shortcut is still on Home.'
+                  : 'This note is unavailable. Check your connection and access.'}
+              </p>
               <button className="set-btn" onClick={selected.reload}>
                 Retry
               </button>
+              {result === 'failed' && (
+                <Link className="set-btn-ghost" to={'/app/space/' + space}>Home</Link>
+              )}
               <Link className="set-btn-ghost" to={path}>
                 All notes
               </Link>
@@ -593,6 +611,8 @@ function Notes({ user, space, access }: { user: string; space: string; access: A
           files={access.files}
           folder={filter.folder ?? ''}
           close={() => show(undefined)}
+          openNote={open}
+          findNote={() => show('find')}
           complete={(id) => {
             reload();
             open(id);

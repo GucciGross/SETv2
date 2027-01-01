@@ -4,6 +4,7 @@ import { ActivityIndicator, Alert, AppState, Image, Keyboard, Linking, Platform,
 import { StatusBar } from 'expo-status-bar';
 import { Action, Notice, TextAction, confirmAction, usePalette } from '../ui';
 import { ConnectPhone, ServerAddress, SignInInput } from '../ConnectPhone';
+import { connectionProblem } from '../connectionHelp';
 import { requestCode } from '../pairCode';
 import { phoneHost, cloudHost, configuredHost, checkServer, discover } from '../servers';
 import { go, demoOrigin, demoSpace } from '../demo';
@@ -43,11 +44,15 @@ export default function Layout() {
   const [host, setHost] = useState(configuredHost),
     [email, setEmail] = useState(''),
     [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(true),
+  const [working, setBusy] = useState(true),
+    [pairing, setPairing] = useState(false),
+    [opening, setOpening] = useState(''),
     [error, setError] = useState('');
+  const busy = working || pairing || !!opening;
   const testServer = !!phoneHost && host === phoneHost && !cloud;
   const loginHost = cloud ? cloudHost : host;
   const cloudUnavailable = cloud && !cloudHost;
+  const showPairing = !cloud && !passwordForm && !testServer;
   const credentials = !cloudUnavailable && (testServer ? !!challenge : passwordForm || cloud);
   const ready = !busy && !!loginHost.trim() && (testServer ? password.length === 8 : !!email.trim() && !!password);
   async function showCode() {
@@ -168,7 +173,7 @@ export default function Layout() {
           if (live && e.status === 401) {
             await switchServer();
             await updateDevices(session.connection!.device);
-            setError('Device access ended. Pair again from your dashboard.');
+            setError(connectionProblem(e, 'reconnect'));
           }
         });
     });
@@ -201,10 +206,25 @@ export default function Layout() {
       setSearching(false);
     }
   }
-  async function connect(saved?: Session, pairing = false) {
+  async function openSaved(device: string) {
+    setOpening(device);
+    setError('');
+    try {
+      const data = await SecureStore.getItemAsync('set.phone.' + device);
+      if (data) return await connect(JSON.parse(data), 'reconnect');
+      await updateDevices(device);
+      setError('This connection is no longer saved. Pair again from Connect iPhone on your dashboard.');
+    } catch {
+      setError('Couldn’t read the saved connection. Unlock your device and try again.');
+    } finally {
+      setOpening('');
+    }
+  }
+  async function connect(saved?: Session, action?: 'paired' | 'reconnect') {
     Keyboard.dismiss();
     setBusy(true);
     setError('');
+    if (saved?.connection) setCloud(false);
     try {
       let next = saved;
       if (!next) {
@@ -228,7 +248,7 @@ export default function Layout() {
       if (!next.userId) next = { ...next, userId: (await request(next, '/auth/me')).user.id };
       const { spaces: available } = await cached(next, '/spaces');
       if (!available?.length) throw new Error('No workspaces available.');
-      if (next.origin !== phoneHost && (pairing || !saved || !saved.userId))
+      if (next.origin !== phoneHost && (action || !saved || !saved.userId))
         await SecureStore.setItemAsync(key, JSON.stringify(next), {
           keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
         });
@@ -257,7 +277,8 @@ export default function Layout() {
         await closeOfflineSession(saved).catch(() => {});
       }
       if (testServer) setPassword('');
-      setError(e instanceof Error ? e.message : 'Unable to sign in.');
+      setError(saved?.connection ? connectionProblem(e, action ?? 'reconnect')
+        : e instanceof Error ? e.message : 'Unable to sign in.');
     } finally {
       setBusy(false);
     }
@@ -393,20 +414,17 @@ export default function Layout() {
                   <Action label="Use Self-hosted" disabled={busy} onPress={() => choose(configuredHost)} />
                 </View>
               )}
-              {!cloud && !passwordForm && !testServer && (
+              {showPairing && (
                 <>
+                  {!!remembered.length && <Text accessibilityRole="header" style={styles.title}>Saved workspaces</Text>}
                   {remembered.map((d) => (
-                    <Action key={d.device} label={'Open ' + d.name} disabled={busy} onPress={async () => {
-                      try {
-                        const data = await SecureStore.getItemAsync('set.phone.' + d.device);
-                        if (data) await connect(JSON.parse(data), true);
-                        else await updateDevices(d.device);
-                      } catch {
-                        setError('Could not open this connection. Pair again from your dashboard.');
-                      }
-                    }} />
+                    <Action key={d.device} label={opening === d.device ? 'Opening ' + d.name + '…' : 'Open ' + d.name}
+                      primary={remembered.length === 1}
+                      disabled={busy} onPress={() => openSaved(d.device)} />
                   ))}
-                  <ConnectPhone key={host} host={host} disabled={busy} accept={(s) => connect(s, true)} />
+                  {!!remembered.length && <Text style={styles.note}>If the server address or Relay changed, pair again with a new invitation.</Text>}
+                  <ConnectPhone key={host} host={host} disabled={busy} accept={(s) => connect(s, 'paired')}
+                    pairing={pairing} setPairing={setPairing} hasSaved={!!remembered.length} error={error} fail={setError} />
                   <Action label="Sign in with password" icon="lock" disabled={busy}
                     onPress={() => { setError(''); setPasswordForm(true); }} />
                   <TextAction label={searching ? 'Looking for servers…' : 'Find a server nearby'}
@@ -465,7 +483,7 @@ export default function Layout() {
                     onSubmitEditing={() => { if (ready) void connect(); }} />
                 </View>
               )}
-              {!!error && <Notice error>{error}</Notice>}
+              {!!error && !showPairing && <Notice error>{error}</Notice>}
               {credentials && <Action label={busy ? 'Signing in…' : testServer ? 'Pair and sign in' : 'Sign in'}
                 primary disabled={!ready} onPress={() => connect()} />}
               {go && !passwordForm && (

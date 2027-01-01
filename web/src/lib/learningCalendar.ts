@@ -1,4 +1,4 @@
-// Shared by web and native Home. Keep network and UI dependencies out of this module.
+// Shared by web and mobile. Keep network and UI dependencies out of this module.
 export interface Recall {
   question: string;
   answer: string;
@@ -22,6 +22,22 @@ export interface PageLesson {
   assigned: boolean;
   done: boolean;
 }
+
+/** Approved releases citing workspace memory. Independent of the reader's assignments. */
+export type ProcedureUses = {
+  releases: {
+    releaseId: string;
+    editionId: string;
+    pathId: string;
+    title: string;
+    number: number;
+    observationId: string;
+    observationVersion: number;
+    current: boolean;
+    changed: boolean;
+  }[];
+  more: boolean;
+};
 
 export interface PathStep {
   pageId: string;

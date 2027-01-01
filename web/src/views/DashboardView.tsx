@@ -18,6 +18,7 @@ import PinnedWatches from '../components/connections/PinnedWatches';
 import AgentMailbox, { useAgentPreview } from '../components/AgentMailbox';
 import HomeGreeting from '../components/HomeGreeting';
 import RecentWork from '../components/RecentWork';
+import { homeContinuation } from '../lib/recentWork';
 import { useRecentWork } from '../lib/useRecentWork';
 import { useOfferShortcut } from '../lib/homeShortcut';
 import AskAgent from '../components/AskAgent';
@@ -159,7 +160,7 @@ function BriefCard({ spaceId, canWrite, brief }: { spaceId: string; canWrite: bo
 
 export default function DashboardView() {
   const { spaceId } = useParams();
-  const userId = useApp(s => s.user?.id);
+  const userId = useApp(s => s.currentSpaceId === spaceId ? s.user?.id : undefined);
   return spaceId && userId ? <Dashboard key={spaceId + userId} spaceId={spaceId} userId={userId} /> : null;
 }
 
@@ -211,20 +212,22 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
   const agenda = homeAgenda(spaceId, list, pathsEnabled ? schedule.data?.tasks : undefined, today);
   const waiting = (loading && !tasks) || (schedule.loading && !schedule.data);
   const incomplete = !!(error || schedule.error);
-  const focus = waiting ? null : chooseFocus(spaceId, list ?? { paths: [], tasks: [], completedToday: 0 }, agenda);
+  const suggested = waiting ? null : chooseFocus(spaceId, list ?? { paths: [], tasks: [], completedToday: 0 }, agenda);
   const scenery = useHomeScene(userId, spaceId);
   const history = useRecentWork(userId, spaceId);
-  const returning = history.items.length > 0;
-  const next = !incomplete && !waiting && focus ? { label: focus.action, url: focus.url }
-    : returning ? { label: 'Reopen ' + history.items[0].title, url: base + '/' + history.items[0].route } : null;
-  useOfferShortcut(userId, spaceId, next?.label, next?.url);
+  const recentItem = history.items[0];
+  const { relaySettings, returning, checklistBelow, focus, shortcut } = homeContinuation(space, suggested, recentItem, {
+    captured: !!history.capture, ready: !incomplete && !waiting, scheduled: agenda.total > 0,
+  });
+  useOfferShortcut(userId, spaceId, shortcut?.label, shortcut?.url);
   const started = (list?.started ?? []).filter(path => focus?.source !== 'started' || path.id !== focus.id);
   const taskItems = (tasks?.tasks ?? []).slice(focus?.source === 'page' ? 1 : 0);
   const practice = focus?.source === 'practice' ? undefined : list?.practice;
   const hasLearning = !!(focus || agenda.finished || started.length);
-  const greeting = !waiting && !incomplete && list
-    ? returning && !hasLearning ? 'Here’s what you opened last on this device.' : botGreeting(focus, agenda, list, pathsEnabled, pathsEnabled ? importReady : canWritePages)
-    : undefined;
+  const greeting = waiting || incomplete || !list ? undefined
+    : history.capture && !hasLearning ? 'You saved a private note.'
+    : recentItem && !hasLearning ? 'Here’s what you opened last on this device.'
+    : botGreeting(focus, agenda, list, pathsEnabled, pathsEnabled ? importReady : canWritePages);
   const firstVisit = tasks && !waiting && !incomplete && !hasLearning && !returning;
   const showWelcome = firstVisit && (pathsEnabled || firstPage || !!notebookCount);
   const pagesFirst = firstVisit && !pathsEnabled && notebookCount === 0 && !!pageCount;
@@ -280,6 +283,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
     <PullToRefresh onRefresh={refresh}>
       <div className="set-view">
         <HomeGreeting today={today} spaceName={space?.name} thinking={!!focus?.late} message={greeting}
+          relaySettings={relaySettings}
           picker={<ScenePicker {...scenery} />}>
           {tasks?.pinnedPlan && <Link className="set-btn inline-flex min-h-11 items-center gap-2 text-sm" to={base + '/workflows'}>
             <ListChecks size={16} aria-hidden/>My plan
@@ -352,7 +356,7 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
         )}
         <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1.9fr)_minmax(16rem,1fr)] xl:gap-12">
           <div className="min-w-0 space-y-7">
-            <RecentWork history={history} base={base} scene={!hasLearning && !waiting ? scenery.scene : undefined}/>
+            <RecentWork history={history} base={base} scene={!hasLearning && !waiting && !incomplete ? scenery.scene : undefined}/>
             {practice && <PracticeLink spaceId={spaceId} practice={practice} />}
             {!!started.length && <section className="mt-7 first:mt-0">
               <h2 className="border-b border-set-border pb-2 text-lg font-semibold">Continue learning</h2>
@@ -366,8 +370,9 @@ function Dashboard({ spaceId, userId }: { spaceId: string; userId: string }) {
             <PinnedWatches pins={agentPreview.pins} base={base} artwork={scenery.scene !== 'off'} ago={ago}/>
             {!!taskItems.length && (
               <section className="mt-7">
-                <div className="flex items-center justify-between gap-2 border-b border-set-border">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-set-border">
                   <h2 className="text-lg font-semibold">Open tasks</h2>
+                  {checklistBelow && taskBrief.button}
                   <Link to={base + '/tasks'} className="inline-flex min-h-11 items-center gap-2 text-sm text-set-dim hover:underline">
                     Manage in My Tasks <ArrowRight size={15} aria-hidden />
                   </Link>

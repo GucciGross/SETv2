@@ -1,6 +1,6 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Loader2, Map as MapIcon, Undo2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, Loader2, Map as MapIcon, Undo2 } from 'lucide-react';
 import { ApiError } from '../lib/api';
 import { lessonUrl, nextLesson, pathUrl, practiceUrl, saveStep, type LearningPath, type PageLesson } from '../lib/learningPaths';
 import { useApiResource } from '../lib/useApiResource';
@@ -65,23 +65,35 @@ function TrainingImpact({ spaceId, pageId }: Pick<LessonProps, 'spaceId' | 'page
 }
 
 function LessonLinks({ spaceId, pageId, lessons }: Pick<LessonProps, 'spaceId' | 'pageId' | 'lessons'>) {
+  const { state } = useLocation();
+  const step = state?.returnStep;
+  const previous = useRef<HTMLAnchorElement>(null);
+  useLayoutEffect(() => {
+    const anchor = previous.current;
+    if (!anchor) return;
+    const group = anchor.closest('details');
+    if (group) group.open = true;
+    anchor.focus();
+  }, [step]);
   if (!lessons?.length) return null;
   const links = lessons.map(({ pathId, index, total, title, assigned, done }) =>
     <Link key={pathId + ':' + index} to={lessonUrl(spaceId, pathId, pageId, index)}
-      className="group flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 py-3">
-      <span className="min-w-0 flex-1 basis-48 break-words">
-        <span className="block text-base font-medium">{title}</span>
-        <span className="mt-1 block text-xs text-set-dim">
+      ref={pathId === step?.pathId && index === step.index ? previous : undefined}
+      className="group flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-2">
+      <BookOpen size={17} className="shrink-0 text-set-dim" aria-hidden />
+      <span className="min-w-0 flex-1 basis-36 [overflow-wrap:anywhere]">
+        <span className="block font-medium">{title}</span>
+        <span className="block tabular-nums text-set-dim">
           Step {index + 1} of {total}{assigned && ' · Assigned to you'}{done && ' · Complete'}
         </span>
       </span>
-      <span className="inline-flex items-center gap-1.5 font-medium underline-offset-4 group-hover:underline">
+      <span className="ml-auto inline-flex items-center gap-1.5 font-medium text-set-accent underline-offset-4 group-hover:underline">
         Open lesson <ArrowRight aria-hidden size={15} />
       </span>
     </Link>);
-  return <nav aria-label="Lessons on this page" className="mb-5 border-b border-set-border pb-2 text-sm">
+  return <nav aria-label="Lessons on this page" className="border-b border-set-border text-sm">
     {links.length === 1 ? links : <details>
-      <summary className="cursor-pointer py-3 font-medium">Choose a lesson ({links.length})</summary>
+      <summary className="min-h-11 cursor-pointer py-3 font-medium">Choose a lesson ({links.length})</summary>
       <div className="max-h-64 divide-y divide-set-border overflow-y-auto overscroll-contain px-1">{links}</div>
     </details>}
     <TrainingImpact spaceId={spaceId} pageId={pageId} />
@@ -113,18 +125,26 @@ function LessonProgress({ spaceId, pageId, pathId, index, onProgress, noteGuard 
   const [mapOpen, setMapOpen] = useState(false);
   const mapId = useId();
   const mapButton = useRef<HTMLButtonElement>(null);
+  const bar = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (data && !loading && !error && document.activeElement === document.body) bar.current?.focus();
+  }, [data, loading, error]);
 
   if (loading) return <p role="status" className="mb-5 py-3 text-sm text-set-dim">Loading lesson progress…</p>;
   if (error || save === 'changed') return (
     <div role="alert" className="mb-5 flex flex-wrap items-center gap-x-3 text-sm">
-      {error ? 'Could not load lesson progress.' : 'This step has changed. Refresh the path to continue.'}
+      {error instanceof ApiError && [401, 402, 403, 404].includes(error.status) ? 'This lesson is unavailable to this account.'
+        : error instanceof TypeError ? 'Can’t reach SET to check lesson progress.'
+        : error ? 'Could not load lesson progress.' : 'This step has changed. Refresh the path to continue.'}
       <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => { setSave('idle'); reload(); }}>
         {error ? 'Retry' : 'Refresh path'}
       </button>
     </div>
   );
   const path = data?.path;
-  if (!path || path.id !== pathId || path.space_id !== spaceId || path.items[index]?.pageId !== pageId) return null;
+  if (!path || path.id !== pathId || path.space_id !== spaceId || path.items[index]?.pageId !== pageId)
+    return <p role="alert" className="py-3 text-sm">This step no longer matches the page.{' '}
+      <Link className="underline" to={pathUrl(spaceId)}>Open Learning Paths</Link></p>;
 
   const done = new Set(data.progress.filter(p => p.done).map(p => p.item_index));
   const completed = done.has(index);
@@ -148,7 +168,10 @@ function LessonProgress({ spaceId, pageId, pathId, index, onProgress, noteGuard 
       }));
       setSave(completed ? 'idle' : 'completed');
     } catch (reason) {
-      setSave(reason instanceof ApiError && reason.status === 409 ? 'changed' : 'failed');
+      if (reason instanceof ApiError && [401, 402, 403, 404].includes(reason.status)) {
+        setSave('idle');
+        reload();
+      } else setSave(reason instanceof ApiError && reason.status === 409 ? 'changed' : 'failed');
     } finally {
       inFlight.current = false;
     }
@@ -156,7 +179,8 @@ function LessonProgress({ spaceId, pageId, pathId, index, onProgress, noteGuard 
 
   const Icon = busy ? Loader2 : completed ? Undo2 : Check;
   return (
-    <section aria-label="Learning path" data-lesson-motion={motion} className="mb-6 min-w-0 border-b border-set-border pb-3 text-sm">
+    <section aria-label="Learning path" ref={bar} tabIndex={-1} data-lesson-motion={motion}
+      className="min-w-0 border-b border-set-border py-2 text-sm">
       <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-3">
         <div className="min-w-[min(100%,14rem)] flex-1">
           <div className="flex items-center justify-between gap-3 sm:justify-start">

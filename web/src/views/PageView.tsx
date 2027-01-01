@@ -1,7 +1,9 @@
 import H5PCollection from '../components/h5p/H5PCollection';
 import { LinkedNotes } from '../notes/LinkedNotes';
 import KnowledgeTags from '../components/KnowledgeTags';
-import PathLessonBar from '../components/PathLessonBar';
+import PathLessonBar, { readLessonLink } from '../components/PathLessonBar';
+import PageFind from '../components/PageFind';
+import PageLinks, { approvedLink } from '../components/PageLinks';
 import LearningMilestone from '../components/LearningMilestone';
 import { useRememberVisit } from '../lib/useRecentWork';
 import AskAgent from '../components/AskAgent';
@@ -10,10 +12,11 @@ import { useEffect, useRef, useState } from 'react';
 import { confirmDialog } from '../components/Confirm';
 import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { taskFragment } from '../lib/pageTask';
-import { BookMarked, Columns3, Link2, MoreHorizontal, PanelRight, ArrowUpRight, MailQuestion, History, RotateCcw, Rocket, GraduationCap, Flag, Play, Waypoints } from 'lucide-react';
+import { ArrowLeft, BookMarked, Columns3, Link2, MoreHorizontal, PanelRight, ArrowUpRight, MailQuestion, History, RotateCcw, Rocket, GraduationCap, Flag, Play, Waypoints } from 'lucide-react';
 import type { Editor as TiptapEditor } from '@tiptap/react';
 import { RelatedItems, SourceTrail, type Connections, type Trail } from '../components/Connections';
 import { useApiResource } from '../lib/useApiResource';
+import { focusReaderTarget } from '../lib/sourceReturn';
 import WorkspaceDialog from '../components/WorkspaceDialog';
 import DocumentTitle from '../components/DocumentTitle';
 import Editor from '../components/Editor';
@@ -24,7 +27,7 @@ import LocalGraph from '../components/LocalGraph';
 import { useAgentContext } from '@copilotkit/react-core/v2';
 import { registerEditor } from '../lib/editorBridge';
 import { MessageSquare, Send } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { usePageDraft } from '../lib/usePageDraft';
 import { ComparePage } from '../components/ComparePage';
 import { useApp } from '../stores/app';
@@ -492,13 +495,16 @@ export default function PageView() {
   const userId = useApp(s => s.user?.id);
   const writable = useApp(s => s.spaces.some(space => space.id === spaceId &&
     (space.role === 'owner' || space.role === 'editor' || space.permissions?.includes('pages'))));
-  return <PageContent key={`${userId}:${spaceId}:${pageId}:${writable}`} />;
+  const active = useApp(s => s.currentSpaceId === spaceId && s.pageListError !== 'access');
+  if (!userId || !active || !pageId || !spaceId) return null;
+  return <PageContent key={`${userId}:${spaceId}:${pageId}:${writable}`} userId={userId} spaceId={spaceId} pageId={pageId} />;
 }
 
-function PageContent() {
-  const { spaceId, pageId } = useParams();
+function PageContent({ userId, spaceId, pageId }: { userId: string; spaceId: string; pageId: string }) {
   const location = useLocation();
   const task = taskFragment(location.hash);
+  const body = useRef<HTMLDivElement>(null);
+  const lesson = readLessonLink(location.search);
   const creating = useNavigationType() === 'PUSH' && location.state?.newPage === true;
   const writer = useRef<TiptapEditor | null>(null);
   const [tools, setTools] = useState(false);
@@ -510,16 +516,25 @@ function PageContent() {
   const builds = editor || !!space?.permissions?.includes('builds');
   const canEdit = editor || !!space?.permissions?.includes('pages');
   const [progressRevision, setProgressRevision] = useState(0);
+  const [retrying, setRetrying] = useState(false);
   const [editingText, setEditingText] = useState(false);
-  const { page, title, load, loadFailed, changeTitle, saveTitle, onTyping, saveMarkdown,
+  const { page, title, load, loadProblem, revoke, changeTitle, saveTitle, onTyping, saveMarkdown,
     status, retry, loadLatest, downloadDraft, updateLesson, updateTags, noteGuard, cardWarning, comparison,
     review, resolve, closeComparison, localError } = usePageDraft(pageId, spaceId, canEdit);
-  const currentPage = page && !loadFailed && !page.superseded && !page.workingCopy &&
-    page.id === pageId && page.space_id === spaceId ? page : undefined;
-  useRememberVisit(spaceId, 'page', currentPage?.id);
   const [tab, setTab] = useState<'backlinks' | 'mentions' | 'history' | 'checkpoints' | 'map'>('backlinks');
   type Related = { id: string; icon?: string; title: string };
   const links = useApiResource<{ backlinks: Related[]; outgoing: Related[]; connections?: Connections; trail?: Trail }>(page ? '/pages/' + page.id + '/backlinks?references=1' : null);
+  const failure = links.error instanceof ApiError ? links.error.status : undefined;
+  const denied = failure === 401 || failure === 402 || failure === 403 || failure === 404;
+  useEffect(() => {
+    if (denied) revoke(failure === 404);
+  }, [denied, failure, revoke]);
+  const trail = !links.error && !links.loading ? links.data?.trail : undefined;
+  // A failed link refresh must not lift an earlier warning.
+  const superseded = page?.superseded || links.data?.trail?.superseded;
+  const workingCopy = page?.workingCopy || links.data?.trail?.workingCopy;
+  const currentPage = page && !loadProblem && !denied && !superseded && !workingCopy ? page : undefined;
+  useRememberVisit(spaceId, 'page', currentPage?.id);
   const references = useApiResource<{ mentions: Related[] }>(page ? '/pages/' + page.id + '/mentions' : null);
   const checks = useApiResource<{ checkpoints: { passed: boolean }[] }>(page ? '/pages/' + page.id + '/checkpoints' : null);
   const backlinks = links.data?.backlinks ?? [];
@@ -538,14 +553,14 @@ function PageContent() {
     lastText.current = page?.markdown;
   }, [saved, page?.markdown, links.reload, references.reload, checks.reload]);
 
-  const notice = page?.superseded && links.data?.trail?.research?.changed
-    ? 'A research source changed or was removed. Review the evidence before using this page.'
-    : page?.superseded ? 'This page is superseded. Do not follow these instructions.'
-    : page?.workingCopy ? 'This working copy differs from the approved procedure.' : null;
+  const notice = superseded && links.data?.trail?.research?.changed
+    ? 'This page is superseded. Do not follow these instructions. A research source changed or was removed.'
+    : superseded ? 'This page is superseded. Do not follow these instructions.'
+    : workingCopy ? 'This working copy differs from the approved procedure.' : null;
   // Never supply a local draft or superseded page as current Copilot context.
   useAgentContext({
     description: 'The note currently open in the editor',
-    value: notice ?? (page && saved ? JSON.stringify({ title: page.title, markdown: page.markdown.slice(0, 3000) }) : '(no note open)'),
+    value: notice ?? (currentPage && saved ? JSON.stringify({ title: currentPage.title, markdown: currentPage.markdown.slice(0, 3000) }) : '(no note open)'),
   });
 
   const onPassed = () => {
@@ -586,20 +601,55 @@ function PageContent() {
 
   // live collab refresh
   useEffect(() => {
+    const refresh = () => {
+      void load();
+      links.reload();
+      // Remounting progress also closes its study note editor.
+      if (!noteGuard.current) setProgressRevision(value => value + 1);
+    };
     const handler = (e: Event) => {
       const d = (e as CustomEvent).detail;
-      if (d.pageId === pageId || (Array.isArray(d.pageIds) && d.pageIds.includes(pageId))) load();
+      if (d?.pageId === pageId || (Array.isArray(d?.pageIds) && d.pageIds.includes(pageId))) refresh();
     };
     window.addEventListener('set:remote-page-update', handler);
-    return () => window.removeEventListener('set:remote-page-update', handler);
-  }, [pageId, load]);
+    window.addEventListener('set:space-meta-changed', refresh);
+    window.addEventListener('set:training-changed', refresh);
+    window.addEventListener('set:issue-updated', links.reload);
+    window.addEventListener('set:memory-updated', links.reload);
+    return () => {
+      window.removeEventListener('set:remote-page-update', handler);
+      window.removeEventListener('set:space-meta-changed', refresh);
+      window.removeEventListener('set:training-changed', refresh);
+      window.removeEventListener('set:issue-updated', links.reload);
+      window.removeEventListener('set:memory-updated', links.reload);
+    };
+  }, [pageId, load, links.reload, noteGuard]);
 
-  if (!page && loadFailed) return <div role="alert" className="p-6 text-sm">
-    Could not open this page in this workspace.
-    <button className="set-btn-ghost underline ml-2" onClick={load}>Retry</button>
+  const back = <Link className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium hover:underline"
+    to={'/app/space/' + spaceId + '/pages'}><ArrowLeft size={16} aria-hidden />Back to Pages</Link>;
+  if (loadProblem || denied) return <div className="set-view">
+    {back}
+    <p role="alert" className="mt-2">
+      {loadProblem === 'access' || denied ? 'This account can’t access the page.'
+        : loadProblem === 'network' && !navigator.onLine ? 'You’re offline. Reconnect to check this page.'
+        : loadProblem === 'network' ? 'Can’t reach SET. Check your connection to the workspace.'
+        : 'Could not open this page in this workspace.'}
+      <button className="set-btn-ghost ml-2 min-h-11 underline" disabled={retrying} onClick={async () => {
+        setRetrying(true);
+        await load();
+        if (page) links.reload();
+        setRetrying(false);
+      }}>{retrying ? 'Checking page…' : 'Retry'}</button>
+    </p>
   </div>;
   if (!page) return <PageSkeleton />;
 
+  const from = { space: spaceId, user: userId, pageId,
+    lesson: surfaces.paths && currentPage?.lessons?.some(l => l.pathId === lesson?.pathId && l.index === lesson.index) ? lesson : null };
+  const connections = !links.error && !links.loading ? links.data?.connections : undefined;
+  const edition = surfaces.paths ? approvedLink(from, trail?.editionUrl ?? page.editionUrl,
+    superseded ? undefined : page.activeReleaseId, connections) : undefined;
+  const otherLinks = connections && { ...connections, references: connections.references.filter(ref => ref.kind !== 'issue') };
   const taskMoved = task && (!currentPage || page.revision !== task.revision || !!page.richLesson);
 
   // word count + reading time — prose words (code blocks collapse to one word each)
@@ -644,12 +694,12 @@ function PageContent() {
         </p>}
         {tab === 'backlinks' && links.data && !links.error && (
           <>
-            {spaceId && page && !page.superseded && <LinkedNotes space={spaceId} kind="page" id={page.id} title={page.title}/>}
-            {spaceId && page && links.data.trail?.research && <div className="px-2">
-              <SourceTrail space={spaceId} page={page.id} trail={links.data.trail}/>
+            {!superseded && <LinkedNotes space={spaceId} kind="page" id={page.id} title={page.title}/>}
+            {trail?.research && <div className="px-2">
+              <SourceTrail space={spaceId} page={page.id} trail={{ ...trail, uses: undefined }}/>
             </div>}
-            {spaceId && links.data.connections && <div className="px-2">
-              <RelatedItems space={spaceId} data={links.data.connections}/>
+            {otherLinks && <div className="px-2">
+              <RelatedItems space={spaceId} data={otherLinks}/>
             </div>}
             {backlinks.map((b) => (
               <button key={b.id} onClick={linkify(b.id)} className="flex min-h-10 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-set-panel2">
@@ -695,20 +745,21 @@ function PageContent() {
     <div className="relative flex h-full min-w-0">
       <div data-reading-page className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
         <div className="set-view !max-w-[53rem] xl:!px-8">
-          {notice && <p role="status" className="mb-4 border-l-2 border-set-warn pl-3 text-sm leading-relaxed">
+          <PageFind body={body}>{lesson ? <Link className="inline-flex min-h-11 items-center gap-1.5 font-medium hover:underline"
+            to={location.pathname} state={{ returnStep: lesson }}><ArrowLeft size={16} aria-hidden />Back to page</Link> : back}</PageFind>
+          {notice && <p role="status" tabIndex={-1} ref={!canEdit ? focusReaderTarget : undefined}
+            className="mb-4 bg-set-warn/10 px-3 py-2 text-sm leading-relaxed text-set-warn">
             {notice}{' '}
-            {surfaces.paths && page.editionUrl && <Link className="font-medium underline underline-offset-4"
-              to={page.editionUrl}>Open approved edition</Link>}
+            {edition && <Link className="font-medium underline underline-offset-4" {...edition}>Open approved edition</Link>}
           </p>}
           {taskMoved && !notice && <p role="status" className="mb-3 text-sm leading-relaxed">
             {page.richLesson ? 'Check the task in My Tasks.' : 'The page changed. Check the latest task list.'}{' '}
             <Link className="inline-flex min-h-11 items-center font-medium text-set-accent underline" to={'/app/space/' + spaceId + '/tasks'}>Open My Tasks</Link>
           </p>}
-          {spaceId && pageId === page.id && <PathLessonBar spaceId={spaceId} pageId={page.id} noteGuard={noteGuard}
-            progressRevision={progressRevision} lessons={surfaces.paths ? page.lessons : undefined} onProgress={updateLesson} />}
           <header className="border-b border-set-border pb-1">
             <div className="flex min-w-0 items-start gap-3">
               {page.icon && <span className="mt-0.5 shrink-0 text-3xl">{page.icon}</span>}
+              {canEdit && <h1 className="sr-only">{title || 'Untitled'}</h1>}
               {canEdit ? <DocumentTitle label="Page title" value={title} change={changeTitle}
                 aria-describedby={creating ? 'new-page-access' : undefined}
                 className="set-display flex-1 py-0.5 !text-[2rem] sm:!text-[2.625rem]" placeholder="Untitled"
@@ -717,7 +768,8 @@ function PageContent() {
                   if (e.key !== 'Enter') return;
                   if (writer.current && !writer.current.isDestroyed) writer.current.commands.focus('start');
                   else e.currentTarget.blur();
-                }} /> : <h1 className="set-display min-w-0 break-words text-[2rem] sm:text-[2.625rem]">{page.title || 'Untitled'}</h1>}
+                }} /> : <h1 tabIndex={-1} ref={!notice && !lesson && !task ? focusReaderTarget : undefined}
+                  className="set-display min-w-0 break-words text-[2rem] sm:text-[2.625rem]">{page.title || 'Untitled'}</h1>}
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-set-dim">
@@ -761,10 +813,10 @@ function PageContent() {
                   <DownloadPage id={page.id} title={page.title}/>}
                 {(editor || space?.permissions?.includes('generate')) && <QuizButton pageId={page.id} disabled={!currentPage || !saved}
                   onDeck={deckId => spaceId && navigate('/app/space/' + spaceId + '/notebook/none/deck/' + deckId)} />}
-                {editor && saved && spaceId && !page.is_template && !page.superseded &&
+                {editor && saved && currentPage && !page.is_template &&
                   <Link to={'/app/space/'+spaceId+'/memory'} state={{sourceKind:'page',sourceId:page.id}}
                     className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5"><BookMarked size={15}/> Save to memory</Link>}
-                {editor && saved && spaceId && !page.is_template && !page.superseded &&
+                {editor && saved && currentPage && !page.is_template &&
                   <Link to={'/app/space/'+spaceId+'/work/new'} state={{sourceId:page.id}}
                     className="set-btn-ghost inline-flex min-h-11 items-center gap-1.5"><Columns3 size={15}/> Create linked issue</Link>}
                 {builds && surfaces.wandgx && spaceId && (
@@ -773,6 +825,15 @@ function PageContent() {
               </div>
             </div>
           </header>
+          {surfaces.paths && !superseded && !page.is_template && <PathLessonBar spaceId={spaceId} pageId={page.id}
+            noteGuard={noteGuard} progressRevision={progressRevision} lessons={currentPage?.lessons} onProgress={updateLesson} />}
+          {links.loading ? <p role="status" className="py-2 text-sm text-set-dim">Checking page links…</p>
+            : links.error ? <p role="alert" className="text-sm">
+              {links.error instanceof TypeError && !navigator.onLine ? 'You’re offline. Reconnect to check page links.'
+                : links.error instanceof TypeError ? 'Can’t reach SET to check page links.' : 'Couldn’t check page links.'}{' '}
+              <button type="button" className="min-h-11 underline" onClick={links.reload}>Retry links</button>
+            </p> : !page.is_template && <PageLinks from={from} connections={connections} uses={surfaces.paths ? trail?.uses : undefined}
+              edition={notice ? undefined : edition} />}
           {comparison && <ComparePage copy={comparison} pageId={page.id} spaceId={page.space_id}
             close={closeComparison} apply={resolve}/>}
           {localError && !saved && <p role="alert" className="text-sm text-set-warn">This browser can’t keep a draft. Leave this tab open until the page saves.</p>}
@@ -792,13 +853,13 @@ function PageContent() {
               </div>
             </div>
           )}
-          <div data-reading-body className="mt-1">
+          <div data-reading-body ref={body} className="mt-1">
             {page.richLesson && page.content && (!canEdit || !editingText) ? <>
               {canEdit && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-set-border pb-2 text-sm text-set-dim">
                 <p>Saving edits in Markdown removes formatting it can’t represent.</p>
                 <button className="set-btn min-h-11" onClick={() => setEditingText(true)}>Edit Markdown</button>
               </div>}
-              <div role="document" aria-label="Page content" className="prose-set max-w-none pt-2">
+              <div role="document" aria-label="Page content" data-source-text tabIndex={0} className="prose-set max-w-none pt-2">
                 {lessonBody(page.markdown, page.content)}
               </div>
             </> : <Editor key={canEdit ? 'editor' : 'reader'} readOnly={!canEdit} markdown={page.markdown}

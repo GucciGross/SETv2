@@ -73,6 +73,8 @@ export function ImportNotes({
   folder,
   close,
   complete,
+  openNote,
+  findNote,
   undone,
   files,
 }: {
@@ -80,6 +82,8 @@ export function ImportNotes({
   folder: string;
   close: () => void;
   complete: (id: string) => void;
+  openNote: (id: string) => void;
+  findNote: () => void;
   undone: (ids:string[]) => void;
   files: boolean;
 }) {
@@ -129,10 +133,18 @@ export function ImportNotes({
     }
   };
   const missingFiles = !!review?.attachments && !files;
-  if (history) return <ImportHistory root={root} close={()=>inspect(false)} undone={ids=>{
-    undone(ids);
-    toast(ids.length===1 ? 'Moved one imported note to Trash.' : `Moved ${ids.length} imported notes to Trash.`,'ok');
-  }}/>;
+  if (history) return (
+    <ImportHistory
+      root={root}
+      close={() => inspect(false)}
+      openNote={openNote}
+      findNote={findNote}
+      undone={(ids) => {
+        undone(ids);
+        toast(ids.length === 1 ? 'Moved one imported note to Trash.' : `Moved ${ids.length} imported notes to Trash.`, 'ok');
+      }}
+    />
+  );
   return (
     <Sheet title="Import private notes" close={close} busy={busy}>
       <form
